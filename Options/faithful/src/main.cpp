@@ -20,7 +20,7 @@
 
 #include "resource.h"
 #include "core/config.hpp"
-#include "video_enum.h"
+#include "win32/video_enum.hpp"
 #include "core/mod_scan.hpp"
 
 // --- lightweight trace log, only active when OPT_SELFTEST is set (debugging aid).
@@ -40,7 +40,7 @@ static std::wstring g_dir;                 // game/exe working directory
 static HINSTANCE   g_hInst;
 static bool        g_launch = false;
 static bool        g_selftest = false;   // OPT_SELFTEST=1: headless exercise of the UI
-static std::vector<VideoDriver> g_video;   // enumerated once at startup
+static std::vector<options::win32::VideoDriver> g_video;   // enumerated once at startup
 static std::vector<options::ModInfo> g_mods;
 
 static std::wstring towide(const std::string& s) {
@@ -118,7 +118,7 @@ static int curDriver(HWND page) {
 }
 static void fillVideoDependent(HWND page, int drv) {
     if (g_video.empty()) return;
-    const VideoDriver& d = g_video[drv];
+    const options::win32::VideoDriver& d = g_video[drv];
     HWND dev = GetDlgItem(page, IDC_VID_DEVICE);
     HWND res = GetDlgItem(page, IDC_VID_RESOLUTION);
     HWND bpp = GetDlgItem(page, IDC_VID_BPP);
@@ -385,7 +385,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     g_cfgPath = toacp(cfgDir + L"\\system.cfg");
 
     dbg("WinMain: enumerating video...");
-    g_video = EnumerateVideo();
+    g_video = options::win32::enumerateVideo();
     dbgf("WinMain: video drivers=%d", (int)g_video.size());
     g_mods  = options::scanMods(toutf8(g_dir));
     dbgf("WinMain: mods=%d", (int)g_mods.size());

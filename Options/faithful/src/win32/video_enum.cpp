@@ -1,4 +1,4 @@
-// video_enum.cpp — real video enumeration WITHOUT DirectDraw.
+// win32/video_enum.cpp — real video enumeration WITHOUT DirectDraw.
 //
 // Why not DirectDraw7 here: creating an IDirectDraw7 on the real display driver
 // (even briefly, for enumeration) grabs/alters the display and leaves GDI paint in a
@@ -11,32 +11,22 @@
 //   - devices  : the standard Direct3D device set (HAL + RGB Emulation)
 // The original enumerated D3D devices via IDirect3D7::EnumDevices; that exact list is
 // deferred until the renderer is rebuilt (old DirectDraw code is in git history).
-#include "video_enum.h"
+#include "win32/video_enum.hpp"
 
 #include <windows.h>
 
 #include <algorithm>
 
-static void collectModes(const wchar_t* device, std::vector<VideoMode>& out) {
+namespace options::win32 {
+
+static void collectModes(const wchar_t* device, std::vector<options::VideoMode>& out) {
     DEVMODEW dm; ZeroMemory(&dm, sizeof(dm)); dm.dmSize = sizeof(dm);
     for (int n = 0; EnumDisplaySettingsW(device, n, &dm); ++n)
         out.push_back({(int)dm.dmPelsWidth, (int)dm.dmPelsHeight,
                        (int)dm.dmBitsPerPel, (int)dm.dmDisplayFrequency});
 }
 
-static void dedupeSortModes(std::vector<VideoMode>& m) {
-    std::sort(m.begin(), m.end(), [](const VideoMode& a, const VideoMode& b) {
-        if (a.w != b.w) return a.w < b.w;
-        if (a.h != b.h) return a.h < b.h;
-        if (a.bpp != b.bpp) return a.bpp < b.bpp;
-        return a.freq < b.freq;
-    });
-    m.erase(std::unique(m.begin(), m.end(), [](const VideoMode& a, const VideoMode& b) {
-        return a.w == b.w && a.h == b.h && a.bpp == b.bpp && a.freq == b.freq;
-    }), m.end());
-}
-
-std::vector<VideoDriver> EnumerateVideo() {
+std::vector<VideoDriver> enumerateVideo() {
     std::vector<VideoDriver> drivers;
 
     DISPLAY_DEVICEW dd; ZeroMemory(&dd, sizeof(dd)); dd.cb = sizeof(dd);
@@ -60,6 +50,8 @@ std::vector<VideoDriver> EnumerateVideo() {
         drivers.push_back(std::move(drv));
     }
 
-    for (auto& drv : drivers) dedupeSortModes(drv.modes);
+    for (auto& drv : drivers) options::dedupeSortModes(drv.modes);
     return drivers;
 }
+
+}  // namespace options::win32
