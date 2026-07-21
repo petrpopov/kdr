@@ -10,4 +10,4 @@ namespace options::win32 {
 /// @brief Run the modal Options dialog. @return the DialogBox result.
 INT_PTR runOptionsDialog(AppContext& app);
 
-}  // namespace options::win32
+} // namespace options::win32

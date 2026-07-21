@@ -13,6 +13,7 @@ namespace options {
 namespace {
 
 // CP1251 0x80..0xFF -> Unicode code point (0xFFFD = undefined).
+// clang-format off
 constexpr unsigned short kCp1251[128] = {
     0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
     0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
@@ -31,6 +32,7 @@ constexpr unsigned short kCp1251[128] = {
     0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
     0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
 };
+// clang-format on
 
 /// @brief Decode a CP1251 byte string to UTF-8.
 std::string cp1251ToUtf8(const std::string& s) {
@@ -55,7 +57,8 @@ std::string cp1251ToUtf8(const std::string& s) {
 /// @brief Parse info.txt lines of the form `key = "value"` (spaces/'=' optional).
 void parseInfo(const fs::path& path, ModInfo& m) {
     std::ifstream f(path, std::ios::binary);
-    if (!f) return;
+    if (!f)
+        return;
     std::ostringstream ss;
     ss << f.rdbuf();
     const std::string buf = ss.str();
@@ -63,36 +66,50 @@ void parseInfo(const fs::path& path, ModInfo& m) {
     const char* p = buf.data();
     const char* end = p + buf.size();
     while (p < end) {
-        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
+            ++p;
         const char* ks = p;
-        while (p < end && (std::isalpha((unsigned char)*p) || *p == '_')) ++p;
+        while (p < end && (std::isalpha((unsigned char)*p) || *p == '_'))
+            ++p;
         std::string key(ks, p);
-        while (p < end && *p != '"' && *p != '\n') ++p;         // skip '=' and spaces
-        if (p >= end || *p != '"') { while (p < end && *p != '\n') ++p; continue; }
+        while (p < end && *p != '"' && *p != '\n')
+            ++p; // skip '=' and spaces
+        if (p >= end || *p != '"') {
+            while (p < end && *p != '\n')
+                ++p;
+            continue;
+        }
         ++p;
         const char* vs = p;
-        while (p < end && *p != '"') ++p;
+        while (p < end && *p != '"')
+            ++p;
         std::string val(vs, p);
-        if (p < end) ++p;
-        if (key == "name")        m.name   = cp1251ToUtf8(val);
-        else if (key == "author") m.author = cp1251ToUtf8(val);
-        else if (key == "desc")   m.desc   = cp1251ToUtf8(val);
+        if (p < end)
+            ++p;
+        if (key == "name")
+            m.name = cp1251ToUtf8(val);
+        else if (key == "author")
+            m.author = cp1251ToUtf8(val);
+        else if (key == "desc")
+            m.desc = cp1251ToUtf8(val);
     }
 }
 
-}  // namespace
+} // namespace
 
 std::vector<ModInfo> scanMods(const std::string& baseDir) {
     std::vector<ModInfo> mods;
-    mods.push_back({"", "(без модификации)", "", ""});   // leading "no mod" entry (UTF-8 literal)
+    mods.push_back({"", "(без модификации)", "", ""}); // leading "no mod" entry (UTF-8 literal)
 
     std::error_code ec;
     const fs::path root = fs::u8path(baseDir) / "Mods";
-    if (!fs::is_directory(root, ec)) return mods;
+    if (!fs::is_directory(root, ec))
+        return mods;
 
     std::vector<fs::directory_entry> entries;
     for (const auto& e : fs::directory_iterator(root, ec))
-        if (e.is_directory(ec)) entries.push_back(e);
+        if (e.is_directory(ec))
+            entries.push_back(e);
     // Deterministic order (FindFirstFile returns sorted on NTFS; match it).
     std::sort(entries.begin(), entries.end(),
               [](const fs::directory_entry& a, const fs::directory_entry& b) {
@@ -103,10 +120,11 @@ std::vector<ModInfo> scanMods(const std::string& baseDir) {
         ModInfo m;
         m.dir = e.path().filename().u8string();
         parseInfo(e.path() / "info.txt", m);
-        if (m.name.empty()) m.name = m.dir;   // fall back to folder name
+        if (m.name.empty())
+            m.name = m.dir; // fall back to folder name
         mods.push_back(std::move(m));
     }
     return mods;
 }
 
-}  // namespace options
+} // namespace options

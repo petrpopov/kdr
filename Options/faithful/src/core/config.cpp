@@ -61,56 +61,81 @@ std::string Config::getStr(const char* k, const char* def) const {
     auto it = strs_.find(k);
     return it == strs_.end() ? std::string(def) : it->second;
 }
-void Config::setInt(const char* k, int v) { ints_[k] = v; }
-void Config::setFloat(const char* k, float v) { floats_[k] = v; }
-void Config::setStr(const char* k, const std::string& v) { strs_[k] = v; }
+void Config::setInt(const char* k, int v) {
+    ints_[k] = v;
+}
+void Config::setFloat(const char* k, float v) {
+    floats_[k] = v;
+}
+void Config::setStr(const char* k, const std::string& v) {
+    strs_[k] = v;
+}
 
 bool Config::load(const std::string& path) {
     // VFile::load reads the whole file; we then parse `name "value"` lines and
     // route each key to whichever typed map already owns it (defaults first).
     FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
+    if (!f)
+        return false;
     std::fseek(f, 0, SEEK_END);
     long n = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
     std::vector<char> buf(n > 0 ? n + 1 : 1, 0);
-    if (n > 0 && std::fread(buf.data(), 1, n, f) != (size_t)n) { std::fclose(f); return false; }
+    if (n > 0 && std::fread(buf.data(), 1, n, f) != (size_t)n) {
+        std::fclose(f);
+        return false;
+    }
     std::fclose(f);
 
     const char* p = buf.data();
     const char* end = p + (n > 0 ? n : 0);
     while (p < end) {
         // skip leading whitespace / newlines
-        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
+            ++p;
         const char* ks = p;
-        while (p < end && *p != '"' && *p != '\n') ++p;     // key up to the quote
-        if (p >= end || *p != '"') break;
+        while (p < end && *p != '"' && *p != '\n')
+            ++p; // key up to the quote
+        if (p >= end || *p != '"')
+            break;
         const char* ke = p;
-        while (ke > ks && (ke[-1] == ' ' || ke[-1] == '\t')) --ke;  // trim
+        while (ke > ks && (ke[-1] == ' ' || ke[-1] == '\t'))
+            --ke; // trim
         std::string key(ks, ke);
-        ++p;                                                 // opening quote
+        ++p; // opening quote
         const char* vs = p;
-        while (p < end && *p != '"') ++p;                    // value up to closing quote
+        while (p < end && *p != '"')
+            ++p; // value up to closing quote
         std::string val(vs, p);
-        if (p < end) ++p;                                    // closing quote
+        if (p < end)
+            ++p; // closing quote
 
-        if (key.empty()) continue;
-        if (hasInt(key))        setInt(key.c_str(), std::atoi(val.c_str()));
-        else if (hasFloat(key)) setFloat(key.c_str(), (float)std::atof(val.c_str()));
-        else if (hasStr(key))   setStr(key.c_str(), val);
-        else                    setStr(key.c_str(), val);    // unknown -> keep as string
+        if (key.empty())
+            continue;
+        if (hasInt(key))
+            setInt(key.c_str(), std::atoi(val.c_str()));
+        else if (hasFloat(key))
+            setFloat(key.c_str(), (float)std::atof(val.c_str()));
+        else if (hasStr(key))
+            setStr(key.c_str(), val);
+        else
+            setStr(key.c_str(), val); // unknown -> keep as string
     }
     return true;
 }
 
 bool Config::save(const std::string& path) const {
     FILE* f = std::fopen(path.c_str(), "wt");
-    if (!f) return false;
-    for (const auto& kv : ints_)   std::fprintf(f, "%s \"%d\"\n", kv.first.c_str(), kv.second);
-    for (const auto& kv : floats_) std::fprintf(f, "%s \"%f\"\n", kv.first.c_str(), kv.second);
-    for (const auto& kv : strs_)   std::fprintf(f, "%s \"%s\"\n", kv.first.c_str(), kv.second.c_str());
+    if (!f)
+        return false;
+    for (const auto& kv : ints_)
+        std::fprintf(f, "%s \"%d\"\n", kv.first.c_str(), kv.second);
+    for (const auto& kv : floats_)
+        std::fprintf(f, "%s \"%f\"\n", kv.first.c_str(), kv.second);
+    for (const auto& kv : strs_)
+        std::fprintf(f, "%s \"%s\"\n", kv.first.c_str(), kv.second.c_str());
     std::fclose(f);
     return true;
 }
 
-}  // namespace options
+} // namespace options

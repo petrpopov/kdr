@@ -17,18 +17,25 @@ Options собирается 32-битным (`build.sh` по умолчанию
 
 ## Быстрая сборка — `build.sh`
 ```bash
-bash Options/src/build.sh                       # -> Options/build/Options.exe (PE32)
-TRIPLE=x86_64-w64-mingw32 bash Options/src/build.sh   # 64-битный вариант
+bash Options/faithful/build.sh                       # -> Options/faithful/build/win-mingw-debug/Options.exe (PE32)
+bash Options/faithful/build.sh win-mingw-release      # Release-профиль (тот же i686-toolchain)
 ```
-Что делает (суть):
+`build.sh` — тонкая обёртка над CMake-пресетами (`cmake --preset <preset> && cmake --build
+--preset <preset>`, см. `Options/faithful/CMakePresets.json`). Под капотом CMake делает
+эквивалент этих ручных вызовов:
 ```bash
 TRIPLE=i686-w64-mingw32
-# 1) ресурсы: .rc -> .o (UTF-8!)
-$TRIPLE-windres --codepage=65001 -I src src/Options.rc build/Options_rc.o
-# 2) компиляция + линковка (статически, самодостаточно)
-$TRIPLE-g++ -std=c++17 -O2 -mwindows -finput-charset=UTF-8 -I src \
-    src/main.cpp src/config.cpp src/video_enum.cpp src/modscan.cpp build/Options_rc.o \
-    -o build/Options.exe \
+# 1) ресурсы: .rc -> .res (UTF-8!)
+$TRIPLE-windres --codepage=65001 -I resources resources/Options.rc Options.rc.res
+# 2) платформонезависимое ядро (src/core/*, без windows.h) -> статическая либа
+$TRIPLE-g++ -std=c++17 -finput-charset=UTF-8 -I src \
+    -c src/core/config.cpp src/core/mod_scan.cpp src/core/video_modes.cpp
+$TRIPLE-ar rcs liboptions_core.a config.o mod_scan.o video_modes.o
+# 3) Win32-слой + компиляция + линковка (статически, самодостаточно)
+$TRIPLE-g++ -std=c++17 -O2 -mwindows -finput-charset=UTF-8 -I src -I resources \
+    src/main.cpp src/win32/main_dialog.cpp src/win32/pages.cpp src/win32/video_enum.cpp \
+    src/win32/win_util.cpp src/win32/debug_log.cpp Options.rc.res liboptions_core.a \
+    -o Options.exe \
     -static -static-libgcc -static-libstdc++ \
     -lcomctl32 -lshell32 -lgdi32 -luser32 -lole32
 ```
@@ -45,46 +52,66 @@ $TRIPLE-g++ -std=c++17 -O2 -mwindows -finput-charset=UTF-8 -I src \
   под Win11 рендерит «палочки».
 - **Ресурсы UTF-8:** `#pragma code_page(65001)` в `.rc` + `windres --codepage=65001`.
   DIALOGEX хранит текст как UTF-16 → кириллица корректна при W-создании диалога.
-- `.rc` ссылается на `res/LOGO.bmp` относительно себя — `windres -I src` находит его.
+- `.rc` ссылается на `LOGO.bmp` в той же папке (`resources/`) — CMake передаёт `resources`
+  как include-dir для RC-компиляции, так что путь находится без доп. настройки.
 
 ## CMake / CLion
-Проект открывается в CLion (папка `Options/`): `CMakeLists.txt` + toolchain-файл
-`mingw-w64-i686.cmake`. В CMake-профиле добавить:
-```
--DCMAKE_TOOLCHAIN_FILE=<...>/Options/mingw-w64-i686.cmake
-```
-Собрать без CLion:
+Проект открывается в CLion как папка `Options/faithful/`: там `CMakeLists.txt` +
+`CMakePresets.json` (toolchain-файл `cmake/toolchain-mingw-i686.cmake` подключается самим
+пресетом — руками указывать `-DCMAKE_TOOLCHAIN_FILE` не нужно). В CLion выбрать профиль
+`win-mingw-debug` (кросс-компиляция Options.exe) или `mac-native-tests` (нативное ядро +
+ctest-оракулы, без mingw).
+
+Собрать без CLion (то же самое, что делает `build.sh`):
 ```bash
-cmake -S Options -B Options/cmake-build \
-  -DCMAKE_TOOLCHAIN_FILE=Options/mingw-w64-i686.cmake -DCMAKE_BUILD_TYPE=Debug
-cmake --build Options/cmake-build       # -> Options.exe
+cd Options/faithful
+cmake --preset win-mingw-debug && cmake --build --preset win-mingw-debug
+# -> build/win-mingw-debug/Options.exe
 ```
-Подробности — [`../Options/CLION.md`](../Options/CLION.md).
+Подробности и структура модуля — [`../Options/faithful/README.md`](../Options/faithful/README.md).
 
 ## Проверка бинарника (без запуска)
 ```bash
-file Options/build/Options.exe                       # PE32 / PE32+ GUI
-shasum -a 256 Options/build/Options.exe              # сверять с гостем (ловушка старой копии)
-i686-w64-mingw32-objdump -p Options/build/Options.exe | grep 'DLL Name'   # зависимости
+BIN=Options/faithful/build/win-mingw-debug/Options.exe
+file "$BIN"                                            # PE32 / PE32+ GUI
+shasum -a 256 "$BIN"                                   # сверять с гостем (ловушка старой копии)
+i686-w64-mingw32-objdump -p "$BIN" | grep 'DLL Name'   # зависимости
 # ресурсы (pefile): диалоги (тип 5), битмапы (2), манифест (24)
-.venv-ida/bin/python - <<'PY'
+.venv-ida/bin/python - <<PY
 import pefile
-pe=pefile.PE("Options/build/Options.exe", fast_load=True)
+pe = pefile.PE("$BIN", fast_load=True)
 pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_RESOURCE']])
 print(sorted(t.id for t in pe.DIRECTORY_ENTRY_RESOURCE.entries))
 PY
 ```
 
 ## Портируемые модули можно тестить на хосте
-`config.cpp` не тянет `windows.h` (чистый C++17) → компилируется хостовым `clang++` и
-проверяется round-trip'ом (load/save `system.cfg`) прямо на Mac, без Windows:
+`src/core/*` (`config`, `mod_scan`, `video_modes`) не тянут `windows.h` (чистый C++17) →
+собираются хостовым компилятором и проверяются прямо на Mac, без Windows. Это уже
+формализовано как отдельный CMake-пресет с ctest-оракулами (детали и философия
+тестирования — в [`../Options/faithful/README.md`](../Options/faithful/README.md)):
 ```bash
-clang++ -std=c++17 -I Options/src Options/src/config.cpp test_config.cpp -o /tmp/t && /tmp/t
+cd Options/faithful
+cmake --preset mac-native-tests && cmake --build --preset mac-native-tests
+ctest --preset mac-native-tests --output-on-failure
+# core_smoke, config_roundtrip, config_reference, mod_scan
+```
+Эквивалент вручную (для отладки одного файла, без CMake):
+```bash
+clang++ -std=c++17 -I Options/faithful/src \
+    Options/faithful/src/core/config.cpp test_config.cpp -o /tmp/t && /tmp/t
 ```
 Хорошая практика: держать движковую логику отделимой от платформенного слоя — тогда часть
 верификации идёт нативно на Mac.
 
 ## Список артефактов сборки Options
-`Options/src/`: `main.cpp` `config.h/.cpp` `video_enum.h/.cpp` `modscan.h/.cpp`
-`Options.rc` `resource.h` `Options.manifest` `res/LOGO.bmp` `build.sh` ;
-`Options/`: `CMakeLists.txt` `mingw-w64-i686.cmake` `CLION.md`.
+`Options/faithful/src/core/`: `config.cpp/.hpp` `mod_scan.cpp/.hpp` `video_modes.cpp/.hpp`
+— платформонезависимое ядро, собирается и нативно, и под mingw;
+`Options/faithful/src/win32/`: `main_dialog.cpp/.hpp` `pages.cpp/.hpp` `video_enum.cpp/.hpp`
+`win_util.cpp/.hpp` `debug_log.cpp/.hpp` `app_context.hpp` — Win32 UI/OS-слой;
+`Options/faithful/src/main.cpp` — тонкий `WinMain`;
+`Options/faithful/resources/`: `Options.rc` `resource.h` `Options.manifest` `LOGO.bmp`;
+`Options/faithful/tests/`: 4 нативных oracle-теста (`core_smoke`, `config_roundtrip`,
+`config_reference`, `mod_scan`) + `data/`;
+`Options/faithful/`: `CMakeLists.txt` `CMakePresets.json` `.clang-format` `build.sh`
+`cmake/toolchain-mingw-i686.cmake`.

@@ -19,10 +19,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     app.hInst = hInst;
     app.selftest = selftestEnabled();
 
-    INITCOMMONCONTROLSEX ic = { sizeof(ic), ICC_TAB_CLASSES | ICC_BAR_CLASSES };
+    INITCOMMONCONTROLSEX ic = {sizeof(ic), ICC_TAB_CLASSES | ICC_BAR_CLASSES};
     InitCommonControlsEx(&ic);
 
-    wchar_t dir[MAX_PATH]; GetCurrentDirectoryW(MAX_PATH, dir);
+    wchar_t dir[MAX_PATH];
+    GetCurrentDirectoryW(MAX_PATH, dir);
     app.dir = dir;
 
     // config path = %APPDATA%\KDRemaster\system.cfg  (sub_406560 + "KDRemaster")
@@ -35,7 +36,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     traceLog("WinMain: enumerating video...");
     app.video = enumerateVideo();
     traceLogf("WinMain: video drivers=%d", (int)app.video.size());
-    app.mods  = options::scanMods(toUtf8(app.dir));
+    app.mods = options::scanMods(toUtf8(app.dir));
     traceLogf("WinMain: mods=%d", (int)app.mods.size());
 
     app.cfg.loadDefaults();

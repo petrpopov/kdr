@@ -17,11 +17,17 @@
 #include <string>
 
 static std::string slurp(const std::string& p) {
-    std::ifstream f(p, std::ios::binary); std::ostringstream s; s << f.rdbuf(); return s.str();
+    std::ifstream f(p, std::ios::binary);
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::puts("usage: config_reference_test <reference_system.cfg>"); return 2; }
+    if (argc < 2) {
+        std::puts("usage: config_reference_test <reference_system.cfg>");
+        return 2;
+    }
     const std::string ref = argv[1];
 
     // Placeholder guard: the shipped data file is a TODO comment, not a genuine
@@ -35,24 +41,35 @@ int main(int argc, char** argv) {
 
     options::Config c;
     c.loadDefaults();
-    if (!c.load(ref)) { std::puts("could not load reference"); return 1; }
+    if (!c.load(ref)) {
+        std::puts("could not load reference");
+        return 1;
+    }
 
     const std::string out = "reference_resaved.cfg";
-    if (!c.save(out)) { std::puts("save failed"); return 1; }
+    if (!c.save(out)) {
+        std::puts("save failed");
+        return 1;
+    }
 
     // Semantic equality: reload both and compare every key we own (order-independent),
     // rather than raw bytes (map iteration order / float formatting differences are
     // expected and belong in the divergence registry).
-    options::Config back; back.loadDefaults();
-    if (!back.load(out)) { std::puts("reload failed"); return 1; }
+    options::Config back;
+    back.loadDefaults();
+    if (!back.load(out)) {
+        std::puts("reload failed");
+        return 1;
+    }
 
     // Every int/float/string key present in the reference must match after our re-save.
     // (Iterate a known key list — extend as coverage grows.)
-    const char* intKeys[] = { "system.video.width", "system.video.height",
-                              "system.video.bpp", "system.video.freq", "game.type" };
+    const char* intKeys[] = {"system.video.width", "system.video.height", "system.video.bpp",
+                             "system.video.freq", "game.type"};
     for (const char* k : intKeys)
         if (c.hasInt(k) && back.getInt(k) != c.getInt(k)) {
-            std::printf("int key diverged: %s\n", k); return 1;
+            std::printf("int key diverged: %s\n", k);
+            return 1;
         }
     std::puts("reference oracle ok");
     return 0;

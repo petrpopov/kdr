@@ -10,4 +10,4 @@ void traceLog(const char* msg);
 /// @brief printf-style trace for a single int argument.
 void traceLogf(const char* fmt, int arg);
 
-}  // namespace options::win32
+} // namespace options::win32

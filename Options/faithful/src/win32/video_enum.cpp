@@ -15,21 +15,25 @@
 
 #include <windows.h>
 
-#include <algorithm>
+#include <utility>
 
 namespace options::win32 {
 
 static void collectModes(const wchar_t* device, std::vector<options::VideoMode>& out) {
-    DEVMODEW dm; ZeroMemory(&dm, sizeof(dm)); dm.dmSize = sizeof(dm);
+    DEVMODEW dm;
+    ZeroMemory(&dm, sizeof(dm));
+    dm.dmSize = sizeof(dm);
     for (int n = 0; EnumDisplaySettingsW(device, n, &dm); ++n)
-        out.push_back({(int)dm.dmPelsWidth, (int)dm.dmPelsHeight,
-                       (int)dm.dmBitsPerPel, (int)dm.dmDisplayFrequency});
+        out.push_back({(int)dm.dmPelsWidth, (int)dm.dmPelsHeight, (int)dm.dmBitsPerPel,
+                       (int)dm.dmDisplayFrequency});
 }
 
 std::vector<VideoDriver> enumerateVideo() {
     std::vector<VideoDriver> drivers;
 
-    DISPLAY_DEVICEW dd; ZeroMemory(&dd, sizeof(dd)); dd.cb = sizeof(dd);
+    DISPLAY_DEVICEW dd;
+    ZeroMemory(&dd, sizeof(dd));
+    dd.cb = sizeof(dd);
     for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &dd, 0); ++i) {
         if (dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) {
             VideoDriver drv;
@@ -39,10 +43,11 @@ std::vector<VideoDriver> enumerateVideo() {
             drv.devices.push_back({L"RGB Emulation", false});
             drivers.push_back(std::move(drv));
         }
-        ZeroMemory(&dd, sizeof(dd)); dd.cb = sizeof(dd);
+        ZeroMemory(&dd, sizeof(dd));
+        dd.cb = sizeof(dd);
     }
 
-    if (drivers.empty()) {                          // fallback: primary display
+    if (drivers.empty()) { // fallback: primary display
         VideoDriver drv;
         drv.name = L"Основной видеодрайвер";
         collectModes(nullptr, drv.modes);
@@ -50,8 +55,9 @@ std::vector<VideoDriver> enumerateVideo() {
         drivers.push_back(std::move(drv));
     }
 
-    for (auto& drv : drivers) options::dedupeSortModes(drv.modes);
+    for (auto& drv : drivers)
+        options::dedupeSortModes(drv.modes);
     return drivers;
 }
 
-}  // namespace options::win32
+} // namespace options::win32
