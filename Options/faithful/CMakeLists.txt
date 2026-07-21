@@ -36,3 +36,8 @@ if(OPTIONS_BUILD_APP)
     set_target_properties(Options PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 endif()
+
+if(OPTIONS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
