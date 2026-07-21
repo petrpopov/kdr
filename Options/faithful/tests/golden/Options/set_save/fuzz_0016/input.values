@@ -1,0 +1,4 @@
+s game.mod some mod name
+i game.helper 2132368923
+i system.video.width -520614873
+f system.video.effectsquality 33399
