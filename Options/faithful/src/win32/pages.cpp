@@ -1,0 +1,208 @@
+// win32/pages.cpp — per-page populate/readback for the four tab pages.
+//
+// Faithful move of the page helpers from the original monolithic main.cpp: same
+// control IDs, messages (CB_*, TBM_*, BST_*), ranges and scales. The only change
+// is that the former file-scope globals (g_cfg/g_video/g_mods) are now threaded
+// through an AppContext reference.
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <commctrl.h>
+#include <algorithm>
+#include <cstdio>
+#include <cwchar>
+#include <string>
+#include <vector>
+
+#include "win32/pages.hpp"
+#include "win32/win_util.hpp"
+#include "win32/debug_log.hpp"
+#include "resource.h"
+
+namespace options::win32 {
+
+// ---- data tables (public: shared with main_dialog for the tab layout) ----
+const int      kPages[] = { IDD_VIDEO, IDD_GAME, IDD_INPUT, IDD_MOD };
+const wchar_t* kTabs[]  = { L"Видео", L"Игра", L"Управление", L"Моды" };
+const int      kNPages  = 4;
+
+// ---- simple controls: data-driven checkbox / trackbar bindings (file-local) ----
+namespace {
+
+enum Kind { CHECK, TRK_I, TRK_F };
+struct Bind { int page; int ctrl; const char* key; Kind kind; };
+
+const Bind kBinds[] = {
+    { IDD_VIDEO, IDC_VID_WINDOWED,       "system.video.windowed",        CHECK },
+    { IDD_VIDEO, IDC_VID_MIPMAP,         "system.video.mipmap",          CHECK },
+    { IDD_VIDEO, IDC_VID_TRIPLE,         "system.video.triple",          CHECK },
+    { IDD_VIDEO, IDC_VID_COMPRESS,       "system.video.usecompressing",  CHECK },
+    { IDD_VIDEO, IDC_VID_TLOPT,          "system.video.tl_optimization", CHECK },
+    { IDD_VIDEO, IDC_VID_LIGHTMAPS,      "system.video.lightmaps",       CHECK },
+    { IDD_VIDEO, IDC_VID_REFLECTION,     "system.video.reflection",      CHECK },
+    { IDD_VIDEO, IDC_VID_INTEL,          "system.video.intel",           CHECK },
+    { IDD_VIDEO, IDC_VID_TEXQUALITY,     "system.video.texquality",      TRK_I },
+    { IDD_VIDEO, IDC_VID_GAMMA,          "system.video.gamma",           TRK_F },
+    { IDD_VIDEO, IDC_VID_EFFECTSQUALITY, "system.video.effectsquality",  TRK_F },
+    { IDD_VIDEO, IDC_VID_SHADOWQUALITY,  "system.video.shadowquality",   TRK_I },
+    { IDD_GAME,  IDC_GAME_ANIMSPEED,     "game.anispeed",                TRK_F },
+    { IDD_GAME,  IDC_GAME_CAMERASPEED,   "game.camera_speed",            TRK_F },
+    { IDD_GAME,  IDC_GAME_BACKGROUND,    "game.environment",             CHECK },
+    { IDD_GAME,  IDC_GAME_DYNLIGHTS,     "game.dynamic_lights",          CHECK },
+    { IDD_GAME,  IDC_GAME_MARKPATH,      "game.mark_path",               CHECK },
+    { IDD_GAME,  IDC_GAME_LANDINGZONE,   "game.mark_lands",              CHECK },
+    { IDD_GAME,  IDC_GAME_TRANSITIONZONE,"game.mark_exit_zone",          CHECK },
+    { IDD_GAME,  IDC_GAME_REACHABLE,     "game.mark_wave_front",         CHECK },
+    { IDD_GAME,  IDC_GAME_FOOTPRINTS,    "game.marks_on_walls",          CHECK },
+    { IDD_GAME,  IDC_GAME_ASSISTANT,     "game.helper",                  CHECK },
+    { IDD_INPUT, IDC_INP_SENSITIVITY,    "system.input.sensitivity",     TRK_F },
+};
+const int   kNBinds     = (int)(sizeof(kBinds) / sizeof(kBinds[0]));
+const float TRK_F_SCALE = 100.0f;
+
+}  // namespace
+
+// ---- Video page ----
+int currentDriver(const AppContext& app, HWND page) {
+    int i = (int)SendMessageW(GetDlgItem(page, IDC_VID_DRIVER), CB_GETCURSEL, 0, 0);
+    return (i < 0 || i >= (int)app.video.size()) ? 0 : i;
+}
+void populateVideoModes(AppContext& app, HWND page, int drv) {
+    if (app.video.empty()) return;
+    const options::win32::VideoDriver& d = app.video[drv];
+    HWND dev = GetDlgItem(page, IDC_VID_DEVICE);
+    HWND res = GetDlgItem(page, IDC_VID_RESOLUTION);
+    HWND bpp = GetDlgItem(page, IDC_VID_BPP);
+    HWND frq = GetDlgItem(page, IDC_VID_FREQ);
+    for (HWND c : {dev, res, bpp, frq}) SendMessageW(c, CB_RESETCONTENT, 0, 0);
+
+    for (const auto& v : d.devices) SendMessageW(dev, CB_ADDSTRING, 0, (LPARAM)v.name.c_str());
+    SendMessageW(dev, CB_SETCURSEL,
+                 std::min(app.cfg.getInt("system.video.device"), (int)d.devices.size() - 1), 0);
+
+    std::vector<std::wstring> seenR, seenB, seenF;
+    for (const auto& m : d.modes) {
+        wchar_t s[32];
+        wsprintfW(s, L"%dx%d", m.w, m.h);
+        if (std::find(seenR.begin(), seenR.end(), s) == seenR.end()) {
+            seenR.push_back(s); SendMessageW(res, CB_ADDSTRING, 0, (LPARAM)s);
+        }
+        wsprintfW(s, L"%d", m.bpp);
+        if (m.bpp && std::find(seenB.begin(), seenB.end(), s) == seenB.end()) {
+            seenB.push_back(s); SendMessageW(bpp, CB_ADDSTRING, 0, (LPARAM)s);
+        }
+        wsprintfW(s, L"%d", m.freq);
+        if (m.freq && std::find(seenF.begin(), seenF.end(), s) == seenF.end()) {
+            seenF.push_back(s); SendMessageW(frq, CB_ADDSTRING, 0, (LPARAM)s);
+        }
+    }
+    wchar_t cur[32];
+    wsprintfW(cur, L"%dx%d", app.cfg.getInt("system.video.width", 1024),
+              app.cfg.getInt("system.video.height", 768));
+    comboSelectByText(res, cur);
+    wsprintfW(cur, L"%d", app.cfg.getInt("system.video.bpp", 16));  comboSelectByText(bpp, cur);
+    wsprintfW(cur, L"%d", app.cfg.getInt("system.video.freq", 85)); comboSelectByText(frq, cur);
+}
+static void fillVideoPage(AppContext& app, HWND page) {
+    HWND drvc = GetDlgItem(page, IDC_VID_DRIVER);
+    SendMessageW(drvc, CB_RESETCONTENT, 0, 0);
+    for (const auto& d : app.video) SendMessageW(drvc, CB_ADDSTRING, 0, (LPARAM)d.name.c_str());
+    int drv = app.cfg.getInt("system.video.driver");
+    if (drv < 0 || drv >= (int)app.video.size()) drv = 0;
+    SendMessageW(drvc, CB_SETCURSEL, drv, 0);
+    populateVideoModes(app, page, drv);
+}
+static void readVideoPage(AppContext& app, HWND page) {
+    app.cfg.setInt("system.video.driver", (int)SendMessageW(GetDlgItem(page, IDC_VID_DRIVER), CB_GETCURSEL, 0, 0));
+    app.cfg.setInt("system.video.device", (int)SendMessageW(GetDlgItem(page, IDC_VID_DEVICE), CB_GETCURSEL, 0, 0));
+    int w = 0, h = 0;
+    if (swscanf(comboText(GetDlgItem(page, IDC_VID_RESOLUTION)).c_str(), L"%dx%d", &w, &h) == 2 && w && h) {
+        app.cfg.setInt("system.video.width", w);
+        app.cfg.setInt("system.video.height", h);
+    }
+    app.cfg.setInt("system.video.bpp",  _wtoi(comboText(GetDlgItem(page, IDC_VID_BPP)).c_str()));
+    app.cfg.setInt("system.video.freq", _wtoi(comboText(GetDlgItem(page, IDC_VID_FREQ)).c_str()));
+}
+
+// ---- Mod page ----
+void showModInfo(AppContext& app, HWND page, int idx) {
+    if (idx < 0 || idx >= (int)app.mods.size()) return;
+    SetDlgItemTextW(page, IDC_MOD_AUTHOR, toWide(app.mods[idx].author).c_str());
+    SetDlgItemTextW(page, IDC_MOD_DESC,   toWide(app.mods[idx].desc).c_str());
+}
+static void fillModPage(AppContext& app, HWND page) {
+    HWND cb = GetDlgItem(page, IDC_MOD_LIST);
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    int sel = 0;
+    for (int i = 0; i < (int)app.mods.size(); ++i) {
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)toWide(app.mods[i].name).c_str());
+        if (app.mods[i].dir == app.cfg.getStr("game.mod")) sel = i;
+    }
+    SendMessageW(cb, CB_SETCURSEL, sel, 0);
+    showModInfo(app, page, sel);
+}
+static void readModPage(AppContext& app, HWND page) {
+    int i = (int)SendMessageW(GetDlgItem(page, IDC_MOD_LIST), CB_GETCURSEL, 0, 0);
+    if (i >= 0 && i < (int)app.mods.size())
+        app.cfg.setStr("game.mod", app.mods[i].dir);
+}
+
+// ---- Game page: difficulty combo (game.type) ----
+static void fillDifficulty(AppContext& app, HWND page) {
+    HWND cb = GetDlgItem(page, IDC_GAME_DIFFICULTY);
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    for (const wchar_t* s : {L"Лёгкая", L"Нормальная", L"Сложная"})
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)s);
+    SendMessageW(cb, CB_SETCURSEL, app.cfg.getInt("game.type", 2), 0);
+}
+
+// ---- generic checkbox/trackbar populate & readback ----
+static void populateBinds(AppContext& app, HWND page, int dlgId) {
+    for (int i = 0; i < kNBinds; ++i) {
+        const Bind& b = kBinds[i];
+        if (b.page != dlgId) continue;
+        HWND c = GetDlgItem(page, b.ctrl);
+        if (!c) continue;
+        if (b.kind == CHECK) {
+            CheckDlgButton(page, b.ctrl, app.cfg.getInt(b.key) ? BST_CHECKED : BST_UNCHECKED);
+        } else if (b.kind == TRK_I) {
+            SendMessageW(c, TBM_SETRANGE, TRUE, MAKELONG(0, 10));
+            SendMessageW(c, TBM_SETPOS, TRUE, app.cfg.getInt(b.key));
+        } else {  // TRK_F
+            SendMessageW(c, TBM_SETRANGE, TRUE, MAKELONG(0, (int)(4 * TRK_F_SCALE)));
+            SendMessageW(c, TBM_SETPOS, TRUE, (int)(app.cfg.getFloat(b.key) * TRK_F_SCALE));
+        }
+    }
+}
+static void readbackBinds(AppContext& app, HWND page, int dlgId) {
+    for (int i = 0; i < kNBinds; ++i) {
+        const Bind& b = kBinds[i];
+        if (b.page != dlgId) continue;
+        HWND c = GetDlgItem(page, b.ctrl);
+        if (!c) continue;
+        if (b.kind == CHECK)
+            app.cfg.setInt(b.key, IsDlgButtonChecked(page, b.ctrl) == BST_CHECKED ? 1 : 0);
+        else if (b.kind == TRK_I)
+            app.cfg.setInt(b.key, (int)SendMessageW(c, TBM_GETPOS, 0, 0));
+        else
+            app.cfg.setFloat(b.key, (float)SendMessageW(c, TBM_GETPOS, 0, 0) / TRK_F_SCALE);
+    }
+}
+
+void populatePage(AppContext& app, HWND page, int dlgId) {
+    traceLogf("populatePage %d: begin", dlgId);
+    populateBinds(app, page, dlgId);
+    if (dlgId == IDD_VIDEO) fillVideoPage(app, page);
+    else if (dlgId == IDD_MOD) fillModPage(app, page);
+    else if (dlgId == IDD_GAME) fillDifficulty(app, page);
+    traceLogf("populatePage %d: end", dlgId);
+}
+void readbackPage(AppContext& app, HWND page, int dlgId) {
+    readbackBinds(app, page, dlgId);
+    if (dlgId == IDD_VIDEO) readVideoPage(app, page);
+    else if (dlgId == IDD_MOD) readModPage(app, page);
+    else if (dlgId == IDD_GAME)
+        app.cfg.setInt("game.type", (int)SendMessageW(GetDlgItem(page, IDC_GAME_DIFFICULTY), CB_GETCURSEL, 0, 0));
+}
+
+}  // namespace options::win32

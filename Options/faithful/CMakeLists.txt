@@ -22,6 +22,8 @@ if(OPTIONS_BUILD_APP)
 
     add_executable(Options WIN32
         src/main.cpp
+        src/win32/main_dialog.cpp
+        src/win32/pages.cpp
         src/win32/video_enum.cpp
         src/win32/win_util.cpp
         src/win32/debug_log.cpp
