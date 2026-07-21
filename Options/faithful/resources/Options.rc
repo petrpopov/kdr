@@ -99,5 +99,5 @@ BEGIN
 END
 
 // bitmaps (SS_BITMAP statics load these by name)
-LOGO BITMAP "res/LOGO.bmp"
+LOGO BITMAP "LOGO.bmp"
 
