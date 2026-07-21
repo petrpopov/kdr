@@ -1,6 +1,5 @@
 // main.cpp — Options entry point (startup, enumerate, load, run dialog, launch game).
-#define UNICODE
-#define _UNICODE
+// UNICODE / _UNICODE are defined by the CMake target (see CMakeLists.txt); not redefined here.
 #include <windows.h>
 #include <commctrl.h>
 #include <shlobj.h>

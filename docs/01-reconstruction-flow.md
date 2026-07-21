@@ -80,11 +80,15 @@ RTTI даёт имена классов бесплатно (`Wnd/Dialog/*PageDlg
 
 ## Шаг 6. C++-реконструкция
 Пишем чистый, читаемый C++ (не декомпиляторную кашу), воспроизводящий поведение.
-Пример структуры (`Options/src/`):
-- `config.h/.cpp` — хранилище (точная схема из DefaultConfig, load/save в том же формате).
-- `video_enum.*`, `modscan.*` — подсистемы (перечисление устройств, скан модов).
-- `main.cpp` — WinMain + диалоги + привязки контрол↔ключ.
-- `Options.rc` + `resource.h` + `Options.manifest` — ресурсы.
+Пример структуры (`Options/faithful/`):
+- `src/core/config.hpp/.cpp` — хранилище (точная схема из DefaultConfig, load/save в том же формате).
+- `src/core/mod_scan.hpp/.cpp`, `src/core/video_modes.hpp/.cpp` — подсистемы (скан модов, схема видеорежимов).
+- `src/win32/main_dialog.*`, `src/win32/pages.*` — диалоги + привязки контрол↔ключ.
+- `src/win32/video_enum.*` — перечисление видеоустройств (DDRAW/EnumDisplay*).
+- `src/win32/win_util.*`, `src/win32/debug_log.*`, `src/win32/app_context.hpp` — утилиты, лог, общий контекст диалога.
+- `src/main.cpp` — WinMain + запуск главного диалога.
+- `resources/` — `Options.rc` + `resource.h` + `Options.manifest`.
+- `tests/` — differential-oracle тесты (config roundtrip/reference, mod_scan, smoke).
 Ссылки на оригинальные адреса/функции — в комментариях (`// sub_407C20 DefaultConfig`).
 
 ## Шаг 7. Кросс-сборка + итерация

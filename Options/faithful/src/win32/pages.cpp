@@ -4,8 +4,7 @@
 // control IDs, messages (CB_*, TBM_*, BST_*), ranges and scales. The only change
 // is that the former file-scope globals (g_cfg/g_video/g_mods) are now threaded
 // through an AppContext reference.
-#define UNICODE
-#define _UNICODE
+// UNICODE / _UNICODE are defined by the CMake target (see CMakeLists.txt); not redefined here.
 #include <windows.h>
 #include <commctrl.h>
 #include <algorithm>

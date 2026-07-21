@@ -4,8 +4,7 @@
 // from the original monolithic main.cpp. The former file-scope globals are now
 // reached through an AppContext* stored in the dialog's GWLP_USERDATA (main
 // dialog) / a PageParam* (each child page).
-#define UNICODE
-#define _UNICODE
+// UNICODE / _UNICODE are defined by the CMake target (see CMakeLists.txt); not redefined here.
 #include <windows.h>
 #include <commctrl.h>
 

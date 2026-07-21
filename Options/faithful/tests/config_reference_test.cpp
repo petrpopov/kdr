@@ -1,6 +1,7 @@
-// Oracle: loading the reference system.cfg (captured from the original) and re-saving it
-// must reproduce a byte-identical file for the keys we own. Divergence registry: keys the
-// original writes that we intentionally don't (or vice versa) are listed and asserted here.
+// Oracle: loading the reference system.cfg (captured from the original), re-saving it, and
+// reloading the result must reproduce the same value for every key we own — an
+// order-independent, per-key semantic comparison (not a byte-identical file compare, since
+// map iteration order and float formatting are expected to differ and don't indicate a bug).
 //
 // STATUS: no genuine system.cfg has been captured from the original game yet (searched
 // ParadiseCrackedRemaster, PowerOfLawMissions, and the whole /Volumes/T7 tree — zero
