@@ -23,6 +23,8 @@ if(OPTIONS_BUILD_APP)
     add_executable(Options WIN32
         src/main.cpp
         src/win32/video_enum.cpp
+        src/win32/win_util.cpp
+        src/win32/debug_log.cpp
         resources/Options.rc)
     target_include_directories(Options PRIVATE src resources)
     target_compile_definitions(Options PRIVATE UNICODE _UNICODE)

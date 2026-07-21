@@ -22,17 +22,10 @@
 #include "core/config.hpp"
 #include "win32/video_enum.hpp"
 #include "core/mod_scan.hpp"
+#include "win32/win_util.hpp"
+#include "win32/debug_log.hpp"
 
-// --- lightweight trace log, only active when OPT_SELFTEST is set (debugging aid).
-static void dbg(const char* m) {
-    static int on = -1;
-    if (on < 0) on = GetEnvironmentVariableW(L"OPT_SELFTEST", nullptr, 0) > 0 ? 1 : 0;
-    if (!on) return;
-    if (FILE* f = fopen("options_debug.log", "a")) { fputs(m, f); fputc('\n', f); fclose(f); }
-}
-static void dbgf(const char* fmt, int a) {
-    char b[128]; _snprintf(b, sizeof(b), fmt, a); dbg(b);
-}
+using namespace options::win32;
 
 static options::Config g_cfg;
 static std::string g_cfgPath;              // ANSI path for CRT fopen (config.cpp)
@@ -42,25 +35,6 @@ static bool        g_launch = false;
 static bool        g_selftest = false;   // OPT_SELFTEST=1: headless exercise of the UI
 static std::vector<options::win32::VideoDriver> g_video;   // enumerated once at startup
 static std::vector<options::ModInfo> g_mods;
-
-static std::wstring towide(const std::string& s) {
-    if (s.empty()) return L"";
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    std::wstring w(n, 0); MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
-    return w;
-}
-static std::string toutf8(const std::wstring& w) {
-    if (w.empty()) return "";
-    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
-    return s;
-}
-static std::string toacp(const std::wstring& w) {   // for fopen paths
-    if (w.empty()) return "";
-    int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    std::string s(n, 0); WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
-    return s;
-}
 
 // ---- simple controls: data-driven checkbox / trackbar bindings ----
 enum Kind { CHECK, TRK_I, TRK_F };
@@ -97,19 +71,6 @@ static const Bind kBinds[] = {
 };
 static const int   kNBinds     = (int)(sizeof(kBinds) / sizeof(kBinds[0]));
 static const float TRK_F_SCALE = 100.0f;
-
-static std::wstring comboText(HWND cb) {
-    int i = (int)SendMessageW(cb, CB_GETCURSEL, 0, 0);
-    if (i < 0) return L"";
-    int len = (int)SendMessageW(cb, CB_GETLBTEXTLEN, i, 0);
-    std::wstring s(len, 0);
-    SendMessageW(cb, CB_GETLBTEXT, i, (LPARAM)&s[0]);
-    return s;
-}
-static void comboSelectByText(HWND cb, const std::wstring& t) {
-    if (SendMessageW(cb, CB_SELECTSTRING, (WPARAM)-1, (LPARAM)t.c_str()) == CB_ERR)
-        SendMessageW(cb, CB_SETCURSEL, 0, 0);
-}
 
 // ---- Video page ----
 static int curDriver(HWND page) {
@@ -176,15 +137,15 @@ static void readVideoPage(HWND page) {
 // ---- Mod page ----
 static void showModInfo(HWND page, int idx) {
     if (idx < 0 || idx >= (int)g_mods.size()) return;
-    SetDlgItemTextW(page, IDC_MOD_AUTHOR, towide(g_mods[idx].author).c_str());
-    SetDlgItemTextW(page, IDC_MOD_DESC,   towide(g_mods[idx].desc).c_str());
+    SetDlgItemTextW(page, IDC_MOD_AUTHOR, toWide(g_mods[idx].author).c_str());
+    SetDlgItemTextW(page, IDC_MOD_DESC,   toWide(g_mods[idx].desc).c_str());
 }
 static void fillModPage(HWND page) {
     HWND cb = GetDlgItem(page, IDC_MOD_LIST);
     SendMessageW(cb, CB_RESETCONTENT, 0, 0);
     int sel = 0;
     for (int i = 0; i < (int)g_mods.size(); ++i) {
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)towide(g_mods[i].name).c_str());
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)toWide(g_mods[i].name).c_str());
         if (g_mods[i].dir == g_cfg.getStr("game.mod")) sel = i;
     }
     SendMessageW(cb, CB_SETCURSEL, sel, 0);
@@ -239,12 +200,12 @@ static void readbackBinds(HWND page, int dlgId) {
 }
 
 static void populatePage(HWND page, int dlgId) {
-    dbgf("populatePage %d: begin", dlgId);
+    traceLogf("populatePage %d: begin", dlgId);
     populateBinds(page, dlgId);
     if (dlgId == IDD_VIDEO) fillVideoPage(page);
     else if (dlgId == IDD_MOD) fillModPage(page);
     else if (dlgId == IDD_GAME) fillDifficulty(page);
-    dbgf("populatePage %d: end", dlgId);
+    traceLogf("populatePage %d: end", dlgId);
 }
 static void readbackPage(HWND page, int dlgId) {
     readbackBinds(page, dlgId);
@@ -285,7 +246,7 @@ static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     static MainState st;
     switch (msg) {
     case WM_INITDIALOG: {
-        dbg("MainProc: WM_INITDIALOG begin");
+        traceLog("MainProc: WM_INITDIALOG begin");
         HWND tab = GetDlgItem(hDlg, IDC_TAB);
         for (int i = 0; i < kNPages; ++i) {
             wchar_t buf[64]; lstrcpynW(buf, kTabs[i], 63);
@@ -293,7 +254,7 @@ static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             it.mask = TCIF_TEXT; it.pszText = buf; it.cchTextMax = lstrlenW(buf);
             SendMessageW(tab, TCM_INSERTITEMW, i, (LPARAM)&it);
         }
-        dbg("MainProc: tabs inserted");
+        traceLog("MainProc: tabs inserted");
         // Pages are children of the MAIN dialog (standard property-sheet pattern),
         // positioned over the tab's display area. (Parenting them to the tab control
         // caused a paint/interaction deadlock when opening a combo before tab nav.)
@@ -309,7 +270,7 @@ static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         showPage(&st, 0);
         SetForegroundWindow(hDlg);          // config dialog should come to front
-        dbg("MainProc: WM_INITDIALOG end");
+        traceLog("MainProc: WM_INITDIALOG end");
         if (g_selftest) SetTimer(hDlg, 1, 400, nullptr);
         return TRUE;
     }
@@ -319,29 +280,29 @@ static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         switch (step++) {
         case 0: {  // reproduce the user's "click the dropdown immediately" path via a
                    // real mouse-down (enters the combo's capture/tracking modal loop)
-            dbg("selftest: click driver combo (WM_LBUTTONDOWN)");
+            traceLog("selftest: click driver combo (WM_LBUTTONDOWN)");
             HWND dc = GetDlgItem(st.page[0], IDC_VID_DRIVER);
             PostMessageW(dc, WM_LBUTTONUP, 0, MAKELPARAM(6, 6));   // let the loop exit
             SendMessageW(dc, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(6, 6));
-            dbg("selftest: click done");
+            traceLog("selftest: click done");
             break;
         }
-        case 1: dbg("selftest: tab1");   TabCtrl_SetCurSel(tab, 1); showPage(&st, 1); dbg("selftest: tab1 ok"); break;
-        case 2: dbg("selftest: tab2");   TabCtrl_SetCurSel(tab, 2); showPage(&st, 2); dbg("selftest: tab2 ok"); break;
-        case 3: dbg("selftest: tab3");   TabCtrl_SetCurSel(tab, 3); showPage(&st, 3); dbg("selftest: tab3 ok"); break;
-        case 4: dbg("selftest: tab0");   TabCtrl_SetCurSel(tab, 0); showPage(&st, 0); dbg("selftest: tab0 ok"); break;
+        case 1: traceLog("selftest: tab1");   TabCtrl_SetCurSel(tab, 1); showPage(&st, 1); traceLog("selftest: tab1 ok"); break;
+        case 2: traceLog("selftest: tab2");   TabCtrl_SetCurSel(tab, 2); showPage(&st, 2); traceLog("selftest: tab2 ok"); break;
+        case 3: traceLog("selftest: tab3");   TabCtrl_SetCurSel(tab, 3); showPage(&st, 3); traceLog("selftest: tab3 ok"); break;
+        case 4: traceLog("selftest: tab0");   TabCtrl_SetCurSel(tab, 0); showPage(&st, 0); traceLog("selftest: tab0 ok"); break;
         case 5: {
-            dbg("selftest: driver change");
+            traceLog("selftest: driver change");
             HWND p = st.page[0], dc = GetDlgItem(p, IDC_VID_DRIVER);
             int n = (int)SendMessageW(dc, CB_GETCOUNT, 0, 0);
             if (n > 1) { SendMessageW(dc, CB_SETCURSEL, (curDriver(p) + 1) % n, 0); fillVideoDependent(p, curDriver(p)); }
-            dbg("selftest: driver ok");
+            traceLog("selftest: driver ok");
             break;
         }
-        case 6: dbg("selftest: readback");
+        case 6: traceLog("selftest: readback");
             for (int i = 0; i < kNPages; ++i) readbackPage(st.page[i], kPages[i]);
-            dbg("selftest: readback ok"); break;
-        default: dbg("selftest: closing"); KillTimer(hDlg, 1); EndDialog(hDlg, 0); break;
+            traceLog("selftest: readback ok"); break;
+        default: traceLog("selftest: closing"); KillTimer(hDlg, 1); EndDialog(hDlg, 0); break;
         }
         return TRUE;
     }
@@ -370,7 +331,7 @@ static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     g_hInst = hInst;
-    g_selftest = GetEnvironmentVariableW(L"OPT_SELFTEST", nullptr, 0) > 0;
+    g_selftest = selftestEnabled();
     INITCOMMONCONTROLSEX ic = { sizeof(ic), ICC_TAB_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&ic);
 
@@ -382,20 +343,20 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appdata);
     std::wstring cfgDir = std::wstring(appdata) + L"\\KDRemaster";
     CreateDirectoryW(cfgDir.c_str(), nullptr);
-    g_cfgPath = toacp(cfgDir + L"\\system.cfg");
+    g_cfgPath = toAcp(cfgDir + L"\\system.cfg");
 
-    dbg("WinMain: enumerating video...");
+    traceLog("WinMain: enumerating video...");
     g_video = options::win32::enumerateVideo();
-    dbgf("WinMain: video drivers=%d", (int)g_video.size());
-    g_mods  = options::scanMods(toutf8(g_dir));
-    dbgf("WinMain: mods=%d", (int)g_mods.size());
+    traceLogf("WinMain: video drivers=%d", (int)g_video.size());
+    g_mods  = options::scanMods(toUtf8(g_dir));
+    traceLogf("WinMain: mods=%d", (int)g_mods.size());
 
     g_cfg.loadDefaults();
     g_cfg.load(g_cfgPath);
-    dbg("WinMain: config loaded, opening dialog");
+    traceLog("WinMain: config loaded, opening dialog");
 
     DialogBoxParamW(hInst, MAKEINTRESOURCEW(IDD_MAIN), nullptr, MainProc, 0);
-    dbg("WinMain: dialog closed");
+    traceLog("WinMain: dialog closed");
 
     if (g_launch)
         ShellExecuteW(nullptr, L"open", L"kdgame.exe", nullptr, g_dir.c_str(), SW_SHOW);
