@@ -30,42 +30,44 @@ subagent-driven, final review = READY TO MERGE, merged):
   byte-identical to pre-refactor.
 - `Options/portable/` = placeholder. READMEs written.
 
-## ▶ CURRENT WORK — Differential-Oracle Framework (spec+plan ready, NOT started)
+## ✅ DONE — Differential-Oracle Framework (all 6 tasks, on `feat/oracle-framework`)
 General mechanism to auto-verify Track-A modules vs the original binary: **call the original
-function, diff outputs**. Works for DLLs, kdgame, and the **launcher (writes nothing)**. First
-consumer = **Options config**.
+function, diff outputs**. First consumer = **Options config**. Built subagent-driven (Tasks 1–3
+= spec+quality reviewed; Tasks 4–6 driven interactively). All 6 native tests green.
 - **Spec**: `docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
-- **Plan**: `docs/superpowers/plans/2026-07-21-differential-oracle-framework.md` (6 tasks)
+- **Plan**: `docs/superpowers/plans/2026-07-21-differential-oracle-framework.md`
+- **Framework docs**: `oracle/README.md`; spike result `oracle/SPIKE-RESULT.md`.
 
-**3 stages / 2 transports:**
-- Stage 1 **map** (IDA/idalib → `oracle/map/Options.json`: RVA+signatures+ABI) — deterministic, committed.
-- Stage 2 **capture** (Frida drives the original by the map on fuzzed inputs → **file-based**
-  goldens) — offline, rare, committed. (DLLs later use a `direct-call` transport instead of Frida.)
-- Stage 3 **replay** (native CTest compares OUR output to goldens) — **every build, no binary/Frida**.
-- Golden layout: `Options/faithful/tests/golden/Options/{defaults,set_save,load_save}/<case>/{input.*,expected.cfg}`.
+**🚦 Frida spike = GO (the pivotal unknown is answered YES).** Frida CAN instrument the
+emulated x86 `Options.exe` under Windows-11-ARM. **Working capture env** (reproducible, in
+`oracle/README.md` + `SPIKE-RESULT.md`): x86 `frida-server-17.16.3-windows-x86.exe` runs in the
+Parallels **"Windows 11"** guest (`0.0.0.0:27042`); Mac `oracle/.venv-frida` (frida 17.16.3)
+connects as a **remote device** (`10.211.55.7:27042`) and spawns/instruments the target there.
+Gotchas that mattered: `Options.exe` needs **`stlport.dll`** next to it in `C:\spike` (missing
+dep = "terminated during injection", NOT emulation); `MSVCR110.dll` is in guest SysWOW64;
+`save(char flag)` writes to **`%APPDATA%\KDRemaster\system.cfg`** (hardcoded, not CWD); the agent
+reads the cfg **in-guest** and returns it over RPC; Frida 17 export lookup is `module.findExportByName(sym)`.
 
-**The 6 tasks (see plan for full detail):**
-1. IDA map → `oracle/map/Options.json` (extend `tools/ida_dump.py`). *deterministic*
-2. Native replay harness `oracle_replay_test.cpp` + `_selftest` fixture, wired into `mac-native-tests`. *deterministic, TDD*
-3. Fuzzer `oracle/harness/fuzz.py` (seeded). *deterministic*
-4. **🚦 Feasibility spike** — Frida calls `DefaultConfig+save` in the live original; try
-   Parallels→wine→(x86-runner fallback). Writes `oracle/SPIKE-RESULT.md` (GO/NO-GO). **STOP-AND-REVIEW after this.**
-5. Capture driver `oracle/harness/capture_options.py` (gated on spike=GO) → real goldens.
-6. Integrate + validate (defaults cfg matches recon) + `oracle/README.md`.
+**Validated end-to-end:** captured original default cfg is **byte-identical to our reconstruction**
+(proves the map ABI). `oracle_replay_options` green on **33 goldens** (1 defaults + 32 set_save).
+- **`load_save` DEFERRED** — the map's `load` (sub_404B40) is a file-slurp thiscall, NOT the
+  config-map parser (real config-load entry point unidentified). Recorded, not silently dropped.
+- **Known divergence** (`tests/golden/Options/KNOWN_DIVERGENCES.md`): 3 float cases where the
+  stored float32 is identical but MSVCR110 `%f` rounds half-away vs macOS libc half-to-even on
+  6th-decimal boundary values. The replay's `cfgEqual` tolerates ONLY same-float32 lines
+  (sabotage-verified it still fails on genuine value diffs).
+- **One capture, two live oracles:** the captured default cfg also replaced the placeholder at
+  `tests/data/reference_system.cfg`, activating the previously-skipped `config_reference` test.
 
 ### START HERE next session
-Two sane entry points (recommended: do 1 then jump to 4 to learn the risk early):
-- **Task 1 (IDA map)** — deterministic, no env risk, and it gives the spike real addresses to call.
-- **Task 4 (spike)** is the pivotal unknown: **does Frida work on an x86 process under
-  Windows-11-ARM emulation?** Likely needs: the Parallels **"Windows 11"** VM running, Frida
-  installed in the guest (`pip install frida-tools`), and the original `Options.exe` present. If it
-  fails, fallback = an x86 Windows runner (GitHub Actions `windows-latest` is x64, Frida native).
-- Do the spike **interactively** (user may need to start the VM / approve installs), not fire-and-forget.
-
-### Nice connection
-Stage-2 `defaults` capture produces a genuine original `system.cfg` — that same file also
-**activates the currently-skipped `config_reference` oracle** from the restructure. One capture,
-two live oracles.
+- **`finishing-a-development-branch`** for `feat/oracle-framework` (merge to main / PR) — a final
+  holistic review was run; address any findings, then integrate.
+- **Next module = `mll_fs` pilot** (own spec+plan): same IDA→reconstruct→mingw flow + a
+  **direct-call transport** for the DLL oracle (`LoadLibrary` the original DLL instead of Frida),
+  cross-checked against byte-exact `Data_unpacked/`. Cleanest place to prove the DLL transport.
+- Optional follow-up: identify the real config-load entry point (cf. `sub_404C30`) to un-defer `load_save`.
+- Cleanup left running: x86 `frida-server` in the guest + `C:\spike` + `/Users/petrpopov/kdr-spike-stage`
+  are scratch (safe to remove; capture env is documented for re-setup).
 
 ## Toolchain quick reference (all verified)
 - **IDA idalib (headless)**: venv `.venv-ida` (py3.10, `idapro`). Pattern: `import idapro` first →
@@ -78,7 +80,9 @@ two live oracles.
 - **Parallels "Windows 11"** via `prlctl`: `capture` (screenshot), `send-key-event` (decimal
   scancodes), GUI in session-1 via `schtasks /it`; `prlctl exec` = session-0 headless. Guest sees
   Mac at `\\Mac\Home` / `Z:`. See `docs/02-run-and-debug.md`.
-- **Frida** — NOT yet installed; needed for Task 4. Feasibility on x86-under-ARM-emulation is unproven.
+- **Frida** — installed + PROVEN. Mac `oracle/.venv-frida` (frida 17.16.3, gitignored). Capture
+  env = x86 `frida-server` in the Parallels guest, driven remotely from Mac. See `oracle/README.md`.
+  x86-under-ARM-emulation instrumentation **works** (the earlier "unproven" is resolved: GO).
 
 ## Known map seeds (Options.exe, image base 0x400000, from recon)
 `DefaultConfig`=`sub_407C20`@0x407C20 · int-setter=`sub_406D90` · float-setter=`sub_406F50` ·
