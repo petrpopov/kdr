@@ -39,3 +39,6 @@ scratch/
 *.id1
 *.id2
 *.$$$
+
+# Frida spike/capture venv (Task 4/5) — not tracked
+oracle/.venv-frida/
