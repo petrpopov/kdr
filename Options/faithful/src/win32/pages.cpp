@@ -24,7 +24,7 @@ namespace options::win32 {
 // ---- data tables (public: shared with main_dialog for the tab layout) ----
 const int      kPages[] = { IDD_VIDEO, IDD_GAME, IDD_INPUT, IDD_MOD };
 const wchar_t* kTabs[]  = { L"Видео", L"Игра", L"Управление", L"Моды" };
-const int      kNPages  = 4;
+// kNPages is defined inline constexpr in pages.hpp (single source of truth).
 
 // ---- simple controls: data-driven checkbox / trackbar bindings (file-local) ----
 namespace {

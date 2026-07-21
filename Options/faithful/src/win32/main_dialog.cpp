@@ -18,11 +18,6 @@ namespace options::win32 {
 
 namespace {
 
-// kNPages is extern const (defined in pages.cpp) and thus not a constant
-// expression usable as an array bound; this file-local mirror (== kNPages == 4)
-// sizes the MainState arrays. Loops still iterate over the shared kNPages.
-constexpr int kNumPages = 4;
-
 /// @brief Per-page callback payload: the shared context + the page's dialog id.
 struct PageParam { AppContext* app; int dlgId; };
 
@@ -36,6 +31,7 @@ static INT_PTR CALLBACK PageProc(HWND hPage, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
         PageParam* pp = (PageParam*)GetWindowLongPtrW(hPage, GWLP_USERDATA);
+        if (!pp) return (INT_PTR)FALSE;
         if (pp->dlgId == IDD_VIDEO && LOWORD(wp) == IDC_VID_DRIVER)
             populateVideoModes(*pp->app, hPage, currentDriver(*pp->app, hPage));
         else if (pp->dlgId == IDD_MOD && LOWORD(wp) == IDC_MOD_LIST) {
@@ -48,7 +44,7 @@ static INT_PTR CALLBACK PageProc(HWND hPage, UINT msg, WPARAM wp, LPARAM lp) {
     return FALSE;
 }
 
-struct MainState { HWND page[kNumPages]; PageParam pp[kNumPages]; int cur; };
+struct MainState { HWND page[kNPages]; PageParam pp[kNPages]; int cur; };
 static void showPage(MainState* st, int idx) {
     for (int i = 0; i < kNPages; ++i)
         ShowWindow(st->page[i], i == idx ? SW_SHOW : SW_HIDE);
@@ -58,6 +54,7 @@ static void showPage(MainState* st, int idx) {
 static INT_PTR CALLBACK MainProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     static MainState st;
     AppContext* app = (AppContext*)GetWindowLongPtrW(hDlg, GWLP_USERDATA);
+    if (!app && msg != WM_INITDIALOG) return (INT_PTR)FALSE;
     switch (msg) {
     case WM_INITDIALOG: {
         app = (AppContext*)lp;

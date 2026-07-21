@@ -15,7 +15,7 @@ struct AppContext {
     options::Config cfg;
     std::string     cfgPath;    ///< ANSI path for CRT fopen (system.cfg)
     std::wstring    dir;        ///< game/exe working directory
-    void*           hInst;      ///< HINSTANCE (as void* to keep the header windows.h-light)
+    void*           hInst = nullptr;  ///< HINSTANCE (as void* to keep the header windows.h-light)
     bool            launch = false;
     bool            selftest = false;
     std::vector<VideoDriver>     video;

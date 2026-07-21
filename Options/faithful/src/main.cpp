@@ -9,7 +9,6 @@
 #include "win32/app_context.hpp"
 #include "win32/debug_log.hpp"
 #include "win32/main_dialog.hpp"
-#include "win32/pages.hpp"
 #include "win32/video_enum.hpp"
 #include "win32/win_util.hpp"
 
@@ -33,13 +32,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     CreateDirectoryW(cfgDir.c_str(), nullptr);
     app.cfgPath = toAcp(cfgDir + L"\\system.cfg");
 
+    traceLog("WinMain: enumerating video...");
     app.video = enumerateVideo();
+    traceLogf("WinMain: video drivers=%d", (int)app.video.size());
     app.mods  = options::scanMods(toUtf8(app.dir));
+    traceLogf("WinMain: mods=%d", (int)app.mods.size());
 
     app.cfg.loadDefaults();
     app.cfg.load(app.cfgPath);
+    traceLog("WinMain: config loaded, opening dialog");
 
     runOptionsDialog(app);
+    traceLog("WinMain: dialog closed");
 
     if (app.launch)
         ShellExecuteW(nullptr, L"open", L"kdgame.exe", nullptr, app.dir.c_str(), SW_SHOW);

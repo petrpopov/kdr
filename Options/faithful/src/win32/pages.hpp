@@ -20,6 +20,6 @@ void showModInfo(AppContext& app, HWND page, int index);
 
 extern const int      kPages[];   ///< IDD_VIDEO/GAME/INPUT/MOD in tab order
 extern const wchar_t* kTabs[];    ///< tab captions
-extern const int      kNPages;    ///< == 4
+inline constexpr int  kNPages = 4;  ///< tab-page count (single source of truth)
 
 }  // namespace options::win32
