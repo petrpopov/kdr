@@ -1,0 +1,41 @@
+# --- Python venv / headless IDA ---
+.venv-ida/
+__pycache__/
+*.pyc
+
+# --- Build outputs ---
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.dll
+*.a
+*.lib
+
+# --- Logs ---
+*.log
+
+# --- Scratch / experiments (cleanable per CLAUDE.md) ---
+scratch/
+
+# --- IDE ---
+.idea/
+*.iml
+.vscode/
+
+# --- Claude local settings ---
+.claude/settings.local.json
+
+# --- macOS ---
+.DS_Store
+
+# --- IDA databases / analysis artifacts ---
+*.i64
+*.idb
+*.til
+*.nam
+*.id0
+*.id1
+*.id2
+*.$$$

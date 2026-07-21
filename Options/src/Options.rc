@@ -1,0 +1,103 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "resource.h"
+
+// Reconstructed from Options.exe .rsrc (faithful: exact class/style/rect).
+// NOTE: hand-maintained (button widths tweaked, manifest added) — the
+// generator tools/gen_options_rc.py is bootstrap-only; don't blindly regenerate.
+
+// Application manifest: comctl32 v6 (visual styles) + DPI aware + Win10/11 compat.
+1 24 "Options.manifest"
+
+IDD_MAIN DIALOGEX 0, 0, 312, 287
+STYLE 0x00CA08C0
+CAPTION "Настройки игры"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Tab1", IDC_TAB, "SysTabControl32", 0x50000000, 67, 4, 230, 243
+    CONTROL "Запуск игры", IDC_LAUNCH, "Button", 0x50010000, 6, 252, 100, 15
+    CONTROL "Применить изменения", IDOK, "Button", 0x50010000, 112, 252, 128, 15
+    CONTROL "Отмена", IDCANCEL, "Button", 0x50010000, 246, 252, 60, 15
+    CONTROL "logo", IDC_STATIC, "Static", 0x5002000E, 4, 41, 48, 156
+    CONTROL "Код Доступа: Рай - Ремастер by Paradise Team v.2.04", IDC_STATIC, "Static", 0x50020000, 9, 271, 207, 8
+END
+
+IDD_VIDEO DIALOGEX 0, 0, 231, 225
+STYLE 0x50000440
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Видео", IDC_STATIC, "Button", 0x50000007, 5, 5, 215, 198
+    CONTROL "", IDC_VID_DRIVER, "ComboBox", 0x50210003, 15, 25, 200, 63
+    CONTROL "", IDC_VID_FREQ, "ComboBox", 0x50210003, 55, 100, 50, 65
+    CONTROL "", IDC_VID_BPP, "ComboBox", 0x50210003, 15, 100, 35, 40
+    CONTROL "", IDC_VID_DEVICE, "ComboBox", 0x50210003, 15, 50, 200, 51
+    CONTROL "", IDC_VID_RESOLUTION, "ComboBox", 0x50210003, 15, 75, 90, 120
+    CONTROL "Драйвер видеокарты:", IDC_STATIC, "Static", 0x50020000, 15, 15, 90, 8
+    CONTROL "Устройство:", IDC_STATIC, "Static", 0x50020000, 15, 40, 90, 8
+    CONTROL "Разрешение:", IDC_STATIC, "Static", 0x50020000, 15, 65, 66, 8
+    CONTROL "Палитра:", IDC_STATIC, "Static", 0x50020000, 15, 90, 34, 8
+    CONTROL "Частота:", IDC_STATIC, "Static", 0x50020000, 55, 90, 36, 8
+    CONTROL "В Окне", IDC_VID_WINDOWED, "Button", 0x50010003, 15, 120, 90, 10
+    CONTROL "Мипмэпинг", IDC_VID_MIPMAP, "Button", 0x40010003, 15, 162, 90, 10
+    CONTROL "Качество текстур:", IDC_STATIC, "Static", 0x50020000, 115, 65, 93, 8
+    CONTROL "Slider2", IDC_VID_TEXQUALITY, "msctls_trackbar32", 0x50010020, 110, 75, 105, 13
+    CONTROL "Гамма коррекция:", IDC_STATIC, "Static", 0x50020000, 115, 90, 95, 8
+    CONTROL "Slider2", IDC_VID_GAMMA, "msctls_trackbar32", 0x50010020, 110, 100, 105, 13
+    CONTROL "Тройная буферизация", IDC_VID_TRIPLE, "Button", 0x40010003, 15, 152, 90, 10
+    CONTROL "Качество эффектов:", IDC_STATIC, "Static", 0x50020000, 115, 115, 100, 8
+    CONTROL "", IDC_VID_EFFECTSQUALITY, "msctls_trackbar32", 0x50010020, 110, 125, 105, 13
+    CONTROL "Качество теней:", IDC_STATIC, "Static", 0x50020000, 115, 140, 96, 8
+    CONTROL "", IDC_VID_SHADOWQUALITY, "msctls_trackbar32", 0x50010020, 110, 150, 105, 13
+    CONTROL "Сжатие текстур", IDC_VID_COMPRESS, "Button", 0x40010003, 15, 172, 90, 10
+    CONTROL "T&&L оптимизация", IDC_VID_TLOPT, "Button", 0x40010003, 15, 182, 90, 10
+    CONTROL "Карты освещения", IDC_VID_LIGHTMAPS, "Button", 0x40010003, 15, 192, 73, 10
+    CONTROL "Отражения", IDC_VID_REFLECTION, "Button", 0x50010003, 15, 142, 88, 10
+    CONTROL "Видеокарта INTEL", IDC_VID_INTEL, "Button", 0x50010003, 15, 131, 88, 10
+END
+
+IDD_INPUT DIALOGEX 0, 0, 226, 167
+STYLE 0x40000040
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Управление", IDC_STATIC, "Button", 0x50000007, 5, 5, 215, 45
+    CONTROL "Чувствительность мыши:", IDC_STATIC, "Static", 0x50020000, 15, 20, 148, 8
+    CONTROL "Slider2", IDC_INP_SENSITIVITY, "msctls_trackbar32", 0x50010020, 10, 31, 205, 13
+END
+
+IDD_MOD DIALOGEX 0, 0, 226, 227
+STYLE 0x40000040
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Наименование модификации", IDC_STATIC, "Button", 0x50000007, 5, 3, 215, 206
+    CONTROL "", IDC_MOD_LIST, "ComboBox", 0x50210003, 14, 14, 200, 51
+    CONTROL "Автор:", IDC_STATIC, "Static", 0x50020000, 14, 33, 35, 8
+    CONTROL "", IDC_MOD_AUTHOR, "Static", 0x50020000, 44, 33, 164, 8
+    CONTROL "Описание", IDC_STATIC, "Button", 0x50000007, 14, 48, 198, 153
+    CONTROL "", IDC_MOD_DESC, "Static", 0x50020000, 20, 59, 186, 129
+END
+
+IDD_GAME DIALOGEX 0, 0, 226, 229
+STYLE 0x40000040
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Скорость анимации:", IDC_STATIC, "Static", 0x50020000, 15, 20, 136, 8
+    CONTROL "Slider2", IDC_GAME_ANIMSPEED, "msctls_trackbar32", 0x50010020, 10, 30, 205, 13
+    CONTROL "Настройки игрового процесса", IDC_STATIC, "Button", 0x50000007, 5, 11, 215, 200
+    CONTROL "Скорость камеры:", IDC_STATIC, "Static", 0x50020000, 15, 45, 152, 8
+    CONTROL "Slider2", IDC_GAME_CAMERASPEED, "msctls_trackbar32", 0x50010020, 10, 55, 205, 13
+    CONTROL "Фон на локациях", IDC_GAME_BACKGROUND, "Button", 0x50010003, 15, 71, 115, 10
+    CONTROL "Показывать путь перемещения", IDC_GAME_MARKPATH, "Button", 0x50010003, 16, 91, 175, 10
+    CONTROL "Динамическое освещение", IDC_GAME_DYNLIGHTS, "Button", 0x50010003, 15, 81, 106, 10
+    CONTROL "Показывать зону высадки из техники", IDC_GAME_LANDINGZONE, "Button", 0x50010003, 15, 101, 173, 10
+    CONTROL "Показывать зоны перехода с локации", IDC_GAME_TRANSITIONZONE, "Button", 0x50010003, 15, 111, 169, 10
+    CONTROL "Следы на стенах", IDC_GAME_FOOTPRINTS, "Button", 0x50010003, 15, 131, 90, 10
+    CONTROL "Показывать доступную область перемещений", IDC_GAME_REACHABLE, "Button", 0x50010003, 15, 121, 198, 10
+    CONTROL "Помощник", IDC_GAME_ASSISTANT, "Button", 0x40010003, 15, 141, 90, 10
+    CONTROL "Сложность игры", IDC_STATIC, "Button", 0x50000007, 13, 153, 199, 50
+    CONTROL "", IDC_GAME_DIFFICULTY, "ComboBox", 0x50210003, 19, 165, 187, 51
+    CONTROL "Примечание: Изменения вступят в силу только при старте новой игры", IDC_STATIC, "Static", 0x50020000, 19, 180, 187, 19
+END
+
+// bitmaps (SS_BITMAP statics load these by name)
+LOGO BITMAP "res/LOGO.bmp"
+

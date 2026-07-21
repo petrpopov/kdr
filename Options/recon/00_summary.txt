@@ -1,0 +1,18 @@
+target      : /tmp/Options_recon.exe
+input name  : Options_recon.exe
+open rc     : 0
+bitness     : 32-bit   proc: metapc
+image base  : 0x400000
+functions   : 223
+strings     : 196
+entry points: 1
+  [0] ord=4238022 ea=0x40aac6 start
+import mods : 8
+  - COMCTL32
+  - stlport
+  - DDRAW
+  - KERNEL32
+  - USER32
+  - SHELL32
+  - ole32
+  - MSVCR110
