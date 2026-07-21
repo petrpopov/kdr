@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -88,7 +87,7 @@ std::vector<ModInfo> scanMods(const std::string& baseDir) {
     mods.push_back({"", "(без модификации)", "", ""});   // leading "no mod" entry (UTF-8 literal)
 
     std::error_code ec;
-    const fs::path root = fs::path(baseDir) / "Mods";
+    const fs::path root = fs::u8path(baseDir) / "Mods";
     if (!fs::is_directory(root, ec)) return mods;
 
     std::vector<fs::directory_entry> entries;
@@ -97,12 +96,12 @@ std::vector<ModInfo> scanMods(const std::string& baseDir) {
     // Deterministic order (FindFirstFile returns sorted on NTFS; match it).
     std::sort(entries.begin(), entries.end(),
               [](const fs::directory_entry& a, const fs::directory_entry& b) {
-                  return a.path().filename().string() < b.path().filename().string();
+                  return a.path().filename().u8string() < b.path().filename().u8string();
               });
 
     for (const auto& e : entries) {
         ModInfo m;
-        m.dir = e.path().filename().string();
+        m.dir = e.path().filename().u8string();
         parseInfo(e.path() / "info.txt", m);
         if (m.name.empty()) m.name = m.dir;   // fall back to folder name
         mods.push_back(std::move(m));

@@ -12,6 +12,7 @@ add_library(options_core STATIC
     src/core/config.cpp
     src/core/mod_scan.cpp)
 target_include_directories(options_core PUBLIC src)
+target_compile_options(options_core PRIVATE -finput-charset=UTF-8)
 
 if(OPTIONS_BUILD_APP)
     enable_language(RC)
