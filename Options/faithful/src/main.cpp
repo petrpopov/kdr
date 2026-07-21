@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "resource.h"
-#include "config.h"
+#include "core/config.hpp"
 #include "video_enum.h"
 #include "modscan.h"
 
@@ -34,7 +34,7 @@ static void dbgf(const char* fmt, int a) {
     char b[128]; _snprintf(b, sizeof(b), fmt, a); dbg(b);
 }
 
-static Config      g_cfg;
+static options::Config g_cfg;
 static std::string g_cfgPath;              // ANSI path for CRT fopen (config.cpp)
 static std::wstring g_dir;                 // game/exe working directory
 static HINSTANCE   g_hInst;

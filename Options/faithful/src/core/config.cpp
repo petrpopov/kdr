@@ -1,10 +1,12 @@
 // config.cpp — reconstructed from Options.exe (sub_407C20 / sub_406380 / sub_404B40)
-#include "config.h"
+#include "core/config.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+
+namespace options {
 
 void Config::loadDefaults() {
     // Mirror of sub_407C20 (DefaultConfig), same names/types/defaults.
@@ -110,3 +112,5 @@ bool Config::save(const std::string& path) const {
     std::fclose(f);
     return true;
 }
+
+}  // namespace options

@@ -7,6 +7,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(OPTIONS_BUILD_APP   "Build the Windows Options.exe (requires mingw)" ON)
 option(OPTIONS_BUILD_TESTS "Build native differential-oracle tests"        OFF)
 
+# --- portable core (no windows.h; builds natively AND under mingw) ---
+add_library(options_core STATIC
+    src/core/config.cpp)
+target_include_directories(options_core PUBLIC src)
+
 if(OPTIONS_BUILD_APP)
     enable_language(RC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-finput-charset=UTF-8>)
@@ -14,13 +19,12 @@ if(OPTIONS_BUILD_APP)
 
     add_executable(Options WIN32
         src/main.cpp
-        src/config.cpp
         src/video_enum.cpp
         src/modscan.cpp
         resources/Options.rc)
     target_include_directories(Options PRIVATE src resources)
     target_compile_definitions(Options PRIVATE UNICODE _UNICODE)
-    target_link_libraries(Options PRIVATE comctl32 shell32 gdi32 user32 ole32)
+    target_link_libraries(Options PRIVATE options_core comctl32 shell32 gdi32 user32 ole32)
     target_link_options(Options PRIVATE
         -mwindows -static -static-libgcc -static-libstdc++)
     set_target_properties(Options PROPERTIES
