@@ -1,0 +1,2 @@
+# Golden cfgs are captured verbatim from the original Windows binary (CRLF).
+*.cfg -text
