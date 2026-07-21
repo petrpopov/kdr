@@ -29,7 +29,12 @@ AGENT_PATH = HERE / "frida_call.js"
 def parse_values(text):
     """Parse an input.values file into assignments, matching oracle_replay_test.cpp's
     applyValues exactly: `<type><space><key><space><rest-to-eol>`, one leading space
-    after the key removed (partition removes exactly the first space)."""
+    after the key removed (partition removes exactly the first space).
+
+    The single-space separator is a LOAD-BEARING contract: fuzz.py emits exactly one space
+    (`format_values_line`), applyValues uses `ss >> key` (skips leading ws) while this uses
+    partition — they agree only for single-space lines. Irregular spacing would desync the
+    two parsers and silently produce goldens that don't match the replay's input."""
     items = []
     for line in text.splitlines():
         if len(line) < 3:

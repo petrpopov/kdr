@@ -3,14 +3,12 @@
 // order-independent, per-key semantic comparison (not a byte-identical file compare, since
 // map iteration order and float formatting are expected to differ and don't indicate a bug).
 //
-// STATUS: no genuine system.cfg has been captured from the original game yet (searched
-// ParadiseCrackedRemaster, PowerOfLawMissions, and the whole /Volumes/T7 tree — zero
-// *.cfg files exist anywhere; see tests/data/reference_system.cfg for details). The data
-// file is therefore an empty TODO placeholder, not a real reference. Rather than assert
-// against fabricated data (which would only test our own guess and defeat the oracle),
-// this test detects the placeholder and reports "reference unavailable — skipped",
-// returning success. Replace tests/data/reference_system.cfg with a genuine capture from
-// the original game to activate the real comparison below.
+// STATUS: LIVE. tests/data/reference_system.cfg is now a genuine default system.cfg captured
+// from the original Options.exe via the differential-oracle framework (Frida; see
+// ../../oracle/README.md) — byte-identical to the golden at
+// tests/golden/Options/defaults/case0/. The placeholder guard below remains as a defensive
+// fallback: if the reference is ever reset to the TODO placeholder, the test skips instead of
+// asserting against fabricated data.
 #include "core/config.hpp"
 #include <cstdio>
 #include <fstream>

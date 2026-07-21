@@ -94,14 +94,19 @@ static bool asFloat(const std::string& v, float& f) {
     f = std::strtof(s, &end);
     return end == s + v.size();
 }
-// Functional equality: byte-identical, EXCEPT lines that are `key "float"` whose values
-// yield the same float32 are treated as equal. This tolerates the platform libc %f
-// last-digit rounding divergence (the original's MSVCR110 rounds half away-from-zero,
+// Functional equality: byte-identical, EXCEPT lines whose key is a FLOAT key in the schema
+// and whose values yield the same float32 are treated as equal. This tolerates the platform
+// libc %f last-digit rounding divergence (the original's MSVCR110 rounds half away-from-zero,
 // glibc/macOS round half to-even) on float32 values that land exactly on the 6th-decimal
 // boundary. The stored value is bit-identical; only the decimal rendering differs. See
-// tests/golden/Options/KNOWN_DIVERGENCES.md. It cannot mask a value bug: a genuinely
-// different value re-parses to a different float32 (or isn't float-shaped) and still fails.
-static bool cfgEqual(const std::string& got, const std::string& want) {
+// tests/golden/Options/KNOWN_DIVERGENCES.md.
+//
+// The tolerance is gated on `schema.hasFloat(key)`, so it applies ONLY to genuine float keys.
+// A string key holding a float-shaped value (e.g. game.mod "3.14" vs "3.140") is compared
+// exactly, and any int/string value difference re-fails — the comparator cannot mask a value
+// bug. (`schema` is a defaults-loaded Config that knows each key's type.)
+static bool cfgEqual(const std::string& got, const std::string& want,
+                     const options::Config& schema) {
     if (got == want) return true;
     std::vector<std::string> g = splitLines(got), w = splitLines(want);
     if (g.size() != w.size()) return false;
@@ -111,7 +116,8 @@ static bool cfgEqual(const std::string& got, const std::string& want) {
         if (!parseKV(g[i], gk, gv) || !parseKV(w[i], wk, wv)) return false;
         if (gk != wk) return false;
         float gf, wf;
-        if (asFloat(gv, gf) && asFloat(wv, wf) && gf == wf) continue; // formatting-only
+        if (schema.hasFloat(gk) && asFloat(gv, gf) && asFloat(wv, wf) && gf == wf)
+            continue; // float-key formatting-only difference
         return false;
     }
     return true;
@@ -123,13 +129,17 @@ int main(int argc, char** argv) {
     if (!fs::is_directory(root)) { std::printf("no golden dir: %s\n", argv[1]); return 3; }
 
     int cases = 0, fails = 0;
+    // Defaults-loaded Config used purely as the type oracle for cfgEqual (which keys are
+    // floats), so the %f rounding tolerance applies only to genuine float keys.
+    options::Config schema;
+    schema.loadDefaults();
     // The frozen %f fixtures assume the C locale (the default); only a latent trap if some
     // TU ever calls setlocale to a comma-decimal locale.
     auto check = [&](const std::string& op, const fs::path& dir, std::string got,
                      std::string want) {
         ++cases;
         normalize(got); normalize(want);
-        if (!cfgEqual(got, want)) {
+        if (!cfgEqual(got, want, schema)) {
             ++fails;
             // Dump our actual output somewhere inspectable OUTSIDE the golden source tree
             // (so it isn't untracked noise) and print both paths for an immediate diff.
