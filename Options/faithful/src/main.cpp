@@ -5,7 +5,7 @@
 //  - config path = %APPDATA%\KDRemaster\system.cfg  (sub_406560 + "KDRemaster").
 //  - main dialog hosts a tab control with Video/Game/Input/Mod child page dialogs.
 //  - Video combos populated by real DirectDraw7/Direct3D7 enumeration (video_enum.cpp).
-//  - Mod page populated by a real Mods\ scan reading info.txt (modscan.cpp).
+//  - Mod page populated by a real Mods\ scan reading info.txt (core/mod_scan.cpp).
 //  - Apply -> save, Launch -> save + run game, Cancel -> exit.
 #define UNICODE
 #define _UNICODE
@@ -21,7 +21,7 @@
 #include "resource.h"
 #include "core/config.hpp"
 #include "video_enum.h"
-#include "modscan.h"
+#include "core/mod_scan.hpp"
 
 // --- lightweight trace log, only active when OPT_SELFTEST is set (debugging aid).
 static void dbg(const char* m) {
@@ -41,7 +41,7 @@ static HINSTANCE   g_hInst;
 static bool        g_launch = false;
 static bool        g_selftest = false;   // OPT_SELFTEST=1: headless exercise of the UI
 static std::vector<VideoDriver> g_video;   // enumerated once at startup
-static std::vector<ModInfo>     g_mods;
+static std::vector<options::ModInfo> g_mods;
 
 static std::wstring towide(const std::string& s) {
     if (s.empty()) return L"";
@@ -176,17 +176,16 @@ static void readVideoPage(HWND page) {
 // ---- Mod page ----
 static void showModInfo(HWND page, int idx) {
     if (idx < 0 || idx >= (int)g_mods.size()) return;
-    SetDlgItemTextW(page, IDC_MOD_AUTHOR, g_mods[idx].author.c_str());
-    SetDlgItemTextW(page, IDC_MOD_DESC,   g_mods[idx].desc.c_str());
+    SetDlgItemTextW(page, IDC_MOD_AUTHOR, towide(g_mods[idx].author).c_str());
+    SetDlgItemTextW(page, IDC_MOD_DESC,   towide(g_mods[idx].desc).c_str());
 }
 static void fillModPage(HWND page) {
     HWND cb = GetDlgItem(page, IDC_MOD_LIST);
     SendMessageW(cb, CB_RESETCONTENT, 0, 0);
-    std::wstring cur = towide(g_cfg.getStr("game.mod"));
     int sel = 0;
     for (int i = 0; i < (int)g_mods.size(); ++i) {
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)g_mods[i].name.c_str());
-        if (g_mods[i].dir == cur) sel = i;
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)towide(g_mods[i].name).c_str());
+        if (g_mods[i].dir == g_cfg.getStr("game.mod")) sel = i;
     }
     SendMessageW(cb, CB_SETCURSEL, sel, 0);
     showModInfo(page, sel);
@@ -194,7 +193,7 @@ static void fillModPage(HWND page) {
 static void readModPage(HWND page) {
     int i = (int)SendMessageW(GetDlgItem(page, IDC_MOD_LIST), CB_GETCURSEL, 0, 0);
     if (i >= 0 && i < (int)g_mods.size())
-        g_cfg.setStr("game.mod", toutf8(g_mods[i].dir));
+        g_cfg.setStr("game.mod", g_mods[i].dir);
 }
 
 // ---- Game page: difficulty combo (game.type) ----
@@ -268,7 +267,7 @@ static INT_PTR CALLBACK PageProc(HWND hPage, UINT msg, WPARAM wp, LPARAM lp) {
         else if (dlgId == IDD_MOD && LOWORD(wp) == IDC_MOD_LIST) {
             int i = (int)SendMessageW((HWND)lp, CB_GETCURSEL, 0, 0);
             showModInfo(hPage, i);
-            if (i >= 0 && i < (int)g_mods.size()) g_cfg.setStr("game.mod", toutf8(g_mods[i].dir));
+            if (i >= 0 && i < (int)g_mods.size()) g_cfg.setStr("game.mod", g_mods[i].dir);
         }
         return TRUE;
     }
@@ -388,7 +387,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     dbg("WinMain: enumerating video...");
     g_video = EnumerateVideo();
     dbgf("WinMain: video drivers=%d", (int)g_video.size());
-    g_mods  = ScanMods(g_dir);
+    g_mods  = options::scanMods(toutf8(g_dir));
     dbgf("WinMain: mods=%d", (int)g_mods.size());
 
     g_cfg.loadDefaults();

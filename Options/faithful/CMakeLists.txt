@@ -9,7 +9,8 @@ option(OPTIONS_BUILD_TESTS "Build native differential-oracle tests"        OFF)
 
 # --- portable core (no windows.h; builds natively AND under mingw) ---
 add_library(options_core STATIC
-    src/core/config.cpp)
+    src/core/config.cpp
+    src/core/mod_scan.cpp)
 target_include_directories(options_core PUBLIC src)
 
 if(OPTIONS_BUILD_APP)
@@ -20,7 +21,6 @@ if(OPTIONS_BUILD_APP)
     add_executable(Options WIN32
         src/main.cpp
         src/video_enum.cpp
-        src/modscan.cpp
         resources/Options.rc)
     target_include_directories(Options PRIVATE src resources)
     target_compile_definitions(Options PRIVATE UNICODE _UNICODE)
