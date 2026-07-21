@@ -1,0 +1,78 @@
+{
+  "binary": "Options.exe",
+  "image_base": "0x400000",
+  "config": "global@0x11108,0x11158,0x11160,0x1116C,0x11178,0x11184",
+  "config_size_bytes": 0,
+  "functions": [
+    {
+      "name": "DefaultConfig",
+      "rva": "0x7C20",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [],
+      "proto": "int()",
+      "note": "sub_407C20"
+    },
+    {
+      "name": "setInt",
+      "rva": "0x6D90",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "int"
+      ],
+      "proto": "int __cdecl(int a1, int a2)",
+      "note": "sub_406D90"
+    },
+    {
+      "name": "setFloat",
+      "rva": "0x6F50",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "int"
+      ],
+      "proto": "int __cdecl(int a1, int a2)",
+      "note": "sub_406F50"
+    },
+    {
+      "name": "setStr",
+      "rva": "0x6BC0",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "int"
+      ],
+      "proto": "int __cdecl(int a1, int a2)",
+      "note": "sub_406BC0"
+    },
+    {
+      "name": "save",
+      "rva": "0x6380",
+      "cc": "cdecl",
+      "ret": "void",
+      "args": [
+        "char"
+      ],
+      "proto": "void __cdecl(char a1)",
+      "note": "sub_406380"
+    },
+    {
+      "name": "load",
+      "rva": "0x4B40",
+      "cc": "thiscall",
+      "ret": "char",
+      "args": [
+        "int",
+        "FILE *",
+        "const char *"
+      ],
+      "proto": "char __thiscall(int this, FILE *Stream, const char *a3)",
+      "note": "sub_404B40",
+      "caveat": "UNVERIFIED: low-level file-slurp thiscall(this,FILE*,const char*); NOT confirmed as the config-map parser — real config-load entry (cf. sub_404C30) unidentified"
+    }
+  ]
+}
