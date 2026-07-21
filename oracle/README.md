@@ -1,0 +1,94 @@
+# Differential-Oracle Framework
+
+Auto-verify a Track-A reconstruction by **calling the original function and diffing the
+output** — for the first consumer, the `Options` config code. It answers "does our reimpl
+behave like the original binary?" with captured evidence, and the check runs in **every
+native build** with no binary and no Frida.
+
+Spec: `../docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
+Plan: `../docs/superpowers/plans/2026-07-21-differential-oracle-framework.md`
+Spike go/no-go: `SPIKE-RESULT.md`
+
+## Three stages
+
+```
+  [1] map        idalib reads the original -> oracle/map/Options.json   (committed, rare)
+       |         RVAs + calling conventions + ABI notes
+       v
+  [2] capture    Frida drives the original on fuzzed inputs -> goldens  (offline, rare)
+       |         Options/faithful/tests/golden/Options/**/expected.cfg
+       v
+  [3] replay     native CTest runs OUR Config, diffs vs goldens         (every build)
+                 oracle_replay_options — no binary, no Frida
+```
+
+- **Stage 1 — map** (`tools/ida_dump.py` MAP_EMIT mode). Deterministic; committed. The map
+  records each function's RVA, calling convention, and an ABI note. It captured the
+  load-bearing truths: config is a **global** (`DefaultConfig()` takes no args), the setters
+  are `(char* key, value)`, `save` is `void(char flag)` (hardcoded output path), and the
+  mapped `load` is an **unverified file-slurp**, not the config parser (see its `caveat`).
+- **Stage 2 — capture** (`oracle/harness/`). Fuzz inputs (`fuzz.py`) → drive the original
+  via Frida (`frida_call.js` + `capture_options.py`) → one `expected.cfg` per case. Offline
+  and rare; goldens are committed. See "Capture environment" below.
+- **Stage 3 — replay** (`Options/faithful/tests/oracle_replay_test.cpp`). Runs in
+  `mac-native-tests` on every build: for each golden it runs our `options::Config` and
+  compares output. `oracle_replay_selftest` (synthetic fixture) proves the harness itself;
+  `oracle_replay_options` runs the real captured goldens.
+
+## Regenerating each stage
+
+```bash
+# Stage 1 — remap (only if the target/addresses change):
+cp "/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe" /tmp/orig_options.exe
+TARGET=/tmp/orig_options.exe MAP_OUT=oracle/map/Options.json MAP_BINARY=Options.exe \
+  MAP_TARGETS='DefaultConfig=0x407C20,setInt=0x406D90,setFloat=0x406F50,setStr=0x406BC0,save=0x406380,load=0x404B40' \
+  MAP_NOTES='load=UNVERIFIED: low-level file-slurp thiscall(this,FILE*,const char*); NOT the config parser' \
+  .venv-ida/bin/python tools/ida_dump.py
+
+# Stage 2 — recapture goldens (needs the capture environment up, see below):
+python3 oracle/harness/fuzz.py --out /tmp/fuzz_cases --count 32   # deterministic (seed 1337)
+oracle/.venv-frida/bin/python oracle/harness/capture_options.py --in /tmp/fuzz_cases \
+  --out Options/faithful/tests/golden/Options \
+  --host 10.211.55.7:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
+
+# Stage 3 — replay (every build; no binary/Frida):
+cd Options/faithful && cmake --preset mac-native-tests && cmake --build --preset mac-native-tests
+ctest --preset mac-native-tests --output-on-failure     # oracle_replay_options runs the goldens
+```
+
+## Capture environment (confirmed GO — see SPIKE-RESULT.md)
+
+Frida **can** instrument the emulated x86 `Options.exe`. The working setup:
+
+- Mac: `oracle/.venv-frida` with `frida`/`frida-tools` **17.16.3** (not tracked; recreate with
+  `python3 -m venv oracle/.venv-frida && oracle/.venv-frida/bin/pip install frida frida-tools`).
+- Parallels **"Windows 11"** ARM64 guest runs the **matching x86 `frida-server`**
+  (`frida-server-17.16.3-windows-x86.exe`) on `0.0.0.0:27042`; Mac connects as a **remote
+  device** and spawns/instruments the target there.
+- Guest `C:\spike\` needs `Options.exe` + **`stlport.dll`** (from the game root — required
+  dependency). `MSVCR110.dll` is already in the guest's SysWOW64.
+- The Frida agent reads the produced cfg **in-guest** and returns it over RPC (no shared FS
+  needed). `save()` writes to `%APPDATA%\KDRemaster\system.cfg`.
+
+## Scope & conventions
+
+- **Ops captured:** `defaults`, `set_save`. **`load_save` is deferred** — the mapped `load`
+  is not the config-map parser; capturing it would produce meaningless goldens. It resumes
+  once the real config-load entry point is identified.
+- **Goldens are CRLF** (the original's text-mode `save`); committed verbatim via
+  `tests/golden/Options/.gitattributes` (`*.cfg -text`). The replay normalizes `\r`.
+- **Never fabricate goldens.** Every `expected.cfg` under `golden/Options/` comes from the
+  original binary. The synthetic `golden/_selftest/` fixtures are labeled as harness
+  self-tests, NOT oracles.
+- **Divergences** that are understood non-bugs are recorded in
+  `tests/golden/Options/KNOWN_DIVERGENCES.md` (currently: platform-libc `%f` rounding on
+  float32 boundary values — the stored value is identical, only the last decimal differs).
+  The replay tolerates only same-float32 lines; genuine value differences still fail.
+
+## Validation
+
+`golden/Options/defaults/case0/expected.cfg` (captured from the original) is **byte-identical
+to our reconstruction's output** (`system.video.width "1024"`, `system.input.sensitivity
+"1.700000"`, etc.), which cross-checks that the map's ABI is correct — a wrong calling
+convention would have produced garbage defaults. `oracle_replay_options` is green on all 33
+goldens (30 byte-exact + 3 float-format-tolerated).

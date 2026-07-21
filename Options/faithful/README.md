@@ -73,13 +73,19 @@ Current tests (`ctest --preset mac-native-tests`):
 - `config_roundtrip` — save(load(defaults)) round-trips every declared key across all
   three types (int/float/string). Live.
 - `config_reference` — loads a genuine `system.cfg` captured from the original and
-  diffs our re-save against it, key by key (a **divergence registry** in the test
-  itself is where intentional bugfixes/behavior changes get documented and asserted).
-  Currently **scaffolded**: no `system.cfg` has been found anywhere in the original
-  install tree, so the test detects the placeholder data file and auto-skips
-  ("reference unavailable — skipped") rather than asserting against fabricated data.
+  diffs our re-save against it, key by key. **Live** — the reference
+  (`tests/data/reference_system.cfg`) is the original binary's real default output,
+  captured via the oracle framework (see below).
 - `mod_scan` — scans a fixture `Mods/DemoMod/info.txt` (CP1251) and checks the decoded
   UTF-8 fields match. Live.
+- `oracle_replay_selftest` — proves the golden-replay harness itself against a synthetic
+  fixture (`tests/golden/_selftest/`, NOT an oracle — labeled as such).
+- `oracle_replay_options` — the real differential oracle: replays 33 goldens captured
+  from the live original `Options.exe` and compares our `Config` output. Live.
+
+The captured goldens and the capture pipeline (map → Frida capture → native replay) live
+under [`../../oracle/`](../../oracle/README.md); understood non-bug differences are
+recorded in [`tests/golden/Options/KNOWN_DIVERGENCES.md`](tests/golden/Options/KNOWN_DIVERGENCES.md).
 
 ## Track A vs Track B
 
