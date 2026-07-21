@@ -21,3 +21,14 @@ add_test(NAME config_reference
 add_executable(mod_scan_test mod_scan_test.cpp)
 target_link_libraries(mod_scan_test PRIVATE options_core)
 add_test(NAME mod_scan COMMAND mod_scan_test ${CMAKE_CURRENT_SOURCE_DIR}/data)
+
+add_executable(oracle_replay_test oracle_replay_test.cpp)
+target_link_libraries(oracle_replay_test PRIVATE options_core)
+# Harness self-test (synthetic fixture — always present):
+add_test(NAME oracle_replay_selftest
+         COMMAND oracle_replay_test ${CMAKE_CURRENT_SOURCE_DIR}/golden/_selftest)
+# Real oracle (skips cleanly until capture populates golden/Options):
+add_test(NAME oracle_replay_options
+         COMMAND oracle_replay_test ${CMAKE_CURRENT_SOURCE_DIR}/golden/Options)
+set_tests_properties(oracle_replay_options PROPERTIES
+    SKIP_RETURN_CODE 2)   # returns 2 ("no cases found") when golden/Options is empty -> ctest marks it skipped
