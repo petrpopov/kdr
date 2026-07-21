@@ -2,60 +2,126 @@
 
 _Updated: 2026-07-21_
 
-## TL;DR
-Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. **Primary goal = the most complete cross-platform PORT possible** (native build on Mac/Linux/Windows from a reconstructed, human-readable source; functional reimplementation à la DevilutionX/OpenRCT2). Fixing the **crashes** and the **point-blank aim bug** is **incidental** — it falls out of the port itself, not a standalone objective. Full detail is in the memory files (listed at the bottom). This doc = current state + next steps.
+## TL;DR — where we are
+Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Primary goal =
+**cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimplementation à la
+DevilutionX/OpenRCT2). KDR is proven to be a **pure data/resource mod** — engine 100% stock 1.64.
 
-## Where things stand (done ✅)
-- **First module fully reconstructed → WORKING Windows port: `Options.exe`** (`Options/`).
-  Reconstructed C++ (`src/`: config/main/video_enum/modscan + Options.rc + manifest),
-  cross-compiled from Mac (`bash Options/src/build.sh`, 32-bit mingw), runs on Win11 —
-  UI/logo/Cyrillic/config-load-save all confirmed by the user. Config schema is exact;
-  DirectDraw dropped (it grabbed the display and hung — replace-target anyway). See
-  `Options/README.md`. Known minor: checkbox labels truncate under comctl32 v6.
-- **Windows testing channels are UP:** (a) **wine** (`/Applications/Wine Stable.app/.../bin/wine`)
-  — good for interactive; (b) **Parallels "Windows 11" via `prlctl`** — I can screenshot
-  (`prlctl capture`), send keys (`send-key-event`, decimal scancodes), and launch GUIs in the
-  interactive session 1 via a scheduled task (`schtasks .../it`, no password while user logged in).
-  `prlctl exec` alone is session 0 (non-interactive). Guest sees Mac at `\\Mac\Home` / `Z:`.
-- **PROVED KDR is a pure data/resource mod — engine 100% stock 1.64.** Binary-diffed the
-  stock original `/Volumes/T7/Games/PowerOfLawMissions` (ВЗ:ПИ 1.64) vs KDR by SHA-256 +
-  per-PE-section content hash: **all 13 engine DLLs byte-identical** (incl. `vis_mesh.dll`);
-  **no added/proxy/injected DLLs**; the 3 exes share the original PE timestamp and their
-  `.text` is untouched except **64 bytes @ `0x4f1a00` in kdgame.exe** (the pak-password
-  constant — orig `[removed]*******************` → KDR `[removed]*******************`) plus
-  identity strings + icons/resources. ⇒ aim bug & crashes are NOT modder engine-code
-  regressions; port target = the stock 1.64 engine. Next cheap test: reproduce the aim bug
-  in the stock original to isolate native-1.64-bug vs KDR-data.
-- **Cracked & unpacked all paks.** Password `[removed]*******************` (= Russian "парадайз тим райская команда топ" typed in EN keyboard layout). All paks → `/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/<name>/`.
-- **Mapped the engine.** kdgame.exe (x86-32, VS2012, **binary-patched 2015 build — NOT recompiled**), engine DLLs (mll_core/mll_fs/vis/vis_mesh/muffle/antlr/Storage/mutual), libs (STLport 5.x / Boost.Regex / ANTLR 2.7 / zlib 1.2.1 / Bink 2002 / Intel JPEG), stack = DirectDraw7 / DirectInput / muffle(DSound+ogg) / Bink, data-driven `.act` scripts (ANTLR).
-- **Localized the aim bug** → vis_mesh.dll ray-vs-OBB (`Vis::MeshState::traceRay`, `getObb/calcObb`, bone `base_matrix3`) + kdgame.exe shooting side (`no line of fire`, `trace+as_box`, `*_hit_prb`).
-- **Found the crash-log facility** (mll_core.dll → `report.html` + `.log`). Logs DO exist on Windows.
-- **Agreed methodology + toolchain** (see memory `kdr-re-plan-and-tools`).
+**Two-track model** (per module: Options, engine DLLs, kdgame):
+- **Track A — Faithful**: cleaned reconstruction, **Windows-only** (mingw), behavior identical to
+  the original, verified by **differential oracle** vs the original binary. = reference + spec.
+- **Track B — Portable**: derived from A, cross-platform native, no library constraints, **language
+  TBD (C++ or Rust)**. Where you develop + debug natively (CLion+LLDB). Not started.
 
-## Watch-outs (don't repeat mistakes)
-- ❗ It's a **CRASH** problem, **not performance**. Do NOT propose DirectX/perf fixes — user has zero lag even on old 2016 hardware (I chased perf once and was corrected).
-- ❗ User wants **full reimplementation + compile FIRST, then modify** — not incremental hooks. Respect this ordering (still, hooks are the standard incremental method à la OpenRCT2/DevilutionX if they change their mind).
-- ❗ **1.62 sources are NOT in hand yet** (Paradise Team has them privately). Getting them would speed RE massively.
+**Repo**: `github.com/petrpopov/kdr` (private). Working dir `/Users/petrpopov/Developer/projects/main/kdr`,
+branch `main`, clean, pushed. It IS a git repo now.
 
-## Next actions (pick up here)
-1. **Tooling setup** — user is getting **IDA Pro 9.x** (must include the **x86-32** decompiler; `idalib` headless needs 9.0+) or **Ghidra** (free). Then connect via **`re-mcp`** for agentic (Claude-Code-driven) decompilation. Hybrid: bulk-export pseudocode to files → annotate → push renames back.
-2. **Harness channel** — resume Parallels VM **"Windows 11"** (currently suspended), verify `prlctl exec "Windows 11" whoami` from Mac Bash. For non-graphical harness, optionally `brew install --cask wine-stable` or Colima + Wine-in-Docker.
-3. **Pilot module = `mll_fs`** — reimplement the pak/FS reader, verify **byte-for-byte** against the already-unpacked golden files. Calibrates effort ("cost per KB") for the whole reimplementation.
-4. Once decompiler is up — **annotate the shooting subsystem** (`Vis::MeshState::traceRay` / `getObb`) to nail the aim bug's root cause.
+## ✅ DONE — Options faithful restructure (merged to main)
+`Options/faithful/` is a finished, industry-standard C++ project (11-task plan executed
+subagent-driven, final review = READY TO MERGE, merged):
+- `src/core/` — **platform-free** logic (config, mod_scan [std::filesystem+CP1251], video_modes);
+  builds+debugs **natively on Mac**. `src/win32/` — Win32 UI/OS layer (main_dialog, pages,
+  video_enum, win_util, debug_log, app_context). Thin WinMain. Globals → `AppContext`.
+- Build: single `CMakeLists.txt` + `CMakePresets.json` (`win-mingw-debug/release`,
+  `mac-native-tests`) + auto-discovering mingw toolchain + `build.sh` + `.clang-format`. Opens in
+  CLion via presets.
+- **4 native tests pass** (`core_smoke`, `config_roundtrip`, `config_reference`[auto-skip],
+  `mod_scan`); mingw build → PE32 GUI; wine selftest walks all tabs, no crash. Config logic proven
+  byte-identical to pre-refactor.
+- `Options/portable/` = placeholder. READMEs written.
 
-## Open decisions for the user
-- Reimplementation language: **C++ (SDL2/3 + bgfx)** vs **Rust (winit/SDL + wgpu)**.
-- First target: pilot `mll_fs` (calibration, bottom-up port order) vs jump straight to `vis_mesh` (would also surface the aim-bug root cause early).
+## ▶ CURRENT WORK — Differential-Oracle Framework (spec+plan ready, NOT started)
+General mechanism to auto-verify Track-A modules vs the original binary: **call the original
+function, diff outputs**. Works for DLLs, kdgame, and the **launcher (writes nothing)**. First
+consumer = **Options config**.
+- **Spec**: `docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
+- **Plan**: `docs/superpowers/plans/2026-07-21-differential-oracle-framework.md` (6 tasks)
 
-## Quick reference
-- KDR (mod) root: `/Volumes/T7/Games/ParadiseCrackedRemaster/`
-- Stock original ВЗ:ПИ 1.64 (for diff/oracle): `/Volumes/T7/Games/PowerOfLawMissions/`
-- Working dir: `/Users/petrpopov/Developer/projects/main/kdr/`
-- Pak password: `[removed]*******************` — unpack: `unzip -P '<pw>' file.pak -d out/`
-- Crash logs (Windows): `report.html` / `*.log` / `spawnerr.log` / `itemsets.log` in game dir / Documents / %TEMP% after a crash.
-- Scratch files in working dir (crack.py, zc_brute.c, testvec.bin, kdr_scripts_unpacked/, etc.) can be cleaned.
+**3 stages / 2 transports:**
+- Stage 1 **map** (IDA/idalib → `oracle/map/Options.json`: RVA+signatures+ABI) — deterministic, committed.
+- Stage 2 **capture** (Frida drives the original by the map on fuzzed inputs → **file-based**
+  goldens) — offline, rare, committed. (DLLs later use a `direct-call` transport instead of Frida.)
+- Stage 3 **replay** (native CTest compares OUR output to goldens) — **every build, no binary/Frida**.
+- Golden layout: `Options/faithful/tests/golden/Options/{defaults,set_save,load_save}/<case>/{input.*,expected.cfg}`.
 
-## Memory files (full detail)
-- **`CLAUDE.md`** (working dir) — concise project brief, auto-loaded into context every session. Read it first.
-- engram project `kdr` + memory files in `~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`:
-  `kdr-project-overview` · `kdr-engine-tech-stack` · `kdr-aim-bug-location` · `kdr-re-plan-and-tools` · `vlast-zakona-pak-password`
+**The 6 tasks (see plan for full detail):**
+1. IDA map → `oracle/map/Options.json` (extend `tools/ida_dump.py`). *deterministic*
+2. Native replay harness `oracle_replay_test.cpp` + `_selftest` fixture, wired into `mac-native-tests`. *deterministic, TDD*
+3. Fuzzer `oracle/harness/fuzz.py` (seeded). *deterministic*
+4. **🚦 Feasibility spike** — Frida calls `DefaultConfig+save` in the live original; try
+   Parallels→wine→(x86-runner fallback). Writes `oracle/SPIKE-RESULT.md` (GO/NO-GO). **STOP-AND-REVIEW after this.**
+5. Capture driver `oracle/harness/capture_options.py` (gated on spike=GO) → real goldens.
+6. Integrate + validate (defaults cfg matches recon) + `oracle/README.md`.
+
+### START HERE next session
+Two sane entry points (recommended: do 1 then jump to 4 to learn the risk early):
+- **Task 1 (IDA map)** — deterministic, no env risk, and it gives the spike real addresses to call.
+- **Task 4 (spike)** is the pivotal unknown: **does Frida work on an x86 process under
+  Windows-11-ARM emulation?** Likely needs: the Parallels **"Windows 11"** VM running, Frida
+  installed in the guest (`pip install frida-tools`), and the original `Options.exe` present. If it
+  fails, fallback = an x86 Windows runner (GitHub Actions `windows-latest` is x64, Frida native).
+- Do the spike **interactively** (user may need to start the VM / approve installs), not fire-and-forget.
+
+### Nice connection
+Stage-2 `defaults` capture produces a genuine original `system.cfg` — that same file also
+**activates the currently-skipped `config_reference` oracle** from the restructure. One capture,
+two live oracles.
+
+## Toolchain quick reference (all verified)
+- **IDA idalib (headless)**: venv `.venv-ida` (py3.10, `idapro`). Pattern: `import idapro` first →
+  `idapro.open_database(path, True)` → `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Tools in
+  `tools/`: `ida_dump.py` (decompile by name/addr/xref — **extend for map JSON in Task 1**),
+  `pe_recon.py`, `ida_headless_test.py`. Always work on a **/tmp copy** of the binary.
+- **mingw-w64** (brew): `i686-w64-mingw32-g++` etc. Faithful builds 32-bit.
+- **wine**: `/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine` — runs Options.exe
+  interactively; used for the selftest.
+- **Parallels "Windows 11"** via `prlctl`: `capture` (screenshot), `send-key-event` (decimal
+  scancodes), GUI in session-1 via `schtasks /it`; `prlctl exec` = session-0 headless. Guest sees
+  Mac at `\\Mac\Home` / `Z:`. See `docs/02-run-and-debug.md`.
+- **Frida** — NOT yet installed; needed for Task 4. Feasibility on x86-under-ARM-emulation is unproven.
+
+## Known map seeds (Options.exe, image base 0x400000, from recon)
+`DefaultConfig`=`sub_407C20`@0x407C20 · int-setter=`sub_406D90` · float-setter=`sub_406F50` ·
+string-setter=`sub_406BC0` · `save`=`sub_406380` · `load`=`sub_404B40`(+`sub_404C30`).
+⚠️ Exact calling convention (cdecl/thiscall) + whether Config is passed-ptr vs global = **Task 1's job** (IDA).
+Config = three typed STL maps (int/float/string). Defaults incl. width=1024,height=768,bpp=16,freq=85,sensitivity=1.7.
+
+## Commands cheat sheet
+```bash
+# native core + oracle tests (this is where oracle replay lives):
+cd Options/faithful && cmake --preset mac-native-tests && cmake --build --preset mac-native-tests \
+  && ctest --preset mac-native-tests --output-on-failure
+# faithful Windows build:
+cmake --preset win-mingw-debug && cmake --build --preset win-mingw-debug   # -> build/win-mingw-debug/Options.exe
+# wine selftest:
+WINE="/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine"
+cd Options/faithful/build/win-mingw-debug && OPT_SELFTEST=1 "$WINE" Options.exe 2>/dev/null; sleep 3; cat options_debug.log
+# IDA dump (existing):
+TARGET=/tmp/orig_options.exe OUTDIR=recon/x DUMP_EAS='0x407c20' .venv-ida/bin/python tools/ida_dump.py
+```
+
+## Quick reference (paths & facts)
+- Original Options.exe (drive capture against this): `/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe`
+- Stock original ВЗ:ПИ 1.64 (oracle/diff): `/Volumes/T7/Games/PowerOfLawMissions/`
+- Pak password: `[removed]*******************` — unpack: `unzip -P '<pw>' file.pak -d out/`; all paks → `Data_unpacked/`
+- Crash logs (Windows): `report.html`/`*.log` in game dir / Documents / %TEMP%
+- **No genuine `system.cfg` exists anywhere on /Volumes/T7** (verified) → the reference oracle is inert until captured.
+
+## Watch-outs (don't repeat)
+- ❗ It's a **CRASH** problem, not performance. No DirectX/perf fixes.
+- ❗ **Behavior-preserving** for faithful; verify by diffing OUTPUTS, not bytes (functional reimpl, not byte-match).
+- ❗ Aim bug **deprioritized** (may not exist on this build).
+- ❗ **Never fabricate oracle goldens** — a fabricated reference tests our own guess. Capture from the original or leave it skipped.
+- LSP/clang diagnostics on the Win32/cross sources are **false positives** (native parse w/o mingw include paths); mingw build + ctest + wine are the truth.
+- IDA/Frida map must be ABI-correct or goldens are silently garbage — validate (defaults vs recon; mll_fs vs Data_unpacked/ later).
+
+## Next modules after Options oracle (own spec+plan each)
+- **`mll_fs`** pilot — same flow (IDA→reconstruct→mingw) + **functional oracle via direct-call**
+  (LoadLibrary the original DLL) cross-checked against byte-exact `Data_unpacked/`. Cleanest place to
+  prove the framework's DLL transport.
+- Then launcher (`StartUp.exe`), `kdgame.exe`, engine DLLs (`vis_mesh` etc.), and eventually Track B.
+
+## Memory
+engram project `kdr` (search: `kdr-options-faithful-restructure-milestone`, `kdr-differential-oracle-testing`,
+`kdr-two-track-architecture`) + memory files in
+`~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`. Read `CLAUDE.md` first.
