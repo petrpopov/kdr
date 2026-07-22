@@ -1,7 +1,9 @@
 use crate::class_info::ClassId;
+use crate::error::{Result, StorageError};
 use crate::persistent::Persistent;
+use crate::registry::Registry;
 use crate::version::Version;
-use mll_core::io::ObinStream;
+use mll_core::io::{IbinStream, ObinStream};
 
 /// The repository format version we write. Task 1 (recon/FORMAT.md) established that real Storage
 /// repos in `.mllev` carry `{major:0, minor:2}` (the `{1,0}` seen at the file start is the OUTER
@@ -97,6 +99,60 @@ impl Repository {
             w.write_u32(body.len() as u32);
             w.write_bytes(&body);
         }
+    }
+
+    /// Deserialize a repository (`Repository::restore`, decompiled @ 0x1000DB00). `own_tag` is the
+    /// tag this repository expects; `reg` resolves class names to factories.
+    pub fn restore(r: &mut IbinStream, own_tag: &str, reg: &Registry) -> Result<Self> {
+        use crate::slot::ReadSlot;
+
+        let tag = r.read_cstr()?;
+        if tag != own_tag {
+            return Err(StorageError::WrongTag {
+                expected: own_tag.to_string(),
+                got: tag,
+            });
+        }
+        let version = Version::restore(r)?;
+        if version.major != REPO_VERSION.major {
+            return Err(StorageError::WrongVersion {
+                expected: REPO_VERSION.major,
+                got: version.major,
+            });
+        }
+
+        // Type table: names -> ClassIds via the registry.
+        let num_classes = r.read_u32()? as usize;
+        let mut table: Vec<ClassId> = Vec::with_capacity(num_classes);
+        for _ in 0..num_classes {
+            let name = r.read_cstr()?;
+            let cid = reg
+                .class_by_name(&name)
+                .ok_or(StorageError::UnknownClass(name))?;
+            table.push(cid);
+        }
+
+        let num_objects = r.read_u32()? as usize;
+
+        // Class-index table (RLE): (index-into-table, run) until runs sum to num_objects.
+        let mut per_object_class: Vec<ClassId> = Vec::with_capacity(num_objects);
+        while per_object_class.len() < num_objects {
+            let idx = r.read_u32()? as usize;
+            let run = r.read_u32()? as usize;
+            for _ in 0..run {
+                per_object_class.push(table[idx]);
+            }
+        }
+
+        // Object blobs: [len][bytes] -> factory.
+        let mut repo = Repository::new(own_tag);
+        for &cid in per_object_class.iter() {
+            let len = r.read_u32()? as usize;
+            let blob = r.read_bytes(len)?;
+            let mut slot = ReadSlot::new(blob);
+            repo.add_object(reg.make(cid, &mut slot));
+        }
+        Ok(repo)
     }
 }
 
@@ -208,5 +264,85 @@ mod tests {
         exp.write_bytes(&[0x03, 0x03, 0x03]);
 
         assert_eq!(w.as_bytes(), exp.as_bytes());
+    }
+
+    use crate::error::StorageError;
+    use crate::registry::Registry;
+    use mll_core::io::IbinStream;
+
+    fn two_class_registry() -> Registry {
+        let mut reg = Registry::new();
+        reg.register("[A]", None, |c, s| Box::new(RawPersistent::from_slot(c, s)));
+        reg.register("[B]", None, |c, s| Box::new(RawPersistent::from_slot(c, s)));
+        reg
+    }
+
+    #[test]
+    fn store_then_restore_reproduces_objects() {
+        let reg = two_class_registry();
+        let mut repo = Repository::new("map");
+        repo.add_object(Box::new(RawPersistent::new(0, vec![0xAA])));
+        repo.add_object(Box::new(RawPersistent::new(0, vec![0xBB, 0xBB])));
+        repo.add_object(Box::new(RawPersistent::new(1, vec![])));
+
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |cid| reg.info(cid).name.as_str());
+        let bytes = w.into_bytes();
+
+        let mut r = IbinStream::new(&bytes);
+        let restored = Repository::restore(&mut r, "map", &reg).unwrap();
+        assert_eq!(restored.len(), 3);
+        let bodies: Vec<Vec<u8>> = restored
+            .all()
+            .map(|o| {
+                o.as_any()
+                    .downcast_ref::<RawPersistent>()
+                    .unwrap()
+                    .body
+                    .clone()
+            })
+            .collect();
+        assert_eq!(bodies, vec![vec![0xAA], vec![0xBB, 0xBB], vec![]]);
+
+        // Re-serialize -> byte-identical (the strongest round-trip check).
+        let mut w2 = ObinStream::new();
+        restored.store(&mut w2, |cid| reg.info(cid).name.as_str());
+        assert_eq!(w2.as_bytes(), bytes.as_slice());
+    }
+
+    #[test]
+    fn restore_rejects_wrong_tag() {
+        let reg = two_class_registry();
+        let repo = Repository::new("mapA");
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |cid| reg.info(cid).name.as_str());
+        let mut r = IbinStream::new(w.as_bytes());
+        // `Repository` doesn't (and shouldn't) implement PartialEq/Debug (it holds
+        // `Vec<Box<dyn Persistent>>`), so `unwrap_err()`/assert_eq! on the whole Result won't
+        // compile either (both require `T: Debug`) — match out the error explicitly instead.
+        match Repository::restore(&mut r, "mapB", &reg) {
+            Err(e) => assert_eq!(
+                e,
+                StorageError::WrongTag {
+                    expected: "mapB".into(),
+                    got: "mapA".into()
+                }
+            ),
+            Ok(_) => panic!("expected WrongTag error"),
+        }
+    }
+
+    #[test]
+    fn restore_rejects_unknown_class() {
+        let reg = two_class_registry();
+        let mut repo = Repository::new("map");
+        repo.add_object(Box::new(RawPersistent::new(0, vec![])));
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |_| "[UNREGISTERED]");
+        let mut r = IbinStream::new(w.as_bytes());
+        match Repository::restore(&mut r, "map", &reg) {
+            Err(e) => assert_eq!(e, StorageError::UnknownClass("[UNREGISTERED]".into())),
+            Ok(_) => panic!("expected UnknownClass error"),
+        }
     }
 }
