@@ -1,6 +1,7 @@
 # KDR Full Port — Rust Architecture + `mll_fs` (Design Spec)
 
-_Date: 2026-07-22 · Supersedes the C++ mll_fs first pass (`docs/superpowers/plans/2026-07-22-mll_fs-faithful-reconstruction.md`)._
+_Date: 2026-07-22 · Supersedes the C++ mll_fs first pass (plan removed; C++ code removed by §9). The
+Options and differential-oracle docs (2026-07-21) describe completed, merged C++ work and are kept as history._
 
 ## 0. Summary
 
