@@ -1,5 +1,6 @@
 [package]
 name = "storage"
+description = "Port of the engine's Storage.dll — persistent-object serialization framework (Repository + class registry, absorbing mutual's RTTI role)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

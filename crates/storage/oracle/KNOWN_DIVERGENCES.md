@@ -81,6 +81,13 @@ a new `StorageError::BadIndex`) instead of panicking. Left as-is for now since w
 (every `.mllev` in `Data_unpacked/`) never exercises this path — confirmed by the 32/32 ground
 truth.
 
+The same applies to the up-front `Vec::with_capacity(num_classes)` / `Vec::with_capacity(num_objects)`
+allocations in `restore`: those counts come straight off the stream, so a corrupt count like
+`0xFFFFFFFF` would attempt a huge allocation (OOM abort) before the reader ever discovers the stream
+is short. This mirrors the original (which allocates its object-record array from the raw count too —
+`recon/RECON.md` §"Repository::restore") and is not exercised by any real `.mllev`; the same
+hardening follow-up (validate counts against remaining stream length) would cover it.
+
 ## 5. Type-table order — class-ordinal order, matching real `.mllev` (not first-appearance)
 
 `Repository::store` writes its type table (the list of distinct classes present) in **class
@@ -110,3 +117,18 @@ verification gap in practice: the **byte-exact `.mllev` ground truth already cov
 entire observable contract** — the wire format `Repository::store`/`restore` produce and consume.
 A direct-call oracle would mainly re-confirm the same bytes from a different angle (useful
 defense-in-depth, not new coverage), so it is deferred rather than blocking.
+
+## 7. `get_objects(class)` returns exact-class matches only — subclass inclusion unconfirmed
+
+`Repository::get_objects(class)` (`crates/storage/src/repository.rs`) currently filters on an
+**exact** class match (`o.class() == class`). The original's `getObjects(class_info)` is an
+`equal_range` over an RB-tree, and `recon/RECON.md` flagged (as a Phase-1 open question) that —
+given `mutual::slice`'s parent-chain walk — it *may* also include **subclasses** of the queried
+class. That question is **not resolvable from Storage alone**: it only matters once a real class
+*hierarchy* exists, and every class in the ported scope is registered flat (`parent = None`), so
+exact-match and subclass-inclusive behavior are identical on all data we can currently observe. The
+subclass-walk primitive is already built and tested (`Registry::is_a`, a parent-chain walk) ready to
+wire in. **Resolve this when porting `vis`/`vis_mesh`** (which register the real `[Vis.*]` hierarchy):
+if a consumer relies on `getObjects(Base)` returning `Derived` instances, switch `get_objects` to
+`reg.is_a(o.class(), class)`. It does **not** affect the wire format (the only byte-exact-tested
+contract), so it does not block this port.

@@ -316,6 +316,31 @@ mod tests {
     }
 
     #[test]
+    fn empty_repository_roundtrips() {
+        // An empty repo serializes to exactly [tag][version][0 classes][0 objects] and reads back
+        // clean (the RLE loop never runs, no object blobs) — the base case of the format.
+        let reg = two_class_registry();
+        let repo = Repository::new("map");
+
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |cid| reg.info(cid).name.as_str());
+        let bytes = w.into_bytes();
+
+        let mut exp = ObinStream::new();
+        exp.write_cstr("map");
+        exp.write_u32(0); // version.major
+        exp.write_u32(2); // version.minor
+        exp.write_u32(0); // num_classes
+        exp.write_u32(0); // num_objects
+        assert_eq!(bytes.as_slice(), exp.as_bytes());
+
+        let mut r = IbinStream::new(&bytes);
+        let restored = Repository::restore(&mut r, "map", &reg).unwrap();
+        assert_eq!(restored.len(), 0);
+        assert_eq!(r.tell(), bytes.len()); // consumed exactly the repo, nothing left over
+    }
+
+    #[test]
     fn restore_rejects_wrong_tag() {
         let reg = two_class_registry();
         let repo = Repository::new("mapA");
