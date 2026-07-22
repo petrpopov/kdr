@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-22 (architecture pivot to Rust; mll_fs read path ported)_
+_Updated: 2026-07-22 (architecture pivot to Rust; **mll_fs fully ported — all classes**)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -34,9 +34,11 @@ no ABI constraint). **📖 Authoritative spec:**
 **DONE so far:**
 - `Options/` faithful reconstruction (exe, **C++**) + the **differential-oracle framework** — both
   merged to `main` (historical; the exe track).
-- **`mll_fs` — Rust read path** (`crates/mll_fs/`): pak read (ZipCrypto+deflate+CRC), `fs_path`,
-  `mask`. Byte-exact oracle **203/203** of `kdr_scripts.pak`. On branch `feat/mll_fs`, **not merged**.
-  The C++ first pass was removed (replaced by Rust).
+- **`mll_fs` — FULLY ported** (`crates/mll_fs/`, **all classes**): pak read (ZipCrypto+deflate+CRC),
+  `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk), `zip_sub_fs` (read-only `SubFs`), `file_id`,
+  `system`, `cache`, `fs_guider`, iterators. **14 test suites green** incl. byte-exact oracle
+  **203/203** + **direct-call oracle** (our `FsPath` vs the ORIGINAL `mll_fs.dll` under wine, 14
+  goldens). On branch `feat/mll_fs`, **not merged**. The C++ first pass was removed.
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
 `main` clean/pushed; **`feat/mll_fs` holds the Rust mll_fs — not yet merged/pushed.**
@@ -45,40 +47,39 @@ no ABI constraint). **📖 Authoritative spec:**
 
 # ▶ NEXT SESSION
 
-**A) Finish `feat/mll_fs`** (read-path milestone): green + reviewed but not merged. If happy →
-`superpowers:finishing-a-development-branch` (merge `main` + push).
+**A) Finish `feat/mll_fs`** — `mll_fs` is **fully ported (all classes) and green**, not merged. If
+happy → `superpowers:finishing-a-development-branch` (merge `main` + push).
 
-**B) Continue `mll_fs` to full coverage** — the plan already sequences it (roadmap in
-`docs/superpowers/plans/2026-07-22-mll_fs-rust-workspace-and-read-path.md`):
-- **Plan 2** — `hdd_sub_fs` (disk FS; oracle = a real temp dir) + `file_id` (metadata) + `system`
-  (mounts / `SubFs` trait) + iterators (`new_iterator`).
-- **Plan 3** — `.pak` **write** (`w_open_file`: deflate+encrypt, oracle = round-trip) + `cache` +
-  `fs_guider` (each preceded by an idalib recon task — behavior not yet decompiled).
-- **Plan 4** — **direct-call oracle harness** (wine drives the ORIGINAL `mll_fs.dll`, thiscall +
-  STLport args) → goldens → Rust replay, to pin iteration order / `fs_path`/`mask` edges (open
-  questions at the end of `crates/mll_fs/recon/RECON.md`). Then the ledger is 131/131 `done`.
+**B) Next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
+**proven Rust module template** (layout, tests, oracle, portmap, direct-call harness). Start
+`git checkout -b feat/<m>`, recon (idalib), `superpowers:writing-plans`.
 
-**C) Next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
-**proven Rust module template** (layout, tests, oracle, portmap). Start `git checkout -b feat/<m>`,
-recon (idalib), `superpowers:writing-plans`.
+**Small `mll_fs` follow-ups (optional, low-value — in `oracle/portmap.json` caveats):** exact
+`date()` `__int64` representation; extend the direct-call harness to `mask`/iteration order (needs
+STLport `basic_string` construction — heavier; already covered by recon + central-dir-order tests).
 
-## How `mll_fs` read path was done (reuse this recipe)
-Recon in `crates/mll_fs/recon/RECON.md`. The winning insight: the `.pak` read path is **standard
-ZIP (ZipCrypto + method 0/8 deflate)**, and `Data_unpacked/` is **byte-exact ground truth**, so the
-primary oracle needs no VM/Frida/original-DLL — read an entry and byte-compare. Inflate via
-`miniz_oxide` (deterministic decode = byte-identical to zlib).
+## How `mll_fs` was done (reuse this recipe)
+Recon in `crates/mll_fs/recon/RECON.md`. Insights: the `.pak` read path is **standard ZIP
+(ZipCrypto + method 0/8 deflate)** and `Data_unpacked/` is **byte-exact ground truth** → primary
+oracle needs no VM/original-DLL. `.pak` is **read-only** (`zip_sub_fs` writes throw). The
+**direct-call oracle works**: a mingw harness `LoadLibrary`s the original `mll_fs.dll` under wine and
+calls `fs_path(const char*)` (thiscall), reading the normalized STLport string back at object
+offset 0 (`[begin][end]`) — used to confirm `fs_path` vs the original (14 goldens, pure-Rust replay).
 
 ---
 
 # ✅ DONE (context / reference)
 
-## mll_fs — Rust read path (branch `feat/mll_fs`, not merged)
-`crates/mll_fs/` — cargo crate, pure safe Rust. Modules: `crc32`, `zipcrypto` (PKWARE), `inflate`
-(`miniz_oxide`), `zip_archive` (central-dir parse), `pak` (open/read/exists/size), `fs_path`
-(normalization + components), `mask` (DOS mask→regex). **`cargo test` green (9 tests)** incl. the
-byte-exact `data_unpacked_oracle` = **203/203** of `kdr_scripts.pak`, sabotage-checked;
-`fmt`/`clippy -D warnings` clean. Ledger `oracle/portmap.json` (read-path exports `done`, rest under
-`todo_classes` for Plans 2–4). Recon: `recon/RECON.md`. ABI map: `oracle/map/mll_fs.json`.
+## mll_fs — FULLY ported (branch `feat/mll_fs`, not merged)
+`crates/mll_fs/` — cargo crate, pure safe Rust (`#![forbid(unsafe_code)]`). **All classes:**
+`crc32`, `zipcrypto` (PKWARE), `inflate` (`miniz_oxide`), `zip_archive`, `pak` (read; +read-only
+`SubFs` w/ CI lookup + central-dir iteration), `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk
++ iterator), `file_id`, `system` (mounts/resolve/iterate), `cache`, `fs_guider`. **`cargo test`
+green (14 suites)**: byte-exact `data_unpacked_oracle` **203/203** (sabotage-checked) · `hdd`
+(real temp-dir) · `system`/`cache`/`file_id` (behavioral) · **`direct_call_replay`** (our `FsPath`
+vs the ORIGINAL `mll_fs.dll`, 14 goldens). `fmt`/`clippy -D warnings` clean. Ledger
+`oracle/portmap.json` (per-class status + caveats). Direct-call harness: `oracle/harness/direct_call/`.
+Recon: `recon/RECON.md`. ABI map: `oracle/map/mll_fs.json`.
 
 ## Options faithful reconstruction (C++, merged to main)
 `Options/faithful/` — finished C++ project (config, mod_scan CP1251, video_modes; Win32 UI; CMake
