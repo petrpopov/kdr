@@ -48,7 +48,14 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         // width (number or '*')
         let mut width: usize = 0;
         if i < b.len() && b[i] == b'*' {
-            width = take_int(args, &mut ai).max(0) as usize;
+            // C: a negative `*` width means left-justify with abs(width).
+            let w = take_int(args, &mut ai);
+            if w < 0 {
+                minus = true;
+                width = w.unsigned_abs() as usize;
+            } else {
+                width = w as usize;
+            }
             i += 1;
         } else {
             while i < b.len() && b[i].is_ascii_digit() {
@@ -61,7 +68,9 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         if i < b.len() && b[i] == b'.' {
             i += 1;
             if i < b.len() && b[i] == b'*' {
-                prec = Some(take_int(args, &mut ai).max(0) as usize);
+                // C: a negative `.*` precision is treated as if the precision were omitted.
+                let p = take_int(args, &mut ai);
+                prec = if p < 0 { None } else { Some(p as usize) };
                 i += 1;
             } else {
                 let mut p = 0usize;
@@ -82,13 +91,11 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         let conv = b[i] as char;
         i += 1;
         let body = format_one(conv, args, &mut ai, plus, space, alt, prec);
-        out.push_str(&pad(
-            body,
-            width,
-            minus,
-            zero && !minus && prec.is_none(),
-            conv,
-        ));
+        // The `0` flag is ignored when a precision is given ONLY for integer conversions
+        // (C99 §7.19.6.1). For floats (`f F e E g G`) the `0` flag still applies with precision.
+        let is_int_conv = matches!(conv, 'd' | 'i' | 'u' | 'x' | 'X' | 'o');
+        let zero_pad = zero && !minus && (!is_int_conv || prec.is_none());
+        out.push_str(&pad(body, width, minus, zero_pad, conv));
     }
     out
 }
@@ -101,6 +108,18 @@ fn take_int(args: &[Arg], ai: &mut usize) -> i64 {
     };
     *ai += 1;
     v
+}
+
+/// Apply a C integer precision to a bare digit string (no sign/prefix).
+///
+/// C99 §7.19.6.1: for `d i o u x X`, precision is the *minimum* number of digits — shorter results
+/// are zero-padded on the left. Converting a zero value with precision `0` yields *no* digits.
+fn apply_int_prec(digits: String, prec: Option<usize>) -> String {
+    match prec {
+        Some(0) if digits == "0" => String::new(),
+        Some(p) if digits.len() < p => format!("{}{}", "0".repeat(p - digits.len()), digits),
+        _ => digits,
+    }
 }
 
 fn format_one(
@@ -126,7 +145,8 @@ fn format_one(
     match conv {
         'd' | 'i' => {
             let v = take_int(args, ai);
-            format!("{}{}", sign(v < 0), v.unsigned_abs())
+            let digits = apply_int_prec(v.unsigned_abs().to_string(), prec);
+            format!("{}{}", sign(v < 0), digits)
         }
         'u' => {
             let v = match args.get(*ai) {
@@ -135,7 +155,7 @@ fn format_one(
                 _ => 0,
             };
             *ai += 1;
-            v.to_string()
+            apply_int_prec(v.to_string(), prec)
         }
         'x' | 'X' | 'o' => {
             let v = match args.get(*ai) {
@@ -149,6 +169,7 @@ fn format_one(
                 'X' => format!("{v:X}"),
                 _ => format!("{v:o}"),
             };
+            let s = apply_int_prec(s, prec);
             let pfx = if alt && v != 0 {
                 match conv {
                     'x' => "0x",
@@ -189,7 +210,16 @@ fn format_one(
             };
             *ai += 1;
             match prec {
-                Some(p) if p < s.len() => s[..p].to_string(),
+                // Precision truncates to at most `p` BYTES (C counts bytes), but we must never slice
+                // through a UTF-8 char: back off to the largest char-boundary offset ≤ p so a
+                // multi-byte (e.g. Cyrillic) string can't crash the formatter.
+                Some(p) if p < s.len() => {
+                    let mut end = p;
+                    while end > 0 && !s.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    s[..end].to_string()
+                }
                 _ => s,
             }
         }

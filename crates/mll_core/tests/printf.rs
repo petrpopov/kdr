@@ -38,3 +38,30 @@ fn star_width_precision() {
     assert_eq!(sprintf("%*d", &[Arg::I64(5), Arg::I64(42)]), "   42");
     assert_eq!(sprintf("%.*f", &[Arg::I64(2), Arg::F64(3.14159)]), "3.14");
 }
+
+#[test]
+fn integer_precision() {
+    // Precision on integers = minimum number of digits (zero-padded).
+    assert_eq!(sprintf("%.3d", &[Arg::I64(5)]), "005");
+    // Zero value with precision 0 → no digits at all.
+    assert_eq!(sprintf("%.0d", &[Arg::I64(0)]), "");
+    // Width applies to the precision-padded digits (space-filled, not zero).
+    assert_eq!(sprintf("%5.3d", &[Arg::I64(5)]), "  005");
+    // Precision applies to hex digits too.
+    assert_eq!(sprintf("%.4x", &[Arg::I64(255)]), "00ff");
+}
+
+#[test]
+fn float_zero_flag_with_precision() {
+    // The `0` flag still zero-pads floats even when a precision is given.
+    assert_eq!(sprintf("%08.2f", &[Arg::F64(3.14159)]), "00003.14");
+}
+
+#[test]
+fn string_precision_utf8_no_panic() {
+    // A byte precision that would slice through a multi-byte char must not panic; it backs off to
+    // the largest valid char boundary ≤ p (here 2 bytes → "h", since "é" starts at byte 1).
+    let got = sprintf("%.2s", &[Arg::Str("héllo".into())]);
+    assert_eq!(got, "h");
+    assert!("héllo".starts_with(&got));
+}
