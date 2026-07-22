@@ -55,10 +55,15 @@ int main() {
             got = reader.readFile(e.name);
         } catch (const std::exception& ex) {
             std::printf("READ-FAIL %s: %s\n", e.name.c_str(), ex.what());
-            ++fails; continue;
+            ++checked; ++fails; continue;
         }
-        std::vector<std::uint8_t> want = slurp(root / e.name);
         ++checked;
+        const fs::path wantPath = root / e.name;
+        if (!fs::exists(wantPath)) {   // a missing extraction must fail, not silently
+            std::printf("MISSING unpacked file: %s\n", e.name.c_str());
+            ++fails; continue;         // (esp. for 0-byte entries, where empty==empty would falsely match)
+        }
+        std::vector<std::uint8_t> want = slurp(wantPath);
         if (got != want) {
             std::size_t off = 0;
             while (off < got.size() && off < want.size() && got[off] == want[off]) ++off;
@@ -69,6 +74,9 @@ int main() {
     }
     std::printf("data_unpacked oracle: verified %d/%d entries of kdr_scripts.pak, %d mismatches\n",
                 checked - fails, checked, fails);
+    // Any failure fails the oracle FIRST — a systematic read failure must never be
+    // reported as "skipped". The skip code (2) is only for a genuinely empty archive.
+    if (fails != 0) return 1;
     if (checked == 0) { std::puts("no entries checked"); return 2; }
-    return fails == 0 ? 0 : 1;
+    return 0;
 }

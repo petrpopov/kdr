@@ -1,4 +1,5 @@
 #pragma once
+#include <regex>
 #include <string>
 
 namespace mllfs {
@@ -18,7 +19,7 @@ public:
     bool matches(const std::string& name) const;
 
 private:
-    std::string pattern_;   // the translated ECMAScript regex
+    std::regex regex_;      // compiled once at construction
     bool valid_ = true;
 };
 

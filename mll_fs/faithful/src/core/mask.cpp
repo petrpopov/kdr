@@ -36,10 +36,8 @@ Mask::Mask(const std::string& mask) {
             re += c; ++i;
         }
     }
-    pattern_ = re;
     try {
-        std::regex probe(pattern_, std::regex::ECMAScript);
-        (void)probe;
+        regex_.assign(re, std::regex::ECMAScript);   // compile once, reused by matches()
         valid_ = true;
     } catch (const std::regex_error&) {
         valid_ = false;
@@ -48,12 +46,7 @@ Mask::Mask(const std::string& mask) {
 
 bool Mask::matches(const std::string& name) const {
     if (!valid_) return false;
-    try {
-        std::regex re(pattern_, std::regex::ECMAScript);
-        return std::regex_match(name, re);
-    } catch (const std::regex_error&) {
-        return false;
-    }
+    return std::regex_match(name, regex_);
 }
 
 } // namespace mllfs

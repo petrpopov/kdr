@@ -6,6 +6,7 @@ namespace mllfs {
 
 std::vector<std::uint8_t> inflateRaw(const std::uint8_t* data, std::size_t size,
                                      std::size_t expectedOut) {
+    if (expectedOut == 0) return {};   // empty entry: no output buffer to hand to tinfl
     std::vector<std::uint8_t> out(expectedOut);
     // flags = 0  => raw DEFLATE (no zlib header, no adler32). Matches ZIP method 8.
     std::size_t n = tinfl_decompress_mem_to_mem(
