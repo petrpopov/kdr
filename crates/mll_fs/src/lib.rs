@@ -11,4 +11,7 @@ pub mod pak;
 pub mod fs_path;
 pub mod mask;
 
-// Re-exports are added as each module gains its public type (see per-module tasks).
+pub use fs_path::FsPath;
+pub use mask::Mask;
+pub use pak::PakReader;
+pub use zip_archive::ZipEntry;
