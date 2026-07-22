@@ -126,9 +126,78 @@ Host-specific (NOT in core): STLport `basic_string`/`auto_ptr`/streambuf plumbin
 the `system`/`hdd_sub_fs` mount machinery — reimplemented cleanly with the standard library.
 The exact STLport-mangled export ABI is a later Track-A-completeness task (see faithful README).
 
-## Open questions for the direct-call oracle (Task 10)
+## Open questions for the direct-call oracle (Plan 4)
 1. Is the path truly lowercased (confirm the tolower facet is applied)?
 2. Are empty components from `//` collapsed, or kept?
 3. `.`/`..` — literal components or collapsed?
-4. Iteration order from `new_iterator` (central-directory order vs sorted?).
+4. Iteration order from `new_iterator` (zip = central-directory order; hdd = OS readdir order).
 5. `file_exists` on a directory name (with/without trailing `/`).
+
+---
+
+## Recon addendum — full class surface (Plans 2–4, decompiled 2026-07-22)
+
+### `hdd_sub_fs` — plain disk filesystem
+- **ctor(root: string):** stores `root`, lowercases + `\`→`/`, and appends `/` if not already
+  present. So the mount root always ends with `/`.
+- **`translate(fs_path) → root + fs_path.to_str()`** (private): maps a virtual path to a real disk
+  path. Every op below runs on the translated path.
+- **`file_exists`** = `findfirst64i32(translate) != -1` → std::fs::metadata exists.
+- **`file_size`/`date`/`is_dir`/`is_readonly`** = query the real file's `_finddata` (size, mtime,
+  `_A_SUBDIR`, `_A_RDONLY`). → std::fs::metadata.
+- **`r_open_file(path, bool)`** = open `translate` as `ifstream`; **throw `fs_stream_fail`
+  ("fs: can't create input file stream")** if not good. → read file bytes / error.
+- **`w_open_file(path, bool append)`** = open `translate` as `ofstream` (mode out, or out|app when
+  the bool is set); **throw `fs_stream_fail` ("fs: can't create output file stream")** on failure.
+- **`make_dir`/`delete_file`** = real mkdir / remove on `translate`.
+- **`new_iterator(dir)`** = `hdd_sub_fs_iter`: `findfirst(translate(dir)/*)`, **skips `.` and `..`**,
+  `operator++` = `findnext` (also skipping `.`/`..`); `get_id` = `file_id(this, dir + '/' + found)`.
+  → `std::fs::read_dir` (OS order).
+- **`disk_path`** = the mount root; **`system_readonly`** = false (disk is writable).
+
+### `zip_sub_fs` — mounted `.pak` (READ-ONLY)
+- **`w_open_file` / `delete_file` / `make_dir` all THROW `fs_zip_restrictions`** ("fs: can't
+  write into archive" / "can't delete file in archive" / etc.). A pak is read-only; there is **no
+  pak writer to implement** — reproduce the read-only error.
+- **`new_iterator(dir)`** = `zip_sub_fs_iter` over central-directory entries under the `dir` prefix,
+  **in central-directory order** (deterministic, = `unzip -l` order). `system_readonly` = true.
+- **`is_dir`/`date`/`file_size`/`file_exists`** = central-directory lookup by the normalized path.
+  ⚠️ Entry names are stored **mixed-case** but `fs_path` **lowercases** → the zip lookup is
+  effectively **case-insensitive** (index by lowercased entry name for `fs_path`-keyed queries;
+  keep the exact-name index for the byte-exact read oracle).
+
+### `file_id` — `(sub_fs*, fs_path)` pair; string accessors are pure (operate on `to_str()`)
+- **`path`** = full normalized path. **`name`** = substring after the **last** `/`.
+- **`fname`** = `name` up to the **FIRST** `.` (so `a.b.c` → `a`). **`ext`** = after the **FIRST**
+  `.` (so `a.b.c` → `b.c`; empty string `""` if no dot).
+- **`dir`** = substring `[0 .. last '/' inclusive]` (`""` if no `/`).
+- **`file_size`/`date`/`is_dir`/`is_readonly`/`disk_path`** = delegate to the held `sub_fs`.
+- **`sub_fs`** = the held sub-fs pointer.
+
+### `system` — top-level VFS singleton (mounts a tree of sub-filesystems)
+- **`instance`/`make_fs`/`destroy_fs`** = classic singleton (make = `new system`). In Rust: an
+  **owned `System`** value, not a global singleton (idiomatic, testable).
+- Holds a directory tree of mounted sub-filesystems; resolves a path to the mount that owns it,
+  reads/queries/iterates through it. (Internal tree structure = impl detail, no external
+  byte-exact ground truth → reimplement the **observable** behavior: mount, resolve, read, iterate.)
+
+### `cache` — file_id cache keyed by path
+- **`single_query_stored(path)`** = hash-bucket lookup returning the cached `file_id` for `path`,
+  or an empty `file_id` on miss (and clears the bucket list). **`add_single_query(file_id)`** /
+  **`drop_file(file_id)`** / **`clear_all()`** manage it. The exact hash/bucket layout is an
+  internal detail (no external ground truth) → reimplement as a **`HashMap<path, FileId>`** memo
+  (same observable behavior).
+
+### `fs_guider` — directory-tree navigator over `system`'s mount tree
+- **ctor(fs_path)** starts at the system root; **`_search`/`next`/`is_done`/`item`** walk the
+  mounted directory tree matching the path components (uses `system::instance()` internally +
+  `fs_path::const_iterator`). Observable behavior: enumerate the directories/files a path resolves
+  to across mounts. Reimplement functionally over the `System` mounts.
+
+### Verification per class (no byte-exact ground truth beyond the read path)
+- `hdd_sub_fs` (+iter), `file_id` delegating accessors: **real temp-directory** ground truth.
+- `file_id` string accessors, `fs_path`, `mask`: recon-grounded unit tests.
+- `zip` iteration: **central-directory order** = `unzip -l` order (ground truth).
+- `system`/`cache`/`fs_guider`: behavioral unit tests (internal structures aren't externally
+  observable). The **direct-call oracle (Plan 4)** would additionally confirm observable outputs
+  vs the original DLL — additive.
