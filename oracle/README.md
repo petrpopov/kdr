@@ -70,6 +70,23 @@ Frida **can** instrument the emulated x86 `Options.exe`. The working setup:
 - The Frida agent reads the produced cfg **in-guest** and returns it over RPC (no shared FS
   needed). `save()` writes to `%APPDATA%\KDRemaster\system.cfg`.
 
+### No VM for day-to-day work — and a VM-free capture option
+
+**The VM is only needed to (re)capture goldens, which is rare.** Stage 3 (replay) — the check
+that runs on every build — uses **no VM and no Frida**: it links our `Config` and diffs against
+the committed goldens. Nothing in the normal build/test/CI loop touches Parallels or Frida.
+
+**Capture without the VM (wine on the Mac host) — works, but flaky.** The same x86
+`frida-server` runs under wine on the Mac (`wine frida-server-…-windows-x86.exe -l 127.0.0.1:27042`),
+Mac frida connects to `127.0.0.1:27042`, and `Options.exe` + `stlport.dll` + `msvcr110.dll` in a
+wine dir capture correctly — a full run reproduced the committed goldens **byte-for-byte**.
+BUT frida-on-wine is **intermittent**: some batches abort at spawn, and individual setter calls
+occasionally drop (a captured value silently falls back to its default). So wine is fine for a
+quick VM-free capture **if you verify it** (capture twice and `diff -r` the runs, or diff against a
+known-good set); for an *authoritative* capture prefer the Parallels guest (rock-solid,
+deterministic) or a native x86 Windows CI runner. The Parallels guest is therefore the
+**reference** capture env, not a hard runtime dependency.
+
 ## Scope & conventions
 
 - **Ops captured:** `defaults`, `set_save`. **`load_save` is deferred** — the mapped `load`
