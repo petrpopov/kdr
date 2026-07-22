@@ -1,0 +1,92 @@
+{
+  "module": "mll_fs",
+  "source_of_truth": "this file — the mangled original export is the stable key that kdgame.exe imports by; maps original export -> our Rust symbol -> oracle -> status. Used to (a) translate kdgame's calls when porting it, (b) track completeness (all 131 exports).",
+  "image_base": "0x10000000",
+  "exports": [
+    {
+      "mangled": "?r_open_file@zip_sub_fs@fs@mll@@UBE?AV?$auto_ptr@V?$basic_istream@DV?$char_traits@D@_STL@@@_STL@@@_STL@@ABVfs_path@23@_N@Z",
+      "demangled": "zip_sub_fs::r_open_file(const fs_path&, bool) const -> auto_ptr<istream>",
+      "rva": "0xFF30",
+      "ours": "mll_fs::pak::PakReader::read (crates/mll_fs/src/pak.rs)",
+      "call_note": "args fs_path(name)+bool -> &str; returns Vec<u8> instead of a stream (the caller's istream::read becomes a read from the Vec)",
+      "oracle": "data_unpacked_oracle",
+      "status": "done"
+    },
+    {
+      "mangled": "?file_size@zip_sub_fs@fs@mll@@UBEIABVfs_path@23@@Z",
+      "demangled": "zip_sub_fs::file_size(const fs_path&) const -> unsigned",
+      "rva": "0xFCF0",
+      "ours": "mll_fs::pak::PakReader::file_size",
+      "call_note": "returns Option<u32> (None for dir/absent); original returns 0 when absent",
+      "oracle": "pak_read",
+      "status": "done"
+    },
+    {
+      "mangled": "?file_exists@zip_sub_fs@fs@mll@@UBE_NABVfs_path@23@@Z",
+      "demangled": "zip_sub_fs::file_exists(const fs_path&) const -> bool",
+      "rva": "0xFC70",
+      "ours": "mll_fs::pak::PakReader::file_exists",
+      "oracle": "pak_read",
+      "status": "done"
+    },
+    {
+      "mangled": "??0zip_sub_fs@fs@mll@@QAE@ABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@0@Z",
+      "demangled": "zip_sub_fs::zip_sub_fs(const basic_string& path, const basic_string& password)",
+      "rva": "0xF3F0",
+      "ours": "mll_fs::pak::PakReader::open_file / PakReader::new",
+      "call_note": "(pak path, password); STL strings -> &str",
+      "oracle": "pak_read / data_unpacked_oracle",
+      "status": "done"
+    },
+    {
+      "mangled": "??0fs_path@fs@mll@@QAE@PBD@Z",
+      "demangled": "fs_path::fs_path(const char*)",
+      "rva": "0x49C0",
+      "ours": "mll_fs::FsPath::new",
+      "oracle": "fs_path",
+      "status": "done"
+    },
+    {
+      "mangled": "?to_str@fs_path@fs@mll@@QBEABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@XZ",
+      "demangled": "fs_path::to_str() const -> const basic_string&",
+      "rva": "0x4B80",
+      "ours": "mll_fs::FsPath::to_str",
+      "oracle": "fs_path",
+      "status": "done"
+    },
+    {
+      "mangled": "??0mask_regex@fs@mll@@QAE@ABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@@Z",
+      "demangled": "mask_regex::mask_regex(const basic_string&)",
+      "rva": "0x8020",
+      "ours": "mll_fs::Mask::new",
+      "oracle": "mask",
+      "status": "done"
+    },
+    {
+      "mangled": "?is_valid@mask_regex@fs@mll@@QAE_NABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@@Z",
+      "demangled": "mask_regex::is_valid(const basic_string&) -> bool",
+      "rva": "0x8F30",
+      "ours": "mll_fs::Mask::is_valid",
+      "oracle": "mask",
+      "status": "done"
+    }
+  ],
+  "todo_classes": [
+    "zip_sub_fs::{date, new_iterator (dir iteration), w_open_file (write), delete_file, make_dir, is_dir edges, disk_path, system_readonly}",
+    "hdd_sub_fs (+_iter) — plain disk filesystem",
+    "file_id — identity/metadata (path/name/fname/ext/dir/disk_path/file_size/date/is_dir/is_readonly, eq/ord)",
+    "cache — query cache (add_single_query/single_query_stored/drop_file/clear_all)",
+    "fs_guider — role TBD (recon)",
+    "system — top-level VFS singleton (instance/make_fs/destroy_fs/mount)",
+    "iterators — sub_fs_iter / zip_sub_fs_iter / hdd_sub_fs_iter",
+    "fs_path — remaining API (const_iterator begin/end/++/--/==, operator+=, back/front accessors)"
+  ],
+  "plans": {
+    "done": "Plan 1 — read path + fs_path + mask (this crate)",
+    "next": [
+      "Plan 2 — hdd_sub_fs + file_id + system + iterators",
+      "Plan 3 — zip write (w_open_file) + cache + fs_guider (recon-first)",
+      "Plan 4 — direct-call oracle harness (wine) for iteration/write/edges"
+    ]
+  }
+}
