@@ -1,0 +1,9 @@
+[package]
+name = "mll_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Faithful cross-platform reimplementation of the KDR engine's mll_core (utils/io) + idiomatic debug/log/report service"
+
+[dependencies]
