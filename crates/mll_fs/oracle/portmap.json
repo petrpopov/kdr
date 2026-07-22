@@ -69,11 +69,17 @@
       "status": "done (functional)"
     }
   ],
-  "caveats": [
-    "date() returns a unix timestamp (disk mtime / DOS-time->unix for zip). The original returns a raw __int64 datetime; the exact representation may differ (low-value, no external oracle).",
-    "Direct-call goldens currently cover fs_path; mask and iteration ORDER are covered by recon-grounded + central-directory-order tests. Extending the wine harness to those needs STLport basic_string construction (heavier) — a possible future addition."
-  ],
+  "remaining_verification": {
+    "note": "All classes are IMPLEMENTED and tested; these behaviors are verified by recon-grounded / real-fs / central-dir-order tests but not YET confirmed value-for-value against the original DLL. The full direct-call oracle closes this.",
+    "plan": "docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md",
+    "items": [
+      "date(): our unix timestamp vs the original's __int64 — resolve exactly via direct-call (hdd date is likely already exact = unix mtime).",
+      "mask matching, zip/hdd file_exists/size/is_dir: capture exact goldens by driving the original methods (needs STLport basic_string arg construction, ctor @ stlport.dll RVA 0x6F40).",
+      "iteration order: currently central-directory-order test; optionally confirm via new_iterator + sub_fs_iter (hardest — auto_ptr + virtual dispatch)."
+    ]
+  },
   "plans": {
-    "done": ["Plan 1 read path", "Plan 2 hdd/file_id/system/iterators", "Plan 3 write(read-only)/cache/fs_guider", "Plan 4 direct-call oracle (fs_path)"]
+    "done": ["Plan 1 read path", "Plan 2 hdd/file_id/system/iterators", "Plan 3 write(read-only)/cache/fs_guider", "Plan 4 direct-call oracle (fs_path)"],
+    "next": "Full direct-call oracle (STLport-arg harness) — docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md"
   }
 }

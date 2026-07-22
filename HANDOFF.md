@@ -38,25 +38,28 @@ no ABI constraint). **📖 Authoritative spec:**
   `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk), `zip_sub_fs` (read-only `SubFs`), `file_id`,
   `system`, `cache`, `fs_guider`, iterators. **14 test suites green** incl. byte-exact oracle
   **203/203** + **direct-call oracle** (our `FsPath` vs the ORIGINAL `mll_fs.dll` under wine, 14
-  goldens). On branch `feat/mll_fs`, **not merged**. The C++ first pass was removed.
+  goldens). **Merged to `main` + pushed** (`94d7bd1`). The C++ first pass was removed.
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
-`main` clean/pushed; **`feat/mll_fs` holds the Rust mll_fs — not yet merged/pushed.**
+`main` clean/pushed with everything (Options C++ + mll_fs Rust + workspace).
 
 ---
 
-# ▶ NEXT SESSION
+# ▶ NEXT SESSION (chosen by the user)
 
-**A) Finish `feat/mll_fs`** — `mll_fs` is **fully ported (all classes) and green**, not merged. If
-happy → `superpowers:finishing-a-development-branch` (merge `main` + push).
+**⭐ A) Full direct-call oracle for `mll_fs` — the plan is written and self-contained:**
+`docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md`. Extend the working harness to
+**construct STLport `basic_string` args** (ctor exported by `stlport.dll` @ RVA `0x6F40`, takes
+`const char* + const allocator&`; allocator is empty → pass a dummy ptr; read results via `c_str`
+@ `0x8DD0`) so it can drive the ORIGINAL DLL's **object methods** and capture **exact goldens** for
+`mask_regex::is_valid` (match), `zip_sub_fs`/`hdd_sub_fs` `file_exists/size/is_dir/date`, and
+(optionally) iteration order. This **resolves the `date()` question exactly** and confirms the whole
+observable surface value-for-value vs the original — the principled completion of the oracle. All
+method RVAs + mangled names are in the plan (no re-recon needed). Do it on `feat/mll_fs-oracle-full`.
 
-**B) Next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
+**B) Or next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
 **proven Rust module template** (layout, tests, oracle, portmap, direct-call harness). Start
 `git checkout -b feat/<m>`, recon (idalib), `superpowers:writing-plans`.
-
-**Small `mll_fs` follow-ups (optional, low-value — in `oracle/portmap.json` caveats):** exact
-`date()` `__int64` representation; extend the direct-call harness to `mask`/iteration order (needs
-STLport `basic_string` construction — heavier; already covered by recon + central-dir-order tests).
 
 ## How `mll_fs` was done (reuse this recipe)
 Recon in `crates/mll_fs/recon/RECON.md`. Insights: the `.pak` read path is **standard ZIP
@@ -70,7 +73,7 @@ offset 0 (`[begin][end]`) — used to confirm `fs_path` vs the original (14 gold
 
 # ✅ DONE (context / reference)
 
-## mll_fs — FULLY ported (branch `feat/mll_fs`, not merged)
+## mll_fs — FULLY ported (merged to `main`)
 `crates/mll_fs/` — cargo crate, pure safe Rust (`#![forbid(unsafe_code)]`). **All classes:**
 `crc32`, `zipcrypto` (PKWARE), `inflate` (`miniz_oxide`), `zip_archive`, `pak` (read; +read-only
 `SubFs` w/ CI lookup + central-dir iteration), `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk
