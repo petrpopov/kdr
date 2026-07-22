@@ -163,4 +163,50 @@ mod tests {
 
         assert_eq!(w.as_bytes(), exp.as_bytes());
     }
+
+    /// Regression test: `class_index` in the RLE table must be the class's POSITION in the type
+    /// table (first-appearance order), not the raw `ClassId`. Sequence is class 5, then class 2,
+    /// then class 5 again — so the type table is `[5, 2]` (positions 0 and 1) while the raw
+    /// `ClassId`s are 5 and 2. If `store` wrote raw ClassIds instead of type-table positions, this
+    /// test would fail (and would also index out of bounds against a 2-entry name table).
+    #[test]
+    fn store_rle_uses_type_table_position_not_raw_class_id() {
+        let mut repo = Repository::new("seq");
+        repo.add_object(Box::new(RawPersistent::new(5, vec![0x01])));
+        repo.add_object(Box::new(RawPersistent::new(2, vec![0x02, 0x02])));
+        repo.add_object(Box::new(RawPersistent::new(5, vec![0x03, 0x03, 0x03])));
+
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |cid| match cid {
+            5 => "[Five]",
+            2 => "[Two]",
+            _ => "[?]",
+        });
+
+        let mut exp = ObinStream::new();
+        exp.write_cstr("seq"); // tag
+        exp.write_u32(0); // version.major (REPO_VERSION = {0,2})
+        exp.write_u32(2); // version.minor
+        exp.write_u32(2); // num_classes
+        exp.write_cstr("[Five]"); // type table[0] = class 5 (first appearance)
+        exp.write_cstr("[Two]"); // type table[1] = class 2 (second appearance)
+        exp.write_u32(3); // num_objects
+                          // class-index table (RLE), by TYPE-TABLE POSITION, not raw ClassId:
+                          // object0=class5=pos0 run1, object1=class2=pos1 run1, object2=class5=pos0 run1
+        exp.write_u32(0);
+        exp.write_u32(1);
+        exp.write_u32(1);
+        exp.write_u32(1);
+        exp.write_u32(0);
+        exp.write_u32(1);
+        // object blobs: [len][bytes]
+        exp.write_u32(1);
+        exp.write_bytes(&[0x01]);
+        exp.write_u32(2);
+        exp.write_bytes(&[0x02, 0x02]);
+        exp.write_u32(3);
+        exp.write_bytes(&[0x03, 0x03, 0x03]);
+
+        assert_eq!(w.as_bytes(), exp.as_bytes());
+    }
 }
