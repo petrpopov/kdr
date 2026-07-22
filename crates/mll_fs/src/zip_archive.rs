@@ -2,9 +2,9 @@
 
 #[derive(Debug, Clone)]
 pub struct ZipEntry {
-    pub name: String,           // as stored (forward slashes; dirs end with '/')
-    pub method: u16,            // 0 = stored, 8 = deflate
-    pub flags: u16,             // bit 0 => ZipCrypto-encrypted, bit 3 => data descriptor
+    pub name: String, // as stored (forward slashes; dirs end with '/')
+    pub method: u16,  // 0 = stored, 8 = deflate
+    pub flags: u16,   // bit 0 => ZipCrypto-encrypted, bit 3 => data descriptor
     pub crc32: u32,
     pub comp_size: u32,
     pub uncomp_size: u32,

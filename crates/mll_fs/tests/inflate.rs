@@ -2,7 +2,9 @@ use mll_fs::inflate::inflate_raw;
 
 #[test]
 fn roundtrip() {
-    let orig: Vec<u8> = "The quick brown fox jumps over the lazy dog.\n".repeat(4).into_bytes();
+    let orig: Vec<u8> = "The quick brown fox jumps over the lazy dog.\n"
+        .repeat(4)
+        .into_bytes();
     // raw DEFLATE (wbits=-15) of `orig`, produced by Python zlib.
     let comp: [u8; 49] = [
         0x0b, 0xc9, 0x48, 0x55, 0x28, 0x2c, 0xcd, 0x4c, 0xce, 0x56, 0x48, 0x2a, 0xca, 0x2f, 0xcf,

@@ -4,12 +4,12 @@
 #![forbid(unsafe_code)]
 
 pub mod crc32;
-pub mod zipcrypto;
-pub mod inflate;
-pub mod zip_archive;
-pub mod pak;
 pub mod fs_path;
+pub mod inflate;
 pub mod mask;
+pub mod pak;
+pub mod zip_archive;
+pub mod zipcrypto;
 
 pub use fs_path::FsPath;
 pub use mask::Mask;

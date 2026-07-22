@@ -7,7 +7,10 @@ use regex::Regex;
 const WILD_CLASS: &str = r"[a-zA-Z0-9_`~!@#$%^&.{}() -]";
 
 fn is_escaped(c: char) -> bool {
-    matches!(c, '[' | ']' | '\\' | '+' | '{' | '}' | '|' | '^' | '.' | '-' | '$')
+    matches!(
+        c,
+        '[' | ']' | '\\' | '+' | '{' | '}' | '|' | '^' | '.' | '-' | '$'
+    )
 }
 
 pub struct Mask {
@@ -40,7 +43,9 @@ impl Mask {
         }
         // Anchor for a full-name match.
         let anchored = format!("^(?:{re})$");
-        Mask { regex: Regex::new(&anchored).ok() }
+        Mask {
+            regex: Regex::new(&anchored).ok(),
+        }
     }
 
     pub fn is_valid(&self) -> bool {

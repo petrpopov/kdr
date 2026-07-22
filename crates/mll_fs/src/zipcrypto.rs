@@ -11,7 +11,11 @@ pub struct ZipCrypto {
 
 impl ZipCrypto {
     pub fn new(password: &[u8]) -> Self {
-        let mut z = ZipCrypto { k0: 0x1234_5678, k1: 0x2345_6789, k2: 0x3456_7890 };
+        let mut z = ZipCrypto {
+            k0: 0x1234_5678,
+            k1: 0x2345_6789,
+            k2: 0x3456_7890,
+        };
         for &b in password {
             z.update(b);
         }

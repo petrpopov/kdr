@@ -26,8 +26,17 @@ impl PakReader {
     /// Parse the central directory of an in-memory archive.
     pub fn new(image: Vec<u8>, password: impl Into<String>) -> Result<Self, String> {
         let entries = parse_central_directory(&image)?;
-        let index = entries.iter().enumerate().map(|(i, e)| (e.name.clone(), i)).collect();
-        Ok(PakReader { image, password: password.into(), entries, index })
+        let index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.name.clone(), i))
+            .collect();
+        Ok(PakReader {
+            image,
+            password: password.into(),
+            entries,
+            index,
+        })
     }
 
     /// Load a `.pak` from disk.
@@ -49,12 +58,16 @@ impl PakReader {
     }
 
     pub fn file_size(&self, name: &str) -> Option<u32> {
-        self.find(name).filter(|e| !e.is_dir()).map(|e| e.uncomp_size)
+        self.find(name)
+            .filter(|e| !e.is_dir())
+            .map(|e| e.uncomp_size)
     }
 
     /// Read one entry: decrypt (if encrypted) + inflate (if method 8) + CRC-32 verify.
     pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
-        let e = self.find(name).ok_or_else(|| format!("pak: entry not found: {name}"))?;
+        let e = self
+            .find(name)
+            .ok_or_else(|| format!("pak: entry not found: {name}"))?;
         if e.is_dir() {
             return Err(format!("pak: is a directory: {name}"));
         }

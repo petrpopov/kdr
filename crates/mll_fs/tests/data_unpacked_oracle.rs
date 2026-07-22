@@ -5,20 +5,32 @@ use mll_fs::pak::PakReader;
 use std::path::PathBuf;
 
 fn env_or(key: &str, dflt: &str) -> String {
-    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| dflt.to_string())
+    std::env::var(key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| dflt.to_string())
 }
 
 #[test]
 fn kdr_scripts_byte_exact() {
-    let pak_dir = env_or("KDR_PAK_DIR", "/Volumes/T7/Games/ParadiseCrackedRemaster/Data");
-    let unp_dir =
-        env_or("KDR_UNPACKED_DIR", "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked");
+    let pak_dir = env_or(
+        "KDR_PAK_DIR",
+        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
+    );
+    let unp_dir = env_or(
+        "KDR_UNPACKED_DIR",
+        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked",
+    );
     let pw = env_or("KDR_PAK_PASSWORD", "[removed]*******************");
 
     let pak = PathBuf::from(&pak_dir).join("kdr_scripts.pak");
     let root = PathBuf::from(&unp_dir).join("kdr_scripts");
     if !pak.exists() || !root.is_dir() {
-        eprintln!("skipped: paks unavailable ({}, {})", pak.display(), root.display());
+        eprintln!(
+            "skipped: paks unavailable ({}, {})",
+            pak.display(),
+            root.display()
+        );
         return; // env-gated skip: absent game data is not a failure
     }
 
@@ -60,7 +72,11 @@ fn kdr_scripts_byte_exact() {
             fails += 1;
         }
     }
-    eprintln!("data_unpacked oracle: {}/{} entries matched", checked - fails, checked);
+    eprintln!(
+        "data_unpacked oracle: {}/{} entries matched",
+        checked - fails,
+        checked
+    );
     assert_eq!(fails, 0, "{fails} mismatches");
     assert!(checked > 0, "no entries checked");
 }

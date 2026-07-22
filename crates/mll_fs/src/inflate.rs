@@ -11,7 +11,10 @@ pub fn inflate_raw(data: &[u8], expected_out: usize) -> Result<Vec<u8>, String> 
     }
     let out = decompress_to_vec(data).map_err(|e| format!("inflate: {e:?}"))?;
     if out.len() != expected_out {
-        return Err(format!("inflate: size mismatch (got {}, want {expected_out})", out.len()));
+        return Err(format!(
+            "inflate: size mismatch (got {}, want {expected_out})",
+            out.len()
+        ));
     }
     Ok(out)
 }
