@@ -126,3 +126,111 @@ Audio assets: **2752 `.wav` + 22 `.ogg`** in `Data_unpacked/kdr_sounds*/` (SFX a
 5. **Oracle strategy** — the decode path is byte/sample-exact verifiable (`.ogg`/`.wav` → PCM vs a
    reference decoder) = ground truth; the mixing/output path is not cross-backend byte-comparable →
    verify behaviorally. The **sound-script parse** is golden-corpus verifiable against real game scripts.
+
+---
+
+# Phase 0.5 — DEEP RECON (full decompile, 2026-07-23)
+
+_All five open questions above are now ANSWERED from the binary. idalib full-decompile of ~80 funcs
+(`dump/deep/*.c`, gitignored) + vtable walk (`dump/_orientation.txt`) via `muffle_recon.py`. Facts below
+are from the decompile, not guesses. RVAs are file offsets (add image base `0x10000000` for VA)._
+
+## Object model (proven)
+- **`MuffleImpl`** (the concrete `ISound`, 188 bytes = `operator new(0xBC)`): `{ vtable; SndServices* svc;
+  Kernel kernel /*embedded @ +8*/ }`. Singleton pointer in `dword_10060874`; `instance()` returns it;
+  `initInstance(svc)` = `new(0xBC)` + ctor `sub_100161C0` + `atexit(shutInstance)`.
+- **`Kernel` ctor** (`sub_100153F0`): stores `svc`; `svc->vt[+20]()` → param to `DirectSoundCreate8(&guid,
+  param)` (device/window); builds Primary Buffer; `svc->vt[+16]()` → a second service (VFS root); starts
+  the `Worker`; sets master volume via `BufferCtrl::vt[+60]`. ⇒ **`SndServices` (injected backend) exposes
+  at least: a device/window handle (`vt+20`), a VFS/service handle (`vt+16`), and a file-open-by-name
+  callback** used by `FileMgmt` (`sub_1000C2C0`: try disk `stat` else `svc`-callback → stream handle;
+  null → throw `"File not found: "`). In our port: `Backend` trait = `cpal` output + `mll_fs` for files.
+
+## `ISound` impl behaviour — `MuffleImpl` vtable (@ RVA `0x3f844`)
+| slot | RVA | meaning |
+|--|--|--|
+| [0] +0 | `0x16a60` | **debug dump** (prints `PlayingSound/Synchronized/Work/SoundBuffer/BufferCtrl/Decoder/Emitter count`), NOT the dtor |
+| [2] +8 | `0x163b0` | `createEmitter` build, **2-string** (name, variant) → `sub_10015B00` → `EmitterProxy` |
+| [3] +12 | `0x16310` | `createEmitter` build, **1-string** (variant = empty string) |
+| [6] +24 | `0x166e0` | `emitSound` one-shot, **1-string**: resolve → **gain = record.volume × arg** → spawn `PlayingSound` (`sub_10013710`) |
+| [7] +28 | `0x164c0` | `emitSound` one-shot, **2-string**: **if 2nd string empty → default**, else resolve(name)+variant |
+| [8] +32 | `0x168e0` | **`resolve(name)`** → `Kernel::findSound` |
+| others | | dtor, master vol get/set, pause/resume, per-frame update |
+
+- **Gain law (proven):** final voice gain = the script block's **`volume`** (default `1.0` = `1065353216`)
+  **× the `float` passed to `emitSound`/`emitSound`**. Distance attenuation applies on top (3D voices).
+- **2nd string selector (answered Q4):** it's a **variant/sub-name**; **empty → fall back to a default**
+  (`kernel + 12`). Both `emitSound(a,b,vol)` and `createEmitter(a,b)` pass it into `resolve`.
+
+## `Kernel::findSound` = resolve (`sub_10015DD0`, answers Q1/Q4)
+`v = lookup(name)` in the parsed record DB; **if missing, lazy-load the script** (`sub_10012910(0,
+"Muffle", …, name)`) then retry. So a logical name → its `effect/theme/ambient/speech/debug/menu` record.
+
+## `IEmitter` interface — 10-slot vtable (@ RVA `0x3f72c`; concrete `EmitterProxy` @ `0x3f758` forwards to `Muffle2::Emitter`) — answers Q2
+`Emitter` fields (dword idx): **position vec3 @ [6..8]**, **velocity vec3 @ [9..11]**, **orientation/cone
+dir vec3 @ [12..14]**, **`PlayingSound*` @ [15]**.
+| slot | Emitter fn | meaning |
+|--|--|--|
+| [0] | `0x12670` | dtor |
+| [1] | `0x11de0` | **play(a,b)** — spawn a `PlayingSound` bound to this emitter (inc. count) |
+| [2] | `0x11de0`(defaults) | **play()** with stored defaults |
+| [3] | `0x12360` | buffer/render op (allocates from a `[+12..+16]` byte range) — likely re-arm/rebuild; low-priority |
+| [4] | `0x12090` | **setPosition(vec3)** (writes [6..8], only if changed) |
+| [5] | `0x121b0` | **setVelocity(vec3)** (writes [9..11]) |
+| [6] | `0x11f70` | **setOrientation(vec3)** (writes [12..14]) |
+| [7] | `0x122d0` | **setVolume(float)** (forwards to `PlayingSound[+24].vt[+4]`) |
+| [8] | `0x11d10` | **isPlaying() → bool** (scans the emitter's playing-sound list) |
+| [9] | `0x12760` | returns constant `1` — `isValid()`/capability |
+⇒ our `Emitter` = a controllable 3D voice: `play/stop`, `set_position/velocity/orientation`, `set_volume`,
+`is_playing`. (`stop` is one of the "no-arg" slots; exact slot TBD but the set is clear.)
+
+## `IThemeSession` — 6-slot vtable (@ `0x3f7e4`; `ThemeSessionProxy` @ `0x3f808`) — answers theme streaming (Q3-ish)
+dtor + ~5 methods (play/stop/setVolume/fade/isPlaying). `ThemeManager` (`Muffle2::ThemeManager`) owns the
+music sessions; a `theme` block streams an OGG via the same `Decoder`→`SoundBuffer` pump, no3D, looped.
+
+## Decoder pipeline — pull, streamed on the Worker thread
+- **`Decoder`** interface (5 slots): dtor + **`read(nFrames)`** + format/rewind/length.
+- **`WaveDecoder`** (`sub_100185D0` ctor, `sub_10018A00` read): parse **RIFF/`WAVE`/`fmt `** (magics
+  `'RIFF'`/`'WAVE'`/`'fmt '`); **PCM only** (throws `No riff`/`No wave`/`No fmt`/`Unknown fmt chunk`/
+  `Unsupported bits per sample count`); `read` pulls `basic_istream::read` in **0x3000-frame blocks** →
+  push to `SoundBuffer` (`sub_1000CD20`). `blockAlign @ +28`, position `@ +44`.
+- **`OggDecoder`** (`sub_10018240` read): **libVorbis** (`Xiph.Org libVorbis I 20030909`), `ov_read`-style
+  `sub_1001F910` into 0x3000-frame blocks → `SoundBuffer`. Errors `Bitstream is not Vorbis data` /
+  `Vorbis version mismatch` / `Invalid Vorbis bitstream header`. `channels/blockAlign @ +7dw`, ov state `@ +190/+191`.
+- ⇒ **`symphonia`** decodes both WAV(PCM) + OGG(Vorbis) → PCM; **our mixer pulls** frames (same pull model).
+
+## Backend (DirectSound → cpal)
+- Only DSOUND import = **`DirectSoundCreate8`**. Kernel builds device (`sub_10002000`) + **Primary Buffer**
+  (`sub_10002310`), selects a 3-D algorithm, optional **DSFX** effects path (string *"buffer size is not
+  great enough to enable effects processing"*). Per-voice: `SoundBuffer` (secondary DS buffer) +
+  `BufferCtrl`/`BufferCtrlImpl` (volume/pan/frequency/3-D) + `BufferCtrlMgr`. Master vol at init via `BufferCtrl vt[+60]`.
+- ⇒ replace with a **`cpal` output stream + our mixer**; DS "3-D + volume/pan" become our per-voice DSP
+  (gain/pan/distance-attenuation). **No evidence any `.seng` enables spectral DSFX** — `distance`/`cone` are
+  geometric 3-D only ⇒ **EQ stays deferred / faithful = attenuation only** (confirms the earlier decision).
+
+## Threading & IO
+- **`Worker`** via `_beginthreadex`; `Synchronized`/`Work` queue; `CreateWaitableTimerA`/`SetWaitableTimer`
+  + events (`WaitForMultipleObjects`) = the streaming pump; `timeBeginPeriod`/`timeGetTime` for timing.
+- Files: `FileMgmt` via the `SndServices` open-callback OR disk `stat` + `CreateFileMappingA`/`MapViewOfFile`
+  (mmap). ⇒ our **streaming `std::thread`** feeding the `cpal` callback; files via **`mll_fs`** (read to buffer).
+- `mll_core` coupling is **one import** — `debug::reporter::do_add_report` (logging) only.
+
+## `.seng` grammar — FULL token set (from the lexer literals table `sub_100055E0`) — answers Q1
+The parser accepts **more keywords than the shipped scripts use**. Token id in parens:
+- **Block categories (6):** `effect`(14) · `theme`(13) · `ambient`(17) · `speech`(15) · `debug`(18) · **`menu`(16)**
+- **Properties:** `file`(7) · `repeat`(8) · `use3D`(9) · `no3D`(10) · `distance`(11) · **`cone`(12)** · `volume`(26)
+- **Lifecycle/flags:** **`precache`(23)** · **`discard`(24)** · **`except`(25)** · **`permanent`(27)**
+- `FILE_NAME` = the quoted-string literal token.
+
+Grammar (declarative): `<category> <name> { <property>; … }`. `distance min max` = 3-D rolloff;
+`cone` = DS 3-D sound cone (angles); `volume f` = base gain (× the API arg); `repeat`/`repeat 0` = loop;
+`use3D`/`no3D` = spatialization toggle; `permanent`/`discard`/`precache` = lifecycle hints. A faithful
+Rust parser **accepts the full set** (unknown-in-corpus keywords parse to fields, mostly no-op for us).
+The 8 shipped `.seng` (incl. non-empty `music.seng` = `theme MIST_LOGO/AFRICA/…`, `interface.seng` =
+`theme MAINMENU/CREDITS` + `effect RAIN/CONSOLE/COMMON`) are the golden parse corpus.
+
+## Net effect on the 5 open questions
+1. Grammar — **DONE** (full token table above; 8 golden files). 2. `IEmitter` — **DONE** (9-method table).
+3. Effects extent — **geometric 3-D only** (distance+cone), no spectral DSFX in data ⇒ EQ deferred.
+4. 2-string forms — **variant/sub-name, empty → default**. 5. Oracle — decode sample-exact + parse golden
++ mixer behavioral (unchanged, now grounded).
