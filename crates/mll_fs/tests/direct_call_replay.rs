@@ -23,7 +23,10 @@ fn unescape(s: &str) -> String {
 
 // Parse one `{"input":"...","norm":"..."}` golden line.
 fn parse(line: &str) -> Option<(String, String)> {
-    let body = line.trim().strip_prefix("{\"input\":\"")?.strip_suffix("\"}")?;
+    let body = line
+        .trim()
+        .strip_prefix("{\"input\":\"")?
+        .strip_suffix("\"}")?;
     let (a, b) = body.split_once("\",\"norm\":\"")?;
     Some((unescape(a), unescape(b)))
 }
@@ -41,6 +44,12 @@ fn fs_path_matches_original_dll() {
             fails += 1;
         }
     }
-    assert!(cases >= 10, "expected the committed golden corpus, got {cases} cases");
-    assert_eq!(fails, 0, "{fails}/{cases} fs_path normalizations differ from the original DLL");
+    assert!(
+        cases >= 10,
+        "expected the committed golden corpus, got {cases} cases"
+    );
+    assert_eq!(
+        fails, 0,
+        "{fails}/{cases} fs_path normalizations differ from the original DLL"
+    );
 }

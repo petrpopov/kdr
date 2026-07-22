@@ -10,12 +10,19 @@ Reads the game's `.pak` archives — standard **ZIP** using **ZipCrypto** (tradi
 encryption) + **Deflate** (method 8) / **Stored** (method 0). Recovered from an idalib decompile of
 the original (`recon/RECON.md`).
 
-## Status (this crate = Plan 1)
-Read path + path/mask are **done and oracle-green**:
-- `zipcrypto`, `inflate` (via `miniz_oxide`), `zip_archive`, `pak` (open/read/exists/size),
-  `fs_path` (normalization + components), `mask` (DOS mask → regex).
-- **Not yet ported** (Plans 2–4, tracked in `oracle/portmap.json` → `todo_classes`): `hdd_sub_fs`
-  (disk FS), `file_id`, `cache`, `fs_guider`, `system` (mounts), iterators, `.pak` **writing**.
+## Status — all classes reimplemented (Plans 1–4 done)
+Every `mll_fs` class is ported (see `oracle/portmap.json` for the export→symbol→oracle ledger):
+- **read path:** `zipcrypto`, `inflate` (`miniz_oxide`), `zip_archive`, `pak` (open/read/exists/size).
+- **`fs_path`** (normalization + components), **`mask`** (DOS mask → regex).
+- **`SubFs`** trait; **`hdd_sub_fs`** (disk FS + iterator), **`zip_sub_fs`** as a read-only `SubFs`
+  (case-insensitive lookup, central-directory iteration, writes error).
+- **`file_id`** (identity/metadata), **`system`** (mount/resolve/iterate), **`cache`** (path→id memo),
+  **`fs_guider`** (directory walker).
+
+Caveats (in `oracle/portmap.json`): `date()` returns a unix timestamp (the original returns a raw
+`__int64`); `system`/`cache` reproduce observable behavior, not the internal tree/bucket layout
+(not externally observable). Pak **writing** is intentionally a read-only error — the original
+`zip_sub_fs::w_open_file` throws.
 
 ## Build & test
 Pure safe Rust (`#![forbid(unsafe_code)]`), pure-Rust deps only. Requires the Rust toolchain
@@ -32,9 +39,13 @@ cargo fmt --check && cargo clippy -- -D warnings
    extraction. Currently **203/203 entries of `kdr_scripts.pak` match**. Env-gated
    (`KDR_PAK_DIR` / `KDR_UNPACKED_DIR` / `KDR_PAK_PASSWORD`); skips cleanly when the game isn't
    mounted, sabotage-checked (a flipped byte fails it).
-2. **Direct-call vs the original DLL** (Plan 4, wine harness) — for behavioral edges with no static
-   ground truth (iteration order, path/mask corners, write). The read path is already byte-exact, so
-   this is additive.
+2. **Direct-call vs the original DLL** (`tests/direct_call_replay.rs`) — a mingw harness
+   (`oracle/harness/direct_call/`) `LoadLibrary`s the **original** `mll_fs.dll` under wine and
+   captures ground-truth `fs_path` normalizations; **14 committed goldens** are replayed in pure Rust
+   (no wine) and our `FsPath` matches the original on all of them. This confirmed the recon's rules
+   (lowercase, `\`→`/`, strip, `//` kept, `.`/`..` literal).
+3. **Real-filesystem** (`tests/hdd.rs`) — a temp dir is the ground truth for `HddSubFs`. **Behavioral**
+   (`tests/system.rs`, cache/file_id unit tests) — for `system`/`cache`/`fs_guider`/`file_id`.
 
 `tests/pak_read.rs` is a hermetic self-test on a committed encrypted `testdata/enc_tiny.pak`.
 
