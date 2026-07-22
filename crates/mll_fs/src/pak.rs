@@ -18,8 +18,10 @@ fn rd32(b: &[u8], p: usize) -> u32 {
 pub struct PakReader {
     image: Vec<u8>,
     password: String,
+    source: String, // pak path (for disk_path()); "" for in-memory
     entries: Vec<ZipEntry>,
-    index: HashMap<String, usize>,
+    index: HashMap<String, usize>, // exact stored name -> idx (for byte-exact reads)
+    ci_index: HashMap<String, usize>, // lowercased name -> idx (for fs_path-keyed lookups)
 }
 
 impl PakReader {
@@ -31,18 +33,29 @@ impl PakReader {
             .enumerate()
             .map(|(i, e)| (e.name.clone(), i))
             .collect();
+        // Entry names are stored mixed-case but fs_path lowercases, so keep a
+        // lowercased index for path-keyed queries (the original's lookup is case-insensitive).
+        let ci_index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.name.to_ascii_lowercase(), i))
+            .collect();
         Ok(PakReader {
             image,
             password: password.into(),
+            source: String::new(),
             entries,
             index,
+            ci_index,
         })
     }
 
     /// Load a `.pak` from disk.
     pub fn open_file(path: &str, password: &str) -> Result<Self, String> {
         let image = std::fs::read(path).map_err(|e| format!("pak: cannot read {path}: {e}"))?;
-        Self::new(image, password)
+        let mut pak = Self::new(image, password)?;
+        pak.source = path.to_string();
+        Ok(pak)
     }
 
     pub fn entries(&self) -> &[ZipEntry] {
@@ -129,5 +142,107 @@ impl PakReader {
             return Err(format!("pak: CRC-32 mismatch for: {name}"));
         }
         Ok(out)
+    }
+
+    // fs_path-keyed (case-insensitive) lookup of a stored entry index.
+    fn find_ci(&self, path: &crate::fs_path::FsPath) -> Option<&ZipEntry> {
+        self.ci_index.get(&path.to_str()).map(|&i| &self.entries[i])
+    }
+}
+
+/// Convert a DOS date/time pair to a unix timestamp (seconds). Howard Hinnant's civil-days
+/// algorithm; used so `SubFs::date` has the same (unix) meaning as the disk fs.
+fn dos_to_unix(date: u16, time: u16) -> i64 {
+    let day = (date & 0x1f) as i64;
+    let month = ((date >> 5) & 0xf) as i64;
+    let year = ((date >> 9) & 0x7f) as i64 + 1980;
+    let sec = ((time & 0x1f) as i64) * 2;
+    let min = ((time >> 5) & 0x3f) as i64;
+    let hour = ((time >> 11) & 0x1f) as i64;
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    days * 86400 + hour * 3600 + min * 60 + sec
+}
+
+/// `zip_sub_fs` is a READ-ONLY mount: reads work; any write/delete/make_dir throws the
+/// original's `fs_zip_restrictions` error. Iteration is central-directory order.
+impl crate::sub_fs::SubFs for PakReader {
+    fn file_exists(&self, path: &crate::fs_path::FsPath) -> bool {
+        self.find_ci(path).is_some_and(|e| !e.is_dir())
+    }
+    fn file_size(&self, path: &crate::fs_path::FsPath) -> Option<u64> {
+        self.find_ci(path)
+            .filter(|e| !e.is_dir())
+            .map(|e| e.uncomp_size as u64)
+    }
+    fn is_dir(&self, path: &crate::fs_path::FsPath) -> bool {
+        if path.is_empty() {
+            return true; // archive root
+        }
+        let key = format!("{}/", path.to_str());
+        self.ci_index.contains_key(&key)
+            || self
+                .entries
+                .iter()
+                .any(|e| e.name.to_ascii_lowercase().starts_with(&key))
+    }
+    fn is_readonly(&self, _path: &crate::fs_path::FsPath) -> bool {
+        true
+    }
+    fn date(&self, path: &crate::fs_path::FsPath) -> i64 {
+        self.find_ci(path)
+            .map_or(0, |e| dos_to_unix(e.dos_date, e.dos_time))
+    }
+    fn read(&self, path: &crate::fs_path::FsPath) -> Result<Vec<u8>, String> {
+        let name = self
+            .find_ci(path)
+            .ok_or_else(|| format!("pak: entry not found: {}", path.to_str()))?
+            .name
+            .clone();
+        self.read(&name)
+    }
+    fn write(
+        &self,
+        _path: &crate::fs_path::FsPath,
+        _append: bool,
+    ) -> Result<Box<dyn std::io::Write>, String> {
+        Err("fs: can't write into archive".into())
+    }
+    fn make_dir(&self, _path: &crate::fs_path::FsPath) -> Result<(), String> {
+        Err("fs: can't create dir in archive".into())
+    }
+    fn delete_file(&self, _path: &crate::fs_path::FsPath) -> Result<(), String> {
+        Err("fs: can't delete file in archive".into())
+    }
+    fn list(&self, dir: &crate::fs_path::FsPath) -> Vec<String> {
+        let prefix = if dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", dir.to_str())
+        };
+        let mut out = Vec::new();
+        for e in &self.entries {
+            let lname = e.name.to_ascii_lowercase();
+            if !lname.starts_with(&prefix) {
+                continue;
+            }
+            let rem_orig = &e.name[prefix.len()..];
+            let rem = rem_orig.strip_suffix('/').unwrap_or(rem_orig);
+            if !rem.is_empty() && !rem.contains('/') {
+                out.push(rem.to_string()); // immediate child, central-directory order
+            }
+        }
+        out
+    }
+    fn disk_path(&self) -> String {
+        self.source.clone()
+    }
+    fn system_readonly(&self) -> bool {
+        true
     }
 }
