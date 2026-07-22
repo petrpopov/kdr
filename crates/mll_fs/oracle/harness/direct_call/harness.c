@@ -31,7 +31,9 @@ static HMODULE g_fs;  /* mll_fs.dll  */
 #define RVA_STR_DTOR 0x7780 /* ~basic_string()                             */
 
 /* mll_fs.dll RVAs */
-#define RVA_FS_PATH_CTOR 0x49C0 /* fs_path(const char*) */
+#define RVA_FS_PATH_CTOR 0x49C0  /* fs_path(const char*)                       */
+#define RVA_MASK_CTOR 0x8020     /* mask_regex(const basic_string& mask)       */
+#define RVA_MASK_IS_VALID 0x8F30 /* bool is_valid(const basic_string&) const   */
 
 /* ------------------------------------------------------------------ STLport basic_string */
 typedef void*(__thiscall* stl_str_ctor_t)(void* self, const char* s, const void* alloc);
@@ -60,6 +62,10 @@ static void str_dtor(void* bs) {
 
 /* ------------------------------------------------------------------ fs_path */
 typedef void*(__thiscall* fs_path_ctor_t)(void* self, const char* raw);
+
+/* ------------------------------------------------------------------ mask_regex */
+typedef void*(__thiscall* mask_ctor_t)(void* self, const void* mask_str);
+typedef char(__thiscall* mask_is_valid_t)(void* self, const void* name_str);
 
 /* ------------------------------------------------------------------ util */
 static void print_escaped(const char* p, int len) {
@@ -129,16 +135,29 @@ static int cmd_strtest(const char* s) {
     return 0;
 }
 
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        fprintf(stderr, "usage: harness <subcommand> [args]\n"
-                        "  fspath <raw>    fs_path normalization\n"
-                        "  strtest <s>     STLport basic_string round-trip (smoke)\n");
-        return 2;
-    }
-    if (!load_dlls()) {
-        return 3;
-    }
+/* mask <mask> <name>: construct mask_regex(mask), call is_valid(name), print the boolean.
+ * The mask_regex copies the mask string into a boost regex, so we destruct our input strings
+ * afterwards; the mask_regex object itself leaks (fine for a one-shot process). */
+static int cmd_mask(const char* mask, const char* name) {
+    unsigned char s_mask[OBJ_BYTES], s_name[OBJ_BYTES], mask_obj[OBJ_BYTES];
+    mk_string(s_mask, mask);
+    mk_string(s_name, name);
+    memset(mask_obj, 0, sizeof(mask_obj));
+    FS_FN(RVA_MASK_CTOR, mask_ctor_t)(mask_obj, s_mask);
+    char m = FS_FN(RVA_MASK_IS_VALID, mask_is_valid_t)(mask_obj, s_name);
+
+    printf("{\"mask\":\"");
+    print_escaped(mask, (int)strlen(mask));
+    printf("\",\"name\":\"");
+    print_escaped(name, (int)strlen(name));
+    printf("\",\"match\":%s}\n", (m & 1) ? "true" : "false");
+
+    str_dtor(s_mask);
+    str_dtor(s_name);
+    return 0;
+}
+
+static int dispatch(int argc, char** argv) {
     const char* cmd = argv[1];
     if (strcmp(cmd, "fspath") == 0 && argc >= 3) {
         return cmd_fspath(argv[2]);
@@ -146,6 +165,42 @@ int main(int argc, char** argv) {
     if (strcmp(cmd, "strtest") == 0 && argc >= 3) {
         return cmd_strtest(argv[2]);
     }
+    if (strcmp(cmd, "mask") == 0 && argc >= 4) {
+        return cmd_mask(argv[2], argv[3]);
+    }
     fprintf(stderr, "unknown subcommand or missing args: %s\n", cmd);
     return 2;
+}
+
+/* The ORIGINAL code throws C++ exceptions (via boost_regex) on degenerate inputs — e.g. an
+ * empty or otherwise un-compilable mask. Under wine an *unhandled* one pops a GUI crash dialog
+ * (winedbg) and aborts the whole capture. mingw's GCC has no `__try/__except`, so we install a
+ * top-level unhandled-exception filter (which REPLACES wine's default dialog-popping handler):
+ * it prints {"error":"exception"} and exits cleanly. Combined with SetErrorMode, no dialog
+ * appears. We only capture well-defined inputs; degenerate cases are excluded from the goldens
+ * and documented — never fabricated. */
+static LONG WINAPI on_unhandled(EXCEPTION_POINTERS* ep) {
+    fprintf(stderr, "harness: unhandled exception 0x%lx\n",
+            (unsigned long)ep->ExceptionRecord->ExceptionCode);
+    printf("{\"error\":\"exception\"}\n");
+    fflush(stdout);
+    fflush(stderr);
+    ExitProcess(42);
+    return EXCEPTION_EXECUTE_HANDLER; /* unreached */
+}
+
+int main(int argc, char** argv) {
+    SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    SetUnhandledExceptionFilter(on_unhandled);
+    if (argc < 2) {
+        fprintf(stderr, "usage: harness <subcommand> [args]\n"
+                        "  fspath <raw>        fs_path normalization\n"
+                        "  strtest <s>         STLport basic_string round-trip (smoke)\n"
+                        "  mask <mask> <name>  does <name> match DOS-mask <mask>\n");
+        return 2;
+    }
+    if (!load_dlls()) {
+        return 3;
+    }
+    return dispatch(argc, argv);
 }
