@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Drive the ORIGINAL mll_fs.dll zip_sub_fs (via harness.exe under wine) over a fixed set of paths
+# in a real .pak and emit one golden line per path:
+#   {"path":..,"exists":..,"size":..,"is_dir":..,"date":..}
+# Deterministic (given a fixed wineserver TZ); commit to tests/golden/zip/meta.jsonl. Run build.sh
+# first. Stages the pak into the run dir.
+#
+# NOTE on `date`: the original interprets the entry's DOS date/time as LOCAL time, so the value is
+# host-timezone-dependent (= UTC value minus the host's UTC offset). Our port uses a deterministic
+# UTC interpretation; the replay test confirms the two differ only by a whole timezone offset. See
+# oracle/KNOWN_DIVERGENCES.md. Capture on a fixed-offset (no-DST) host for a clean golden.
+set -euo pipefail
+RUNDIR="${1:-/tmp/dcall}"
+GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
+PAK="${KDR_PAK_NAME:-kdr_scripts.pak}"
+PW="${KDR_PAK_PASSWORD:-[removed]*******************}"
+WINE="${WINE:-/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine}"
+export WINEDEBUG=-all
+
+cp -f "$GAME/Data/$PAK" "$RUNDIR/" 2>/dev/null || {
+  echo "capture_zip: pak not found: $GAME/Data/$PAK" >&2
+  exit 1
+}
+
+# Files, directories (with/without trailing slash + case variants), nested, and non-existent.
+PATHS=(
+  # files
+  "Scripts/camera.txt"
+  "Scripts/credits.txt"
+  "Scripts/CAMERA.TXT"       # case-insensitive
+  "scripts/camera.txt"       # already lowercase
+  "Scripts/acts/ann.act"     # nested file
+  "Pictures/Interface/MainMenu/Interface.tga"
+  # directories (stored as "Scripts/" etc.)
+  "Scripts"
+  "Scripts/"                 # trailing slash normalizes away
+  "scripts"                  # case
+  "Pictures"
+  "Pictures/Interface"
+  "Pictures/Interface/MainMenu"
+  "Scripts/acts"
+  # non-existent / partial / not-a-boundary
+  "Scr"
+  "Script"
+  "Scripts/camera"           # file without extension
+  "Scripts/nope.txt"
+  "nope/missing.txt"
+  ""
+)
+
+cd "$RUNDIR"
+for p in "${PATHS[@]}"; do
+  "$WINE" harness.exe zip "$PAK" "$PW" "$p" 2>/dev/null
+done | tr -d '\r' # wine emits CRLF in text mode; commit LF goldens

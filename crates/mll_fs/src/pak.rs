@@ -148,6 +148,27 @@ impl PakReader {
     fn find_ci(&self, path: &crate::fs_path::FsPath) -> Option<&ZipEntry> {
         self.ci_index.get(&path.to_str()).map(|&i| &self.entries[i])
     }
+
+    /// A stored FILE entry named exactly by this (normalized) path, if any.
+    fn file_entry(&self, path: &crate::fs_path::FsPath) -> Option<&ZipEntry> {
+        self.find_ci(path).filter(|e| !e.is_dir())
+    }
+
+    /// A stored DIRECTORY entry for this path. The original stores directories with a trailing
+    /// '/' ("Scripts/") and looks them up by exact (case-insensitive) name — no prefix guessing
+    /// — so `path` names a directory iff `path + "/"` is a stored dir entry. The archive root
+    /// (empty path) is not itself an entry. Confirmed against the original DLL (direct-call oracle:
+    /// `zip` goldens — "Scripts"→dir, "Scr"/"scripts/camera"→neither).
+    fn dir_entry(&self, path: &crate::fs_path::FsPath) -> Option<&ZipEntry> {
+        if path.is_empty() {
+            return None;
+        }
+        let key = format!("{}/", path.to_str());
+        self.ci_index
+            .get(&key)
+            .map(|&i| &self.entries[i])
+            .filter(|e| e.is_dir())
+    }
 }
 
 /// Convert a DOS date/time pair to a unix timestamp (seconds). Howard Hinnant's civil-days
@@ -172,35 +193,34 @@ fn dos_to_unix(date: u16, time: u16) -> i64 {
 /// `zip_sub_fs` is a READ-ONLY mount: reads work; any write/delete/make_dir throws the
 /// original's `fs_zip_restrictions` error. Iteration is central-directory order.
 impl crate::sub_fs::SubFs for PakReader {
+    /// A path "exists" if it names a stored file OR a stored directory (the original's
+    /// `file_exists` returns true for directories too — confirmed by the direct-call oracle).
     fn file_exists(&self, path: &crate::fs_path::FsPath) -> bool {
-        self.find_ci(path).is_some_and(|e| !e.is_dir())
+        self.file_entry(path).is_some() || self.dir_entry(path).is_some()
     }
+    /// Size of the named file; directories and missing paths report 0 (the original returns 0
+    /// for a directory).
     fn file_size(&self, path: &crate::fs_path::FsPath) -> Option<u64> {
-        self.find_ci(path)
-            .filter(|e| !e.is_dir())
-            .map(|e| e.uncomp_size as u64)
+        self.file_entry(path).map(|e| e.uncomp_size as u64)
     }
     fn is_dir(&self, path: &crate::fs_path::FsPath) -> bool {
-        if path.is_empty() {
-            return true; // archive root
-        }
-        let key = format!("{}/", path.to_str());
-        self.ci_index.contains_key(&key)
-            || self
-                .entries
-                .iter()
-                .any(|e| e.name.to_ascii_lowercase().starts_with(&key))
+        self.dir_entry(path).is_some()
     }
     fn is_readonly(&self, _path: &crate::fs_path::FsPath) -> bool {
         true
     }
+    /// Modification time (unix seconds, UTC) of the file or directory entry; 0 if absent.
+    /// NOTE: the original interprets the entry's DOS date/time as *local* time, so its value is
+    /// host-timezone-dependent; we deliberately use a deterministic UTC interpretation (see
+    /// `oracle/KNOWN_DIVERGENCES.md`).
     fn date(&self, path: &crate::fs_path::FsPath) -> i64 {
-        self.find_ci(path)
+        self.file_entry(path)
+            .or_else(|| self.dir_entry(path))
             .map_or(0, |e| dos_to_unix(e.dos_date, e.dos_time))
     }
     fn read(&self, path: &crate::fs_path::FsPath) -> Result<Vec<u8>, String> {
         let name = self
-            .find_ci(path)
+            .file_entry(path)
             .ok_or_else(|| format!("pak: entry not found: {}", path.to_str()))?
             .name
             .clone();

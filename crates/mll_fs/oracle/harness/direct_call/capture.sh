@@ -27,5 +27,5 @@ INPUTS=(
 
 cd "$RUNDIR"
 for in in "${INPUTS[@]}"; do
-  "$WINE" harness.exe "$in" 2>/dev/null
-done
+  "$WINE" harness.exe fspath "$in" 2>/dev/null
+done | tr -d '\r' # wine emits CRLF in text mode; commit LF goldens

@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-22 (architecture pivot to Rust; **mll_fs fully ported — all classes**)_
+_Updated: 2026-07-23 (Rust port; **mll_fs fully ported + FULL direct-call oracle done** — mask/zip/hdd confirmed vs the original, `date()` resolved)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -34,54 +34,62 @@ no ABI constraint). **📖 Authoritative spec:**
 **DONE so far:**
 - `Options/` faithful reconstruction (exe, **C++**) + the **differential-oracle framework** — both
   merged to `main` (historical; the exe track).
-- **`mll_fs` — FULLY ported** (`crates/mll_fs/`, **all classes**): pak read (ZipCrypto+deflate+CRC),
-  `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk), `zip_sub_fs` (read-only `SubFs`), `file_id`,
-  `system`, `cache`, `fs_guider`, iterators. **14 test suites green** incl. byte-exact oracle
-  **203/203** + **direct-call oracle** (our `FsPath` vs the ORIGINAL `mll_fs.dll` under wine, 14
-  goldens). **Merged to `main` + pushed** (`94d7bd1`). The C++ first pass was removed.
+- **`mll_fs` — FULLY ported + FULL direct-call oracle** (`crates/mll_fs/`, **all classes**): pak read
+  (ZipCrypto+deflate+CRC), `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk), `zip_sub_fs`
+  (read-only `SubFs`), `file_id`, `system`, `cache`, `fs_guider`, iterators. All suites green incl.
+  byte-exact oracle **203/203** + **direct-call oracle vs the ORIGINAL `mll_fs.dll`** under wine:
+  `fs_path` (14), **`mask_regex` (50)**, **`zip_sub_fs` (19)**, **`hdd_sub_fs` (9)** goldens. `date()`
+  resolved (zip = host-local time → our UTC; hdd = exact mtime; `oracle/KNOWN_DIVERGENCES.md`). The
+  first-pass mll_fs merged at `94d7bd1`; the full oracle is `feat/mll_fs-oracle-full`.
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
 `main` clean/pushed with everything (Options C++ + mll_fs Rust + workspace).
 
 ---
 
-# ▶ NEXT SESSION (chosen by the user)
+# ▶ NEXT SESSION
 
-**⭐ A) Full direct-call oracle for `mll_fs` — the plan is written and self-contained:**
-`docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md`. Extend the working harness to
-**construct STLport `basic_string` args** (ctor exported by `stlport.dll` @ RVA `0x6F40`, takes
-`const char* + const allocator&`; allocator is empty → pass a dummy ptr; read results via `c_str`
-@ `0x8DD0`) so it can drive the ORIGINAL DLL's **object methods** and capture **exact goldens** for
-`mask_regex::is_valid` (match), `zip_sub_fs`/`hdd_sub_fs` `file_exists/size/is_dir/date`, and
-(optionally) iteration order. This **resolves the `date()` question exactly** and confirms the whole
-observable surface value-for-value vs the original — the principled completion of the oracle. All
-method RVAs + mangled names are in the plan (no re-recon needed). Do it on `feat/mll_fs-oracle-full`.
+**`mll_fs` is COMPLETE** — fully ported AND its full direct-call oracle is done (the whole observable
+surface confirmed value-for-value vs the ORIGINAL `mll_fs.dll`; `date()` resolved). On branch
+`feat/mll_fs-oracle-full` (merge per `finishing-a-development-branch`).
 
-**B) Or next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
-**proven Rust module template** (layout, tests, oracle, portmap, direct-call harness). Start
-`git checkout -b feat/<m>`, recon (idalib), `superpowers:writing-plans`.
+**Next: the next engine module, bottom-up** — `mll_core` / `storage` / `mutual`, same flow.
+`crates/mll_fs/` is the **proven Rust module template** (layout, tests, oracle, `portmap.json`,
+**STLport-arg direct-call harness** that can now build STLport strings and drive original object
+methods — reuse it). Start `git checkout -b feat/<m>`, recon (idalib), `superpowers:writing-plans`,
+follow `docs/00-canonical-module-flow.md`.
+
+**Only deferred in `mll_fs`:** driving `new_iterator`/`sub_fs_iter` from the original to confirm
+iteration order value-for-value (auto_ptr RVO + undiscovered iterator vtable slots + `file_id` ABI =
+a fresh recon pass; crash/hang risk under wine). Already covered by the decompiled `new_iterator`
+(central-directory order) + the central-directory ground truth. See `oracle/portmap.json` `deferred`.
 
 ## How `mll_fs` was done (reuse this recipe)
 Recon in `crates/mll_fs/recon/RECON.md`. Insights: the `.pak` read path is **standard ZIP
 (ZipCrypto + method 0/8 deflate)** and `Data_unpacked/` is **byte-exact ground truth** → primary
 oracle needs no VM/original-DLL. `.pak` is **read-only** (`zip_sub_fs` writes throw). The
-**direct-call oracle works**: a mingw harness `LoadLibrary`s the original `mll_fs.dll` under wine and
-calls `fs_path(const char*)` (thiscall), reading the normalized STLport string back at object
-offset 0 (`[begin][end]`) — used to confirm `fs_path` vs the original (14 goldens, pure-Rust replay).
+**direct-call oracle works, in full**: a mingw harness `LoadLibrary`s the original `mll_fs.dll` under
+wine, **constructs STLport `basic_string` args** (ctor @ `stlport.dll` RVA `0x6F40`, dummy
+allocator; `c_str` @ `0x8DD0`), and drives the original's object methods — `fs_path`, `mask_regex`,
+`zip_sub_fs`, `hdd_sub_fs` — dumping JSON goldens replayed in pure Rust. Findings this pass:
+`is_valid(name)`=match (not "compiles"); `file_exists` true for dirs (exact case-insensitive lookup,
+dirs stored `foo/`); zip `date()`=DOS-as-**local**-time (host-TZ) vs our UTC; hdd `date()`=exact
+mtime; missing paths give clean/garbage per fs. All in `oracle/KNOWN_DIVERGENCES.md`.
 
 ---
 
 # ✅ DONE (context / reference)
 
-## mll_fs — FULLY ported (merged to `main`)
+## mll_fs — FULLY ported + full direct-call oracle
 `crates/mll_fs/` — cargo crate, pure safe Rust (`#![forbid(unsafe_code)]`). **All classes:**
 `crc32`, `zipcrypto` (PKWARE), `inflate` (`miniz_oxide`), `zip_archive`, `pak` (read; +read-only
-`SubFs` w/ CI lookup + central-dir iteration), `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs` (disk
-+ iterator), `file_id`, `system` (mounts/resolve/iterate), `cache`, `fs_guider`. **`cargo test`
-green (14 suites)**: byte-exact `data_unpacked_oracle` **203/203** (sabotage-checked) · `hdd`
-(real temp-dir) · `system`/`cache`/`file_id` (behavioral) · **`direct_call_replay`** (our `FsPath`
-vs the ORIGINAL `mll_fs.dll`, 14 goldens). `fmt`/`clippy -D warnings` clean. Ledger
-`oracle/portmap.json` (per-class status + caveats). Direct-call harness: `oracle/harness/direct_call/`.
+`SubFs` w/ CI exact lookup + central-dir iteration), `fs_path`, `mask`, `SubFs` trait, `hdd_sub_fs`
+(disk + iterator), `file_id`, `system` (mounts/resolve/iterate), `cache`, `fs_guider`. **`cargo test`
+green**: byte-exact `data_unpacked_oracle` **203/203** (sabotage-checked) · `hdd` (real temp-dir) ·
+`system`/`cache`/`file_id` (behavioral) · **`direct_call_replay` (4 tests)** vs the ORIGINAL
+`mll_fs.dll`: `fs_path` (14) · `mask` (50) · `zip` (19, env-gated) · `hdd` (9, hermetic). `fmt`/`clippy
+-D warnings` clean. Ledger `oracle/portmap.json`; divergences `oracle/KNOWN_DIVERGENCES.md`;
+STLport-arg harness + capture scripts `oracle/harness/direct_call/`.
 Recon: `recon/RECON.md`. ABI map: `oracle/map/mll_fs.json`.
 
 ## Options faithful reconstruction (C++, merged to main)
