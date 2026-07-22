@@ -64,6 +64,11 @@ Mac/Linux/Windows из реконструированного исходника
   в папке игры / Documents / `%TEMP%`; либо x32dbg / WER-дампы.
 
 ## Тулчейн и методология
+- **⭐ КАНОНИЧЕСКИЙ ФЛОУ ЛЮБОГО МОДУЛЯ — `docs/00-canonical-module-flow.md`.** Единый
+  переиспользуемый playbook: recon (IDA) → реконструкция → сборка → дифф-оракл (map→capture→
+  replay) → finish, за один проход. Содержит выбор транспорта захвата: **DLL → direct-call
+  (LoadLibrary оригинала, БЕЗ Frida, под wine на Mac); exe/kdgame → Frida.** Начинай новый
+  модуль (в т.ч. `mll_fs`) отсюда + чеклист оттуда.
 - **Декомпилятор**: IDA Pro 9.x (нужен x86-32 декомпилятор; `idalib` headless — от 9.0)
   ИЛИ Ghidra (бесплатно). Агентно — через **`re-mcp`** (multi-backend Ghidra+IDA).
 - **Верификация — oracle harness**: вызываем функции оригинала и переимплементации,
@@ -98,9 +103,11 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   функции/импорты/строки/config-API), `ida_dump.py` (декомпиляция по имени/адресу, по xref
   строки или импорта), `pe_resources.py`/`gen_options_rc.py`/`pe_bitmaps.py` (извлечение/
   генерация DIALOG-ресурсов и битмапов).
-- **📖 Документация методологии — `docs/`**: `01-reconstruction-flow.md` (бинарник→exe),
+- **📖 Документация методологии — `docs/`**: **`00-canonical-module-flow.md` (⭐ единый
+  playbook любого модуля — начинай отсюда)**, `01-reconstruction-flow.md` (бинарник→exe),
   `02-run-and-debug.md` (wine/Parallels/prlctl/скриншоты/самотест), `03-build.md` (mingw/
-  build.sh/CMake/манифест). Первый готовый пример — `Options/` (рабочий Windows-порт).
+  build.sh/CMake/манифест). Оракл-фреймворк — `oracle/README.md`. Готовые примеры: `Options/`
+  (exe, Frida-транспорт, дифф-оракл вживую).
 
 ## Быстрый справочник
 - Корень игры: `/Volumes/T7/Games/ParadiseCrackedRemaster/` (exe, DLL, `BINKW32.DLL`,
