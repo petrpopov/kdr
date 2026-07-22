@@ -49,15 +49,23 @@ no ABI constraint). **📖 Authoritative spec:**
 
 # ▶ NEXT SESSION
 
-**`mll_fs` is COMPLETE** — fully ported AND its full direct-call oracle is done (the whole observable
-surface confirmed value-for-value vs the ORIGINAL `mll_fs.dll`; `date()` resolved). On branch
-`feat/mll_fs-oracle-full` (merge per `finishing-a-development-branch`).
+**📋 Master plan & current position: `docs/current.md`** — the full component inventory (13 DLLs +
+3 exe), the port/replace decisions, the dependency graph, and the bottom-up tier order. Start there.
 
-**Next: the next engine module, bottom-up** — `mll_core` / `storage` / `mutual`, same flow.
-`crates/mll_fs/` is the **proven Rust module template** (layout, tests, oracle, `portmap.json`,
-**STLport-arg direct-call harness** that can now build STLport strings and drive original object
-methods — reuse it). Start `git checkout -b feat/<m>`, recon (idalib), `superpowers:writing-plans`,
-follow `docs/00-canonical-module-flow.md`.
+**`mll_fs` is COMPLETE** — fully ported AND its full direct-call oracle is done (whole observable
+surface confirmed value-for-value vs the ORIGINAL `mll_fs.dll`; `date()` resolved). Merged to `main`.
+
+**▶ Recommended next module: `mutual`** (smallest — 23 exports, no engine deps; a prerequisite for
+`Storage`/`vis`). Much of it (RTTI/`class_info`) is likely **subsumed** by Rust's type system; the
+real work is `MlResourceMgr`. Alternative leaf: `mll_core` (110 exports — foundational utils/io/debug).
+Both are portable now (no engine deps); `Storage` needs `mutual` first.
+
+**Recipe (reuse `crates/mll_fs/` as the template):** `git checkout -b feat/<m>`, recon with idalib
+(`tools/ida_dump.py`), `superpowers:writing-plans`, follow `docs/00-canonical-module-flow.md`. The
+STLport-arg **direct-call harness** (`crates/mll_fs/oracle/harness/direct_call/`) now builds STLport
+strings and drives original object methods — copy it. A module is **done** when the 4-point check
+passes (spec §13): `cargo test` · oracle · **`tools/check_exports.py <dll> <portmap.json>` PASS** ·
+`fmt`/`clippy`.
 
 **Only deferred in `mll_fs`:** driving `new_iterator`/`sub_fs_iter` from the original to confirm
 iteration order value-for-value (auto_ptr RVO + undiscovered iterator vtable slots + `file_id` ABI =
