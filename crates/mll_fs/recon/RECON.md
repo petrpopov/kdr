@@ -126,12 +126,21 @@ Host-specific (NOT in core): STLport `basic_string`/`auto_ptr`/streambuf plumbin
 the `system`/`hdd_sub_fs` mount machinery — reimplemented cleanly with the standard library.
 The exact STLport-mangled export ABI is a later Track-A-completeness task (see faithful README).
 
-## Open questions for the direct-call oracle (Plan 4)
-1. Is the path truly lowercased (confirm the tolower facet is applied)?
-2. Are empty components from `//` collapsed, or kept?
-3. `.`/`..` — literal components or collapsed?
-4. Iteration order from `new_iterator` (zip = central-directory order; hdd = OS readdir order).
-5. `file_exists` on a directory name (with/without trailing `/`).
+## Open questions for the direct-call oracle — RESOLVED (Plans 4–5, 2026-07-23)
+Direct-call goldens (`tests/golden/`, replayed by `tests/direct_call_replay.rs`) answered these
+value-for-value against the ORIGINAL `mll_fs.dll` under wine:
+1. **Path lowercased?** YES — `fs_path` lowercases (`Scripts\..` → `scripts/..`). Confirmed (14 fs_path goldens).
+2. **`//` collapse?** NO — empty components are kept. **`.`/`..`** — kept literal (not collapsed). Confirmed.
+3. **Iteration order** — DEFERRED (see below): still recon-grounded (central-directory order) + ground truth, not driven from the original (auto_ptr RVO + sub_fs_iter vtable + file_id ABI).
+4. **`file_exists` on a directory name** — returns **true** (dirs are stored with a trailing `/`,
+   e.g. `Scripts/`; lookup is exact case-insensitive with the dir-slash, NO prefix guessing; the
+   empty/partial path resolves to nothing). Our pak `SubFs` was aligned to match (19 zip goldens).
+5. **`mask_regex::is_valid(name)`** = "does `name` match the mask" (NOT "does the mask compile" — the
+   earlier note was wrong). Case-sensitive; wildcard class `[A-Za-z0-9_\`~!@#$%^&.{}() -]`; metachars
+   escaped; empty/`(`/`)` masks throw in the original (50 mask goldens).
+6. **`date()`** — zip: DOS date/time interpreted as **LOCAL** time (host-TZ-dependent) — our port
+   keeps deterministic **UTC** (documented divergence). hdd: raw **unix mtime**, exact (no tz). See
+   `oracle/KNOWN_DIVERGENCES.md`.
 
 ---
 

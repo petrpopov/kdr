@@ -8,16 +8,16 @@
       "class": "zip_sub_fs (+ iter)",
       "ours": "mll_fs::pak::PakReader (impl SubFs)",
       "exports": "r_open_file, file_exists, file_size, is_dir, date, new_iterator, ctor; w_open_file/delete_file/make_dir (read-only errors)",
-      "notes": "read = decrypt+inflate+CRC; fs_path lookup is case-insensitive (entries mixed-case, fs_path lowercases); iteration = central-directory order; writes throw the original's read-only error",
-      "oracle": "data_unpacked_oracle (byte-exact 203/203), pak_read, pak_subfs (incl. case-insensitive read on real mixed-case entries)",
+      "notes": "read = decrypt+inflate+CRC; fs_path lookup is case-insensitive EXACT entry match (dirs stored with trailing '/', no prefix-guessing; file_exists true for dirs; empty/partial paths resolve to nothing) — confirmed vs the ORIGINAL DLL; iteration = central-directory order; writes throw the original's read-only error; date = UTC (original uses host-local time, documented divergence)",
+      "oracle": "data_unpacked_oracle (byte-exact 203/203), pak_read, pak_subfs; direct_call_replay::zip_metadata_matches_original_dll (19 goldens vs the ORIGINAL mll_fs.dll: exists/size/is_dir exact; date resolved)",
       "status": "done"
     },
     {
       "class": "hdd_sub_fs (+ iter)",
       "ours": "mll_fs::hdd::HddSubFs (impl SubFs)",
       "exports": "r_open_file, w_open_file, file_exists, file_size, is_dir, is_readonly, date, make_dir, delete_file, new_iterator, translate, disk_path, system_readonly",
-      "notes": "translate = root + path on real disk; iterator skips . and ..",
-      "oracle": "hdd (real temp-directory ground truth)",
+      "notes": "translate = root + path on real disk; iterator skips . and ..; date = raw unix mtime (UTC, no tz conversion — matches the original exactly); empty/non-existent path resolves to nothing (original returns garbage size/date for missing paths — we return 0)",
+      "oracle": "hdd (real temp-directory ground truth); direct_call_replay::hdd_metadata_matches_original_dll (9 goldens vs the ORIGINAL mll_fs.dll: exists/size/is_dir + exact file dates)",
       "status": "done"
     },
     {
@@ -32,8 +32,8 @@
       "class": "mask_regex",
       "ours": "mll_fs::mask::Mask",
       "exports": "ctor(string), is_valid, matches",
-      "notes": "'*'/'?' -> restricted char class (excludes '/'); metachars escaped",
-      "oracle": "mask (recon-grounded: exact char-class translation from the mask_regex ctor decompile)",
+      "notes": "'*'/'?' -> restricted char class (excludes '/'); metachars escaped; is_valid(name) == does name match the mask; case-sensitive (fs_path lowercases separately) — all confirmed vs the ORIGINAL DLL",
+      "oracle": "mask (recon-grounded); direct_call_replay::mask_matches_original_dll (50 goldens vs the ORIGINAL mask_regex::is_valid: matching, wildcard class, literal escaping, case-sensitivity)",
       "status": "done"
     },
     {
@@ -70,16 +70,13 @@
     }
   ],
   "remaining_verification": {
-    "note": "All classes are IMPLEMENTED and tested; these behaviors are verified by recon-grounded / real-fs / central-dir-order tests but not YET confirmed value-for-value against the original DLL. The full direct-call oracle closes this.",
-    "plan": "docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md",
-    "items": [
-      "date(): our unix timestamp vs the original's __int64 — resolve exactly via direct-call (hdd date is likely already exact = unix mtime).",
-      "mask matching, zip/hdd file_exists/size/is_dir: capture exact goldens by driving the original methods (needs STLport basic_string arg construction, ctor @ stlport.dll RVA 0x6F40).",
-      "iteration order: currently central-directory-order test; optionally confirm via new_iterator + sub_fs_iter (hardest — auto_ptr + virtual dispatch)."
+    "note": "The full direct-call oracle (STLport-arg harness) is DONE: fs_path, mask_regex, zip_sub_fs and hdd_sub_fs are now confirmed value-for-value against the ORIGINAL mll_fs.dll (goldens in tests/golden/, replayed by tests/direct_call_replay.rs). date() is RESOLVED: zip = DOS-as-local-time (host-TZ-dependent) vs our deterministic UTC (documented divergence); hdd = raw unix mtime, exact. Documented differences: oracle/KNOWN_DIVERGENCES.md.",
+    "deferred": [
+      "iteration order via new_iterator + sub_fs_iter: NOT driven from the original (auto_ptr RVO return + undiscovered sub_fs_iter vtable slots + file_id extraction ABI = a fresh recon pass, crash/hang risk under wine). Still covered by (a) the decompiled new_iterator walking the central directory in order (recon) and (b) the central-directory-order ground truth (pak_subfs). Honest deferral — no fabricated iteration golden."
     ]
   },
   "plans": {
-    "done": ["Plan 1 read path", "Plan 2 hdd/file_id/system/iterators", "Plan 3 write(read-only)/cache/fs_guider", "Plan 4 direct-call oracle (fs_path)"],
-    "next": "Full direct-call oracle (STLport-arg harness) — docs/superpowers/plans/2026-07-23-mll_fs-direct-call-oracle-full.md"
+    "done": ["Plan 1 read path", "Plan 2 hdd/file_id/system/iterators", "Plan 3 write(read-only)/cache/fs_guider", "Plan 4 direct-call oracle (fs_path)", "Plan 5 full direct-call oracle: mask + zip + hdd (STLport-arg harness), date() resolved"],
+    "next": "next engine module (bottom-up): mll_core / storage / mutual"
   }
 }
