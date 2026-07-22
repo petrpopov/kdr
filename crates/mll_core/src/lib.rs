@@ -5,6 +5,7 @@
 //! `debug` log/crash/report service. See `recon/RECON.md` and `oracle/KNOWN_DIVERGENCES.md`.
 #![forbid(unsafe_code)]
 
+pub mod io;
 pub mod log;
 pub mod named_vars;
 pub mod printf;

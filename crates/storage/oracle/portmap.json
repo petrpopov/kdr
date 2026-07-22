@@ -1,0 +1,60 @@
+{
+  "module": "storage",
+  "source_of_truth": "the mangled original export is the stable key kdgame.exe/vis/vis_mesh import by; this maps original class/export -> our Rust symbol -> oracle -> status. Also the completeness checklist. 58 exports under the `Storage` namespace (a SEPARATE top-level namespace from the MiST Land Library's `@mll@@`; some Storage exports embed `@io@mll@@` in their SIGNATURE via obinstream/ibinstream arguments — see tools/check_exports.py's Storage branch), grouped into 5 classes: Repository, PersistentBase, Registry, RepositoryIteratorBase, RepositoryConstIteratorBase.",
+  "image_base": "0x10000000",
+  "status": "core serialization framework (Repository::store/restore, byte-exact vs real .mllev) ported; object-pool/pointer-fixup bookkeeping (allocate*/addReference/removeReference) idiomatic/subsumed into Rust ownership; iterator classes idiomatic (Rust Iterator on Repository); Registry idiomatic (owned, not a global singleton, matching mll_fs::system); PtrJunction internals deferred (unobservable 12-byte refcount node, modeled as an index scheme)",
+  "aliases": {},
+  "classes": [
+    {
+      "class": "Repository",
+      "ours": "storage::repository::Repository",
+      "exports": "ctor(string), ctor(), dtor, store(obinstream&), restore(ibinstream&), addObject, removeObject, addReference, removeReference, begin/end (const+non-const, class_info), allBegin/allEnd (const+non-const), getObjects/getAllObjects (const+non-const), allocate, allocateStatic, deallocateStatic, clear",
+      "notes": "the core typed object container + wire format. store/restore/clear/new/add_object are byte-exact ports (decompiled @ 0x1000E0F0 / 0x1000DB00): tag, {major,minor} version, type table (class-ordinal order, not first-appearance — regression-tested), num_objects, RLE class-index table, per-object [u32 len][blob]. The many accessor exports (begin/end/allBegin/allEnd/getObjects/getAllObjects) are the original's manual RB-tree equal_range iteration; folded into Rust's `all()`/`get_objects(class)` std Iterators (idiomatic — same observable enumeration order for a fixed registration order, no separate iterator state machine needed). addReference/removeReference (raw-pointer-by-type_info bookkeeping used during (de)serialization fixup) and allocate/allocateStatic/deallocateStatic/removeObject (the original's custom object memory pool) have no separate Rust counterpart: `Box<dyn Persistent>` ownership + Vec storage subsume both — the original's *external observable behavior* (what serializes, in what order) is fully reproduced without reproducing its internal allocator/refcount bookkeeping.",
+      "oracle": "byte-exact round-trip vs real .mllev (tests/mllev_ground_truth.rs: 32/32 maps parse, 216/216 repos in bar.mllev byte-exact re-serialize) + unit round-trip + RLE/type-table-order regression tests (repository.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "PersistentBase",
+      "ours": "storage::persistent::Persistent",
+      "exports": "ctor(), ctor(ReadSlot&), copy-ctor, virtual dtor, operator=, operator new (×2: static + Repository-aware), operator delete (×2: static + Repository-aware), vtable, store(WriteSlot&) (virtual), getClassStatic, getPtrJunction (×2: const+non-const), doAlloc (×2), doFree",
+      "notes": "polymorphic base of every serializable object. `store(WriteSlot&)` -> our `Persistent::store` trait method is the ported core (the original base impl is itself a no-op `nullsub` — Storage frames bytes but never decodes object internals; see KNOWN_DIVERGENCES.md). ctor(ReadSlot&) -> `RawPersistent::from_slot` / a class's `Factory` (registered in `Registry`) is the reconstruction half. `getClassStatic` -> idiomatic: our `ClassInfo`/`ClassId` in `Registry` replace the per-class static descriptor. operator new/delete (×4), vtable, operator=, copy-ctor, doAlloc/doFree are the original's custom Repository-aware heap allocator for `PersistentBase`-derived objects — Rust's `Box`/trait-object ownership subsumes this (no observable difference: what matters is which bytes get stored, not how the C++ heap was carved). getPtrJunction (the per-object ref-counted pointer-junction handle used for object-graph fixup) is deferred: our port models pointer graphs as an index scheme rather than the original's 12-byte refcount node, and does not expose a junction-handle accessor (internal, unobservable — see KNOWN_DIVERGENCES.md).",
+      "oracle": "unit round-trip (persistent.rs: RawPersistent body round-trips verbatim through WriteSlot/ReadSlot) + byte-exact vs real .mllev object blobs (tests/mllev_ground_truth.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "Registry",
+      "ours": "storage::registry::Registry",
+      "exports": "instance()",
+      "notes": "the class-name -> factory registry (absorbs `mutual`'s RTTI role: class_info name/parent/is-a). The original is a lazily-initialized process singleton (`instance()`, atexit teardown); our `Registry` is an owned, explicitly-constructed value (matches how `mll_fs::system` became an owned value instead of a global). Same observable behavior: name->ClassId resolution, parent-chain `is_a`, object construction via a registered `Factory`.",
+      "oracle": "unit tests (registry.rs: register/class_by_name/is_a parent-chain walk)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "RepositoryIteratorBase",
+      "ours": "storage::repository::Repository",
+      "exports": "ctor(), ctor(copy), dtor, operator=, deref, next, equals",
+      "notes": "mutable iterator over the object tree. Rolled into `Repository::all()`/`get_objects(class)`, which return standard Rust `Iterator`s (`deref`/`next`/`equals` are exactly what `Iterator::next`+`PartialEq`/loop termination give for free) — no separate iterator-state class is needed in Rust.",
+      "oracle": "covered by Repository's iterator unit tests (repository.rs: add_and_query_objects_grouped_by_class)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "RepositoryConstIteratorBase",
+      "ours": "storage::repository::Repository",
+      "exports": "ctor(), ctor(copy), ctor(from RepositoryIteratorBase), dtor, operator=, deref, next, equals",
+      "notes": "const counterpart of RepositoryIteratorBase (same rationale): rolled into `Repository::all()`/`get_objects(class)`'s standard Rust `Iterator`s. Rust has no mutable/const iterator split — `&Repository` borrows already give read-only access.",
+      "oracle": "covered by Repository's iterator unit tests (repository.rs: add_and_query_objects_grouped_by_class)",
+      "status": "idiomatic"
+    }
+  ],
+  "remaining_verification": {
+    "note": "Repository's wire format (store/restore) is CONFIRMED byte-exact against real .mllev files (Task 9 ground truth: 32/32 maps parse cleanly, all 216 Storage repositories in bar.mllev re-serialize byte-identically to the original bytes). PersistentBase's own store is a no-op in the original (object field schemas belong to vis/vis_mesh, not yet ported) — our `RawPersistent` reproduces that by keeping bodies opaque, verified by the same byte-exact ground truth (opaque blobs round-trip verbatim). Registry/iterators are idiomatic reimplementations with no original-DLL value-for-value oracle (an owned/idiomatic API surface, not observable wire behavior). A direct-call oracle against the ORIGINAL Storage.dll (wine) is a deferred follow-up (see KNOWN_DIVERGENCES.md) — the byte-exact .mllev ground truth already covers Storage's one truly observable contract (the serialized bytes).",
+    "deferred": [
+      "PtrJunction: internal 12-byte ref-counted node not reproduced; modeled as an index scheme (unobservable from outside Storage).",
+      "direct-call oracle vs the original Storage.dll under wine: needs a registered class via the original ABI + mll_core stream objects; not yet built (mirrors mll_fs's deferred iteration-order oracle)."
+    ]
+  },
+  "plans": {
+    "done": ["Task 1 .mllev outer grammar recon", "Task 2 mll_core binary streams", "Task 3 storage crate skeleton", "Task 4 class registry", "Task 5 Persistent model + slots", "Task 6 Repository container", "Task 7 Repository::store", "Task 8 Repository::restore + round-trip", "Task 9 ground truth vs real .mllev (32/32 maps, 216/216 repos in bar.mllev byte-exact)", "Task 10 port ledger + generalized check_exports (Storage namespace) + README"],
+    "next": "Task 11 finish branch (HANDOFF/current.md); then mutual (already absorbed here) / vis"
+  }
+}
