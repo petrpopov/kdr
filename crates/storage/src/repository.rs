@@ -1,6 +1,7 @@
 use crate::class_info::ClassId;
 use crate::persistent::Persistent;
 use crate::version::Version;
+use mll_core::io::ObinStream;
 
 /// The repository format version we write. Task 1 (recon/FORMAT.md) established that real Storage
 /// repos in `.mllev` carry `{major:0, minor:2}` (the `{1,0}` seen at the file start is the OUTER
@@ -49,6 +50,54 @@ impl Repository {
             .map(|b| b.as_ref())
             .filter(move |o| o.class() == class)
     }
+
+    /// Serialize this repository (`Repository::store`, decompiled @ 0x1000E0F0). `name_of` maps a
+    /// `ClassId` to its serialized `class_info::name()` (in the real engine this comes from the
+    /// class registry / mutual; here the caller supplies it so `store` stays registry-agnostic).
+    pub fn store<'n>(&self, w: &mut ObinStream, name_of: impl Fn(ClassId) -> &'n str) {
+        use crate::slot::WriteSlot;
+
+        w.write_cstr(&self.tag);
+        REPO_VERSION.store(w);
+
+        // Type table = the distinct classes present, in first-appearance order.
+        let mut order: Vec<ClassId> = Vec::new();
+        for o in &self.objects {
+            if !order.contains(&o.class()) {
+                order.push(o.class());
+            }
+        }
+        w.write_u32(order.len() as u32);
+        for &cid in &order {
+            w.write_cstr(name_of(cid));
+        }
+
+        w.write_u32(self.objects.len() as u32);
+
+        // Class-index table, run-length-encoded over the object sequence. `class_index` = position
+        // in `order`.
+        let index_of = |cid: ClassId| order.iter().position(|&c| c == cid).unwrap() as u32;
+        let mut i = 0;
+        while i < self.objects.len() {
+            let cid = self.objects[i].class();
+            let mut run = 1;
+            while i + run < self.objects.len() && self.objects[i + run].class() == cid {
+                run += 1;
+            }
+            w.write_u32(index_of(cid));
+            w.write_u32(run as u32);
+            i += run;
+        }
+
+        // Object blobs: each object writes itself; frame as [u32 len][bytes].
+        for o in &self.objects {
+            let mut slot = WriteSlot::new();
+            o.store(&mut slot);
+            let body = slot.into_bytes();
+            w.write_u32(body.len() as u32);
+            w.write_bytes(&body);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -76,5 +125,42 @@ mod tests {
         repo.add_object(Box::new(RawPersistent::new(0, vec![1])));
         repo.clear();
         assert_eq!(repo.len(), 0);
+    }
+
+    use mll_core::io::ObinStream;
+
+    #[test]
+    fn store_writes_tag_version_typetable_and_object_blobs() {
+        let mut repo = Repository::new("map");
+        // two class-0 objects then one class-1 object -> type table has classes 0 and 1
+        repo.add_object(Box::new(RawPersistent::new(0, vec![0xAA])));
+        repo.add_object(Box::new(RawPersistent::new(0, vec![0xBB, 0xBB])));
+        repo.add_object(Box::new(RawPersistent::new(1, vec![])));
+
+        let names = ["[A]", "[B]"]; // class_id -> name
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |cid| names[cid]);
+
+        let mut exp = ObinStream::new();
+        exp.write_cstr("map"); // tag
+        exp.write_u32(0); // version.major (REPO_VERSION = {0,2})
+        exp.write_u32(2); // version.minor
+        exp.write_u32(2); // num_classes
+        exp.write_cstr("[A]");
+        exp.write_cstr("[B]");
+        exp.write_u32(3); // num_objects
+                          // class-index table (RLE): (class 0, run 2), (class 1, run 1)
+        exp.write_u32(0);
+        exp.write_u32(2);
+        exp.write_u32(1);
+        exp.write_u32(1);
+        // object blobs: [len][bytes]
+        exp.write_u32(1);
+        exp.write_bytes(&[0xAA]);
+        exp.write_u32(2);
+        exp.write_bytes(&[0xBB, 0xBB]);
+        exp.write_u32(0); // empty blob
+
+        assert_eq!(w.as_bytes(), exp.as_bytes());
     }
 }
