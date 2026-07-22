@@ -4,6 +4,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# `mutual` is deferred (recon only, no crate yet) — its RTTI/registry role is subsumed by Rust's
+# type system + small registries in its consumers; see docs/current.md. Exclude so the recon-only
+# dir isn't treated as a build member. Remove this when we implement it (co-designed with Storage).
+exclude = ["crates/mutual"]
 
 # Shared metadata for every member crate (each references it via `<field>.workspace = true`).
 # Analogous to a parent pom's <properties>/<packaging> defaults.

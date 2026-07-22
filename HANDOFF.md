@@ -55,10 +55,18 @@ no ABI constraint). **📖 Authoritative spec:**
 **`mll_fs` is COMPLETE** — fully ported AND its full direct-call oracle is done (whole observable
 surface confirmed value-for-value vs the ORIGINAL `mll_fs.dll`; `date()` resolved). Merged to `main`.
 
-**▶ Recommended next module: `mutual`** (smallest — 23 exports, no engine deps; a prerequisite for
-`Storage`/`vis`). Much of it (RTTI/`class_info`) is likely **subsumed** by Rust's type system; the
-real work is `MlResourceMgr`. Alternative leaf: `mll_core` (110 exports — foundational utils/io/debug).
-Both are portable now (no engine deps); `Storage` needs `mutual` first.
+**▶ Active module: `mll_core`** (114K, 110 exports, no engine deps — foundational utils / `mll::io`
+streams / `mll::debug` crash-handler+report+log+profiler; consumers = `muffle`, `kdgame`). Leaf,
+portable now.
+
+**⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
+it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do
+`dynamic_cast`/`typeid` across DLL boundaries — a problem that **vanishes** in our single
+static-linked Rust binary. `class_info`→Rust type system, `get_rtti_service`→a Rust registry,
+`MlResourceMgr`→a resource collection (`slice()`/cast-matrix/`<=`/`>` are imported by no consumer =
+dead). Its services get built **where consumers need them, co-designed with `Storage`** (the only
+data-dependent risk = `Storage` serializing via `class_info::name()` — resolve when porting Storage).
+Excluded from the cargo workspace. See `docs/current.md` → "Why `mutual` is deferred".
 
 **Recipe (reuse `crates/mll_fs/` as the template):** `git checkout -b feat/<m>`, recon with idalib
 (`tools/ida_dump.py`), `superpowers:writing-plans`, follow `docs/00-canonical-module-flow.md`. The
