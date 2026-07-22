@@ -1,19 +1,43 @@
 #!/usr/bin/env python3
-"""Two-sided completeness check for a ported engine module.
+"""Two-sided completeness check for a ported engine module (namespace-generic).
 
 `portmap.json` is the correspondence map between the ORIGINAL DLL and our Rust port. A ledger you
 can hand-edit is only trustworthy if a tool verifies BOTH sides of it:
 
-  (A) DLL -> ledger:  every class that OWNS an exported symbol in the original DLL is represented
-      (status "done") in portmap.json  -> "did we account for every exported method?"
+  (A) DLL -> ledger:  every group of exported symbols in the original DLL (a C++ class, or the
+      free functions/operators of a namespace) is ACCOUNTED FOR by a row in portmap.json
+      -> "did we account for every exported symbol?"
   (B) ledger -> source: every ledger row's `ours` symbol actually EXISTS (is defined) in the crate
       source  -> "does the map point at real code, not wishful text?"
 
-Pass (A) reads the DLL's export table (objdump). Pass (B) reads the crate `src/`. Third-party
-template artifacts (STLport instantiations exported incidentally) are reported separately: those
-libs are REPLACED by Rust std, not ported. Rows whose `ours` is "(subsumed) …" / "n/a" name no
-concrete symbol (behaviour folded into Rust idioms, e.g. RAII locks -> ownership) and are reported
-as subsumed, not failures.
+Pass (A) reads the DLL's export table (objdump). Pass (B) reads the crate `src/`.
+
+Export model (works for every MiST Land Library DLL — `mll_fs`, `mll_core`, …). Every C++ export
+carries `…@<ns>@mll@@…`. We take the head before the first `@mll@@`, split it into `@`-tokens, and:
+  * the namespace `ns` is whichever token is a KNOWN_NS (utils/io/debug/fs/geometry/algebra);
+  * a NORMAL method `?name@Class@ns@mll@@…`      -> owning class = the token before `ns`;
+  * a special-name method `??0Class@ns@mll@@…`   -> strip the `??<op>` opcode off the name token
+    to recover the class (ctor/dtor/operator=/…);
+  * a namespace FREE function `?name@ns@mll@@…` or free operator `??5ns@mll@@…` (opcode glued to
+    the namespace token, e.g. `??5io`) owns no class -> grouped under the key `(free:<ns>)`.
+mll-ownership is decided BEFORE the STL/template test, because mll exports (e.g. `io::printf`)
+carry `…@_STL@@…` in their *signature* yet are our code, not third-party STLport instantiations.
+
+A portmap row "accounts for" its export group when its `status` starts with one of
+`done | ported | idiomatic | deferred | subsumed` (case-insensitive). `deferred`/`subsumed`/
+`idiomatic` are intentional outcomes (behaviour folded into Rust idioms, or a subsystem parked
+with a documented reason) — they are reported distinctly and are NOT failures. Pass (A) FAILS only
+if an exported group has NO matching row at all.
+
+Grouping keys that don't equal a row's leading identifier (nested iterators rolling up to their
+owner, or the synthetic `(free:<ns>)` keys) are mapped through the portmap's optional `"aliases"`
+map: `{ "<exported-group-key>": "<portmap-row-base-id>" }`. Keys not in `aliases` map to a row of
+the same name (identity).
+
+A ledger `ours` beginning with `(subsumed` / `(deferred` / `n/a` / `—` / `-` / `none` names no
+concrete Rust symbol (behaviour subsumed / work deferred) and is reported as such, not a failure.
+Otherwise `ours` must name a concrete `crate::mod::Symbol` (a `struct`/`enum`/`trait`/`type`/`fn`)
+that is DEFINED in the module the ledger points at.
 
 Usage:
     tools/check_exports.py <module.dll> <portmap.json> [<crate-src-dir>]
@@ -30,25 +54,18 @@ import subprocess
 import sys
 from collections import Counter
 
-# Raw exported class token -> the base identifier of its portmap "class" row. Nested types and
-# per-fs iterators roll up to their owning class. Extend this when a new module adds classes.
-ALIAS = {
-    "fs_path": "fs_path",
-    "const_iterator": "fs_path",
-    "zip_sub_fs": "zip_sub_fs",
-    "zip_sub_fs_iter": "zip_sub_fs",
-    "hdd_sub_fs": "hdd_sub_fs",
-    "hdd_sub_fs_iter": "hdd_sub_fs",
-    "mask_regex": "mask_regex",
-    "file_id": "file_id",
-    "system": "system",
-    "cache": "cache",
-    "fs_guider": "fs_guider",
-    "entry": "entry",
-}
+# Namespaces the MiST Land Library exports live under. A `@mll@@`-owned export belongs to us iff
+# one of its head tokens (or the identifier behind a `??<op>` free operator) is one of these.
+KNOWN_NS = {"utils", "io", "debug", "fs", "geometry", "algebra"}
 
-# A ledger `ours` beginning with one of these names no concrete Rust symbol (behaviour subsumed).
-SUBSUMED_PREFIXES = ("(subsumed", "n/a", "—", "-", "none")
+# A portmap row accounts for its export group iff its status starts with one of these (lowercased).
+COVERING_STATUS_PREFIXES = ("done", "ported", "idiomatic", "deferred", "subsumed")
+
+# A ledger `ours` beginning with one of these names no concrete Rust symbol (subsumed / deferred).
+SUBSUMED_PREFIXES = ("(subsumed", "(deferred", "n/a", "—", "-", "none")
+
+# Special-name opcode prefix, e.g. ??0 (ctor) ??1 (dtor) ??4 (operator=) ??5/??6 (>>/<<) ??_7…
+_OPCODE = re.compile(r"^\?\?_?[0-9A-Za-z]")
 
 
 def read_exports(dll):
@@ -66,15 +83,47 @@ def read_exports(dll):
     return names
 
 
+def _strip_opcode(tok):
+    """Drop a leading `??<op>` special-name opcode, then any remaining non-identifier chars."""
+    return re.sub(r"^[^A-Za-z_]+", "", _OPCODE.sub("", tok))
+
+
 def owning_class(mangled):
-    """(kind, class): kind 'mll' (mll::fs::Class), 'stl' (3rd-party template), or 'other'."""
-    i = mangled.find("@fs@mll@@")
-    if i >= 0:
-        cls = mangled[:i].split("@")[-1]
-        if cls.startswith("?"):  # strip ctor/dtor/vftable special-name prefix (??0/??1/??4/??_7…)
-            cls = re.sub(r"^\?\?_?[0-9A-Za-z]", "", cls)
-        cls = re.sub(r"^[^A-Za-z_]+", "", cls)
-        return ("mll", cls)
+    """Classify an export -> (kind, group_key).
+
+    kind is 'mll' (our code; group_key is the owning class name, or `(free:<ns>)` for namespace
+    free functions/operators), 'stl' (a third-party STLport template instantiation exported
+    incidentally), or 'other'. mll-ownership is tested BEFORE the STL test on purpose.
+    """
+    idx = mangled.find("@mll@@")
+    if idx >= 0:
+        toks = [t for t in mangled[:idx].split("@") if t]
+        ns, j = None, None
+        for k, t in enumerate(toks):
+            if t in KNOWN_NS:
+                ns, j = t, k
+                break
+        if ns is None:
+            # No plain namespace token: a free operator glues the opcode to the ns (e.g. `??5io`).
+            if toks and toks[0].startswith("??"):
+                stripped = _strip_opcode(toks[0])
+                if stripped in KNOWN_NS:
+                    return ("mll", f"(free:{stripped})")
+        else:
+            name_tok = toks[0]
+            before = toks[j - 1] if j >= 1 else name_tok
+            if before == name_tok:
+                # The name sits directly before the namespace: either a special-name method
+                # (opcode glued to a Class token) or a plain namespace free function.
+                if name_tok.startswith("??"):
+                    cls = _strip_opcode(name_tok)
+                    if cls and cls not in KNOWN_NS:
+                        return ("mll", cls)
+                    return ("mll", f"(free:{ns})")
+                return ("mll", f"(free:{ns})")
+            # Normal method: owning class is the token before the namespace.
+            cls = _strip_opcode(before) if before.startswith("??") else before
+            return ("mll", cls)
     if "_STL@@" in mangled or "?$" in mangled:
         return ("stl", "<stl-template>")
     return ("other", mangled)
@@ -84,15 +133,30 @@ def load_portmap(path):
     return json.load(open(path))
 
 
-def done_class_ids(doc):
-    """Base identifiers of portmap 'class' rows whose status starts with 'done'."""
+def _base_id(class_field):
+    """Leading identifier of a portmap row's `class` field, e.g. 'zip_sub_fs (+ iter)' -> 'zip_sub_fs'."""
+    m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", class_field)
+    return m.group(0) if m else None
+
+
+def covered_class_ids(doc):
+    """Base identifiers of portmap 'class' rows whose status accounts for their group."""
     ids = set()
     for row in doc.get("classes", []):
-        if str(row.get("status", "")).startswith("done"):
-            m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", row["class"])
-            if m:
-                ids.add(m.group(0))
+        if str(row.get("status", "")).lower().startswith(COVERING_STATUS_PREFIXES):
+            bid = _base_id(str(row.get("class", "")))
+            if bid:
+                ids.add(bid)
     return ids
+
+
+def status_bucket(status):
+    """Which covering bucket a status falls in (or None)."""
+    s = str(status).lower()
+    for p in COVERING_STATUS_PREFIXES:
+        if s.startswith(p):
+            return p
+    return None
 
 
 def rust_files(src_dir):
@@ -110,9 +174,10 @@ def check_ours(ours, src_dir, files_text):
     o = ours.strip()
     if o.lower().startswith(SUBSUMED_PREFIXES):
         return ("subsumed", o)
-    m = re.search(r"\b([a-z][a-z0-9_]*(?:::[a-z][a-z0-9_]*)+)::([A-Z][A-Za-z0-9_]*)\b", ours)
+    # A concrete symbol: crate::mod[::mod…]::Symbol, where Symbol is a struct/enum/trait/type/fn.
+    m = re.search(r"\b([a-z][a-z0-9_]*(?:::[a-z][a-z0-9_]*)+)::([A-Za-z_][A-Za-z0-9_]*)\b", ours)
     if not m:
-        return ("subsumed", o)  # no concrete crate::mod::Type symbol named
+        return ("subsumed", o)  # no concrete crate::mod::Symbol named
     modpath, sym = m.group(1), m.group(2)
     modules = modpath.split("::")[1:]  # drop the crate name
     mod_file_candidates = [
@@ -148,7 +213,8 @@ def main(argv):
         print(f"ERROR: no exports read from {dll} (objdump present? PE with an export table?)")
         return 2
     doc = load_portmap(portmap)
-    done = done_class_ids(doc)
+    covered = covered_class_ids(doc)
+    aliases = doc.get("aliases", {})  # exported-group-key -> portmap-row base id (default: identity)
 
     # ---- Pass A: DLL exports -> ledger --------------------------------------------------------
     by_class, stl, other, uncovered = Counter(), 0, 0, {}
@@ -161,24 +227,26 @@ def main(argv):
             other += 1
             continue
         by_class[cls] += 1
-        target = ALIAS.get(cls)
-        if target is None or target not in done:
+        target = aliases.get(cls, cls)
+        if target not in covered:
             uncovered[cls] = uncovered.get(cls, 0) + 1
 
-    print(f"DLL: {dll}")
-    print(f"exports: {len(exports)} total  |  mll::fs classes: {sum(by_class.values())}  |  "
+    module = doc.get("module", os.path.basename(dll))
+    print(f"DLL: {dll}   (portmap module: {module})")
+    print(f"exports: {len(exports)} total  |  mll classes/free-groups: {sum(by_class.values())}  |  "
           f"3rd-party/STL: {stl}  |  other: {other}\n")
     print("(A) DLL exports -> ledger")
-    print(f"    {'exported class':22} {'count':>5}  -> portmap class")
+    print(f"    {'exported group':34} {'count':>5}  -> portmap row")
     for cls, n in sorted(by_class.items(), key=lambda x: -x[1]):
-        target = ALIAS.get(cls, "??")
-        mark = "OK" if target in done else "MISSING"
-        print(f"    {cls:22} {n:>5}  -> {target:14} [{mark}]")
+        target = aliases.get(cls, cls)
+        mark = "OK" if target in covered else "MISSING"
+        print(f"    {cls:34} {n:>5}  -> {target:26} [{mark}]")
 
     # ---- Pass B: ledger `ours` -> crate source -----------------------------------------------
     files_text = {p: open(p).read() for p in rust_files(src_dir)} if os.path.isdir(src_dir) else {}
     print(f"\n(B) ledger `ours` -> source  ({os.path.relpath(src_dir) if files_text else src_dir})")
     ours_missing = []
+    status_counts = Counter()
     if not files_text:
         # No source found -> skip pass B rather than flag every row (e.g. portmap outside the
         # standard <crate>/oracle/ layout with no explicit src dir). Pass the src dir as arg 3.
@@ -186,28 +254,39 @@ def main(argv):
               f"(give the crate src dir as the 3rd argument)")
     else:
         for row in doc.get("classes", []):
+            status_counts[status_bucket(row.get("status", "")) or "?"] += 1
             st, detail = check_ours(row.get("ours", ""), src_dir, files_text)
             tag = {"ok": "OK", "subsumed": "subsumed", "missing": "MISSING"}[st]
-            print(f"    {row['class']:24} [{tag}]  {detail}")
+            print(f"    {str(row['class']):30} [{tag}]  {detail}")
             if st == "missing":
                 ours_missing.append((row["class"], detail))
+
+    # ---- Status distribution (intentional outcomes reported distinctly) -----------------------
+    if status_counts:
+        dist = "  ".join(f"{k}={status_counts[k]}" for k in COVERING_STATUS_PREFIXES if status_counts[k])
+        extra = status_counts.get("?", 0)
+        print(f"\nportmap rows by status: {dist}" + (f"  (uncovered-status={extra})" if extra else ""))
 
     # ---- Verdict ------------------------------------------------------------------------------
     ok = True
     if uncovered:
         ok = False
-        print("\nFAIL (A): exported classes not covered 'done' in portmap.json:")
+        print("\nFAIL (A): exported groups not accounted for in portmap.json:")
         for cls, n in sorted(uncovered.items()):
-            print(f"  - {cls} ({n} export(s)) — add/complete its portmap row (or an ALIAS entry)")
+            print(f"  - {cls} ({n} export(s)) — add a portmap row (or an \"aliases\" entry pointing "
+                  f"at one) whose status is one of {COVERING_STATUS_PREFIXES}")
     if ours_missing:
         ok = False
         print("\nFAIL (B): ledger rows whose `ours` symbol is not in the source:")
         for cls, detail in ours_missing:
             print(f"  - {cls}: {detail}")
     if ok and files_text:
-        print(f"\nPASS: (A) all {sum(by_class.values())} exports across {len(by_class)} classes are "
-              f"'done' in the ledger; (B) every ledger `ours` symbol exists in {os.path.relpath(src_dir)}.")
-        print(f"      (+{stl} third-party STLport artifact(s), replaced by Rust std — out of scope.)")
+        print(f"\nPASS: (A) all {sum(by_class.values())} exports across {len(by_class)} groups are "
+              f"accounted for in the ledger; (B) every ledger `ours` symbol exists in "
+              f"{os.path.relpath(src_dir)}.")
+        if stl or other:
+            print(f"      (+{stl} third-party STLport artifact(s) + {other} other — replaced by "
+                  f"Rust std / out of scope.)")
     return 0 if ok else 1
 
 

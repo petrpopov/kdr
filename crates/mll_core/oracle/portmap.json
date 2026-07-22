@@ -1,0 +1,150 @@
+{
+  "module": "mll_core",
+  "source_of_truth": "the mangled original export is the stable key kdgame.exe imports by; this maps each original class / namespace-free-function group -> our Rust symbol -> oracle -> status. Also the completeness checklist. 110 exports across utils/io/debug, grouped by owning class (or (free:<ns>) for namespace free fns/operators); see tools/check_exports.py.",
+  "image_base": "0x10000000",
+  "status": "utils (time/timer/named_vars/printf/text) ported; debug (log/report) idiomatic; wide-string manipulators subsumed; renderer/query/profiler deferred (need geometry / low value, not imported by kdgame)",
+  "aliases": {
+    "(free:utils)": "named_vars",
+    "(free:io)": "printf",
+    "(free:debug)": "reporter",
+    "_text_manipulator": "text",
+    "_exact_string_manipulator": "text",
+    "_const_exact_string_manipulator": "text",
+    "_exact_wstring_manipulator": "wtext",
+    "_const_exact_wstring_manipulator": "wtext"
+  },
+  "classes": [
+    {
+      "class": "time (utils::time + m_initter data)",
+      "ours": "mll_core::time::Time",
+      "exports": "ctor(xz/copy/int64), seconds, operator= / == / != / + / - / += / -=, m_initter (static _time_init member)",
+      "notes": "value type wrapping a tick count; seconds() = ticks * inv_freq. The static m_initter@time (the _time_init calibrator instance) is folded into the time module's std::time-backed clock — no separate calibrator object.",
+      "oracle": "roundtrip (tests/time.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "timer (utils::timer)",
+      "ours": "mll_core::time::Timer",
+      "exports": "ctor, dtor, operator=, get",
+      "notes": "stopwatch returning a Time; modeled on std::time::Instant (get = elapsed since start).",
+      "oracle": "roundtrip (tests/time.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "_time_init (utils::_time_init)",
+      "ours": "(subsumed) TSC calibration folded into std::time",
+      "exports": "ctor, dtor, operator=, getInvFreq",
+      "notes": "original calibrates the TSC-per-second inverse-frequency at load; Rust uses std::time (monotonic Instant/Duration), so the calibrator has no observable Rust counterpart.",
+      "oracle": "n/a (subsumed)",
+      "status": "subsumed"
+    },
+    {
+      "class": "named_vars ((free:utils) stream operators)",
+      "ours": "mll_core::named_vars::NamedVars",
+      "exports": "operator>> / operator<< over text (basic_istream/ostream) and binary (ibinstream/obinstream) streams",
+      "notes": "the four utils namespace free operators serialize/deserialize a named_vars bag; NamedVars::to_text/from_text (text) and to_binary/from_binary (binary) reproduce both wire forms.",
+      "oracle": "roundtrip (tests/named_vars.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "printf ((free:io) printf/vprintf)",
+      "ours": "mll_core::printf::sprintf",
+      "exports": "io::printf(const char*, ...), io::vprintf(const char*, va_list); also the io free operator ??5io (see the text row)",
+      "notes": "returns an STLport basic_string; our sprintf(fmt, &[Arg]) reproduces the format engine. The io free operator ??5io (istream >> _i_verifier) is a token-reader op accounted for here for coverage but semantically belongs to text::Reader (see text row).",
+      "oracle": "direct-call (tests/direct_call_replay.rs, Task 9)",
+      "status": "ported"
+    },
+    {
+      "class": "text (io::_text_manipulator / _exact_string_manipulator / _const_exact_string_manipulator + ??5io)",
+      "ours": "mll_core::text::Reader",
+      "exports": "_text_manipulator ctor/op=/do_it, _exact_string_manipulator ctor/load, _const_exact_string_manipulator ctor/save, io::operator>> (??5io _i_verifier)",
+      "notes": "char (CP1251) quoted-token read/write manipulators. Reader drives token/quoted-string parsing; the free functions text::write_quoted / text::read_quoted (and escape/unescape) implement the save/load halves. `ours` points at the Reader struct so side-B resolves; write_quoted/read_quoted are the fn counterparts.",
+      "oracle": "roundtrip (tests/text.rs)",
+      "status": "ported"
+    },
+    {
+      "class": "wtext (io::_exact_wstring_manipulator / _const_exact_wstring_manipulator)",
+      "ours": "(subsumed) wide-string variants; engine text is char/CP1251",
+      "exports": "_exact_wstring_manipulator ctor/load, _const_exact_wstring_manipulator ctor/save",
+      "notes": "wchar_t (basic_string<_W>) mirrors of the char manipulators; the engine's on-disk/script text is single-byte CP1251, so the wide variants have no observable use in the port.",
+      "oracle": "n/a (subsumed)",
+      "status": "subsumed"
+    },
+    {
+      "class": "log (debug::log)",
+      "ours": "mll_core::log::Log",
+      "exports": "ctor(xz/string/copy), dtor, operator=, flush, get_stream, set_debug_out, valid",
+      "notes": "idiomatic reimplementation of the debug log channel; write/flush/is_valid/contents. Report/log format is cosmetic — see oracle/KNOWN_DIVERGENCES.md.",
+      "oracle": "none (idiomatic; tests/log.rs)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "log_holder (debug::log_holder)",
+      "ours": "mll_core::log::LogHolder",
+      "exports": "ctor, dtor, operator[] (named channel), debug_out, instance (singleton)",
+      "notes": "idiomatic owner of named log channels; LogHolder::channel(name) maps the operator[]. Singleton modeled as an owned holder.",
+      "oracle": "none (idiomatic; tests/log.rs)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "reporter (debug::reporter + (free:debug) crash/exception fns)",
+      "ours": "mll_core::report::Reporter",
+      "exports": "reporter ctor/dtor/op=/do_add_report/flush/instance/set_parameters; debug free fns make_crash_log, set_error_caption, set_exception_message; global __MiST_land_Exception_Initor",
+      "notes": "idiomatic crash/report service: set_caption/set_message, add_report, render, install_panic_hook. The (free:debug) group (make_crash_log / set_error_caption / set_exception_message / the __MiST_land_Exception_Initor static) maps here — caption/message/panic-hook. Windows SEH (SetUnhandledExceptionFilter) is not reproduced; report HTML format is cosmetic (KNOWN_DIVERGENCES).",
+      "oracle": "none (idiomatic; tests/report.rs)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "crash_info (debug::crash_info)",
+      "ours": "mll_core::report::Reporter",
+      "exports": "operator=, flush_infos, get_section, remove_section",
+      "notes": "the crash-report section store; folded into Reporter (set_section / remove_section / render). Windows SEH not reproduced.",
+      "oracle": "none (idiomatic; tests/report.rs)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "_exception_handler_initor (debug::_exception_handler_initor)",
+      "ours": "mll_core::report::Reporter",
+      "exports": "ctor, dtor, operator=, dummy_func",
+      "notes": "static-init object that installs the exception handler at load; folded into Reporter::install_panic_hook. Windows SEH not reproduced (Rust panic hook instead).",
+      "oracle": "none (idiomatic; tests/report.rs)",
+      "status": "idiomatic"
+    },
+    {
+      "class": "renderer (debug::renderer + (free:debug) ??6debug operators)",
+      "ours": "(deferred) debug geometry overlay — needs geometry; kdgame doesn't import it",
+      "exports": "renderer ctor/dtor/op=/instance/flush/get_rs/set_strategy/insert_command, get/set color/meter/origin2/origin3, operator<< over aabb3/frustum/obb3/ray3/string/fn, and the ??6debug free operators (color/moveto2/moveto3/text3)",
+      "notes": "debug wireframe overlay drawing geometry primitives; requires the geometry/algebra crates (base_aabb3/obb3/ray3/…) which are not yet ported, and kdgame.exe does not import it. Deferred, documented — not fabricated.",
+      "oracle": "n/a (deferred)",
+      "status": "deferred"
+    },
+    {
+      "class": "query (debug::query)",
+      "ours": "(deferred) scoped profiling timer",
+      "exports": "ctor(copy/string), dtor, operator=, add_time, get_tick",
+      "notes": "scoped profiling timer feeding the profiler; low-value diagnostics, deferred with the profiler.",
+      "oracle": "n/a (deferred)",
+      "status": "deferred"
+    },
+    {
+      "class": "profiler (debug::profiler + m_times data)",
+      "ours": "(deferred) profiler",
+      "exports": "operator=, flush, get_record, m_times (static map<string,pair<f32,int>>)",
+      "notes": "aggregates query timings into a named map and flushes a report; low-value diagnostics, deferred. The static m_times member is part of this deferred subsystem.",
+      "oracle": "n/a (deferred)",
+      "status": "deferred"
+    }
+  ],
+  "remaining_verification": {
+    "note": "utils (time/timer/named_vars/printf/text) are determinate and verified by roundtrip unit tests; the io::printf/vprintf direct-call oracle vs the ORIGINAL mll_core.dll is Task 9. debug log/report are idiomatic reimplementations (report/HTML format cosmetic — see oracle/KNOWN_DIVERGENCES.md), no value-for-value oracle. renderer/query/profiler are deferred (geometry dependency / low value; renderer + profiler are not imported by kdgame.exe).",
+    "deferred": [
+      "debug::renderer (+ ??6debug operators): needs the geometry/algebra crates for base_aabb3/base_obb3/base_ray3/base_frustum; kdgame.exe does not import it.",
+      "debug::query + debug::profiler: low-value profiling diagnostics; no observable game behavior depends on them.",
+      "io wide-string manipulators (_exact_wstring / _const_exact_wstring): engine text is single-byte CP1251, wide variants unused."
+    ]
+  },
+  "plans": {
+    "done": ["Task 2 utils::time/timer", "Task 3 io::printf/vprintf", "Task 4 io text primitives", "Task 5 utils::named_vars", "Task 6 debug::log", "Task 7 debug::report + panic hook", "Task 8 port ledger + generalized check_exports"],
+    "next": "Task 9 direct-call printf/vprintf oracle (wine); then storage / mutual"
+  }
+}

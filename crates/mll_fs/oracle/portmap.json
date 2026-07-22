@@ -3,6 +3,20 @@
   "source_of_truth": "the mangled original export is the stable key kdgame.exe imports by; this maps original class/export -> our Rust symbol -> oracle -> status. Also the completeness checklist.",
   "image_base": "0x10000000",
   "status": "all classes reimplemented; see per-class rows and caveats",
+  "aliases": {
+    "fs_path": "fs_path",
+    "const_iterator": "fs_path",
+    "zip_sub_fs": "zip_sub_fs",
+    "zip_sub_fs_iter": "zip_sub_fs",
+    "hdd_sub_fs": "hdd_sub_fs",
+    "hdd_sub_fs_iter": "hdd_sub_fs",
+    "mask_regex": "mask_regex",
+    "file_id": "file_id",
+    "system": "system",
+    "cache": "cache",
+    "fs_guider": "fs_guider",
+    "entry": "entry"
+  },
   "classes": [
     {
       "class": "zip_sub_fs (+ iter)",
