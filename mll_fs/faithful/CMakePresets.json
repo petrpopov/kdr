@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21 },
+  "configurePresets": [
+    {
+      "name": "win-mingw-debug",
+      "displayName": "Windows (mingw i686) Debug",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/win-mingw-debug",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-mingw-i686.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",
+                          "MLLFS_BUILD_DLL": "ON", "MLLFS_BUILD_TESTS": "OFF" }
+    },
+    {
+      "name": "win-mingw-release",
+      "inherits": "win-mingw-debug",
+      "displayName": "Windows (mingw i686) Release",
+      "binaryDir": "${sourceDir}/build/win-mingw-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "mac-native-tests",
+      "displayName": "macOS native (core + tests)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/mac-native-tests",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",
+                          "MLLFS_BUILD_DLL": "OFF", "MLLFS_BUILD_TESTS": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "win-mingw-debug",   "configurePreset": "win-mingw-debug" },
+    { "name": "win-mingw-release", "configurePreset": "win-mingw-release" },
+    { "name": "mac-native-tests",  "configurePreset": "mac-native-tests" }
+  ],
+  "testPresets": [
+    { "name": "mac-native-tests", "configurePreset": "mac-native-tests",
+      "output": { "outputOnFailure": true } }
+  ]
+}
