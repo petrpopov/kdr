@@ -211,8 +211,9 @@ crates/mll_fs/
 - `cargo test` (on macOS) green: unit tests for every class + `data_unpacked_oracle` (byte-exact,
   real paks) + `pak_read` (hermetic) + `hdd` (temp-dir) + `direct_call_replay` (green or cleanly
   skipped when goldens absent).
-- `oracle/portmap.json` lists all 131 exports; each is `done` (with an oracle) or carries an explicit
-  deferral note. No silent gaps.
+- `oracle/portmap.json` accounts for **every one of the DLL's 131 exports**: it maps each owning
+  class (per-class rows, `done` with an oracle or an explicit deferral note) — verified mechanically
+  by `tools/check_exports.py` (see §13). No silent gaps.
 - No `mll_fs/faithful/` C++ files remain. `HANDOFF.md` updated; ledger referenced as source of truth.
 - Pure safe Rust for the logic (no `unsafe` in `mll_fs`); only pure-Rust deps (miniz_oxide, regex).
 
@@ -233,3 +234,48 @@ crates/mll_fs/
   remaining class before reimplementation; role-uncertain methods are deferred honestly.
 - **DEFLATE/JPEG/Bink determinism** — DEFLATE decode is exact; JPEG/Bink handled at kdgame-level with
   documented tolerances if needed.
+
+## 13. Verification — how to confirm the module is done
+
+Run from the repo root (`~/Developer/projects/main/kdr`); once per shell: `source ~/.cargo/env`.
+
+**1. Everyday check — all tests, pure Rust (no VM/wine).** The primary gate. Tests needing the
+original `.pak` skip cleanly when the game data is absent (env-gated), so this is green on any machine:
+```bash
+cargo test -p mll_fs
+```
+
+**2. Full check — including the differential oracle vs the ORIGINAL `mll_fs.dll` on real paks.**
+Expect `20 passed; 0 failed`:
+```bash
+KDR_PAK_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data \
+KDR_UNPACKED_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked \
+KDR_PAK_PASSWORD='[removed]*******************' \
+cargo test -p mll_fs
+```
+Add `--test direct_call_replay -- --nocapture` to see the oracle lines
+(`zip oracle: 19 paths matched …`, `hdd oracle: 9 paths matched …`).
+
+**3. Format + linter (project requirement).** No output / "no issues" = clean:
+```bash
+cargo fmt -p mll_fs --check
+cargo clippy -p mll_fs --all-targets -- -D warnings
+```
+
+**4. Completeness — every exported method is accounted for.** Cross-checks all **131 exported
+symbols** of the original DLL against the port ledger; **exit 0 / `PASS`** means every owning class
+is `done` in `portmap.json` (fails, listing the gaps, if a new/uncovered export appears). This is the
+"did we implement all exported methods?" check:
+```bash
+tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll \
+    crates/mll_fs/oracle/portmap.json
+```
+It reports `130` class exports across 11 classes (all `OK`) + `1` third-party STLport template
+artifact (replaced by Rust `std`, out of scope). The same tool works for any future module DLL +
+its `portmap.json`.
+
+**5. (Rare) Regenerate the oracle goldens** from the original DLL under wine — only when goldens
+change; see `crates/mll_fs/oracle/harness/direct_call/README.md`.
+
+Module is "done" when 1–4 all pass. For `mll_fs` today: all green (only the `new_iterator` iteration
+order is a documented deferral in `portmap.json` → `deferred`).

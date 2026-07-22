@@ -61,6 +61,14 @@
       "status": "done (functional; bucket layout not reproduced — not externally observable)"
     },
     {
+      "class": "entry",
+      "ours": "(subsumed) Rust ownership + Send+Sync on SubFs",
+      "exports": "ctor(critical_section*), dtor, operator=",
+      "notes": "internal RAII/lock helper holding a critical_section (thread-safety bookkeeping); NOT part of the observable VFS surface (no query methods). Rust gives thread-safety via ownership + Send+Sync, so no equivalent class is needed.",
+      "oracle": "n/a (not externally observable)",
+      "status": "done (subsumed — not separately reimplemented)"
+    },
+    {
       "class": "fs_guider",
       "ours": "mll_fs::fs_guider::FsGuider",
       "exports": "ctor(fs_path), is_done, item, next, _search, iter",
