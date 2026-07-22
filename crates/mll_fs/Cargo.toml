@@ -1,9 +1,11 @@
 [package]
 name = "mll_fs"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Faithful cross-platform reimplementation of the KDR engine's mll_fs VFS / .pak reader"
 
 [dependencies]
-miniz_oxide = "0.8"
-regex = "1"
+miniz_oxide.workspace = true
+regex.workspace = true

@@ -1,3 +1,24 @@
+# KDR port — cargo workspace (the "umbrella project": like a Maven parent pom).
+# `cargo build` / `cargo test` from here builds/tests ALL members together;
+# `cargo build -p <crate>` builds one submodule on its own.
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+
+# Shared metadata for every member crate (each references it via `<field>.workspace = true`).
+# Analogous to a parent pom's <properties>/<packaging> defaults.
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/petrpopov/kdr"
+
+# Single source of dependency versions for the whole workspace — like a parent pom's
+# <dependencyManagement>. Member crates opt in with `<dep>.workspace = true`.
+[workspace.dependencies]
+miniz_oxide = "0.8"
+regex = "1"
+
+[profile.release]
+opt-level = 3
+lto = true

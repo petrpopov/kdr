@@ -1,0 +1,16 @@
+[package]
+name = "kdr-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — the final linked game binary (aggregates every engine module crate)"
+
+[[bin]]
+name = "kdr"
+path = "src/main.rs"
+
+[dependencies]
+# As each engine module lands it is added here, e.g.:
+#   mll_fs = { path = "../mll_fs" }
+mll_fs = { path = "../mll_fs" }
