@@ -33,8 +33,8 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 |---|--:|--:|---|---|---|
 | `mll_fs` | 119K | 131 | virtual FS / `.pak` reader | PORT | ✅ **DONE** (full oracle) |
 | `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ✅ **DONE** (ported scope; renderer/profiler deferred) |
-| `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **DEFER** | ⏸️ **skipped** (recon only — see below) |
-| `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ⬜ todo |
+| `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **ABSORBED** | ✅ **folded into `storage`** (RTTI role → `Registry`/`ClassInfo`) |
+| `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ✅ **DONE** (framework + byte-exact `.mllev` oracle) |
 | `muffle` | 394K | 12 | audio (DirectSound + winmm + `.ogg`) | PORT (thin API; backend → `cpal`/`symphonia`) | ⬜ todo |
 | `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ todo |
 | `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ todo |
@@ -94,9 +94,9 @@ kdgame   → everything
 ```
 
 **Tiers (simple → complex, dependency-correct):**
-0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ⏸️ deferred.
-1. **`Storage`** (absorbs the `mutual`/RTTI role) ← next · `muffle` (needs mll_core ✅ — now unblocked)
-2. `vis` (needs Storage)
+0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ✅ absorbed into `storage`.
+1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` (needs mll_core ✅ — now unblocked) ← **next**
+2. `vis` (needs Storage ✅)
 3. `vis_mesh` (needs vis + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
 
@@ -104,14 +104,23 @@ kdgame   → everything
 
 - **Done:** `mll_fs` (full port + full direct-call oracle), the differential-oracle framework,
   `Options.exe` (C++), the RE toolchain (idalib recon, wine direct-call harness, `tools/check_exports.py`).
-- **Deferred:** `mutual` — reconned then skipped (subsumed by Rust's type system; co-design with
-  `Storage`). Recon kept at `crates/mutual/recon/RECON.md`; excluded from the workspace.
 - **Done:** `mll_core` (leaf; 110 exports; consumers = `muffle`, `kdgame`) — ported scope
   (`utils::time`/`timer`, `utils::named_vars` text+binary, `io::printf`, `io` manipulators;
   `debug` log/report/crash idiomatic). 25 tests incl. a **direct-call printf oracle** (61 goldens
   value-for-value vs the original DLL under wine); `check_exports.py` PASS (110/110). Deferred:
-  `debug::renderer` (needs geometry), `debug::profiler`/`query`.
-- **Progress:** 2 of 7 engine modules ported (`mll_fs`, `mll_core`); `mutual` folded into `Storage` (later).
+  `debug::renderer` (needs geometry), `debug::profiler`/`query`. Now also owns `mll::io::obinstream`/
+  `ibinstream` (binary streams, added for `storage`).
+- **Done:** `Storage` (58 exports; serialization framework) — `crates/storage/`, pure safe Rust,
+  depends on `mll_core`. Reproduces the `Repository` stream format byte-exact: `[tag][version{0,2}]
+  [type table (class names, ordinal order)][RLE class-index][per-object [len][blob]]`. Absorbs
+  `mutual`'s RTTI role → `Registry`/`ClassInfo` (name↔class, parent/level/`is_a`). **Byte-exact
+  ground-truth oracle**: 32/32 `.mllev` maps' first mesh repo round-trip byte-identical (362 objects);
+  `bar.mllev` all 216/216 embedded repositories byte-exact. 14 tests; `check_exports.py` PASS (58/58);
+  object bodies opaque (`[Vis.*]` classes come with `vis`). Deferred: direct-call oracle (follow-up).
+- **Absorbed:** `mutual` — its cross-DLL RTTI + registry role folded into `storage`'s `Registry`/
+  `ClassInfo` (Rust type system + an owned registry). Recon kept at `crates/mutual/recon/RECON.md`;
+  the data-dependent question ("do blobs encode `class_info::name()`?") is answered YES — resolved in `storage`.
+- **Progress:** 3 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`); `mutual` absorbed.
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -124,18 +133,13 @@ Details & exact commands: spec §13.
 
 ## ▶ Next up (recommended)
 
-**`Storage`** (121K, 58 exports) — the engine's serialization container (`Storage` + `mll::io`).
-Tier 1; depends only on the deferred `mutual`'s RTTI role, which it should **absorb** (build the
-class-name↔type registry + polymorphic (de)serialization directly here — that's where `mutual`'s
-one data-dependent question, `class_info::name()` serialization, actually gets answered). It can
-reuse `mll_core`'s `io` (`printf`, quoted-string manipulators) and `named_vars`. Recon it, then
-resolve the open `mutual` question: **do any on-disk/pak'd blobs encode class-name strings?**
-
-Alternative parallel leaf now unblocked: **`muffle`** (audio; needs `mll_core` ✅) if we'd rather do
-the audio thin-API before serialization.
-
-_(`mutual` is deferred — see "Why `mutual` is deferred" above; its role folds into `Storage`.)_
+**`muffle`** (394K, 12 exports) — audio (DirectSound + winmm + `.ogg`). Tier 1, needs only
+`mll_core` ✅ (now unblocked). A thin API over a modern backend (`cpal`/`symphonia`); small export
+surface. OR **`vis`** (158K, 395 exports) — the 2D/scene graphics layer, now unblocked (needs
+`Storage` ✅); much larger, and it's where the `[Vis.*]` object field-schemas live (which will fill
+in `storage`'s opaque object bodies). `muffle` is the smaller, self-contained next step; `vis` is
+the bigger dependency-critical path toward `vis_mesh` (the aim-bug locus).
 
 Recipe: `git checkout -b feat/<module>`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
-follow `00-canonical-module-flow.md`, reuse `crates/mll_fs/` (layout, tests, oracle, portmap, the
-STLport-capable direct-call harness) as the template.
+follow `00-canonical-module-flow.md`, reuse `crates/storage/` or `crates/mll_fs/` (layout, tests, oracle,
+portmap) as the template. `check_exports.py` now supports the `mll` and `Storage` namespaces.

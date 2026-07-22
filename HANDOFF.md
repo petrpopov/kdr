@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-22 (Rust port; **mll_fs + mll_core both ported with direct-call oracles**; `mutual` deferred → folds into `Storage`; next = `Storage`)_
+_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported**; `mutual` absorbed into `Storage`; Storage has a byte-exact `.mllev` ground-truth oracle; next = `muffle` or `vis`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -66,11 +66,23 @@ min-3-digit exponent `e+004`, documented; `%f`/`%g` matched exactly). `check_exp
 (110/110; the tool is now **namespace-generic** + backward-compatible with `mll_fs`). Crate:
 `crates/mll_core/`; plan `docs/superpowers/plans/2026-07-22-mll_core-port-utils-io-debug.md`.
 
-**▶ Active module: `Storage`** (121K, 58 exports — serialization container `Storage` + `mll::io`).
-Tier 1. It should **absorb `mutual`'s RTTI role** (class-name↔type registry + polymorphic
-(de)serialization), which is where the deferred `mutual`'s one data-dependent question lives:
-**do any on-disk/pak'd blobs encode `class_info::name()` strings?** Reuse `mll_core`'s `io`/`named_vars`.
-(Parallel alt now unblocked: `muffle` — audio, needs `mll_core` ✅.)
+**✅ `Storage` DONE (branch `feat/storage`).** 58 exports — the engine's serialization framework,
+ported to `crates/storage/` (pure safe Rust, depends on `mll_core`). Reproduces the `Repository`
+stream format **byte-exact**: `[tag][version{0,2}][type table = class names in ordinal order][RLE
+class-index][per-object [u32 len][blob]]`. Encoding: u32 LE, NUL-terminated strings. **Absorbed
+`mutual`'s RTTI role** → `Registry`/`ClassInfo` (name↔class, parent/level/`is_a`); the data-dependent
+question is answered **YES** — serialized blobs DO encode `class_info::name()` strings (`[Ns.Class<T>]`).
+Object bodies stay **opaque** (`RawPersistent`) until `vis`/`vis_mesh` register the `[Vis.*]` classes —
+same as the original, whose base `store` is empty. **Keystone oracle** = byte-exact round-trip of the
+real `.mllev` maps: **32/32** maps' first mesh repo byte-identical (362 objects); `bar.mllev` **all
+216/216** embedded repositories byte-exact (`tests/mllev_ground_truth.rs`, sabotage-checked). 14 tests;
+`check_exports.py` PASS (58/58, tool extended for the `Storage` namespace); `fmt`/`clippy` clean.
+Plan: `docs/superpowers/plans/2026-07-22-storage-port-rust.md`. Deferred: direct-call oracle (follow-up).
+
+**▶ Next module: `muffle`** (audio; 12 exports; needs `mll_core` ✅ — thin API over `cpal`/`symphonia`)
+**or `vis`** (2D/scene graphics; 395 exports; needs `Storage` ✅; big, and it's where the `[Vis.*]`
+object field-schemas live that will fill `storage`'s opaque bodies). `muffle` = smaller self-contained
+step; `vis` = the dependency-critical path toward `vis_mesh` (aim-bug locus).
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
 it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do
