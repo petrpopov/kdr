@@ -1,114 +1,120 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-22 (mll_fs reconstructed)_
+_Updated: 2026-07-22 (architecture pivot to Rust; mll_fs read path ported)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
-**cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la DevilutionX).
-KDR is a **pure data/resource mod** — engine 100% stock 1.64.
+**complete cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la
+DevilutionX). KDR is a **pure data/resource mod** — engine 100% stock 1.64.
 
-**Two tracks per module:** **A (Faithful)** = cleaned reconstruction, Windows-only (mingw),
-behavior-identical, verified by the **differential oracle**; **B (Portable)** = derived, cross-platform.
+### ⭐ ARCHITECTURE (decided 2026-07-22 — this is the current plan)
+**Full port is written in Rust.** Model = **rebuild everything + verify by oracle**, NOT an
+ABI-compatible drop-in (we rewrite `kdgame.exe` too, so our modules talk through new clean Rust
+interfaces; the oracle is a dev-time output-compare, never a runtime bridge → no STLport, no MSVC,
+no ABI constraint). **📖 Authoritative spec:**
+`docs/superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`.
+- **Cargo workspace, one crate per engine module (`crates/<module>/`), one final `game` binary**
+  (static-linked; no runtime DLL boundaries between our modules).
+- **7 engine modules to reimplement:** `mll_fs` (started) → `mll_core`/`storage`/`mutual` →
+  `muffle`(audio)/`vis`/`vis_mesh`(3D) → then the exe (`kdgame`).
+- **6 third-party libs are REPLACED, not ported:** stlport→`std`, boost_regex→`regex`,
+  zlib→`miniz_oxide`, antlr→a Rust parser, ijl10→`jpeg-decoder`/drop (no JPEG assets exist),
+  BINKW32→`ffmpeg` runtime decode (all `.bik` are Bink1 `BIKi`). `ijl10`/`BINKW32` are
+  `kdgame.exe`-level only (no engine DLL uses them).
+- **Port ledger** per crate (`oracle/portmap.json`): maps each original **mangled export** → our
+  Rust symbol → oracle → status. It is the cross-session **Rosetta Stone** for porting `kdgame`
+  later AND the **completeness checklist** (all N exports).
+- Pure **safe** Rust for logic (`#![forbid(unsafe_code)]`), pure-Rust deps, `cargo test` on macOS
+  (no VM/Frida/C toolchain for the everyday loop).
 
-**DONE so far:** `Options/` faithful reconstruction (exe) + the **differential-oracle framework**
-(both merged to `main`), and now **`mll_fs/` faithful reconstruction** (DLL — the .pak reader,
-on branch `feat/mll_fs`, byte-exact oracle green). Details at the bottom.
+> **Note:** `CLAUDE.md` still describes the earlier C++/mingw "Track-A Windows-only" approach — for
+> the **engine port going forward, the Rust spec above supersedes it.** (Options + the oracle
+> framework below were done in C++ and are kept as completed history.)
+
+**DONE so far:**
+- `Options/` faithful reconstruction (exe, **C++**) + the **differential-oracle framework** — both
+  merged to `main` (historical; the exe track).
+- **`mll_fs` — Rust read path** (`crates/mll_fs/`): pak read (ZipCrypto+deflate+CRC), `fs_path`,
+  `mask`. Byte-exact oracle **203/203** of `kdr_scripts.pak`. On branch `feat/mll_fs`, **not merged**.
+  The C++ first pass was removed (replaced by Rust).
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
-`main` is clean/pushed; **`feat/mll_fs` holds the mll_fs work — not yet merged/pushed.**
-
-**📖 READ FIRST:** `docs/00-canonical-module-flow.md` — the reusable playbook for any module.
+`main` clean/pushed; **`feat/mll_fs` holds the Rust mll_fs — not yet merged/pushed.**
 
 ---
 
-# ▶ NEXT SESSION — options (pick one)
+# ▶ NEXT SESSION
 
-**A) Finish `feat/mll_fs`:** the reconstruction is green and reviewed but the branch is **not
-merged**. If happy: `superpowers:finishing-a-development-branch` (merge to `main` + push). Optional
-follow-ups before/after merge, all documented in `mll_fs/faithful/README.md` "Not yet faithful":
-  - **Oracle #2 (direct-call harness)** — the deferred piece. Build `mll_fs/faithful/oracle/harness/
-    direct_call/` (mingw exe that `LoadLibrary`s the ORIGINAL `mll_fs.dll` under wine, thiscall,
-    STLport `basic_string` args) to runtime-confirm the `fs_path`/`mask`/iteration edges listed at
-    the end of `mll_fs/recon/RECON.md`. The read path is already byte-exact verified, so this is
-    additive, not blocking. **Main ABI challenge:** thiscall + constructing STLport strings — prefer
-    the `fs_path(const char*)` entry (RVA `0x49C0`); map is in `oracle/map/mll_fs.json`.
-  - **ABI-exact export table** (so stock `kdgame.exe` could load our DLL) — large, later.
-  - **Pak writing** (`w_open_file`, deflate+encrypt); `cache`/`fs_guider`/`hdd_sub_fs` iteration.
+**A) Finish `feat/mll_fs`** (read-path milestone): green + reviewed but not merged. If happy →
+`superpowers:finishing-a-development-branch` (merge `main` + push).
 
-**B) Next module (bottom-up):** per `docs/00-canonical-module-flow.md`, the next bottom-tier DLLs
-are **`mll_core`** and **`Storage`**. Run the same canonical flow. `mll_fs/faithful/` is now the
-**proven template for a DLL module** (copy its layout, CMake presets, oracle structure). Start:
-`git checkout -b feat/<module> main`, then `superpowers:writing-plans` grounded in an idalib recon.
+**B) Continue `mll_fs` to full coverage** — the plan already sequences it (roadmap in
+`docs/superpowers/plans/2026-07-22-mll_fs-rust-workspace-and-read-path.md`):
+- **Plan 2** — `hdd_sub_fs` (disk FS; oracle = a real temp dir) + `file_id` (metadata) + `system`
+  (mounts / `SubFs` trait) + iterators (`new_iterator`).
+- **Plan 3** — `.pak` **write** (`w_open_file`: deflate+encrypt, oracle = round-trip) + `cache` +
+  `fs_guider` (each preceded by an idalib recon task — behavior not yet decompiled).
+- **Plan 4** — **direct-call oracle harness** (wine drives the ORIGINAL `mll_fs.dll`, thiscall +
+  STLport args) → goldens → Rust replay, to pin iteration order / `fs_path`/`mask` edges (open
+  questions at the end of `crates/mll_fs/recon/RECON.md`). Then the ledger is 131/131 `done`.
 
-## `mll_fs` — how it was done (reuse this recipe)
-Full read-path recon in `mll_fs/recon/RECON.md`; plan in
-`docs/superpowers/plans/2026-07-22-mll_fs-faithful-reconstruction.md`. The winning insight: the
-`.pak` read path is **standard ZIP (ZipCrypto + method 0/8 deflate)**, and `Data_unpacked/` is
-**byte-exact ground truth**, so the primary oracle needs no VM/Frida/original-DLL at all — just
-read an entry and byte-compare. Inflate via **vendored miniz** (byte-identical decode to zlib), so
-the Windows DLL is self-contained (no stlport/boost/zlib runtime dep).
+**C) Next module (bottom-up):** `mll_core` or `storage`, same flow. `crates/mll_fs/` is the
+**proven Rust module template** (layout, tests, oracle, portmap). Start `git checkout -b feat/<m>`,
+recon (idalib), `superpowers:writing-plans`.
+
+## How `mll_fs` read path was done (reuse this recipe)
+Recon in `crates/mll_fs/recon/RECON.md`. The winning insight: the `.pak` read path is **standard
+ZIP (ZipCrypto + method 0/8 deflate)**, and `Data_unpacked/` is **byte-exact ground truth**, so the
+primary oracle needs no VM/Frida/original-DLL — read an entry and byte-compare. Inflate via
+`miniz_oxide` (deterministic decode = byte-identical to zlib).
 
 ---
 
 # ✅ DONE (context / reference)
 
-## mll_fs faithful reconstruction (branch `feat/mll_fs`, not yet merged)
-`mll_fs/faithful/` = the engine's `.pak` reader, reconstructed to a cross-platform C++17 module
-(mirrors `Options/faithful/`). `src/core/` (platform-free, native+mingw): `zipcrypto` (PKWARE
-cipher), `inflate` (miniz raw-DEFLATE), `zip_archive` (central-dir parse), `pak_reader` (decrypt+
-inflate+CRC), `fs_path` (normalization), `mask` (DOS-mask→regex). `src/win32/` = clean C++ VFS
-facade → self-contained PE32 `mll_fs.dll`. CMake presets `mac-native-tests` + `win-mingw-*`.
-**Verified: 8/8 native ctest green, incl. the byte-exact oracle = 203/203 entries of
-`kdr_scripts.pak` identical to `Data_unpacked/` (sabotage-checked).** Code-reviewed (high); oracle
-skip-masking + edge fixes applied. Oracle map (stage 1) done; direct-call harness (oracle #2)
-deferred (see NEXT SESSION A).
+## mll_fs — Rust read path (branch `feat/mll_fs`, not merged)
+`crates/mll_fs/` — cargo crate, pure safe Rust. Modules: `crc32`, `zipcrypto` (PKWARE), `inflate`
+(`miniz_oxide`), `zip_archive` (central-dir parse), `pak` (open/read/exists/size), `fs_path`
+(normalization + components), `mask` (DOS mask→regex). **`cargo test` green (9 tests)** incl. the
+byte-exact `data_unpacked_oracle` = **203/203** of `kdr_scripts.pak`, sabotage-checked;
+`fmt`/`clippy -D warnings` clean. Ledger `oracle/portmap.json` (read-path exports `done`, rest under
+`todo_classes` for Plans 2–4). Recon: `recon/RECON.md`. ABI map: `oracle/map/mll_fs.json`.
 
-## Options faithful reconstruction (merged)
-`Options/faithful/` = finished industry-standard C++ project. `src/core/` platform-free
-(config, mod_scan CP1251, video_modes) builds/tests natively on Mac; `src/win32/` Win32 UI layer;
-CMake presets (`win-mingw-*`, `mac-native-tests`), `build.sh`. Worked example of the exe/Frida flow.
+## Options faithful reconstruction (C++, merged to main)
+`Options/faithful/` — finished C++ project (config, mod_scan CP1251, video_modes; Win32 UI; CMake
+presets; Frida oracle). The exe track / worked example of the Frida flow. Historical.
 
-## Differential-oracle framework (merged)
-`call the original, diff outputs`. **Module-local** layout: `Options/faithful/oracle/`
-(`map/Options.json`, `harness/`, `README`) + goldens/replay in `Options/faithful/tests/`;
-shared at repo root = `tools/ida_dump.py`. 3 stages: **map** (`tools/ida_dump.py` MAP_EMIT →
-`<module>/faithful/oracle/map/*.json`) · **capture** (Frida for exe / direct-call for DLL →
-committed goldens) · **replay** (native CTest, every build, no VM/Frida). First consumer = Options.
-- **Frida spike = GO:** x86 `frida-server` in the Parallels "Windows 11" ARM64 guest, driven
-  remotely from Mac `Options/faithful/oracle/.venv-frida` (frida 17.16.3). **Wine on Mac also
-  works but is flaky.** Full detail: `Options/faithful/oracle/README.md` + `SPIKE-RESULT.md`,
-  memory `kdr-frida-capture-env`.
-- Captured original default cfg is **byte-identical to our reimpl** (validates map ABI).
-  `oracle_replay_options` green on **33 goldens**; `config_reference` activated with the capture.
-- Conventions (see `docs/00-canonical-module-flow.md`): never fabricate goldens; functional
-  (schema/type-aware) compare, not byte; tolerate documented platform artifacts via
-  `KNOWN_DIVERGENCES.md`, sabotage-checked; defer honestly; CRLF goldens via `.gitattributes`.
-- Capture env torn down after merge (re-establish per `Options/faithful/oracle/README.md`).
+## Differential-oracle framework (C++, merged to main)
+`call the original, diff outputs`. Module-local (`<module>/faithful/oracle/`). 3 stages: **map**
+(`tools/ida_dump.py` MAP_EMIT) · **capture** (Frida for exe / direct-call for DLL) · **replay**.
+Conventions (still apply, language-agnostic): never fabricate goldens; functional compare; tolerate
+documented platform artifacts via `KNOWN_DIVERGENCES.md`, sabotage-checked; defer honestly. Frida
+capture env details: `Options/faithful/oracle/README.md`, memory `kdr-frida-capture-env`.
 
 ## Toolchain quick reference (all verified)
-- **idalib** (headless): venv `.venv-ida` (py3.10, `idapro`). `import idapro` first →
-  `open_database(path, True)` → `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Always a
-  **/tmp copy**. Tools: `tools/ida_dump.py` (decompile by name/addr/xref + MAP_EMIT), `pe_recon.py`.
-  **IDA demangles MSVC C++ names** → clean signatures (huge for `mll_fs`).
-- **mingw-w64** (brew): `i686-w64-mingw32-g++` (32-bit). `objdump -p` reads PE exports/imports on Mac.
-- **wine**: `/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine` — runs Windows exes/DLLs
-  on Mac (the direct-call harness runs here — no VM).
-- **Parallels "Windows 11"** via `prlctl` (only for Frida capture of exes; not needed for `mll_fs`).
-- **Frida**: module-local `<module>/faithful/oracle/.venv-frida` (17.16.3, gitignored) + x86
-  `frida-server`. Exe capture only (not needed for `mll_fs` — that uses direct-call).
+- **Rust / cargo** (NEW — the port toolchain): install via `rustup` (`~/.cargo/bin`, `source
+  ~/.cargo/env`). `cargo build|test|run`, `cargo fmt`, `cargo clippy -- -D warnings`. Native on Mac,
+  no VM. Workspace at repo root (`Cargo.toml` `members=["crates/*"]`). `/target` gitignored.
+- **idalib** (headless recon, still used per module): venv `.venv-ida` (py3.10, `idapro`). `import
+  idapro` first → `open_database(path, True)` → `ida_auto.auto_wait()` → `ida_hexrays.decompile`.
+  Work on a **/tmp copy**. Tools: `tools/ida_dump.py` (decompile by name/addr/xref + MAP_EMIT).
+  **IDA demangles MSVC C++ names** → clean signatures. DLL image base `0x10000000` (add to RVAs).
+- **objdump** (`objdump -p`) reads PE exports/imports on Mac (who-imports-what, deps).
+- **mingw-w64** (brew, `i686-w64-mingw32-*`) — only for the C++ Options/oracle history and the
+  future direct-call wine harness; NOT for the Rust port.
+- **wine** (`/Applications/Wine Stable.app/...`) — runs Windows exes/DLLs on Mac (Plan 4 harness).
 
 ## Facts & watch-outs
 - Original binaries: `/Volumes/T7/Games/ParadiseCrackedRemaster/` (KDR) and
   `/Volumes/T7/Games/PowerOfLawMissions/` (stock 1.64 — identical DLLs).
-- Pak password `[removed]*******************`; unpacked → `Data_unpacked/`.
+- Pak password `[removed]*******************`; extracted → `.../Data_unpacked/<pak>/<entry>`
+  (byte-exact ground truth). `.pak` = standard ZIP (ZipCrypto + method 0/8).
 - ❗ Functional reimpl, verify by diffing **OUTPUTS not bytes**. ❗ Never fabricate goldens.
-- LSP/clang diagnostics on cross/Win sources are **false positives** (no mingw include paths) —
-  the mingw build + ctest + wine are the truth.
-- ABI (thiscall/args/STL layout) must be right or goldens are silently garbage — validate against
-  `Data_unpacked/` early.
+- The port is **NOT ABI drop-in** — do not chase STLport/MSVC layout for our code (only the throwaway
+  wine harness touches the original's ABI). Rust interops via C ABI, but our modules link at the
+  Rust level (no boundary), so this doesn't arise.
 
 ## Memory
 engram project `kdr` + memory files in
-`~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`
-(`kdr-frida-capture-env` is the reusable capture setup). Read `CLAUDE.md` +
-`docs/00-canonical-module-flow.md` first.
+`~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`. Read `CLAUDE.md`
+(note the Rust supersession above) + the Rust spec first.
