@@ -1,0 +1,14 @@
+{"input":"Scripts\\Acts\\ann.act","norm":"scripts/acts/ann.act"}
+{"input":"/Pictures/Interface/","norm":"pictures/interface"}
+{"input":"MixEd\\Slash/Style","norm":"mixed/slash/style"}
+{"input":"a//b/./c","norm":"a//b/./c"}
+{"input":"x/../y","norm":"x/../y"}
+{"input":"UPPER","norm":"upper"}
+{"input":"already/lower","norm":"already/lower"}
+{"input":"/leadingonly","norm":"leadingonly"}
+{"input":"trailingonly/","norm":"trailingonly"}
+{"input":"a\\b\\c\\d","norm":"a/b/c/d"}
+{"input":"","norm":""}
+{"input":"/","norm":""}
+{"input":"single","norm":"single"}
+{"input":"DEEP/Nested\\Path/With.Dots.txt","norm":"deep/nested/path/with.dots.txt"}
