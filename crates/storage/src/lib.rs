@@ -1,0 +1,9 @@
+#![forbid(unsafe_code)]
+//! `Storage` — the engine's persistent-object serialization framework (port of `Storage.dll`).
+//! See `recon/RECON.md` and `recon/FORMAT.md`.
+
+pub mod error;
+pub mod version;
+
+pub use error::{Result, StorageError};
+pub use version::Version;
