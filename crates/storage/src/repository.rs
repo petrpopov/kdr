@@ -62,13 +62,17 @@ impl Repository {
         w.write_cstr(&self.tag);
         REPO_VERSION.store(w);
 
-        // Type table = the distinct classes present, in first-appearance order.
+        // Type table = the distinct classes present, in CLASS-ORDINAL order (ascending ClassId).
+        // The engine writes it from an RB-set of class_info sorted by registration ordinal; real
+        // `.mllev` maps confirm a fixed (non-first-appearance) order — see recon/FORMAT.md. Our
+        // `ClassId` IS the registration ordinal, so sorting by it reproduces that order.
         let mut order: Vec<ClassId> = Vec::new();
         for o in &self.objects {
             if !order.contains(&o.class()) {
                 order.push(o.class());
             }
         }
+        order.sort_unstable();
         w.write_u32(order.len() as u32);
         for &cid in &order {
             w.write_cstr(name_of(cid));
@@ -220,11 +224,12 @@ mod tests {
         assert_eq!(w.as_bytes(), exp.as_bytes());
     }
 
-    /// Regression test: `class_index` in the RLE table must be the class's POSITION in the type
-    /// table (first-appearance order), not the raw `ClassId`. Sequence is class 5, then class 2,
-    /// then class 5 again — so the type table is `[5, 2]` (positions 0 and 1) while the raw
-    /// `ClassId`s are 5 and 2. If `store` wrote raw ClassIds instead of type-table positions, this
-    /// test would fail (and would also index out of bounds against a 2-entry name table).
+    /// Regression test: the type table is written in CLASS-ORDINAL order (ascending `ClassId`),
+    /// not first-appearance order, and `class_index` in the RLE table is the class's POSITION in
+    /// that ordinal-sorted table. Sequence is class 5, then class 2, then class 5 again — first
+    /// appearance would give table `[5, 2]`, but the ordinal-sorted table is `[2, 5]` (class 2 at
+    /// position 0, class 5 at position 1). If `store` used first-appearance order instead of
+    /// ClassId order, this test would fail.
     #[test]
     fn store_rle_uses_type_table_position_not_raw_class_id() {
         let mut repo = Repository::new("seq");
@@ -244,16 +249,16 @@ mod tests {
         exp.write_u32(0); // version.major (REPO_VERSION = {0,2})
         exp.write_u32(2); // version.minor
         exp.write_u32(2); // num_classes
-        exp.write_cstr("[Five]"); // type table[0] = class 5 (first appearance)
-        exp.write_cstr("[Two]"); // type table[1] = class 2 (second appearance)
+        exp.write_cstr("[Two]"); // type table[0] = class 2 (ordinal order: ClassId 2 < 5)
+        exp.write_cstr("[Five]"); // type table[1] = class 5
         exp.write_u32(3); // num_objects
                           // class-index table (RLE), by TYPE-TABLE POSITION, not raw ClassId:
-                          // object0=class5=pos0 run1, object1=class2=pos1 run1, object2=class5=pos0 run1
+                          // object0=class5=pos1 run1, object1=class2=pos0 run1, object2=class5=pos1 run1
+        exp.write_u32(1);
+        exp.write_u32(1);
         exp.write_u32(0);
         exp.write_u32(1);
         exp.write_u32(1);
-        exp.write_u32(1);
-        exp.write_u32(0);
         exp.write_u32(1);
         // object blobs: [len][bytes]
         exp.write_u32(1);
