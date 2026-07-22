@@ -345,4 +345,28 @@ mod tests {
             Ok(_) => panic!("expected UnknownClass error"),
         }
     }
+
+    #[test]
+    fn restore_rejects_wrong_version() {
+        let reg = two_class_registry();
+        // Hand-crafted stream: `store` always writes REPO_VERSION = {0,2}, so the only way to
+        // exercise the WrongVersion path is to build a minimal stream by hand with a bad major.
+        let mut w = ObinStream::new();
+        w.write_cstr("map"); // tag
+        w.write_u32(9); // version.major (wrong; REPO_VERSION.major == 0)
+        w.write_u32(0); // version.minor
+        w.write_u32(0); // num_classes
+        w.write_u32(0); // num_objects
+        let mut r = IbinStream::new(w.as_bytes());
+        match Repository::restore(&mut r, "map", &reg) {
+            Err(e) => assert_eq!(
+                e,
+                StorageError::WrongVersion {
+                    expected: 0,
+                    got: 9
+                }
+            ),
+            Ok(_) => panic!("expected WrongVersion error"),
+        }
+    }
 }
