@@ -262,17 +262,23 @@ cargo fmt -p mll_fs --check
 cargo clippy -p mll_fs --all-targets -- -D warnings
 ```
 
-**4. Completeness — every exported method is accounted for.** Cross-checks all **131 exported
-symbols** of the original DLL against the port ledger; **exit 0 / `PASS`** means every owning class
-is `done` in `portmap.json` (fails, listing the gaps, if a new/uncovered export appears). This is the
-"did we implement all exported methods?" check:
+**4. Completeness — the two-sided correspondence check (`tools/check_exports.py`).** `portmap.json`
+is a hand-edited map, so a tool verifies BOTH sides of it — this is the self-check we run on every
+module:
+- **(A) DLL → ledger:** every class that owns one of the original DLL's **131 exported symbols** is
+  represented `done` in `portmap.json` → *did we account for every exported method?*
+- **(B) ledger → source:** every row's `ours` symbol is actually **defined in the crate `src/`**
+  (in the module the ledger names) → *does the map point at real code, not wishful text?* Rows whose
+  `ours` is `(subsumed) …` name no concrete symbol and are reported as such.
 ```bash
 tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll \
-    crates/mll_fs/oracle/portmap.json
+    crates/mll_fs/oracle/portmap.json          # 3rd arg = crate src dir; defaults to <portmap>/../../src
 ```
-It reports `130` class exports across 11 classes (all `OK`) + `1` third-party STLport template
-artifact (replaced by Rust `std`, out of scope). The same tool works for any future module DLL +
-its `portmap.json`.
+**Exit 0 / `PASS`** = both sides complete. It fails (exit 1), naming the gap, if a new/uncovered
+export appears (A) or a ledger row points at a missing/misplaced symbol (B) — verified by sabotage
+tests. For `mll_fs`: `130` class exports across 11 classes (all `OK`) + `1` STLport artifact
+(replaced by Rust `std`); all 8 concrete `ours` symbols found, `entry` subsumed. The same tool works
+for any future module DLL + its `portmap.json`.
 
 **5. (Rare) Regenerate the oracle goldens** from the original DLL under wine — only when goldens
 change; see `crates/mll_fs/oracle/harness/direct_call/README.md`.
