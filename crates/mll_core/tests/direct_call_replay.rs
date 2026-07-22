@@ -33,12 +33,57 @@ fn parse_arg(v: &serde_json::Value) -> Arg {
 /// Tolerate the documented MSVCR110 float divergences on `%f/%e/%g` only: half-away-from-even tie
 /// rounding, and Windows' minimum-3-digit exponent field. Integer/string/char conversions must be
 /// exact.
+///
+/// This must find a real float CONVERSION specifier, not merely the letters f/e/E/g/G occurring
+/// anywhere in `fmt` — a naive `contains` check would also (wrongly) tolerate mismatches in format
+/// strings whose literal text just happens to contain those letters (e.g. "no args here" has an
+/// 'e', "%d%% done" has an 'e' in "done") or unrelated conversions, which would silently mask real
+/// bugs. Mirrors the specifier grammar
+/// `sprintf` itself parses in `printf.rs`: `%`, flags `[-+ 0#]*`, width `[0-9*]*`, optional
+/// precision `.[0-9*]*`, length mods `[hljztL]*`, then the conversion char.
 fn is_float_divergence(fmt: &str) -> bool {
-    fmt.contains('f')
-        || fmt.contains('e')
-        || fmt.contains('E')
-        || fmt.contains('g')
-        || fmt.contains('G')
+    let b = fmt.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'%' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i < b.len() && b[i] == b'%' {
+            // literal "%%" — not a conversion specifier
+            i += 1;
+            continue;
+        }
+        // flags
+        while i < b.len() && matches!(b[i], b'-' | b'+' | b' ' | b'0' | b'#') {
+            i += 1;
+        }
+        // width: digits or '*'
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'*') {
+            i += 1;
+        }
+        // precision: '.' then digits or '*'
+        if i < b.len() && b[i] == b'.' {
+            i += 1;
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'*') {
+                i += 1;
+            }
+        }
+        // length modifiers
+        while i < b.len() && matches!(b[i], b'h' | b'l' | b'L' | b'z' | b'j' | b't') {
+            i += 1;
+        }
+        if i >= b.len() {
+            break;
+        }
+        let conv = b[i];
+        i += 1;
+        if matches!(conv, b'f' | b'F' | b'e' | b'E' | b'g' | b'G') {
+            return true;
+        }
+    }
+    false
 }
 
 #[test]

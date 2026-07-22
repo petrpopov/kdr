@@ -73,7 +73,12 @@ impl<'a> Reader<'a> {
         }
     }
     pub fn rest(&self) -> &'a str {
-        std::str::from_utf8(&self.b[self.pos..]).unwrap_or("")
+        // `pos` can end up past `len` (e.g. `read_quoted` bumps it by 2 on a trailing, unpaired
+        // `\` right at end-of-input); index with `get` instead of a direct range slice so that
+        // case returns "" instead of panicking.
+        self.b
+            .get(self.pos..)
+            .map_or("", |s| std::str::from_utf8(s).unwrap_or(""))
     }
     pub fn peek(&self) -> Option<u8> {
         self.b.get(self.pos).copied()

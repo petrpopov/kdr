@@ -58,6 +58,16 @@ fn float_zero_flag_with_precision() {
 }
 
 #[test]
+fn cyrillic_literal_and_arg_preserved() {
+    assert_eq!(
+        sprintf("Привет, %s!", &[Arg::Str("мир".into())]),
+        "Привет, мир!"
+    );
+    assert_eq!(sprintf("ошибка загрузки", &[]), "ошибка загрузки");
+    assert_eq!(sprintf("%d файлов", &[Arg::I64(3)]), "3 файлов");
+}
+
+#[test]
 fn string_precision_utf8_no_panic() {
     // A byte precision that would slice through a multi-byte char must not panic; it backs off to
     // the largest valid char boundary ≤ p (here 2 bytes → "h", since "é" starts at byte 1).

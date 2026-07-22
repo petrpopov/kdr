@@ -21,8 +21,15 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
     let mut ai = 0;
     while i < b.len() {
         if b[i] != b'%' {
-            out.push(b[i] as char);
-            i += 1;
+            // Copy the literal run as a string slice, not byte-by-byte: `%` is always ASCII (a
+            // char boundary), so `start..i` is always valid UTF-8, but casting individual bytes
+            // to `char` (`b[i] as char`) would mojibake multi-byte sequences (e.g. Cyrillic) by
+            // reinterpreting each UTF-8 continuation byte as its own Latin-1 codepoint.
+            let start = i;
+            while i < b.len() && b[i] != b'%' {
+                i += 1;
+            }
+            out.push_str(&fmt[start..i]);
             continue;
         }
         i += 1;
@@ -88,8 +95,13 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         if i >= b.len() {
             break;
         }
-        let conv = b[i] as char;
-        i += 1;
+        // Decode the conversion specifier as a full Unicode scalar (not a raw-byte cast): `i` is
+        // always on a char boundary here (only ASCII-only segments — flags/width/precision/length
+        // mods — were consumed above), so this is safe and, unlike `b[i] as char`, correctly
+        // preserves a multi-byte specifier byte (e.g. a stray `%` immediately before Cyrillic
+        // text) instead of Latin-1-mangling it when it's echoed back by the unknown-specifier arm.
+        let conv = fmt[i..].chars().next().unwrap();
+        i += conv.len_utf8();
         let body = format_one(conv, args, &mut ai, plus, space, alt, prec);
         // The `0` flag is ignored when a precision is given ONLY for integer conversions
         // (C99 §7.19.6.1). For floats (`f F e E g G`) the `0` flag still applies with precision.

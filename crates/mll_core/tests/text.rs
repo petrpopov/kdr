@@ -42,3 +42,14 @@ fn read_quoted_non_ascii_no_panic() {
     let mut r = Reader::new(&out);
     assert_eq!(read_quoted(&mut r).unwrap(), "привет");
 }
+
+/// Robustness check: a trailing, unpaired `\` right at end-of-input makes `read_quoted`'s
+/// `pos += 2` skip past `len` (it unconditionally treats `\` as the start of an escaped pair,
+/// even with nothing after it). `rest()` must not panic when `pos > len`.
+#[test]
+fn reader_rest_safe_after_malformed_backslash() {
+    let mut r = Reader::new("\"abc\\");
+    let result = read_quoted(&mut r); // Err (unterminated); must not corrupt state
+    assert!(result.is_err());
+    assert_eq!(r.rest(), ""); // must not panic
+}
