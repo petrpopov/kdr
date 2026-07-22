@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-23 (Rust port; **mll_fs fully ported + FULL direct-call oracle done** — mask/zip/hdd confirmed vs the original, `date()` resolved)_
+_Updated: 2026-07-22 (Rust port; **mll_fs + mll_core both ported with direct-call oracles**; `mutual` deferred → folds into `Storage`; next = `Storage`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -52,12 +52,25 @@ no ABI constraint). **📖 Authoritative spec:**
 **📋 Master plan & current position: `docs/current.md`** — the full component inventory (13 DLLs +
 3 exe), the port/replace decisions, the dependency graph, and the bottom-up tier order. Start there.
 
-**`mll_fs` is COMPLETE** — fully ported AND its full direct-call oracle is done (whole observable
-surface confirmed value-for-value vs the ORIGINAL `mll_fs.dll`; `date()` resolved). Merged to `main`.
+**`mll_fs` and `mll_core` are COMPLETE** — both ported with a direct-call oracle vs the ORIGINAL DLL.
+(`mll_fs` merged to `main`; `mll_core` on branch `feat/mll_core`.)
 
-**▶ Active module: `mll_core`** (114K, 110 exports, no engine deps — foundational utils / `mll::io`
-streams / `mll::debug` crash-handler+report+log+profiler; consumers = `muffle`, `kdgame`). Leaf,
-portable now.
+**✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
+`Duration`, elapsed-seconds; raw ticks not reproduced), `utils::named_vars` (exact text `{ "k" "v" }`
++ binary `u32`+cstr), `io::printf`/`vprintf` (C-printf → String), `io` quoted/token manipulators
+(`text.rs`). `debug` log/report/crash = **idiomatic** (Rust panic hook + logging; no faithful
+report.html). **Deferred:** `debug::renderer` (needs geometry; kdgame doesn't import it),
+`debug::profiler`/`query`. **25 tests** incl. a **direct-call printf oracle** — 61 goldens captured
+value-for-value from the original `mll_core.dll` under wine (only divergence = MSVCR110's
+min-3-digit exponent `e+004`, documented; `%f`/`%g` matched exactly). `check_exports.py` PASS
+(110/110; the tool is now **namespace-generic** + backward-compatible with `mll_fs`). Crate:
+`crates/mll_core/`; plan `docs/superpowers/plans/2026-07-22-mll_core-port-utils-io-debug.md`.
+
+**▶ Active module: `Storage`** (121K, 58 exports — serialization container `Storage` + `mll::io`).
+Tier 1. It should **absorb `mutual`'s RTTI role** (class-name↔type registry + polymorphic
+(de)serialization), which is where the deferred `mutual`'s one data-dependent question lives:
+**do any on-disk/pak'd blobs encode `class_info::name()` strings?** Reuse `mll_core`'s `io`/`named_vars`.
+(Parallel alt now unblocked: `muffle` — audio, needs `mll_core` ✅.)
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
 it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do

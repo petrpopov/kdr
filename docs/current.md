@@ -32,7 +32,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | Module | size | exports | role | decision | status |
 |---|--:|--:|---|---|---|
 | `mll_fs` | 119K | 131 | virtual FS / `.pak` reader | PORT | ✅ **DONE** (full oracle) |
-| `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | 🔨 **in progress** (next) |
+| `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ✅ **DONE** (ported scope; renderer/profiler deferred) |
 | `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **DEFER** | ⏸️ **skipped** (recon only — see below) |
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ⬜ todo |
 | `muffle` | 394K | 12 | audio (DirectSound + winmm + `.ogg`) | PORT (thin API; backend → `cpal`/`symphonia`) | ⬜ todo |
@@ -84,7 +84,7 @@ consumer needs them**, co-designed with `Storage`; excluded from the cargo works
 
 ```
 mll_fs   (no engine deps)                 ✅ done
-mll_core (no engine deps)                 ── leaf, IN PROGRESS  (consumers: muffle, kdgame)
+mll_core (no engine deps)                 ✅ done (ported scope; renderer/profiler deferred)
 mutual   (no engine deps)                 ── ⏸️ DEFERRED (subsumed by Rust; co-design w/ Storage)
 Storage  → (mutual role folded in here)
 muffle   → mll_core
@@ -94,8 +94,8 @@ kdgame   → everything
 ```
 
 **Tiers (simple → complex, dependency-correct):**
-0. `mll_fs` ✅ · **`mll_core`** 🔨 (next)   ← leaves, buildable immediately. `mutual` ⏸️ deferred.
-1. `Storage` (absorbs the `mutual`/RTTI role) · `muffle` (needs mll_core)
+0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ⏸️ deferred.
+1. **`Storage`** (absorbs the `mutual`/RTTI role) ← next · `muffle` (needs mll_core ✅ — now unblocked)
 2. `vis` (needs Storage)
 3. `vis_mesh` (needs vis + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
@@ -106,8 +106,12 @@ kdgame   → everything
   `Options.exe` (C++), the RE toolchain (idalib recon, wine direct-call harness, `tools/check_exports.py`).
 - **Deferred:** `mutual` — reconned then skipped (subsumed by Rust's type system; co-design with
   `Storage`). Recon kept at `crates/mutual/recon/RECON.md`; excluded from the workspace.
-- **In progress:** `mll_core` (leaf; 110 exports; consumers = `muffle`, `kdgame`).
-- **Progress:** 1 of 7 engine modules ported; `mutual` folded into `Storage` (later).
+- **Done:** `mll_core` (leaf; 110 exports; consumers = `muffle`, `kdgame`) — ported scope
+  (`utils::time`/`timer`, `utils::named_vars` text+binary, `io::printf`, `io` manipulators;
+  `debug` log/report/crash idiomatic). 25 tests incl. a **direct-call printf oracle** (61 goldens
+  value-for-value vs the original DLL under wine); `check_exports.py` PASS (110/110). Deferred:
+  `debug::renderer` (needs geometry), `debug::profiler`/`query`.
+- **Progress:** 2 of 7 engine modules ported (`mll_fs`, `mll_core`); `mutual` folded into `Storage` (later).
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -120,11 +124,17 @@ Details & exact commands: spec §13.
 
 ## ▶ Next up (recommended)
 
-**`mll_core`** (114K, 110 exports, no engine deps) — the foundational `utils` / `io` streams /
-`debug` (crash-handler/report/log/profiler) layer. Leaf, buildable now; unblocks `muffle` and is
-consumed by `kdgame`. This is the active module.
+**`Storage`** (121K, 58 exports) — the engine's serialization container (`Storage` + `mll::io`).
+Tier 1; depends only on the deferred `mutual`'s RTTI role, which it should **absorb** (build the
+class-name↔type registry + polymorphic (de)serialization directly here — that's where `mutual`'s
+one data-dependent question, `class_info::name()` serialization, actually gets answered). It can
+reuse `mll_core`'s `io` (`printf`, quoted-string manipulators) and `named_vars`. Recon it, then
+resolve the open `mutual` question: **do any on-disk/pak'd blobs encode class-name strings?**
 
-_(`mutual` was the earlier pick but is now deferred — see "Why `mutual` is deferred" above.)_
+Alternative parallel leaf now unblocked: **`muffle`** (audio; needs `mll_core` ✅) if we'd rather do
+the audio thin-API before serialization.
+
+_(`mutual` is deferred — see "Why `mutual` is deferred" above; its role folds into `Storage`.)_
 
 Recipe: `git checkout -b feat/<module>`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
 follow `00-canonical-module-flow.md`, reuse `crates/mll_fs/` (layout, tests, oracle, portmap, the
