@@ -2,10 +2,14 @@
 //! (fs_path normalization, `oracle/harness/direct_call/`), run OUR FsPath on the same input and
 //! require the normalized output to match. Goldens are committed, so this runs on every build
 //! with no wine/VM. Regenerate goldens with the harness under wine (see the oracle README).
+use mll_fs::pak::PakReader;
+use mll_fs::sub_fs::SubFs;
 use mll_fs::{FsPath, Mask};
+use std::collections::BTreeSet;
 
 const GOLDEN: &str = include_str!("golden/fs_path/norm.jsonl");
 const MASK_GOLDEN: &str = include_str!("golden/mask/match.jsonl");
+const ZIP_GOLDEN: &str = include_str!("golden/zip/meta.jsonl");
 
 fn unescape(s: &str) -> String {
     let mut out = String::new();
@@ -93,5 +97,106 @@ fn mask_matches_original_dll() {
     assert_eq!(
         fails, 0,
         "{fails}/{cases} mask matches differ from the original DLL"
+    );
+}
+
+struct ZipGolden {
+    path: String,
+    exists: bool,
+    size: u64,
+    is_dir: bool,
+    date: i64,
+}
+
+// Parse one `{"path":"..","exists":..,"size":N,"is_dir":..,"date":N}` golden line.
+fn parse_zip(line: &str) -> Option<ZipGolden> {
+    let body = line.trim().strip_prefix("{\"path\":\"")?;
+    let (path, rest) = body.split_once("\",\"exists\":")?;
+    let (exists, rest) = rest.split_once(",\"size\":")?;
+    let (size, rest) = rest.split_once(",\"is_dir\":")?;
+    let (is_dir, rest) = rest.split_once(",\"date\":")?;
+    let date = rest.strip_suffix('}')?;
+    Some(ZipGolden {
+        path: unescape(path),
+        exists: exists == "true",
+        size: size.parse().ok()?,
+        is_dir: is_dir == "true",
+        date: date.parse().ok()?,
+    })
+}
+
+fn env_or(key: &str, dflt: &str) -> String {
+    std::env::var(key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| dflt.to_string())
+}
+
+// Our zip_sub_fs (PakReader as SubFs) must reproduce the ORIGINAL DLL's file_exists / file_size /
+// is_dir on every golden path (captured from the real kdr_scripts.pak). Env-gated on the pak.
+//
+// `date` is handled separately: the original interprets the entry's DOS date/time as LOCAL time,
+// so its value = our deterministic UTC value minus a whole timezone offset (see
+// oracle/KNOWN_DIVERGENCES.md). We confirm exactly that relationship — for every existing entry
+// `our_date - original_date` is a valid whole timezone offset (multiple of 900 s, |·| <= 14 h) —
+// rather than a raw equality that would be host-TZ-dependent.
+#[test]
+fn zip_metadata_matches_original_dll() {
+    let pak_dir = env_or(
+        "KDR_PAK_DIR",
+        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
+    );
+    let pw = env_or("KDR_PAK_PASSWORD", "[removed]*******************");
+    let pak_path = std::path::Path::new(&pak_dir).join("kdr_scripts.pak");
+    if !pak_path.exists() {
+        eprintln!("skipped: pak unavailable ({})", pak_path.display());
+        return; // env-gated skip
+    }
+    let pak = PakReader::open_file(pak_path.to_str().unwrap(), &pw).unwrap();
+
+    let mut cases = 0;
+    let mut date_offsets = BTreeSet::new();
+    for line in ZIP_GOLDEN.lines().filter(|l| !l.trim().is_empty()) {
+        let g = parse_zip(line).unwrap_or_else(|| panic!("bad zip golden line: {line}"));
+        let p = FsPath::new(&g.path);
+        cases += 1;
+        assert_eq!(
+            SubFs::file_exists(&pak, &p),
+            g.exists,
+            "file_exists({:?})",
+            g.path
+        );
+        assert_eq!(
+            SubFs::file_size(&pak, &p).unwrap_or(0),
+            g.size,
+            "file_size({:?})",
+            g.path
+        );
+        assert_eq!(SubFs::is_dir(&pak, &p), g.is_dir, "is_dir({:?})", g.path);
+        if g.exists {
+            date_offsets.insert(SubFs::date(&pak, &p) - g.date);
+        }
+    }
+    assert!(
+        cases >= 15,
+        "expected the committed zip golden corpus, got {cases}"
+    );
+
+    // Every offset must be a valid whole timezone offset; a single fixed-offset capture yields one.
+    for &off in &date_offsets {
+        assert!(
+            off.abs() <= 14 * 3600 && off % 900 == 0,
+            "date offset {off}s is not a valid timezone offset — our date() no longer matches the \
+             original's local-time interpretation"
+        );
+    }
+    assert!(
+        date_offsets.len() <= 2, // allow at most a DST split
+        "date offsets not uniform across entries: {date_offsets:?}"
+    );
+    eprintln!(
+        "zip oracle: {cases} paths matched (exists/size/is_dir exact); date offset(s) {:?}s \
+         (original=local-time, ours=UTC)",
+        date_offsets
     );
 }

@@ -34,6 +34,12 @@ static HMODULE g_fs;  /* mll_fs.dll  */
 #define RVA_FS_PATH_CTOR 0x49C0  /* fs_path(const char*)                       */
 #define RVA_MASK_CTOR 0x8020     /* mask_regex(const basic_string& mask)       */
 #define RVA_MASK_IS_VALID 0x8F30 /* bool is_valid(const basic_string&) const   */
+/* zip_sub_fs (all __thiscall, take a const fs_path*) */
+#define RVA_ZIP_CTOR 0xF3F0   /* zip_sub_fs(const basic_string& pak, const basic_string& pw) */
+#define RVA_ZIP_EXISTS 0xFC70 /* bool file_exists(const fs_path&) const     */
+#define RVA_ZIP_SIZE 0xFCF0   /* unsigned file_size(const fs_path&) const   */
+#define RVA_ZIP_ISDIR 0xFD80  /* bool is_dir(const fs_path&) const          */
+#define RVA_ZIP_DATE 0xFA10   /* __int64 date(const fs_path&) const         */
 
 /* ------------------------------------------------------------------ STLport basic_string */
 typedef void*(__thiscall* stl_str_ctor_t)(void* self, const char* s, const void* alloc);
@@ -66,6 +72,12 @@ typedef void*(__thiscall* fs_path_ctor_t)(void* self, const char* raw);
 /* ------------------------------------------------------------------ mask_regex */
 typedef void*(__thiscall* mask_ctor_t)(void* self, const void* mask_str);
 typedef char(__thiscall* mask_is_valid_t)(void* self, const void* name_str);
+
+/* ------------------------------------------------------------------ zip_sub_fs */
+typedef void*(__thiscall* zip_ctor_t)(void* self, const void* pak_str, const void* pw_str);
+typedef char(__thiscall* zip_bool_t)(void* self, const void* fs_path);
+typedef unsigned(__thiscall* zip_uint_t)(void* self, const void* fs_path);
+typedef long long(__thiscall* zip_i64_t)(void* self, const void* fs_path);
 
 /* ------------------------------------------------------------------ util */
 static void print_escaped(const char* p, int len) {
@@ -157,6 +169,35 @@ static int cmd_mask(const char* mask, const char* name) {
     return 0;
 }
 
+/* zip <pak> <pw> <path>: construct zip_sub_fs(pak, pw), build fs_path(path), and query all four
+ * metadata ops. Prints one line with every field so a single wine call yields a full golden.
+ * The zip_sub_fs object may embed sizeable state, so we give it a generous zeroed buffer. */
+static int cmd_zip(const char* pak, const char* pw, const char* path) {
+    unsigned char s_pak[OBJ_BYTES], s_pw[OBJ_BYTES], fsp[OBJ_BYTES];
+    static unsigned char zip_obj[4096]; /* generous; static so it's zero-initialized */
+    mk_string(s_pak, pak);
+    mk_string(s_pw, pw);
+    memset(zip_obj, 0, sizeof(zip_obj));
+    FS_FN(RVA_ZIP_CTOR, zip_ctor_t)(zip_obj, s_pak, s_pw);
+
+    memset(fsp, 0, sizeof(fsp));
+    FS_FN(RVA_FS_PATH_CTOR, fs_path_ctor_t)(fsp, path);
+
+    char ex = FS_FN(RVA_ZIP_EXISTS, zip_bool_t)(zip_obj, fsp);
+    unsigned sz = FS_FN(RVA_ZIP_SIZE, zip_uint_t)(zip_obj, fsp);
+    char dir = FS_FN(RVA_ZIP_ISDIR, zip_bool_t)(zip_obj, fsp);
+    long long dt = FS_FN(RVA_ZIP_DATE, zip_i64_t)(zip_obj, fsp);
+
+    printf("{\"path\":\"");
+    print_escaped(path, (int)strlen(path));
+    printf("\",\"exists\":%s,\"size\":%u,\"is_dir\":%s,\"date\":%lld}\n", (ex & 1) ? "true" : "false",
+           sz, (dir & 1) ? "true" : "false", dt);
+
+    str_dtor(s_pak);
+    str_dtor(s_pw);
+    return 0;
+}
+
 static int dispatch(int argc, char** argv) {
     const char* cmd = argv[1];
     if (strcmp(cmd, "fspath") == 0 && argc >= 3) {
@@ -167,6 +208,9 @@ static int dispatch(int argc, char** argv) {
     }
     if (strcmp(cmd, "mask") == 0 && argc >= 4) {
         return cmd_mask(argv[2], argv[3]);
+    }
+    if (strcmp(cmd, "zip") == 0 && argc >= 5) {
+        return cmd_zip(argv[2], argv[3], argv[4]);
     }
     fprintf(stderr, "unknown subcommand or missing args: %s\n", cmd);
     return 2;
@@ -196,7 +240,8 @@ int main(int argc, char** argv) {
         fprintf(stderr, "usage: harness <subcommand> [args]\n"
                         "  fspath <raw>        fs_path normalization\n"
                         "  strtest <s>         STLport basic_string round-trip (smoke)\n"
-                        "  mask <mask> <name>  does <name> match DOS-mask <mask>\n");
+                        "  mask <mask> <name>  does <name> match DOS-mask <mask>\n"
+                        "  zip <pak> <pw> <path>   zip_sub_fs exists/size/is_dir/date for <path>\n");
         return 2;
     }
     if (!load_dlls()) {

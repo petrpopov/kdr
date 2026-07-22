@@ -25,6 +25,32 @@ reports `{"error":"exception"}` instead).
 - These cases are **excluded from `tests/golden/mask/match.jsonl`** (which holds only well-defined
   pairs); they are recorded here rather than as a fabricated `match` value.
 
+## `date()` — original returns LOCAL time; our port returns UTC (deterministic)
+
+The original `zip_sub_fs::date()` (and, per Task 4, `hdd_sub_fs::date()`) returns a **unix
+timestamp computed by interpreting the entry's DOS date/time as _local time_** (`mktime`
+semantics). Proven by the direct-call oracle: the value **changes with the host's timezone** and,
+on a `+0300` (Moscow) host, equals exactly `timegm(DOS_datetime) − 10800` for every entry —
+
+| entry | DOS (UTC fields) | `timegm` (UTC) | original `date()` | diff |
+|---|---|---|---|---|
+| `Scripts/camera.txt` | 2004-06-15 16:56:58 | 1087318618 | 1087307818 | −10800 |
+| `Scripts/credits.txt` | 2023-01-14 02:02:06 | 1673661726 | 1673650926 | −10800 |
+
+So the original's file dates **shift with the user's timezone** — a latent bug. Our port uses a
+**deterministic UTC interpretation** (`pak::dos_to_unix` = `timegm(DOS)`), independent of host TZ,
+which is the correct cross-platform choice.
+
+- **Verification:** `tests/direct_call_replay.rs::zip_metadata_matches_original_dll` confirms the
+  exact relationship — for every existing entry, `our_date − original_date` is a single valid whole
+  timezone offset (multiple of 900 s, `|·| ≤ 14 h`) — rather than a host-dependent raw equality.
+- **`exists` / `size` / `is_dir` match value-for-value** (19 goldens): the original resolves a path
+  by exact case-insensitive lookup (directories are stored with a trailing `/`, e.g. `Scripts/`);
+  `file_exists` returns **true for directories** too; partial prefixes (`Scr`) and the empty path
+  are neither. Our `pak` `SubFs` reproduces this exactly.
+
+### `mask_regex` — confirmed identical (for the record, not a divergence)
+
 The wildcard character class and the literal-escape set were mapped exhaustively against the
 original and match value-for-value (see `capture_mask.sh` corpus): `*`/`?` match the class
 `[A-Za-z0-9_`+"`"+`~!@#$%^&.{}() -]` (excludes `/` and `+ = [ ] | \ , ; : ' " < >`), and `. + $ ^
