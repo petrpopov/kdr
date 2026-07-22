@@ -5,7 +5,7 @@
 //
 // STATUS: LIVE. tests/data/reference_system.cfg is now a genuine default system.cfg captured
 // from the original Options.exe via the differential-oracle framework (Frida; see
-// ../../oracle/README.md) — byte-identical to the golden at
+// ../oracle/README.md) — byte-identical to the golden at
 // tests/golden/Options/defaults/case0/. The placeholder guard below remains as a defensive
 // fallback: if the reference is ever reset to the TODO placeholder, the test skips instead of
 // asserting against fabricated data.

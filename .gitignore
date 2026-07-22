@@ -40,5 +40,5 @@ scratch/
 *.id2
 *.$$$
 
-# Frida spike/capture venv (Task 4/5) — not tracked
-oracle/.venv-frida/
+# Frida spike/capture venv (module-local, e.g. Options/faithful/oracle/.venv-frida) — not tracked
+.venv-frida/

@@ -106,8 +106,9 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
 - **📖 Документация методологии — `docs/`**: **`00-canonical-module-flow.md` (⭐ единый
   playbook любого модуля — начинай отсюда)**, `01-reconstruction-flow.md` (бинарник→exe),
   `02-run-and-debug.md` (wine/Parallels/prlctl/скриншоты/самотест), `03-build.md` (mingw/
-  build.sh/CMake/манифест). Оракл-фреймворк — `oracle/README.md`. Готовые примеры: `Options/`
-  (exe, Frida-транспорт, дифф-оракл вживую).
+  build.sh/CMake/манифест). Оракл — **модуль-локальный**: `<модуль>/faithful/oracle/`
+  (карта+harness+README) + голдены/replay в `tests/`; общее в корне — `tools/ida_dump.py`.
+  Готовый пример: `Options/faithful/oracle/README.md` (exe, Frida-транспорт, дифф-оракл вживую).
 
 ## Быстрый справочник
 - Корень игры: `/Volumes/T7/Games/ParadiseCrackedRemaster/` (exe, DLL, `BINKW32.DLL`,

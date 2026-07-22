@@ -76,7 +76,7 @@ the oracle and use direct-call only for the behavioral edges — still fully val
 - [ ] **Phase 0 — recon** (idalib, Mac, no Frida). Copy `mll_fs.dll` to /tmp. Demangle+enumerate
       exports; decompile `system`, `zip_sub_fs` ctor, the file-open/read path, `mask_regex`,
       `fs_path`. Write a recon note (classes, key methods, ABI, STL string layout). Also map ABI →
-      `oracle/map/mll_fs.json` (thiscall + arg types + export names).
+      `mll_fs/faithful/oracle/map/mll_fs.json` (thiscall + arg types + export names).
 - [ ] **Phase 1 — reconstruct** `mll_fs/faithful/src/core/` (platform-free: pak/zipcrypto/inflate
       via zlib, path handling, mask glob). Readable C++17.
 - [ ] **Phase 2 — build**: `mll_fs/faithful/` CMake presets (`win-mingw-*`, `mac-native-tests`) +
@@ -108,18 +108,21 @@ ls Data_unpacked/ | head    # byte-exact ground truth
 CMake presets (`win-mingw-*`, `mac-native-tests`), `build.sh`. Worked example of the exe/Frida flow.
 
 ## Differential-oracle framework (merged)
-`call the original, diff outputs`. 3 stages: **map** (`tools/ida_dump.py` MAP_EMIT →
-`oracle/map/*.json`) · **capture** (Frida for exe / direct-call for DLL → committed goldens) ·
-**replay** (native CTest, every build, no VM/Frida). First consumer = Options config.
+`call the original, diff outputs`. **Module-local** layout: `Options/faithful/oracle/`
+(`map/Options.json`, `harness/`, `README`) + goldens/replay in `Options/faithful/tests/`;
+shared at repo root = `tools/ida_dump.py`. 3 stages: **map** (`tools/ida_dump.py` MAP_EMIT →
+`<module>/faithful/oracle/map/*.json`) · **capture** (Frida for exe / direct-call for DLL →
+committed goldens) · **replay** (native CTest, every build, no VM/Frida). First consumer = Options.
 - **Frida spike = GO:** x86 `frida-server` in the Parallels "Windows 11" ARM64 guest, driven
-  remotely from Mac `oracle/.venv-frida` (frida 17.16.3). **Wine on Mac also works but is flaky.**
-  Full detail: `oracle/README.md`, `oracle/SPIKE-RESULT.md`, memory `kdr-frida-capture-env`.
+  remotely from Mac `Options/faithful/oracle/.venv-frida` (frida 17.16.3). **Wine on Mac also
+  works but is flaky.** Full detail: `Options/faithful/oracle/README.md` + `SPIKE-RESULT.md`,
+  memory `kdr-frida-capture-env`.
 - Captured original default cfg is **byte-identical to our reimpl** (validates map ABI).
   `oracle_replay_options` green on **33 goldens**; `config_reference` activated with the capture.
 - Conventions (see `docs/00-canonical-module-flow.md`): never fabricate goldens; functional
   (schema/type-aware) compare, not byte; tolerate documented platform artifacts via
   `KNOWN_DIVERGENCES.md`, sabotage-checked; defer honestly; CRLF goldens via `.gitattributes`.
-- Capture env torn down after merge (re-establish per `oracle/README.md` when re-capturing).
+- Capture env torn down after merge (re-establish per `Options/faithful/oracle/README.md`).
 
 ## Toolchain quick reference (all verified)
 - **idalib** (headless): venv `.venv-ida` (py3.10, `idapro`). `import idapro` first →
@@ -130,7 +133,8 @@ CMake presets (`win-mingw-*`, `mac-native-tests`), `build.sh`. Worked example of
 - **wine**: `/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine` — runs Windows exes/DLLs
   on Mac (the direct-call harness runs here — no VM).
 - **Parallels "Windows 11"** via `prlctl` (only for Frida capture of exes; not needed for `mll_fs`).
-- **Frida**: `oracle/.venv-frida` (17.16.3, gitignored) + x86 `frida-server`. Exe capture only.
+- **Frida**: module-local `<module>/faithful/oracle/.venv-frida` (17.16.3, gitignored) + x86
+  `frida-server`. Exe capture only (not needed for `mll_fs` — that uses direct-call).
 
 ## Facts & watch-outs
 - Original binaries: `/Volumes/T7/Games/ParadiseCrackedRemaster/` (KDR) and

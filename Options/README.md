@@ -1,29 +1,93 @@
-# Options — reconstruction of Options.exe
+# Options — реконструкция Options.exe
 
-`Options.exe` is the small GUI config tool shipped with «Код Доступа: Рай» / Paradise
-Cracked Remaster: a tabbed dialog (Video/Game/Input/Mod) that reads/writes `system.cfg`
-and launches the game. It was the first real target of this project's reconstruction
-effort and is the working example of the RE methodology described in the repo-root
-`CLAUDE.md` and `docs/`.
+`Options.exe` — маленькая GUI-утилита настроек из «Код Доступа: Рай» / Paradise Cracked
+Remaster: диалог с вкладками (Видео/Игра/Управление/Моды), который читает/пишет
+`system.cfg` и запускает игру. Это была **первая реальная цель реконструкции** проекта и
+рабочий пример методологии RE (см. `CLAUDE.md` в корне и `docs/`).
 
-## Layout
+## Структура каталога
 
-- **[`faithful/`](faithful/README.md)** — Track A: the faithful, Windows-only
-  reconstruction. Builds and runs today (mingw cross-compile + wine/Parallels). This is
-  where active work happens.
-- **`portable/`** — Track B: reserved for the eventual cross-platform port, derived from
-  `faithful/` as the reference. **Not implemented yet** — see
-  [`portable/README.md`](portable/README.md).
-- **`recon/`** — raw reverse-engineering artifacts: IDA/idalib decompilation output
-  (`decomp/`, `logic/`, `port/`), extracted resources (`resources/` — dialogs, strings,
-  icons), and recon summaries (`functions.txt`, `imports.txt`, `strings.txt`). This is
-  the evidence trail the `faithful/` reconstruction was built from, kept for reference
-  and for any future re-derivation.
+- **[`faithful/`](faithful/README.md)** — **Track A**: верная, Windows-only реконструкция.
+  Собирается и работает уже сейчас (mingw-кросс-компиляция + wine/Parallels), поведение
+  идентично оригиналу, проверяется **дифференциальным ораклом**. Здесь идёт активная работа.
+- **`portable/`** — **Track B**: заготовка под будущий кроссплатформенный порт, производный
+  от `faithful/` как эталона. **Ещё не реализован** — см. [`portable/README.md`](portable/README.md).
+- **`recon/`** — сырые артефакты реверс-инжиниринга: вывод декомпиляции IDA/idalib
+  (`decomp/`, `logic/`, `port/`), извлечённые ресурсы (`resources/` — диалоги, строки,
+  иконки) и сводки recon (`functions.txt`, `imports.txt`, `strings.txt`). Это доказательная
+  база, из которой построен `faithful/`, сохранённая для справки и повторного вывода.
 
-## Where to go next
+## Полное аннотированное дерево
 
-- Building/running/testing the faithful Windows exe: [`faithful/README.md`](faithful/README.md).
-- Design rationale for the restructure and the two-track (faithful/portable) model:
+```
+Options/
+  faithful/                    ← Track A: верная реконструкция (Windows-only, mingw), проверяется ораклом
+    src/
+      core/                      платформенно-независимая логика — собирается и ТЕСТИТСЯ нативно на Mac
+        config.{hpp,cpp}           реконструированное хранилище настроек (DefaultConfig/save/load) — предмет оракла
+        mod_scan.{hpp,cpp}         скан модов (декод CP1251 → UTF-8)
+        video_modes.{hpp,cpp}      перечисление видеорежимов (без Win API)
+      win32/                     Win32 UI/OS-слой (windows.h, DirectDraw) — только под mingw
+        main_dialog.{hpp,cpp}      процедура главного диалога
+        pages.{hpp,cpp}            вкладки (Видео/Игра/Управление/Моды)
+        video_enum.{hpp,cpp}       перечисление устройств/режимов через WinAPI
+        win_util.{hpp,cpp}         UTF-конвертации, хелперы комбобоксов
+        debug_log.{hpp,cpp}        отладочный лог
+        app_context.hpp           контейнер глобального состояния (вместо голых глобалов)
+      main.cpp                   тонкий WinMain (склейка AppContext + запуск диалога)
+    resources/                 Options.rc, resource.h, Options.manifest, LOGO.bmp
+    tests/                     нативные тесты (пресет mac-native-tests) — ★ ФАЗА 3 оракла
+      data/                      фикстуры (НЕ голдены оракла):
+        Mods/DemoMod/info.txt      вход для mod_scan_test — файл в CP1251 (в CLion откроется «кракозябрами», это норма)
+        reference_system.cfg       реальный cfg, снятый с оригинала → активирует config_reference_test
+      golden/
+        _selftest/               СИНТЕТИКА для самопроверки харнесса (НЕ оракл; помечено в README)
+          defaults/ load_save/ set_save/ + README.md
+        Options/                 ★ РЕАЛЬНЫЕ ГОЛДЕНЫ, снятые с оригинала (фаза 2):
+          defaults/case0/expected.cfg
+          set_save/fuzz_0000..0031/{input.values, expected.cfg}
+          KNOWN_DIVERGENCES.md     документированные расхождения (округление float %f)
+          .gitattributes           (CRLF голденов сохраняется как есть)
+      oracle_replay_test.cpp   ★ replay-оракл: гоняет наш Config против golden/Options
+      config_reference_test.cpp  второй оракл: load→save round-trip против reference_system.cfg
+      config_roundtrip_test.cpp  юнит round-trip всех ключей
+      mod_scan_test.cpp          тест декодера модов
+      smoke_main.cpp             core_smoke (проверка сборки)
+      CMakeLists.txt           регистрация тестов в CTest (add_test, SKIP_RETURN_CODE)
+    oracle/                    ★ ФАЗА 1–2 оракла (модуль-локально, только для ПЕРЕ-захвата — в ctest не участвует)
+      map/Options.json           карта: адреса функций + ABI (снята IDA)
+      harness/
+        fuzz.py                    генератор входов (детерминированный, seed 1337)
+        capture_options.py         гонит оригинал → пишет голдены в tests/golden/Options/
+        frida_call.js              Frida-агент (вызывает функции оригинала)
+        spike.py                   проба GO/NO-GO
+      README.md                  как устроен весь флоу оракла (читать первым)
+      SPIKE-RESULT.md            результат feasibility-пробы Frida (GO)
+      .venv-frida/               venv для Frida (gitignored; создаётся при захвате)
+    cmake/toolchain-mingw-i686.cmake   тулчейн mingw-w64 (32-бит) для Windows-сборки
+    CMakeLists.txt, CMakePresets.json, build.sh, .clang-format, README.md
+
+  portable/                    ← Track B: кроссплатформенный порт (заготовка, не начат)
+
+  recon/                       ← сырые RE-артефакты (декомпиляция IDA, ресурсы, сводки) — доказательная база
+
+  README.md                    ← этот файл
+```
+
+**Три файла оракла — где что:**
+- **карта (map):** `faithful/oracle/map/Options.json` — адреса + ABI, снято IDA.
+- **golden-снимки:** `faithful/tests/golden/Options/` — реальные эталоны с оригинала (`_selftest/` — это не оракл, а самопроверка харнесса).
+- **сами тесты:** `faithful/tests/oracle_replay_test.cpp` + регистрация в `faithful/tests/CMakeLists.txt`.
+
+Общее для всех модулей (в корне репо): `tools/ida_dump.py` (recon + генерация карты),
+`docs/00-canonical-module-flow.md` (единый playbook). Frida-захват описан в
+[`faithful/oracle/README.md`](faithful/oracle/README.md).
+
+## Куда дальше
+
+- Сборка/запуск/тестирование верного Windows-exe: [`faithful/README.md`](faithful/README.md).
+- Обоснование реструктуризации и модели двух треков (faithful/portable):
   [`../docs/superpowers/specs/2026-07-21-options-faithful-restructure-and-oracle-testing-design.md`](../docs/superpowers/specs/2026-07-21-options-faithful-restructure-and-oracle-testing-design.md).
-- General RE/build/debug methodology: [`../docs/01-reconstruction-flow.md`](../docs/01-reconstruction-flow.md),
+- Общая методология RE/сборки/отладки: [`../docs/00-canonical-module-flow.md`](../docs/00-canonical-module-flow.md)
+  (единый playbook любого модуля), [`../docs/01-reconstruction-flow.md`](../docs/01-reconstruction-flow.md),
   [`../docs/02-run-and-debug.md`](../docs/02-run-and-debug.md), [`../docs/03-build.md`](../docs/03-build.md).

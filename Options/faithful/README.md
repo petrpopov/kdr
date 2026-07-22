@@ -84,7 +84,7 @@ Current tests (`ctest --preset mac-native-tests`):
   from the live original `Options.exe` and compares our `Config` output. Live.
 
 The captured goldens and the capture pipeline (map → Frida capture → native replay) live
-under [`../../oracle/`](../../oracle/README.md); understood non-bug differences are
+under [`oracle/`](../oracle/README.md); understood non-bug differences are
 recorded in [`tests/golden/Options/KNOWN_DIVERGENCES.md`](tests/golden/Options/KNOWN_DIVERGENCES.md).
 
 ## Track A vs Track B

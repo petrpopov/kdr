@@ -42,12 +42,21 @@ Add `build.sh`, `.clang-format`. Opens in CLion via presets.
 
 ### Phase 3 — Differential oracle  (3 stages)
 ```
-[1] map      IDA → oracle/map/<Module>.json (RVAs/exports + signatures + ABI)   once, Mac, no Frida
-[2] capture  drive the ORIGINAL on fuzzed inputs → committed goldens             offline, rare
-[3] replay   native CTest runs OUR code, diffs vs goldens                        every build, no binary/VM/Frida
+[1] map      IDA → <module>/faithful/oracle/map/<Module>.json (RVAs + sigs + ABI)  once, Mac, no Frida
+[2] capture  drive the ORIGINAL on fuzzed inputs → committed goldens               offline, rare
+[3] replay   native CTest runs OUR code, diffs vs goldens                          every build, no binary/VM/Frida
 ```
 
-**Stage 1 — map.** `tools/ida_dump.py` MAP_EMIT mode → `oracle/map/<Module>.json`
+**The oracle is module-local.** Each module owns its oracle so it stays self-contained (and Track B
+stays independent of it):
+```
+<module>/faithful/oracle/{map/<Module>.json, harness/{fuzz,spike,capture,frida_call}, README, SPIKE-RESULT}
+<module>/faithful/tests/{golden/<Module>/**, <module>_replay_test.cpp}      # goldens + replay live in tests/
+```
+Shared across all modules (repo root): `tools/ida_dump.py` (recon + MAP_EMIT), this doc, `.venv-ida`.
+The Frida capture venv is module-local + gitignored (`<module>/faithful/oracle/.venv-frida`).
+
+**Stage 1 — map.** `tools/ida_dump.py` MAP_EMIT mode → `<module>/faithful/oracle/map/<Module>.json`
 (per function: rva/export name, calling convention, arg/ret types, notes/caveats). Deterministic,
 committed. Validate against recon (known defaults must appear); record unverified entries as a
 `caveat`, never silently trust.
@@ -77,8 +86,9 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Upd
 - **direct-call capture (DLLs):** a harness exe under **wine on Mac** — no VM, no Frida. Preferred.
 - **Frida capture (exe):** **Parallels "Windows 11" guest** = reference (deterministic, reliable);
   **wine on host** works but is **flaky** (intermittent spawn aborts + silently dropped calls) →
-  only with verification (capture twice + `diff -r`). Setup details: `oracle/README.md`,
-  `oracle/SPIKE-RESULT.md`, memory `kdr-frida-capture-env`.
+  only with verification (capture twice + `diff -r`). Setup details: the module's
+  `oracle/README.md` + `oracle/SPIKE-RESULT.md` (e.g. `Options/faithful/oracle/`), memory
+  `kdr-frida-capture-env`.
 
 ## Conventions (non-negotiable)
 - **Never fabricate goldens.** Every golden comes from the original binary (or byte-exact ground
@@ -97,7 +107,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Upd
 - **idalib:** `.venv-ida` (py3.10, `idapro`); `import idapro` first → `open_database(path, True)`
   → `ida_auto.auto_wait()` → `ida_hexrays.decompile`. Tools in `tools/`.
 - **mingw-w64** (brew): `i686-w64-mingw32-*` (32-bit), CMake presets, `build.sh`.
-- **Frida** (exe only): `oracle/.venv-frida` + matching x86 `frida-server` (guest or wine).
+- **Frida** (exe only): module-local `<module>/faithful/oracle/.venv-frida` + matching x86 `frida-server` (guest or wine).
 - Full RE/run/build detail: `docs/01-reconstruction-flow.md`, `02-run-and-debug.md`, `03-build.md`.
 
 ## Per-module checklist (copy this for each new module)
@@ -105,7 +115,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Upd
 - [ ] Phase 1: reconstruct `src/core/` (platform-free) + OS layer + thin entry
 - [ ] Phase 2: CMake presets (`win-mingw-*`, `mac-native-tests`) + `build.sh`; mingw build clean
 - [ ] Native unit tests (roundtrip / self-test) green
-- [ ] Stage 1: `oracle/map/<Module>.json` (ABI validated vs recon; caveats recorded)
+- [ ] Stage 1: `<module>/faithful/oracle/map/<Module>.json` (ABI validated vs recon; caveats recorded)
 - [ ] Stage 2: capture goldens — **direct-call (DLL, wine) or Frida (exe, guest)**; cross-check vs any byte-exact ground truth
 - [ ] Stage 3: replay CTest green (+ labeled `_selftest`; comparator sabotage-checked)
 - [ ] `KNOWN_DIVERGENCES.md` for any tolerated platform artifact
