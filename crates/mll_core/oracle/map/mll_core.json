@@ -1,0 +1,33 @@
+{
+  "binary": "mll_core.dll",
+  "image_base": "0x10000000",
+  "config": "arg0-pointer",
+  "config_size_bytes": 0,
+  "functions": [
+    {
+      "name": "vprintf",
+      "rva": "0x8230",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "char *",
+        "va_list"
+      ],
+      "proto": "int __cdecl(int a1, char *Format, va_list ArgList)",
+      "note": "?vprintf@io@mll@@YA?AV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@PBDPAD@Z"
+    },
+    {
+      "name": "printf",
+      "rva": "0x8200",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "char *"
+      ],
+      "proto": "int(int a1, char *Format, ...)",
+      "note": "?printf@io@mll@@YA?AV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@PBDZZ"
+    }
+  ]
+}

@@ -51,7 +51,7 @@
       "ours": "mll_core::printf::sprintf",
       "exports": "io::printf(const char*, ...), io::vprintf(const char*, va_list); also the io free operator ??5io (see the text row)",
       "notes": "returns an STLport basic_string; our sprintf(fmt, &[Arg]) reproduces the format engine. The io free operator ??5io (istream >> _i_verifier) is a token-reader op accounted for here for coverage but semantically belongs to text::Reader (see text row).",
-      "oracle": "direct-call (tests/direct_call_replay.rs, Task 9)",
+      "oracle": "direct-call CONFIRMED: 61 goldens captured value-for-value from the ORIGINAL mll_core.dll io::vprintf under wine (oracle/harness/direct_call/ -> tests/golden/printf/cases.jsonl, replayed by tests/direct_call_replay.rs). 58 non-float cases match byte-for-byte; 3 %e/%E cases diverge only by the Windows 3-digit exponent (documented, tolerated) — see oracle/KNOWN_DIVERGENCES.md.",
       "status": "ported"
     },
     {
@@ -136,7 +136,7 @@
     }
   ],
   "remaining_verification": {
-    "note": "utils (time/timer/named_vars/printf/text) are determinate and verified by roundtrip unit tests; the io::printf/vprintf direct-call oracle vs the ORIGINAL mll_core.dll is Task 9. debug log/report are idiomatic reimplementations (report/HTML format cosmetic — see oracle/KNOWN_DIVERGENCES.md), no value-for-value oracle. renderer/query/profiler are deferred (geometry dependency / low value; renderer + profiler are not imported by kdgame.exe).",
+    "note": "utils (time/timer/named_vars/text) are determinate and verified by roundtrip unit tests; the io::printf/vprintf direct-call oracle vs the ORIGINAL mll_core.dll (Task 9) is CONFIRMED — 61 goldens captured from the real DLL under wine and replayed (58 non-float exact; 3 %e/%E diverge only by the Windows 3-digit exponent, tolerated + documented). debug log/report are idiomatic reimplementations (report/HTML format cosmetic — see oracle/KNOWN_DIVERGENCES.md), no value-for-value oracle. renderer/query/profiler are deferred (geometry dependency / low value; renderer + profiler are not imported by kdgame.exe).",
     "deferred": [
       "debug::renderer (+ ??6debug operators): needs the geometry/algebra crates for base_aabb3/base_obb3/base_ray3/base_frustum; kdgame.exe does not import it.",
       "debug::query + debug::profiler: low-value profiling diagnostics; no observable game behavior depends on them.",
@@ -144,7 +144,7 @@
     ]
   },
   "plans": {
-    "done": ["Task 2 utils::time/timer", "Task 3 io::printf/vprintf", "Task 4 io text primitives", "Task 5 utils::named_vars", "Task 6 debug::log", "Task 7 debug::report + panic hook", "Task 8 port ledger + generalized check_exports"],
-    "next": "Task 9 direct-call printf/vprintf oracle (wine); then storage / mutual"
+    "done": ["Task 2 utils::time/timer", "Task 3 io::printf/vprintf", "Task 4 io text primitives", "Task 5 utils::named_vars", "Task 6 debug::log", "Task 7 debug::report + panic hook", "Task 8 port ledger + generalized check_exports", "Task 9 direct-call printf/vprintf oracle (wine) — 61 goldens captured from the original DLL, replay green"],
+    "next": "Task 10 verify/document/finish; then storage / mutual"
   }
 }
