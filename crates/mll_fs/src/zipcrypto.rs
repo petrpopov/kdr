@@ -1,0 +1,36 @@
+//! Traditional PKWARE ("ZipCrypto") stream cipher — the encryption used by the KDR
+//! `.pak` files. Three 32-bit keys, seeded from constants + the password, advanced one
+//! step per decrypted plaintext byte.
+use crate::crc32::crc32_byte;
+
+pub struct ZipCrypto {
+    k0: u32,
+    k1: u32,
+    k2: u32,
+}
+
+impl ZipCrypto {
+    pub fn new(password: &[u8]) -> Self {
+        let mut z = ZipCrypto { k0: 0x1234_5678, k1: 0x2345_6789, k2: 0x3456_7890 };
+        for &b in password {
+            z.update(b);
+        }
+        z
+    }
+
+    fn update(&mut self, plain: u8) {
+        self.k0 = crc32_byte(self.k0, plain);
+        self.k1 = self.k1.wrapping_add(self.k0 & 0xff);
+        self.k1 = self.k1.wrapping_mul(134_775_813).wrapping_add(1);
+        self.k2 = crc32_byte(self.k2, (self.k1 >> 24) as u8);
+    }
+
+    /// Decrypt one ciphertext byte, returning the plaintext and advancing the keys.
+    pub fn decrypt_byte(&mut self, cipher: u8) -> u8 {
+        let t = ((self.k2 | 2) & 0xffff) as u16;
+        let ks = (t.wrapping_mul(t ^ 1) >> 8) as u8;
+        let plain = cipher ^ ks;
+        self.update(plain);
+        plain
+    }
+}
