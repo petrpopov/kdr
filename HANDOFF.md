@@ -66,8 +66,8 @@ reads the cfg **in-guest** and returns it over RPC; Frida 17 export lookup is `m
   **direct-call transport** for the DLL oracle (`LoadLibrary` the original DLL instead of Frida),
   cross-checked against byte-exact `Data_unpacked/`. Cleanest place to prove the DLL transport.
 - Optional follow-up: identify the real config-load entry point (cf. `sub_404C30`) to un-defer `load_save`.
-- Cleanup left running: x86 `frida-server` in the guest + `C:\spike` + `/Users/petrpopov/kdr-spike-stage`
-  are scratch (safe to remove; capture env is documented for re-setup).
+- Capture env was **torn down after merge** (guest `frida-server` stopped, `C:\spike` and the Mac
+  staging dir removed). Re-establish per `oracle/README.md` (§ Capture environment) when re-capturing.
 
 ## Toolchain quick reference (all verified)
 - **IDA idalib (headless)**: venv `.venv-ida` (py3.10, `idapro`). Pattern: `import idapro` first →
