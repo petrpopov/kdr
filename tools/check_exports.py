@@ -23,6 +23,13 @@ carries `…@<ns>@mll@@…`. We take the head before the first `@mll@@`, split i
 mll-ownership is decided BEFORE the STL/template test, because mll exports (e.g. `io::printf`)
 carry `…@_STL@@…` in their *signature* yet are our code, not third-party STLport instantiations.
 
+A second, separate top-level namespace is also recognized: `Storage` (the `Storage.dll` module,
+e.g. `?store@Repository@Storage@@…`). It is NOT one of the `@<ns>@mll@@` MiST Land Library
+namespaces — its exports carry `@Storage@@` instead, and the owning class is simply the last
+`@`-token before that marker (opcode-stripped for ctor/dtor/operator names). This is checked
+BEFORE the `@mll@@` branch, because some `Storage` exports embed `@io@mll@@` in their *signature*
+(e.g. `obinstream`/`ibinstream` stream arguments) which must not be mistaken for mll ownership.
+
 A portmap row "accounts for" its export group when its `status` starts with one of
 `done | ported | idiomatic | deferred | subsumed` (case-insensitive). `deferred`/`subsumed`/
 `idiomatic` are intentional outcomes (behaviour folded into Rust idioms, or a subsystem parked
@@ -95,6 +102,25 @@ def owning_class(mangled):
     free functions/operators), 'stl' (a third-party STLport template instantiation exported
     incidentally), or 'other'. mll-ownership is tested BEFORE the STL test on purpose.
     """
+    # `Storage::*` exports live under a SEPARATE top-level namespace, `@Storage@@` -- not one of the
+    # MiST Land Library's `@mll@@` namespaces. Some Storage exports embed `@io@mll@@` in their
+    # SIGNATURE (via `obinstream`/`ibinstream` arguments, e.g.
+    # `?store@Repository@Storage@@QBEXAAVobinstream@io@mll@@@Z`), which must NOT be mistaken for
+    # mll ownership. `@Storage@@` owns the export iff it is the FIRST such marker, i.e. any
+    # `@mll@@` in the mangled name occurs later (in the signature, after the owning class/ns).
+    # Checked BEFORE the `@mll@@` branch (which would otherwise misfire on that signature-only
+    # `@mll@@`) and BEFORE the STL fallback (so a Storage method whose signature contains
+    # `basic_string` is still attributed to its Storage class, e.g. `Repository`'s string ctor).
+    sidx = mangled.find("@Storage@@")
+    if sidx >= 0 and (mangled.find("@mll@@") == -1 or mangled.find("@mll@@") > sidx):
+        toks = [t for t in mangled[:sidx].split("@") if t]
+        if toks:
+            cls = toks[-1]
+            if cls.startswith("??"):
+                cls = _strip_opcode(cls)
+            if cls:
+                return ("mll", cls)
+
     idx = mangled.find("@mll@@")
     if idx >= 0:
         toks = [t for t in mangled[:idx].split("@") if t]
