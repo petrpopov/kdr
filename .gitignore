@@ -42,3 +42,4 @@ scratch/
 
 # Frida spike/capture venv (module-local, e.g. Options/faithful/oracle/.venv-frida) — not tracked
 .venv-frida/
+/target
