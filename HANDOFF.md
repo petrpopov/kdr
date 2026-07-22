@@ -1,131 +1,149 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-21_
+_Updated: 2026-07-22_
 
 ## TL;DR — where we are
-Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Primary goal =
-**cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimplementation à la
-DevilutionX/OpenRCT2). KDR is proven to be a **pure data/resource mod** — engine 100% stock 1.64.
+Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
+**cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la DevilutionX).
+KDR is a **pure data/resource mod** — engine 100% stock 1.64.
 
-**Two-track model** (per module: Options, engine DLLs, kdgame):
-- **Track A — Faithful**: cleaned reconstruction, **Windows-only** (mingw), behavior identical to
-  the original, verified by **differential oracle** vs the original binary. = reference + spec.
-- **Track B — Portable**: derived from A, cross-platform native, no library constraints, **language
-  TBD (C++ or Rust)**. Where you develop + debug natively (CLion+LLDB). Not started.
+**Two tracks per module:** **A (Faithful)** = cleaned reconstruction, Windows-only (mingw),
+behavior-identical, verified by the **differential oracle**; **B (Portable)** = derived, cross-platform.
 
-**Repo**: `github.com/petrpopov/kdr` (private). Working dir `/Users/petrpopov/Developer/projects/main/kdr`,
-branch `main`, clean, pushed. It IS a git repo now.
+**DONE so far:** `Options/` faithful reconstruction (exe) + the **differential-oracle framework**
+(map→capture→replay), both merged to `main` and pushed. Details at the bottom.
 
-## ✅ DONE — Options faithful restructure (merged to main)
-`Options/faithful/` is a finished, industry-standard C++ project (11-task plan executed
-subagent-driven, final review = READY TO MERGE, merged):
-- `src/core/` — **platform-free** logic (config, mod_scan [std::filesystem+CP1251], video_modes);
-  builds+debugs **natively on Mac**. `src/win32/` — Win32 UI/OS layer (main_dialog, pages,
-  video_enum, win_util, debug_log, app_context). Thin WinMain. Globals → `AppContext`.
-- Build: single `CMakeLists.txt` + `CMakePresets.json` (`win-mingw-debug/release`,
-  `mac-native-tests`) + auto-discovering mingw toolchain + `build.sh` + `.clang-format`. Opens in
-  CLion via presets.
-- **4 native tests pass** (`core_smoke`, `config_roundtrip`, `config_reference`[auto-skip],
-  `mod_scan`); mingw build → PE32 GUI; wine selftest walks all tabs, no crash. Config logic proven
-  byte-identical to pre-refactor.
-- `Options/portable/` = placeholder. READMEs written.
+**Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`,
+branch `main`, clean, pushed.
 
-## ✅ DONE — Differential-Oracle Framework (all 6 tasks, on `feat/oracle-framework`)
-General mechanism to auto-verify Track-A modules vs the original binary: **call the original
-function, diff outputs**. First consumer = **Options config**. Built subagent-driven (Tasks 1–3
-= spec+quality reviewed; Tasks 4–6 driven interactively). All 6 native tests green.
-- **Spec**: `docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
-- **Plan**: `docs/superpowers/plans/2026-07-21-differential-oracle-framework.md`
-- **Framework docs**: `oracle/README.md`; spike result `oracle/SPIKE-RESULT.md`.
+**📖 READ FIRST:** `docs/00-canonical-module-flow.md` — the reusable playbook for any module.
+This handoff is that playbook instantiated for `mll_fs`.
 
-**🚦 Frida spike = GO (the pivotal unknown is answered YES).** Frida CAN instrument the
-emulated x86 `Options.exe` under Windows-11-ARM. **Working capture env** (reproducible, in
-`oracle/README.md` + `SPIKE-RESULT.md`): x86 `frida-server-17.16.3-windows-x86.exe` runs in the
-Parallels **"Windows 11"** guest (`0.0.0.0:27042`); Mac `oracle/.venv-frida` (frida 17.16.3)
-connects as a **remote device** (`10.211.55.7:27042`) and spawns/instruments the target there.
-Gotchas that mattered: `Options.exe` needs **`stlport.dll`** next to it in `C:\spike` (missing
-dep = "terminated during injection", NOT emulation); `MSVCR110.dll` is in guest SysWOW64;
-`save(char flag)` writes to **`%APPDATA%\KDRemaster\system.cfg`** (hardcoded, not CWD); the agent
-reads the cfg **in-guest** and returns it over RPC; Frida 17 export lookup is `module.findExportByName(sym)`.
+---
 
-**Validated end-to-end:** captured original default cfg is **byte-identical to our reconstruction**
-(proves the map ABI). `oracle_replay_options` green on **33 goldens** (1 defaults + 32 set_save).
-- **`load_save` DEFERRED** — the map's `load` (sub_404B40) is a file-slurp thiscall, NOT the
-  config-map parser (real config-load entry point unidentified). Recorded, not silently dropped.
-- **Known divergence** (`tests/golden/Options/KNOWN_DIVERGENCES.md`): 3 float cases where the
-  stored float32 is identical but MSVCR110 `%f` rounds half-away vs macOS libc half-to-even on
-  6th-decimal boundary values. The replay's `cfgEqual` tolerates ONLY same-float32 lines
-  (sabotage-verified it still fails on genuine value diffs).
-- **One capture, two live oracles:** the captured default cfg also replaced the placeholder at
-  `tests/data/reference_system.cfg`, activating the previously-skipped `config_reference` test.
+# ▶ NEXT SESSION — `mll_fs` end-to-end (IDA → project → tests), one pass
 
-### START HERE next session
-- **`finishing-a-development-branch`** for `feat/oracle-framework` (merge to main / PR) — a final
-  holistic review was run; address any findings, then integrate.
-- **Next module = `mll_fs` pilot** (own spec+plan): same IDA→reconstruct→mingw flow + a
-  **direct-call transport** for the DLL oracle (`LoadLibrary` the original DLL instead of Frida),
-  cross-checked against byte-exact `Data_unpacked/`. Cleanest place to prove the DLL transport.
-- Optional follow-up: identify the real config-load entry point (cf. `sub_404C30`) to un-defer `load_save`.
-- Capture env was **torn down after merge** (guest `frida-server` stopped, `C:\spike` and the Mac
-  staging dir removed). Re-establish per `oracle/README.md` (§ Capture environment) when re-capturing.
+**Goal:** reconstruct `mll_fs.dll` fully per the canonical flow: recon → Track-A reconstruction
+(`mll_fs/faithful/`, `src/core/` + tests) → mingw build → **differential oracle (DLL → direct-call,
+likely NO Frida)** → finish. It's the **pilot for the DLL transport** and has byte-exact ground truth.
 
-## Toolchain quick reference (all verified)
-- **IDA idalib (headless)**: venv `.venv-ida` (py3.10, `idapro`). Pattern: `import idapro` first →
-  `idapro.open_database(path, True)` → `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Tools in
-  `tools/`: `ida_dump.py` (decompile by name/addr/xref — **extend for map JSON in Task 1**),
-  `pe_recon.py`, `ida_headless_test.py`. Always work on a **/tmp copy** of the binary.
-- **mingw-w64** (brew): `i686-w64-mingw32-g++` etc. Faithful builds 32-bit.
-- **wine**: `/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine` — runs Options.exe
-  interactively; used for the selftest.
-- **Parallels "Windows 11"** via `prlctl`: `capture` (screenshot), `send-key-event` (decimal
-  scancodes), GUI in session-1 via `schtasks /it`; `prlctl exec` = session-0 headless. Guest sees
-  Mac at `\\Mac\Home` / `Z:`. See `docs/02-run-and-debug.md`.
-- **Frida** — installed + PROVEN. Mac `oracle/.venv-frida` (frida 17.16.3, gitignored). Capture
-  env = x86 `frida-server` in the Parallels guest, driven remotely from Mac. See `oracle/README.md`.
-  x86-under-ARM-emulation instrumentation **works** (the earlier "unproven" is resolved: GO).
+Do it on a feature branch (`git checkout -b feat/mll_fs` from `main`). Consider writing a short
+plan first (`superpowers:writing-plans`) then executing subagent-driven, like the oracle framework.
 
-## Known map seeds (Options.exe, image base 0x400000, from recon)
-`DefaultConfig`=`sub_407C20`@0x407C20 · int-setter=`sub_406D90` · float-setter=`sub_406F50` ·
-string-setter=`sub_406BC0` · `save`=`sub_406380` · `load`=`sub_404B40`(+`sub_404C30`).
-⚠️ Exact calling convention (cdecl/thiscall) + whether Config is passed-ptr vs global = **Task 1's job** (IDA).
-Config = three typed STL maps (int/float/string). Defaults incl. width=1024,height=768,bpp=16,freq=85,sensitivity=1.7.
+## What `mll_fs` is (recon seeds — already gathered, no IDA needed yet)
+`mll_fs.dll` (119 KB) = the engine's **virtual filesystem / .pak reader**. Self-contained.
+- **Imports (deps the harness needs beside it):** `stlport.dll`, `boost_regex.dll`, `zlib.dll`,
+  `MSVCR110.dll`, KERNEL32, USER32. (No `mll_core` — clean, isolated. Grab the 3 non-system DLLs
+  from the game root; msvcr110 is redistributable.)
+- **132 exports, C++ (MSVC-mangled), namespace `mll::fs::`.** IDA demangles them to clean C++
+  signatures for free. Key classes seen in the export table:
+  - `mll::fs::system` — top-level VFS (mounts sub-filesystems).
+  - `mll::fs::hdd_sub_fs` (+`_iter`) — plain disk FS.
+  - **`mll::fs::zip_sub_fs` (+`_iter`)** — a mounted `.pak`. Ctor takes **two `_STL::basic_string`**
+    → almost certainly **(zip path, password)**.
+  - **`ml_encrypted_zip::zip_file`** — the ZipCrypto layer (the pak password lives here at runtime).
+  - `mll::fs::mask_regex` — file-mask globbing (uses `boost_regex`).
+  - `mll::fs::fs_path` — path type; **has a `const char*` ctor** (`??0fs_path@fs@mll@@QAE@PBD@Z`) —
+    useful to avoid constructing STL strings for paths.
+  - `file_id`, `entry`, `cache`, `fs_guider`, iterators. Files are surfaced as STLport
+    `basic_istream` (read via `istream::read`).
+- **Pak password:** `[removed]*******************`. Paks are standard ZipCrypto
+  (`unzip -P '<pw>' file.pak`). All paks already unpacked → **`Data_unpacked/`** (byte-exact).
 
-## Commands cheat sheet
+## The oracle for `mll_fs` — TWO ground-truth sources
+1. **`Data_unpacked/` (byte-exact)** — the primary oracle for the read/decrypt/decompress path.
+   Our reimpl reads pak entry X → **compare bytes to `Data_unpacked/X`**. No original-DLL call
+   needed for this path. Cheapest, strongest.
+2. **Original DLL via direct-call** (the framework's DLL transport) — for behavioral edges with no
+   static ground truth: `fs_path` normalization, `mask_regex` glob results, iteration **order**,
+   error/not-found behavior. Harness `LoadLibrary("mll_fs.dll")` + `GetProcAddress` the mangled
+   exports, calls them on fuzzed inputs, dumps outputs; **runs under wine on Mac — no VM, no Frida.**
+
+## ⚠️ The main ABI challenge (resolve in Phase 0)
+Unlike Options (cdecl, C strings), `mll_fs` is **C++ / thiscall / STLport objects**. The direct-call
+harness must: use **thiscall** (ecx=this), and **construct STLport `basic_string` args** for the
+`zip_sub_fs(path, password)` ctor. Options to nail in recon:
+- Use the `const char*` ctors where they exist (`fs_path(const char*)`).
+- Construct `_STL::basic_string` by calling stlport.dll's exported ctor, or by replicating its
+  struct layout (decompile one string-taking method to see the layout).
+- Decompile the **mount + file-open + read** path (`zip_sub_fs` ctor → get an entry → istream →
+  read) to get the exact call sequence + ABI. This is Phase 0's core deliverable.
+
+If direct-call C++/thiscall proves heavy, **lean on source #1 (`Data_unpacked/`)** for the bulk of
+the oracle and use direct-call only for the behavioral edges — still fully validates the reimpl.
+
+## Concrete plan (per `docs/00-canonical-module-flow.md`)
+- [ ] **Phase 0 — recon** (idalib, Mac, no Frida). Copy `mll_fs.dll` to /tmp. Demangle+enumerate
+      exports; decompile `system`, `zip_sub_fs` ctor, the file-open/read path, `mask_regex`,
+      `fs_path`. Write a recon note (classes, key methods, ABI, STL string layout). Also map ABI →
+      `oracle/map/mll_fs.json` (thiscall + arg types + export names).
+- [ ] **Phase 1 — reconstruct** `mll_fs/faithful/src/core/` (platform-free: pak/zipcrypto/inflate
+      via zlib, path handling, mask glob). Readable C++17.
+- [ ] **Phase 2 — build**: `mll_fs/faithful/` CMake presets (`win-mingw-*`, `mac-native-tests`) +
+      `build.sh`. Link zlib. Native tests compile on Mac.
+- [ ] **Phase 3 — oracle**: (a) native replay vs `Data_unpacked/` (read N entries, byte-compare);
+      (b) direct-call harness vs the original DLL for path/mask/iteration edges (under wine).
+      Fuzzer over pak entry names + masks + edge paths.
+- [ ] **Phase 4 — verify + `finishing-a-development-branch`** + update this HANDOFF.
+
+## First commands
 ```bash
-# native core + oracle tests (this is where oracle replay lives):
-cd Options/faithful && cmake --preset mac-native-tests && cmake --build --preset mac-native-tests \
-  && ctest --preset mac-native-tests --output-on-failure
-# faithful Windows build:
-cmake --preset win-mingw-debug && cmake --build --preset win-mingw-debug   # -> build/win-mingw-debug/Options.exe
-# wine selftest:
-WINE="/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine"
-cd Options/faithful/build/win-mingw-debug && OPT_SELFTEST=1 "$WINE" Options.exe 2>/dev/null; sleep 3; cat options_debug.log
-# IDA dump (existing):
-TARGET=/tmp/orig_options.exe OUTDIR=recon/x DUMP_EAS='0x407c20' .venv-ida/bin/python tools/ida_dump.py
+cp "/Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll" /tmp/mll_fs.dll
+# recon: enumerate + decompile key exports (idalib demangles MSVC names)
+TARGET=/tmp/mll_fs.dll OUTDIR=mll_fs/recon \
+  DUMP_STRINGS='zip,password,.pak,mount' .venv-ida/bin/python tools/ida_dump.py
+# deps for the direct-call harness (grab beside mll_fs.dll):
+#   stlport.dll, boost_regex.dll, zlib.dll  (game root) + msvcr110 (redistributable)
+ls /Volumes/T7/Games/ParadiseCrackedRemaster/{stlport,boost_regex,zlib}.dll
+ls Data_unpacked/ | head    # byte-exact ground truth
 ```
 
-## Quick reference (paths & facts)
-- Original Options.exe (drive capture against this): `/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe`
-- Stock original ВЗ:ПИ 1.64 (oracle/diff): `/Volumes/T7/Games/PowerOfLawMissions/`
-- Pak password: `[removed]*******************` — unpack: `unzip -P '<pw>' file.pak -d out/`; all paks → `Data_unpacked/`
-- Crash logs (Windows): `report.html`/`*.log` in game dir / Documents / %TEMP%
-- **No genuine `system.cfg` exists anywhere on /Volumes/T7** (verified) → the reference oracle is inert until captured.
+---
 
-## Watch-outs (don't repeat)
-- ❗ It's a **CRASH** problem, not performance. No DirectX/perf fixes.
-- ❗ **Behavior-preserving** for faithful; verify by diffing OUTPUTS, not bytes (functional reimpl, not byte-match).
-- ❗ Aim bug **deprioritized** (may not exist on this build).
-- ❗ **Never fabricate oracle goldens** — a fabricated reference tests our own guess. Capture from the original or leave it skipped.
-- LSP/clang diagnostics on the Win32/cross sources are **false positives** (native parse w/o mingw include paths); mingw build + ctest + wine are the truth.
-- IDA/Frida map must be ABI-correct or goldens are silently garbage — validate (defaults vs recon; mll_fs vs Data_unpacked/ later).
+# ✅ DONE (context / reference)
 
-## Next modules after Options oracle (own spec+plan each)
-- **`mll_fs`** pilot — same flow (IDA→reconstruct→mingw) + **functional oracle via direct-call**
-  (LoadLibrary the original DLL) cross-checked against byte-exact `Data_unpacked/`. Cleanest place to
-  prove the framework's DLL transport.
-- Then launcher (`StartUp.exe`), `kdgame.exe`, engine DLLs (`vis_mesh` etc.), and eventually Track B.
+## Options faithful reconstruction (merged)
+`Options/faithful/` = finished industry-standard C++ project. `src/core/` platform-free
+(config, mod_scan CP1251, video_modes) builds/tests natively on Mac; `src/win32/` Win32 UI layer;
+CMake presets (`win-mingw-*`, `mac-native-tests`), `build.sh`. Worked example of the exe/Frida flow.
+
+## Differential-oracle framework (merged)
+`call the original, diff outputs`. 3 stages: **map** (`tools/ida_dump.py` MAP_EMIT →
+`oracle/map/*.json`) · **capture** (Frida for exe / direct-call for DLL → committed goldens) ·
+**replay** (native CTest, every build, no VM/Frida). First consumer = Options config.
+- **Frida spike = GO:** x86 `frida-server` in the Parallels "Windows 11" ARM64 guest, driven
+  remotely from Mac `oracle/.venv-frida` (frida 17.16.3). **Wine on Mac also works but is flaky.**
+  Full detail: `oracle/README.md`, `oracle/SPIKE-RESULT.md`, memory `kdr-frida-capture-env`.
+- Captured original default cfg is **byte-identical to our reimpl** (validates map ABI).
+  `oracle_replay_options` green on **33 goldens**; `config_reference` activated with the capture.
+- Conventions (see `docs/00-canonical-module-flow.md`): never fabricate goldens; functional
+  (schema/type-aware) compare, not byte; tolerate documented platform artifacts via
+  `KNOWN_DIVERGENCES.md`, sabotage-checked; defer honestly; CRLF goldens via `.gitattributes`.
+- Capture env torn down after merge (re-establish per `oracle/README.md` when re-capturing).
+
+## Toolchain quick reference (all verified)
+- **idalib** (headless): venv `.venv-ida` (py3.10, `idapro`). `import idapro` first →
+  `open_database(path, True)` → `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Always a
+  **/tmp copy**. Tools: `tools/ida_dump.py` (decompile by name/addr/xref + MAP_EMIT), `pe_recon.py`.
+  **IDA demangles MSVC C++ names** → clean signatures (huge for `mll_fs`).
+- **mingw-w64** (brew): `i686-w64-mingw32-g++` (32-bit). `objdump -p` reads PE exports/imports on Mac.
+- **wine**: `/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine` — runs Windows exes/DLLs
+  on Mac (the direct-call harness runs here — no VM).
+- **Parallels "Windows 11"** via `prlctl` (only for Frida capture of exes; not needed for `mll_fs`).
+- **Frida**: `oracle/.venv-frida` (17.16.3, gitignored) + x86 `frida-server`. Exe capture only.
+
+## Facts & watch-outs
+- Original binaries: `/Volumes/T7/Games/ParadiseCrackedRemaster/` (KDR) and
+  `/Volumes/T7/Games/PowerOfLawMissions/` (stock 1.64 — identical DLLs).
+- Pak password `[removed]*******************`; unpacked → `Data_unpacked/`.
+- ❗ Functional reimpl, verify by diffing **OUTPUTS not bytes**. ❗ Never fabricate goldens.
+- LSP/clang diagnostics on cross/Win sources are **false positives** (no mingw include paths) —
+  the mingw build + ctest + wine are the truth.
+- ABI (thiscall/args/STL layout) must be right or goldens are silently garbage — validate against
+  `Data_unpacked/` early.
 
 ## Memory
-engram project `kdr` (search: `kdr-options-faithful-restructure-milestone`, `kdr-differential-oracle-testing`,
-`kdr-two-track-architecture`) + memory files in
-`~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`. Read `CLAUDE.md` first.
+engram project `kdr` + memory files in
+`~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`
+(`kdr-frida-capture-env` is the reusable capture setup). Read `CLAUDE.md` +
+`docs/00-canonical-module-flow.md` first.
