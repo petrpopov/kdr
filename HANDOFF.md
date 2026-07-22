@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-22_
+_Updated: 2026-07-22 (mll_fs reconstructed)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -11,96 +11,57 @@ KDR is a **pure data/resource mod** — engine 100% stock 1.64.
 behavior-identical, verified by the **differential oracle**; **B (Portable)** = derived, cross-platform.
 
 **DONE so far:** `Options/` faithful reconstruction (exe) + the **differential-oracle framework**
-(map→capture→replay), both merged to `main` and pushed. Details at the bottom.
+(both merged to `main`), and now **`mll_fs/` faithful reconstruction** (DLL — the .pak reader,
+on branch `feat/mll_fs`, byte-exact oracle green). Details at the bottom.
 
-**Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`,
-branch `main`, clean, pushed.
+**Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
+`main` is clean/pushed; **`feat/mll_fs` holds the mll_fs work — not yet merged/pushed.**
 
 **📖 READ FIRST:** `docs/00-canonical-module-flow.md` — the reusable playbook for any module.
-This handoff is that playbook instantiated for `mll_fs`.
 
 ---
 
-# ▶ NEXT SESSION — `mll_fs` end-to-end (IDA → project → tests), one pass
+# ▶ NEXT SESSION — options (pick one)
 
-**Goal:** reconstruct `mll_fs.dll` fully per the canonical flow: recon → Track-A reconstruction
-(`mll_fs/faithful/`, `src/core/` + tests) → mingw build → **differential oracle (DLL → direct-call,
-likely NO Frida)** → finish. It's the **pilot for the DLL transport** and has byte-exact ground truth.
+**A) Finish `feat/mll_fs`:** the reconstruction is green and reviewed but the branch is **not
+merged**. If happy: `superpowers:finishing-a-development-branch` (merge to `main` + push). Optional
+follow-ups before/after merge, all documented in `mll_fs/faithful/README.md` "Not yet faithful":
+  - **Oracle #2 (direct-call harness)** — the deferred piece. Build `mll_fs/faithful/oracle/harness/
+    direct_call/` (mingw exe that `LoadLibrary`s the ORIGINAL `mll_fs.dll` under wine, thiscall,
+    STLport `basic_string` args) to runtime-confirm the `fs_path`/`mask`/iteration edges listed at
+    the end of `mll_fs/recon/RECON.md`. The read path is already byte-exact verified, so this is
+    additive, not blocking. **Main ABI challenge:** thiscall + constructing STLport strings — prefer
+    the `fs_path(const char*)` entry (RVA `0x49C0`); map is in `oracle/map/mll_fs.json`.
+  - **ABI-exact export table** (so stock `kdgame.exe` could load our DLL) — large, later.
+  - **Pak writing** (`w_open_file`, deflate+encrypt); `cache`/`fs_guider`/`hdd_sub_fs` iteration.
 
-Do it on a feature branch (`git checkout -b feat/mll_fs` from `main`). Consider writing a short
-plan first (`superpowers:writing-plans`) then executing subagent-driven, like the oracle framework.
+**B) Next module (bottom-up):** per `docs/00-canonical-module-flow.md`, the next bottom-tier DLLs
+are **`mll_core`** and **`Storage`**. Run the same canonical flow. `mll_fs/faithful/` is now the
+**proven template for a DLL module** (copy its layout, CMake presets, oracle structure). Start:
+`git checkout -b feat/<module> main`, then `superpowers:writing-plans` grounded in an idalib recon.
 
-## What `mll_fs` is (recon seeds — already gathered, no IDA needed yet)
-`mll_fs.dll` (119 KB) = the engine's **virtual filesystem / .pak reader**. Self-contained.
-- **Imports (deps the harness needs beside it):** `stlport.dll`, `boost_regex.dll`, `zlib.dll`,
-  `MSVCR110.dll`, KERNEL32, USER32. (No `mll_core` — clean, isolated. Grab the 3 non-system DLLs
-  from the game root; msvcr110 is redistributable.)
-- **132 exports, C++ (MSVC-mangled), namespace `mll::fs::`.** IDA demangles them to clean C++
-  signatures for free. Key classes seen in the export table:
-  - `mll::fs::system` — top-level VFS (mounts sub-filesystems).
-  - `mll::fs::hdd_sub_fs` (+`_iter`) — plain disk FS.
-  - **`mll::fs::zip_sub_fs` (+`_iter`)** — a mounted `.pak`. Ctor takes **two `_STL::basic_string`**
-    → almost certainly **(zip path, password)**.
-  - **`ml_encrypted_zip::zip_file`** — the ZipCrypto layer (the pak password lives here at runtime).
-  - `mll::fs::mask_regex` — file-mask globbing (uses `boost_regex`).
-  - `mll::fs::fs_path` — path type; **has a `const char*` ctor** (`??0fs_path@fs@mll@@QAE@PBD@Z`) —
-    useful to avoid constructing STL strings for paths.
-  - `file_id`, `entry`, `cache`, `fs_guider`, iterators. Files are surfaced as STLport
-    `basic_istream` (read via `istream::read`).
-- **Pak password:** `[removed]*******************`. Paks are standard ZipCrypto
-  (`unzip -P '<pw>' file.pak`). All paks already unpacked → **`Data_unpacked/`** (byte-exact).
-
-## The oracle for `mll_fs` — TWO ground-truth sources
-1. **`Data_unpacked/` (byte-exact)** — the primary oracle for the read/decrypt/decompress path.
-   Our reimpl reads pak entry X → **compare bytes to `Data_unpacked/X`**. No original-DLL call
-   needed for this path. Cheapest, strongest.
-2. **Original DLL via direct-call** (the framework's DLL transport) — for behavioral edges with no
-   static ground truth: `fs_path` normalization, `mask_regex` glob results, iteration **order**,
-   error/not-found behavior. Harness `LoadLibrary("mll_fs.dll")` + `GetProcAddress` the mangled
-   exports, calls them on fuzzed inputs, dumps outputs; **runs under wine on Mac — no VM, no Frida.**
-
-## ⚠️ The main ABI challenge (resolve in Phase 0)
-Unlike Options (cdecl, C strings), `mll_fs` is **C++ / thiscall / STLport objects**. The direct-call
-harness must: use **thiscall** (ecx=this), and **construct STLport `basic_string` args** for the
-`zip_sub_fs(path, password)` ctor. Options to nail in recon:
-- Use the `const char*` ctors where they exist (`fs_path(const char*)`).
-- Construct `_STL::basic_string` by calling stlport.dll's exported ctor, or by replicating its
-  struct layout (decompile one string-taking method to see the layout).
-- Decompile the **mount + file-open + read** path (`zip_sub_fs` ctor → get an entry → istream →
-  read) to get the exact call sequence + ABI. This is Phase 0's core deliverable.
-
-If direct-call C++/thiscall proves heavy, **lean on source #1 (`Data_unpacked/`)** for the bulk of
-the oracle and use direct-call only for the behavioral edges — still fully validates the reimpl.
-
-## Concrete plan (per `docs/00-canonical-module-flow.md`)
-- [ ] **Phase 0 — recon** (idalib, Mac, no Frida). Copy `mll_fs.dll` to /tmp. Demangle+enumerate
-      exports; decompile `system`, `zip_sub_fs` ctor, the file-open/read path, `mask_regex`,
-      `fs_path`. Write a recon note (classes, key methods, ABI, STL string layout). Also map ABI →
-      `mll_fs/faithful/oracle/map/mll_fs.json` (thiscall + arg types + export names).
-- [ ] **Phase 1 — reconstruct** `mll_fs/faithful/src/core/` (platform-free: pak/zipcrypto/inflate
-      via zlib, path handling, mask glob). Readable C++17.
-- [ ] **Phase 2 — build**: `mll_fs/faithful/` CMake presets (`win-mingw-*`, `mac-native-tests`) +
-      `build.sh`. Link zlib. Native tests compile on Mac.
-- [ ] **Phase 3 — oracle**: (a) native replay vs `Data_unpacked/` (read N entries, byte-compare);
-      (b) direct-call harness vs the original DLL for path/mask/iteration edges (under wine).
-      Fuzzer over pak entry names + masks + edge paths.
-- [ ] **Phase 4 — verify + `finishing-a-development-branch`** + update this HANDOFF.
-
-## First commands
-```bash
-cp "/Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll" /tmp/mll_fs.dll
-# recon: enumerate + decompile key exports (idalib demangles MSVC names)
-TARGET=/tmp/mll_fs.dll OUTDIR=mll_fs/recon \
-  DUMP_STRINGS='zip,password,.pak,mount' .venv-ida/bin/python tools/ida_dump.py
-# deps for the direct-call harness (grab beside mll_fs.dll):
-#   stlport.dll, boost_regex.dll, zlib.dll  (game root) + msvcr110 (redistributable)
-ls /Volumes/T7/Games/ParadiseCrackedRemaster/{stlport,boost_regex,zlib}.dll
-ls Data_unpacked/ | head    # byte-exact ground truth
-```
+## `mll_fs` — how it was done (reuse this recipe)
+Full read-path recon in `mll_fs/recon/RECON.md`; plan in
+`docs/superpowers/plans/2026-07-22-mll_fs-faithful-reconstruction.md`. The winning insight: the
+`.pak` read path is **standard ZIP (ZipCrypto + method 0/8 deflate)**, and `Data_unpacked/` is
+**byte-exact ground truth**, so the primary oracle needs no VM/Frida/original-DLL at all — just
+read an entry and byte-compare. Inflate via **vendored miniz** (byte-identical decode to zlib), so
+the Windows DLL is self-contained (no stlport/boost/zlib runtime dep).
 
 ---
 
 # ✅ DONE (context / reference)
+
+## mll_fs faithful reconstruction (branch `feat/mll_fs`, not yet merged)
+`mll_fs/faithful/` = the engine's `.pak` reader, reconstructed to a cross-platform C++17 module
+(mirrors `Options/faithful/`). `src/core/` (platform-free, native+mingw): `zipcrypto` (PKWARE
+cipher), `inflate` (miniz raw-DEFLATE), `zip_archive` (central-dir parse), `pak_reader` (decrypt+
+inflate+CRC), `fs_path` (normalization), `mask` (DOS-mask→regex). `src/win32/` = clean C++ VFS
+facade → self-contained PE32 `mll_fs.dll`. CMake presets `mac-native-tests` + `win-mingw-*`.
+**Verified: 8/8 native ctest green, incl. the byte-exact oracle = 203/203 entries of
+`kdr_scripts.pak` identical to `Data_unpacked/` (sabotage-checked).** Code-reviewed (high); oracle
+skip-masking + edge fixes applied. Oracle map (stage 1) done; direct-call harness (oracle #2)
+deferred (see NEXT SESSION A).
 
 ## Options faithful reconstruction (merged)
 `Options/faithful/` = finished industry-standard C++ project. `src/core/` platform-free
