@@ -1,0 +1,9 @@
+{"path":"file.txt","exists":true,"size":10,"is_dir":false,"date":1000000000}
+{"path":"FILE.TXT","exists":true,"size":10,"is_dir":false,"date":1000000000}
+{"path":"sub","exists":true,"size":0,"is_dir":true,"date":1100000000}
+{"path":"sub/","exists":true,"size":0,"is_dir":true,"date":1100000000}
+{"path":"sub/inner.txt","exists":true,"size":6,"is_dir":false,"date":1200000000}
+{"path":"Sub/Inner.TXT","exists":true,"size":6,"is_dir":false,"date":1200000000}
+{"path":"sub/deep","exists":false,"size":0,"is_dir":false,"date":0}
+{"path":"missing.txt","exists":false,"size":0,"is_dir":false,"date":0}
+{"path":"","exists":false,"size":0,"is_dir":false,"date":0}

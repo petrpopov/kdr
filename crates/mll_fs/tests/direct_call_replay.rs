@@ -2,14 +2,17 @@
 //! (fs_path normalization, `oracle/harness/direct_call/`), run OUR FsPath on the same input and
 //! require the normalized output to match. Goldens are committed, so this runs on every build
 //! with no wine/VM. Regenerate goldens with the harness under wine (see the oracle README).
+use mll_fs::hdd::HddSubFs;
 use mll_fs::pak::PakReader;
 use mll_fs::sub_fs::SubFs;
 use mll_fs::{FsPath, Mask};
 use std::collections::BTreeSet;
+use std::time::{Duration, UNIX_EPOCH};
 
 const GOLDEN: &str = include_str!("golden/fs_path/norm.jsonl");
 const MASK_GOLDEN: &str = include_str!("golden/mask/match.jsonl");
 const ZIP_GOLDEN: &str = include_str!("golden/zip/meta.jsonl");
+const HDD_GOLDEN: &str = include_str!("golden/hdd/meta.jsonl");
 
 fn unescape(s: &str) -> String {
     let mut out = String::new();
@@ -199,4 +202,57 @@ fn zip_metadata_matches_original_dll() {
          (original=local-time, ours=UTC)",
         date_offsets
     );
+}
+
+// Write `data` to `path`, then pin its mtime to a fixed unix time (so `date()` is reproducible).
+fn write_with_mtime(path: &std::path::Path, data: &[u8], secs: u64) {
+    std::fs::write(path, data).unwrap();
+    let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    f.set_modified(UNIX_EPOCH + Duration::from_secs(secs))
+        .unwrap();
+}
+
+// Our hdd_sub_fs (HddSubFs) must reproduce the ORIGINAL DLL's file_exists / file_size / is_dir /
+// date. Hermetic: we rebuild the exact tree the golden was captured from — the SAME file contents
+// (sizes) and the SAME fixed mtimes (`capture_hdd.sh`). Unlike zip, hdd `date` is the file's raw
+// unix mtime with NO timezone conversion, so file dates are compared EXACTLY. (Directory mtimes
+// aren't set portably from std, so dir `date` is not compared; non-existent paths only assert
+// exists==false — the original's size/date are undefined there.)
+#[test]
+fn hdd_metadata_matches_original_dll() {
+    let root = std::env::temp_dir().join(format!("mllfs_hdd_oracle_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    write_with_mtime(&root.join("file.txt"), b"hello hdd\n", 1_000_000_000);
+    write_with_mtime(&root.join("sub/inner.txt"), b"inner\n", 1_200_000_000);
+
+    let fs = HddSubFs::new(root.to_str().unwrap());
+    let mut cases = 0;
+    for line in HDD_GOLDEN.lines().filter(|l| !l.trim().is_empty()) {
+        let g = parse_zip(line).unwrap_or_else(|| panic!("bad hdd golden line: {line}"));
+        let p = FsPath::new(&g.path);
+        cases += 1;
+        assert_eq!(fs.file_exists(&p), g.exists, "file_exists({:?})", g.path);
+        assert_eq!(
+            fs.file_size(&p).unwrap_or(0),
+            g.size,
+            "file_size({:?})",
+            g.path
+        );
+        assert_eq!(fs.is_dir(&p), g.is_dir, "is_dir({:?})", g.path);
+        if g.exists && !g.is_dir {
+            assert_eq!(
+                fs.date(&p),
+                g.date,
+                "date({:?}) must equal the file's mtime",
+                g.path
+            );
+        }
+    }
+    assert!(
+        cases >= 8,
+        "expected the committed hdd golden corpus, got {cases}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    eprintln!("hdd oracle: {cases} paths matched (exists/size/is_dir + exact file dates)");
 }

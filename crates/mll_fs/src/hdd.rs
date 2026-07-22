@@ -34,18 +34,24 @@ impl HddSubFs {
 
 impl SubFs for HddSubFs {
     fn file_exists(&self, path: &FsPath) -> bool {
-        std::path::Path::new(&self.translate(path)).exists()
+        // The empty (root) path is "not found" in the original — matches the direct-call oracle
+        // and avoids `translate("")` resolving to the existing root directory.
+        !path.is_empty() && std::path::Path::new(&self.translate(path)).exists()
     }
     fn file_size(&self, path: &FsPath) -> Option<u64> {
+        if path.is_empty() {
+            return None;
+        }
         fs::metadata(self.translate(path))
             .ok()
             .filter(|m| m.is_file())
             .map(|m| m.len())
     }
     fn is_dir(&self, path: &FsPath) -> bool {
-        fs::metadata(self.translate(path))
-            .map(|m| m.is_dir())
-            .unwrap_or(false)
+        !path.is_empty()
+            && fs::metadata(self.translate(path))
+                .map(|m| m.is_dir())
+                .unwrap_or(false)
     }
     fn is_readonly(&self, path: &FsPath) -> bool {
         fs::metadata(self.translate(path))
@@ -53,6 +59,9 @@ impl SubFs for HddSubFs {
             .unwrap_or(false)
     }
     fn date(&self, path: &FsPath) -> i64 {
+        if path.is_empty() {
+            return 0;
+        }
         fs::metadata(self.translate(path))
             .and_then(|m| m.modified())
             .ok()

@@ -25,12 +25,12 @@ reports `{"error":"exception"}` instead).
 - These cases are **excluded from `tests/golden/mask/match.jsonl`** (which holds only well-defined
   pairs); they are recorded here rather than as a fabricated `match` value.
 
-## `date()` — original returns LOCAL time; our port returns UTC (deterministic)
+## `zip_sub_fs::date()` — original returns LOCAL time; our port returns UTC (deterministic)
 
-The original `zip_sub_fs::date()` (and, per Task 4, `hdd_sub_fs::date()`) returns a **unix
-timestamp computed by interpreting the entry's DOS date/time as _local time_** (`mktime`
-semantics). Proven by the direct-call oracle: the value **changes with the host's timezone** and,
-on a `+0300` (Moscow) host, equals exactly `timegm(DOS_datetime) − 10800` for every entry —
+The original `zip_sub_fs::date()` returns a **unix timestamp computed by interpreting the entry's
+DOS date/time as _local time_** (`mktime` semantics). Proven by the direct-call oracle: the value
+**changes with the host's timezone** and, on a `+0300` (Moscow) host, equals exactly
+`timegm(DOS_datetime) − 10800` for every entry —
 
 | entry | DOS (UTC fields) | `timegm` (UTC) | original `date()` | diff |
 |---|---|---|---|---|
@@ -48,6 +48,19 @@ which is the correct cross-platform choice.
   by exact case-insensitive lookup (directories are stored with a trailing `/`, e.g. `Scripts/`);
   `file_exists` returns **true for directories** too; partial prefixes (`Scr`) and the empty path
   are neither. Our `pak` `SubFs` reproduces this exactly.
+
+## `hdd_sub_fs` — non-existent path returns garbage in the original
+
+For a path that does not exist, the original `hdd_sub_fs::file_exists` correctly returns `false`,
+but `file_size` and `date` return **uninitialized garbage** (the `_finddata` struct is never
+populated by the failed `_findfirst`; the values differ run-to-run). Our port returns clean `0`.
+The harness records only the well-defined `exists==false` for such paths; the replay asserts only
+that. Same treatment for the empty/root path, which the original also reports as non-existent (our
+`HddSubFs` special-cases the empty path to `false`/`None`/`0` to match).
+
+`hdd_sub_fs::date()`, unlike zip, is the file's **raw unix mtime with no timezone conversion**
+(confirmed exact against fixed mtimes) — no divergence; the replay compares file dates exactly.
+`exists`/`size`/`is_dir` match value-for-value (9 goldens), including case-insensitive lookup.
 
 ### `mask_regex` — confirmed identical (for the record, not a divergence)
 

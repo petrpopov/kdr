@@ -40,6 +40,12 @@ static HMODULE g_fs;  /* mll_fs.dll  */
 #define RVA_ZIP_SIZE 0xFCF0   /* unsigned file_size(const fs_path&) const   */
 #define RVA_ZIP_ISDIR 0xFD80  /* bool is_dir(const fs_path&) const          */
 #define RVA_ZIP_DATE 0xFA10   /* __int64 date(const fs_path&) const         */
+/* hdd_sub_fs (disk fs mounted at a root; ops take a const fs_path* relative to the root) */
+#define RVA_HDD_CTOR 0x57A0   /* hdd_sub_fs(const basic_string& root)       */
+#define RVA_HDD_EXISTS 0x5EB0 /* bool file_exists(const fs_path&) const     */
+#define RVA_HDD_SIZE 0x5F20   /* unsigned file_size(const fs_path&) const   */
+#define RVA_HDD_ISDIR 0x5FA0  /* bool is_dir(const fs_path&) const          */
+#define RVA_HDD_DATE 0x5DA0   /* __int64 date(const fs_path&) const         */
 
 /* ------------------------------------------------------------------ STLport basic_string */
 typedef void*(__thiscall* stl_str_ctor_t)(void* self, const char* s, const void* alloc);
@@ -78,6 +84,10 @@ typedef void*(__thiscall* zip_ctor_t)(void* self, const void* pak_str, const voi
 typedef char(__thiscall* zip_bool_t)(void* self, const void* fs_path);
 typedef unsigned(__thiscall* zip_uint_t)(void* self, const void* fs_path);
 typedef long long(__thiscall* zip_i64_t)(void* self, const void* fs_path);
+
+/* ------------------------------------------------------------------ hdd_sub_fs */
+/* Query ops share the (self, const fs_path*) shape with zip_sub_fs above. */
+typedef void*(__thiscall* hdd_ctor_t)(void* self, const void* root_str);
 
 /* ------------------------------------------------------------------ util */
 static void print_escaped(const char* p, int len) {
@@ -198,6 +208,40 @@ static int cmd_zip(const char* pak, const char* pw, const char* path) {
     return 0;
 }
 
+/* hdd <root> <path>: construct hdd_sub_fs(root), build fs_path(path), query all four metadata
+ * ops on the real disk under the wine-visible <root>. Same output shape as `zip`. */
+static int cmd_hdd(const char* root, const char* path) {
+    unsigned char s_root[OBJ_BYTES], fsp[OBJ_BYTES];
+    static unsigned char hdd_obj[4096];
+    mk_string(s_root, root);
+    memset(hdd_obj, 0, sizeof(hdd_obj));
+    FS_FN(RVA_HDD_CTOR, hdd_ctor_t)(hdd_obj, s_root);
+
+    memset(fsp, 0, sizeof(fsp));
+    FS_FN(RVA_FS_PATH_CTOR, fs_path_ctor_t)(fsp, path);
+
+    /* For a NON-existent path the original's file_size/date return UNINITIALIZED garbage (the
+     * _finddata struct is never populated) — non-deterministic, so we don't query or record them
+     * (see oracle/KNOWN_DIVERGENCES.md). Only the well-defined `exists`==false is meaningful. */
+    char ex = FS_FN(RVA_HDD_EXISTS, zip_bool_t)(hdd_obj, fsp);
+    unsigned sz = 0;
+    char dir = 0;
+    long long dt = 0;
+    if (ex & 1) {
+        sz = FS_FN(RVA_HDD_SIZE, zip_uint_t)(hdd_obj, fsp);
+        dir = FS_FN(RVA_HDD_ISDIR, zip_bool_t)(hdd_obj, fsp);
+        dt = FS_FN(RVA_HDD_DATE, zip_i64_t)(hdd_obj, fsp);
+    }
+
+    printf("{\"path\":\"");
+    print_escaped(path, (int)strlen(path));
+    printf("\",\"exists\":%s,\"size\":%u,\"is_dir\":%s,\"date\":%lld}\n", (ex & 1) ? "true" : "false",
+           sz, (dir & 1) ? "true" : "false", dt);
+
+    str_dtor(s_root);
+    return 0;
+}
+
 static int dispatch(int argc, char** argv) {
     const char* cmd = argv[1];
     if (strcmp(cmd, "fspath") == 0 && argc >= 3) {
@@ -211,6 +255,9 @@ static int dispatch(int argc, char** argv) {
     }
     if (strcmp(cmd, "zip") == 0 && argc >= 5) {
         return cmd_zip(argv[2], argv[3], argv[4]);
+    }
+    if (strcmp(cmd, "hdd") == 0 && argc >= 4) {
+        return cmd_hdd(argv[2], argv[3]);
     }
     fprintf(stderr, "unknown subcommand or missing args: %s\n", cmd);
     return 2;
