@@ -2,7 +2,10 @@
 //! `Storage` — the engine's persistent-object serialization framework (port of `Storage.dll`).
 //! See `recon/RECON.md` and `recon/FORMAT.md`.
 
+pub mod class_info;
 pub mod error;
+pub mod persistent;
+pub mod slot;
 pub mod version;
 
 pub use error::{Result, StorageError};
