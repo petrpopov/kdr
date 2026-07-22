@@ -32,8 +32,8 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | Module | size | exports | role | decision | status |
 |---|--:|--:|---|---|---|
 | `mll_fs` | 119K | 131 | virtual FS / `.pak` reader | PORT | ✅ **DONE** (full oracle) |
-| `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ⬜ todo |
-| `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | PORT | ⬜ todo |
+| `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ✅ **DONE** (ported scope; renderer/profiler deferred) |
+| `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **DEFER** | ⏸️ **skipped** (recon only — see below) |
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ⬜ todo |
 | `muffle` | 394K | 12 | audio (DirectSound + winmm + `.ogg`) | PORT (thin API; backend → `cpal`/`symphonia`) | ⬜ todo |
 | `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ todo |
@@ -59,23 +59,44 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 _Only code change across the whole game vs stock 1.64: 64 bytes at `0x4f1a00` in `kdgame.exe` = the
 pak password. Everything else is resource/data modding._
 
+### ⏸️ Why `mutual` is deferred (decided 2026-07-23)
+Full recon is done (`crates/mutual/recon/RECON.md`): `mutual` is a **hand-rolled cross-DLL RTTI**
+(`class_info`/`rtti_service`/`caster`) + a **type-keyed resource registry** (`MlResourceMgr`). It
+exists only because old C++ can't do reliable `dynamic_cast`/`typeid` **across DLL boundaries** — a
+problem that **vanishes** in our single static-linked Rust binary. Its responsibilities dissolve:
+- `class_info` (identity / ordering / `type_info` / casting) → **Rust's type system** (`TypeId`, `Any`,
+  traits). Nothing to port.
+- `get_rtti_service` (a global class registry) → an ordinary Rust registry.
+- `MlResourceMgr` (created by `kdgame`, filled by `vis_mesh`) → a resource collection owned by the
+  resource subsystem. (`slice()`, the cast-matrix, `<=`/`>` are **imported by no consumer** = dead.)
+
+**Consumers (who imports what):** `Storage` (class ctor, `==`/`!=`/`<`/`>=`, **`name()`**, `parent()`),
+`vis` (`get_rtti_service`), `vis_mesh` (class ctor, `==`, `get_rtti_service`, `insert`/`removeResource`,
+`m_instance`, `std_type_info`), `kdgame` (`MlResourceMgr` ctor/dtor).
+
+**The one data-dependent risk:** `Storage` uses `class_info::name()` for serialization → **iff** any
+on-disk/pak'd serialized data is tagged by class-name strings, our `Storage` port must reproduce the
+exact name scheme to read real game data. That is a **`Storage` question** (names are consumed there),
+resolved when we port `Storage` — not in a vacuum now. ⇒ `mutual`'s services get built **where the
+consumer needs them**, co-designed with `Storage`; excluded from the cargo workspace until then.
+
 ## Dependency graph (engine DLLs) → bottom-up port order
 
 ```
 mll_fs   (no engine deps)                 ✅ done
-mll_core (no engine deps)                 ── leaf, portable now
-mutual   (no engine deps)                 ── leaf, portable now
-Storage  → mutual
+mll_core (no engine deps)                 ✅ done (ported scope; renderer/profiler deferred)
+mutual   (no engine deps)                 ── ⏸️ DEFERRED (subsumed by Rust; co-design w/ Storage)
+Storage  → (mutual role folded in here)
 muffle   → mll_core
-vis      → Storage, mutual
-vis_mesh → mll_fs, Storage, mutual, vis
+vis      → Storage, (mutual role)
+vis_mesh → mll_fs, Storage, (mutual role), vis
 kdgame   → everything
 ```
 
 **Tiers (simple → complex, dependency-correct):**
-0. `mll_fs` ✅ · **`mutual`** · **`mll_core`**   ← leaves, buildable immediately
-1. `Storage` (needs mutual) · `muffle` (needs mll_core)
-2. `vis` (needs Storage, mutual)
+0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ⏸️ deferred.
+1. **`Storage`** (absorbs the `mutual`/RTTI role) ← next · `muffle` (needs mll_core ✅ — now unblocked)
+2. `vis` (needs Storage)
 3. `vis_mesh` (needs vis + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
 
@@ -83,7 +104,14 @@ kdgame   → everything
 
 - **Done:** `mll_fs` (full port + full direct-call oracle), the differential-oracle framework,
   `Options.exe` (C++), the RE toolchain (idalib recon, wine direct-call harness, `tools/check_exports.py`).
-- **Progress:** 1 of 7 engine modules ported. Next tier: the two leaves `mutual` / `mll_core`.
+- **Deferred:** `mutual` — reconned then skipped (subsumed by Rust's type system; co-design with
+  `Storage`). Recon kept at `crates/mutual/recon/RECON.md`; excluded from the workspace.
+- **Done:** `mll_core` (leaf; 110 exports; consumers = `muffle`, `kdgame`) — ported scope
+  (`utils::time`/`timer`, `utils::named_vars` text+binary, `io::printf`, `io` manipulators;
+  `debug` log/report/crash idiomatic). 25 tests incl. a **direct-call printf oracle** (61 goldens
+  value-for-value vs the original DLL under wine); `check_exports.py` PASS (110/110). Deferred:
+  `debug::renderer` (needs geometry), `debug::profiler`/`query`.
+- **Progress:** 2 of 7 engine modules ported (`mll_fs`, `mll_core`); `mutual` folded into `Storage` (later).
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -96,13 +124,17 @@ Details & exact commands: spec §13.
 
 ## ▶ Next up (recommended)
 
-**`mutual`** — the smallest module (23 exports, no engine deps) and a prerequisite for `Storage`/`vis`.
-Much of it (the RTTI/`class_info` reflection service) is likely **subsumed** by Rust's own type
-system; the real work is `MlResourceMgr`'s observable behavior. A fast, high-leverage next step.
+**`Storage`** (121K, 58 exports) — the engine's serialization container (`Storage` + `mll::io`).
+Tier 1; depends only on the deferred `mutual`'s RTTI role, which it should **absorb** (build the
+class-name↔type registry + polymorphic (de)serialization directly here — that's where `mutual`'s
+one data-dependent question, `class_info::name()` serialization, actually gets answered). It can
+reuse `mll_core`'s `io` (`printf`, quoted-string manipulators) and `named_vars`. Recon it, then
+resolve the open `mutual` question: **do any on-disk/pak'd blobs encode class-name strings?**
 
-Alternative leaf: **`mll_core`** (110 exports) if we'd rather build the foundational `utils`/`io`/
-`debug` layer first (unblocks `muffle`). Both are portable right now; do `mutual` first for a quick
-win, then `mll_core`.
+Alternative parallel leaf now unblocked: **`muffle`** (audio; needs `mll_core` ✅) if we'd rather do
+the audio thin-API before serialization.
+
+_(`mutual` is deferred — see "Why `mutual` is deferred" above; its role folds into `Storage`.)_
 
 Recipe: `git checkout -b feat/<module>`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
 follow `00-canonical-module-flow.md`, reuse `crates/mll_fs/` (layout, tests, oracle, portmap, the
