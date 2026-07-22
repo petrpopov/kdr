@@ -5,6 +5,7 @@
 pub mod class_info;
 pub mod error;
 pub mod persistent;
+pub mod registry;
 pub mod slot;
 pub mod version;
 
