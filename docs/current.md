@@ -35,7 +35,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ✅ **DONE** (ported scope; renderer/profiler deferred) |
 | `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **ABSORBED** | ✅ **folded into `storage`** (RTTI role → `Registry`/`ClassInfo`) |
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ✅ **DONE** (framework + byte-exact `.mllev` oracle) |
-| `muffle` | 394K | 12 | audio (DirectSound + winmm + `.ogg`) | PORT (thin API; backend → `cpal`/`symphonia`) | ⬜ todo |
+| `muffle` | 394K | 12 | audio engine (DirectSound8 + winmm + OGG/WAV + ANTLR sound-script) behind a thin `ISound` façade | PORT (keep `ISound` API; backend → `cpal`; decode → `symphonia`; sound-script → Rust parser) | 🔨 **recon DONE** (`feat/muffle`); port next |
 | `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ todo |
 | `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ todo |
 
@@ -95,7 +95,7 @@ kdgame   → everything
 
 **Tiers (simple → complex, dependency-correct):**
 0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ✅ absorbed into `storage`.
-1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` (needs mll_core ✅ — now unblocked) ← **next**
+1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · **`muffle` 🔨 recon done, port active** (needs mll_core ✅)
 2. `vis` (needs Storage ✅)
 3. `vis_mesh` (needs vis + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
@@ -120,7 +120,11 @@ kdgame   → everything
 - **Absorbed:** `mutual` — its cross-DLL RTTI + registry role folded into `storage`'s `Registry`/
   `ClassInfo` (Rust type system + an owned registry). Recon kept at `crates/mutual/recon/RECON.md`;
   the data-dependent question ("do blobs encode `class_info::name()`?") is answered YES — resolved in `storage`.
-- **Progress:** 3 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`); `mutual` absorbed.
+- **Active:** `muffle` (audio) — Phase 0 recon done on `feat/muffle` (audio engine behind a thin
+  `ISound` façade; DirectSound8/OGG-WAV/ANTLR sound-script mapped; architecture decided:
+  `cpal`+`symphonia`+thin mixer, keep `ISound` API, `.seng` parser). Port not yet started.
+- **Progress:** 3 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`); `mutual` absorbed;
+  `muffle` reconned (4th, in progress).
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -131,15 +135,28 @@ kdgame   → everything
 4. `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` clean.
 Details & exact commands: spec §13.
 
-## ▶ Next up (recommended)
+## ▶ Active: `muffle` (audio) — recon DONE, architecture decided, port next
 
-**`muffle`** (394K, 12 exports) — audio (DirectSound + winmm + `.ogg`). Tier 1, needs only
-`mll_core` ✅ (now unblocked). A thin API over a modern backend (`cpal`/`symphonia`); small export
-surface. OR **`vis`** (158K, 395 exports) — the 2D/scene graphics layer, now unblocked (needs
-`Storage` ✅); much larger, and it's where the `[Vis.*]` object field-schemas live (which will fill
-in `storage`'s opaque object bodies). `muffle` is the smaller, self-contained next step; `vis` is
-the bigger dependency-critical path toward `vis_mesh` (the aim-bug locus).
+Branch `feat/muffle`; recon note `crates/muffle/recon/RECON.md`. **Full handoff (findings, the decided
+architecture, the `.seng` grammar, oracle plan, open questions): `HANDOFF.md` → "ACTIVE module: muffle".**
+Summary of the decisions (user-directed 2026-07-23):
+- **Keep the exported `ISound` API** (`initInstance`/`instance`/`isInitialized`/`shutInstance`/
+  `emitSound`/`createEmitter`); make everything else a **thin layer**, delegating to libs rather than a
+  byte-for-byte reimpl.
+- **`cpal`** (cross-platform output, incl. **iOS/iPad**) + **`symphonia`** (WAV + OGG/Vorbis decode) +
+  our **thin mixer** (gain/pan/3D-distance-attenuation/fade/loop/themes) + a **Rust `.seng` parser**.
+  Pure Rust ⇒ iPad-clean; muffle's DSP is trivial (distance gain) so a heavy engine (`kira`) is overkill.
+- **`.seng`** = the sound-script DSL (`effect`/`theme` blocks; grammar found, 7 golden files at
+  `Data_unpacked/kdr_scripts/Scripts/Sound/*.seng`). Its grammar is muffle-specific → parser lives in
+  `muffle` for now, written cleanly so it can be **extracted into a shared `scriptparse` crate** if a
+  later module needs the same (ANTLR-replaced) parsing (YAGNI until a 2nd consumer). "muffle" effect =
+  3D distance attenuation, **not** a spectral EQ (EQ deferred as an optional future bonus).
+- **Oracle:** sample-exact decode (WAV = raw PCM; OGG vs a reference decoder) + golden-parse of the 7
+  real `.seng` + behavioral mixer tests (output isn't cross-backend byte-comparable).
 
-Recipe: `git checkout -b feat/<module>`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
-follow `00-canonical-module-flow.md`, reuse `crates/storage/` or `crates/mll_fs/` (layout, tests, oracle,
-portmap) as the template. `check_exports.py` now supports the `mll` and `Storage` namespaces.
+Next step: `superpowers:brainstorming` (nail IEmitter / theme streaming / SndServices seam) →
+`writing-plans` → subagent-driven implementation, reusing `crates/storage/` or `crates/mll_fs/` as the
+crate template. `check_exports.py` now supports the `mll`, `Storage` (and, add: `Muffle`) namespaces.
+
+_(Alternative if audio is deprioritized: **`vis`** — 395 exports, needs `Storage` ✅; where the `[Vis.*]`
+object schemas live that fill `storage`'s opaque bodies; the critical path toward `vis_mesh`.)_
