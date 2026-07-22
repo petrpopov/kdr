@@ -27,5 +27,5 @@ INPUTS=(
 
 cd "$RUNDIR"
 for in in "${INPUTS[@]}"; do
-  "$WINE" harness.exe "$in" 2>/dev/null
+  "$WINE" harness.exe fspath "$in" 2>/dev/null
 done

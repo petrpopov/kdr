@@ -1,24 +1,67 @@
-/* Direct-call oracle harness (Plan 4).
+/* Direct-call oracle harness.
  *
- * Loads the ORIGINAL mll_fs.dll and drives it to capture ground-truth outputs for behaviors
- * that have no static ground truth — here, fs_path normalization. Built with mingw i686 and
- * run under wine on macOS (no VM). It is a throwaway TEST tool that exercises the *original*
- * (STLport/MSVC) binary; it is NOT part of our shipped Rust port.
+ * Loads the ORIGINAL mll_fs.dll (+ its stlport.dll dependency) and drives them to capture
+ * ground-truth outputs for behaviors that have no static ground truth. Built with mingw i686
+ * and run under wine on macOS (no VM). It is a throwaway TEST tool that exercises the *original*
+ * (STLport/MSVC) binaries; it is NOT part of our shipped Rust port.
  *
- * We use `mll::fs::fs_path::fs_path(const char*)` (mangled ??0fs_path@fs@mll@@QAE@PBD@Z, thiscall):
- * it takes a plain C string, so no STLport string needs to be constructed on input. After the
- * ctor runs, the normalized path lives in the fs_path's embedded STLport basic_string at object
- * offset 0, laid out as [char* begin][char* end] (confirmed in analyzeRawData). We read it back
- * and print JSON: {"input": "...", "norm": "..."}.
+ * Subcommands (added incrementally per the oracle plan):
+ *   fspath <raw>          -> {"input":..,"norm":..}      fs_path normalization (const char* ctor)
+ *   strtest <s>           -> {"in":..,"out":..}          STLport basic_string round-trip (smoke)
  *
- * Usage:  wine harness.exe "Some\\Raw/PATH/"
+ * Function resolution: we take the load base of each DLL (HMODULE == base address under
+ * Win/wine) and add the IDA RVAs. This is robust and does not depend on export-by-name. The
+ * mll_fs image base in IDA is 0x10000000, so its RVA = (IDA address - 0x10000000); the values
+ * below are those RVAs. stlport RVAs are relative to stlport's own base.
  */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
 
+/* ------------------------------------------------------------------ module bases + RVA fns */
+static HMODULE g_stl; /* stlport.dll */
+static HMODULE g_fs;  /* mll_fs.dll  */
+
+#define STL_FN(rva, ty) ((ty)(void*)((char*)g_stl + (rva)))
+#define FS_FN(rva, ty) ((ty)(void*)((char*)g_fs + (rva)))
+
+/* stlport.dll RVAs (from the plan's recon) */
+#define RVA_STR_CTOR 0x6F40 /* basic_string(const char*, const allocator&) */
+#define RVA_STR_CSTR 0x8DD0 /* const char* c_str() const                   */
+#define RVA_STR_DTOR 0x7780 /* ~basic_string()                             */
+
+/* mll_fs.dll RVAs */
+#define RVA_FS_PATH_CTOR 0x49C0 /* fs_path(const char*) */
+
+/* ------------------------------------------------------------------ STLport basic_string */
+typedef void*(__thiscall* stl_str_ctor_t)(void* self, const char* s, const void* alloc);
+typedef const char*(__thiscall* stl_str_cstr_t)(void* self);
+typedef void(__thiscall* stl_str_dtor_t)(void* self);
+
+/* An STLport basic_string object is small; 256 zeroed bytes is comfortably larger. The
+ * allocator<char> is empty/stateless, so any valid pointer works as the `alloc` argument. */
+#define OBJ_BYTES 256
+
+/* Construct an STLport basic_string(s) into caller-provided buf (>= OBJ_BYTES, will be zeroed). */
+static void* mk_string(unsigned char* buf, const char* s) {
+    static char dummy_alloc; /* stateless allocator<char> */
+    memset(buf, 0, OBJ_BYTES);
+    STL_FN(RVA_STR_CTOR, stl_str_ctor_t)(buf, s, &dummy_alloc);
+    return buf;
+}
+
+static const char* str_cstr(void* bs) {
+    return STL_FN(RVA_STR_CSTR, stl_str_cstr_t)(bs);
+}
+
+static void str_dtor(void* bs) {
+    STL_FN(RVA_STR_DTOR, stl_str_dtor_t)(bs);
+}
+
+/* ------------------------------------------------------------------ fs_path */
 typedef void*(__thiscall* fs_path_ctor_t)(void* self, const char* raw);
 
+/* ------------------------------------------------------------------ util */
 static void print_escaped(const char* p, int len) {
     for (int i = 0; i < len; i++) {
         char c = p[i];
@@ -31,28 +74,28 @@ static void print_escaped(const char* p, int len) {
     }
 }
 
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        fprintf(stderr, "usage: harness <raw-path>\n");
-        return 2;
-    }
-    HMODULE h = LoadLibraryA("mll_fs.dll");
-    if (!h) {
+static int load_dlls(void) {
+    g_fs = LoadLibraryA("mll_fs.dll"); /* pulls in stlport/boost_regex/zlib as deps */
+    if (!g_fs) {
         fprintf(stderr, "LoadLibrary(mll_fs.dll) failed: %lu\n", (unsigned long)GetLastError());
-        return 3;
+        return 0;
     }
-    fs_path_ctor_t ctor =
-        (fs_path_ctor_t)(void*)GetProcAddress(h, "??0fs_path@fs@mll@@QAE@PBD@Z");
-    if (!ctor) {
-        fprintf(stderr, "GetProcAddress(fs_path ctor) failed\n");
-        return 4;
+    g_stl = LoadLibraryA("stlport.dll"); /* already loaded as a dep; ups the refcount */
+    if (!g_stl) {
+        fprintf(stderr, "LoadLibrary(stlport.dll) failed: %lu\n", (unsigned long)GetLastError());
+        return 0;
     }
+    return 1;
+}
 
-    /* fs_path object: an STLport basic_string (offset 0) + a component list. 128 bytes is
-     * comfortably larger than the object; zero it so a short read is well-defined. */
-    unsigned char obj[128];
+/* ------------------------------------------------------------------ subcommands */
+
+/* fspath <raw>: run fs_path(const char*) and read back the normalized STLport string, which
+ * lives in the fs_path's embedded basic_string at object offset 0 ([char* begin][char* end]). */
+static int cmd_fspath(const char* raw) {
+    unsigned char obj[OBJ_BYTES];
     memset(obj, 0, sizeof(obj));
-    ctor(obj, argv[1]);
+    FS_FN(RVA_FS_PATH_CTOR, fs_path_ctor_t)(obj, raw);
 
     char* begin = *(char**)(obj + 0);
     char* end = *(char**)(obj + 4);
@@ -61,11 +104,48 @@ int main(int argc, char** argv) {
         fprintf(stderr, "implausible normalized length %d\n", len);
         return 5;
     }
-
     printf("{\"input\":\"");
-    print_escaped(argv[1], (int)strlen(argv[1]));
+    print_escaped(raw, (int)strlen(raw));
     printf("\",\"norm\":\"");
     print_escaped(begin, len);
     printf("\"}\n");
     return 0;
+}
+
+/* strtest <s>: build an STLport basic_string from s, read it back via c_str(), print the
+ * round-trip. Smoke test that the string helpers (ctor/c_str) work under wine. */
+static int cmd_strtest(const char* s) {
+    unsigned char bs[OBJ_BYTES];
+    mk_string(bs, s);
+    const char* got = str_cstr(bs);
+    printf("{\"in\":\"");
+    print_escaped(s, (int)strlen(s));
+    printf("\",\"out\":\"");
+    if (got) {
+        print_escaped(got, (int)strlen(got));
+    }
+    printf("\"}\n");
+    str_dtor(bs);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: harness <subcommand> [args]\n"
+                        "  fspath <raw>    fs_path normalization\n"
+                        "  strtest <s>     STLport basic_string round-trip (smoke)\n");
+        return 2;
+    }
+    if (!load_dlls()) {
+        return 3;
+    }
+    const char* cmd = argv[1];
+    if (strcmp(cmd, "fspath") == 0 && argc >= 3) {
+        return cmd_fspath(argv[2]);
+    }
+    if (strcmp(cmd, "strtest") == 0 && argc >= 3) {
+        return cmd_strtest(argv[2]);
+    }
+    fprintf(stderr, "unknown subcommand or missing args: %s\n", cmd);
+    return 2;
 }
