@@ -4,6 +4,8 @@
 //! layer over `symphonia` (decode) + `cpal` (output) + our mixer.
 //! See `recon/RECON.md` and `docs/superpowers/specs/2026-07-23-muffle-audio-port-design.md`.
 
+pub mod backend;
+pub mod backends;
 pub mod decode;
 pub mod math;
 pub mod mixer;
