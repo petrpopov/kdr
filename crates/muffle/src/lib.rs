@@ -6,6 +6,7 @@
 
 pub mod decode;
 pub mod math;
+pub mod mixer;
 pub mod pcm;
 pub mod script;
 #[doc(hidden)]
