@@ -1,0 +1,29 @@
+//======================== Set sound sources parametes here ==========================
+
+ambient amb_onetime
+{
+	file "sounds/readyeffects/denied.wav";
+	repeat 0;
+	use3D;
+	distance 20.0 100.0;
+}
+
+effect onetime
+{   
+	file "sounds/readyeffects/denied.wav";
+	distance 20.0 100.0;
+}
+
+
+effect looping
+{   
+	file "sounds/readyeffects/flash/small_flame.wav";
+	distance 20.0 100.0;
+	repeat;
+}
+
+//**************************************************************                 
+//                                                                                
+//                          END OF FILE
+//
+//****************************************************************

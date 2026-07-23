@@ -1,8 +1,8 @@
 //! The `.seng` sound-script DSL (parser + model). Self-contained on purpose —
 //! extractable into a shared `scriptparse` crate if a 2nd consumer appears (YAGNI).
 
-pub mod model;
 pub(crate) mod lexer;
+pub mod model;
 pub(crate) mod parser;
 
 pub use model::{Category, Cone, Lifecycle, SoundDef};
@@ -21,7 +21,10 @@ pub struct ParseError {
 
 impl ParseError {
     pub(crate) fn new(line: u32, msg: impl Into<String>) -> Self {
-        ParseError { line, msg: msg.into() }
+        ParseError {
+            line,
+            msg: msg.into(),
+        }
     }
 }
 

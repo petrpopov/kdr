@@ -1,0 +1,183 @@
+//**************************************************************                 
+//                                                                                
+//                          INTERFACE SOUNDS
+//
+//****************************************************************                
+
+theme MAINMENU
+{
+	repeat;
+	file "sounds/themes/nightcity.ogg";
+}
+
+effect RAIN
+{
+	repeat;
+	no3D;
+	file "sounds/interface/rain.wav";
+}
+
+theme CREDITS
+{
+	repeat;
+	file "sounds/themes/title01.ogg";
+}
+
+effect CONSOLE
+{
+	no3D;
+	file "sounds/interface/console.wav";
+}
+
+effect COMMON
+{
+	no3D;
+	file "bad.wav";
+}
+
+//**************************************************************
+//
+//                          MAIN MENU
+//
+//**************************************************************
+
+effect mainmenu_button_selected
+{
+	no3D;
+	file "sounds/interface/mainmenu_button_selected.wav";
+}
+
+effect mainmenu_button_pushed
+{
+	no3D;
+	file "sounds/interface/mainmenu_button_pushed.wav";
+}
+
+effect mainmenu_button_normal
+{
+	no3D;
+    file "sounds/interface/mainmenu_button_normal.wav";
+}
+
+//**************************************************************
+//
+//                          OPTIONS MENU
+//
+//**************************************************************
+
+effect options_top_button
+{
+	no3D;
+    file "sounds/interface/options_top_button.wav";
+}
+
+effect options_button_ok
+{
+	no3D;
+    file "sounds/interface/options_button_ok.wav";
+}
+
+effect options_button_cancel
+{
+	no3D;
+    file "sounds/interface/options_button_cancel.wav";
+}
+
+effect options_button_saveload
+{
+	no3D;
+    file "sounds/interface/options_button_saveload.wav";
+}
+
+effect options_button_v
+{
+	no3D;
+    file "sounds/interface/options_button_v.wav";
+}
+
+
+//**************************************************************
+//
+//                          GAME SCREEN
+//
+//**************************************************************
+
+effect game_shot_click
+{
+	no3D;
+    file "sounds/interface/game_shot_click.wav";
+}
+
+effect game_action_click
+{
+	no3D;
+    file "sounds/interface/game_action_click.wav";
+}
+
+effect game_menu_click
+{
+	no3D;
+    file "sounds/interface/game_menu_click.wav";
+}
+
+effect game_journal_click
+{
+	no3D;
+    file "sounds/interface/game_journal_click.wav";
+}
+
+effect game_mw_scroll_up
+{
+	no3D;
+    file "sounds/interface/game_mw_scroll_up.wav";
+}
+
+effect game_mw_scroll_down
+{
+	no3D;
+    file "sounds/interface/game_mw_scroll_down.wav";
+}
+
+//**************************************************************
+//
+//                          MESSAGE WINDOW
+//
+//**************************************************************
+
+effect mw_scroll_up
+{
+	no3D;
+    file "sounds/interface/mw_scroll_up.wav";
+}
+
+effect mw_scroll_down
+{
+	no3D;
+    file "sounds/interface/mw_scroll_down.wav";
+}
+
+//**************************************************************
+//
+//                          JOURNAL SCREEN
+//
+//**************************************************************
+
+effect journal_button_selected
+{
+	no3D;
+    file "sounds/interface/journal_button_selected.wav";
+}
+
+effect journal_button_pushed
+{
+	no3D;
+	file "sounds/interface/journal_button_pushed.wav";
+}
+
+//**************************************************************
+//
+//                          END OF FILE
+//
+//**************************************************************
+
+

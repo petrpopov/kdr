@@ -97,7 +97,10 @@ impl Parser {
             "debug" => Category::Debug,
             "menu" => Category::Menu,
             other => {
-                return Err(ParseError::new(line, format!("unknown block category `{other}`")))
+                return Err(ParseError::new(
+                    line,
+                    format!("unknown block category `{other}`"),
+                ))
             }
         };
         let name = self.expect_ident("block name")?;
@@ -167,8 +170,9 @@ mod tests {
 
     #[test]
     fn minimal_effect() {
-        let d = parse_str("effect bullet { file \"sounds/weapons/bullet.wav\"; distance 20.0 100.0; }")
-            .unwrap();
+        let d =
+            parse_str("effect bullet { file \"sounds/weapons/bullet.wav\"; distance 20.0 100.0; }")
+                .unwrap();
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].category, Category::Effect);
         assert_eq!(d[0].name, "bullet");

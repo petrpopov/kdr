@@ -1,0 +1,45 @@
+effect bullet
+{
+	file "sounds/weapons/bullet.wav";
+	distance 20.0 100.0;
+}
+
+effect fierytrace
+{
+	repeat;
+	file "sounds/weapons/rockfly.wav";
+	distance 20.0 100.0;
+}
+
+effect electrictrace
+{
+	repeat;
+	file "sounds/weapons/electricline3.wav";
+	distance 20.0 100.0;
+}
+
+effect finallevel
+{
+	repeat;
+	no3D;
+    file "sounds/wavs/finallevel.wav";
+}
+
+effect explosion
+{
+    file "sounds/explosions/expl_01.wav";
+	distance 20.0 100.0;
+}
+
+effect orbitalstation
+{
+	repeat;
+	no3D;
+    file "sounds/wavs/orbitalstation.wav";
+}
+
+//**************************************************************                 
+//                                                                                
+//                          END OF FILE
+//
+//**************************************************************

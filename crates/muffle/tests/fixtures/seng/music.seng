@@ -1,0 +1,56 @@
+//**************************************************************                 
+//                                                                                
+//                          MUSIC
+//
+//****************************************************************                
+
+theme MIST_LOGO
+{
+	repeat;
+	no3D;
+    file "sounds/mp3/mist.wav";
+}
+
+theme AFRICA
+{
+	repeat;
+	no3D;
+	file "sounds/mp3/africa.wav";
+}
+
+theme AUDITY
+{
+	repeat;
+	no3D;
+	file "sounds/mp3/audity.wav";
+}
+
+theme HANDFUL
+{
+	repeat;
+	no3D;
+	file "sounds/mp3/Sava9402.wav";
+}
+
+theme COBRAS
+{
+	repeat;
+	no3D;
+	file "sounds/mp3/Sava9401.wav";
+}
+
+theme THEME
+{
+	repeat;
+	no3D;
+	file "sounds/mp3/Sava9401.wav";
+}
+
+
+//**************************************************************                 
+//                                                                                
+//                          END OF FILE
+//
+//****************************************************************                
+
+

@@ -1,0 +1,33 @@
+speech character
+{
+//  low_priority;
+//  low_quality;
+	distance 20.0 100.0;
+	use3D;
+}
+
+speech character2d
+{
+//	low_priority
+//	low_quality
+	distance 20.0 100.0;
+	no3D;
+}
+
+speech charactercycled
+{
+//	low_priority
+//	low_quality
+	distance 20.0 100.0;
+	repeat;
+	use3D;
+}
+
+speech charactercycled2d
+{
+//	low_priority
+//	low_quality
+	distance 20.0 49.0;
+	repeat;
+	no3D;
+}

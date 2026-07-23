@@ -70,8 +70,7 @@ pub fn tokenize(src: &str) -> Result<Vec<(Token, u32)>, ParseError> {
             }
             c if c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 => {
                 let start = i;
-                while i < b.len()
-                    && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] >= 0x80)
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] >= 0x80)
                 {
                     i += 1;
                 }
@@ -79,7 +78,10 @@ pub fn tokenize(src: &str) -> Result<Vec<(Token, u32)>, ParseError> {
                 out.push((Token::Ident(s), line));
             }
             other => {
-                return Err(ParseError::new(line, format!("unexpected byte 0x{other:02x}")))
+                return Err(ParseError::new(
+                    line,
+                    format!("unexpected byte 0x{other:02x}"),
+                ))
             }
         }
     }

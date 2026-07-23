@@ -1,0 +1,16 @@
+effect logic_2d
+{
+	no3D;
+}
+
+effect logic_denied
+{   
+    file "sounds/Interface/no.wav";
+    no3D;
+}
+
+effect logic_levelup
+{   
+    file "sounds/Interface/leveluplast.wav";
+    no3D;
+}
