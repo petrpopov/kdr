@@ -1,0 +1,17 @@
+{
+  "module": "muffle",
+  "source_of_truth": "the mangled original export is the stable key kdgame.exe imports by; this maps original class/export -> our Rust symbol -> oracle -> status. muffle.dll has 12 exports, ALL under the separate top-level namespace `@Muffle@@` and ALL on one class: ISound (the thin facade; the whole engine behind it is Muffle2::* internals, documented in recon/RECON.md, deliberately NOT exported by the original and NOT rows here). IEmitter/SndServices/IThemeSession are unexported virtual seams -> our emitter::Emitter / backend::Backend / theme::ThemeSession.",
+  "image_base": "0x10000000",
+  "status": "fully ported: the ISound contract as api::Sound (init/with/is_initialized/shutdown, emitSound x2, createEmitter x2) over cpal+symphonia+our mixer; oracle = golden .seng parse (52 blocks) + WAV sample-exact + OGG tolerant vs ffmpeg + behavioral mixer suite",
+  "aliases": {},
+  "classes": [
+    {
+      "class": "ISound",
+      "ours": "muffle::api::Sound",
+      "exports": "ctor(), copy-ctor, operator=, vtable, initInstance(SndServices*), instance(), isInitialized(), shutInstance(), emitSound(name,vol), emitSound(name,variant,vol), createEmitter(name), createEmitter(name,variant)",
+      "notes": "initInstance(SndServices*) -> Sound::init(Box<dyn Backend>, Arc<dyn FileSource>) (the injected-backend seam split into output + file access; production = CpalBackend + MllFsSource). instance() -> Sound::with(closure) (idiomatic: a &'static can't be borrowed from the Mutex singleton; the original kept the impl pointer in a global + atexit). emitSound 1/2-string -> emit_sound/emit_sound_variant (gain law PROVEN from the decompile: script volume x the float arg, then fade x distance attenuation). createEmitter 1/2-string -> create_emitter/create_emitter_variant returning emitter::Emitter (the 9-method IEmitter set: play/stop/setPosition/setVelocity/setOrientation/setVolume/isPlaying; auto_ptr ownership -> Rust ownership, Drop stops). ctor/copy-ctor/operator=/vtable are C++ interface plumbing subsumed by the Rust type (no observable behavior). Unexported virtuals kdgame calls through the vtable (master volume, listener/update, themes) are exposed as set_master_volume/set_listener/play_theme and pinned when kdgame is ported.",
+      "oracle": ".seng golden corpus (tests/seng_parse.rs: 52 blocks deep/spot + sabotage + freshness) + WAV sample-exact vs independent RIFF reference (tests/wav_decode.rs) + OGG tolerant vs ffmpeg (tests/ogg_decode.rs) + behavioral mixer/voice/kernel suites + end-to-end tests/sound_api.rs",
+      "status": "ported"
+    }
+  ]
+}
