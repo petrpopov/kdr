@@ -1,5 +1,5 @@
 pub mod capture;
-// pub mod cpal;
+pub mod cpal;
 
 pub use capture::{CaptureBackend, CaptureHandle, NullBackend};
-// pub use cpal::CpalBackend;
+pub use cpal::CpalBackend;
