@@ -36,8 +36,8 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **ABSORBED** | ✅ **folded into `storage`** (RTTI role → `Registry`/`ClassInfo`) |
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ✅ **DONE** (framework + byte-exact `.mllev` oracle) |
 | `muffle` | 394K | 12 | audio engine (DirectSound8 + winmm + OGG/WAV + ANTLR sound-script) behind a thin `ISound` façade | PORT (keep `ISound` API; backend → `cpal`; decode → `symphonia`; sound-script → Rust parser) | ✅ **DONE** (cpal+symphonia+our mixer; .seng golden + WAV/OGG decode oracle + behavioral mixer) |
-| `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ **todo — active next** |
-| `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ todo |
+| `vis` | 158K | 395 | **serializable `[Vis.*]` scene/geometry OBJECT MODEL** (fills Storage's opaque bodies; NOT a renderer — rasterization is `vis_mesh`/kdgame) | PORT (on `storage`; no graphics backend) | ✅ **DONE** (13 classes typed; byte-exact `.mllev` oracle) |
+| `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ **todo — active next** |
 
 ### Third-party DLLs → REPLACE, do not port (6)
 | Original | size | role | Rust replacement |
@@ -96,8 +96,8 @@ kdgame   → everything
 **Tiers (simple → complex, dependency-correct):**
 0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ✅ absorbed into `storage`.
 1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
-2. **`vis` ◀ active next** (needs Storage ✅)
-3. `vis_mesh` (needs vis + …)
+2. `vis` ✅ (needs Storage ✅) — the `[Vis.*]` object model on `storage`, NOT a graphics backend
+3. **`vis_mesh` ◀ active next** (needs vis ✅ + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
 
 ## Current position
@@ -128,11 +128,22 @@ kdgame   → everything
   end-to-end `sound_api`. 59 tests + 1 ignored (cpal live device); `check_exports.py` PASS (12/12);
   `fmt`/`clippy` clean; live `examples/play.rs` smoke plays a real KDR sound through cpal. Divergences
   `crates/muffle/oracle/KNOWN_DIVERGENCES.md`; plan `docs/superpowers/plans/2026-07-23-muffle-audio-port.md`.
-- **Active:** `vis` (2D/scene graphics; 395 exports; needs `Storage` ✅) — not yet started. Where the
-  `[Vis.*]` object field-schemas live that fill `storage`'s opaque bodies; the critical path toward
-  `vis_mesh` (aim-bug locus).
-- **Progress:** 4 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`); `mutual`
-  absorbed; `vis` next.
+- **Done:** `vis` (395 exports; needs `Storage` ✅) — `crates/vis/`, the serializable **`[Vis.*]`
+  scene/geometry OBJECT MODEL** (NOT a `wgpu`/graphics backend; rasterization + ray/OBB tracing live
+  in `vis_mesh`/`kdgame`). 13 concrete `[Vis.*]` classes + 2 abstract bases (ChannelBase, Piece)
+  typed on Storage's `ReadSlot`/`WriteSlot`. Foundational finding: a `Storage::PtrJunction` reference
+  in a body is a single little-endian **`u32` junction id** (null `0xFFFFFFFF`), not resolved to a
+  pointer (unnecessary for a byte-exact round-trip). **Byte-exact `.mllev` oracle**: 32/32 maps, ~362
+  `[Vis.*]` objects in each map's first repo + all repos of `bar.mllev` round-trip byte-identical
+  through the **typed** factories; all-13 classes also pass a synthetic round-trip. `check_exports.py`
+  PASS (395 exports → 13 classes). OptionSet order-preserving (its wire order is byte-exact by
+  construction — empirically confirmed on all 5750 non-empty `[Vis.Shape]` OptionSets in the shipped
+  maps); AnimTrack version `{0,1}`; the 6 map-absent classes + Material.body verified synthetically.
+  `fmt`/`clippy` clean, `#![forbid(unsafe_code)]`. Ledger `crates/vis/oracle/portmap.json`;
+  divergences `crates/vis/oracle/KNOWN_DIVERGENCES.md`; recon `crates/vis/recon/RECON.md`; plan
+  `docs/superpowers/plans/2026-07-23-vis-port.md`.
+- **Progress:** 5 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`);
+  `mutual` absorbed; next = `vis_mesh`.
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -161,12 +172,33 @@ divergences `crates/muffle/oracle/KNOWN_DIVERGENCES.md`; recon `crates/muffle/re
 `docs/superpowers/plans/2026-07-23-muffle-audio-port.md`. Deferred (documented): DS3D inverse-rolloff
 exact curve, EQ, direct-call/kdgame-driven verification of the variant-string + unexported virtuals.
 
-## ▶ Active: `vis` (2D/scene graphics) — next
+## ✅ `vis` (the `[Vis.*]` object model) — DONE
 
-395 exports; needs `Storage` ✅. It is where the `[Vis.*]` object field-schemas live that fill
-`storage`'s opaque serialized bodies, and the dependency-critical path toward `vis_mesh` (the
-point-blank aim-bug locus). Backend → `wgpu`. Recipe (reuse `crates/mll_fs/` or `crates/storage/` as
-the crate template): `git checkout -b feat/vis`, recon with idalib (`tools/ida_dump.py`),
-`superpowers:writing-plans`, follow `docs/00-canonical-module-flow.md`; a module is done when the
-4-point check above passes. `check_exports.py` now supports the `mll`, `Storage`, and `Muffle`
-namespaces.
+Ported to `crates/vis/` (pure safe Rust, `#![forbid(unsafe_code)]`, built on `crates/storage/`). **NOT
+a `wgpu`/graphics backend** — that recon-phase assumption was wrong: `vis.dll` imports only stlport +
+Storage + `mutual` (`get_rtti_service`) + KERNEL32/MSVCR110, no DirectDraw/D3D/GDI/OpenGL, and every
+string is a `[Vis.*]` class tag / channel-type name / option diagnostic. It is literally "Storage,
+part 2": the ~13 concrete `Storage::PersistentBase` subclasses whose `store`/`from_slot` fill the
+opaque object bodies `storage` keeps as blobs. Rasterization + ray/OBB tracing live in `vis_mesh`.
+
+13 concrete classes (Channel×7 instantiations, Node, Shape, Particles, Material, PolyGroup, AnimTrack,
+OptionSet) + 2 abstract bases (ChannelBase, Piece), all typed on Storage's `ReadSlot`/`WriteSlot`. The
+one foundational finding: a `PtrJunction` reference in a body is a single little-endian **`u32`
+junction id** (null `0xFFFFFFFF`), preserved verbatim (`storage::slot::Ref`), never resolved.
+**Oracle:** byte-exact typed `.mllev` round-trip on 32/32 real maps (~362 `[Vis.*]` objects per map's
+first repo + all 216 repos of `bar.mllev`) + all-13 synthetic round-trip; `check_exports.py` PASS
+(395 exports → 13 classes). Non-empty `[Vis.Shape]` OptionSets (all 5750 of them) round-trip
+byte-exact, proving the order-preserving `Vec` model reproduces the original STLport hash wire-order.
+Ledger `crates/vis/oracle/portmap.json`; divergences `crates/vis/oracle/KNOWN_DIVERGENCES.md`; recon
+`crates/vis/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis-port.md`. `check_exports.py`
+now supports the `mll`, `Storage`, `Muffle`, and `Vis` namespaces.
+
+## ▶ Active: `vis_mesh` (3D mesh + ray/OBB tracing — the aim-bug locus) — next
+
+114 exports; needs `vis` ✅. The runtime mesh layer (`[B.*]` classes) that **consumes** the `vis`
+geometry objects: builds the drawable/collidable mesh + OBBs and does the `traceRay(base_ray3)` vs
+`base_obb3` shooting math — the point-blank aim-bug locus (`Vis::MeshState::traceRay`, `getObb/calcObb`,
+`getWorld/setWorld`). Seam: `vis` = geometry **DATA** (serialized object model); `vis_mesh` = the
+runtime mesh + tracing built from it. Recipe (reuse `crates/vis/` as the crate template): `git
+checkout -b feat/vis_mesh`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
+follow `docs/00-canonical-module-flow.md`; a module is done when the 4-point check above passes.

@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` PORTED & merged to `main`** — cpal+symphonia+thin mixer, ISound façade, oracle green, ledger PASS 12/12; NEXT = `vis`)_
+_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage + muffle ported & merged to `main`**; `mutual` absorbed into `Storage`; **`vis` PORTED on branch `feat/vis`** — the serializable `[Vis.*]` object model on Storage (NOT a renderer), 13 classes typed, byte-exact `.mllev` oracle 32/32 maps, ledger PASS 395→13, fmt/clippy clean; NEXT = `vis_mesh`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -56,34 +56,31 @@ no ABI constraint). **📖 Authoritative spec:**
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below).
 
-### ▶ NEXT SESSION = execute the `vis` plan (branch `feat/vis`) — recon + plan DONE, implementation NOT started
-> **⭐ START HERE:** `docs/superpowers/plans/2026-07-23-vis-NEXT-SESSION-KICKOFF.md` — self-contained
-> kickoff (preflight, the subagent-driven recipe, all resolved facts, per-phase dispatch, done-check).
-> Read it + the plan, then go straight to dispatching. Nothing else to re-study.
-On branch **`feat/vis`** (2 commits): **Phase-0 recon DONE** (`crates/vis/recon/RECON.md`, commit `ad7eaeb`)
-and a **full 15-task implementation plan DONE** (`docs/superpowers/plans/2026-07-23-vis-port.md`, 2679
-lines, 5 phases, commit `aefaaec`). **Next session: execute that plan subagent-driven** (like muffle —
-`superpowers:subagent-driven-development`, implementer per phase + spec/quality review + fix-loops).
-- **What `vis` is (recon, ⚠️ reframe):** NOT a graphics renderer — it's the **serializable `[Vis.*]`
-  scene/geometry object model on `Storage`** ("Storage part 2"): the 13 `PersistentBase` subclasses
-  (`Node`, `Shape`, `Particles`, `Material`, `PolyGroup`, `AnimTrack`, 7× `Channel<T>`, + abstract
-  `Piece`/`ChannelBase`, embedded `OptionSet`) whose bodies fill Storage's opaque `RawPersistent` blobs
-  in real `.mllev`. Imports ONLY `Storage`+`mutual`+stlport+CRT — **no DDRAW/D3D/mll_core/mll_fs**.
-  (`docs/current.md`'s "backend → wgpu" for vis is WRONG; the plan's P5 corrects it. Rendering is
-  `vis_mesh`/kdgame — the next module after vis.)
-- **Scope (user-confirmed):** ALL 13 classes fully typed. 7 map-present (`Node`, `Shape`, `Material`,
-  `Channel<Position3/Normal3/TexCoord2/Index16>`) → **byte-exact `.mllev` oracle** (extends Storage's
-  ground truth). The other 6 have **no golden data anywhere** in shipped data (confirmed) → **synthetic
-  round-trip** + `KNOWN_DIVERGENCES` caveat.
-- **Foundational facts already resolved (baked into the plan):** (1) a **reference (PtrJunction) in an
-  object body = little-endian `u32`, null `0xFFFFFFFF`** (solved from 3098 real `[Vis.*]` bodies + Storage
-  slot decompile; our Storage port had left bodies opaque so this was undetermined — the plan adds
-  `storage::slot::Ref` + `read_ref`/`write_ref`, oracle-validated). (2) **`OptionSet` = order-preserving
-  `Vec<(name, value)>`** (byte-exact by construction, no STLport hash repro); every shipped OptionSet and
-  `Material.body` is **empty**. (3) **`AnimTrack` version = `{0,1}`** (globals `0x10025050/54`). (4)
-  type-table order = **alphabetical** (`register_all` in alpha order reproduces every map). Crate
-  `crates/vis/` depends on `storage`+`mll_core`, `#![forbid(unsafe_code)]`; oracle
-  `crates/vis/tests/mllev_vis_oracle.rs`.
+### ✅ `vis` DONE (branch `feat/vis`) — NEXT = `vis_mesh`
+Ported to `crates/vis/` (pure safe Rust, `#![forbid(unsafe_code)]`, on `crates/storage/`). **NOT a
+graphics renderer** — it is the **serializable `[Vis.*]` scene/geometry object model on `Storage`**
+("Storage part 2"): the 13 concrete `PersistentBase` subclasses (`Node`, `Shape`, `Particles`,
+`Material`, `PolyGroup`, `AnimTrack`, 7× `Channel<T>`, embedded `OptionSet`) + 2 abstract bases
+(`Piece`, `ChannelBase`) whose bodies fill Storage's opaque `RawPersistent` blobs in real `.mllev`.
+`vis.dll` imports ONLY `Storage`+`mutual`+stlport+CRT — no DDRAW/D3D/mll_core/mll_fs (the old
+"backend → wgpu" framing was wrong; rasterization + ray/OBB tracing are `vis_mesh`/kdgame).
+- **The seam:** `vis` = geometry **DATA** (the serialized object model); `vis_mesh` = the runtime mesh
+  + `traceRay`/OBB tracing (the aim-bug locus) built from these `vis` objects. `vis_mesh` is next.
+- **Foundational finding (baked in):** a reference (`PtrJunction`) in an object body is a single
+  little-endian **`u32` junction id, null `0xFFFFFFFF`** (solved from 3098 real `[Vis.*]` bodies +
+  Storage slot decompile — Storage had left bodies opaque; exposed as `storage::slot::Ref`,
+  oracle-validated). `OptionSet` = order-preserving `Vec<(name, value)>`, byte-exact by construction —
+  **empirically confirmed on all 5750 non-empty `[Vis.Shape]` OptionSets** in the shipped maps (it
+  reproduces the original STLport hash wire-order); Node/Material OptionSets + every `Material.body`
+  are empty. `AnimTrack` version = `{0,1}` (globals `0x10025050/54`). Type-table order = alphabetical
+  (`register_all` in alpha order reproduces every shipped repo's type table).
+- **Oracle & done-check:** byte-exact typed `.mllev` round-trip on **32/32** real maps (~362 `[Vis.*]`
+  objects per map's first repo + all 216 repos of `bar.mllev`) via the typed factories + all-13
+  synthetic round-trip (`crates/vis/tests/mllev_vis_oracle.rs` + `synthetic_roundtrip.rs`);
+  `check_exports.py` **PASS (395 exports → 13 classes)**; `cargo test -p vis`/`-p storage` green;
+  `fmt`/`clippy` clean. Ledger `crates/vis/oracle/portmap.json`; ABI map `oracle/map/Vis.json`;
+  divergences `oracle/KNOWN_DIVERGENCES.md`; README `crates/vis/README.md`; recon
+  `crates/vis/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis-port.md`.
 
 **✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
 `Duration`, elapsed-seconds; raw ticks not reproduced), `utils::named_vars` (exact text `{ "k" "v" }`
@@ -151,12 +148,13 @@ listener / themes).
 
 ---
 
-**▶ NEXT module: `vis`** (2D/scene graphics; 395 exports; needs `Storage` ✅; backend → `wgpu`). Big;
-it's where the `[Vis.*]` object field-schemas live that fill `storage`'s opaque serialized bodies, and
-the dependency-critical path toward `vis_mesh` (the point-blank aim-bug locus). Recipe = the same
-per-module flow (`git checkout -b feat/vis`, idalib recon via `tools/ida_dump.py`,
-`superpowers:writing-plans`, `docs/00-canonical-module-flow.md`); done = the 4-point check
-(`cargo test` · oracle · `check_exports.py` PASS · `fmt`/`clippy`).
+**▶ NEXT module: `vis_mesh`** (3D mesh + ray/OBB tracing; 114 exports; needs `vis` ✅) — the runtime
+mesh layer (`[B.*]` classes) that **consumes** the `vis` geometry objects and does the
+`traceRay(base_ray3)` vs `base_obb3` shooting math (`Vis::MeshState::traceRay`, `getObb/calcObb`,
+`getWorld/setWorld`) — the point-blank **aim-bug locus**. Recipe = the same per-module flow (`git
+checkout -b feat/vis_mesh`, idalib recon via `tools/ida_dump.py`, `superpowers:writing-plans`,
+`docs/00-canonical-module-flow.md`); done = the 4-point check (`cargo test` · oracle ·
+`check_exports.py` PASS · `fmt`/`clippy`).
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
 it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do
