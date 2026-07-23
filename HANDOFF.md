@@ -57,6 +57,9 @@ original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.m
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below).
 
 ### ▶ NEXT SESSION = execute the `vis` plan (branch `feat/vis`) — recon + plan DONE, implementation NOT started
+> **⭐ START HERE:** `docs/superpowers/plans/2026-07-23-vis-NEXT-SESSION-KICKOFF.md` — self-contained
+> kickoff (preflight, the subagent-driven recipe, all resolved facts, per-phase dispatch, done-check).
+> Read it + the plan, then go straight to dispatching. Nothing else to re-study.
 On branch **`feat/vis`** (2 commits): **Phase-0 recon DONE** (`crates/vis/recon/RECON.md`, commit `ad7eaeb`)
 and a **full 15-task implementation plan DONE** (`docs/superpowers/plans/2026-07-23-vis-port.md`, 2679
 lines, 5 phases, commit `aefaaec`). **Next session: execute that plan subagent-driven** (like muffle —
