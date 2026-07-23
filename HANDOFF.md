@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` recon DONE on branch `feat/muffle`** — architecture decided (cpal+symphonia+thin mixer), port next)_
+_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` PORTED & DONE on branch `feat/muffle`** — cpal+symphonia+thin mixer, ISound façade, oracle green, ledger PASS 12/12; NEXT = `vis`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -53,7 +53,9 @@ no ABI constraint). **📖 Authoritative spec:**
 3 exe), the port/replace decisions, the dependency graph, and the bottom-up tier order. Start there.
 
 **`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
-original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`).
+original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
+COMPLETE on branch `feat/muffle`** (summary below; merge is the user's call). **NEXT SESSION = `vis`**
+(tier 2, per `docs/current.md`).
 
 **✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
 `Duration`, elapsed-seconds; raw ticks not reproduced), `utils::named_vars` (exact text `{ "k" "v" }`
@@ -79,83 +81,54 @@ real `.mllev` maps: **32/32** maps' first mesh repo byte-identical (362 objects)
 `check_exports.py` PASS (58/58, tool extended for the `Storage` namespace); `fmt`/`clippy` clean.
 Plan: `docs/superpowers/plans/2026-07-22-storage-port-rust.md`. Deferred: direct-call oracle (follow-up).
 
-**▶ ACTIVE module: `muffle` (audio) — branch `feat/muffle`; Phase 0 recon DONE, port not started.**
-Recon note: `crates/muffle/recon/RECON.md` (committed `fae86ed`). Next = `superpowers:brainstorming`
-→ `writing-plans` → subagent-driven implementation.
+**✅ `muffle` DONE (branch `feat/muffle`).** 12 exports — the whole engine (DirectSound8 + winmm +
+OGG/WAV + ANTLR sound-script) behind the thin `Muffle::ISound` façade, ported to `crates/muffle/`
+(pure safe Rust, `#![forbid(unsafe_code)]`, no C deps → iPad-clean). Kept the exported `ISound`
+contract (`initInstance`/`instance`/`isInitialized`/`shutInstance`, `emitSound`×2, `createEmitter`×2)
+as `api::Sound`; replaced the platform internals with modern crates and reimplemented only muffle's own
+DSP:
+- **Replaced wholesale:** DirectSound buffers/COM → **`cpal`** (WASAPI/CoreAudio incl. **iOS**/ALSA/
+  AAudio, behind a `Backend` trait); `OggDecoder`/`WaveDecoder` → **`symphonia`** (WAV + OGG/Vorbis,
+  pure Rust); `FileMgmt` → our **`mll_fs`** (behind a `FileSource` trait); the `Worker` thread →
+  `std` threads + the cpal callback.
+- **Reimplemented (ours):** the mixer (sum N voices → cpal), per-voice gain/pan/3D-distance-atten/fade,
+  loop, one-shot vs emitter lifecycle, the theme/music layer, and a hand-written **`.seng` parser** +
+  name→sound resolution. The gain law is proven from the decompile: `script.volume × api_vol × fade ×
+  distance_atten`. The unexported `IEmitter`/`SndServices`/`IThemeSession` seams became
+  `emitter::Emitter` / the `Backend` trait / `theme::ThemeSession`.
 
-### What `muffle` is (recon findings)
-A full **audio engine** (394 KB) behind a **thin `ISound` façade** (only 12 exports, namespace
-`Muffle`). Imports: **DSOUND.dll (DirectSound8 + 3D + DSFX), WINMM, antlr, mll_core, ole32**. Internal
-architecture (from ~40 RTTI names, namespace `Muffle2`): `Kernel`/`Worker`/`Synchronized` (bg audio
-thread), `OggDecoder`/`WaveDecoder` (OGG/Vorbis + WAV), `BufferCtrl`/`SoundBuffer` (DirectSound
-buffers), `Emitter`/`PlayingSound`/`Fader`/`use3D` (positioned/looping sources + fades), `ThemeManager`/
-`ThemeSession` (music), `SoundScript*` (ANTLR-parsed sound-script). **The backend (`SndServices`) is
-injected at `initInstance` — the clean seam where DirectSound plugs in, and where `cpal` will.**
+**Oracle** (audio isn't cross-backend byte-comparable, so: decode = ground truth, parse = golden,
+mixer = behavioral): golden `.seng` parse — **52 blocks** across the real corpus, sabotage + freshness
+checked (`tests/seng_parse.rs`); WAV **sample-exact** vs an independent RIFF parser on **40** real game
+WAVs (`tests/wav_decode.rs`); OGG **tolerant** vs an ffmpeg reference — max per-sample diff **~3.6e-7**
+on 6 real OGGs, EPS 2e-4 (`tests/ogg_decode.rs`; symphonia clamps to [-1,1] so the ffmpeg reference is
+clamped before comparing — see KNOWN_DIVERGENCES #6); behavioral mixer/voice/kernel suites +
+end-to-end `tests/sound_api.rs`. **Done-check green:** `cargo test -p muffle` = **59 passed + 1
+ignored** (the cpal live-device test); `tools/check_exports.py …/muffle.dll
+crates/muffle/oracle/portmap.json` = **PASS 12/12** (namespace `Muffle` now handled by the shared
+checker); `cargo fmt --check` + whole-workspace `cargo clippy --all-targets -- -D warnings` clean; the
+live `cargo run -p muffle --example play` smoke opens the default cpal device (44100/2) and plays a
+real KDR sound.
 
-**Public API to preserve** (`Muffle::ISound`): `initInstance(SndServices*)`, `instance()`,
-`isInitialized()`, `shutInstance()`, `emitSound(name, vol)` + `emitSound(a, b, vol)` (one-shot),
-`createEmitter(name) → IEmitter` + `createEmitter(a, b)` (persistent/looping/3D source). `IEmitter`
-and `SndServices` are NOT exported (virtual/internal) — recover `IEmitter`'s vtable from usage.
-
-### ⭐ DECIDED ARCHITECTURE (user-directed, 2026-07-23) — thin layer, delegate to libs
-Keep the **exported `ISound` API** the game/engine uses; make everything else a **thinner layer than a
-byte-for-byte reimpl** by delegating to modern crates. Three buckets:
-1. **Replace wholesale (do NOT port):** DirectSound buffers/COM → **`cpal`** (output; WASAPI/CoreAudio
-   incl. **iOS**/ALSA/AAudio); `OggDecoder`/`WaveDecoder` → **`symphonia`** (WAV+OGG/Vorbis, pure Rust);
-   `FileMgmt` → our **`mll_fs`**; threading primitives → `std`/the `cpal` callback thread.
-2. **Reimplement functionally (our code — cpal does NOT do this):** the **mixer** (sum N voices →
-   `cpal`), per-voice **gain/pan/3D-distance-attenuation/fade**, loop, one-shot vs emitter lifecycle,
-   the **theme/music** layer, and the **`.seng` parser + name→sound resolution**.
-3. **Keep as the API contract:** `ISound` (thin) + the `SndServices` (→ a `Backend` trait) and
-   `IEmitter` seams, in idiomatic Rust.
-Rationale: all **pure Rust → iPad-clean** (no C libs like miniaudio/FMOD); muffle's DSP is trivially
-simple (distance gain), so a heavy engine (e.g. `kira`) is overkill — we keep control + minimal deps.
-`cpal` is a **pull callback** (it asks us for samples); the mixer is ours, cpal is just the output pipe.
-
-### The `.seng` sound-script DSL — grammar FOUND
-`Data_unpacked/kdr_scripts/Scripts/Sound/*.seng` (7 files, 416 lines) = golden corpus. Grammar:
-```
-effect <name> { [repeat;] [no3D;|use3D;] file "<vfs.wav>"; [distance <min> <max>;] }
-theme  <name> { [repeat;] [no3D;] file "..."; }   // + // line comments
-```
-`emitSound("bullet", vol)` → resolves `effect bullet`, plays its `file` at `vol` with `distance`
-rolloff; `createEmitter` → looping/3D source; `theme` → music (ThemeManager). **`distance min max` IS
-the "muffle" effect** (3D distance attenuation) — NOT a spectral EQ. Assets: **2752 `.wav` + 22 `.ogg`**.
-
-**`.seng` parser placement (user question, decided):** the **`.seng` grammar is muffle-specific**
-(`SoundScriptParser` lives in `muffle.dll`; `.seng` is consumed only by muffle). The *shared* thing was
-the generic **ANTLR runtime** (`antlr.dll`) — which we replace with **`pest`/`nom`** (an already-shared
-external crate), not a custom crate. Other script types (`.act`, game-logic scripts parsed elsewhere by
-kdgame) have their OWN grammars. ⇒ **Keep the `.seng` parser in `muffle` for now (YAGNI)**, but write it
-as a clean self-contained module so it can be **extracted into a shared `scriptparse` crate later** if a
-second module needs the same ANTLR-replaced parsing. Do NOT pre-build a shared crate for one consumer.
-
-### EQ decision — FAITHFUL (user undecided → safe default)
-No equalizer in the original (no EQ/filter class; `distance` = 3D attenuation). **Default: faithful, no
-spectral EQ.** A user EQ (biquad in the mixer + a config toggle) is an easy **future bonus**, not part
-of the faithful port. Revisit if the user wants it.
-
-### Oracle strategy (audio is harder to diff — plan)
-- **Decode = ground truth:** WAV files ARE raw PCM (trivially sample-exact); OGG/Vorbis → decode with
-  `symphonia` and compare **sample-exact** vs a reference decoder (ffmpeg/libvorbis). This is the
-  `Data_unpacked/`-equivalent byte-exact oracle for the decode path.
-- **`.seng` parse = golden corpus:** parse all 7 real `.seng` → structured model; verify (and a
-  sabotage check). No VM.
-- **Mixer/output = behavioral** (not cross-backend byte-comparable): unit-test gain/pan/distance/fade
-  math + mix determinism; no attempt to byte-match DirectSound's output.
-
-### Open questions for Phase 1
-1. `IEmitter` interface — recover its vtable (setPosition/velocity/volume, play/stop, loop) from usage.
-2. `emitSound`/`createEmitter` 2-string forms — what's the 2nd selector (group / variant / theme)?
-3. Theme/music **streaming** + session semantics (crossfade? one at a time? per-scene selection).
-4. Full `.seng` keyword set across all 7 files (any beyond repeat/no3D/use3D/file/distance/theme/effect).
-5. How `kdgame` drives it: init timing + what `SndServices` actually contains (device + VFS handle?).
+Ledger `crates/muffle/oracle/portmap.json`; ABI map `oracle/map/Muffle.json`; divergences
+`oracle/KNOWN_DIVERGENCES.md`; README `crates/muffle/README.md`; recon `crates/muffle/recon/RECON.md`;
+design spec `docs/superpowers/specs/2026-07-23-muffle-audio-port-design.md`; plan
+`docs/superpowers/plans/2026-07-23-muffle-audio-port.md`. The Phase-1 open questions were resolved in
+the port: `IEmitter`'s 9-method vtable recovered; the 2-string `emitSound`/`createEmitter` selector =
+the VFS file path (empty ⇒ default), re-verify at kdgame; theme streaming = one active session,
+0.5 s crossfade; the full `.seng` keyword set is covered by the parser. **Deferred (documented):** DS3D
+inverse-rolloff exact curve (ours is linear), a user EQ (faithful default = none), and direct-call/
+kdgame-driven verification of the variant-string convention + the unexported virtuals (master volume /
+listener / themes).
 
 ---
 
-**Alternative next module (if audio is deprioritized): `vis`** (2D/scene graphics; 395 exports; needs
-`Storage` ✅). Big; it's where the `[Vis.*]` object field-schemas live that fill `storage`'s opaque
-bodies, and the dependency-critical path toward `vis_mesh` (aim-bug locus).
+**▶ NEXT module: `vis`** (2D/scene graphics; 395 exports; needs `Storage` ✅; backend → `wgpu`). Big;
+it's where the `[Vis.*]` object field-schemas live that fill `storage`'s opaque serialized bodies, and
+the dependency-critical path toward `vis_mesh` (the point-blank aim-bug locus). Recipe = the same
+per-module flow (`git checkout -b feat/vis`, idalib recon via `tools/ida_dump.py`,
+`superpowers:writing-plans`, `docs/00-canonical-module-flow.md`); done = the 4-point check
+(`cargo test` · oracle · `check_exports.py` PASS · `fmt`/`clippy`).
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
 it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do
