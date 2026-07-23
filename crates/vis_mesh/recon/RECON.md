@@ -248,6 +248,33 @@ All `float`-based POD, raw LE (x86), header-only in the original (inlined — no
 `TraceResult` (§4e) = `{ f32 dist ; MeshPolyGroup* group }` (8 B). `TraceType` enum `{ cursor=0,
 visibility=1, physics=2 }` (§4d).
 
+### 6a. ★ Matrix convention — PINNED (idalib, `dump/_matrix_seeds.txt` + `dump/_transform_helpers.txt`)
+
+Decompiled the multiply (`sub_10013930`), the 4×4 inverse (`sub_10012040`), the ray transform
+(`sub_10010290`) and its point/vector helpers (`sub_1000FF80` / `sub_10010180`). **The convention is
+row-major storage + a row-vector transform (`p' = [p 1] · M`), exactly the plan's assumed convention —
+no deviation.** Specifics, all quoted from the decompile:
+
+- **Element order = row-major.** Element `(r,c) = data[r*4+c]`. **Translation lives in elements
+  `[12,13,14]`** (row 3), bottom-right `= [15]`. Column 3 (`[3],[7],[11]`) is the projective column.
+- **Point transform (`sub_1000FF80`):** `out[c] = p[0]·M[0*4+c] + p[1]·M[1*4+c] + p[2]·M[2*4+c] + M[3*4+c]`,
+  then perspective-divide by `w = p[0]·M[3] + p[1]·M[7] + p[2]·M[11] + M[15]` (the original computes
+  `1/w` unconditionally; our port guards `w==0 → 1.0`, a safe divergence for degenerate matrices only).
+  ⇒ **row-vector `p·M`, translation in `[12,13,14]`.**
+- **Vector transform (`sub_10010180`):** same as the point transform **minus** the `+M[3*4+c]`
+  translation term and **without** the perspective divide. ⇒ directions ignore translation.
+- **Multiply (`sub_10013930`):** `out(r,c) = Σ_k L(r,k)·R(k,c)` (standard row-major `L·R`). In
+  `initMatrix` the compose is `local * parentWorld` (local on the **left**), consistent with row
+  vectors (`p·local·parentWorld`).
+- **Inverse (`sub_10012040`):** a **full 4×4 cofactor / adjugate / determinant** inverse (nested minor
+  loop + adjugate transpose swaps `v45↔v48` …), **not** a rigid transpose+neg shortcut.
+- **Ray transform (`sub_10010290`):** on a `base_ray3 {dir@0, origin@12}`, the **origin** is transformed
+  as a **point** (`sub_1000FF80`, uses translation) and the **direction** as a **vector**
+  (`sub_10010180`, no translation). Confirms both the ray field order and `transform_ray`.
+
+Helpers seen alongside: `sub_1000B410` = vec3 add; `sub_10010060` = quaternion (Hamilton) product —
+used by `getTransformationPure` to compose rot+trans (pinned in a later task).
+
 ## 7. ★ AIM-BUG ANALYSIS
 
 **Symptom (project brief):** shots miss at point-blank until you rotate the aim a bit around the axis, then

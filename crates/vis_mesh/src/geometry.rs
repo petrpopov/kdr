@@ -3,7 +3,7 @@
 //! and the axis-aligned OBB builders. Matrix ops (multiply/inverse/transform) are added in Task 3.
 //! Reuses `vis::algebra` value types verbatim (already byte-exact POD).
 
-use vis::algebra::{Point3, Vector3};
+use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
 
 /// `base_ray3<float>` — 24 bytes: `{ Vector3 direction @0 ; Point3 origin @12 }` (RECON §4b/§6:
 /// `dir` in the slab denominator, `origin` in the numerator).
@@ -248,6 +248,171 @@ pub fn obb_union(a: &Obb3, b: &Obb3) -> Obb3 {
     obb_from_points(&pts)
 }
 
+/// Index into a 4x4 stored row-major: element (row r, col c) = data[r*4 + c].
+#[inline]
+fn m(mat: &Matrix3, r: usize, c: usize) -> f32 {
+    mat.0[r * 4 + c]
+}
+
+/// 4x4 matrix product `A * B` (row-major). Convention pinned in Task 3 Step 1; row-major means
+/// composing bone-to-parent then parent-to-world as `local * parentWorld` under row vectors.
+pub fn mat_mul(a: &Matrix3, b: &Matrix3) -> Matrix3 {
+    let mut out = [0.0f32; 16];
+    for r in 0..4 {
+        for c in 0..4 {
+            let mut s = 0.0f32;
+            for k in 0..4 {
+                s += m(a, r, k) * m(b, k, c);
+            }
+            out[r * 4 + c] = s;
+        }
+    }
+    Matrix3(out)
+}
+
+/// Transform a point (row vector, homogeneous w=1): `out = [p 1] * M`, then perspective-divide by w.
+pub fn transform_point(p: Point3, mat: &Matrix3) -> Point3 {
+    let mut acc = [0.0f32; 4];
+    for (c, slot) in acc.iter_mut().enumerate() {
+        *slot =
+            p.0[0] * m(mat, 0, c) + p.0[1] * m(mat, 1, c) + p.0[2] * m(mat, 2, c) + m(mat, 3, c);
+    }
+    let w = if acc[3] != 0.0 { acc[3] } else { 1.0 };
+    Point3([acc[0] / w, acc[1] / w, acc[2] / w])
+}
+
+/// Transform a direction vector (row vector, w=0): `out = [v 0] * M` (no translation, no divide).
+pub fn transform_vector(v: Vector3, mat: &Matrix3) -> Vector3 {
+    let mut acc = [0.0f32; 3];
+    for (c, slot) in acc.iter_mut().enumerate() {
+        *slot = v.0[0] * m(mat, 0, c) + v.0[1] * m(mat, 1, c) + v.0[2] * m(mat, 2, c);
+    }
+    Vector3(acc)
+}
+
+/// Transform a ray by a matrix (`sub_10010290`): origin as a point, direction as a vector.
+pub fn transform_ray(r: &Ray3, mat: &Matrix3) -> Ray3 {
+    Ray3 {
+        dir: transform_vector(r.dir, mat),
+        origin: transform_point(r.origin, mat),
+    }
+}
+
+/// Full 4x4 inverse via cofactors / adjugate / determinant (`sub_10012040`). Returns the identity if
+/// the matrix is singular (|det| < 1e-12) — matches the original's degenerate-pass-through behavior.
+pub fn mat_inverse(mat: &Matrix3) -> Matrix3 {
+    let a = &mat.0;
+    let mut inv = [0.0f32; 16];
+    inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15]
+        + a[9] * a[7] * a[14]
+        + a[13] * a[6] * a[11]
+        - a[13] * a[7] * a[10];
+    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15]
+        - a[8] * a[7] * a[14]
+        - a[12] * a[6] * a[11]
+        + a[12] * a[7] * a[10];
+    inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15]
+        + a[8] * a[7] * a[13]
+        + a[12] * a[5] * a[11]
+        - a[12] * a[7] * a[9];
+    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14]
+        - a[8] * a[6] * a[13]
+        - a[12] * a[5] * a[10]
+        + a[12] * a[6] * a[9];
+    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15]
+        - a[9] * a[3] * a[14]
+        - a[13] * a[2] * a[11]
+        + a[13] * a[3] * a[10];
+    inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15]
+        + a[8] * a[3] * a[14]
+        + a[12] * a[2] * a[11]
+        - a[12] * a[3] * a[10];
+    inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15]
+        - a[8] * a[3] * a[13]
+        - a[12] * a[1] * a[11]
+        + a[12] * a[3] * a[9];
+    inv[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14]
+        + a[8] * a[2] * a[13]
+        + a[12] * a[1] * a[10]
+        - a[12] * a[2] * a[9];
+    inv[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15]
+        + a[5] * a[3] * a[14]
+        + a[13] * a[2] * a[7]
+        - a[13] * a[3] * a[6];
+    inv[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15]
+        - a[4] * a[3] * a[14]
+        - a[12] * a[2] * a[7]
+        + a[12] * a[3] * a[6];
+    inv[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15]
+        + a[4] * a[3] * a[13]
+        + a[12] * a[1] * a[7]
+        - a[12] * a[3] * a[5];
+    inv[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14]
+        - a[4] * a[2] * a[13]
+        - a[12] * a[1] * a[6]
+        + a[12] * a[2] * a[5];
+    inv[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11]
+        - a[5] * a[3] * a[10]
+        - a[9] * a[2] * a[7]
+        + a[9] * a[3] * a[6];
+    inv[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11]
+        + a[4] * a[3] * a[10]
+        + a[8] * a[2] * a[7]
+        - a[8] * a[3] * a[6];
+    inv[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11]
+        - a[4] * a[3] * a[9]
+        - a[8] * a[1] * a[7]
+        + a[8] * a[3] * a[5];
+    inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10]
+        + a[4] * a[2] * a[9]
+        + a[8] * a[1] * a[6]
+        - a[8] * a[2] * a[5];
+    let det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
+    if det.abs() < 1e-12 {
+        return Matrix3([
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ]);
+    }
+    let d = 1.0 / det;
+    for x in &mut inv {
+        *x *= d;
+    }
+    Matrix3(inv)
+}
+
+/// A pure-translation matrix (row-major, translation in row 3 = elements [12,13,14]).
+pub fn translation_matrix(t: Vector3) -> Matrix3 {
+    Matrix3([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t.0[0], t.0[1], t.0[2], 1.0,
+    ])
+}
+
+/// Quaternion (x,y,z,w) -> 4x4 rotation matrix (row-major, row-vector). Standard construction.
+pub fn quat_to_matrix(q: Quaternion) -> Matrix3 {
+    let [x, y, z, w] = q.0;
+    let (xx, yy, zz) = (x * x, y * y, z * z);
+    let (xy, xz, yz) = (x * y, x * z, y * z);
+    let (wx, wy, wz) = (w * x, w * y, w * z);
+    Matrix3([
+        1.0 - 2.0 * (yy + zz),
+        2.0 * (xy + wz),
+        2.0 * (xz - wy),
+        0.0,
+        2.0 * (xy - wz),
+        1.0 - 2.0 * (xx + zz),
+        2.0 * (yz + wx),
+        0.0,
+        2.0 * (xz + wy),
+        2.0 * (yz - wx),
+        1.0 - 2.0 * (xx + yy),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +496,86 @@ mod tests {
         // o spans x in [-1, 1], o2 spans x in [9, 11] -> union encloses x in [-1, 11].
         assert_eq!(u.center[0], 5.0);
         assert_eq!(u.half[0], 6.0);
+    }
+
+    const IDENT: Matrix3 = Matrix3([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+
+    fn approx_mat(a: &Matrix3, b: &Matrix3, eps: f32) -> bool {
+        a.0.iter().zip(b.0.iter()).all(|(x, y)| (x - y).abs() < eps)
+    }
+
+    #[test]
+    fn identity_is_multiplicative_and_transform_neutral() {
+        let a = Matrix3(std::array::from_fn(|i| (i as f32) * 0.3 - 1.0));
+        assert!(approx_mat(&mat_mul(&IDENT, &a), &a, 1e-5));
+        assert!(approx_mat(&mat_mul(&a, &IDENT), &a, 1e-5));
+        let p = Point3([1.0, 2.0, 3.0]);
+        assert_eq!(transform_point(p, &IDENT), p);
+        assert_eq!(transform_vector(Vector3(p.0), &IDENT), Vector3(p.0));
+    }
+
+    #[test]
+    fn translation_matrix_translates_points_but_not_vectors() {
+        let t = translation_matrix(Vector3([10.0, 20.0, 30.0]));
+        assert_eq!(
+            transform_point(Point3([1.0, 2.0, 3.0]), &t),
+            Point3([11.0, 22.0, 33.0])
+        );
+        // A direction ignores translation.
+        assert_eq!(
+            transform_vector(Vector3([1.0, 0.0, 0.0]), &t),
+            Vector3([1.0, 0.0, 0.0])
+        );
+        // transform_ray moves the origin, keeps the direction.
+        let r = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.0, 0.0, 0.0]));
+        let tr = transform_ray(&r, &t);
+        assert_eq!(tr.origin, Point3([10.0, 20.0, 30.0]));
+        assert_eq!(tr.dir, Vector3([0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn quat_identity_and_90deg_z() {
+        assert!(approx_mat(
+            &quat_to_matrix(Quaternion([0.0, 0.0, 0.0, 1.0])),
+            &IDENT,
+            1e-6
+        ));
+        // 90 deg about +z (x -> y under this convention).
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let rz = quat_to_matrix(Quaternion([0.0, 0.0, s, s]));
+        let x = transform_vector(Vector3([1.0, 0.0, 0.0]), &rz);
+        assert!(
+            (x.0[0]).abs() < 1e-5 && (x.0[1] - 1.0).abs() < 1e-5,
+            "x->{:?}",
+            x
+        );
+    }
+
+    #[test]
+    fn inverse_times_matrix_is_identity() {
+        // A rigid transform: 90 deg about z, then translate.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let m = mat_mul(
+            &quat_to_matrix(Quaternion([0.0, 0.0, s, s])),
+            &translation_matrix(Vector3([5.0, -3.0, 2.0])),
+        );
+        let mi = mat_inverse(&m);
+        assert!(approx_mat(&mat_mul(&m, &mi), &IDENT, 1e-4));
+        assert!(approx_mat(&mat_mul(&mi, &m), &IDENT, 1e-4));
+        // Round-trip a point through M then M^-1.
+        let p = Point3([1.5, -2.5, 3.5]);
+        let back = transform_point(transform_point(p, &m), &mi);
+        assert!(
+            (0..3).all(|i| (back.0[i] - p.0[i]).abs() < 1e-4),
+            "back={:?}",
+            back
+        );
+    }
+
+    #[test]
+    fn singular_matrix_inverse_falls_back_to_identity() {
+        assert!(approx_mat(&mat_inverse(&Matrix3([0.0; 16])), &IDENT, 1e-6));
     }
 }
