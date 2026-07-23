@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` PORTED & DONE on branch `feat/muffle`** — cpal+symphonia+thin mixer, ISound façade, oracle green, ledger PASS 12/12; NEXT = `vis`)_
+_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` PORTED & merged to `main`** — cpal+symphonia+thin mixer, ISound façade, oracle green, ledger PASS 12/12; NEXT = `vis`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -54,7 +54,7 @@ no ABI constraint). **📖 Authoritative spec:**
 
 **`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
-COMPLETE on branch `feat/muffle`** (summary below; merge is the user's call). **NEXT SESSION = `vis`**
+COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **NEXT SESSION = `vis`**
 (tier 2, per `docs/current.md`).
 
 **✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
@@ -81,7 +81,7 @@ real `.mllev` maps: **32/32** maps' first mesh repo byte-identical (362 objects)
 `check_exports.py` PASS (58/58, tool extended for the `Storage` namespace); `fmt`/`clippy` clean.
 Plan: `docs/superpowers/plans/2026-07-22-storage-port-rust.md`. Deferred: direct-call oracle (follow-up).
 
-**✅ `muffle` DONE (branch `feat/muffle`).** 12 exports — the whole engine (DirectSound8 + winmm +
+**✅ `muffle` DONE (merged to `main`, merge commit `4c3bd18`).** 12 exports — the whole engine (DirectSound8 + winmm +
 OGG/WAV + ANTLR sound-script) behind the thin `Muffle::ISound` façade, ported to `crates/muffle/`
 (pure safe Rust, `#![forbid(unsafe_code)]`, no C deps → iPad-clean). Kept the exported `ISound`
 contract (`initInstance`/`instance`/`isInitialized`/`shutInstance`, `emitSound`×2, `createEmitter`×2)

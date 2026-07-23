@@ -120,7 +120,7 @@ kdgame   → everything
 - **Absorbed:** `mutual` — its cross-DLL RTTI + registry role folded into `storage`'s `Registry`/
   `ClassInfo` (Rust type system + an owned registry). Recon kept at `crates/mutual/recon/RECON.md`;
   the data-dependent question ("do blobs encode `class_info::name()`?") is answered YES — resolved in `storage`.
-- **Done:** `muffle` (audio; 12 exports; branch `feat/muffle`) — the thin `ISound` façade over
+- **Done:** `muffle` (audio; 12 exports; **merged to `main`**) — the thin `ISound` façade over
   `cpal` output + `symphonia` decode + our mixer + a hand-written `.seng` parser (pure safe Rust,
   `#![forbid(unsafe_code)]`, no C deps). Oracle: golden `.seng` parse (52 blocks, sabotage +
   freshness), WAV sample-exact vs an independent RIFF parser on **40** real game WAVs, OGG tolerant
@@ -143,7 +143,7 @@ kdgame   → everything
 4. `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` clean.
 Details & exact commands: spec §13.
 
-## ✅ `muffle` (audio) — DONE (branch `feat/muffle`)
+## ✅ `muffle` (audio) — DONE (merged to `main`)
 
 Ported to `crates/muffle/` — the thin exported `Muffle::ISound` façade (`initInstance`/`instance`/
 `isInitialized`/`shutInstance`/`emitSound`×2/`createEmitter`×2) over **`cpal`** output + **`symphonia`**
@@ -151,8 +151,10 @@ decode (WAV + OGG/Vorbis) + our **thin mixer** (gain/pan/3D-distance-attenuation
 hand-written **`.seng` parser**. Pure safe Rust (`#![forbid(unsafe_code)]`), no C deps (iPad-clean). The
 gain law is proven from the decompile (`script.volume × api_vol × fade × distance_atten`); the
 `SndServices` seam split into a `Backend` trait (prod = cpal) + `FileSource` (prod = `mll_fs`).
-**Oracle:** golden `.seng` parse (52 blocks, sabotage + freshness), WAV sample-exact vs an independent
-RIFF parser on 40 real game WAVs, OGG tolerant vs ffmpeg (max diff ~3.6e-7 on 6 real OGGs), behavioral
+**Oracle:** golden `.seng` parse (52 blocks, sabotage + freshness; the 8 fixtures are stored **byte-exact**
+via `tests/fixtures/seng/.gitattributes` `* -text` — the repo has `core.autocrlf=input` which would
+otherwise normalize their CRLF→LF and break the byte-exact freshness check), WAV sample-exact vs an
+independent RIFF parser on 40 real game WAVs, OGG tolerant vs ffmpeg (max diff ~3.6e-7 on 6 real OGGs), behavioral
 mixer/voice/kernel suites, end-to-end `sound_api`. 59 tests + 1 ignored (cpal live device);
 `check_exports.py` PASS (12/12); `fmt`/`clippy` clean. Ledger `crates/muffle/oracle/portmap.json`;
 divergences `crates/muffle/oracle/KNOWN_DIVERGENCES.md`; recon `crates/muffle/recon/RECON.md`; plan
