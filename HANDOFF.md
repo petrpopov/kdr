@@ -54,8 +54,33 @@ no ABI constraint). **📖 Authoritative spec:**
 
 **`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
-COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **NEXT SESSION = `vis`**
-(tier 2, per `docs/current.md`).
+COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below).
+
+### ▶ NEXT SESSION = execute the `vis` plan (branch `feat/vis`) — recon + plan DONE, implementation NOT started
+On branch **`feat/vis`** (2 commits): **Phase-0 recon DONE** (`crates/vis/recon/RECON.md`, commit `ad7eaeb`)
+and a **full 15-task implementation plan DONE** (`docs/superpowers/plans/2026-07-23-vis-port.md`, 2679
+lines, 5 phases, commit `aefaaec`). **Next session: execute that plan subagent-driven** (like muffle —
+`superpowers:subagent-driven-development`, implementer per phase + spec/quality review + fix-loops).
+- **What `vis` is (recon, ⚠️ reframe):** NOT a graphics renderer — it's the **serializable `[Vis.*]`
+  scene/geometry object model on `Storage`** ("Storage part 2"): the 13 `PersistentBase` subclasses
+  (`Node`, `Shape`, `Particles`, `Material`, `PolyGroup`, `AnimTrack`, 7× `Channel<T>`, + abstract
+  `Piece`/`ChannelBase`, embedded `OptionSet`) whose bodies fill Storage's opaque `RawPersistent` blobs
+  in real `.mllev`. Imports ONLY `Storage`+`mutual`+stlport+CRT — **no DDRAW/D3D/mll_core/mll_fs**.
+  (`docs/current.md`'s "backend → wgpu" for vis is WRONG; the plan's P5 corrects it. Rendering is
+  `vis_mesh`/kdgame — the next module after vis.)
+- **Scope (user-confirmed):** ALL 13 classes fully typed. 7 map-present (`Node`, `Shape`, `Material`,
+  `Channel<Position3/Normal3/TexCoord2/Index16>`) → **byte-exact `.mllev` oracle** (extends Storage's
+  ground truth). The other 6 have **no golden data anywhere** in shipped data (confirmed) → **synthetic
+  round-trip** + `KNOWN_DIVERGENCES` caveat.
+- **Foundational facts already resolved (baked into the plan):** (1) a **reference (PtrJunction) in an
+  object body = little-endian `u32`, null `0xFFFFFFFF`** (solved from 3098 real `[Vis.*]` bodies + Storage
+  slot decompile; our Storage port had left bodies opaque so this was undetermined — the plan adds
+  `storage::slot::Ref` + `read_ref`/`write_ref`, oracle-validated). (2) **`OptionSet` = order-preserving
+  `Vec<(name, value)>`** (byte-exact by construction, no STLport hash repro); every shipped OptionSet and
+  `Material.body` is **empty**. (3) **`AnimTrack` version = `{0,1}`** (globals `0x10025050/54`). (4)
+  type-table order = **alphabetical** (`register_all` in alpha order reproduces every map). Crate
+  `crates/vis/` depends on `storage`+`mll_core`, `#![forbid(unsafe_code)]`; oracle
+  `crates/vis/tests/mllev_vis_oracle.rs`.
 
 **✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
 `Duration`, elapsed-seconds; raw ticks not reproduced), `utils::named_vars` (exact text `{ "k" "v" }`
