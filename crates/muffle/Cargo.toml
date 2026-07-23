@@ -1,0 +1,12 @@
+[package]
+name = "muffle"
+description = "Port of the engine's muffle.dll — the audio engine behind the Muffle::ISound façade (cpal output + symphonia decode + our mixer + .seng sound-script parser)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mll_fs = { path = "../mll_fs" }
+symphonia.workspace = true
+cpal.workspace = true

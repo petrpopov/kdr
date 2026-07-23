@@ -1,0 +1,48 @@
+effect lodinamic
+{
+//	low_priority
+//	high_quality
+	distance 22.0 100.0;
+}
+
+effect lodinamiccycled
+{
+//	low_priority
+//	high_quality
+	distance 22.0 100.0;
+	repeat;
+}
+
+effect loambient
+{
+//	low_priority
+//	high_quality
+	distance 22.0 100.0;
+	repeat;
+}
+
+ambient lodinamic2d
+{
+//	low_priority
+//	high_quality
+	repeat 0;
+	distance 15.0 9.0;
+	no3D;
+}
+
+ambient lodinamiccycled2d
+{
+//	low_priority
+//	high_quality
+	distance 3.0 9.0;
+	no3D;
+}
+
+effect loambient2d
+{
+//	low_priority
+//	high_quality
+	distance 3.0 9.0;
+	repeat;
+	no3D;
+}

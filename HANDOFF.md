@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported**; `mutual` absorbed into `Storage`; Storage has a byte-exact `.mllev` ground-truth oracle; next = `muffle` or `vis`)_
+_Updated: 2026-07-23 (Rust port; **mll_fs + mll_core + Storage ported & merged to `main`**; `mutual` absorbed into `Storage`; **`muffle` PORTED & DONE on branch `feat/muffle`** — cpal+symphonia+thin mixer, ISound façade, oracle green, ledger PASS 12/12; NEXT = `vis`)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -52,8 +52,10 @@ no ABI constraint). **📖 Authoritative spec:**
 **📋 Master plan & current position: `docs/current.md`** — the full component inventory (13 DLLs +
 3 exe), the port/replace decisions, the dependency graph, and the bottom-up tier order. Start there.
 
-**`mll_fs` and `mll_core` are COMPLETE** — both ported with a direct-call oracle vs the ORIGINAL DLL.
-(`mll_fs` merged to `main`; `mll_core` on branch `feat/mll_core`.)
+**`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
+original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
+COMPLETE on branch `feat/muffle`** (summary below; merge is the user's call). **NEXT SESSION = `vis`**
+(tier 2, per `docs/current.md`).
 
 **✅ `mll_core` DONE (branch `feat/mll_core`).** Ported scope: `utils::time`/`timer` (→ `Instant`/
 `Duration`, elapsed-seconds; raw ticks not reproduced), `utils::named_vars` (exact text `{ "k" "v" }`
@@ -79,10 +81,54 @@ real `.mllev` maps: **32/32** maps' first mesh repo byte-identical (362 objects)
 `check_exports.py` PASS (58/58, tool extended for the `Storage` namespace); `fmt`/`clippy` clean.
 Plan: `docs/superpowers/plans/2026-07-22-storage-port-rust.md`. Deferred: direct-call oracle (follow-up).
 
-**▶ Next module: `muffle`** (audio; 12 exports; needs `mll_core` ✅ — thin API over `cpal`/`symphonia`)
-**or `vis`** (2D/scene graphics; 395 exports; needs `Storage` ✅; big, and it's where the `[Vis.*]`
-object field-schemas live that will fill `storage`'s opaque bodies). `muffle` = smaller self-contained
-step; `vis` = the dependency-critical path toward `vis_mesh` (aim-bug locus).
+**✅ `muffle` DONE (branch `feat/muffle`).** 12 exports — the whole engine (DirectSound8 + winmm +
+OGG/WAV + ANTLR sound-script) behind the thin `Muffle::ISound` façade, ported to `crates/muffle/`
+(pure safe Rust, `#![forbid(unsafe_code)]`, no C deps → iPad-clean). Kept the exported `ISound`
+contract (`initInstance`/`instance`/`isInitialized`/`shutInstance`, `emitSound`×2, `createEmitter`×2)
+as `api::Sound`; replaced the platform internals with modern crates and reimplemented only muffle's own
+DSP:
+- **Replaced wholesale:** DirectSound buffers/COM → **`cpal`** (WASAPI/CoreAudio incl. **iOS**/ALSA/
+  AAudio, behind a `Backend` trait); `OggDecoder`/`WaveDecoder` → **`symphonia`** (WAV + OGG/Vorbis,
+  pure Rust); `FileMgmt` → our **`mll_fs`** (behind a `FileSource` trait); the `Worker` thread →
+  `std` threads + the cpal callback.
+- **Reimplemented (ours):** the mixer (sum N voices → cpal), per-voice gain/pan/3D-distance-atten/fade,
+  loop, one-shot vs emitter lifecycle, the theme/music layer, and a hand-written **`.seng` parser** +
+  name→sound resolution. The gain law is proven from the decompile: `script.volume × api_vol × fade ×
+  distance_atten`. The unexported `IEmitter`/`SndServices`/`IThemeSession` seams became
+  `emitter::Emitter` / the `Backend` trait / `theme::ThemeSession`.
+
+**Oracle** (audio isn't cross-backend byte-comparable, so: decode = ground truth, parse = golden,
+mixer = behavioral): golden `.seng` parse — **52 blocks** across the real corpus, sabotage + freshness
+checked (`tests/seng_parse.rs`); WAV **sample-exact** vs an independent RIFF parser on **40** real game
+WAVs (`tests/wav_decode.rs`); OGG **tolerant** vs an ffmpeg reference — max per-sample diff **~3.6e-7**
+on 6 real OGGs, EPS 2e-4 (`tests/ogg_decode.rs`; symphonia clamps to [-1,1] so the ffmpeg reference is
+clamped before comparing — see KNOWN_DIVERGENCES #6); behavioral mixer/voice/kernel suites +
+end-to-end `tests/sound_api.rs`. **Done-check green:** `cargo test -p muffle` = **59 passed + 1
+ignored** (the cpal live-device test); `tools/check_exports.py …/muffle.dll
+crates/muffle/oracle/portmap.json` = **PASS 12/12** (namespace `Muffle` now handled by the shared
+checker); `cargo fmt --check` + whole-workspace `cargo clippy --all-targets -- -D warnings` clean; the
+live `cargo run -p muffle --example play` smoke opens the default cpal device (44100/2) and plays a
+real KDR sound.
+
+Ledger `crates/muffle/oracle/portmap.json`; ABI map `oracle/map/Muffle.json`; divergences
+`oracle/KNOWN_DIVERGENCES.md`; README `crates/muffle/README.md`; recon `crates/muffle/recon/RECON.md`;
+design spec `docs/superpowers/specs/2026-07-23-muffle-audio-port-design.md`; plan
+`docs/superpowers/plans/2026-07-23-muffle-audio-port.md`. The Phase-1 open questions were resolved in
+the port: `IEmitter`'s 9-method vtable recovered; the 2-string `emitSound`/`createEmitter` selector =
+the VFS file path (empty ⇒ default), re-verify at kdgame; theme streaming = one active session,
+0.5 s crossfade; the full `.seng` keyword set is covered by the parser. **Deferred (documented):** DS3D
+inverse-rolloff exact curve (ours is linear), a user EQ (faithful default = none), and direct-call/
+kdgame-driven verification of the variant-string convention + the unexported virtuals (master volume /
+listener / themes).
+
+---
+
+**▶ NEXT module: `vis`** (2D/scene graphics; 395 exports; needs `Storage` ✅; backend → `wgpu`). Big;
+it's where the `[Vis.*]` object field-schemas live that fill `storage`'s opaque serialized bodies, and
+the dependency-critical path toward `vis_mesh` (the point-blank aim-bug locus). Recipe = the same
+per-module flow (`git checkout -b feat/vis`, idalib recon via `tools/ida_dump.py`,
+`superpowers:writing-plans`, `docs/00-canonical-module-flow.md`); done = the 4-point check
+(`cargo test` · oracle · `check_exports.py` PASS · `fmt`/`clippy`).
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:
 it's a hand-rolled **cross-DLL RTTI** + resource registry that exists only because old C++ can't do

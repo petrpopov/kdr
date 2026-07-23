@@ -35,8 +35,8 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | `mll_core` | 114K | 110 | core utils + `mll::io` streams + `mll::debug` (crash/report/log/profiler) | PORT | ✅ **DONE** (ported scope; renderer/profiler deferred) |
 | `mutual` | 22K | 23 | RTTI/`class_info` + `MlResourceMgr` (reflection & resource registry) | ~~PORT~~ **ABSORBED** | ✅ **folded into `storage`** (RTTI role → `Registry`/`ClassInfo`) |
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ✅ **DONE** (framework + byte-exact `.mllev` oracle) |
-| `muffle` | 394K | 12 | audio (DirectSound + winmm + `.ogg`) | PORT (thin API; backend → `cpal`/`symphonia`) | ⬜ todo |
-| `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ todo |
+| `muffle` | 394K | 12 | audio engine (DirectSound8 + winmm + OGG/WAV + ANTLR sound-script) behind a thin `ISound` façade | PORT (keep `ISound` API; backend → `cpal`; decode → `symphonia`; sound-script → Rust parser) | ✅ **DONE** (cpal+symphonia+our mixer; .seng golden + WAV/OGG decode oracle + behavioral mixer) |
+| `vis` | 158K | 395 | 2D/scene graphics layer | PORT (backend → `wgpu`) | ⬜ **todo — active next** |
 | `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ todo |
 
 ### Third-party DLLs → REPLACE, do not port (6)
@@ -86,8 +86,8 @@ consumer needs them**, co-designed with `Storage`; excluded from the cargo works
 mll_fs   (no engine deps)                 ✅ done
 mll_core (no engine deps)                 ✅ done (ported scope; renderer/profiler deferred)
 mutual   (no engine deps)                 ── ⏸️ DEFERRED (subsumed by Rust; co-design w/ Storage)
-Storage  → (mutual role folded in here)
-muffle   → mll_core
+Storage  → (mutual role folded in here)      ✅ done
+muffle   → mll_core                          ✅ done
 vis      → Storage, (mutual role)
 vis_mesh → mll_fs, Storage, (mutual role), vis
 kdgame   → everything
@@ -95,8 +95,8 @@ kdgame   → everything
 
 **Tiers (simple → complex, dependency-correct):**
 0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ✅ absorbed into `storage`.
-1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` (needs mll_core ✅ — now unblocked) ← **next**
-2. `vis` (needs Storage ✅)
+1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
+2. **`vis` ◀ active next** (needs Storage ✅)
 3. `vis_mesh` (needs vis + …)
 4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
 
@@ -120,7 +120,19 @@ kdgame   → everything
 - **Absorbed:** `mutual` — its cross-DLL RTTI + registry role folded into `storage`'s `Registry`/
   `ClassInfo` (Rust type system + an owned registry). Recon kept at `crates/mutual/recon/RECON.md`;
   the data-dependent question ("do blobs encode `class_info::name()`?") is answered YES — resolved in `storage`.
-- **Progress:** 3 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`); `mutual` absorbed.
+- **Done:** `muffle` (audio; 12 exports; branch `feat/muffle`) — the thin `ISound` façade over
+  `cpal` output + `symphonia` decode + our mixer + a hand-written `.seng` parser (pure safe Rust,
+  `#![forbid(unsafe_code)]`, no C deps). Oracle: golden `.seng` parse (52 blocks, sabotage +
+  freshness), WAV sample-exact vs an independent RIFF parser on **40** real game WAVs, OGG tolerant
+  vs ffmpeg (max per-sample diff **~3.6e-7** on 6 real OGGs), behavioral mixer/voice/kernel suites,
+  end-to-end `sound_api`. 59 tests + 1 ignored (cpal live device); `check_exports.py` PASS (12/12);
+  `fmt`/`clippy` clean; live `examples/play.rs` smoke plays a real KDR sound through cpal. Divergences
+  `crates/muffle/oracle/KNOWN_DIVERGENCES.md`; plan `docs/superpowers/plans/2026-07-23-muffle-audio-port.md`.
+- **Active:** `vis` (2D/scene graphics; 395 exports; needs `Storage` ✅) — not yet started. Where the
+  `[Vis.*]` object field-schemas live that fill `storage`'s opaque bodies; the critical path toward
+  `vis_mesh` (aim-bug locus).
+- **Progress:** 4 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`); `mutual`
+  absorbed; `vis` next.
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -131,15 +143,28 @@ kdgame   → everything
 4. `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` clean.
 Details & exact commands: spec §13.
 
-## ▶ Next up (recommended)
+## ✅ `muffle` (audio) — DONE (branch `feat/muffle`)
 
-**`muffle`** (394K, 12 exports) — audio (DirectSound + winmm + `.ogg`). Tier 1, needs only
-`mll_core` ✅ (now unblocked). A thin API over a modern backend (`cpal`/`symphonia`); small export
-surface. OR **`vis`** (158K, 395 exports) — the 2D/scene graphics layer, now unblocked (needs
-`Storage` ✅); much larger, and it's where the `[Vis.*]` object field-schemas live (which will fill
-in `storage`'s opaque object bodies). `muffle` is the smaller, self-contained next step; `vis` is
-the bigger dependency-critical path toward `vis_mesh` (the aim-bug locus).
+Ported to `crates/muffle/` — the thin exported `Muffle::ISound` façade (`initInstance`/`instance`/
+`isInitialized`/`shutInstance`/`emitSound`×2/`createEmitter`×2) over **`cpal`** output + **`symphonia`**
+decode (WAV + OGG/Vorbis) + our **thin mixer** (gain/pan/3D-distance-attenuation/fade/loop/themes) + a
+hand-written **`.seng` parser**. Pure safe Rust (`#![forbid(unsafe_code)]`), no C deps (iPad-clean). The
+gain law is proven from the decompile (`script.volume × api_vol × fade × distance_atten`); the
+`SndServices` seam split into a `Backend` trait (prod = cpal) + `FileSource` (prod = `mll_fs`).
+**Oracle:** golden `.seng` parse (52 blocks, sabotage + freshness), WAV sample-exact vs an independent
+RIFF parser on 40 real game WAVs, OGG tolerant vs ffmpeg (max diff ~3.6e-7 on 6 real OGGs), behavioral
+mixer/voice/kernel suites, end-to-end `sound_api`. 59 tests + 1 ignored (cpal live device);
+`check_exports.py` PASS (12/12); `fmt`/`clippy` clean. Ledger `crates/muffle/oracle/portmap.json`;
+divergences `crates/muffle/oracle/KNOWN_DIVERGENCES.md`; recon `crates/muffle/recon/RECON.md`; plan
+`docs/superpowers/plans/2026-07-23-muffle-audio-port.md`. Deferred (documented): DS3D inverse-rolloff
+exact curve, EQ, direct-call/kdgame-driven verification of the variant-string + unexported virtuals.
 
-Recipe: `git checkout -b feat/<module>`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
-follow `00-canonical-module-flow.md`, reuse `crates/storage/` or `crates/mll_fs/` (layout, tests, oracle,
-portmap) as the template. `check_exports.py` now supports the `mll` and `Storage` namespaces.
+## ▶ Active: `vis` (2D/scene graphics) — next
+
+395 exports; needs `Storage` ✅. It is where the `[Vis.*]` object field-schemas live that fill
+`storage`'s opaque serialized bodies, and the dependency-critical path toward `vis_mesh` (the
+point-blank aim-bug locus). Backend → `wgpu`. Recipe (reuse `crates/mll_fs/` or `crates/storage/` as
+the crate template): `git checkout -b feat/vis`, recon with idalib (`tools/ida_dump.py`),
+`superpowers:writing-plans`, follow `docs/00-canonical-module-flow.md`; a module is done when the
+4-point check above passes. `check_exports.py` now supports the `mll`, `Storage`, and `Muffle`
+namespaces.

@@ -1,0 +1,10 @@
+///////////// Debug sound scripts
+
+debug dbg_fire_looped
+{
+	file "sounds/readyeffects/fire.wav";
+	distance 24.0 100.0;
+	repeat;
+}
+
+/////////////// End of file

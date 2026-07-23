@@ -1,0 +1,19 @@
+{
+  "module": "muffle.dll",
+  "image_base": "0x10000000",
+  "note": "informational: the contract we preserve is semantic, not ABI. RVAs from objdump.",
+  "exports": [
+    { "ordinal": 1, "rva": "0x12c0", "mangled": "??0ISound@Muffle@@QAE@ABV01@@Z", "meaning": "ISound copy-ctor" },
+    { "ordinal": 2, "rva": "0x12d0", "mangled": "??0ISound@Muffle@@QAE@XZ", "meaning": "ISound ctor" },
+    { "ordinal": 3, "rva": "0x12f0", "mangled": "??4ISound@Muffle@@QAEAAV01@ABV01@@Z", "meaning": "ISound operator=" },
+    { "ordinal": 4, "rva": "0x3e794", "mangled": "??_7ISound@Muffle@@6B@", "meaning": "ISound vtable" },
+    { "ordinal": 5, "rva": "0x1330", "mangled": "?createEmitter@ISound@Muffle@@QAE?AV?$auto_ptr@VIEmitter@Muffle@@@_STL@@ABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@4@0@Z", "meaning": "createEmitter(name, variant) -> auto_ptr<IEmitter>" },
+    { "ordinal": 6, "rva": "0x13c0", "mangled": "?createEmitter@ISound@Muffle@@QAE?AV?$auto_ptr@VIEmitter@Muffle@@@_STL@@ABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@4@@Z", "meaning": "createEmitter(name) -> auto_ptr<IEmitter>" },
+    { "ordinal": 7, "rva": "0x1450", "mangled": "?emitSound@ISound@Muffle@@QAEXABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@0M@Z", "meaning": "emitSound(name, variant, vol)" },
+    { "ordinal": 8, "rva": "0x1480", "mangled": "?emitSound@ISound@Muffle@@QAEXABV?$basic_string@DV?$char_traits@D@_STL@@V?$allocator@D@2@@_STL@@M@Z", "meaning": "emitSound(name, vol)" },
+    { "ordinal": 9, "rva": "0x160a0", "mangled": "?initInstance@ISound@Muffle@@SAXPAVSndServices@2@@Z", "meaning": "static initInstance(SndServices*)" },
+    { "ordinal": 10, "rva": "0x16110", "mangled": "?instance@ISound@Muffle@@SAPAV12@XZ", "meaning": "static instance()" },
+    { "ordinal": 11, "rva": "0x16120", "mangled": "?isInitialized@ISound@Muffle@@SA_NXZ", "meaning": "static isInitialized()" },
+    { "ordinal": 12, "rva": "0x16140", "mangled": "?shutInstance@ISound@Muffle@@SAXXZ", "meaning": "static shutInstance()" }
+  ]
+}
