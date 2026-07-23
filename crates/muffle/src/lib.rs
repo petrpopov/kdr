@@ -10,3 +10,4 @@ pub mod pcm;
 pub mod script;
 #[doc(hidden)]
 pub mod testutil;
+pub mod voice;
