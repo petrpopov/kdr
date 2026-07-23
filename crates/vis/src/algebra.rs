@@ -1,0 +1,163 @@
+//! `mll::algebra` value types used by the `[Vis.*]` schemas (RECON §6). Byte-exact POD:
+//! `float`-based, raw little-endian, no math needed for (de)serialization.
+
+/// Fill `out` from consecutive little-endian f32s in `b` (one per 4 bytes).
+fn load_f32s(b: &[u8], out: &mut [f32]) {
+    assert!(
+        b.len() >= out.len() * 4,
+        "load_f32s: need {} bytes, got {}",
+        out.len() * 4,
+        b.len()
+    );
+    for (dst, src) in out.iter_mut().zip(b.chunks_exact(4)) {
+        *dst = f32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+    }
+}
+
+/// Write `v` as consecutive little-endian f32s into `out` (one per 4 bytes).
+fn store_f32s(v: &[f32], out: &mut [u8]) {
+    for (src, dst) in v.iter().zip(out.chunks_exact_mut(4)) {
+        dst.copy_from_slice(&src.to_le_bytes());
+    }
+}
+
+/// `base_point2<float>` (uv) — 8 bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+pub struct Point2(pub [f32; 2]);
+
+impl Point2 {
+    pub const BYTES: usize = 8;
+    pub fn from_le_bytes(b: &[u8]) -> Self {
+        let mut a = [0f32; 2];
+        load_f32s(b, &mut a);
+        Point2(a)
+    }
+    pub fn to_le_bytes(&self) -> [u8; 8] {
+        let mut o = [0u8; 8];
+        store_f32s(&self.0, &mut o);
+        o
+    }
+}
+
+/// `base_point3<float>` (position / texcoord3) — 12 bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+pub struct Point3(pub [f32; 3]);
+
+impl Point3 {
+    pub const BYTES: usize = 12;
+    pub fn from_le_bytes(b: &[u8]) -> Self {
+        let mut a = [0f32; 3];
+        load_f32s(b, &mut a);
+        Point3(a)
+    }
+    pub fn to_le_bytes(&self) -> [u8; 12] {
+        let mut o = [0u8; 12];
+        store_f32s(&self.0, &mut o);
+        o
+    }
+}
+
+/// `base_vector3<float>` (normal / translation / option vec3) — 12 bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+pub struct Vector3(pub [f32; 3]);
+
+impl Vector3 {
+    pub const BYTES: usize = 12;
+    pub fn from_le_bytes(b: &[u8]) -> Self {
+        let mut a = [0f32; 3];
+        load_f32s(b, &mut a);
+        Vector3(a)
+    }
+    pub fn to_le_bytes(&self) -> [u8; 12] {
+        let mut o = [0u8; 12];
+        store_f32s(&self.0, &mut o);
+        o
+    }
+}
+
+/// `base_quaternion<float>` (rotation) — 16 bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+pub struct Quaternion(pub [f32; 4]);
+
+impl Quaternion {
+    pub const BYTES: usize = 16;
+    pub fn from_le_bytes(b: &[u8]) -> Self {
+        let mut a = [0f32; 4];
+        load_f32s(b, &mut a);
+        Quaternion(a)
+    }
+    pub fn to_le_bytes(&self) -> [u8; 16] {
+        let mut o = [0u8; 16];
+        store_f32s(&self.0, &mut o);
+        o
+    }
+}
+
+/// `base_matrix3<float>` — a 3-D affine transform stored as a 4x4 (16 floats) — 64 bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+pub struct Matrix3(pub [f32; 16]);
+
+impl Matrix3 {
+    pub const BYTES: usize = 64;
+    pub fn from_le_bytes(b: &[u8]) -> Self {
+        let mut a = [0f32; 16];
+        load_f32s(b, &mut a);
+        Matrix3(a)
+    }
+    pub fn to_le_bytes(&self) -> [u8; 64] {
+        let mut o = [0u8; 64];
+        store_f32s(&self.0, &mut o);
+        o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn point2_roundtrips_le() {
+        let p = Point2([1.5, -2.25]);
+        assert_eq!(p.to_le_bytes().len(), Point2::BYTES);
+        assert_eq!(Point2::from_le_bytes(&p.to_le_bytes()), p);
+        // explicit little-endian layout of the first f32
+        assert_eq!(&p.to_le_bytes()[0..4], &1.5f32.to_le_bytes());
+    }
+
+    #[test]
+    fn point3_and_vector3_roundtrip() {
+        let a = Point3([0.0, 1.0, 2.0]);
+        let b = Vector3([-3.5, 4.0, 5.5]);
+        assert_eq!(Point3::from_le_bytes(&a.to_le_bytes()), a);
+        assert_eq!(Vector3::from_le_bytes(&b.to_le_bytes()), b);
+        assert_eq!(a.to_le_bytes().len(), 12);
+        assert_eq!(b.to_le_bytes().len(), 12);
+    }
+
+    #[test]
+    fn quaternion_roundtrips() {
+        let q = Quaternion([0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(Quaternion::from_le_bytes(&q.to_le_bytes()), q);
+        assert_eq!(q.to_le_bytes().len(), 16);
+    }
+
+    #[test]
+    fn matrix3_roundtrips_all_16_floats() {
+        let m = Matrix3(std::array::from_fn(|i| i as f32 * 0.5));
+        assert_eq!(m.to_le_bytes().len(), 64);
+        assert_eq!(Matrix3::from_le_bytes(&m.to_le_bytes()), m);
+        // element 3 lands at byte offset 12
+        assert_eq!(&m.to_le_bytes()[12..16], &(1.5f32).to_le_bytes());
+    }
+
+    #[test]
+    #[should_panic(expected = "load_f32s")]
+    fn short_slice_panics_instead_of_zero_filling() {
+        let _ = Point3::from_le_bytes(&[0u8; 3]); // needs 12 bytes
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "module": "vis.dll",
+  "image_base": "0x10000000",
+  "note": "informational: the contract we preserve is the serialized [Vis.*] object model (semantic + byte-exact bodies), not the C++ ABI. 395 exports grouped by owning class (objdump + the check_exports Vis branch). vis imports ONLY stlport + Storage + mutual(get_rtti_service) + KERNEL32/MSVCR110 — no renderer.",
+  "export_groups": [
+    { "class": "Channel<T,Tag> (x7)", "exports": 180, "ours": "vis::channel::Channel", "example_mangled": "??0?$Channel@GUGrowChannelTag@Vis@@@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "Node", "exports": 36, "ours": "vis::node::Node", "example_mangled": "??0Node@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "OptionSet", "exports": 24, "ours": "vis::optionset::OptionSet", "example_mangled": "?store@OptionSet@Vis@@QBEXAAVobinstream@io@mll@@@Z" },
+    { "class": "PolyGroup", "exports": 24, "ours": "vis::polygroup::PolyGroup", "example_mangled": "??0PolyGroup@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "AnimTrack", "exports": 23, "ours": "vis::animtrack::AnimTrack", "example_mangled": "?store@AnimTrack@Vis@@UBEXAAVWriteSlot@Storage@@@Z" },
+    { "class": "Material", "exports": 22, "ours": "vis::material::Material", "example_mangled": "??0Material@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "Piece", "exports": 22, "ours": "vis::piece::PieceBody", "example_mangled": "?store@Piece@Vis@@UBEXAAVWriteSlot@Storage@@@Z" },
+    { "class": "ChannelBase", "exports": 19, "ours": "vis::channel::ChannelBase", "example_mangled": "?store@ChannelBase@Vis@@MBEXAAVWriteSlot@Storage@@@Z" },
+    { "class": "Particles", "exports": 19, "ours": "vis::particles::Particles", "example_mangled": "??0Particles@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "Shape", "exports": 19, "ours": "vis::shape::Shape", "example_mangled": "??0Shape@Vis@@QAE@AAVReadSlot@Storage@@@Z" },
+    { "class": "ChannelMerger", "exports": 4, "ours": "(deferred: runtime merge helper)", "example_mangled": "??4ChannelMerger@Vis@@QAEAAV01@ABV01@@Z" },
+    { "class": "(free) Vis::operator==/!=(OptionSet)", "exports": 2, "ours": "vis::optionset::OptionSet (derive PartialEq)", "example_mangled": "??8Vis@@YA_NABVOptionSet@0@0@Z" }
+  ]
+}

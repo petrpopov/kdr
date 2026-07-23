@@ -1,0 +1,11 @@
+[package]
+name = "vis"
+description = "Port of the engine's vis.dll — the serializable [Vis.*] scene/geometry object model (concrete Storage::PersistentBase classes that fill Storage's opaque object bodies). NOT a renderer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+storage = { path = "../storage" }
+mll_core = { path = "../mll_core" }
