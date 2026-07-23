@@ -17,4 +17,7 @@ pub mod optionset;
 pub mod particles;
 pub mod piece;
 pub mod polygroup;
+pub mod registry;
 pub mod shape;
+
+pub use registry::register_all;
