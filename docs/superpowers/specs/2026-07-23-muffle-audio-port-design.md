@@ -59,7 +59,7 @@ behind the `Backend` trait so no logic module sees it.
 
 ```
 crates/muffle/
-  Cargo.toml            deps: symphonia (features: wav, ogg, vorbis), cpal, nom, mll_fs, mll_core
+  Cargo.toml            deps: symphonia (features: wav, ogg, vorbis), cpal, mll_fs, mll_core
   README.md             module overview + how to run tests/oracle
   recon/                RECON.md (done), muffle_recon.py  [dump/ gitignored]
   src/
@@ -72,7 +72,7 @@ crates/muffle/
     script/
       mod.rs            public parse entry: parse_str(&str) -> Result<Vec<SoundDef>, ParseError>
       lexer.rs          tokens (full literal set), comments (// + banners), CRLF, numbers, quoted strings
-      parser.rs         nom grammar: <category> <name> { <property>; ... }
+      parser.rs         hand-written recursive-descent: <category> <name> { <property>; ... } (no external parser dep — the DSL is tiny)
       model.rs          SoundDef, Category, Property, Spatial, Distance, Cone, Lifecycle
     decode.rs           symphonia wrapper: open(vfs_path via mll_fs) -> PcmSource (pull frames)
     pcm.rs              PcmSource trait + in-memory + streaming impls; frame/format types
@@ -95,8 +95,8 @@ crates/muffle/
     play.rs             optional live cpal smoke: play an effect resolved from a .seng
 ```
 
-Workspace: add `symphonia`, `cpal`, `nom` to `[workspace.dependencies]` (single version source); `muffle`
-is a normal `crates/*` member (nothing to exclude).
+Workspace: add `symphonia`, `cpal` to `[workspace.dependencies]` (single version source); `muffle`
+is a normal `crates/*` member (nothing to exclude). The `.seng` parser is hand-written (no parser dep).
 
 ## 3. Public API — the `ISound` contract, idiomatic Rust
 
