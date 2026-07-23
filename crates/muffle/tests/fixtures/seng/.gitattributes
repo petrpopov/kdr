@@ -1,0 +1,7 @@
+# These are byte-exact golden copies of the game's shipped .seng sound scripts
+# (CRLF line endings). The freshness oracle in tests/seng_parse.rs
+# (fixtures_match_real_data_when_mounted) asserts byte-identity against the real
+# files on /Volumes/T7, so Git must NOT touch their line endings. The repo has
+# core.autocrlf=input, which would otherwise normalize CRLF->LF on commit and
+# break the byte-exact comparison after a clean checkout.
+* -text
