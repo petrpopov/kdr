@@ -13,7 +13,7 @@ fn main() {
     let seng = args.next().unwrap_or_else(|| {
         "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/Sound/interface.seng".into()
     });
-    let name = args.next().unwrap_or_else(|| "CONSOLE".into());
+    let name = args.next().unwrap_or_else(|| "game_menu_click".into());
 
     let src = std::fs::read(&seng).expect("read .seng");
     let src = String::from_utf8_lossy(&src).into_owned();

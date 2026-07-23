@@ -247,6 +247,7 @@ impl Kernel {
                 let mut rs: Option<Resampler> = None;
                 const CHUNK: usize = 0x3000 * 2; // frames -> stereo samples
                 let mut acc: Vec<f32> = Vec::with_capacity(CHUNK);
+                let mut produced = 0usize;
                 loop {
                     if stop_t.load(Ordering::Acquire) {
                         return;
@@ -257,6 +258,7 @@ impl Kernel {
                                 Resampler::new(pd.format().unwrap(), dst_rate)
                             });
                             acc.extend(r.process(&raw));
+                            produced += raw.len();
                             while acc.len() >= CHUNK {
                                 let rest = acc.split_off(CHUNK);
                                 if tx.send(std::mem::replace(&mut acc, rest)).is_err() {
@@ -279,7 +281,10 @@ impl Kernel {
                         }
                     }
                 }
-                if !looped {
+                if !looped || produced == 0 {
+                    if produced == 0 {
+                        eprintln!("muffle: stream {label} produced no audio; stopping");
+                    }
                     return; // channel drops => ChunkSource::ended()
                 }
             })
