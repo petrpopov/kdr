@@ -9,3 +9,4 @@
 //! See `recon/RECON.md` (§3 Storage integration, §4 Channel model, §5 field schemas).
 
 pub mod algebra;
+pub mod optionset;
