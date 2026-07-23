@@ -12,3 +12,6 @@ pub mod algebra;
 pub mod channel;
 pub mod node;
 pub mod optionset;
+pub mod particles;
+pub mod piece;
+pub mod shape;
