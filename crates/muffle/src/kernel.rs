@@ -1,0 +1,295 @@
+//! The Kernel (≙ Muffle2::Kernel): script DB, name->SoundDef resolve (variant
+//! semantics per RECON: 2nd string, empty => default; grounded here as "the
+//! variant supplies/overrides the file path" — see KNOWN_DIVERGENCES), decode
+//! cache (device-rate stereo), voice construction, one-shot emitSound.
+
+use crate::decode::decode_bytes;
+use crate::mixer::Command;
+use crate::pcm::{normalize, AudioFormat, DecodedPcm, MemorySource};
+use crate::script::{parse_str, ParseError, SoundDef};
+use crate::voice::{Spatial, Voice};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+/// File access seam (the original's SndServices open-callback role).
+/// Production = the game VFS via mll_fs; tests = a plain directory.
+pub trait FileSource: Send + Sync {
+    fn read(&self, vfs_path: &str) -> Option<Vec<u8>>;
+}
+
+/// Reads VFS paths under a root directory (Data_unpacked layout, tests).
+pub struct DirSource {
+    root: std::path::PathBuf,
+}
+
+impl DirSource {
+    pub fn new(root: impl Into<std::path::PathBuf>) -> Self {
+        DirSource { root: root.into() }
+    }
+}
+
+impl FileSource for DirSource {
+    fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.root.join(vfs_path)).ok()
+    }
+}
+
+/// The engine VFS adapter (paks + disk mounts via our mll_fs port).
+pub struct MllFsSource {
+    system: Mutex<mll_fs::System>,
+}
+
+impl MllFsSource {
+    pub fn new(system: mll_fs::System) -> Self {
+        MllFsSource {
+            system: Mutex::new(system),
+        }
+    }
+}
+
+impl FileSource for MllFsSource {
+    fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
+        let path = mll_fs::FsPath::new(vfs_path);
+        self.system.lock().unwrap().read(&path).ok()
+    }
+}
+
+/// A resolved (def, effective file) pair ready to play.
+#[derive(Debug, Clone)]
+pub struct ResolvedSound {
+    pub def: SoundDef,
+    pub file: String,
+}
+
+pub struct Kernel {
+    defs: HashMap<String, SoundDef>,
+    cache: Mutex<HashMap<String, Arc<DecodedPcm>>>,
+    files: Arc<dyn FileSource>,
+    tx: Sender<Command>,
+    device: AudioFormat,
+    next_id: Arc<AtomicU64>,
+}
+
+impl Kernel {
+    pub fn new(tx: Sender<Command>, files: Arc<dyn FileSource>, device: AudioFormat) -> Self {
+        Kernel {
+            defs: HashMap::new(),
+            cache: Mutex::new(HashMap::new()),
+            files,
+            tx,
+            device,
+            next_id: Arc::new(AtomicU64::new(1)),
+        }
+    }
+
+    pub fn tx(&self) -> Sender<Command> {
+        self.tx.clone()
+    }
+
+    pub fn device(&self) -> AudioFormat {
+        self.device
+    }
+
+    pub fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn id_counter(&self) -> Arc<AtomicU64> {
+        self.next_id.clone()
+    }
+
+    /// Load one script source; later defs with the same name win.
+    /// Returns the number of blocks loaded.
+    pub fn load_script(&mut self, src: &str) -> Result<usize, ParseError> {
+        let defs = parse_str(src)?;
+        let n = defs.len();
+        for d in defs {
+            self.defs.insert(d.name.clone(), d);
+        }
+        Ok(n)
+    }
+
+    pub fn def(&self, name: &str) -> Option<&SoundDef> {
+        self.defs.get(name)
+    }
+
+    /// name + variant -> the sound to play. Variant semantics (RECON Phase 0.5
+    /// + the file-less corpus blocks): empty => the def's own file; non-empty
+    ///   => the variant IS the VFS file path (supplies/overrides `file`).
+    pub fn resolve(&self, name: &str, variant: &str) -> Option<ResolvedSound> {
+        let def = self.defs.get(name)?.clone();
+        let file = if variant.is_empty() {
+            def.file.clone()?
+        } else {
+            variant.to_string()
+        };
+        Some(ResolvedSound { def, file })
+    }
+
+    /// Decode-and-normalize with caching (keyed by file path; entries are
+    /// already at the device rate, stereo).
+    pub fn pcm(&self, file: &str) -> Option<Arc<DecodedPcm>> {
+        if let Some(hit) = self.cache.lock().unwrap().get(file) {
+            return Some(hit.clone());
+        }
+        let bytes = self.files.read(file).or_else(|| {
+            eprintln!("muffle: file not found: {file}");
+            None
+        })?;
+        let ext = file.rsplit('.').next();
+        let decoded = match decode_bytes(bytes, ext) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("muffle: decode failed for {file}: {e}");
+                return None;
+            }
+        };
+        let norm = Arc::new(normalize(&decoded, self.device.rate));
+        self.cache
+            .lock()
+            .unwrap()
+            .insert(file.to_string(), norm.clone());
+        Some(norm)
+    }
+
+    /// Build the Spatial block for a def (spawned at the origin; positioned
+    /// sounds use emitters).
+    pub fn spatial_of(def: &SoundDef) -> Option<Spatial> {
+        def.spatial.then(|| Spatial::at_origin(def.distance))
+    }
+
+    /// One-shot fire-and-forget (≙ ISound::emitSound). Missing/broken sounds
+    /// log and no-op (the shipped data contains e.g. `file "bad.wav"`).
+    pub fn emit_sound(&self, name: &str, variant: &str, vol: f32) {
+        let Some(r) = self.resolve(name, variant) else {
+            eprintln!("muffle: emitSound: cannot resolve `{name}`/`{variant}`");
+            return;
+        };
+        let Some(pcm) = self.pcm(&r.file) else { return };
+        let voice = Voice::new(
+            self.next_id(),
+            None,
+            Box::new(MemorySource::new(pcm)),
+            r.def.volume * vol, // the proven gain law
+            r.def.loops(),
+            Self::spatial_of(&r.def),
+            None,
+            self.device.rate,
+        );
+        let _ = self.tx.send(Command::Add(voice));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mixer::Mixer;
+    use crate::testutil::wav_i16;
+    use std::sync::mpsc::channel;
+
+    const RATE: u32 = 8000;
+
+    // No tempdir crate: std::env::temp_dir() + pid-unique names, cleaned at test end.
+    fn temp_dir_with_wav(name: &str, frames: usize) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "muffle-kernel-test-{}-{}",
+            name,
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        let wav = wav_i16(RATE, 1, &vec![16384i16; frames]); // 0.5 amplitude mono
+        std::fs::write(dir.join("sounds/tone.wav"), wav).unwrap();
+        dir
+    }
+
+    fn kernel_with(script: &str, dir: &std::path::Path) -> (Kernel, Mixer) {
+        let (tx, rx) = channel();
+        let mixer = Mixer::new(rx);
+        let mut k = Kernel::new(
+            tx,
+            Arc::new(DirSource::new(dir)),
+            AudioFormat {
+                rate: RATE,
+                channels: 2,
+            },
+        );
+        k.load_script(script).unwrap();
+        (k, mixer)
+    }
+
+    #[test]
+    fn emit_sound_end_to_end_gain_law() {
+        let dir = temp_dir_with_wav("gain", 4096);
+        let (k, mut m) = kernel_with(
+            "effect tone { no3D; file \"sounds/tone.wav\"; volume 0.5; }",
+            &dir,
+        );
+        k.emit_sound("tone", "", 0.8); // script 0.5 * api 0.8 = 0.4 on a 0.5 sample
+        let mut out = vec![0.0f32; 256];
+        m.render(&mut out);
+        // steady-state after declick: 0.5 (sample) * 0.4 (gain) = 0.2
+        let tail = out[200];
+        assert!((tail - 0.2).abs() < 1e-3, "got {tail}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn variant_supplies_the_file_for_fileless_defs() {
+        let dir = temp_dir_with_wav("variant", 512);
+        let (k, mut m) = kernel_with("speech character { no3D; distance 20.0 100.0; }", &dir);
+        assert!(
+            k.resolve("character", "").is_none(),
+            "file-less + empty variant"
+        );
+        let r = k.resolve("character", "sounds/tone.wav").unwrap();
+        assert_eq!(r.file, "sounds/tone.wav");
+        k.emit_sound("character", "sounds/tone.wav", 1.0);
+        let mut out = vec![0.0f32; 128];
+        m.render(&mut out);
+        assert!(
+            out.iter().any(|s| s.abs() > 0.1),
+            "variant-file voice audible"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_and_broken_files_no_op() {
+        let dir = temp_dir_with_wav("missing", 64);
+        let (k, mut m) = kernel_with(
+            "effect bad { no3D; file \"bad.wav\"; } effect nodef { no3D; }",
+            &dir,
+        );
+        k.emit_sound("bad", "", 1.0); // file doesn't exist (shipped data has this)
+        k.emit_sound("unknown_name", "", 1.0);
+        k.emit_sound("nodef", "", 1.0); // no file, no variant
+        let mut out = vec![0.0f32; 64];
+        m.render(&mut out);
+        assert!(out.iter().all(|s| *s == 0.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_returns_the_same_arc() {
+        let dir = temp_dir_with_wav("cache", 64);
+        let (k, _m) = kernel_with("effect t { file \"sounds/tone.wav\"; }", &dir);
+        let a = k.pcm("sounds/tone.wav").unwrap();
+        let b = k.pcm("sounds/tone.wav").unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(a.format.channels, 2, "cache entries are normalized stereo");
+        assert_eq!(a.format.rate, RATE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn later_script_defs_override() {
+        let dir = temp_dir_with_wav("override", 64);
+        let (mut k, _m) = kernel_with("effect t { volume 0.1; file \"a.wav\"; }", &dir);
+        k.load_script("effect t { volume 0.9; file \"b.wav\"; }")
+            .unwrap();
+        assert_eq!(k.def("t").unwrap().volume, 0.9);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
