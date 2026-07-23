@@ -63,6 +63,18 @@ pub struct ResolvedSound {
     pub file: String,
 }
 
+/// Handle keeping a streaming decode thread alive; signalling stop makes the
+/// thread exit, which disconnects the chunk channel => the voice ends.
+pub struct StreamCtl {
+    pub stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl StreamCtl {
+    pub fn stop(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 pub struct Kernel {
     defs: HashMap<String, SoundDef>,
     cache: Mutex<HashMap<String, Arc<DecodedPcm>>>,
@@ -196,6 +208,91 @@ impl Kernel {
             r.def,
             self.device.rate,
             self.id_counter(),
+        ))
+    }
+
+    /// Spawn a background decode thread for a streamed (theme) file.
+    /// Chunks are 0x3000 frames (the original Worker's block size), already
+    /// device-rate stereo; `sync_channel(4)` gives natural backpressure.
+    /// `looped` => the thread re-decodes from the start at EOF.
+    pub fn spawn_stream(
+        &self,
+        file: &str,
+        looped: bool,
+    ) -> Option<(crate::pcm::ChunkSource, StreamCtl)> {
+        use crate::decode::PacketDecoder;
+        use crate::pcm::{ChunkSource, Resampler};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let bytes = self.files.read(file).or_else(|| {
+            eprintln!("muffle: theme file not found: {file}");
+            None
+        })?;
+        let ext = file.rsplit('.').next().map(|s| s.to_string());
+        let dst_rate = self.device.rate;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_t = stop.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(4);
+        let label = file.to_string();
+        std::thread::Builder::new()
+            .name("muffle-stream".into())
+            .spawn(move || loop {
+                let mut pd = match PacketDecoder::new(bytes.clone(), ext.as_deref()) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("muffle: stream decode failed for {label}: {e}");
+                        return;
+                    }
+                };
+                let mut rs: Option<Resampler> = None;
+                const CHUNK: usize = 0x3000 * 2; // frames -> stereo samples
+                let mut acc: Vec<f32> = Vec::with_capacity(CHUNK);
+                loop {
+                    if stop_t.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match pd.next_chunk() {
+                        Ok(Some(raw)) => {
+                            let r = rs.get_or_insert_with(|| {
+                                Resampler::new(pd.format().unwrap(), dst_rate)
+                            });
+                            acc.extend(r.process(&raw));
+                            while acc.len() >= CHUNK {
+                                let rest = acc.split_off(CHUNK);
+                                if tx.send(std::mem::replace(&mut acc, rest)).is_err() {
+                                    return; // receiver (voice) is gone
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            if let Some(r) = rs.as_mut() {
+                                acc.extend(r.finish());
+                            }
+                            if !acc.is_empty() && tx.send(std::mem::take(&mut acc)).is_err() {
+                                return;
+                            }
+                            break; // EOF of one pass
+                        }
+                        Err(e) => {
+                            eprintln!("muffle: stream error in {label}: {e}");
+                            return;
+                        }
+                    }
+                }
+                if !looped {
+                    return; // channel drops => ChunkSource::ended()
+                }
+            })
+            .ok()?;
+        Some((
+            ChunkSource::new(
+                crate::pcm::AudioFormat {
+                    rate: dst_rate,
+                    channels: 2,
+                },
+                rx,
+            ),
+            StreamCtl { stop },
         ))
     }
 }
@@ -370,5 +467,76 @@ mod tests {
         m.render(&mut out);
         m.render(&mut out);
         assert!(out.iter().all(|s| *s == 0.0), "voices faded out after drop");
+    }
+
+    #[test]
+    fn theme_streams_loops_and_crossfades() {
+        use crate::theme::ThemeManager;
+        let dir = temp_dir_with_wav("theme", 2000); // short file => loops quickly
+        let (k, mut m) = kernel_with(
+            "theme MAINMENU { repeat; file \"sounds/tone.wav\"; } \
+             theme CREDITS { repeat; file \"sounds/tone.wav\"; }",
+            &dir,
+        );
+        let mut tm = ThemeManager::new();
+        assert!(tm.play(&k, "MAINMENU"));
+        assert!(!tm.play(&k, "NOPE"), "unknown theme refuses");
+
+        // poll until audible (the stream thread needs a moment to fill chunks)
+        let mut out = vec![0.0f32; 512];
+        let mut audible = false;
+        for _ in 0..200 {
+            m.render(&mut out);
+            if out.iter().any(|s| s.abs() > 0.05) {
+                audible = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(audible, "theme became audible");
+        assert!(tm.current().unwrap().is_playing());
+
+        // render far past the 2000-frame file: `repeat` keeps it streaming
+        let mut still = false;
+        for _ in 0..40 {
+            m.render(&mut out);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            if out.iter().any(|s| s.abs() > 0.05) {
+                still = true;
+            }
+        }
+        assert!(still, "looped theme keeps producing sound");
+
+        assert!(tm.play(&k, "CREDITS"), "switching themes crossfades");
+        tm.stop();
+        for _ in 0..100 {
+            m.render(&mut out);
+            if out.iter().all(|s| *s == 0.0) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(out.iter().all(|s| *s == 0.0), "stopped theme goes silent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_looped_stream_ends_by_itself() {
+        let dir = temp_dir_with_wav("stream-end", 500);
+        let (k, mut m) = kernel_with("theme ONCE { file \"sounds/tone.wav\"; }", &dir);
+        let mut tm = crate::theme::ThemeManager::new();
+        assert!(tm.play(&k, "ONCE"));
+        let mut out = vec![0.0f32; 512];
+        let mut ended = false;
+        for _ in 0..300 {
+            m.render(&mut out);
+            if !tm.current().unwrap().is_playing() {
+                ended = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(ended, "non-looped theme voice retired after EOF");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
