@@ -1,0 +1,11 @@
+[package]
+name = "vis_mesh"
+description = "Port of the engine's vis_mesh.dll — the runtime mesh + ray/OBB tracing layer (Mesh/MeshPiece/MeshState/MeshStateAnim built from the [Vis.*] object model). Pure math + data; NOT a renderer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+vis = { path = "../vis" }
+storage = { path = "../storage" }
