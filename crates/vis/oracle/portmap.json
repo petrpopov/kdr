@@ -1,0 +1,88 @@
+{
+  "module": "vis",
+  "source_of_truth": "vis.dll = the serializable [Vis.*] scene/geometry object model that fills Storage's opaque object bodies. NOT a renderer. 395 exports group (via the Vis branch in check_exports: ?$Channel -> Channel; @Storage@@/@algebra@mll@@ in signatures ignored) into 11 classes + 2 free OptionSet operators. Each concrete class is a storage::Persistent with a typed factory in vis::register_all; verified by a byte-exact .mllev oracle (7 golden classes) + synthetic round-trip (all 13).",
+  "image_base": "0x10000000",
+  "status": "fully ported: 13 concrete [Vis.*] classes + 2 abstract bases, typed on storage's ReadSlot/WriteSlot; reference=u32 (null 0xFFFFFFFF), OptionSet order-preserving, AnimTrack version {0,1}. Oracle: 32/32 maps byte-exact typed round-trip + all-13 synthetic round-trip.",
+  "aliases": { "(free:Vis)": "OptionSet" },
+  "classes": [
+    {
+      "class": "Channel",
+      "ours": "vis::channel::Channel",
+      "exports": "180 across the 7 Channel<T,Tag> instantiations: ctor(ReadSlot&)/copy/default, ~dtor, operator=, store, getClass/getClassStatic, getData/setData/swapData/getSize/appendDataFrom/clone/restoreElement/storeElement/getChannelName + RTTI shims + vtables",
+      "ours_detail": "channel::{ChannelBase, ChannelData, Channel} + 7 from_slot_* fns; base = name+piece_ref; body = flat Vec<T> ([u32 count][count x sizeof T]). Tag policy (Grow/NonMutating/Transform) does not affect the wire.",
+      "oracle": "byte-exact .mllev (Channel<Index16/Position3/Normal3/TexCoord2>) + synthetic round-trip (UInt/Float/TexCoord3)",
+      "status": "done"
+    },
+    {
+      "class": "ChannelBase",
+      "ours": "vis::channel::ChannelBase",
+      "exports": "19: getName/getPiece/isIdentical/store (protected); abstract base of Channel (no PersistentClassImpl)",
+      "oracle": "exercised via every Channel round-trip",
+      "status": "done"
+    },
+    {
+      "class": "Node",
+      "ours": "vis::node::Node",
+      "exports": "36: ctor(ReadSlot&)/copy/named/default, ~dtor, operator=, store, getClass(Static), transforms+options+parent accessors, RTTI shims, vtable",
+      "oracle": "byte-exact .mllev (3098 Node objects; their OptionSets are all empty)",
+      "status": "done"
+    },
+    {
+      "class": "Piece",
+      "ours": "vis::piece::PieceBody",
+      "exports": "22: getNode/getMaterial/setMaterial/store; abstract base of Shape/Particles (no PersistentClassImpl)",
+      "oracle": "exercised via every Shape round-trip + synthetic",
+      "status": "done"
+    },
+    {
+      "class": "Shape",
+      "ours": "vis::shape::Shape",
+      "exports": "19: ctor(ReadSlot&)/copy/default, ~dtor, operator=, clone, isIdentical, getClass(Static), RTTI, vtable; serialized body == Piece",
+      "oracle": "byte-exact .mllev (5750 Shape objects; each carries a NON-EMPTY OptionSet that round-trips byte-exact)",
+      "status": "done"
+    },
+    {
+      "class": "Particles",
+      "ours": "vis::particles::Particles",
+      "exports": "19: ctor(ReadSlot&)/copy/default, ~dtor, operator=, clone, getClass(Static), RTTI, vtable; serialized body == Piece",
+      "oracle": "synthetic round-trip (map-absent)",
+      "status": "done"
+    },
+    {
+      "class": "Material",
+      "ours": "vis::material::Material",
+      "exports": "22: ctor(ReadSlot&)/copy/named/default, ~dtor, operator=, store, getBody/setBody, getClass(Static), RTTI, vtable",
+      "oracle": "byte-exact .mllev (5750 Material objects; body always empty in shipped data, OptionSet always empty)",
+      "status": "done"
+    },
+    {
+      "class": "PolyGroup",
+      "ours": "vis::polygroup::PolyGroup",
+      "exports": "24: addPoly/getPolyIds/getPolyIdsOfPiece/isYourPoly/migrate/sort/store, ctor(ReadSlot&)/copy/default, getClass(Static), RTTI, vtable",
+      "oracle": "synthetic round-trip (map-absent)",
+      "status": "done"
+    },
+    {
+      "class": "AnimTrack",
+      "ours": "vis::animtrack::AnimTrack",
+      "exports": "23: ctor(ReadSlot&)/copy/default, ~dtor, operator=, store, getOriginAnim/getOrientAnim/getNodeName, getClass(Static), RTTI, vtable; versioned {0,1}",
+      "oracle": "synthetic round-trip (map-absent; version {0,1} from vis.dll globals + store decompile)",
+      "status": "done"
+    },
+    {
+      "class": "OptionSet",
+      "ours": "vis::optionset::OptionSet",
+      "exports": "24: store(obinstream)/restore(ibinstream), get/set per type, operator==/!= (namespace free, routed here via aliases); embedded value, NOT a PersistentBase",
+      "oracle": "byte-exact .mllev: all 5750 [Vis.Shape] OptionSets are NON-EMPTY and round-trip byte-exact (empirically proving the order-preserving Vec reproduces the original STLport hash wire-order); Node (3098) + Material (5750) OptionSets are empty. + synthetic (the value kinds/tags absent from shipped Shape data)",
+      "notes": "order-preserving Vec model: preserves wire order rather than reproducing STLport hash-bucket order — byte-exact for round-trip by construction, empirically confirmed against all 5750 non-empty [Vis.Shape] OptionSets in the shipped maps (see KNOWN_DIVERGENCES §2). Reproducing STLport hash order from scratch is only needed to author brand-new OptionSets (deferred). operator==/!= subsumed by Rust derive(PartialEq).",
+      "status": "done"
+    },
+    {
+      "class": "ChannelMerger",
+      "ours": "(deferred: runtime channel merge/interp helper — NOT serialized; only needed for animation blending)",
+      "exports": "4: doMerge/getMatrixDifference/operator() — no persistence (RECON §2/§8 Q7)",
+      "oracle": "n/a (not part of the serialization model)",
+      "status": "deferred"
+    }
+  ]
+}

@@ -36,6 +36,15 @@ mll ownership. Checked BEFORE the `@mll@@` branch (which would otherwise misfire
 only `@mll@@`) and BEFORE the STL fallback (so a method whose signature contains `basic_string` is
 still attributed to its Storage/Muffle class).
 
+A third top-level namespace, `Vis` (the `vis.dll` scene/geometry object model, e.g.
+`?store@Node@Vis@@…`), is likewise recognized, by a dedicated branch checked BEFORE the
+Storage/Muffle loop: for `vis.dll` nearly every export embeds `@Storage@@` (its ReadSlot&/
+WriteSlot&/PtrJunction/Repository* args) and `@algebra@mll@@` (a Channel's element types) in its
+signature, either of which would otherwise hijack ownership; and the 7 `Channel<T,Tag>` are
+templated (`?$Channel@…`) — so the `Vis` branch rolls every `?$Channel` export up to one logical
+class `Channel`, otherwise owns the last `@`-token before `@Vis@@`, and a `Vis::` free operator
+(e.g. `operator==(OptionSet const&, OptionSet const&)`) owns no class -> `(free:Vis)`.
+
 A portmap row "accounts for" its export group when its `status` starts with one of
 `done | ported | idiomatic | deferred | subsumed` (case-insensitive). `deferred`/`subsumed`/
 `idiomatic` are intentional outcomes (behaviour folded into Rust idioms, or a subsystem parked
@@ -108,6 +117,25 @@ def owning_class(mangled):
     free functions/operators), 'stl' (a third-party STLport template instantiation exported
     incidentally), or 'other'. mll-ownership is tested BEFORE the STL test on purpose.
     """
+    # `Vis::*` exports (vis.dll) live under `@Vis@@`, but need handling BEFORE the Storage/Muffle
+    # loop: nearly every vis method embeds `@Storage@@` (its ReadSlot&/WriteSlot&/PtrJunction/
+    # Repository* args) AND many embed `@algebra@mll@@` (a Channel's element type) in their
+    # SIGNATURE, either of which would otherwise hijack ownership. The 7 Channel<T,Tag> are
+    # templated (`?$Channel@...`) and all roll up to one logical class `Channel`.
+    if "@Vis@@" in mangled:
+        if "?$Channel@" in mangled:
+            return ("mll", "Channel")
+        vidx = mangled.find("@Vis@@")
+        toks = [t for t in mangled[:vidx].split("@") if t]
+        if toks:
+            cls = toks[-1]
+            if cls.startswith("??"):
+                cls = _strip_opcode(cls)
+            if cls:
+                return ("mll", cls)
+        # a namespace free operator, e.g. Vis::operator==(OptionSet const&, OptionSet const&)
+        return ("mll", "(free:Vis)")
+
     # `Storage::*` and `Muffle::*` exports live under SEPARATE top-level namespaces, `@Storage@@`
     # and `@Muffle@@` -- not one of the MiST Land Library's `@mll@@` namespaces. Some exports embed
     # a nested marker in their SIGNATURE that must NOT be mistaken for ownership: Storage carries
