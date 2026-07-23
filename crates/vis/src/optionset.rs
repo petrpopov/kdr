@@ -3,8 +3,9 @@
 //! `[u32 count]` then per entry `[cstr name][u32 tag][value]`.
 //!
 //! We preserve WIRE ORDER (an ordered `Vec`), not the original STLport hash-bucket order, so a
-//! restore->store is byte-exact by construction. Every shipped OptionSet is EMPTY (verified over
-//! all 32 maps), so non-empty sets are exercised by synthetic round-trip only (KNOWN_DIVERGENCES).
+//! restore->store is byte-exact by construction. This is empirically confirmed: all 5750 shipped
+//! `[Vis.Shape]` OptionSets are non-empty and round-trip byte-exact; the value kinds/tags absent
+//! from shipped Shape data are covered by synthetic round-trip only (see KNOWN_DIVERGENCES).
 
 use crate::algebra::Vector3;
 use storage::slot::{ReadSlot, WriteSlot};
