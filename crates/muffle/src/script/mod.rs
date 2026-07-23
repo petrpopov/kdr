@@ -2,6 +2,7 @@
 //! extractable into a shared `scriptparse` crate if a 2nd consumer appears (YAGNI).
 
 pub mod model;
+pub(crate) mod lexer;
 
 pub use model::{Category, Cone, Lifecycle, SoundDef};
 
