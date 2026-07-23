@@ -3,8 +3,14 @@
 
 pub mod model;
 pub(crate) mod lexer;
+pub(crate) mod parser;
 
 pub use model::{Category, Cone, Lifecycle, SoundDef};
+
+/// Parse a whole `.seng` source into its blocks.
+pub fn parse_str(src: &str) -> Result<Vec<SoundDef>, ParseError> {
+    parser::parse_str(src)
+}
 
 /// Parse failure with a 1-based source line.
 #[derive(Debug, Clone, PartialEq)]
