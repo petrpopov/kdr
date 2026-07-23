@@ -7,6 +7,7 @@
 pub mod backend;
 pub mod backends;
 pub mod decode;
+pub mod emitter;
 pub mod kernel;
 pub mod math;
 pub mod mixer;

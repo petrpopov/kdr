@@ -180,11 +180,30 @@ impl Kernel {
         );
         let _ = self.tx.send(Command::Add(voice));
     }
+
+    /// Persistent controllable source (≙ ISound::createEmitter). Decodes
+    /// eagerly (precache semantics); None if the sound can't resolve/decode.
+    pub fn create_emitter(&self, name: &str, variant: &str) -> Option<crate::emitter::Emitter> {
+        let r = self.resolve(name, variant).or_else(|| {
+            eprintln!("muffle: createEmitter: cannot resolve `{name}`/`{variant}`");
+            None
+        })?;
+        let pcm = self.pcm(&r.file)?;
+        Some(crate::emitter::Emitter::new(
+            self.next_id(),
+            self.tx.clone(),
+            pcm,
+            r.def,
+            self.device.rate,
+            self.id_counter(),
+        ))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::Vec3;
     use crate::mixer::Mixer;
     use crate::testutil::wav_i16;
     use std::sync::mpsc::channel;
@@ -291,5 +310,65 @@ mod tests {
             .unwrap();
         assert_eq!(k.def("t").unwrap().volume, 0.9);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn emitter_play_stop_position_lifecycle() {
+        let dir = temp_dir_with_wav("emitter", 4096);
+        let (k, mut m) = kernel_with(
+            "effect fierytrace { repeat; file \"sounds/tone.wav\"; distance 10.0 20.0; }",
+            &dir,
+        );
+        let mut e = k.create_emitter("fierytrace", "").unwrap();
+        assert!(!e.is_playing());
+        e.play();
+        let mut out = vec![0.0f32; 256];
+        m.render(&mut out);
+        assert!(e.is_playing());
+        assert!(out.iter().any(|s| s.abs() > 0.1), "at origin = audible");
+
+        e.set_position(Vec3::new(100.0, 0.0, 0.0)); // beyond max
+        m.render(&mut out);
+        assert!(out.iter().all(|s| *s == 0.0), "moved out of range = silent");
+
+        e.set_position(Vec3::ZERO);
+        e.set_volume(0.5);
+        m.render(&mut out);
+        assert!(out.iter().any(|s| s.abs() > 0.05));
+
+        e.stop();
+        m.render(&mut out); // fade-out completes inside this block
+        m.render(&mut out);
+        assert!(!e.is_playing(), "stopped emitter has no live voices");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_shot_emitter_voice_expires_by_itself() {
+        let dir = temp_dir_with_wav("oneshot", 64); // 64 frames only
+        let (k, mut m) = kernel_with("effect blip { no3D; file \"sounds/tone.wav\"; }", &dir);
+        let mut e = k.create_emitter("blip", "").unwrap();
+        e.play();
+        let mut out = vec![0.0f32; 512];
+        m.render(&mut out); // source ends inside the block
+        assert!(!e.is_playing());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dropping_emitter_stops_its_voices() {
+        let dir = temp_dir_with_wav("dropstop", 4096);
+        let (k, mut m) = kernel_with(
+            "effect looped { repeat; no3D; file \"sounds/tone.wav\"; }",
+            &dir,
+        );
+        let mut e = k.create_emitter("looped", "").unwrap();
+        e.play();
+        let mut out = vec![0.0f32; 256];
+        m.render(&mut out);
+        drop(e); // sends StopEmitter
+        m.render(&mut out);
+        m.render(&mut out);
+        assert!(out.iter().all(|s| *s == 0.0), "voices faded out after drop");
     }
 }
