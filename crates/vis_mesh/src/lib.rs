@@ -9,4 +9,5 @@
 //! data (the original imports no DDRAW/D3D/GDI). See `recon/RECON.md`.
 
 pub mod geometry;
+pub mod mesh;
 pub mod skn2;
