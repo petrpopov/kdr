@@ -15,4 +15,5 @@ pub mod node;
 pub mod optionset;
 pub mod particles;
 pub mod piece;
+pub mod polygroup;
 pub mod shape;
