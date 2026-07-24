@@ -1,5 +1,6 @@
 //! Reusable cross-platform skinned shaped-window toolkit.
-//! Logic is safe Rust; `unsafe` is confined to `window` (the winit/softbuffer surface).
+//! Pure safe Rust: the `window` module presents through winit + wgpu (both safe APIs), so the
+//! crate contains no `unsafe` blocks anywhere.
 #![cfg_attr(not(feature = "cpal-audio"), forbid(unsafe_code))]
 
 pub mod app;

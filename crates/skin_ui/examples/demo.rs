@@ -2,7 +2,7 @@
 //! Run with: `cargo run -p skin_ui --example demo`
 //!
 //! Builds a tiny `SkinnedWindow<u8>` (a solid-color background, a triangle-shaped window
-//! mask, and a single button hotspot) and drives it through the real winit + softbuffer
+//! mask, and a single button hotspot) and drives it through the real winit + wgpu
 //! event loop. Clicking the hotspot prints the action and closes the window.
 use skin_ui::app::{Flow, SkinnedWindow};
 use skin_ui::audio::SilentPlayer;
