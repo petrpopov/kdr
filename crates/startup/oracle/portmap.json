@@ -1,0 +1,77 @@
+{
+  "module": "startup",
+  "kind": "executable",
+  "header": "NOT export-gated: StartUp.exe is an executable with no meaningful exports (nothing imports it — check_exports.py does not apply). This ledger instead maps recon target-FUNCTIONS (by RVA, from oracle/map/StartUp.json) → our Rust symbols → how each is verified. Recon backing: recon/RECON.md (Phase 0 idalib decompile); divergences: oracle/KNOWN_DIVERGENCES.md. The launcher is a data-driven MiST Land 'Universal Launcher' (VS2003 project LauncherA) configured for KDR by Launcher/profile.lsf + assets, linking ZERO engine DLLs (pure Win32/GDI + ADVAPI32 + WINMM + SHELL32). Ported cross-platform as two crates: skin_ui (reusable shaped-window toolkit) + startup (the launcher).",
+  "image_base": "0x400000",
+  "status": "ported: lsf tokenizer+parser+model, strres/tips (CP1251) loaders, install-probe + single-instance lock, launch resolve/perform + close flag, reg_export (.reg), profile→skin_ui wiring + main (+--export-reg). skin_ui: raster/shape/tga/text/audio/widget/app/window. Oracle: golden parse of the SHIPPED profile.lsf + build_smoke wiring gate + DEFERRED visual-fidelity gate (harness ready, reference screenshot deferred — CAPTURE.md).",
+  "functions": [
+    {
+      "orig": "sub_43BB70 / sub_43BDB0 (text file open + buffered CRLF→LF read)",
+      "rva": "0x3BB70 / 0x3BDB0",
+      "ours": "startup::lsf::parse (+ startup::lsf::token tokenizer, startup::lsf::model) reading profile.lsf; startup::strres + startup::tips for locale/*.txt",
+      "verified_by": "lsf_golden (tests/lsf_golden.rs: the SHIPPED Launcher/profile.lsf parses to its exact model — hotspots/rects/actions/animation/tips/registry key) + lsf/strres/tips unit tests",
+      "notes": "The original is a generic buffered text reader (CreateFileA + ReadFile, CRLF→LF unless binary). We read the whole file (std::fs) and decode CP1251 (strres::decode_cp1251), then tokenize + recursive-descent parse the brace-DSL (NOT ANTLR — profile.lsf is the launcher's own format, RECON §4)."
+    },
+    {
+      "orig": "sub_41A670 (hotspot launch action: ShellExecuteA open + close|execute flag)",
+      "rva": "0x1A670",
+      "ours": "startup::launch::{resolve, perform, should_close} (+ startup::app::default_aliases, on_action)",
+      "verified_by": "launch unit tests (url_stays_url, exe_maps_through_alias_and_base, empty_path_is_nothing, close_flags)",
+      "notes": "ShellExecuteA(NULL,\"open\",…) → open crate for http(s) URLs + std::process::Command for exes (detached, in workdir). Alias map kdgame.exe→kdr. this+56 close flag → Flow::Close (should_close). KNOWN_DIVERGENCES §5."
+    },
+    {
+      "orig": "sub_41CEF0 (skinned-window build: CreatePolygonRgn→CreateWindowExA→SetWindowRgn + child controls)",
+      "rva": "0x1CEF0",
+      "ours": "skin_ui::app::SkinnedWindow<A> (+ skin_ui::shape::Mask, skin_ui::widget::{Hotspot,SlideShow,TextPanel}) built by startup::app::build; presented by skin_ui::window::run",
+      "verified_by": "skin_ui app test (render_clips_to_mask) + build_smoke (tests/build_smoke.rs: shipped profile → SkinnedWindow, 6 hotspots wired, 556×487 bg, real TGA decode) + the DEFERRED visual gate (tests/visual_gate.rs, ready)",
+      "notes": "OS SetWindowRgn → transparent borderless winit window + polygon Mask clip in render(); hit-test uses the same polygon. KNOWN_DIVERGENCES §3. skin_ui::window::run drives the live winit+softbuffer event loop."
+    },
+    {
+      "orig": "sub_4146B0 (xregistry::open, RegOpenKeyA; hive pinned HKLM via sole caller sub_41D230)",
+      "rva": "0x146B0",
+      "ours": "startup::gate::InstallProbe / AssumeInstalled (read-side install check)",
+      "verified_by": "gate unit tests (assume_installed_default_true, marker_flags_not_installed)",
+      "notes": "Install-check = existence of HKLM\\SOFTWARE\\MiST land\\PowerOfLawMissions. Ported as a trait: AssumeInstalled (we ARE the install unless a marker file says otherwise); a Windows build can swap in a registry-reading impl. KNOWN_DIVERGENCES §1."
+    },
+    {
+      "orig": "sub_41B310 / sub_41B2F0 (xregistry::query, RegQueryValueExA reader + thiscall wrapper)",
+      "rva": "0x1B310 / 0x1B2F0",
+      "ours": "startup::gate::InstallProbe (existence check; value reads not needed cross-platform)",
+      "verified_by": "gate unit tests; value names (application/installator) are the no_run_if_present strres entries — see the single-instance note below",
+      "notes": "The original reads value names supplied dynamically by no_run_if_present (RECON §5). Cross-platform we do not read HKLM values; the install signal is key-existence and self-recurrence is the fs2 lock. KNOWN_DIVERGENCES §1/§4."
+    },
+    {
+      "orig": "sub_41AA70 (xregistry::enroll, RegSetValueExA REG_SZ) — DEAD in this build (zero callers)",
+      "rva": "0x1AA70",
+      "ours": "startup::reg_export::{build_reg, write_reg} + startup::main::export_reg (opt-in --export-reg)",
+      "verified_by": "reg_export tests (builds_valid_reg_with_escaping) + main test (export_reg_writes_hklm_install_file)",
+      "notes": "The original's write-path is compiled in but has ZERO callers (RECON §5) — StartUp never writes the registry. We emit an importable install.reg only on the explicit --export-reg flag (registry clean by default). KNOWN_DIVERGENCES §1."
+    },
+    {
+      "orig": "sub_414240 (xregistry destructor: RegCloseKey + teardown)",
+      "rva": "0x14240",
+      "ours": "(subsumed) Rust ownership / Drop — no explicit registry handle to close",
+      "verified_by": "n/a (RAII; no observable behavior)",
+      "notes": "The original RAII-closes the HKEY. Cross-platform we open no registry handle, so there is nothing to close; Rust ownership covers any file/lock handles."
+    },
+    {
+      "orig": "sub_41DA60 / sub_41D4A0 / sub_41D550 (WinMain init + message loop + cleanup; single-instance mutex)",
+      "rva": "0x1DA60 / 0x1D4A0 / 0x1D550",
+      "ours": "startup::main + startup::gate::SingleInstance (+ skin_ui::window::run for the event loop)",
+      "verified_by": "gate unit test (second_instance_blocked) + build (cargo build -p startup) + manual run (cargo run -p startup -- <Launcher dir>)",
+      "notes": "Named mutex CheckRecurrentStartForUniversalLauncher_… → cross-platform fs2 exclusive lock file (SingleInstance::acquire). GetMessageA/DispatchMessageA loop → skin_ui::window::run (winit ApplicationHandler). no_run_if_present EnumWindows title-match is Windows-only, NOT ported. KNOWN_DIVERGENCES §4."
+    },
+    {
+      "orig": "sub_41D230 (app-window+registry constructor: opens HKLM, RegisterClassExA, builds skin window, SetTimer 1000ms slideshow, PlaySoundA autorun.wav)",
+      "rva": "0x1D230",
+      "ours": "startup::app::build (assemble SkinnedWindow) + skin_ui::window::run (timer/slideshow + start sound) + skin_ui::audio::{SoundPlayer, CpalSoundPlayer}",
+      "verified_by": "build_smoke (wiring) + skin_ui audio tests (decodes_real_wav, silent_is_noop) + skin_ui widget test (slideshow_cycles)",
+      "notes": "Slideshow timer → skin_ui SlideShow advanced by the event loop; PlaySoundA(autorun.wav) → SoundPlayer::play_oneshot (CpalSoundPlayer = cpal+symphonia, SilentPlayer fallback when no device). Registry open here is the install check (see sub_4146B0). Tips-text rotation is the one MVP simplification — KNOWN_DIVERGENCES §6."
+    }
+  ],
+  "oracle": {
+    "golden_parser": "tests/lsf_golden.rs — the SHIPPED Launcher/profile.lsf parses to its exact typed model (hotspots, rects, actions, animation, tips, registry key). Env-gated on the game drive; the fixture is committed so it also runs offline.",
+    "build_smoke": "tests/build_smoke.rs — headless wiring gate: shipped profile → skin_ui::app::build → SkinnedWindow (6 hotspots, 556×487 background, real on-disk TGA decode) without running the GUI loop. Env-gated on the game drive.",
+    "visual_gate": "tests/visual_gate.rs — DEFERRED fidelity gate: renders the shipped profile offscreen and diffs (in-mask only, MAX_MEAN_DIFF=24.0) against a reference screenshot of the original under wine. Harness ready + green (skips with no reference); the reference PNG is deferred to a manual permissioned capture (oracle/CAPTURE.md). Mirrors the vis_mesh deferred-oracle convention."
+  }
+}

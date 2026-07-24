@@ -8,6 +8,9 @@ description = "KDR — the final linked game binary (aggregates every engine mod
 
 [[bin]]
 name = "kdr"
+# NOTE: the sibling `startup` crate (crates/startup, the StartUp.exe port) launches THIS `kdr`
+# binary via its alias map (kdgame.exe -> kdr) using std::process::Command — they are SEPARATE
+# binaries wired at runtime (spawn), NOT a compile-time dependency. Do not add a `startup` dep here.
 path = "src/main.rs"
 
 [dependencies]
