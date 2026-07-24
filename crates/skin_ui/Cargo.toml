@@ -1,0 +1,18 @@
+[package]
+name = "skin_ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — reusable cross-platform skinned shaped-window toolkit (CPU blitter on winit+softbuffer)"
+
+[features]
+default = ["cpal-audio"]
+cpal-audio = ["dep:cpal", "dep:symphonia"]
+
+[dependencies]
+winit.workspace = true
+softbuffer.workspace = true
+fontdue.workspace = true
+cpal = { workspace = true, optional = true }
+symphonia = { workspace = true, optional = true }
