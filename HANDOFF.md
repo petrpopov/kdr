@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-24 (Rust port; **mll_fs + mll_core + Storage + muffle ported & merged to `main`**; `mutual` absorbed into `Storage`; **`vis` PORTED** — the serializable `[Vis.*]` object model on Storage; **`vis_mesh` PORTED on branch `feat/vis_mesh`** — the runtime mesh + ray/OBB tracing built on `vis` (Mesh/MeshPiece/MeshState/MeshStateAnim/MeshMgr/AnimMgr), MASCEV04 loaders = pure reuse of `storage`+`vis`, 40 tests hermetic + synthetic-MASCEV04, ledger PASS 114→8, fmt/clippy clean; differential oracle DEFERRED to kdgame. **The whole engine data stack is now ported — NEXT = `kdgame` (exe), with `StartUp`.**)_
+_Updated: 2026-07-24 (Rust port; **mll_fs + mll_core + Storage + muffle + `vis` + `vis_mesh` ALL ported & MERGED + PUSHED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`). `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (Mesh/MeshPiece/MeshState/MeshStateAnim/MeshMgr/AnimMgr), MASCEV04 loaders = pure reuse of `storage`+`vis`, 40 tests hermetic + synthetic-MASCEV04, ledger PASS 114→8, fmt/clippy clean; differential oracle DEFERRED to kdgame (merge `e36c04a`). **The whole engine data stack is now ported & on `main` — NEXT = the executables: `StartUp.exe`, then `kdgame.exe`.**)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -43,7 +43,9 @@ no ABI constraint). **📖 Authoritative spec:**
   first-pass mll_fs merged at `94d7bd1`; the full oracle is `feat/mll_fs-oracle-full`.
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
-`main` clean/pushed with everything (Options C++ + mll_fs Rust + workspace).
+`main` clean/pushed with everything (Options C++ + the full Rust engine stack: mll_fs, mll_core,
+Storage, muffle, `vis`, `vis_mesh`). Current `main` = merge `e36c04a` (vis_mesh), pushed to origin.
+No open feature branches for the engine stack (feat/vis + feat/vis_mesh merged & deleted).
 
 ---
 
@@ -56,7 +58,7 @@ no ABI constraint). **📖 Authoritative spec:**
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below).
 
-### ✅ `vis_mesh` DONE (branch `feat/vis_mesh`) — NEXT = `kdgame` (exe)
+### ✅ `vis_mesh` DONE (merged to `main`, merge `e36c04a`, pushed) — NEXT = `kdgame` (exe)
 Ported to `crates/vis_mesh/` (pure safe Rust, `#![forbid(unsafe_code)]`, built on `crates/vis/` +
 `crates/storage/` + `crates/mll_core/`). The **runtime mesh + ray/OBB tracing layer** that consumes the
 serialized `[Vis.*]` geometry objects and turns them into a **posable, ray-traceable** model —
@@ -95,7 +97,7 @@ serialized `[Vis.*]` geometry objects and turns them into a **posable, ray-trace
   (`mll_fs`→`mll_core`→`Storage`→`vis`→`vis_mesh`, + `muffle`) is now ported** — the remaining work is
   the executables (`StartUp.exe`, then `kdgame.exe`).
 
-### ✅ `vis` DONE (branch `feat/vis`)
+### ✅ `vis` DONE (merged to `main`, merge `0029a8b`, pushed)
 Ported to `crates/vis/` (pure safe Rust, `#![forbid(unsafe_code)]`, on `crates/storage/`). **NOT a
 graphics renderer** — it is the **serializable `[Vis.*]` scene/geometry object model on `Storage`**
 ("Storage part 2"): the 13 concrete `PersistentBase` subclasses (`Node`, `Shape`, `Particles`,

@@ -1,8 +1,14 @@
 # KDR Port — Master Plan & Current Position
 
-_Last updated: 2026-07-23. Living document: the single place that answers "what are we porting, in
+_Last updated: 2026-07-24. Living document: the single place that answers "what are we porting, in
 what order, and where are we now?" Authoritative design: `superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`;
 canonical per-module flow: `00-canonical-module-flow.md`._
+
+> **Status (2026-07-24): the whole engine data stack is ported & on `main`, pushed.** All 6 engine
+> DLLs done (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`) + `mutual` absorbed. `vis`
+> merged at `0029a8b`, `vis_mesh` at `e36c04a` (both pushed; feature branches deleted). **NEXT = the
+> executables: `StartUp.exe`, then `kdgame.exe`** (kdgame also owns the `SKN2→MASCEV04` skin converter
+> that unblocks `vis_mesh`'s deferred differential oracle).
 
 ## Goal
 
@@ -161,8 +167,9 @@ kdgame   → everything
   `crates/vis_mesh/oracle/portmap.json`; divergences `crates/vis_mesh/oracle/KNOWN_DIVERGENCES.md`;
   recon `crates/vis_mesh/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
 - **Progress:** 6 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
-  `vis_mesh`); `mutual` absorbed. The whole engine data stack is now ported; next = the exe (`kdgame`,
-  with `StartUp`).
+  `vis_mesh`); `mutual` absorbed. **All merged + pushed to `main`** (`main` = merge `e36c04a`; `vis` was
+  `0029a8b`; feature branches deleted). The whole engine data stack is now ported; next = the
+  executables (`StartUp.exe`, then `kdgame.exe`).
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
