@@ -1,18 +1,48 @@
-//! Live winit + softbuffer surface + event loop. Thin glue: it translates winit input
+//! Live winit + wgpu surface + event loop. Thin glue: it translates winit input
 //! into `Hotspot` state transitions, runs the `SoundPlayer` on the resulting effects,
 //! invokes `on_action` when a hotspot fires, and presents `SkinnedWindow::render()`.
 //!
-//! softbuffer 0.4 exposes a fully-safe surface API (the raw handles come from
-//! `Rc<Window>` via `raw-window-handle` blanket impls), so this module needs no `unsafe`.
+//! We present through wgpu (not softbuffer) so the shaped skin gets a *true transparent
+//! surface*: softbuffer's macOS backend hardcodes `NoneSkipFirst` and ignores per-pixel
+//! alpha, painting our outside-mask `0x00000000` pixels as opaque black. wgpu instead
+//! configures the surface with a composite `alpha_mode`, so the OS compositor honours the
+//! canvas alpha and the window reads as a real cut-out shape. wgpu's `create_surface` takes
+//! an owned `Arc<Window>` (a `'static` window handle via `raw-window-handle` blanket impls)
+//! and returns a `Result`, so this module still needs no `unsafe`.
 use crate::app::{Flow, SkinnedWindow};
 use crate::audio::SoundPlayer;
 use crate::text::TextRenderer;
-use std::num::NonZeroU32;
-use std::rc::Rc;
+use std::sync::Arc;
+use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
+
+/// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface
+/// `alpha_mode`), so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the
+/// canvas colour by alpha when the chosen `alpha_mode` is `PreMultiplied`.
+const SHADER: &str = r#"
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> premultiply: u32;
+struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
+    var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
+    let xy = p[vi];
+    var o: VsOut;
+    o.pos = vec4<f32>(xy, 0.0, 1.0);
+    o.uv = vec2<f32>((xy.x + 1.0) * 0.5, (1.0 - xy.y) * 0.5); // texture origin top-left
+    return o;
+}
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    let c = textureSample(tex, samp, in.uv);
+    if (premultiply == 1u) { return vec4<f32>(c.rgb * c.a, c.a); }
+    return c;
+}
+"#;
 
 /// Open the skinned window and run the event loop until a fired action returns `Flow::Close`
 /// (or the OS requests close). Blocks the calling thread.
@@ -36,9 +66,23 @@ pub fn run<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow>(
     event_loop.run_app(&mut app).expect("run");
 }
 
+/// All persistent wgpu state for the presentation path. The `texture` is `w×h` (the skin
+/// size); every frame we upload the composited canvas into it and blit it fullscreen.
 struct Gfx {
-    window: Rc<Window>,
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    texture: wgpu::Texture,
+    // Kept alive for the lifetime of the surface; the bind group already refers to them
+    // internally, so they're not read again after setup.
+    #[allow(dead_code)]
+    sampler: wgpu::Sampler,
+    #[allow(dead_code)]
+    uniform_buffer: wgpu::Buffer,
 }
 
 struct Driver<A, S, F> {
@@ -61,16 +105,214 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             .with_resizable(false)
             .with_title(self.win.title.clone())
             .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
-        let window = Rc::new(el.create_window(attrs).expect("window"));
-        let context = softbuffer::Context::new(window.clone()).expect("ctx");
-        let mut surface = softbuffer::Surface::new(&context, window.clone()).expect("surface");
-        surface
-            .resize(
-                NonZeroU32::new(w.max(1)).unwrap(),
-                NonZeroU32::new(h.max(1)).unwrap(),
-            )
-            .unwrap();
-        self.gfx = Some(Gfx { window, surface });
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+
+        // ---- wgpu init (block on the async adapter/device requests) ----
+        let instance = wgpu::Instance::default();
+        let surface = instance
+            .create_surface(window.clone())
+            .expect("create_surface");
+        let (adapter, device, queue) = pollster::block_on(async {
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::default(),
+                    force_fallback_adapter: false,
+                    compatible_surface: Some(&surface),
+                })
+                .await
+                .expect("no wgpu adapter");
+            let (device, queue) = adapter
+                .request_device(
+                    &wgpu::DeviceDescriptor {
+                        label: Some("skin_ui"),
+                        required_features: wgpu::Features::empty(),
+                        required_limits: wgpu::Limits::downlevel_defaults(),
+                        memory_hints: wgpu::MemoryHints::default(),
+                    },
+                    None,
+                )
+                .await
+                .expect("no wgpu device");
+            (adapter, device, queue)
+        });
+
+        // Surface config: size = actual physical inner size (matches the window on any DPI).
+        let size = window.inner_size();
+        let (sw, sh) = (size.width.max(1), size.height.max(1));
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
+            .unwrap_or(caps.formats[0]);
+        // Crux of the fix: pick a composite alpha_mode so the compositor honours our alpha.
+        // Our canvas is STRAIGHT alpha → prefer PostMultiplied (no pre-multiply needed).
+        let (alpha_mode, premultiply) = if caps
+            .alpha_modes
+            .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
+        {
+            (wgpu::CompositeAlphaMode::PostMultiplied, 0u32)
+        } else if caps
+            .alpha_modes
+            .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+        {
+            (wgpu::CompositeAlphaMode::PreMultiplied, 1u32)
+        } else {
+            // Likely Opaque only → transparency won't engage; report it below.
+            (caps.alpha_modes[0], 0u32)
+        };
+        eprintln!(
+            "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
+             (available alpha_modes={:?})",
+            caps.alpha_modes
+        );
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: sw,
+            height: sh,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode,
+            view_formats: vec![],
+        };
+        surface.configure(&device, &config);
+
+        // ---- Skin texture (w×h), sampler, uniform, bind group, pipeline ----
+        let tex_format = if format.is_srgb() {
+            wgpu::TextureFormat::Bgra8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Bgra8Unorm
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("skin"),
+            size: wgpu::Extent3d {
+                width: w.max(1),
+                height: h.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: tex_format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("skin"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        // 16-byte padded uniform holding the premultiply flag in its first word.
+        let mut uni_bytes = premultiply.to_le_bytes().to_vec();
+        uni_bytes.resize(16, 0);
+        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("premultiply"),
+            contents: &uni_bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("skin"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("skin"),
+            layout: &bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+            ],
+        });
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("skin"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("skin"),
+            bind_group_layouts: &[&bgl],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("skin"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: "vs",
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: "fs",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        self.gfx = Some(Gfx {
+            window,
+            surface,
+            device,
+            queue,
+            config,
+            pipeline,
+            bind_group,
+            texture,
+            sampler,
+            uniform_buffer,
+        });
         if !self.started {
             self.started = true;
             if let Some(p) = &self.win.start_sound {
@@ -82,6 +324,14 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(g) = &mut self.gfx {
+                    g.config.width = size.width.max(1);
+                    g.config.height = size.height.max(1);
+                    g.surface.configure(&g.device, &g.config);
+                    g.window.request_redraw();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as i32, position.y as i32);
                 self.dispatch_move();
@@ -160,11 +410,76 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
         if let Some(g) = &mut self.gfx {
-            let mut buf = g.surface.buffer_mut().unwrap();
-            // Surface + frame are both sized to the background dimensions, so lengths match.
-            // Pixels are 0xAARRGGBB, exactly what softbuffer expects.
-            buf.copy_from_slice(&frame.px);
-            buf.present().unwrap();
+            // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
+            // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
+            let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
+            g.queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &g.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &bytes,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(frame.w * 4),
+                    rows_per_image: Some(frame.h),
+                },
+                wgpu::Extent3d {
+                    width: frame.w,
+                    height: frame.h,
+                    depth_or_array_layers: 1,
+                },
+            );
+
+            let output = match g.surface.get_current_texture() {
+                Ok(o) => o,
+                Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                    g.surface.configure(&g.device, &g.config);
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("skin_ui/wgpu: surface error: {e:?}");
+                    return;
+                }
+            };
+            let view = output
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            let mut encoder = g
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("skin"),
+                });
+            {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("skin"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            // Clear to fully transparent so any pixel the triangle doesn't
+                            // cover stays see-through.
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                rpass.set_pipeline(&g.pipeline);
+                rpass.set_bind_group(0, &g.bind_group, &[]);
+                rpass.draw(0..3, 0..1);
+            }
+            g.queue.submit(std::iter::once(encoder.finish()));
+            output.present();
         }
     }
 }
