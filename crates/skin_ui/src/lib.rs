@@ -2,12 +2,12 @@
 //! Logic is safe Rust; `unsafe` is confined to `window` (the winit/softbuffer surface).
 #![cfg_attr(not(feature = "cpal-audio"), forbid(unsafe_code))]
 
-pub mod raster;
-pub mod shape;
-pub mod tga;
-pub mod text;
-pub mod widget;
+pub mod app;
 #[cfg(feature = "cpal-audio")]
 pub mod audio;
+pub mod raster;
+pub mod shape;
+pub mod text;
+pub mod tga;
+pub mod widget;
 pub mod window;
-pub mod app;
