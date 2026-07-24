@@ -1,6 +1,6 @@
 # kdgame Milestone 1 — "boot → intro films → main menu" Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A runnable cross-platform `kdr` binary that reproduces the original kdgame.exe boot flow — single-instance guard → `system.cfg` load → winit/wgpu window → intro films (`pub_logo→mist_logo→intro`, skippable, honouring `-nointro`/`-nofilms`) → the real data-driven main menu (`interface/MainMenu.txt`) with buttons, looping video decorations and tip-of-the-day — plus native and custom launch flags. Gameplay is deferred (the `game` button stops at "would load h_house").
 
@@ -68,7 +68,7 @@ dir. Tests read them via an env-gated path constant and **skip cleanly** when th
 - Create: `crates/kdgame/src/lib.rs`
 - Create: `crates/kdgame/src/core/mod.rs`
 
-- [ ] **Step 1: Write `crates/kdgame/Cargo.toml`**
+- [x] **Step 1: Write `crates/kdgame/Cargo.toml`**
 
 ```toml
 [package]
@@ -90,7 +90,7 @@ fs2 = "0.4"
 # (real-data golden tests read from the game dir; no extra deps)
 ```
 
-- [ ] **Step 2: Write `crates/kdgame/src/lib.rs`**
+- [x] **Step 2: Write `crates/kdgame/src/lib.rs`**
 
 ```rust
 //! kdgame — the KDR/ВЗ:ПИ 1.64 engine host, ported cross-platform.
@@ -107,7 +107,7 @@ pub fn run() -> i32 {
 }
 ```
 
-- [ ] **Step 3: Write `crates/kdgame/src/core/mod.rs`**
+- [x] **Step 3: Write `crates/kdgame/src/core/mod.rs`**
 
 ```rust
 //! Platform-free game-host logic — no windowing, GPU, or codec deps. Oracle-tested on macOS.
@@ -119,7 +119,7 @@ pub mod config;
 pub mod menu;
 ```
 
-- [ ] **Step 4: Create empty module files so the crate compiles**
+- [x] **Step 4: Create empty module files so the crate compiles**
 
 Create `crates/kdgame/src/core/cli.rs`, `config.rs`, `menu.rs`, `boot.rs` each containing only a
 line comment (filled by later tasks), and `crates/kdgame/src/shell/mod.rs`:
@@ -133,7 +133,7 @@ pub mod scenes;
 
 Create `crates/kdgame/src/shell/app.rs`, `instance.rs`, `scenes.rs` as empty stubs (line comment).
 
-- [ ] **Step 5: Verify it does NOT build yet (video crate missing)**
+- [x] **Step 5: Verify it does NOT build yet (video crate missing)**
 
 Run: `cargo build -p kdgame`
 Expected: FAIL — `video` path dependency doesn't exist. That is fixed in Task 0.2; proceed.
@@ -145,7 +145,7 @@ Expected: FAIL — `video` path dependency doesn't exist. That is fixed in Task 
 - Create: `crates/skin_ui/src/scene.rs` (the `FrameSource` trait lives here so skin_ui stays codec-free)
 - Modify: `crates/skin_ui/src/lib.rs`
 
-- [ ] **Step 1: Add `FrameSource` + video-less scene primitives to `crates/skin_ui/src/scene.rs`**
+- [x] **Step 1: Add `FrameSource` + video-less scene primitives to `crates/skin_ui/src/scene.rs`**
 
 ```rust
 //! Generic scene driver + a codec-agnostic frame source. skin_ui knows nothing about H.264/Bink;
@@ -200,11 +200,11 @@ pub trait Scene {
 }
 ```
 
-- [ ] **Step 2: Register the module in `crates/skin_ui/src/lib.rs`**
+- [x] **Step 2: Register the module in `crates/skin_ui/src/lib.rs`**
 
 Add `pub mod scene;` after `pub mod raster;`.
 
-- [ ] **Step 3: Write `crates/video/Cargo.toml`**
+- [x] **Step 3: Write `crates/video/Cargo.toml`**
 
 ```toml
 [package]
@@ -223,7 +223,7 @@ openh264 = "0.6"
 [dev-dependencies]
 ```
 
-- [ ] **Step 4: Write `crates/video/src/lib.rs` (stub the backend module)**
+- [x] **Step 4: Write `crates/video/src/lib.rs` (stub the backend module)**
 
 ```rust
 //! Video playback: demux MP4 (symphonia) + decode H.264 (openh264), presented via
@@ -233,18 +233,18 @@ pub mod openh264_source;
 pub use openh264_source::Openh264Source;
 ```
 
-- [ ] **Step 5: Stub `crates/video/src/openh264_source.rs` so the crate builds**
+- [x] **Step 5: Stub `crates/video/src/openh264_source.rs` so the crate builds**
 
 ```rust
 //! (Filled in Phase 6.) Placeholder that satisfies the module path.
 ```
 
-- [ ] **Step 6: Verify the workspace builds**
+- [x] **Step 6: Verify the workspace builds**
 
 Run: `cargo build -p skin_ui -p video -p kdgame`
 Expected: PASS (all three compile; `run()` returns 0, scene module present, video crate empty backend).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/kdgame crates/video crates/skin_ui/src/scene.rs crates/skin_ui/src/lib.rs
@@ -261,7 +261,7 @@ git commit -m "feat(kdgame): scaffold kdgame lib + video crate + skin_ui Scene/F
 - Modify: `crates/kdgame/src/core/cli.rs`
 - Test: in-file `#[cfg(test)]`
 
-- [ ] **Step 1: Write the failing test** (put at the bottom of `cli.rs`)
+- [x] **Step 1: Write the failing test** (put at the bottom of `cli.rs`)
 
 ```rust
 #[cfg(test)]
@@ -312,12 +312,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `cargo test -p kdgame cli:: -- --nocapture`
 Expected: FAIL — `LaunchOptions` undefined.
 
-- [ ] **Step 3: Write the implementation** (top of `cli.rs`)
+- [x] **Step 3: Write the implementation** (top of `cli.rs`)
 
 ```rust
 //! Command-line parsing → `LaunchOptions`. Faithful to kdgame.exe's `sub_43D2D0(flag)` "is-present"
@@ -365,12 +365,12 @@ impl LaunchOptions {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `cargo test -p kdgame cli:: -- --nocapture`
 Expected: PASS (7 tests).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kdgame/src/core/cli.rs
@@ -386,7 +386,7 @@ git commit -m "feat(kdgame): core::cli — LaunchOptions argv parser (native + c
 **Files:**
 - Modify: `crates/kdgame/src/core/config.rs`
 
-- [ ] **Step 1: Write the failing test** (bottom of `config.rs`)
+- [x] **Step 1: Write the failing test** (bottom of `config.rs`)
 
 ```rust
 #[cfg(test)]
@@ -431,12 +431,12 @@ system.sound.volume 100
 }
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `cargo test -p kdgame config:: `
 Expected: FAIL — `SystemConfig` undefined.
 
-- [ ] **Step 3: Write the implementation** (top of `config.rs`)
+- [x] **Step 3: Write the implementation** (top of `config.rs`)
 
 ```rust
 //! Reader for `<base>/system.cfg` — the engine's dotted-key settings registry
@@ -517,12 +517,12 @@ impl SystemConfig {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `cargo test -p kdgame config:: `
 Expected: PASS (4 tests).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kdgame/src/core/config.rs
@@ -544,7 +544,7 @@ git commit -m "feat(kdgame): core::config — system.cfg dotted-key reader + vid
 **Files:**
 - Modify: `crates/kdgame/src/core/menu.rs`
 
-- [ ] **Step 1: Write the failing test** (bottom of `menu.rs`)
+- [x] **Step 1: Write the failing test** (bottom of `menu.rs`)
 
 ```rust
 #[cfg(test)]
@@ -600,12 +600,12 @@ rain\twidget\t172,120,626,553\tbinks-kdr/rain.bik\t\t\t\t\t\t\t
 }
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `cargo test -p kdgame menu:: `
 Expected: FAIL — `Screen`/`Region`/`WidgetKind` undefined.
 
-- [ ] **Step 3: Write the implementation** (top of `menu.rs`)
+- [x] **Step 3: Write the implementation** (top of `menu.rs`)
 
 ```rust
 //! Parser + model for the engine's tab-separated menu/screen tables
@@ -737,12 +737,12 @@ impl Screen {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `cargo test -p kdgame menu:: `
 Expected: PASS (4 tests).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kdgame/src/core/menu.rs
@@ -758,7 +758,7 @@ git commit -m "feat(kdgame): core::menu — tab-separated Screen/Widget table pa
 **Files:**
 - Modify: `crates/kdgame/src/core/boot.rs`
 
-- [ ] **Step 1: Write the failing test** (bottom of `boot.rs`)
+- [x] **Step 1: Write the failing test** (bottom of `boot.rs`)
 
 ```rust
 #[cfg(test)]
@@ -808,12 +808,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `cargo test -p kdgame boot:: `
 Expected: FAIL — `BootPlan`/`Route`/`MenuAction`/`next_menu` undefined.
 
-- [ ] **Step 3: Write the implementation** (top of `boot.rs`)
+- [x] **Step 3: Write the implementation** (top of `boot.rs`)
 
 ```rust
 //! The boot plan and menu-transition rules — pure logic mirroring kdgame.exe's boot branching
@@ -886,17 +886,17 @@ pub fn next_menu(_current: &str, action: MenuAction) -> Transition {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `cargo test -p kdgame boot:: `
 Expected: PASS (6 tests).
 
-- [ ] **Step 5: Verify the whole core builds clean & the workspace is green**
+- [x] **Step 5: Verify the whole core builds clean & the workspace is green**
 
 Run: `cargo test -p kdgame && cargo clippy -p kdgame --all-targets -- -D warnings`
 Expected: PASS (all core unit tests; no clippy warnings).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/kdgame/src/core/boot.rs
@@ -916,7 +916,7 @@ the SAME wgpu path). We extract the wgpu setup so both share it, then add `run_s
 **Files:**
 - Modify: `crates/skin_ui/src/window.rs`
 
-- [ ] **Step 1: Extract a free function**
+- [x] **Step 1: Extract a free function**
 
 In `window.rs`, move the body of `Driver::resumed` that builds the wgpu objects (everything from
 `let instance = wgpu::Instance::default();` through constructing `Gfx { ... }`) into a new free
@@ -931,7 +931,7 @@ fn create_gfx(window: std::sync::Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
 }
 ```
 
-- [ ] **Step 2: Call it from `Driver::resumed`**
+- [x] **Step 2: Call it from `Driver::resumed`**
 
 Replace the moved block in `Driver::resumed` with:
 
@@ -959,13 +959,13 @@ if !self.started {
 }
 ```
 
-- [ ] **Step 3: Verify unchanged behaviour**
+- [x] **Step 3: Verify unchanged behaviour**
 
 Run: `cargo build -p skin_ui && cargo run -p startup` (if the game dir is present)
 Expected: the launcher window still opens exactly as before (this is a pure refactor).
 If the drive is absent, `cargo build -p skin_ui` PASS is sufficient.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/skin_ui/src/window.rs
@@ -977,7 +977,7 @@ git commit -m "refactor(skin_ui): extract create_gfx() from Driver::resumed (no 
 **Files:**
 - Modify: `crates/skin_ui/src/window.rs`
 
-- [ ] **Step 1: Add the scene driver + entry point** (append to `window.rs`)
+- [x] **Step 1: Add the scene driver + entry point** (append to `window.rs`)
 
 ```rust
 use crate::scene::{Scene, SceneCmd, SceneCtx, UiEvent};
@@ -1119,7 +1119,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneDriver<S> {
 }
 ```
 
-- [ ] **Step 2: Extract `present_canvas` helper**
+- [x] **Step 2: Extract `present_canvas` helper**
 
 Refactor the body of `Driver::present` (the part after `let frame = ...`) into a free function so
 `SceneDriver` reuses it:
@@ -1133,12 +1133,12 @@ fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
 ```
 and have `Driver::present` call `present_canvas(self.gfx.as_mut(), &self.win.render(&self.text))`.
 
-- [ ] **Step 3: Build**
+- [x] **Step 3: Build**
 
 Run: `cargo build -p skin_ui`
 Expected: PASS. (Runtime verification of `run_scenes` happens via the kdgame smoke in Phase 8.)
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/skin_ui/src/window.rs
@@ -1160,7 +1160,7 @@ or AAC decoder needed on desktop. A web target later transcodes an `.mp4` varian
 **Files:**
 - Create: `tools/transcode_videos.sh`
 
-- [ ] **Step 1: Write the script**
+- [x] **Step 1: Write the script**
 
 ```bash
 #!/usr/bin/env bash
@@ -1183,12 +1183,12 @@ done
 echo "done — .h264/.ogg written beside the .bik files"
 ```
 
-- [ ] **Step 2: Make it executable + run it once (you, on your Mac)**
+- [x] **Step 2: Make it executable + run it once (you, on your Mac)**
 
 Run: `chmod +x tools/transcode_videos.sh && GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster tools/transcode_videos.sh`
 Expected: `.h264` + `.ogg` appear beside the `.bik`s. (Requires ffmpeg: `brew install ffmpeg`.)
 
-- [ ] **Step 3: Commit (script only — never the videos)**
+- [x] **Step 3: Commit (script only — never the videos)**
 
 ```bash
 git add tools/transcode_videos.sh
@@ -1200,7 +1200,7 @@ git commit -m "chore(video): offline ffmpeg .bik → H.264 Annex-B + OGG transco
 **Files:**
 - Modify: `crates/video/src/openh264_source.rs`
 
-- [ ] **Step 1: Spike — prove openh264 decodes one transcoded frame**
+- [x] **Step 1: Spike — prove openh264 decodes one transcoded frame**
 
 Add a temporary `examples/spike.rs` in `crates/video` that reads a `.h264` file, feeds it to
 `openh264::decoder::Decoder`, and prints the first decoded frame's dimensions. Confirm the exact
@@ -1210,7 +1210,7 @@ the code in Step 3 to match. Run:
 `cargo run -p video --example spike -- /Volumes/T7/Games/ParadiseCrackedRemaster/Video/intro.h264`
 Expected: prints e.g. `frame 0: 800x600`. Delete the example after (or keep as `#[ignore]`d doc).
 
-- [ ] **Step 2: Write the failing test** (bottom of `openh264_source.rs`)
+- [x] **Step 2: Write the failing test** (bottom of `openh264_source.rs`)
 
 ```rust
 #[cfg(test)]
@@ -1241,7 +1241,7 @@ mod tests {
 }
 ```
 
-- [ ] **Step 3: Implement `Openh264Source`** (top of `openh264_source.rs`)
+- [x] **Step 3: Implement `Openh264Source`** (top of `openh264_source.rs`)
 
 ```rust
 //! Decode an Annex-B H.264 elementary stream to RGBA frames, exposed as `skin_ui::scene::FrameSource`.
@@ -1341,13 +1341,13 @@ Also create `crates/video/src/annexb.rs` with the start-code splitter (`pub fn a
 Vec<Vec<u8>>` grouping SPS/PPS + each VCL NAL) and `pub mod annexb;` in `lib.rs`. Unit-test the
 splitter on a synthetic buffer (`00 00 01 <nal> 00 00 01 <nal>` → 2 units).
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cargo test -p video`
 Expected: PASS — the splitter unit test always; `decodes_frames_with_stable_dimensions` passes when
 the `.h264` asset exists, skips otherwise.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/video/src
@@ -1368,7 +1368,7 @@ git commit -m "feat(video): Openh264Source — Annex-B H.264 → RGBA FrameSourc
 **Files:**
 - Modify: `crates/skin_ui/src/scene.rs`
 
-- [ ] **Step 1: Write the failing test** (bottom of `scene.rs`)
+- [x] **Step 1: Write the failing test** (bottom of `scene.rs`)
 
 ```rust
 #[cfg(test)]
@@ -1396,12 +1396,12 @@ mod widget_tests {
 }
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `cargo test -p skin_ui widget_tests::`
 Expected: FAIL — `VideoWidget` undefined.
 
-- [ ] **Step 3: Implement `VideoWidget`** (append to `scene.rs`)
+- [x] **Step 3: Implement `VideoWidget`** (append to `scene.rs`)
 
 ```rust
 /// A looping/one-shot video decoration bound to a region. Holds a `FrameSource`, keeps the latest
@@ -1445,12 +1445,12 @@ impl VideoWidget {
 (If `Canvas` has no `blit_opaque` for arbitrary-size regions clipped to the target, use the existing
 `blit_opaque`/`blit_alpha` from `raster.rs`; verify the method names when wiring.)
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `cargo test -p skin_ui widget_tests::`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/skin_ui/src/scene.rs
@@ -1462,7 +1462,7 @@ git commit -m "feat(skin_ui): VideoWidget — region-bound FrameSource composito
 **Files:**
 - Modify: `crates/kdgame/src/shell/instance.rs`
 
-- [ ] **Step 1: Implement** (mirrors `startup`'s `fs2` lock; the original used a named mutex
+- [x] **Step 1: Implement** (mirrors `startup`'s `fs2` lock; the original used a named mutex
 `CheckExistInstanceForPowerOfLaw`)
 
 ```rust
@@ -1484,7 +1484,7 @@ impl InstanceGuard {
 }
 ```
 
-- [ ] **Step 2: Add `fs2` smoke test** (bottom of `instance.rs`)
+- [x] **Step 2: Add `fs2` smoke test** (bottom of `instance.rs`)
 
 ```rust
 #[cfg(test)]
@@ -1498,7 +1498,7 @@ mod tests {
 }
 ```
 
-- [ ] **Step 3: Run & commit**
+- [x] **Step 3: Run & commit**
 
 Run: `cargo test -p kdgame instance::`
 Expected: PASS.
@@ -1512,7 +1512,7 @@ git commit -m "feat(kdgame): shell::instance — single-instance lock file"
 **Files:**
 - Modify: `crates/kdgame/src/shell/scenes.rs`
 
-- [ ] **Step 1: Implement path resolution + a menu-scene builder skeleton**
+- [x] **Step 1: Implement path resolution + a menu-scene builder skeleton**
 
 ```rust
 //! Boot/menu scenes built on skin_ui + video. Resolves the game's asset layout and turns
@@ -1555,12 +1555,12 @@ impl Assets {
 }
 ```
 
-- [ ] **Step 2: Build**
+- [x] **Step 2: Build**
 
 Run: `cargo build -p kdgame`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/kdgame/src/shell/scenes.rs
@@ -1572,7 +1572,7 @@ git commit -m "feat(kdgame): shell::scenes — Assets path resolution"
 **Files:**
 - Modify: `crates/kdgame/src/shell/scenes.rs`
 
-- [ ] **Step 1: Write the failing test** (bottom of `scenes.rs`) — logic-only, no window
+- [x] **Step 1: Write the failing test** (bottom of `scenes.rs`) — logic-only, no window
 
 ```rust
 #[cfg(test)]
@@ -1602,7 +1602,7 @@ mod tests {
 ```
 (Provide a `make_menu_stub()` returning a boxed no-op `Scene` for the test — a tiny `struct EmptyScene; impl Scene { fn render(...) -> Canvas { Canvas::new(800,600) } }`.)
 
-- [ ] **Step 2: Implement `FilmScene`** (append to `scenes.rs`)
+- [x] **Step 2: Implement `FilmScene`** (append to `scenes.rs`)
 
 ```rust
 /// Plays a queue of video sources full-screen; skippable on any key/mouse; switches to `next` when
@@ -1650,7 +1650,7 @@ impl Scene for FilmScene {
 }
 ```
 
-- [ ] **Step 3: Run & commit**
+- [x] **Step 3: Run & commit**
 
 Run: `cargo test -p kdgame scenes::tests::film_scene_switches_when_queue_drains`
 Expected: PASS.
@@ -1664,7 +1664,7 @@ git commit -m "feat(kdgame): FilmScene — full-screen skippable film queue"
 **Files:**
 - Modify: `crates/kdgame/src/shell/scenes.rs`
 
-- [ ] **Step 1: Implement `MenuScene`** (append)
+- [x] **Step 1: Implement `MenuScene`** (append)
 
 ```rust
 /// One interactive menu screen (background + video decorations + buttons + tip). Sub-screens are
@@ -1796,7 +1796,7 @@ fn make_hotspot(assets: &Assets, w: &Widget, images: &[String; 3], action: MenuA
 > placeholders above — replace those with `self.mouse.0/.1`. (This is called out so the engineer
 > wires state, not globals.)
 
-- [ ] **Step 2: Add a headless MenuScene transition test**
+- [x] **Step 2: Add a headless MenuScene transition test**
 
 ```rust
 #[test]
@@ -1810,7 +1810,7 @@ fn menu_scene_exit_quits() {
 }
 ```
 
-- [ ] **Step 3: Run & commit**
+- [x] **Step 3: Run & commit**
 
 Run: `cargo test -p kdgame scenes::`
 Expected: PASS.
@@ -1825,7 +1825,7 @@ git commit -m "feat(kdgame): MenuScene — data-driven screen with buttons + vid
 - Modify: `crates/kdgame/src/shell/app.rs`, `crates/kdgame/src/lib.rs`
 - Modify: `crates/game/Cargo.toml`, `crates/game/src/main.rs`
 
-- [ ] **Step 1: Implement `shell::app::run`**
+- [x] **Step 1: Implement `shell::app::run`**
 
 ```rust
 //! Boot orchestration: guard → config → build the initial scene from the boot plan → run_scenes.
@@ -1881,7 +1881,7 @@ pub fn run() -> i32 {
 }
 ```
 
-- [ ] **Step 2: Point `kdgame::run()` at it** — edit `crates/kdgame/src/lib.rs`:
+- [x] **Step 2: Point `kdgame::run()` at it** — edit `crates/kdgame/src/lib.rs`:
 
 ```rust
 pub fn run() -> i32 {
@@ -1889,7 +1889,7 @@ pub fn run() -> i32 {
 }
 ```
 
-- [ ] **Step 3: Wire the `kdr` binary** — edit `crates/game/Cargo.toml` dependencies:
+- [x] **Step 3: Wire the `kdr` binary** — edit `crates/game/Cargo.toml` dependencies:
 
 ```toml
 [dependencies]
@@ -1903,18 +1903,18 @@ fn main() {
 }
 ```
 
-- [ ] **Step 4: Build the whole thing**
+- [x] **Step 4: Build the whole thing**
 
 Run: `cargo build -p kdr-game`
 Expected: PASS (the `kdr` binary links kdgame + skin_ui + video).
 
-- [ ] **Step 5: Manual smoke (you, on your Mac — needs the transcoded assets)**
+- [x] **Step 5: Manual smoke (you, on your Mac — needs the transcoded assets)**
 
 Run: `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game`
 Expected: window opens → films play (skippable) → main menu with background, animated video panels,
 working hover/press on buttons. `... -- -nointro` skips straight to the menu.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/kdgame/src/shell/app.rs crates/kdgame/src/lib.rs crates/game
@@ -1930,7 +1930,7 @@ git commit -m "feat(kdgame): shell::app::run — boot→films→menu wired into 
 **Files:**
 - Create: `crates/kdgame/tests/menu_golden.rs`, `crates/kdgame/tests/config_golden.rs`, `crates/kdgame/tests/build_smoke.rs`
 
-- [ ] **Step 1: `menu_golden.rs`** — parse the SHIPPED screens and assert exact structure
+- [x] **Step 1: `menu_golden.rs`** — parse the SHIPPED screens and assert exact structure
 
 ```rust
 //! Golden parse of the shipped interface TSV screens. Env-gated on the game dir; skips otherwise.
@@ -1965,7 +1965,7 @@ fn sabotage_region() {
 }
 ```
 
-- [ ] **Step 2: `config_golden.rs`** — parse a real/representative `system.cfg`
+- [x] **Step 2: `config_golden.rs`** — parse a real/representative `system.cfg`
 
 ```rust
 //! Golden system.cfg parse. If no real system.cfg exists yet, this uses a representative fixture
@@ -1988,7 +1988,7 @@ fn real_system_cfg_if_present() {
 }
 ```
 
-- [ ] **Step 3: `build_smoke.rs`** — headless wiring (no window)
+- [x] **Step 3: `build_smoke.rs`** — headless wiring (no window)
 
 ```rust
 //! Headless wiring gate: every milestone screen loads and its referenced assets resolve, without
@@ -2016,13 +2016,13 @@ fn main_menu_assets_resolve() {
 }
 ```
 
-- [ ] **Step 4: Run**
+- [x] **Step 4: Run**
 
 Run: `cargo test -p kdgame --test menu_golden --test config_golden --test build_smoke`
 Expected: PASS (real-data tests pass with the drive mounted; skip cleanly without it; sabotage +
 representative tests always run).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kdgame/tests
@@ -2034,7 +2034,7 @@ git commit -m "test(kdgame): golden TSV/config parse + headless build_smoke (rea
 **Files:**
 - Create: `crates/kdgame/tests/visual_gate.rs`, `crates/kdgame/oracle/portmap.json`, `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, `crates/kdgame/oracle/CAPTURE.md`
 
-- [ ] **Step 1: `visual_gate.rs`** (deferred; mirrors startup/vis_mesh)
+- [x] **Step 1: `visual_gate.rs`** (deferred; mirrors startup/vis_mesh)
 
 ```rust
 //! DEFERRED visual-fidelity gate: compares a rendered MainMenu frame against a reference screenshot
@@ -2052,7 +2052,7 @@ fn menu_matches_reference_when_present() {
 }
 ```
 
-- [ ] **Step 2: `oracle/portmap.json`** — recon fn → Rust symbol → verification (not export-gated; exe)
+- [x] **Step 2: `oracle/portmap.json`** — recon fn → Rust symbol → verification (not export-gated; exe)
 
 ```json
 {
@@ -2072,7 +2072,7 @@ fn menu_matches_reference_when_present() {
 }
 ```
 
-- [ ] **Step 3: `oracle/KNOWN_DIVERGENCES.md`** — document assumptions to confirm
+- [x] **Step 3: `oracle/KNOWN_DIVERGENCES.md`** — document assumptions to confirm
 
 ```markdown
 # kdgame Milestone 1 — Known Divergences / Assumptions
@@ -2091,7 +2091,7 @@ fn menu_matches_reference_when_present() {
   the menu.
 ```
 
-- [ ] **Step 4: `oracle/CAPTURE.md`** — the deferred visual-gate recipe (wine screenshot of the real menu)
+- [x] **Step 4: `oracle/CAPTURE.md`** — the deferred visual-gate recipe (wine screenshot of the real menu)
 
 ```markdown
 # Capturing the reference main-menu screenshot (deferred visual gate)
@@ -2102,7 +2102,7 @@ appear (`-nointro`), screenshot the 800×600 client area, save as
 (Mirrors crates/startup/oracle/CAPTURE.md.)
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kdgame/tests/visual_gate.rs crates/kdgame/oracle
@@ -2115,11 +2115,11 @@ git commit -m "test(kdgame): deferred visual gate + oracle portmap/divergences/c
 - Create: `crates/kdgame/README.md`
 - Modify: `HANDOFF.md`, `docs/current.md`
 
-- [ ] **Step 1: Write `crates/kdgame/README.md`** — what the crate is, Milestone-1 scope, how to run
+- [x] **Step 1: Write `crates/kdgame/README.md`** — what the crate is, Milestone-1 scope, how to run
 (`KDR_GAME_DIR=… cargo run -p kdr-game`, `-nointro`/`-fs`/…), the offline transcode step, the
 core/shell split, oracle summary, and the "gameplay = Milestone 2" boundary.
 
-- [ ] **Step 2: Whole-workspace verification**
+- [x] **Step 2: Whole-workspace verification**
 
 Run: `cargo test --workspace`
 Expected: PASS — all engine crates (mll_fs, mll_core, storage, muffle, vis, vis_mesh), startup,
@@ -2128,20 +2128,20 @@ skin_ui, video, kdgame; no regressions.
 Run: `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`
 Expected: clean.
 
-- [ ] **Step 3: Update `HANDOFF.md` + `docs/current.md`**
+- [x] **Step 3: Update `HANDOFF.md` + `docs/current.md`**
 
 Mark `kdgame` Milestone 1 done: the `kdr` binary boots → films → main menu on real data; note the
 crate split, the video pipeline, and that Milestone 2 (level load + gameplay) is next. Update the
 component table (`kdgame.exe` → "M1 done, Mn ongoing").
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/kdgame/README.md HANDOFF.md docs/current.md
 git commit -m "docs(kdgame): README + Milestone 1 done — boot→menu runs on real data"
 ```
 
-- [ ] **Step 5: Finish the branch**
+- [x] **Step 5: Finish the branch**
 
 Invoke `superpowers:finishing-a-development-branch` to merge `feat/kdgame` (or open a PR) per the
 usual flow.
