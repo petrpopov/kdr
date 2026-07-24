@@ -8,6 +8,7 @@
 //! (keyframe playback), and the `MeshMgr`/`AnimMgr` caches. It touches NO GPU/OS API — pure math +
 //! data (the original imports no DDRAW/D3D/GDI). See `recon/RECON.md`.
 
+pub mod anim;
 pub mod geometry;
 pub mod mesh;
 pub mod piece;
