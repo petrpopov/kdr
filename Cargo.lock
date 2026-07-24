@@ -984,7 +984,7 @@ dependencies = [
 name = "kdr-game"
 version = "0.1.0"
 dependencies = [
- "mll_fs",
+ "kdgame",
 ]
 
 [[package]]

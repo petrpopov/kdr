@@ -34,6 +34,13 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
     if bytes.len() < need {
         return Err(TgaError::TooShort);
     }
+    // Some shipped 16-bpp menu TGAs advertise one attribute bit but store zero in that bit for
+    // every pixel. The original renderer treats those images as opaque RGB555, not invisible.
+    let alpha_plane_used = bpp == 16
+        && desc & 0x0F != 0
+        && bytes[off..need]
+            .chunks_exact(2)
+            .any(|pair| u16::from_le_bytes([pair[0], pair[1]]) & 0x8000 != 0);
     let mut c = Canvas::new(w, h);
     for row in 0..h {
         let src_row = if top_down { row } else { h - 1 - row };
@@ -49,7 +56,7 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
                     expand5((pixel >> 10) & 0x1F),
                     expand5((pixel >> 5) & 0x1F),
                     expand5(pixel & 0x1F),
-                    if desc & 0x0F == 0 || pixel & 0x8000 != 0 {
+                    if !alpha_plane_used || pixel & 0x8000 != 0 {
                         0xFF
                     } else {
                         0
@@ -97,6 +104,12 @@ mod tests {
     #[test]
     fn decodes_16bpp_a1r5g5b5_pixel() {
         let c = decode(&tga_1x1_a1r5g5b5(0xFC00)).unwrap();
+        assert_eq!(c.get(0, 0), 0xFFFF0000);
+    }
+
+    #[test]
+    fn treats_all_zero_alpha_plane_as_opaque_for_shipped_16bpp_art() {
+        let c = decode(&tga_1x1_a1r5g5b5(0x7C00)).unwrap();
         assert_eq!(c.get(0, 0), 0xFFFF0000);
     }
 

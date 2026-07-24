@@ -6,7 +6,7 @@ pub mod core;
 pub mod shell;
 
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
-/// Returns a process exit code. (Populated in Phase 7; a stub for now so the crate builds.)
+/// Returns a process exit code.
 pub fn run() -> i32 {
-    0
+    shell::app::run()
 }
