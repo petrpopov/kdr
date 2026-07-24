@@ -1,0 +1,93 @@
+[
+  {
+    "rva": "0x1DA60",
+    "name": "sub_41DA60",
+    "role": "WinMain init: creates single-instance mutex 'CheckRecurrentStartForUniversalLauncher_0276772387008634', then builds window+registry via sub_41D230",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x1D4A0",
+    "name": "sub_41D4A0",
+    "role": "message loop: GetMessageA / TranslateMessage / DispatchMessageA",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x1D550",
+    "name": "sub_41D550",
+    "role": "shutdown/cleanup: closes the single-instance mutex handle",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x1D230",
+    "name": "sub_41D230",
+    "role": "app-window+registry constructor: opens HKLM\\SOFTWARE\\MiST land\\PowerOfLawMissions via sub_4146B0, RegisterClassExA (wndproc sub_41AD60), builds skinned window sub_41CEF0, SetTimer(1000ms) slideshow, PlaySoundA(autorun.wav). PINS THE HIVE = HKEY_LOCAL_MACHINE",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x1CEF0",
+    "name": "sub_41CEF0",
+    "role": "skinned-window build: reads POINT array (region) -> CreatePolygonRgn -> CreateWindowExA (style 0x80080000) -> SetWindowRgn; loads bg + child controls/hotspots",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x1A670",
+    "name": "sub_41A670",
+    "role": "hotspot launch action: ShellExecuteA(NULL,\"open\", file@this+28, params@this+4, dir@this+16, SW_SHOWNORMAL); on failure (<=32) MessageBoxA(...,\"Error\",MB_ICONERROR); then if this+56 flag -> SendMessageA(WM_CLOSE) (the 'close|execute' path)",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x146B0",
+    "name": "sub_4146B0",
+    "role": "xregistry::open — RegOpenKeyA(hKey, key@this, &hkResult@this+24) wrapper; HKEY hive is a caller-supplied parameter, also cached at this+28",
+    "verified": true,
+    "caveat": "hive is a param; pinned via sole caller sub_41D230 = HKEY_LOCAL_MACHINE (0x80000002)"
+  },
+  {
+    "rva": "0x1AA70",
+    "name": "sub_41AA70",
+    "role": "xregistry::enroll — RegSetValueExA(hKey, *a3=valuename, 0, REG_SZ, data@this+8, len@this+12-this+8)",
+    "verified": true,
+    "caveat": "UNUSED in this build: zero callers (xref empty). StartUp never writes the registry; write-path compiled in but dead. Registry is read-only in practice"
+  },
+  {
+    "rva": "0x1B310",
+    "name": "sub_41B310",
+    "role": "xregistry::query — RegQueryValueExA reader; sizes buffer via RegQueryInfoKeyA max-value-len, then reads value; called through thiscall wrapper sub_41B2F0",
+    "verified": true,
+    "caveat": "value name is dynamic (caller-supplied via strres no_run_if_present: application/installator), not a code literal"
+  },
+  {
+    "rva": "0x1B2F0",
+    "name": "sub_41B2F0",
+    "role": "thiscall wrapper over the RegQueryValueExA reader: sub_41B310(hKey, valueName, this+8) — read one registry value by name",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x14240",
+    "name": "sub_414240",
+    "role": "xregistry destructor: RegCloseKey + object teardown",
+    "verified": true,
+    "caveat": "role from FACTS + RTTI (xregistry dtor); confirmed as a teardown routine on the xregistry object"
+  },
+  {
+    "rva": "0x3BB70",
+    "name": "sub_43BB70",
+    "role": "text-file open: CreateFileA (access-mode switch) — buffered reader open for profile.lsf and locale/*.txt",
+    "verified": true,
+    "caveat": ""
+  },
+  {
+    "rva": "0x3BDB0",
+    "name": "sub_43BDB0",
+    "role": "buffered text read: ReadFile with CRLF->LF text translation (skipped when binary flag this+8 & 4 set)",
+    "verified": true,
+    "caveat": ""
+  }
+]
