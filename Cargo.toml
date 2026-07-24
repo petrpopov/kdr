@@ -24,6 +24,10 @@ miniz_oxide = "0.8"
 regex = "1"
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "ogg", "vorbis"] }
 cpal = "0.15"
+winit = "0.30"
+softbuffer = "0.4"
+fontdue = "0.9"
+open = "5"
 
 [profile.release]
 opt-level = 3

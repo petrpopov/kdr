@@ -1,0 +1,133 @@
+//! Wire a parsed Profile + on-disk assets into a skin_ui::SkinnedWindow, and provide the
+//! action callback that launches / closes.
+use crate::lsf::model::{ImagesDef, Profile};
+use crate::{
+    launch,
+    strres::{decode_cp1251, StrRes},
+    tips,
+};
+use skin_ui::app::{Flow, SkinnedWindow};
+use skin_ui::shape::{bbox, Mask};
+use skin_ui::text::TextRenderer;
+use skin_ui::widget::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone)]
+pub struct HotspotAction {
+    pub exec: Option<crate::lsf::model::Exec>,
+    pub close: bool,
+}
+
+fn load_tga(base: &Path, rel: &Option<String>) -> Option<Image> {
+    let rel = rel.as_ref()?;
+    let bytes = std::fs::read(base.join(rel)).ok()?;
+    skin_ui::tga::decode(&bytes).ok()
+}
+fn imgs(base: &Path, d: &ImagesDef) -> HotspotImages {
+    HotspotImages {
+        normal: load_tga(base, &d.normal),
+        selected: load_tga(base, &d.selected),
+        pressed: load_tga(base, &d.pressed),
+        disabled: load_tga(base, &d.disabled),
+    }
+}
+
+/// Build the window. `base` = folder containing profile.lsf + images/ + sounds/ + locale/.
+pub fn build(
+    profile: &Profile,
+    base: &Path,
+) -> Result<(SkinnedWindow<HotspotAction>, TextRenderer), String> {
+    let bg = load_tga(base, &Some(profile.background.image.clone())).ok_or("bg tga")?;
+    let (w, h) = bbox(&profile.background.region);
+    let mask = Mask::from_polygon(&profile.background.region, w.max(bg.w), h.max(bg.h));
+
+    let hotspots = profile
+        .hotspots
+        .iter()
+        .map(|hd| {
+            let (l, t, r, b) = hd.rect;
+            Hotspot::new(
+                Rect::new(l, t, r, b),
+                imgs(base, &hd.images),
+                HotspotSounds {
+                    mouse_click: hd.sounds.mouse_click.as_ref().map(|s| base.join(s)),
+                    mouse_over: hd.sounds.mouse_over.as_ref().map(|s| base.join(s)),
+                },
+                HotspotAction {
+                    exec: hd.exec.clone(),
+                    close: hd.action.close,
+                },
+            )
+        })
+        .collect();
+
+    let slideshow = profile.animation.as_ref().map(|a| {
+        SlideShow::new(
+            a.images
+                .iter()
+                .filter_map(|p| load_tga(base, &Some(p.clone())))
+                .collect(),
+            a.origin,
+            a.delay,
+        )
+    });
+
+    let tips = profile.tips.as_ref().and_then(|t| {
+        let raw = std::fs::read(base.join(&t.source)).ok()?;
+        let text = TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT);
+        let lines_raw = tips::parse(&decode_cp1251(&raw));
+        // wrap the first tip to the panel width (rotation handled by the app later; MVP = first tip)
+        let px = 16.0;
+        let wrapped = lines_raw
+            .first()
+            .map(|first| text.wrap(first, t.rect.2 - t.rect.0, px))
+            .unwrap_or_default();
+        Some(TextPanel {
+            rect: Rect::new(t.rect.0, t.rect.1, t.rect.2, t.rect.3),
+            lines: wrapped,
+            px,
+            color: t.font.rgb | 0xFF00_0000,
+        })
+    });
+
+    let strres = StrRes::parse(&decode_cp1251(
+        &std::fs::read(base.join(&profile.background.title.file)).unwrap_or_default(),
+    ));
+    let title = strres
+        .resolve(&profile.background.title)
+        .unwrap_or("Launcher")
+        .to_string();
+
+    let win = SkinnedWindow {
+        background: bg,
+        mask,
+        title,
+        start_sound: Some(base.join(&profile.background.sound)),
+        slideshow,
+        tips,
+        hotspots,
+    };
+    Ok((win, TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT)))
+}
+
+/// Default alias map: original exe names → our binaries (extend as they land).
+pub fn default_aliases() -> HashMap<String, String> {
+    HashMap::from([("kdgame.exe".into(), "kdr".into())])
+}
+
+/// The action callback used by the event loop.
+pub fn on_action(base: PathBuf) -> impl FnMut(HotspotAction) -> Flow {
+    let aliases = default_aliases();
+    move |a: HotspotAction| {
+        if let Some(exec) = &a.exec {
+            let r = launch::resolve(exec, &base, &aliases);
+            let _ = launch::perform(&r);
+        }
+        if a.close {
+            Flow::Close
+        } else {
+            Flow::Continue
+        }
+    }
+}

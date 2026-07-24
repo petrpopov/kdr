@@ -4,11 +4,13 @@ _Last updated: 2026-07-24. Living document: the single place that answers "what 
 what order, and where are we now?" Authoritative design: `superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`;
 canonical per-module flow: `00-canonical-module-flow.md`._
 
-> **Status (2026-07-24): the whole engine data stack is ported & on `main`, pushed.** All 6 engine
-> DLLs done (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`) + `mutual` absorbed. `vis`
-> merged at `0029a8b`, `vis_mesh` at `e36c04a` (both pushed; feature branches deleted). **NEXT = the
-> executables: `StartUp.exe`, then `kdgame.exe`** (kdgame also owns the `SKN2→MASCEV04` skin converter
-> that unblocks `vis_mesh`'s deferred differential oracle).
+> **Status (2026-07-24): the whole engine data stack is ported & on `main`, pushed; `StartUp.exe`
+> (first executable) is now DONE.** All 6 engine DLLs done (`mll_fs`, `mll_core`, `Storage`, `muffle`,
+> `vis`, `vis_mesh`) + `mutual` absorbed. `vis` merged at `0029a8b`, `vis_mesh` at `e36c04a` (both
+> pushed; feature branches deleted). **`StartUp.exe` ported** on branch `feat/startup` as two crates —
+> the reusable `skin_ui` shaped-window toolkit + the `startup` launcher (see "StartUp — DONE" below).
+> **NEXT = the last executable, `kdgame.exe`** (it also owns the `SKN2→MASCEV04` skin converter that
+> unblocks `vis_mesh`'s deferred differential oracle).
 
 ## Goal
 
@@ -59,7 +61,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | Exe | role | decision | status |
 |---|---|---|---|
 | `Options.exe` | settings dialog | reconstructed in **C++** | ✅ **DONE** (merged; may be re-ported to Rust later) |
-| `StartUp.exe` | launcher | PORT | ⬜ todo |
+| `StartUp.exe` | launcher | PORT | ✅ **DONE** (2 crates: `skin_ui` + `startup`; cross-platform; no registry→`.reg`; no `muffle` dep; oracle = golden parser + build_smoke + deferred visual gate) |
 | `kdgame.exe` | the engine host itself | PORT (last; wires all modules; owns `ijl10`/`BINKW32`) | ⬜ todo (final step) |
 
 _Only code change across the whole game vs stock 1.64: 64 bytes at `0x4f1a00` in `kdgame.exe` = the
@@ -104,7 +106,8 @@ kdgame   → everything
 1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
 2. `vis` ✅ (needs Storage ✅) — the `[Vis.*]` object model on `storage`, NOT a graphics backend
 3. `vis_mesh` ✅ (needs vis ✅) — the runtime mesh + ray/OBB tracing built on `vis`
-4. **`StartUp.exe`, then `kdgame.exe` ◀ active next** (wires everything; +ffmpeg/jpeg)
+4. `StartUp.exe` ✅ (launcher; 2 crates `skin_ui`+`startup`) · **`kdgame.exe` ◀ active next**
+   (wires everything; +ffmpeg/jpeg)
 
 ## Current position
 
@@ -252,4 +255,44 @@ divergences `crates/vis_mesh/oracle/KNOWN_DIVERGENCES.md`; recon `crates/vis_mes
 Seam: `vis` = geometry **DATA** (serialized object model); `vis_mesh` = the runtime mesh + tracing
 built from it; `kdgame` owns the `SKN2→MASCEV04` conversion. **The whole engine data stack
 (`mll_fs`→`mll_core`→`Storage`→`vis`→`vis_mesh`, + `muffle`) is now ported** — the remaining work is
-the executables (`StartUp.exe`, then `kdgame.exe`).
+the executables (`StartUp.exe` ✅, then `kdgame.exe`).
+
+## ✅ `StartUp.exe` (the launcher) — DONE (branch `feat/startup`)
+
+First executable ported — the little skinned launcher window (splash art + play/website/options
+hotspots + slideshow + tip-of-the-day). The original is a **data-driven** MiST Land "Universal
+Launcher" (VS2003 project `LauncherA`) configured for KDR entirely by `Launcher/profile.lsf` + assets;
+it links **ZERO engine DLLs** — pure Win32/GDI + ADVAPI32 + WINMM + SHELL32 (so `muffle`/`vis`/etc. are
+NOT dependencies). Ported cross-platform (macOS/Linux/Windows) as **two Rust crates**, pure safe Rust:
+
+- **`crates/skin_ui/`** — a **reusable cross-platform skinned shaped-window toolkit** (NOT
+  launcher-specific): `raster` (ARGB Canvas + blits), `shape` (polygon `Mask` + hit-test), `tga`
+  (uncompressed 24/32bpp), `text` (fontdue + bundled DejaVu Sans + word-wrap), `audio` (`SoundPlayer`
+  seam + `CpalSoundPlayer` on cpal+symphonia), `widget` (`Rect`/`Hotspot<A>` state machine/`SlideShow`/
+  `TextPanel`), `app` (`SkinnedWindow<A>` deterministic `render()`), `window` (winit+softbuffer live
+  loop). **Zero `unsafe`** (softbuffer 0.4's safe surface API). **Earmarked as the shared foundation for
+  a future `poweroflawenc`-style in-game journal window** in the `kdgame` port (a second consumer).
+- **`crates/startup/`** — the launcher binary (`startup`): `lsf` tokenizer+recursive-descent
+  parser+model of the brace-DSL `profile.lsf` (NOT ANTLR), `strres`(CP1251)+`tips` loaders, `gate`
+  (install probe + `fs2` single-instance lock), `launch` (URL/exe/alias/close resolution), `reg_export`
+  (`.reg` builder), `app` (Profile→`SkinnedWindow` wiring) + `main` (+`--export-reg` flag).
+  `#![forbid(unsafe_code)]`.
+
+**★ Recon finding (Phase 0):** the original **never writes the registry** — the `RegSetValueExA`
+write wrapper (`sub_41AA70`) is compiled in but **dead (zero callers)**; the launcher only READS
+`HKLM\SOFTWARE\MiST land\PowerOfLawMissions` (existence ⇒ installed). So the port has nothing faithful
+to write: the install-check is a read-side `InstallProbe` (assume-installed / optional marker) and the
+registry stays **clean by default**; an importable `install.reg` is emitted only on the opt-in
+`--export-reg` flag.
+
+**Oracle & done-check:** **41 startup + skin_ui tests** (golden parse of the SHIPPED `profile.lsf` to
+its exact model; the `build_smoke` headless wiring gate against the real Launcher dir; `skin_ui`
+raster/mask/tga/text/widget/compositor units). `cargo test --workspace` green (all crates, no engine
+regression); `fmt`/`clippy -D warnings` clean. The **visual-fidelity gate is DEFERRED** (the harness
+`tests/visual_gate.rs` is ready + green — it skips with no reference and activates when one is dropped
+in; the reference screenshot needs a manual Screen-Recording-permitted wine capture, recipe in
+`crates/startup/oracle/CAPTURE.md`) — mirrors the `vis_mesh` deferred-oracle convention. Ledger
+`crates/startup/oracle/portmap.json` (NOT export-gated — an exe has no exports; maps recon
+target-functions → our Rust symbols → how verified); divergences
+`crates/startup/oracle/KNOWN_DIVERGENCES.md`; recon `crates/startup/recon/RECON.md`; READMEs
+`crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` remains the last todo.

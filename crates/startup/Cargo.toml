@@ -1,0 +1,19 @@
+[package]
+name = "startup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — cross-platform reimplementation of StartUp.exe (data-driven skinned launcher)"
+
+[[bin]]
+name = "startup"
+path = "src/main.rs"
+
+[dependencies]
+skin_ui = { path = "../skin_ui" }
+open.workspace = true
+fs2 = "0.4"
+
+[dev-dependencies]
+png = "0.17"

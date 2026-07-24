@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-24 (Rust port; **mll_fs + mll_core + Storage + muffle + `vis` + `vis_mesh` ALL ported & MERGED + PUSHED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`). `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (Mesh/MeshPiece/MeshState/MeshStateAnim/MeshMgr/AnimMgr), MASCEV04 loaders = pure reuse of `storage`+`vis`, 40 tests hermetic + synthetic-MASCEV04, ledger PASS 114→8, fmt/clippy clean; differential oracle DEFERRED to kdgame (merge `e36c04a`). **The whole engine data stack is now ported & on `main` — NEXT = the executables: `StartUp.exe`, then `kdgame.exe`.**)_
+_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` (first executable) now DONE** on branch `feat/startup` — two crates: the reusable `skin_ui` shaped-window toolkit + the `startup` launcher; cross-platform, no registry writes→opt-in `.reg`, oracle = golden parser + build_smoke + deferred visual gate. **NEXT = the last executable, `kdgame.exe`.**)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -56,9 +56,43 @@ No open feature branches for the engine stack (feat/vis + feat/vis_mesh merged &
 
 **`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
-COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below).
+COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **All 6 engine DLLs are done;
+`StartUp.exe` (first executable) is now DONE too** (branch `feat/startup` — below). **NEXT = the last
+executable, `kdgame.exe`.**
 
-### ✅ `vis_mesh` DONE (merged to `main`, merge `e36c04a`, pushed) — NEXT = `kdgame` (exe)
+### ✅ `StartUp.exe` (launcher) DONE (branch `feat/startup`) — NEXT = `kdgame` (exe)
+The KDR launcher, ported cross-platform as **two pure-safe-Rust crates**. The original is a
+**data-driven** MiST Land "Universal Launcher" (VS2003 project `LauncherA`) configured for KDR entirely
+by `Launcher/profile.lsf` + assets; it links **ZERO engine DLLs** (pure Win32/GDI + ADVAPI32 + WINMM +
+SHELL32) — so it does NOT depend on `muffle`/`vis`/etc.
+- **`crates/skin_ui/`** — a **reusable cross-platform skinned shaped-window toolkit** (winit+softbuffer,
+  **zero `unsafe`**), deliberately generic (knows nothing about launchers/`profile.lsf`): `raster`
+  (ARGB Canvas+blits), `shape` (polygon `Mask`+hit-test), `tga`, `text` (fontdue + bundled DejaVu
+  Sans), `audio` (`SoundPlayer` seam + `CpalSoundPlayer`), `widget` (`Hotspot<A>` state machine +
+  `SlideShow` + `TextPanel`), `app` (`SkinnedWindow<A>` deterministic `render()`), `window` (live
+  loop). **★ Earmarked as the foundation for a future `poweroflawenc`-style in-game journal window** in
+  the `kdgame` port (its intended second consumer — same shaped-window+hotspot+skin pattern, different
+  skin). 20 tests.
+- **`crates/startup/`** — the `startup` launcher binary (`#![forbid(unsafe_code)]`): `lsf`
+  tokenizer+recursive-descent parser+model of the brace-DSL `profile.lsf` (NOT ANTLR), `strres`/`tips`
+  (CP1251), `gate` (install probe + `fs2` single-instance lock), `launch` (URL/exe/alias/close),
+  `reg_export` (`.reg`), `app` (Profile→`SkinnedWindow`) + `main` (+`--export-reg`). 21 tests.
+- **★ Recon finding:** the original **never writes the registry** (the `RegSetValueExA` write wrapper
+  `sub_41AA70` is dead — zero callers); it only READS `HKLM\SOFTWARE\MiST land\PowerOfLawMissions`
+  (existence ⇒ installed). So the port writes nothing by default; the install-check is a read-side
+  `InstallProbe`, and an importable `install.reg` is emitted only on the opt-in `--export-reg` flag.
+- **Oracle & done-check:** golden parse of the SHIPPED `profile.lsf` to its exact model
+  (`tests/lsf_golden.rs`) + a `build_smoke` headless wiring gate against the real Launcher dir +
+  `skin_ui` unit suites; `cargo test --workspace` green (no engine regression), `fmt`/`clippy -D
+  warnings` clean. The **visual-fidelity gate is DEFERRED** (`tests/visual_gate.rs` ready + green —
+  skips with no reference, activates when one lands; the reference screenshot needs a manual
+  Screen-Recording-permitted wine capture, recipe `crates/startup/oracle/CAPTURE.md`) — mirrors the
+  `vis_mesh` deferred-oracle convention. Ledger `crates/startup/oracle/portmap.json` (NOT export-gated —
+  an exe has no exports; maps recon target-functions → Rust symbols → verification); divergences
+  `crates/startup/oracle/KNOWN_DIVERGENCES.md`; recon `crates/startup/recon/RECON.md`; READMEs
+  `crates/startup/README.md` + `crates/skin_ui/README.md`.
+
+### ✅ `vis_mesh` DONE (merged to `main`, merge `e36c04a`, pushed)
 Ported to `crates/vis_mesh/` (pure safe Rust, `#![forbid(unsafe_code)]`, built on `crates/vis/` +
 `crates/storage/` + `crates/mll_core/`). The **runtime mesh + ray/OBB tracing layer** that consumes the
 serialized `[Vis.*]` geometry objects and turns them into a **posable, ray-traceable** model —
@@ -189,9 +223,10 @@ listener / themes).
 
 ---
 
-**▶ NEXT: the executables — `StartUp.exe`, then `kdgame.exe`** (the last step; wires all ported
-modules; owns `ijl10`/`BINKW32`). **All 7 engine modules are now ported** (`mll_fs`, `mll_core`,
-`Storage`, `muffle`, `vis`, `vis_mesh`; `mutual` absorbed) — `kdgame` is what remains. It also owns the
+**▶ NEXT: the last executable — `kdgame.exe`** (`StartUp.exe` ✅ done — see below; `kdgame` wires all
+ported modules; owns `ijl10`/`BINKW32`). **All 7 engine modules + the launcher are now ported**
+(`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`; `mutual` absorbed; `StartUp.exe` =
+`skin_ui`+`startup`) — `kdgame` is what remains. It also owns the
 `SKN2→MASCEV04` skin/skel conversion (`crates/vis_mesh/recon/SKN2-FORMAT.md`) that will finally UNBLOCK
 `vis_mesh`'s **deferred** differential oracle (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`: feed the
 converter's MASCEV04 bytes to BOTH the original `vis_mesh.dll` under wine — the load-spike proved the
