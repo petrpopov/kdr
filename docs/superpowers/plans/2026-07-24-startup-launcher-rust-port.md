@@ -67,17 +67,28 @@ tests/fixtures/       # tiny synthetic .lsf; committed reference screenshot (Pha
 
 - [ ] **Step 1: Decompile the registry read/write path**
 
-Run (idalib, on a /tmp copy — matches `docs/00-canonical-module-flow.md`):
+Run (idalib, on a /tmp copy — matches `docs/00-canonical-module-flow.md`). NOTE: `tools/ida_dump.py`
+is driven by **environment variables**, not `--flags`: `TARGET` (binary), `OUTDIR` (out dir),
+`DUMP_EAS` (comma-separated addresses to decompile), `DUMP_IMPORTS` (imports to xref → decompile
+callers), `DUMP_STRINGS` (strings to xref). Image base `0x400000`.
 ```bash
 cd /Users/petrpopov/Developer/projects/main/kdr
 cp "/Volumes/T7/Games/ParadiseCrackedRemaster/StartUp.exe" /tmp/StartUp.exe
-# decompile the RegOpenKeyA wrapper (sub_4146B0) + its caller, RegSetValueExA (sub_41AA70) + caller,
-# and RegQueryValueExA (sub_41B310) + caller, to recover the HIVE (HKLM vs HKCU) and value names.
-TARGET=/tmp/StartUp.exe .venv-ida/bin/python tools/ida_dump.py --name sub_4146B0 --xrefs
-TARGET=/tmp/StartUp.exe .venv-ida/bin/python tools/ida_dump.py --name sub_41AA70 --xrefs
-TARGET=/tmp/StartUp.exe .venv-ida/bin/python tools/ida_dump.py --name sub_41B310 --xrefs
+# Find who calls the XRegistry RegOpenKeyA wrapper (sub_4146B0) and with which HKEY constant,
+# and the value name(s) written by RegSetValueExA (sub_41AA70):
+TARGET=/tmp/StartUp.exe OUTDIR=/tmp/su_reg DUMP_IMPORTS=RegOpenKeyA,RegSetValueExA,RegQueryValueExA \
+  .venv-ida/bin/python tools/ida_dump.py
+TARGET=/tmp/StartUp.exe OUTDIR=/tmp/su_reg2 DUMP_EAS=0x4146b0,0x41aa70,0x41b310 \
+  .venv-ida/bin/python tools/ida_dump.py
 ```
-Expected: the caller passes `HKEY_LOCAL_MACHINE` (`0x80000002`) or `HKEY_CURRENT_USER` (`0x80000001`) into `RegOpenKeyA`; recover the value name(s) written by `RegSetValueExA` (e.g. `install`).
+Expected: recover the HIVE constant passed into `RegOpenKeyA` — `HKEY_LOCAL_MACHINE` (`0x80000002`)
+or `HKEY_CURRENT_USER` (`0x80000001`) — and the value name(s) (e.g. `install`).
+
+**De-risk (do NOT get stuck):** the hive only affects the generated `.reg` header (registry stays
+clean by default; the user imports the `.reg` manually), so it is a minor detail. If idalib is
+unavailable or the hive can't be pinned in ONE reasonable attempt, **default to `HKEY_LOCAL_MACHINE`
+and record the caveat** ("HKCU possible; re-verify with the command above") in RECON.md. Do not block
+the module on this.
 
 - [ ] **Step 2: Write `crates/startup/recon/RECON.md`**
 
