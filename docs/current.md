@@ -37,7 +37,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 | `Storage` | 121K | 58 | serialization container (`Storage` + `mll::io`) | PORT | ✅ **DONE** (framework + byte-exact `.mllev` oracle) |
 | `muffle` | 394K | 12 | audio engine (DirectSound8 + winmm + OGG/WAV + ANTLR sound-script) behind a thin `ISound` façade | PORT (keep `ISound` API; backend → `cpal`; decode → `symphonia`; sound-script → Rust parser) | ✅ **DONE** (cpal+symphonia+our mixer; .seng golden + WAV/OGG decode oracle + behavioral mixer) |
 | `vis` | 158K | 395 | **serializable `[Vis.*]` scene/geometry OBJECT MODEL** (fills Storage's opaque bodies; NOT a renderer — rasterization is `vis_mesh`/kdgame) | PORT (on `storage`; no graphics backend) | ✅ **DONE** (13 classes typed; byte-exact `.mllev` oracle) |
-| `vis_mesh` | 152K | 114 | 3D mesh / ray-vs-OBB (**aim-bug locus**) | PORT | ⬜ **todo — active next** |
+| `vis_mesh` | 152K | 114 | runtime mesh + ray-vs-OBB tracing (built on `vis`; aim-bug locus) | PORT | ✅ **DONE** (hermetic + synthetic-MASCEV04; diff-oracle deferred to kdgame) |
 
 ### Third-party DLLs → REPLACE, do not port (6)
 | Original | size | role | Rust replacement |
@@ -88,8 +88,8 @@ mll_core (no engine deps)                 ✅ done (ported scope; renderer/profi
 mutual   (no engine deps)                 ── ⏸️ DEFERRED (subsumed by Rust; co-design w/ Storage)
 Storage  → (mutual role folded in here)      ✅ done
 muffle   → mll_core                          ✅ done
-vis      → Storage, (mutual role)
-vis_mesh → mll_fs, Storage, (mutual role), vis
+vis      → Storage, (mutual role)                ✅ done
+vis_mesh → mll_fs, Storage, (mutual role), vis   ✅ done
 kdgame   → everything
 ```
 
@@ -97,8 +97,8 @@ kdgame   → everything
 0. `mll_fs` ✅ · `mll_core` ✅   ← leaves, done. `mutual` ✅ absorbed into `storage`.
 1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
 2. `vis` ✅ (needs Storage ✅) — the `[Vis.*]` object model on `storage`, NOT a graphics backend
-3. **`vis_mesh` ◀ active next** (needs vis ✅ + …)
-4. `StartUp.exe`, then `kdgame.exe` (wires everything; +ffmpeg/jpeg)
+3. `vis_mesh` ✅ (needs vis ✅) — the runtime mesh + ray/OBB tracing built on `vis`
+4. **`StartUp.exe`, then `kdgame.exe` ◀ active next** (wires everything; +ffmpeg/jpeg)
 
 ## Current position
 
@@ -142,8 +142,27 @@ kdgame   → everything
   `fmt`/`clippy` clean, `#![forbid(unsafe_code)]`. Ledger `crates/vis/oracle/portmap.json`;
   divergences `crates/vis/oracle/KNOWN_DIVERGENCES.md`; recon `crates/vis/recon/RECON.md`; plan
   `docs/superpowers/plans/2026-07-23-vis-port.md`.
-- **Progress:** 5 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`);
-  `mutual` absorbed; next = `vis_mesh`.
+- **Done:** `vis_mesh` (114 exports; needs `vis` ✅) — `crates/vis_mesh/`, the **runtime mesh +
+  ray/OBB tracing layer** that consumes the `[Vis.*]` objects and turns them into a posable,
+  ray-traceable model (NOT a renderer; imports no DDRAW/D3D/GDI). geometry primitives (Ray3/Obb3 +
+  ray-vs-OBB slab + ray-vs-triangle + 4×4 mul/inverse/transform, reusing `vis::algebra`, recon-pinned
+  row-vector convention) + the **MASCEV04 mesh/anim loaders** (pure reuse of `storage`+`vis`:
+  `Repository::restore` a MASCEV04 repo of `[Vis.*]` objects via `vis::register_all`, then
+  buildTree/initGroups/initPieces) + `MeshPiece` tracing + `MeshState` pose (`set_world` →
+  `init_matrices` → `calc_obb`) + `traceRay`/`traceRayWithGroup`/TraceType + `MeshStateAnim` playback
+  (faithful stale-OBB) + `MeshMgr`/`AnimMgr`. Key finding: `vis_mesh.dll` loads meshes as **MASCEV04
+  Storage repositories**, not a bespoke format — the shipped `.SKIN`(`SKN2`)/`.SKEL` are **kdgame's**
+  raw formats (0 `.masce` ship), so their parsers + the `SKN2→MASCEV04` conversion are deferred to the
+  kdgame port (`recon/SKN2-FORMAT.md`). 40 tests (fully hermetic + synthetic-MASCEV04 load/pose/trace);
+  `check_exports.py` PASS (114 exports → 8 classes, no vis regression); `fmt`/`clippy` clean;
+  `#![forbid(unsafe_code)]`. The **differential-vs-original oracle is DEFERRED to the kdgame port**
+  (no MASCEV04 mesh ships to feed the original DLL — `oracle/DEFERRED-ORACLE.md`; a non-verifying wine
+  load-spike already proved the original DLL + deps `LoadLibrary`). Ledger
+  `crates/vis_mesh/oracle/portmap.json`; divergences `crates/vis_mesh/oracle/KNOWN_DIVERGENCES.md`;
+  recon `crates/vis_mesh/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
+- **Progress:** 6 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
+  `vis_mesh`); `mutual` absorbed. The whole engine data stack is now ported; next = the exe (`kdgame`,
+  with `StartUp`).
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -193,12 +212,37 @@ Ledger `crates/vis/oracle/portmap.json`; divergences `crates/vis/oracle/KNOWN_DI
 `crates/vis/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis-port.md`. `check_exports.py`
 now supports the `mll`, `Storage`, `Muffle`, and `Vis` namespaces.
 
-## ▶ Active: `vis_mesh` (3D mesh + ray/OBB tracing — the aim-bug locus) — next
+## ✅ `vis_mesh` (runtime mesh + ray/OBB tracing) — DONE
 
-114 exports; needs `vis` ✅. The runtime mesh layer (`[B.*]` classes) that **consumes** the `vis`
-geometry objects: builds the drawable/collidable mesh + OBBs and does the `traceRay(base_ray3)` vs
-`base_obb3` shooting math — the point-blank aim-bug locus (`Vis::MeshState::traceRay`, `getObb/calcObb`,
-`getWorld/setWorld`). Seam: `vis` = geometry **DATA** (serialized object model); `vis_mesh` = the
-runtime mesh + tracing built from it. Recipe (reuse `crates/vis/` as the crate template): `git
-checkout -b feat/vis_mesh`, recon with idalib (`tools/ida_dump.py`), `superpowers:writing-plans`,
-follow `docs/00-canonical-module-flow.md`; a module is done when the 4-point check above passes.
+114 exports; needs `vis` ✅. Ported to `crates/vis_mesh/` (pure safe Rust, `#![forbid(unsafe_code)]`,
+built on `crates/vis/` + `crates/storage/` + `crates/mll_core/`). The runtime mesh layer that
+**consumes** the serialized `[Vis.*]` geometry objects and turns them into a **posable, ray-traceable**
+model: `Mesh` (a MASCEV04 skin) / `MeshPiece` (per-shape traceable triangles + local OBB) / `MeshState`
+(a per-bone world-matrix tree + `traceRay`/`traceRayWithGroup`/TraceType) / `MeshStateAnim` (keyframe
+playback) + the `MeshMgr`/`AnimMgr` caches. **NOT a renderer** (imports no DDRAW/D3D/GDI): pure math +
+data.
+
+**Foundational finding:** `vis_mesh.dll` loads meshes/animations as **MASCEV04 `Storage::Repository`s**
+of `[Vis.*]` objects (RECON §3) — the SAME Storage format `crates/storage`+`crates/vis` already
+read/write byte-exact — so the loaders are **pure reuse** (`Repository::restore` via `vis::register_all`
++ a typed-object walk), NOT a byte parser. The shipped `.SKIN`(`SKN2`)/`.SKEL` are **kdgame's** raw
+formats (0 `.masce` ship); their parsers + the `SKN2→MASCEV04` conversion are deferred to the kdgame
+port (note preserved in `recon/SKN2-FORMAT.md`). Trace pipeline: whole-mesh OBB reject → per-bone
+invert-to-local → per-piece OBB reject → ray-vs-triangle nearest hit; matrix element order +
+`getTransformationPure` compose order recon-pinned (RECON §6/§6b, row-vector).
+
+**Verification:** 40 tests, **fully hermetic** (geometry/mesh/piece/state/anim/mgr unit tests +
+synthetic-but-real-format MASCEV04 load/pose/trace round-trips built in-memory with the `vis` crate;
+no `.masce` ships to gate on). `check_exports.py` PASS (114 exports → 8 classes; no vis regression).
+`fmt`/`clippy` clean. The **differential-vs-original oracle is DEFERRED to the kdgame port**
+(`oracle/DEFERRED-ORACLE.md`): tracing the original DLL needs a MASCEV04 mesh, which only exists once
+kdgame's `SKN2→MASCEV04` converter is built — an optional non-verifying wine load-spike
+(`oracle/harness/direct_call/`) has already proved the original `vis_mesh.dll` + its 5 deps
+`LoadLibrary` under wine, de-risking that transport. Ledger `crates/vis_mesh/oracle/portmap.json`;
+divergences `crates/vis_mesh/oracle/KNOWN_DIVERGENCES.md`; recon `crates/vis_mesh/recon/RECON.md`; plan
+`docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
+
+Seam: `vis` = geometry **DATA** (serialized object model); `vis_mesh` = the runtime mesh + tracing
+built from it; `kdgame` owns the `SKN2→MASCEV04` conversion. **The whole engine data stack
+(`mll_fs`→`mll_core`→`Storage`→`vis`→`vis_mesh`, + `muffle`) is now ported** — the remaining work is
+the executables (`StartUp.exe`, then `kdgame.exe`).
