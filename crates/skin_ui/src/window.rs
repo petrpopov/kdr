@@ -121,212 +121,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             set_macos_dock_icon(png);
         }
 
-        // ---- wgpu init (block on the async adapter/device requests) ----
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("create_surface");
-        let (adapter, device, queue) = pollster::block_on(async {
-            let adapter = instance
-                .request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::default(),
-                    force_fallback_adapter: false,
-                    compatible_surface: Some(&surface),
-                })
-                .await
-                .expect("no wgpu adapter");
-            let (device, queue) = adapter
-                .request_device(
-                    &wgpu::DeviceDescriptor {
-                        label: Some("skin_ui"),
-                        required_features: wgpu::Features::empty(),
-                        required_limits: wgpu::Limits::downlevel_defaults(),
-                        memory_hints: wgpu::MemoryHints::default(),
-                    },
-                    None,
-                )
-                .await
-                .expect("no wgpu device");
-            (adapter, device, queue)
-        });
-
-        // Surface config: size = actual physical inner size (matches the window on any DPI).
-        let size = window.inner_size();
-        let (sw, sh) = (size.width.max(1), size.height.max(1));
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
-            .unwrap_or(caps.formats[0]);
-        // Crux of the fix: pick a composite alpha_mode so the compositor honours our alpha.
-        // Our canvas is STRAIGHT alpha → prefer PostMultiplied (no pre-multiply needed).
-        let (alpha_mode, premultiply) = if caps
-            .alpha_modes
-            .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
-        {
-            (wgpu::CompositeAlphaMode::PostMultiplied, 0u32)
-        } else if caps
-            .alpha_modes
-            .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
-        {
-            (wgpu::CompositeAlphaMode::PreMultiplied, 1u32)
-        } else {
-            // Likely Opaque only → transparency won't engage; report it below.
-            (caps.alpha_modes[0], 0u32)
-        };
-        eprintln!(
-            "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
-             (available alpha_modes={:?})",
-            caps.alpha_modes
-        );
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: sw,
-            height: sh,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            alpha_mode,
-            view_formats: vec![],
-        };
-        surface.configure(&device, &config);
-
-        // ---- Skin texture (w×h), sampler, uniform, bind group, pipeline ----
-        let tex_format = if format.is_srgb() {
-            wgpu::TextureFormat::Bgra8UnormSrgb
-        } else {
-            wgpu::TextureFormat::Bgra8Unorm
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("skin"),
-            size: wgpu::Extent3d {
-                width: w.max(1),
-                height: h.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: tex_format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("skin"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        // 16-byte padded uniform holding the premultiply flag in its first word.
-        let mut uni_bytes = premultiply.to_le_bytes().to_vec();
-        uni_bytes.resize(16, 0);
-        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("premultiply"),
-            contents: &uni_bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("skin"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("skin"),
-            layout: &bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&tex_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buffer.as_entire_binding(),
-                },
-            ],
-        });
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("skin"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("skin"),
-            bind_group_layouts: &[&bgl],
-            push_constant_ranges: &[],
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("skin"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: "vs",
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: "fs",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
-
-        self.gfx = Some(Gfx {
-            window,
-            surface,
-            device,
-            queue,
-            config,
-            pipeline,
-            bind_group,
-            texture,
-            sampler,
-            uniform_buffer,
-        });
+        self.gfx = Some(create_gfx(window, w, h));
         if !self.started {
             self.started = true;
             if let Some(p) = &self.win.start_sound {
@@ -397,6 +192,218 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
     }
 }
 
+/// Build all persistent wgpu state for a window whose presentation texture is `tex_w × tex_h`.
+/// (Extracted verbatim from the original `Driver::resumed`; the only change is that the skin
+/// dimensions become the `tex_w`/`tex_h` parameters and it returns the `Gfx` instead of storing it.)
+fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
+    // ---- wgpu init (block on the async adapter/device requests) ----
+    let instance = wgpu::Instance::default();
+    let surface = instance
+        .create_surface(window.clone())
+        .expect("create_surface");
+    let (adapter, device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::default(),
+                force_fallback_adapter: false,
+                compatible_surface: Some(&surface),
+            })
+            .await
+            .expect("no wgpu adapter");
+        let (device, queue) = adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("skin_ui"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::downlevel_defaults(),
+                    memory_hints: wgpu::MemoryHints::default(),
+                },
+                None,
+            )
+            .await
+            .expect("no wgpu device");
+        (adapter, device, queue)
+    });
+
+    // Surface config: size = actual physical inner size (matches the window on any DPI).
+    let size = window.inner_size();
+    let (sw, sh) = (size.width.max(1), size.height.max(1));
+    let caps = surface.get_capabilities(&adapter);
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
+        .unwrap_or(caps.formats[0]);
+    // Crux of the fix: pick a composite alpha_mode so the compositor honours our alpha.
+    // Our canvas is STRAIGHT alpha → prefer PostMultiplied (no pre-multiply needed).
+    let (alpha_mode, premultiply) = if caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
+    {
+        (wgpu::CompositeAlphaMode::PostMultiplied, 0u32)
+    } else if caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+    {
+        (wgpu::CompositeAlphaMode::PreMultiplied, 1u32)
+    } else {
+        // Likely Opaque only → transparency won't engage; report it below.
+        (caps.alpha_modes[0], 0u32)
+    };
+    eprintln!(
+        "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
+             (available alpha_modes={:?})",
+        caps.alpha_modes
+    );
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: sw,
+        height: sh,
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode,
+        view_formats: vec![],
+    };
+    surface.configure(&device, &config);
+
+    // ---- Skin texture (w×h), sampler, uniform, bind group, pipeline ----
+    let tex_format = if format.is_srgb() {
+        wgpu::TextureFormat::Bgra8UnormSrgb
+    } else {
+        wgpu::TextureFormat::Bgra8Unorm
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("skin"),
+        size: wgpu::Extent3d {
+            width: tex_w.max(1),
+            height: tex_h.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: tex_format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("skin"),
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::FilterMode::Nearest,
+        ..Default::default()
+    });
+    // 16-byte padded uniform holding the premultiply flag in its first word.
+    let mut uni_bytes = premultiply.to_le_bytes().to_vec();
+    uni_bytes.resize(16, 0);
+    let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("premultiply"),
+        contents: &uni_bytes,
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+
+    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("skin"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("skin"),
+        layout: &bgl,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&tex_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: uniform_buffer.as_entire_binding(),
+            },
+        ],
+    });
+
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("skin"),
+        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("skin"),
+        bind_group_layouts: &[&bgl],
+        push_constant_ranges: &[],
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("skin"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: "vs",
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: "fs",
+            targets: &[Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    Gfx {
+        window,
+        surface,
+        device,
+        queue,
+        config,
+        pipeline,
+        bind_group,
+        texture,
+        sampler,
+        uniform_buffer,
+    }
+}
+
 impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
     fn request_redraw(&self) {
         if let Some(g) = &self.gfx {
@@ -442,77 +449,253 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
 
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
-        if let Some(g) = &mut self.gfx {
-            // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
-            // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
-            let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
-            g.queue.write_texture(
-                wgpu::ImageCopyTexture {
-                    texture: &g.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &bytes,
-                wgpu::ImageDataLayout {
-                    offset: 0,
-                    bytes_per_row: Some(frame.w * 4),
-                    rows_per_image: Some(frame.h),
-                },
-                wgpu::Extent3d {
-                    width: frame.w,
-                    height: frame.h,
-                    depth_or_array_layers: 1,
-                },
-            );
+        present_canvas(self.gfx.as_mut(), &frame);
+    }
+}
 
-            let output = match g.surface.get_current_texture() {
-                Ok(o) => o,
-                Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                    g.surface.configure(&g.device, &g.config);
-                    return;
-                }
-                Err(e) => {
-                    eprintln!("skin_ui/wgpu: surface error: {e:?}");
-                    return;
-                }
-            };
-            let view = output
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            let mut encoder = g
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("skin"),
-                });
-            {
-                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("skin"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            // Clear to fully transparent so any pixel the triangle doesn't
-                            // cover stays see-through.
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.0,
-                                g: 0.0,
-                                b: 0.0,
-                                a: 0.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                rpass.set_pipeline(&g.pipeline);
-                rpass.set_bind_group(0, &g.bind_group, &[]);
-                rpass.draw(0..3, 0..1);
+/// Upload a composited canvas into the presentation texture and blit it. Shared by both drivers.
+fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
+    let Some(g) = gfx else { return };
+    // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
+    // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
+    let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
+    g.queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &g.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &bytes,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(frame.w * 4),
+            rows_per_image: Some(frame.h),
+        },
+        wgpu::Extent3d {
+            width: frame.w,
+            height: frame.h,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    let output = match g.surface.get_current_texture() {
+        Ok(o) => o,
+        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            g.surface.configure(&g.device, &g.config);
+            return;
+        }
+        Err(e) => {
+            eprintln!("skin_ui/wgpu: surface error: {e:?}");
+            return;
+        }
+    };
+    let view = output
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = g
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("skin"),
+        });
+    {
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("skin"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    // Clear to fully transparent so any pixel the triangle doesn't
+                    // cover stays see-through.
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        rpass.set_pipeline(&g.pipeline);
+        rpass.set_bind_group(0, &g.bind_group, &[]);
+        rpass.draw(0..3, 0..1);
+    }
+    g.queue.submit(std::iter::once(encoder.finish()));
+    output.present();
+}
+
+// ---------------------------------------------------------------------------
+// Scene driver: a swappable-`Scene` pump over the same wgpu presentation path.
+// ---------------------------------------------------------------------------
+use crate::scene::{Scene, SceneCmd, SceneCtx, UiEvent};
+
+/// Run a swappable-`Scene` UI in a `size`-pixel transparent window until a scene returns
+/// `SceneCmd::Quit` (or the OS closes it). Presents each `scene.render()` through the same wgpu
+/// path as `run`. Uses `ControlFlow::Poll` + a per-frame `tick(dt)` so scenes can animate
+/// (video/menus).
+pub fn run_scenes<S: SoundPlayer>(
+    initial: Box<dyn Scene>,
+    text: TextRenderer,
+    sound: S,
+    size: (u32, u32),
+) {
+    let event_loop = EventLoop::new().expect("event loop");
+    let mut app = SceneDriver {
+        scene: Some(initial),
+        text,
+        sound,
+        size,
+        mouse: (0, 0),
+        gfx: None,
+        last: Instant::now(),
+    };
+    event_loop.run_app(&mut app).expect("run");
+}
+
+struct SceneDriver<S> {
+    scene: Option<Box<dyn Scene>>,
+    text: TextRenderer,
+    sound: S,
+    size: (u32, u32),
+    mouse: (i32, i32),
+    gfx: Option<Gfx>,
+    last: Instant,
+}
+
+impl<S: SoundPlayer> SceneDriver<S> {
+    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop) {
+        match cmd {
+            SceneCmd::Continue => {}
+            SceneCmd::Redraw => self.request_redraw(),
+            SceneCmd::Switch(next) => {
+                self.scene = Some(next);
+                self.request_redraw();
             }
-            g.queue.submit(std::iter::once(encoder.finish()));
-            output.present();
+            SceneCmd::Quit => el.exit(),
+        }
+    }
+    fn request_redraw(&self) {
+        if let Some(g) = &self.gfx {
+            g.window.request_redraw();
+        }
+    }
+    fn present(&mut self) {
+        let frame = {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            };
+            match &mut self.scene {
+                Some(s) => s.render(&mut ctx),
+                None => return,
+            }
+        };
+        present_canvas(self.gfx.as_mut(), &frame);
+    }
+}
+
+impl<S: SoundPlayer> ApplicationHandler for SceneDriver<S> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        let (w, h) = self.size;
+        let attrs = Window::default_attributes()
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_resizable(false)
+            .with_title("kdr")
+            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+        self.gfx = Some(create_gfx(window, w, h));
+        el.set_control_flow(winit::event_loop::ControlFlow::Poll);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
+        let cmd = match ev {
+            WindowEvent::CloseRequested => {
+                el.exit();
+                return;
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(g) = &mut self.gfx {
+                    g.config.width = size.width.max(1);
+                    g.config.height = size.height.max(1);
+                    g.surface.configure(&g.device, &g.config);
+                }
+                self.request_redraw();
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = (position.x as i32, position.y as i32);
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene.as_mut().map(|s| {
+                    s.on_event(
+                        UiEvent::MouseMove {
+                            x: self.mouse.0,
+                            y: self.mouse.1,
+                        },
+                        &mut ctx,
+                    )
+                })
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let ev = if state == ElementState::Pressed {
+                    UiEvent::MouseDown
+                } else {
+                    UiEvent::MouseUp
+                };
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene.as_mut().map(|s| s.on_event(ev, &mut ctx))
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene
+                    .as_mut()
+                    .map(|s| s.on_event(UiEvent::Key(0), &mut ctx))
+            }
+            WindowEvent::RedrawRequested => {
+                self.present();
+                None
+            }
+            _ => None,
+        };
+        if let Some(cmd) = cmd {
+            self.apply(cmd, el);
+            self.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+        let dt = self.last.elapsed();
+        self.last = Instant::now();
+        let cmd = {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            };
+            self.scene.as_mut().map(|s| s.tick(dt, &mut ctx))
+        };
+        if let Some(cmd) = cmd {
+            let redraw = !matches!(cmd, SceneCmd::Continue);
+            self.apply(cmd, _el);
+            if redraw {
+                self.request_redraw();
+            }
         }
     }
 }

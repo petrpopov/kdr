@@ -1,0 +1,55 @@
+{
+  "binary": "kdgame.exe",
+  "milestone": "1-boot-menu",
+  "note": "The executable has no export gate; recon targets map to Rust symbols and behavioural verification.",
+  "entries": [
+    {
+      "rva_fn": "sub_46B020",
+      "role": "boot: play films, then route",
+      "ours": "kdgame::core::boot::BootPlan",
+      "verified": "core::boot unit tests + default-launch visual smoke"
+    },
+    {
+      "rva_fn": "sub_46BCE0",
+      "role": "film playback and video mode",
+      "ours": "kdgame::shell::scenes::FilmScene + skin_ui::window::run_scenes",
+      "verified": "FilmScene unit test + /tmp/kdr-m1-intro-window.png"
+    },
+    {
+      "rva_fn": "sub_67A800",
+      "role": "system.cfg path/load",
+      "ours": "kdgame::core::config::SystemConfig::load",
+      "verified": "config_golden"
+    },
+    {
+      "rva_fn": "sub_48F550",
+      "role": "dotted-key config getters",
+      "ours": "kdgame::core::config::SystemConfig::{get_str,get_int,get_bool,video}",
+      "verified": "config unit tests + config_golden"
+    },
+    {
+      "rva_fn": "sub_43D2D0",
+      "role": "command-line flag lookup",
+      "ours": "kdgame::core::cli::LaunchOptions::from_args",
+      "verified": "core::cli unit tests"
+    },
+    {
+      "rva_fn": "sub_4ADFB0",
+      "role": "single-instance mutex",
+      "ours": "kdgame::shell::instance::InstanceGuard",
+      "verified": "contention unit test"
+    },
+    {
+      "rva_fn": "sub_4797D0",
+      "role": "menu-vs-game route",
+      "ours": "kdgame::core::boot::Route + kdgame::shell::app::run",
+      "verified": "core::boot unit tests"
+    },
+    {
+      "data": "Scripts/interface/*.txt",
+      "role": "data-driven menu tables",
+      "ours": "kdgame::core::menu::Screen + kdgame::shell::scenes::MenuScene",
+      "verified": "menu_golden + build_smoke + /tmp/kdr-m1-menu-fixed.png"
+    }
+  ]
+}

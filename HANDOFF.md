@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` (first executable) DONE + MERGED to `main` + PUSHED** — two crates: the reusable `skin_ui` shaped-window toolkit + the `startup` launcher; cross-platform, no registry writes→opt-in `.reg`, oracle = golden parser + build_smoke + deferred visual gate. Initial merge `4107a08`; **post-merge polish merge `c3cc7e7`** (softbuffer→**wgpu** for a true transparent shaped window; random tip/picture per launch + 60s slideshow; recon-faithful tip font size; cross-platform launcher **icon**). `skin_ui` is now the project's first **GPU-rendering** component (wgpu) — the foundation `kdgame`'s renderer can build on. **NEXT = the last executable, `kdgame.exe`.**)_
+_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` DONE + MERGED + PUSHED** (`4107a08` + polish `c3cc7e7`). **`kdgame.exe` Milestone 1 is implemented on `feat/kdgame`**: the `kdr` binary runs natively on macOS, plays offline-transcoded `pub_logo→mist_logo→intro`, and renders the real shipped MainMenu with 5 buttons + 5 looping videos; `-nointro` is smoke-tested. Golden/config/build-smoke/oracle gates exist. Known M1 fidelity boundaries are explicit in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`. **NEXT = finish/integrate M1 branch, then Milestone 2 level load + gameplay.**)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -59,9 +59,9 @@ merge `c3cc7e7` (StartUp polish; StartUp first merged at `4107a08`), pushed to o
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **All 6 engine DLLs are done;
 `StartUp.exe` (first executable) is DONE + MERGED to `main` + PUSHED too** (merge `c3cc7e7` — below).
-**NEXT = the last executable, `kdgame.exe`.**
+**`kdgame.exe` M1 boot→films→MainMenu is implemented on `feat/kdgame`; NEXT = integrate M1, then M2 gameplay.**
 
-### ✅ `StartUp.exe` (launcher) DONE — merged to `main` (`4107a08` + polish `c3cc7e7`, pushed) — NEXT = `kdgame` (exe)
+### ✅ `StartUp.exe` (launcher) DONE — merged to `main` (`4107a08` + polish `c3cc7e7`, pushed)
 The KDR launcher, ported cross-platform as **two pure-safe-Rust crates**. The original is a
 **data-driven** MiST Land "Universal Launcher" (VS2003 project `LauncherA`) configured for KDR entirely
 by `Launcher/profile.lsf` + assets; it links **ZERO engine DLLs** (pure Win32/GDI + ADVAPI32 + WINMM +
@@ -231,10 +231,13 @@ listener / themes).
 
 ---
 
-**▶ NEXT: the last executable — `kdgame.exe`** (`StartUp.exe` ✅ done — see below; `kdgame` wires all
-ported modules; owns `ijl10`/`BINKW32`). **All 7 engine modules + the launcher are now ported**
+**▶ NEXT: finish/integrate `kdgame.exe` Milestone 1, then start Milestone 2 (level load + gameplay).**
+Milestone 1 wires the runnable `kdr` boot path, H.264 intro queue, and shipped data-driven MainMenu.
+`StartUp.exe` is ✅ done; all engine modules + the launcher are ported.
+(The full kdgame port still owns later gameplay/rendering work and `ijl10`/`BINKW32` replacement.)
+**All 7 engine modules + the launcher are now ported**
 (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`; `mutual` absorbed; `StartUp.exe` =
-`skin_ui`+`startup`) — `kdgame` is what remains. It also owns the
+`skin_ui`+`startup`). The remaining `kdgame` milestones still own the
 `SKN2→MASCEV04` skin/skel conversion (`crates/vis_mesh/recon/SKN2-FORMAT.md`) that will finally UNBLOCK
 `vis_mesh`'s **deferred** differential oracle (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`: feed the
 converter's MASCEV04 bytes to BOTH the original `vis_mesh.dll` under wine — the load-spike proved the

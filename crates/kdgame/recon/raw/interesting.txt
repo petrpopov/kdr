@@ -1,0 +1,18 @@
+=== CONFIG I/O APIs used (mechanism of settings storage) ===
+CreateFileA  <- called by 8 func(s): 0x507640, 0x508650, 0x508730, 0x50adb0, 0x50b330, 0x50b530, 0x50c9c0, 0x63985e
+GetCurrentDirectoryA  <- called by 2 func(s): 0x40d150, 0x46bce0
+ReadFile  <- called by 1 func(s): 0x50fc50
+RegCloseKey  <- called by 1 func(s): 0x490bb0
+RegCreateKeyA  <- called by 1 func(s): 0x490bb0
+RegSetValueExA  <- called by 1 func(s): 0x490c30
+SetCurrentDirectoryA  <- called by 1 func(s): 0x40d150
+WriteFile  <- called by 1 func(s): 0x510af0
+_open  <- called by 1 func(s): 0x4febe0
+_read  <- called by 6 func(s): 0x4fc5d0, 0x4fd150, 0x4fe240, 0x4fed30, 0x4fee00, 0x5029d0
+_write  <- called by 1 func(s): 0x4fc320
+fopen  <- called by 13 func(s): 0x402ab0, 0x43bb80, 0x43bf40, 0x458460, 0x459c30, 0x47dea0, 0x47e750, 0x47eac0, 0x482af0, 0x48f120, 0x4b50e0, 0x4b6fa0, 0x4fec40
+fread  <- called by 6 func(s): 0x4034d0, 0x458460, 0x459c30, 0x4b4fa0, 0x4b6ea0, 0x4f4ce0
+fwrite  <- called by 12 func(s): 0x403a70, 0x43bb80, 0x43bf40, 0x43d930, 0x441110, 0x458bc0, 0x45a230, 0x482af0, 0x491fb0, 0x4b5040, 0x4b50e0, 0x4b6b20
+
+=== UI / dialog APIs used ===
+MessageBoxA  <- called by 1 func(s): 0x40d300

@@ -5,15 +5,16 @@ what order, and where are we now?" Authoritative design: `superpowers/specs/2026
 canonical per-module flow: `00-canonical-module-flow.md`._
 
 > **Status (2026-07-24): the whole engine data stack is ported & on `main`, pushed; `StartUp.exe`
-> (first executable) is DONE + MERGED + PUSHED.** All 6 engine DLLs done (`mll_fs`, `mll_core`,
+> is DONE + MERGED + PUSHED; `kdgame.exe` Milestone 1 is implemented on `feat/kdgame`.** All 6 engine DLLs done (`mll_fs`, `mll_core`,
 > `Storage`, `muffle`, `vis`, `vis_mesh`) + `mutual` absorbed. `vis` merged at `0029a8b`, `vis_mesh` at
 > `e36c04a`. **`StartUp.exe` ported as two crates** — the reusable `skin_ui` shaped-window toolkit + the
 > `startup` launcher (see "StartUp — DONE" below); merged to `main` at `4107a08`, **post-merge polish at
 > `c3cc7e7`** (softbuffer→**wgpu** for a true transparent shaped window; random tip/picture per launch;
 > recon-faithful font size; cross-platform launcher **icon**). `skin_ui` is the project's first
-> **GPU-rendering** component (wgpu). Current `main` = `c3cc7e7`, pushed. **NEXT = the last executable,
-> `kdgame.exe`** (it also owns the `SKN2→MASCEV04` skin converter that unblocks `vis_mesh`'s deferred
-> differential oracle).
+> **GPU-rendering** component (wgpu). Current `main` = `c3cc7e7`, pushed. The runnable `kdr` binary
+> now reaches `boot → pub_logo/mist_logo/intro → real MainMenu` from shipped data, with `-nointro`
+> and the launch-flag/config/instance foundations. **NEXT = kdgame Milestone 2: level load +
+> gameplay**, including the `SKN2→MASCEV04` converter that unblocks `vis_mesh`'s deferred oracle.
 
 ## Goal
 
@@ -65,7 +66,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 |---|---|---|---|
 | `Options.exe` | settings dialog | reconstructed in **C++** | ✅ **DONE** (merged; may be re-ported to Rust later) |
 | `StartUp.exe` | launcher | PORT | ✅ **DONE + MERGED** (`4107a08` + polish `c3cc7e7`; 2 crates: `skin_ui` **on wgpu** + `startup`; cross-platform; true transparent shaped window; launcher icon; no registry→`.reg`; no `muffle` dep; oracle = golden parser + build_smoke + deferred visual gate) |
-| `kdgame.exe` | the engine host itself | PORT (last; wires all modules; owns `ijl10`/`BINKW32`) | ⬜ todo (final step) |
+| `kdgame.exe` | the engine host itself | PORT by runnable milestones | ✅ **M1 boot→films→MainMenu implemented** on `feat/kdgame`; M2+ gameplay ongoing |
 
 _Only code change across the whole game vs stock 1.64: 64 bytes at `0x4f1a00` in `kdgame.exe` = the
 pak password. Everything else is resource/data modding._
@@ -109,8 +110,8 @@ kdgame   → everything
 1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
 2. `vis` ✅ (needs Storage ✅) — the `[Vis.*]` object model on `storage`, NOT a graphics backend
 3. `vis_mesh` ✅ (needs vis ✅) — the runtime mesh + ray/OBB tracing built on `vis`
-4. `StartUp.exe` ✅ (launcher; 2 crates `skin_ui`+`startup`) · **`kdgame.exe` ◀ active next**
-   (wires everything; +ffmpeg/jpeg)
+4. `StartUp.exe` ✅ (launcher; 2 crates `skin_ui`+`startup`) · `kdgame.exe` ✅ **M1**
+   (boot→offline-transcoded films→real MainMenu) · **M2 level load/gameplay ◀ next**
 
 ## Current position
 
@@ -172,10 +173,9 @@ kdgame   → everything
   load-spike already proved the original DLL + deps `LoadLibrary`). Ledger
   `crates/vis_mesh/oracle/portmap.json`; divergences `crates/vis_mesh/oracle/KNOWN_DIVERGENCES.md`;
   recon `crates/vis_mesh/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
-- **Progress:** 6 of 7 engine modules ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
-  `vis_mesh`); `mutual` absorbed. **All merged + pushed to `main`** (`main` = merge `e36c04a`; `vis` was
-  `0029a8b`; feature branches deleted). The whole engine data stack is now ported; next = the
-  executables (`StartUp.exe`, then `kdgame.exe`).
+- **Progress:** all engine-library work is ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
+  `vis_mesh`; `mutual` absorbed) and merged/pushed. `StartUp.exe` is merged/pushed. `kdgame.exe`
+  Milestone 1 is implemented on `feat/kdgame`; next is integration, then Milestone 2 gameplay.
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -306,4 +306,5 @@ in; the reference screenshot needs a manual Screen-Recording-permitted wine capt
 `crates/startup/oracle/portmap.json` (NOT export-gated — an exe has no exports; maps recon
 target-functions → our Rust symbols → how verified); divergences
 `crates/startup/oracle/KNOWN_DIVERGENCES.md`; recon `crates/startup/recon/RECON.md`; READMEs
-`crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` remains the last todo.
+`crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` M1 is now implemented;
+level loading, rendering and gameplay remain in M2+.
