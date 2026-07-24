@@ -170,6 +170,34 @@ impl MeshAnim {
     }
 }
 
+/// `Vis::MeshStateAnim` (RECON §2) — binds an animation to a posed state and drives it. Thin wrapper
+/// over `MeshState::apply_anim`: holds the current time + the shared `MeshAnim`.
+#[derive(Debug, Clone)]
+pub struct MeshStateAnim {
+    pub anim: std::rc::Rc<MeshAnim>,
+    pub time: f32,
+}
+
+impl MeshStateAnim {
+    #[must_use]
+    pub fn new(anim: std::rc::Rc<MeshAnim>) -> Self {
+        MeshStateAnim { anim, time: 0.0 }
+    }
+    /// Advance to absolute time `t` and pose `state` (RECON §5d: recompose bones, leave OBB stale).
+    pub fn update(&mut self, state: &mut crate::state::MeshState, t: f32) {
+        self.time = t;
+        state.apply_anim(&self.anim, t);
+    }
+    #[must_use]
+    pub fn current_time(&self) -> f32 {
+        self.time
+    }
+    #[must_use]
+    pub fn duration(&self) -> f32 {
+        self.anim.duration
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,6 +3,7 @@
 //! `new`/`set_world` recompose the bone matrices (`init_matrices`) and rebuild the world OBB
 //! (`calc_obb`); the trace methods (Task 10) walk bones -> pieces -> triangles.
 
+use crate::anim::MeshAnim;
 use crate::geometry::{
     mat_inverse, mat_mul, obb_transform, obb_union, ray_vs_obb, transform_ray, Obb3, Ray3,
 };
@@ -79,6 +80,26 @@ impl MeshState {
         self.world = world;
         self.init_matrices();
         self.calc_obb();
+    }
+
+    /// `MeshStateAnim::update(t)` -> `updateFromNode` (RECON §5d): evaluate `anim`'s tracks into each
+    /// bone's local rotation/translation (matched by node name), then recompose bone world matrices.
+    /// **Faithfully does NOT call `calc_obb`** — the cached world OBB stays as of the last
+    /// `set_world`/`new` (RECON §5d; documented in KNOWN_DIVERGENCES). Untracked bones keep their
+    /// current local pose.
+    pub fn apply_anim(&mut self, anim: &MeshAnim, t: f32) {
+        for (i, node) in self.mesh.nodes.iter().enumerate() {
+            if let Some(track) = anim.track_for(&node.name) {
+                if !track.orient.is_empty() {
+                    self.nodes[i].local_rotation = track.sample_orient(t);
+                }
+                if !track.origin.is_empty() {
+                    self.nodes[i].local_translation = track.sample_origin(t);
+                }
+            }
+        }
+        self.init_matrices();
+        // NOTE: no calc_obb() here — matches the original (stale world OBB after an anim tick).
     }
 
     /// `initMatrices`/`initMatrix` (RECON §5c): recompose every bone's world matrix. A node's world =
@@ -392,5 +413,57 @@ mod tests {
                 group: None
             }
         );
+    }
+
+    #[test]
+    fn apply_anim_moves_a_bone_and_leaves_the_obb_stale() {
+        use crate::anim::{AnimTrack, MeshAnim};
+        let mut st = synth_state(); // single node "root", one triangle
+        let obb_before = st.world_obb;
+        let anim = MeshAnim {
+            name: "a".into(),
+            duration: 1.0,
+            tracks: vec![AnimTrack {
+                node_name: "root".into(),
+                origin: vec![
+                    (0.0, Point3([0.0, 0.0, 0.0])),
+                    (1.0, Point3([100.0, 0.0, 0.0])),
+                ],
+                orient: vec![],
+            }],
+        };
+        st.apply_anim(&anim, 1.0);
+        // The bone's local translation + world matrix moved...
+        assert_eq!(st.nodes[0].local_translation, Vector3([100.0, 0.0, 0.0]));
+        assert!(
+            st.nodes[0].world.0[12].abs() > 50.0,
+            "bone world tx={}",
+            st.nodes[0].world.0[12]
+        );
+        // ...but the cached world OBB is intentionally STALE (unchanged) after an anim tick.
+        assert_eq!(st.world_obb, obb_before);
+    }
+
+    #[test]
+    fn mesh_state_anim_update_drives_the_state() {
+        use crate::anim::{AnimTrack, MeshAnim, MeshStateAnim};
+        let mut st = synth_state();
+        let anim = Rc::new(MeshAnim {
+            name: "a".into(),
+            duration: 2.0,
+            tracks: vec![AnimTrack {
+                node_name: "root".into(),
+                origin: vec![
+                    (0.0, Point3([0.0, 0.0, 0.0])),
+                    (2.0, Point3([20.0, 0.0, 0.0])),
+                ],
+                orient: vec![],
+            }],
+        });
+        let mut player = MeshStateAnim::new(anim);
+        player.update(&mut st, 1.0); // halfway -> translation 10
+        assert_eq!(player.current_time(), 1.0);
+        assert_eq!(player.duration(), 2.0);
+        assert!((st.nodes[0].local_translation.0[0] - 10.0).abs() < 1e-4);
     }
 }
