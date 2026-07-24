@@ -46,6 +46,7 @@ fn main() {
         slideshow: None,
         tips: None,
         hotspots: vec![hotspot],
+        icon_png: None,
     };
 
     skin_ui::window::run(

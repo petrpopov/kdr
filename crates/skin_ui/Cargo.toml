@@ -15,5 +15,13 @@ winit.workspace = true
 wgpu.workspace = true
 pollster.workspace = true
 fontdue.workspace = true
+png.workspace = true
 cpal = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
+
+# macOS-only: set the Dock/app icon via AppKit. Pinned (through the workspace) to winit's
+# exact objc2 versions so the whole tree resolves to one objc2 build.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }

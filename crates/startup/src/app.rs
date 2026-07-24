@@ -141,6 +141,8 @@ pub fn build(
         slideshow,
         tips,
         hotspots,
+        // Original StartUp.exe icon (blue crystal figure), extracted to assets/icon.png.
+        icon_png: Some(include_bytes!("../assets/icon.png").to_vec()),
     };
     Ok((win, TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT)))
 }

@@ -19,6 +19,10 @@ pub struct SkinnedWindow<A> {
     pub slideshow: Option<SlideShow>,
     pub tips: Option<TextPanel>,
     pub hotspots: Vec<Hotspot<A>>,
+    /// Raw PNG bytes for the app/window icon. Generic: window.rs applies whatever it's given
+    /// (winit window/taskbar icon on Windows + Linux/X11, and the macOS Dock icon). `None`
+    /// leaves the platform default.
+    pub icon_png: Option<Vec<u8>>,
 }
 
 impl<A: Clone> SkinnedWindow<A> {
@@ -79,6 +83,7 @@ mod tests {
             slideshow: None,
             tips: None,
             hotspots: vec![],
+            icon_png: None,
         };
         let c = w.render(&TextRenderer::from_bytes(BUNDLED_FONT));
         assert_eq!(c.get(0, 0), 0xFFFFFFFF); // inside mask

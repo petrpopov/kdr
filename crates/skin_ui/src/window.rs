@@ -102,13 +102,24 @@ struct Driver<A, S, F> {
 impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Driver<A, S, F> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         let (w, h) = (self.win.background.w, self.win.background.h);
+        // Decode the app icon (if any) and hand it to winit BEFORE creating the window: this
+        // covers the Windows taskbar/window icon and the Linux/X11 window icon. macOS ignores
+        // `with_window_icon` (its icon lives in the Dock), so we set that separately below.
+        let icon = self.win.icon_png.as_deref().and_then(decode_icon);
         let attrs = Window::default_attributes()
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)
             .with_title(self.win.title.clone())
+            .with_window_icon(icon)
             .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
         let window = Arc::new(el.create_window(attrs).expect("window"));
+
+        // macOS Dock icon: winit's window icon is a no-op here, so drive AppKit directly.
+        #[cfg(target_os = "macos")]
+        if let Some(png) = self.win.icon_png.as_deref() {
+            set_macos_dock_icon(png);
+        }
 
         // ---- wgpu init (block on the async adapter/device requests) ----
         let instance = wgpu::Instance::default();
@@ -502,6 +513,53 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
             }
             g.queue.submit(std::iter::once(encoder.finish()));
             output.present();
+        }
+    }
+}
+
+/// Decode raw PNG bytes into a winit `Icon` (RGBA8). Best-effort: any decode error or an
+/// unsupported colour type yields `None`, so a bad icon never breaks window creation.
+fn decode_icon(png_bytes: &[u8]) -> Option<winit::window::Icon> {
+    let decoder = png::Decoder::new(png_bytes);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.bit_depth != png::BitDepth::Eight {
+        return None; // winit wants 8-bit RGBA; our shipped icon is exactly that.
+    }
+    let frame = &buf[..info.buffer_size()];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => frame.to_vec(),
+        // Expand opaque RGB to RGBA so odd source formats still work.
+        png::ColorType::Rgb => frame
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 0xFF])
+            .collect(),
+        _ => return None,
+    };
+    winit::window::Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
+/// Set the macOS Dock / application icon from raw PNG bytes via AppKit.
+///
+/// Best-effort and silent on failure. Must run on the AppKit main thread — winit's event loop
+/// (and therefore `resumed`) already does, and `MainThreadMarker::new()` re-checks it.
+#[cfg(target_os = "macos")]
+fn set_macos_dock_icon(png: &[u8]) {
+    use objc2::ClassType;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::{MainThreadMarker, NSData};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(png);
+    if let Some(img) = NSImage::initWithData(NSImage::alloc(), &data) {
+        // SAFETY: `setApplicationIconImage:` updates the shared app's Dock icon. We hold a
+        // `MainThreadMarker` proving we're on the AppKit main thread (its precondition), and
+        // `img` is a valid, retained `NSImage` we just constructed from the PNG data.
+        unsafe {
+            NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&img));
         }
     }
 }
