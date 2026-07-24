@@ -16,7 +16,7 @@ use storage::registry::Registry;
 use storage::repository::Repository;
 use storage::slot::Ref;
 use storage::StorageError;
-use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
+use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
 use vis::channel::{Channel, ChannelData};
 use vis::material::Material;
 use vis::node::Node;
@@ -29,7 +29,8 @@ use vis::shape::Shape;
 pub const MASCE_TAG: &str = "MASCEV04";
 
 /// One bone/node of the transform hierarchy (from `[Vis.Node]`, RECON §5b). `parent` indexes
-/// `Mesh::nodes`, or `None` for a root. The rest-pose local `rest_rotation`/`rest_translation` seed
+/// `Mesh::nodes`, or `None` for a root; a manually constructed `Mesh` must keep this index in
+/// range (the repository loader guarantees it). The rest-pose local `rest_rotation`/`rest_translation` seed
 /// `MeshState` (Task 8); the static `pre_rotate`/`pre_translate`/`post_transform` feed
 /// `get_transformation_pure` (Task 9). All fields map 1:1 off `vis::node::Node`.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,14 +71,19 @@ impl MeshPolyGroup {
 
 /// Raw per-piece geometry (from a `[Vis.Shape]` + its channels): the piece name, the bone/material it
 /// binds to (index into `Mesh::nodes`/`materials`, or `u32::MAX` for none), and its `Position3`
-/// vertices + `Index16` triangle indices. Turned into a traceable `MeshPiece` by `Mesh::pieces()`
-/// (Task 6).
+/// vertices + `Index16` triangle indices, plus renderer-neutral normal/UV channels. Turned into a
+/// traceable `MeshPiece` by `Mesh::pieces()` (Task 6); the additional channels are retained for
+/// [`crate::render::RenderMesh`] without changing tracing. Normal/UV channel lengths are preserved
+/// verbatim even when they differ from `vertices`; renderer validation/rejection is deferred to
+/// Task 3 rather than normalized here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPiece {
     pub name: String,
     pub node_index: u32,
     pub material_index: u32,
     pub vertices: Vec<Point3>,
+    pub normals: Vec<Vector3>,
+    pub tex_coords: Vec<Point2>,
     pub indices: Vec<u16>,
 }
 
@@ -193,10 +199,12 @@ impl Mesh {
             }
         }
 
-        // --- initPieces (part 2): match each piece's Position3 + Index16 channel by piece_ref ---
-        // A channel back-references its owning Shape via `base.piece_ref` (RECON §3: the tracer needs
-        // only Position3 + Index16; Normal3/TexCoord*/Float/UInt are renderer channels).
+        // --- initPieces (part 2): match each channel to its owning Shape by piece_ref ---
+        // A channel back-references its owning Shape via `base.piece_ref`. The tracer consumes only
+        // Position3 + Index16, while the renderer-neutral projection retains Normal3 + TexCoord2.
         let mut positions: Vec<Vec<Point3>> = vec![Vec::new(); shapes.len()];
+        let mut normals: Vec<Vec<Vector3>> = vec![Vec::new(); shapes.len()];
+        let mut tex_coords: Vec<Vec<Point2>> = vec![Vec::new(); shapes.len()];
         let mut index_lists: Vec<Vec<u16>> = vec![Vec::new(); shapes.len()];
         for obj in &objects {
             if let Some(ch) = obj.as_any().downcast_ref::<Channel>() {
@@ -210,6 +218,8 @@ impl Mesh {
                 }
                 match &ch.data {
                     ChannelData::Position3(v) => positions[pi] = v.clone(),
+                    ChannelData::Normal3(v) => normals[pi] = v.clone(),
+                    ChannelData::TexCoord2(v) => tex_coords[pi] = v.clone(),
                     ChannelData::Index16(v) => index_lists[pi] = v.clone(),
                     _ => {}
                 }
@@ -223,6 +233,8 @@ impl Mesh {
                 node_index: resolve_ref(s.node_ref, n, &node_of_ord),
                 material_index: resolve_ref(s.material_ref, n, &mat_of_ord),
                 vertices: std::mem::take(&mut positions[pi]),
+                normals: std::mem::take(&mut normals[pi]),
+                tex_coords: std::mem::take(&mut tex_coords[pi]),
                 indices: std::mem::take(&mut index_lists[pi]),
             });
         }

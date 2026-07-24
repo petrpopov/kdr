@@ -1,0 +1,78 @@
+//! Renderer-neutral projection of a [`crate::mesh::Mesh`]. This preserves the source geometry
+//! channels and pose-derived transforms without coupling `vis_mesh` to a GPU backend.
+
+use crate::geometry::{obb_from_points, obb_transform, obb_union, Obb3};
+use crate::mesh::Mesh;
+use crate::state::{rest_pose_worlds, IDENTITY};
+use vis::algebra::{Matrix3, Point2, Point3, Vector3};
+
+/// A mesh view ready for a renderer adapter. All values are owned, so callers need not retain the
+/// source [`Mesh`]. `bounds` is the aggregate rest-pose world OBB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderMesh {
+    pub pieces: Vec<RenderPiece>,
+    pub bounds: Obb3,
+}
+
+/// Renderer-neutral geometry and bindings for one source shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderPiece {
+    pub name: String,
+    pub positions: Vec<Point3>,
+    pub normals: Vec<Vector3>,
+    pub tex_coords: Vec<Point2>,
+    pub indices: Vec<u16>,
+    pub material_name: Option<String>,
+    pub world: Matrix3,
+}
+
+fn render_bounds(mesh: &Mesh, node_worlds: &[Matrix3]) -> Obb3 {
+    let mut bounds = Obb3::empty();
+    for piece in &mesh.raw_pieces {
+        let world = node_worlds
+            .get(piece.node_index as usize)
+            .copied()
+            .unwrap_or(IDENTITY);
+        bounds = obb_union(
+            &bounds,
+            &obb_transform(&obb_from_points(&piece.vertices), &world),
+        );
+    }
+    bounds
+}
+
+impl Mesh {
+    /// Project this mesh's rest pose into renderer-neutral, owned geometry. Missing normal or UV
+    /// channels remain empty. Non-empty channels with a length different from `positions` are
+    /// preserved verbatim; validation/rejection belongs to the renderer adapter (Task 3), not
+    /// `vis_mesh`.
+    #[must_use]
+    pub fn render_mesh(&self) -> RenderMesh {
+        let node_worlds = rest_pose_worlds(self);
+        let bounds = render_bounds(self, &node_worlds);
+        let pieces = self
+            .raw_pieces
+            .iter()
+            .map(|piece| {
+                let world = node_worlds
+                    .get(piece.node_index as usize)
+                    .copied()
+                    .unwrap_or(IDENTITY);
+                let material_name = self
+                    .materials
+                    .get(piece.material_index as usize)
+                    .map(|material| material.name.clone());
+                RenderPiece {
+                    name: piece.name.clone(),
+                    positions: piece.vertices.clone(),
+                    normals: piece.normals.clone(),
+                    tex_coords: piece.tex_coords.clone(),
+                    indices: piece.indices.clone(),
+                    material_name,
+                    world,
+                }
+            })
+            .collect();
+        RenderMesh { pieces, bounds }
+    }
+}
