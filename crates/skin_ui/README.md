@@ -2,11 +2,13 @@
 
 A small, self-contained toolkit for building **skinned, non-rectangular ("shaped") windows** driven
 by image assets + hotspots — the kind of UI old MiST Land launchers/tools use. It is a CPU
-compositor (ARGB software blitter) presented through a transparent borderless **winit + softbuffer**
-window, with a polygon **mask** giving the window its silhouette and its hit-testing. Pure, portable
-Rust with **zero `unsafe`** (no `unsafe` blocks anywhere in the crate; `#![forbid(unsafe_code)]` is
-enforced in the audio-free build, and softbuffer 0.4's safe surface API means even the live window
-needs none).
+compositor (ARGB software blitter) whose frames are presented through a transparent borderless
+**winit + wgpu** window (a composite `alpha_mode` makes the OS honour per-pixel alpha, so the skin
+is truly shaped — softbuffer was dropped because its macOS backend ignores alpha). A polygon **mask**
+gives the window its silhouette and its hit-testing. Portable Rust that is safe throughout except for
+**one small `#[cfg(target_os = "macos")]` `unsafe` block** that sets the Dock icon via AppKit
+(`objc2`); the compositor, widgets, and the winit + wgpu presentation are all safe (`#![forbid(unsafe_code)]`
+is enforced in the audio-free build; wgpu's safe surface API means the live window otherwise needs none).
 
 Built as the shared foundation for the KDR port's `StartUp.exe` reimplementation
 (`crates/startup/`), but deliberately **generic** — it knows nothing about launchers, `profile.lsf`,
