@@ -275,6 +275,44 @@ no deviation.** Specifics, all quoted from the decompile:
 Helpers seen alongside: `sub_1000B410` = vec3 add; `sub_10010060` = quaternion (Hamilton) product —
 used by `getTransformationPure` to compose rot+trans (pinned in a later task).
 
+### 6b. ★ `Node::getTransformationPure` composition — PINNED (idalib, Task 9)
+
+Decompiled `vis.dll` `?getTransformationPure@Node@Vis@@…` @ `0x1000aea0` (a `vis` export the
+vis_mesh bone-compose `sub_10013930` calls), plus its helpers and the Node field getters.
+
+**Node C++ memory layout (from the getter thunks — each is `lea eax,[ecx+off]; ret`):**
+`getPreRotate → +0x1C(28)`, `getPreTranslate → +0x5C(92)`, `getPostTransform → +0x9C(156)`,
+`getRotation → +0xDC(220)`, `getTranslation → +0xEC(236)`. So in memory the three matrices are
+grouped first (`preRotate,preTranslate,postTransform`), then the rest `rotation`/`translation`
+(the serialized/wire order in `crates/vis` interleaves rotation/translation between preTranslate and
+postTransform — memory groups the matrices).
+
+**Helpers, all confirmed by decompile:** `sub_1000AFE0(quat,dst)` = quaternion→4×4 rotation matrix
+(the classic `2·(…)` products; matches `geometry::quat_to_matrix`). `sub_1000B150(dst,vec3)` = build a
+translation matrix — loads identity (`sub_100096B0`) then sets `dst[12..14]=vec3` ⇒ **row-vector,
+translation in elements [12,13,14]** (matches `geometry::translation_matrix`). `sub_10009910(this,rhs)`
+= in-place row-major multiply `this = this·rhs` (`out[r*4+c]=Σ_k this[r*4+k]·rhs[k*4+c]`).
+`sub_10009730(dst,lhs,rhs)` = `dst = lhs·rhs` (copy lhs into dst, then `sub_10009910(dst,rhs)`).
+
+**The product (from the disasm at `0x1000aea0`):** the first `sub_10009730` has `lhs = [esi+0x1C] =
+preRotate` (leftmost), and the chained rhs operands (Hex-Rays call order) are `R(rot)`,
+`preTranslate(+0x5C)`, `T(trans)(+0x9C is postTransform; T is the runtime-translation temp)`,
+`postTransform(+0x9C)`. Row-major, row-vector `p'=p·M`. Therefore:
+
+```
+Node::getTransformationPure(rot, trans)
+    = preRotate · R(rot) · preTranslate · T(trans) · postTransform
+```
+
+(`R` = quat→matrix, `T` = translation-in-[12,13,14]). All 5 matrices participate; a bone vertex `p`
+maps `p' = p · preRotate · R · preTranslate · T · postTransform`.
+
+**vs the plan's assumed order** (`preRotate · R · T · preTranslate · postTransform`): the ONLY
+difference is `T(trans)` and `preTranslate` are **swapped** — the binary applies `preTranslate`
+BEFORE the runtime translation `T`. The port (`MeshState::get_transformation_pure`, `state.rs`)
+implements the pinned order. Bone-to-world is `world = local · parentWorld` (local on the left,
+confirmed in `sub_10013930`'s post-`getTransformationPure` multiply and matching `init_matrices`).
+
 ## 7. ★ AIM-BUG ANALYSIS
 
 **Symptom (project brief):** shots miss at point-blank until you rotate the aim a bit around the axis, then

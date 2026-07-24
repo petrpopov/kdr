@@ -128,18 +128,33 @@ impl MeshState {
         }
     }
 
-    /// Compose a bone's local matrix from its (rotation, translation) + the node's static pre/post
-    /// transforms (`Node::getTransformationPure`). **Task 8 STUB:** identity-compose (a pure
-    /// translation-then-rotation of the runtime pose). Task 9 replaces this with the recon-pinned
-    /// formula that also folds in `pre_rotate`/`pre_translate`/`post_transform`.
+    /// Compose a bone's local matrix (`Node::getTransformationPure`, RECON §6b): fold the node's
+    /// static `pre_rotate`/`pre_translate`/`post_transform` with the runtime `(rotation, translation)`.
+    /// Product order PINNED by idalib (`vis.dll` `@0x1000aea0`, RECON §6b), row-vector convention:
+    ///
+    /// ```text
+    /// local = pre_rotate · R(rotation) · pre_translate · T(translation) · post_transform
+    /// ```
+    ///
+    /// (`R` = `quat_to_matrix`, `T` = `translation_matrix`.) The binary applies `pre_translate`
+    /// BEFORE the runtime translation `T` (this swap vs the plan's assumed order is the one recon
+    /// correction; all five matrices participate — `post_transform` is included).
     pub(crate) fn get_transformation_pure(
         &self,
-        _node_index: usize,
+        node_index: usize,
         rotation: Quaternion,
         translation: Vector3,
     ) -> Matrix3 {
         use crate::geometry::{mat_mul, quat_to_matrix, translation_matrix};
-        mat_mul(&quat_to_matrix(rotation), &translation_matrix(translation))
+        let node = &self.mesh.nodes[node_index];
+        let r = quat_to_matrix(rotation);
+        let t = translation_matrix(translation);
+        // pre_rotate · R · pre_translate · T · post_transform  (RECON §6b, idalib-pinned).
+        let mut acc = mat_mul(&node.pre_rotate, &r);
+        acc = mat_mul(&acc, &node.pre_translate);
+        acc = mat_mul(&acc, &t);
+        acc = mat_mul(&acc, &node.post_transform);
+        acc
     }
 
     /// `calcObb` (RECON §5c): the world OBB = union of every piece's local OBB transformed by its
@@ -190,5 +205,24 @@ mod tests {
             translation_matrix(Vector3([10.0, 0.0, 0.0]))
         );
         assert!((st.world_obb.center[0] - (before[0] + 10.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn get_transformation_pure_folds_in_node_pre_translate() {
+        use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
+        // A single node with a non-identity pre_translate (shift +5 in x); at rest pose (identity
+        // rot/trans) the bone world must reflect that shift, moving the world OBB. `[Vis.Node]`
+        // carries pre_rotate/pre_translate/post_transform, so the MASCEV04 loader fills them directly.
+        let mut pre_translate = IDENTITY16;
+        pre_translate.0[12] = 5.0; // row-major translation element [12] = +5 x
+        let st = MeshState::new(Rc::new(
+            Mesh::from_masce(&synth_mesh_bytes(pre_translate, &[])).unwrap(),
+        ));
+        // The triangle (x in [0,1]) shifted +5 -> world OBB center x near 5.5.
+        assert!(
+            (st.world_obb.center[0] - 5.5).abs() < 1e-4,
+            "center.x={}",
+            st.world_obb.center[0]
+        );
     }
 }
