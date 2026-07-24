@@ -449,77 +449,253 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
 
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
-        if let Some(g) = &mut self.gfx {
-            // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
-            // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
-            let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
-            g.queue.write_texture(
-                wgpu::ImageCopyTexture {
-                    texture: &g.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &bytes,
-                wgpu::ImageDataLayout {
-                    offset: 0,
-                    bytes_per_row: Some(frame.w * 4),
-                    rows_per_image: Some(frame.h),
-                },
-                wgpu::Extent3d {
-                    width: frame.w,
-                    height: frame.h,
-                    depth_or_array_layers: 1,
-                },
-            );
+        present_canvas(self.gfx.as_mut(), &frame);
+    }
+}
 
-            let output = match g.surface.get_current_texture() {
-                Ok(o) => o,
-                Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                    g.surface.configure(&g.device, &g.config);
-                    return;
-                }
-                Err(e) => {
-                    eprintln!("skin_ui/wgpu: surface error: {e:?}");
-                    return;
-                }
-            };
-            let view = output
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            let mut encoder = g
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("skin"),
-                });
-            {
-                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("skin"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            // Clear to fully transparent so any pixel the triangle doesn't
-                            // cover stays see-through.
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.0,
-                                g: 0.0,
-                                b: 0.0,
-                                a: 0.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                rpass.set_pipeline(&g.pipeline);
-                rpass.set_bind_group(0, &g.bind_group, &[]);
-                rpass.draw(0..3, 0..1);
+/// Upload a composited canvas into the presentation texture and blit it. Shared by both drivers.
+fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
+    let Some(g) = gfx else { return };
+    // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
+    // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
+    let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
+    g.queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &g.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &bytes,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(frame.w * 4),
+            rows_per_image: Some(frame.h),
+        },
+        wgpu::Extent3d {
+            width: frame.w,
+            height: frame.h,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    let output = match g.surface.get_current_texture() {
+        Ok(o) => o,
+        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            g.surface.configure(&g.device, &g.config);
+            return;
+        }
+        Err(e) => {
+            eprintln!("skin_ui/wgpu: surface error: {e:?}");
+            return;
+        }
+    };
+    let view = output
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = g
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("skin"),
+        });
+    {
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("skin"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    // Clear to fully transparent so any pixel the triangle doesn't
+                    // cover stays see-through.
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        rpass.set_pipeline(&g.pipeline);
+        rpass.set_bind_group(0, &g.bind_group, &[]);
+        rpass.draw(0..3, 0..1);
+    }
+    g.queue.submit(std::iter::once(encoder.finish()));
+    output.present();
+}
+
+// ---------------------------------------------------------------------------
+// Scene driver: a swappable-`Scene` pump over the same wgpu presentation path.
+// ---------------------------------------------------------------------------
+use crate::scene::{Scene, SceneCmd, SceneCtx, UiEvent};
+
+/// Run a swappable-`Scene` UI in a `size`-pixel transparent window until a scene returns
+/// `SceneCmd::Quit` (or the OS closes it). Presents each `scene.render()` through the same wgpu
+/// path as `run`. Uses `ControlFlow::Poll` + a per-frame `tick(dt)` so scenes can animate
+/// (video/menus).
+pub fn run_scenes<S: SoundPlayer>(
+    initial: Box<dyn Scene>,
+    text: TextRenderer,
+    sound: S,
+    size: (u32, u32),
+) {
+    let event_loop = EventLoop::new().expect("event loop");
+    let mut app = SceneDriver {
+        scene: Some(initial),
+        text,
+        sound,
+        size,
+        mouse: (0, 0),
+        gfx: None,
+        last: Instant::now(),
+    };
+    event_loop.run_app(&mut app).expect("run");
+}
+
+struct SceneDriver<S> {
+    scene: Option<Box<dyn Scene>>,
+    text: TextRenderer,
+    sound: S,
+    size: (u32, u32),
+    mouse: (i32, i32),
+    gfx: Option<Gfx>,
+    last: Instant,
+}
+
+impl<S: SoundPlayer> SceneDriver<S> {
+    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop) {
+        match cmd {
+            SceneCmd::Continue => {}
+            SceneCmd::Redraw => self.request_redraw(),
+            SceneCmd::Switch(next) => {
+                self.scene = Some(next);
+                self.request_redraw();
             }
-            g.queue.submit(std::iter::once(encoder.finish()));
-            output.present();
+            SceneCmd::Quit => el.exit(),
+        }
+    }
+    fn request_redraw(&self) {
+        if let Some(g) = &self.gfx {
+            g.window.request_redraw();
+        }
+    }
+    fn present(&mut self) {
+        let frame = {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            };
+            match &mut self.scene {
+                Some(s) => s.render(&mut ctx),
+                None => return,
+            }
+        };
+        present_canvas(self.gfx.as_mut(), &frame);
+    }
+}
+
+impl<S: SoundPlayer> ApplicationHandler for SceneDriver<S> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        let (w, h) = self.size;
+        let attrs = Window::default_attributes()
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_resizable(false)
+            .with_title("kdr")
+            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+        self.gfx = Some(create_gfx(window, w, h));
+        el.set_control_flow(winit::event_loop::ControlFlow::Poll);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
+        let cmd = match ev {
+            WindowEvent::CloseRequested => {
+                el.exit();
+                return;
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(g) = &mut self.gfx {
+                    g.config.width = size.width.max(1);
+                    g.config.height = size.height.max(1);
+                    g.surface.configure(&g.device, &g.config);
+                }
+                self.request_redraw();
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = (position.x as i32, position.y as i32);
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene.as_mut().map(|s| {
+                    s.on_event(
+                        UiEvent::MouseMove {
+                            x: self.mouse.0,
+                            y: self.mouse.1,
+                        },
+                        &mut ctx,
+                    )
+                })
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let ev = if state == ElementState::Pressed {
+                    UiEvent::MouseDown
+                } else {
+                    UiEvent::MouseUp
+                };
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene.as_mut().map(|s| s.on_event(ev, &mut ctx))
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let mut ctx = SceneCtx {
+                    sound: &self.sound,
+                    text: &self.text,
+                };
+                self.scene
+                    .as_mut()
+                    .map(|s| s.on_event(UiEvent::Key(0), &mut ctx))
+            }
+            WindowEvent::RedrawRequested => {
+                self.present();
+                None
+            }
+            _ => None,
+        };
+        if let Some(cmd) = cmd {
+            self.apply(cmd, el);
+            self.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+        let dt = self.last.elapsed();
+        self.last = Instant::now();
+        let cmd = {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            };
+            self.scene.as_mut().map(|s| s.tick(dt, &mut ctx))
+        };
+        if let Some(cmd) = cmd {
+            let redraw = !matches!(cmd, SceneCmd::Continue);
+            self.apply(cmd, _el);
+            if redraw {
+                self.request_redraw();
+            }
         }
     }
 }
