@@ -974,10 +974,14 @@ name = "kdgame"
 version = "0.1.0"
 dependencies = [
  "fs2",
+ "mll_core",
  "mll_fs",
  "muffle",
  "skin_ui",
+ "storage",
  "video",
+ "vis",
+ "vis_mesh",
 ]
 
 [[package]]

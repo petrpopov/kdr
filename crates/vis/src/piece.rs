@@ -3,6 +3,7 @@
 
 use crate::optionset::OptionSet;
 use storage::slot::{ReadSlot, Ref, WriteSlot};
+use storage::Result;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PieceBody {
@@ -13,17 +14,17 @@ pub struct PieceBody {
 }
 
 impl PieceBody {
-    pub fn from_slot(slot: &mut ReadSlot) -> Self {
-        let name = slot.read_string().expect("piece name");
-        let node_ref = slot.read_ref().expect("piece node_ref");
-        let material_ref = slot.read_ref().expect("piece material_ref");
-        let options = OptionSet::from_slot(slot);
-        PieceBody {
+    pub fn from_slot(slot: &mut ReadSlot) -> Result<Self> {
+        let name = slot.read_string()?;
+        let node_ref = slot.read_ref()?;
+        let material_ref = slot.read_ref()?;
+        let options = OptionSet::from_slot(slot)?;
+        Ok(PieceBody {
             name,
             node_ref,
             material_ref,
             options,
-        }
+        })
     }
     pub fn store(&self, slot: &mut WriteSlot) {
         slot.write_string(&self.name);
@@ -49,7 +50,7 @@ mod tests {
         p.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        assert_eq!(PieceBody::from_slot(&mut r), p);
+        assert_eq!(PieceBody::from_slot(&mut r).expect("valid piece"), p);
         // "mesh0\0"(6) + node_ref(4) + material_ref(4) + OptionSet count(4) = 18
         assert_eq!(body.len(), 6 + 4 + 4 + 4);
     }

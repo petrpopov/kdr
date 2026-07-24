@@ -295,6 +295,9 @@ git commit -m "feat(vis_mesh): expose renderer-neutral mesh geometry"
 - Modify: `crates/kdgame/src/lib.rs`
 - Modify: `crates/kdgame/Cargo.toml`
 - Create: `crates/kdgame/tests/level_document.rs`
+- Modify: `crates/mll_core/src/io/binstream.rs` — cloneable structured stream errors.
+- Modify: `crates/storage/src/{error,persistent,registry,repository,slot}.rs` and tests — fallible bounded repository decoding.
+- Modify: `crates/vis/src/{animtrack,channel,material,node,optionset,particles,piece,polygroup,registry,shape}.rs` — fallible checked typed bodies.
 
 - [ ] **Step 1: Add dependencies**
 
@@ -311,15 +314,21 @@ Do not rely on transitive dependencies. Do not add wgpu/math dependencies until 
 
 - [ ] **Step 2: Write hermetic failing tests from grounded framing**
 
-Construct a minimal binary document using test builders, not opaque checked-in game bytes. Cover:
+Construct a minimal binary document using test builders, not opaque checked-in game bytes. The complete document is one recursive archive beginning at offset zero:
 
-- valid root/general/shared/mesh path;
-- two repository elements with long and short headers;
-- named deferred sections after mesh;
-- wrong section version;
-- truncated block;
-- declared repository block size mismatch;
-- trailing bytes.
+```text
+archive := u32 major, u32 minor, u32 root_count, entry[root_count]
+entry := cstr name, u32 kind, u32 payload_size, u8 payload[payload_size],
+         u32 child_count, entry[child_count]
+```
+
+Cover valid `root/general/shared/mesh`; two sequential repository children `mesh/0` and
+`mesh/1`; named deferred sections after the mesh subtree; wrong archive version; wrong expected
+path/name/count/kind; truncated payload/block; declared payload size/repository parse mismatch;
+and trailing bytes. Canonical fixed counts are `root.children=2`, `root/general.children=6`, and
+`root/general/shared.children=1`; `mesh` is `kind=1` with zero payload, while each numeric child
+is `kind=0`, has zero children, and its declared payload is exactly one `MASCEV04` repository. All deferred
+sections are consumed only by this recursive framing; never scan the full file for `MASCEV04`.
 
 The public contract is:
 
@@ -363,19 +372,26 @@ heuristic scan, stop and ask the user; do not code around the missing fact.
 
 - [ ] **Step 6: Implement reader primitives and node headers**
 
-Add a private cursor wrapper with checked `read_u16`, `read_u32`, `read_cstr`, and `take(len)`.
-Implement `read_node_header(expected_name)` and make wrong version/name/count errors include
-`level`, `section`, and the header start offset. Run the malformed-header tests until they pass
-while the valid full-document test still fails at the mesh array.
+Add a private cursor wrapper with checked `read_u16` (only if needed), `read_u32`, `read_cstr`,
+and `take(len)`. Parse the archive header `{major, minor, root_count}` at offset zero, then each
+recursive entry in the exact order `name, kind, payload_size, payload, child_count, children`.
+Validate expected canonical names/contracts and include `level`, `section`, and header-start offset
+in version/name/count errors. Run the malformed-header tests until they pass while the valid
+full-document test still fails at repository restoration.
 
 - [ ] **Step 7: Implement the mesh repository array**
 
-Use `mll_core::io::IbinStream` and `storage::Repository::restore` with `vis::register_all`.
-Implement the grounded element-0 long header and subsequent short headers separately. Validate
-declared repository count, index string, and block size before advancing. Convert every restored
-repository with `Mesh::from_repository`.
+Use `mll_core::io::IbinStream` and `storage::Repository::restore` with `vis::register_all` only
+for the already-delimited payload of each `mesh/<n>` child. Validate its sequential decimal index,
+`kind=0`, `child_count=0`, and exact `IbinStream::tell() == payload.len()` after restore. Convert
+every restored repository with `Mesh::from_repository`; do not use alternate element headers or
+magic-tag scanning. `Repository::restore` is the single bounded Storage framing decoder: it checks
+counts/RLE/blob boundaries before factories allocate, and typed Vis factories are fallible. Preserve
+Storage's major-only compatibility check. The document enforces aggregate entry/name/path/vector
+allocation budgets with headroom above the 788-node corpus maximum; `SectionRecord.path` is lossy
+display only and retains raw `name_bytes` identity.
 
-Run the two-repository fixture and block-size/truncation tests; expected PASS for mesh framing and
+Run the two-repository fixture and payload/truncation tests; expected PASS for mesh framing and
 FAIL only at the first deferred section.
 
 - [ ] **Step 8: Implement every deferred section boundary from Task 1**
@@ -401,7 +417,7 @@ Expected: all hermetic tests PASS.
 - [ ] **Step 10: Commit**
 
 ```bash
-git add Cargo.toml Cargo.lock crates/kdgame
+git add Cargo.toml Cargo.lock crates/kdgame crates/mll_core crates/storage crates/vis   docs/superpowers/plans/2026-07-24-kdgame-level-renderer-milestone.md
 git commit -m "feat(kdgame): parse the complete mllev document"
 ```
 

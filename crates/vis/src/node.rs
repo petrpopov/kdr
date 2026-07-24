@@ -8,6 +8,7 @@ use std::any::Any;
 use storage::class_info::ClassId;
 use storage::persistent::Persistent;
 use storage::slot::{ReadSlot, Ref, WriteSlot};
+use storage::Result;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
@@ -23,31 +24,18 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Self {
-        let name = slot.read_string().expect("[Vis.Node] name");
-        let parent_ref = slot.read_ref().expect("[Vis.Node] parent_ref");
-        let options = OptionSet::from_slot(slot);
-        let pre_rotate =
-            Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES).expect("preRotate"));
-        let pre_translate =
-            Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES).expect("preTranslate"));
-        let rotation =
-            Quaternion::from_le_bytes(slot.read_bytes(Quaternion::BYTES).expect("rotation"));
-        let translation =
-            Vector3::from_le_bytes(slot.read_bytes(Vector3::BYTES).expect("translation"));
-        let post_transform =
-            Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES).expect("postTransform"));
-        Node {
+    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Result<Self> {
+        Ok(Node {
             class,
-            name,
-            parent_ref,
-            options,
-            pre_rotate,
-            pre_translate,
-            rotation,
-            translation,
-            post_transform,
-        }
+            name: slot.read_string()?,
+            parent_ref: slot.read_ref()?,
+            options: OptionSet::from_slot(slot)?,
+            pre_rotate: Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES)?),
+            pre_translate: Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES)?),
+            rotation: Quaternion::from_le_bytes(slot.read_bytes(Quaternion::BYTES)?),
+            translation: Vector3::from_le_bytes(slot.read_bytes(Vector3::BYTES)?),
+            post_transform: Matrix3::from_le_bytes(slot.read_bytes(Matrix3::BYTES)?),
+        })
     }
 }
 
@@ -94,7 +82,10 @@ mod tests {
         n.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        (Node::from_slot(n.class(), &mut r), body)
+        (
+            Node::from_slot(n.class(), &mut r).expect("valid node"),
+            body,
+        )
     }
 
     #[test]

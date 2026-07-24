@@ -18,49 +18,51 @@ pub fn register_all(reg: &mut Registry) {
     // Abstract bases first (parents of the concretes; carry no PersistentClassImpl in the original
     // and never appear in a repository type table). Their RawPersistent factory is never invoked.
     let channel_base = reg.register("[Vis.ChannelBase]", None, |c, s| {
-        Box::new(RawPersistent::from_slot(c, s))
+        Ok(Box::new(RawPersistent::from_slot(c, s)))
     });
     let piece = reg.register("[Vis.Piece]", None, |c, s| {
-        Box::new(RawPersistent::from_slot(c, s))
+        Ok(Box::new(RawPersistent::from_slot(c, s)))
     });
 
     // The 13 concrete classes, ASCENDING TAG (alphabetical) order — see module doc.
     reg.register("[Vis.AnimTrack]", None, |c, s| {
-        Box::new(AnimTrack::from_slot(c, s))
+        Ok(Box::new(AnimTrack::from_slot(c, s)?))
     });
     reg.register("[Vis.Channel<Float>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_float(c, s))
+        Ok(Box::new(Channel::from_slot_float(c, s)?))
     });
     reg.register("[Vis.Channel<Index16>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_index16(c, s))
+        Ok(Box::new(Channel::from_slot_index16(c, s)?))
     });
     reg.register("[Vis.Channel<Normal3>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_normal3(c, s))
+        Ok(Box::new(Channel::from_slot_normal3(c, s)?))
     });
     reg.register("[Vis.Channel<Position3>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_position3(c, s))
+        Ok(Box::new(Channel::from_slot_position3(c, s)?))
     });
     reg.register("[Vis.Channel<TexCoord2>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_texcoord2(c, s))
+        Ok(Box::new(Channel::from_slot_texcoord2(c, s)?))
     });
     reg.register("[Vis.Channel<TexCoord3>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_texcoord3(c, s))
+        Ok(Box::new(Channel::from_slot_texcoord3(c, s)?))
     });
     reg.register("[Vis.Channel<UInt>]", Some(channel_base), |c, s| {
-        Box::new(Channel::from_slot_uint(c, s))
+        Ok(Box::new(Channel::from_slot_uint(c, s)?))
     });
     reg.register("[Vis.Material]", None, |c, s| {
-        Box::new(Material::from_slot(c, s))
+        Ok(Box::new(Material::from_slot(c, s)?))
     });
-    reg.register("[Vis.Node]", None, |c, s| Box::new(Node::from_slot(c, s)));
+    reg.register("[Vis.Node]", None, |c, s| {
+        Ok(Box::new(Node::from_slot(c, s)?))
+    });
     reg.register("[Vis.Particles]", Some(piece), |c, s| {
-        Box::new(Particles::from_slot(c, s))
+        Ok(Box::new(Particles::from_slot(c, s)?))
     });
     reg.register("[Vis.PolyGroup]", None, |c, s| {
-        Box::new(PolyGroup::from_slot(c, s))
+        Ok(Box::new(PolyGroup::from_slot(c, s)?))
     });
     reg.register("[Vis.Shape]", Some(piece), |c, s| {
-        Box::new(Shape::from_slot(c, s))
+        Ok(Box::new(Shape::from_slot(c, s)?))
     });
 }
 
@@ -105,5 +107,34 @@ mod tests {
         ids.sort_unstable();
         let sorted_names: Vec<&str> = ids.iter().map(|&id| reg.info(id).name.as_str()).collect();
         assert_eq!(sorted_names, map_tags);
+    }
+}
+
+#[cfg(test)]
+mod malformed_typed_body_tests {
+    use super::*;
+    use mll_core::io::{IbinStream, ObinStream};
+    use storage::Repository;
+
+    #[test]
+    fn typed_factory_rejects_empty_node_body_without_panicking() {
+        let mut registry = Registry::new();
+        register_all(&mut registry);
+        let mut bytes = ObinStream::new();
+        bytes.write_cstr("MASCEV04");
+        bytes.write_u32(0);
+        bytes.write_u32(2);
+        bytes.write_u32(1);
+        bytes.write_cstr("[Vis.Node]");
+        bytes.write_u32(1);
+        bytes.write_u32(0);
+        bytes.write_u32(1);
+        bytes.write_u32(0); // valid repository framing, malformed typed body
+        let result = std::panic::catch_unwind(|| {
+            let mut input = IbinStream::new(bytes.as_bytes());
+            Repository::restore(&mut input, "MASCEV04", &registry)
+        });
+        assert!(result.is_ok(), "typed body must not panic");
+        assert!(result.expect("no panic").is_err());
     }
 }

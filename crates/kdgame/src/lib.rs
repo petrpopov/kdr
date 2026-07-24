@@ -3,6 +3,7 @@
 //! docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md.
 
 pub mod core;
+pub mod level;
 pub mod shell;
 
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.

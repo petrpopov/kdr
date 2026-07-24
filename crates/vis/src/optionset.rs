@@ -8,7 +8,9 @@
 //! from shipped Shape data are covered by synthetic round-trip only (see KNOWN_DIVERGENCES).
 
 use crate::algebra::Vector3;
+use crate::checked_elements;
 use storage::slot::{ReadSlot, WriteSlot};
+use storage::{Result, StorageError};
 
 /// One option's typed value, tagged on the wire by a `u32` (RECON §5):
 /// `0`=>vec3 (12B), `1|3|4`=>scalar (raw 4B; bool/int/float labelling deferred — doesn't affect
@@ -40,30 +42,34 @@ impl OptionSet {
     }
 
     /// Deserialize from the parent object's read slot.
-    pub fn from_slot(slot: &mut ReadSlot) -> Self {
-        let count = slot.read_u32().expect("OptionSet count");
-        let mut entries = Vec::with_capacity(count as usize);
+    pub fn from_slot(slot: &mut ReadSlot) -> Result<Self> {
+        let count = slot.read_u32()?;
+        let count = checked_elements(
+            slot,
+            count,
+            5,
+            "OptionSet count exceeds remaining body bytes",
+        )?;
+        let mut entries = Vec::with_capacity(count);
         for _ in 0..count {
-            let name = slot.read_string().expect("option name");
-            let tag = slot.read_u32().expect("option tag");
+            let name = slot.read_string()?;
+            let tag = slot.read_u32()?;
             let value = match tag {
-                0 => OptionValue::Vec3(Vector3::from_le_bytes(
-                    slot.read_bytes(Vector3::BYTES).expect("option vec3"),
-                )),
+                0 => OptionValue::Vec3(Vector3::from_le_bytes(slot.read_bytes(Vector3::BYTES)?)),
                 1 | 3 | 4 => {
-                    let b = slot.read_bytes(4).expect("option scalar");
+                    let b = slot.read_bytes(4)?;
                     OptionValue::Scalar {
                         tag,
                         bytes: [b[0], b[1], b[2], b[3]],
                     }
                 }
-                2 => OptionValue::Str(slot.read_string().expect("option string")),
+                2 => OptionValue::Str(slot.read_string()?),
                 0xFFFF_FFFF => OptionValue::Null,
-                other => panic!("unknown OptionSet tag {other}"),
+                _ => return Err(StorageError::Malformed("unknown OptionSet tag")),
             };
             entries.push((name, value));
         }
-        OptionSet { entries }
+        Ok(OptionSet { entries })
     }
 
     /// Serialize into the parent object's write slot (same order it was read).
@@ -101,7 +107,7 @@ mod tests {
         os.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        (OptionSet::from_slot(&mut r), body)
+        (OptionSet::from_slot(&mut r).expect("valid OptionSet"), body)
     }
 
     #[test]
@@ -155,5 +161,20 @@ mod tests {
         let mut w = WriteSlot::new();
         back.store(&mut w);
         assert_eq!(w.into_bytes(), body1); // restore->store reproduces the exact bytes
+    }
+}
+
+#[cfg(test)]
+mod hostile_count_tests {
+    use super::*;
+
+    #[test]
+    fn oversized_optionset_count_returns_err_without_allocating() {
+        let mut slot = WriteSlot::new();
+        slot.write_u32(u32::MAX);
+        let bytes = slot.into_bytes();
+        let result = std::panic::catch_unwind(|| OptionSet::from_slot(&mut ReadSlot::new(&bytes)));
+        assert!(result.is_ok());
+        assert!(result.expect("no panic").is_err());
     }
 }

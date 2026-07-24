@@ -75,7 +75,9 @@ fn peek_class_names(bytes: &[u8], tag_off: usize) -> Vec<String> {
 fn registry_for(names: &[String]) -> Registry {
     let mut reg = Registry::new();
     for name in names {
-        reg.register(name, None, |c, s| Box::new(RawPersistent::from_slot(c, s)));
+        reg.register(name, None, |c, s| {
+            Ok(Box::new(RawPersistent::from_slot(c, s)))
+        });
     }
     reg
 }

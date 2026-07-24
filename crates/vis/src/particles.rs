@@ -6,6 +6,7 @@ use std::any::Any;
 use storage::class_info::ClassId;
 use storage::persistent::Persistent;
 use storage::slot::{ReadSlot, WriteSlot};
+use storage::Result;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Particles {
@@ -14,11 +15,11 @@ pub struct Particles {
 }
 
 impl Particles {
-    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Self {
-        Particles {
+    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Result<Self> {
+        Ok(Particles {
             class,
-            body: PieceBody::from_slot(slot),
-        }
+            body: PieceBody::from_slot(slot)?,
+        })
     }
 }
 
@@ -63,6 +64,9 @@ mod tests {
         p.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        assert_eq!(Particles::from_slot(p.class(), &mut r), p);
+        assert_eq!(
+            Particles::from_slot(p.class(), &mut r).expect("valid particles"),
+            p
+        );
     }
 }

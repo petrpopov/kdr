@@ -2,7 +2,7 @@
 //! Encoding: u32 = 4 bytes LE; string = raw bytes + trailing NUL (no length prefix).
 
 /// Error from reading a truncated / malformed binary stream.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamError {
     /// Wanted `need` more bytes at `pos`, only `have` remained.
     UnexpectedEof {
