@@ -1,0 +1,15 @@
+{
+  "module": "vis_mesh.dll",
+  "image_base": "0x10000000",
+  "note": "informational: the contract we preserve is the runtime mesh + tracing BEHAVIOR (traceRay/traceRayWithGroup outputs), not the C++ ABI. 114 exports grouped by owning class (objdump + the check_exports Vis branch, first @Vis@@ owner token). vis_mesh imports stlport + vis + Storage + mll_fs + mutual + KERNEL32/MSVCR110 — no renderer/GPU. Both vis.dll and vis_mesh.dll use namespace Vis::; the class-key sets are disjoint (Mesh* here vs Node/Shape/Channel there), so each DLL's portmap is checked independently.",
+  "export_groups": [
+    { "class": "MeshState", "exports": 31, "ours": "vis_mesh::state::MeshState", "example_mangled": "?traceRay@MeshState@Vis@@QBEMABVbase_ray3@...@Z" },
+    { "class": "Mesh", "exports": 18, "ours": "vis_mesh::mesh::Mesh", "example_mangled": "??0Mesh@Vis@@QAE@ABVbasic_string@...@Z" },
+    { "class": "MeshStateAnim", "exports": 16, "ours": "vis_mesh::anim::MeshStateAnim", "example_mangled": "?update@MeshStateAnim@Vis@@QAEXM@Z" },
+    { "class": "MeshPiece", "exports": 13, "ours": "vis_mesh::piece::MeshPiece", "example_mangled": "?makeOctTree@MeshPiece@Vis@@QAEXXZ" },
+    { "class": "MeshAnim", "exports": 12, "ours": "vis_mesh::anim::MeshAnim", "example_mangled": "?getDuration@MeshAnim@Vis@@QBEMXZ" },
+    { "class": "MeshMgr", "exports": 10, "ours": "vis_mesh::mgr::MeshMgr", "example_mangled": "?instance@MeshMgr@Vis@@SAAAV12@XZ" },
+    { "class": "AnimMgr", "exports": 9, "ours": "vis_mesh::mgr::AnimMgr", "example_mangled": "?embedAnim@AnimMgr@Vis@@QAE?AV...@Z" },
+    { "class": "MeshPolyGroup", "exports": 5, "ours": "vis_mesh::mesh::MeshPolyGroup", "example_mangled": "?isYourPoly@MeshPolyGroup@Vis@@QBE_NG@Z" }
+  ]
+}
