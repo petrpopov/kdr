@@ -113,3 +113,20 @@ audio/wgpu present) + `startup`'s tokenizer discipline. New generic bits for `sk
 (63/16/19/18M — mid-game cutscenes, later), `add_final.bik`. `binks-kdr/`: `bink1-3.bik`, `logo.bik`,
 `rain.bik`, `sign.bik`, `heartbeat0.bik` (menu-background loops). All Bink1. Transcoded offline to
 H.264/MP4 (see spec); assets never committed (read from the game dir).
+
+## 6. M2 level document recon
+
+`PoLGameLevel::load` is `sub_41EF70` (VA `0x41EF70`, raw dump
+`raw/sub_41EF70.c`). It opens `maps/<level>.mllev` as a bounded `PoL::VFileBuf`
+stream, dispatches all eight `ld_loadlevel*` progress keys, loads global plus
+level shader files, the optional `.grid`, and then consumes the complete level
+archive. Geometry, pass/object metadata, optional lightmaps, effects and
+sounds are separate loader phases; M2 validates all of them but activates only
+the mesh array's static geometry.
+
+The byte-level document and hook ABI are recorded in
+[`LEVEL-FORMAT.md`](LEVEL-FORMAT.md). In particular, the mesh repository array
+is entered only through its declared recursive archive entry/count/payload-size
+framing: never find arbitrary `MASCEV04` bytes in the whole file. The shared stage hook is
+`sub_40F1D0` (RVA `0xF1D0`), whose first cdecl stack argument is the stage-key
+STL string; its machine-readable map is `oracle/map/LevelLoad.json`.
