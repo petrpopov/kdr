@@ -1,3 +1,19 @@
+> ## ⚠️ THIS DOCUMENTS **`kdgame.exe`**'s SKN2 SKIN FORMAT — NOT `vis_mesh.dll`'s
+>
+> **`vis_mesh.dll` does NOT parse `SKN2`.** It loads meshes as **`MASCEV04` `Storage::Repository`s of
+> `[Vis.*]` objects** (its `Mesh(name, istream&)` ctor @ `0x100090d0` calls `Storage::Repository::restore`
+> with tag `"MASCEV04"`, then `buildTree`/`initGroups`/`initPieces` — see `RECON.md` §3). That is the SAME
+> format `crates/storage` + `crates/vis` already read/write, so the faithful `vis_mesh` mesh loader is
+> **pure reuse** of those crates (`crates/vis_mesh/src/mesh.rs::Mesh::from_masce`), NOT a `SKN2` parser.
+>
+> The shipped `.SKIN` (magic `SKN2`) + `.SKEL` files are **kdgame's** raw formats (0 `.masce` ship; 614
+> `.SKIN`; `vis_mesh.dll` has no `SKN2`/`.skin` string; `kdgame.exe` owns `SKN2`/`SKEL`/`.skin`/`.skel`).
+> kdgame parses them and converts to `MASCEV04` before feeding `vis_mesh` via `MeshMgr::embedMesh`.
+>
+> **This note is PRESERVED here** — produced during `vis_mesh` recon — **for the FUTURE `kdgame` port**,
+> where the `.SKIN`/`.SKEL` → `MASCEV04` converter (and the `SKN2`/`SKEL` parsers) will live. **Do not
+> delete it.** It is deliberately out of scope for the `vis_mesh` crate itself.
+
 # `SKN2` `.SKIN` on-disk format — PINNED (idalib + byte-validated)
 
 _Pinned from the decompiled reader in **`kdgame.exe`** (image base `0x400000`) and **validated

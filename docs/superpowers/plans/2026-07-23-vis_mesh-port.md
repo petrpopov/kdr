@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Port `vis_mesh.dll` — the engine's **runtime mesh + geometry-tracing layer** (the ~8 `Vis::Mesh*` classes that consume the serialized `[Vis.*]` scene objects and turn them into a **posable, ray-traceable** runtime object model) — to a cross-platform Rust crate `crates/vis_mesh/`, verified by a **behavioral differential oracle** (fuzzed `traceRay`/`traceRayWithGroup` outputs diffed against the original DLL, direct-call under wine). This is a **straight functional port of the whole library** (à la DevilutionX), exactly like the just-completed `vis` port — **NOT** a bug hunt. (The recon's "aim-bug" hypothesis is incidental domain context only; there is no bug-repro goal in this plan.)
+**Goal:** Port `vis_mesh.dll` — the engine's **runtime mesh + geometry-tracing layer** (the ~8 `Vis::Mesh*` classes that consume the serialized `[Vis.*]` scene objects and turn them into a **posable, ray-traceable** runtime object model) — to a cross-platform Rust crate `crates/vis_mesh/`, verified NOW by **hermetic unit + synthetic-`MASCEV04` tests** (build a real-format `MASCEV04` mesh repository in-memory with the `vis` crate, load it through the mesh loader, pose it, trace it); the **differential-vs-original oracle is DEFERRED to the `kdgame` port** (no `MASCEV04` mesh ships to feed the original DLL — Grounded fact 5). This is a **straight functional port of the whole library** (à la DevilutionX), exactly like the just-completed `vis` port — **NOT** a bug hunt. (The recon's "aim-bug" hypothesis is incidental domain context only; there is no bug-repro goal in this plan.)
 
-**Architecture:** `vis_mesh` sits at the **top of the engine data stack**: it is built on `crates/vis/` (the `[Vis.*]` object model + `mll::algebra` POD value types) and `crates/storage/` (`Repository`/`Registry`). It reuses `vis::algebra::{Point3, Vector3, Quaternion, Matrix3}` verbatim (already byte-exact POD) and the `vis` object model where the data overlaps; it does **NOT** re-port those. It adds: (1) `mll::geometry` primitives that `vis.dll` inlined and never exported (`base_ray3`, `base_obb3`, ray-vs-OBB slab test, 4×4 multiply/inverse, ray×matrix transform, ray-vs-triangle); (2) a **mesh loader** for the shipped `SKN2` skin files; (3) `MeshPiece` (per-shape traceable geometry + spatial accel), `MeshState` (a posed instance with a per-bone world-matrix tree + `traceRay`/`traceRayWithGroup`), `MeshStateAnim` (keyframe playback), and the `MeshMgr`/`AnimMgr` caches. It touches **no GPU/OS API** (the original imports no DDRAW/D3D/GDI) — pure math + data.
+**Architecture:** `vis_mesh` sits at the **top of the engine data stack**: it is built on `crates/vis/` (the `[Vis.*]` object model + `mll::algebra` POD value types) and `crates/storage/` (`Repository`/`Registry`). It reuses `vis::algebra::{Point3, Vector3, Quaternion, Matrix3}` verbatim (already byte-exact POD) and the `vis` object model where the data overlaps; it does **NOT** re-port those. It adds: (1) `mll::geometry` primitives that `vis.dll` inlined and never exported (`base_ray3`, `base_obb3`, ray-vs-OBB slab test, 4×4 multiply/inverse, ray×matrix transform, ray-vs-triangle); (2) a **mesh loader** that restores the `MASCEV04` `Storage::Repository` of `[Vis.*]` objects — **pure reuse of `crates/storage` + `crates/vis`** (per RECON §3), NOT a bespoke byte parser — into a runtime `Mesh`; (3) `MeshPiece` (per-shape traceable geometry + spatial accel), `MeshState` (a posed instance with a per-bone world-matrix tree + `traceRay`/`traceRayWithGroup`), `MeshStateAnim` (keyframe playback), and the `MeshMgr`/`AnimMgr` caches. It touches **no GPU/OS API** (the original imports no DDRAW/D3D/GDI) — pure math + data.
 
-**Tech Stack:** Pure **safe** Rust (`#![forbid(unsafe_code)]`), workspace member. Deps: `vis = { path = "../vis" }`, `storage = { path = "../storage" }` (path deps only — **no new third-party crates**; the runtime object graph uses `std::rc::Rc` for shared ownership, all safe). The differential-oracle capture harness is a **separate mingw C harness under wine** (like `mll_fs`'s direct-call harness) — it never links into the Rust crate, so `#![forbid(unsafe_code)]` holds for all of `crates/vis_mesh/src`.
+**Tech Stack:** Pure **safe** Rust (`#![forbid(unsafe_code)]`), workspace member. Deps: `vis = { path = "../vis" }`, `storage = { path = "../storage" }`, `mll_core = { path = "../mll_core" }` (path deps only — **no new third-party crates**; `mll_core` supplies the `IbinStream`/`ObinStream` that `storage::Repository::restore`/`store` consume — the loader is pure reuse of the already-ported serialization stack; the runtime object graph uses `std::rc::Rc` for shared ownership, all safe). The **differential-vs-original oracle is DEFERRED to the future `kdgame` port** (Grounded fact 5 + Phase 6): the original `vis_mesh.dll` needs a `MASCEV04` mesh to trace and none ship, so `vis_mesh` is verified NOW by hermetic unit + synthetic-`MASCEV04` tests. Any wine C load-spike is a **separate mingw binary** that never links into the Rust crate, so `#![forbid(unsafe_code)]` holds for all of `crates/vis_mesh/src`.
 
 **Authoritative recon:** `crates/vis_mesh/recon/RECON.md` (§2 class inventory, §3 load path, §4 trace pipeline + ray-vs-OBB slab test, §5 matrix/pose pipeline, §6 geometry primitive layouts, §8 port/oracle plan). Mine §4/§5/§7 for the **ALGORITHM/LAYOUT** facts, not the bug narrative.
 
@@ -26,11 +26,13 @@ Established from the recon + direct data/binary probes during planning:
 
 4. **Matrix/pose pipeline (RECON §5).** `MeshState` holds a world matrix, a per-bone node tree of world matrices, and a cached world OBB; `initMatrices`/`initMatrix` recompose each bone world matrix from `Node::getTransformationPure(rot, trans) × parentWorld`; `calcObb` unions piece OBBs through bone matrices; `setWorld` → `initMatrices` → `calcObb`; `MeshStateAnim::update(t)` evaluates AnimTracks into per-node local rot/trans then recomposes bone matrices (via `updateFromNode`/`initMatrix`) **without** `calcObb`. Port all of this faithfully. **The exact `base_matrix3` element order and the `getTransformationPure` composition formula are pinned by idalib in Task 3 (element order + multiply/inverse/ray-transform) and Task 9 (composition), then implemented against the pinned convention.**
 
-5. **★ Mesh file format — `SKN2` (the one foundational data unknown).** The shipped meshes are **`.SKIN` files, magic `SKN2`** (203 character skins under `/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Skins/Characters/*.SKIN`, e.g. `bik14.SKIN` — probed header: `53 4b 4e 32` = "SKN2", then a header block, then a NUL-terminated material/skin name string `"bigratskinn_shad4"`, then float arrays). Animations are **`.SKEL`** files (`…/Anims/**/*.SKEL`). These do **NOT** contain a `MASCEV04` `Repository` — the recon's `Mesh(name, istream)` MASCEV04 ctor @ `0x100090d0` is a *different, unused-for-shipped-data* path. The real shipped-data load path is the **`SKN2` parser**, reached via the `Mesh(name, AppFront*, MlObjHandle)` ctor @ rva `0x9260` (VA `0x10009260`) through `mll_fs`, **not yet decompiled**. `.grid` files are text pathfinding grids (NOT meshes). ⇒ **the mesh-loader phase (P2) and the anim-loader phase (P5) are RECON-THEN-BUILD**: their first step runs idalib on `/tmp/vis_mesh.dll` to pin the on-disk layout, records it into a format note, then implements the parser against the pinned layout. The exact `SKN2`/`SKEL` field offsets are **discovered in those tasks, not pre-known** — the parser bodies below are written against the probed header shape and completed from the recon output.
+5. **★ Mesh format — `vis_mesh.dll` loads meshes as `MASCEV04` `Storage::Repository`s of `[Vis.*]` objects (NOT a byte format we parse ourselves).** RECON §3 decompiles the loader: the `Mesh(name, istream&, …)` ctor @ `0x100090d0` does `Storage::Repository::restore(istream)` with tag **`"MASCEV04"`**, then `initGroups`/`buildTree`/`initPieces` over the restored `[Vis.*]` graph. **`MASCEV04` is the SAME Storage format the already-ported `crates/storage` + `crates/vis` read/write** (the `.mllev` maps are MASCEV04 repos). ⇒ the faithful `vis_mesh` mesh loader is **pure reuse**: `storage::Repository::restore` through `vis::register_all`'s typed factories, then build the runtime `Mesh` by iterating the typed objects. NOT recon-then-build, NOT a new byte parser. A MASCEV04 mesh repo = `[Vis.Node]`s (bone hierarchy) + `[Vis.Shape]`/`[Vis.Piece]`s + `[Vis.Channel<Position3>]`/`[Vis.Channel<Index16>]` (geometry) + `[Vis.PolyGroup]`s + `[Vis.Material]`s; an animation repo = `[Vis.AnimTrack]`s (RECON §2: "`MeshAnim` = its own `Storage::Repository` of `AnimTrack`s").
+
+   **The shipped `.SKIN` (magic `SKN2`) + `.SKEL` files are kdgame's raw formats, parsed by `kdgame.exe` — NOT `vis_mesh.dll`.** Confirmed: `Data_unpacked/` ships **0** `.masce`, **614** `.SKIN`; `vis_mesh.dll` strings = `MASCEV04`/`.masce`/`/meshes/` (no `SKN2`/`.skin` string at all); `kdgame.exe` strings = `SKN2`/`SKEL`/`.skin`/`.skel`. kdgame parses `.SKIN`/`.SKEL` into its own object and (presumably) feeds `vis_mesh` a `MASCEV04` mesh via `MeshMgr::embedMesh`. So **the `SKN2`/`SKEL` parsers AND the `SKN2→MASCEV04` conversion belong to the FUTURE `kdgame` port**, not `vis_mesh`. The SKN2 format work already done during vis_mesh recon (commits `8e23f62`/`cc8ac88`) is **preserved for that** in `crates/vis_mesh/recon/SKN2-FORMAT.md` (git-preserved, header-annotated) and comes OUT of `crates/vis_mesh` proper. ⇒ **P2 (mesh loader) and P5 (anim loader) are pure REUSE, not recon-then-build.** No `.masce` ships, so there is **no env-gated real-file test** for the loaders — the coverage is a **synthetic-but-real-format `MASCEV04`** repo built in-memory with the `vis` crate (self-consistent, exercises the exact restore→iterate path).
 
 6. **Export inventory (probed with `tools/check_exports.py`'s classifier on the real `vis_mesh.dll`).** The **114 exports** group cleanly (first `@Vis@@` owner token) into **8 classes**, disjoint from `vis.dll`'s class names: `MeshState 31, Mesh 18, MeshStateAnim 16, MeshPiece 13, MeshAnim 12, MeshMgr 10, AnimMgr 9, MeshPolyGroup 5` (= 114, no STL/other). Both `vis.dll` and `vis_mesh.dll` use namespace `Vis::`, but `check_exports.py` processes one `(dll, portmap)` pair at a time and the two class-key sets never collide, so **no code change to `check_exports.py` is needed** — P7 just adds a `vis_mesh` portmap and re-runs `vis`'s checker to prove no regression. (`PieceBuffer`/`AppFront` are renderer seams and are **not** in the export table.)
 
-The differential oracle is **honestly gated on a transport spike** (Task 13): driving C++ member calls across 5 interdependent DLLs under wine is nontrivial; if the spike can't round-trip one `traceRay` through the original DLL, the oracle **stays skipped** (per canonical-flow "never fabricate goldens") and the crate ships on its hermetic unit + synthetic tests, with the gap recorded.
+The differential-vs-original oracle is **DEFERRED to the `kdgame` port** (Grounded fact 5, Phase 6): tracing the original `vis_mesh.dll` needs a `MASCEV04` mesh, and none ship (the shipped `.SKIN` is kdgame's), so there is nothing to feed BOTH the original DLL and our port until kdgame's `SKN2→MASCEV04` converter exists. For now the crate is verified by hermetic unit + synthetic-`MASCEV04` load→pose→trace tests (per canonical-flow "never fabricate goldens"); Phase 6 documents the deferred oracle plan and an optional, clearly-labeled non-verifying wine load-spike that only de-risks the future transport.
 
 ---
 
@@ -38,45 +40,48 @@ The differential oracle is **honestly gated on a transport spike** (Task 13): dr
 
 ```
 crates/vis_mesh/
-  Cargo.toml                     (Task 1)   package + path deps vis, storage
+  Cargo.toml                     (Task 1)   package + path deps vis, storage, mll_core
   README.md                      (Task 17)
   recon/                         (exists: RECON.md, vis_mesh_recon.py, dump/ gitignored)
-    SKN2-FORMAT.md               (Task 4)   the pinned on-disk SKN2 layout (recon deliverable)
-    SKEL-FORMAT.md               (Task 11)  the pinned on-disk SKEL layout (recon deliverable)
+    SKN2-FORMAT.md               (exists)   kdgame.exe's SKN2 skin format — header-annotated,
+                                            DEFERRED to the kdgame port (NOT vis_mesh's; vis_mesh
+                                            loads MASCEV04). Preserved in git, NOT deleted.
   src/
     lib.rs                       crate root, #![forbid(unsafe_code)], module decls + pub uses
     geometry.rs        (T2,T3)   Ray3, Obb3, ray-vs-OBB slab, ray-vs-triangle, mat mul/inverse,
                                  transform point/vector/ray/obb, quat->matrix, translation matrix,
                                  obb from points / union  (reuses vis::algebra::{Point3,Vector3,Quaternion,Matrix3})
-    mesh.rs            (T4,T5)   MeshNode, MeshMaterial, MeshPolyGroup, Mesh + from_skn2 (loader)
-    skn2.rs            (T4)      the SKN2 byte parser -> raw mesh tables (against the pinned layout)
+    mesh.rs            (T4,T5,T6) MeshNode, MeshMaterial, MeshPolyGroup, RawPiece, Mesh + from_masce
+                                 (restore MASCEV04 Repository via storage+vis, then buildTree/initGroups/
+                                 initPieces over the typed [Vis.*] objects) + pieces() (T6). REUSE only —
+                                 NO byte parser (no skn2.rs). A #[cfg(test)] test_support::synth_mesh_bytes
+                                 builds a real-format MASCEV04 repo in-memory with the vis crate.
     piece.rs           (T6,T7)   TraceType, Triangle, IntermediateTraceResult, MeshPiece + build/
                                  calc_obb/trace_ray (ray-vs-triangle nearest hit)
     state.rs           (T8,T9,T10) StateNode, TraceResult, MeshState + new/get_world/set_world/
                                  init_matrices/get_transformation_pure/calc_obb/trace_ray(+typed)/
                                  trace_ray_with_group
-    anim.rs            (T11,T12) AnimTrack, MeshAnim + from_skel, MeshStateAnim + update
-    skel.rs            (T11)     the SKEL byte parser -> raw anim tables (against the pinned layout)
+    anim.rs            (T11,T12) AnimTrack, MeshAnim + from_masce (restore MASCEV04 Repository of
+                                 [Vis.AnimTrack] via storage+vis), MeshStateAnim + update
     mgr.rs             (T13)     MeshSource trait, MeshMgr, AnimMgr caches
   tests/
-    skn2_real.rs       (T5)      env-gated: parse every real .SKIN, structural sanity
-    skel_real.rs       (T11)     env-gated: parse every real .SKEL, structural sanity
-    vis_mesh_oracle.rs (T15)     env-gated replay: our traceRay/traceRayWithGroup vs committed goldens
+    (none — no .masce ships to gate on; coverage is hermetic unit + synthetic-MASCEV04, in-crate)
   oracle/
     map/VisMesh.json   (T16)     informational grouped ABI map (114 exports -> 8 classes)
     portmap.json       (T16)     the port ledger (114 exports -> 8 classes -> our Rust symbols)
     KNOWN_DIVERGENCES.md (T17)
-    harness/direct_call/         (T14)  mingw C harness + capture scripts (gitignored .venv, wine)
-      README.md, SPIKE-RESULT.md, spike.c, fuzz_capture.c, build.sh
-    golden/VisMesh/              (T15)  committed goldens IF the spike round-trips (else absent)
+    DEFERRED-ORACLE.md (T14)     the differential-vs-original oracle plan, deferred to the kdgame port
+                                 (what it will do once the SKN2->MASCEV04 converter exists)
+    harness/direct_call/         (T15, OPTIONAL) non-verifying wine load-spike (gitignored .venv, wine)
+      README.md, load_spike.c, build.sh
 Modified:
   docs/current.md, HANDOFF.md    (T17) mark vis_mesh DONE (6/7 engine modules)
   tools/check_exports.py         (T16) NO code change expected (see Grounded fact 6) — re-run only
 ```
 
-**Execution conventions:** run all commands from the repo root `/Users/petrpopov/Developer/projects/main/kdr`; run `source ~/.cargo/env` before any `cargo` command. Every task ends with `cargo test -p vis_mesh` green + a commit on `feat/vis_mesh` (already checked out). Env-gated tests print a skip line and pass when `/Volumes/T7` is absent; honor `$KDR_SKINS`/`$KDR_ANIMS`. The idalib recon steps work on a **/tmp copy** of the DLL (`cp "/Volumes/T7/Games/ParadiseCrackedRemaster/vis_mesh.dll" /tmp/vis_mesh.dll`) and use the existing `crates/vis_mesh/recon/vis_mesh_recon.py` `SEED_EAS=` mechanism; if IDA is unavailable a task's recon step is skipped and the code proceeds against the layout already recorded in the format note.
+**Execution conventions:** run all commands from the repo root `/Users/petrpopov/Developer/projects/main/kdr`; run `source ~/.cargo/env` before any `cargo` command. Every task ends with `cargo test -p vis_mesh` green + a commit on `feat/vis_mesh` (already checked out). **All tests are hermetic** — the mesh/anim loaders are pure reuse of `storage`+`vis`, exercised against **synthetic in-memory `MASCEV04` repositories** built with the `vis` crate (no `/Volumes/T7` dependency; no `.masce` ships to gate on). The two remaining idalib recon steps (matrix element order T3, `getTransformationPure` composition T9) work on a **/tmp copy** of the DLL (`cp "/Volumes/T7/Games/ParadiseCrackedRemaster/vis_mesh.dll" /tmp/vis_mesh.dll`, `cp "…/vis.dll" /tmp/vis.dll`) via `crates/vis_mesh/recon/vis_mesh_recon.py`'s `SEED_EAS=`; if IDA is unavailable those steps are skipped and the code proceeds against the documented row-vector convention (the deferred oracle is the eventual arbiter).
 
-**Phase map:** P1 geometry primitives (T1–T3) · P2 SKN2 loader recon-then-build (T4–T5) · P3 MeshPiece + tracing (T6–T7) · P4 MeshState + matrices + traces (T8–T10) · P5 animation + managers (T11–T13) · P6 differential oracle (T14 spike, T15 fuzz+replay) · P7 ledger + docs + hygiene (T16–T18). **18 tasks total.**
+**Phase map:** P1 geometry primitives (T1–T3) · P2 **`MASCEV04` mesh loader — reuse `storage`+`vis`** (T4–T5) · P3 MeshPiece + tracing (T6–T7) · P4 MeshState + matrices + traces (T8–T10) · P5 animation + managers (T11–T13) · P6 **differential oracle DEFERRED to kdgame** (T14 deferred-oracle plan doc, T15 optional non-verifying wine load-spike) · P7 ledger + docs + hygiene (T16–T18). **18 tasks total.**
 
 ---
 
@@ -90,7 +95,7 @@ Modified:
 
 - [ ] **Step 1: Create `crates/vis_mesh/Cargo.toml`**
 
-No root `Cargo.toml` change is needed: the workspace `members = ["crates/*"]` glob auto-includes any `crates/<dir>` with a `Cargo.toml`, and both deps are path deps.
+No root `Cargo.toml` change is needed: the workspace `members = ["crates/*"]` glob auto-includes any `crates/<dir>` with a `Cargo.toml`, and all three deps are path deps (workspace members, not third-party). `mll_core` is required because `storage::Repository::restore`/`store` take `mll_core::io::{IbinStream, ObinStream}` — the MASCEV04 mesh loader (Task 4) constructs an `IbinStream` over the mesh bytes.
 
 ```toml
 [package]
@@ -104,6 +109,7 @@ repository.workspace = true
 [dependencies]
 vis = { path = "../vis" }
 storage = { path = "../storage" }
+mll_core = { path = "../mll_core" }
 ```
 
 - [ ] **Step 2: Create `crates/vis_mesh/src/lib.rs`** (module decls are added by later tasks as the files appear; start minimal so Step 3 confirms membership)
@@ -698,386 +704,79 @@ git commit -m "feat(vis_mesh): matrix ops — 4x4 mul/inverse, ray/point/vector 
 
 ---
 
-# Phase 2 — SKN2 mesh loader (RECON-THEN-BUILD)
+# Phase 2 — `MASCEV04` mesh loader (reuse `storage` + `vis`)
 
-The shipped meshes are `SKN2` `.SKIN` files, **not** a `MASCEV04` `Repository` (Grounded fact 5). The on-disk layout is not pre-known; Task 4 pins it via idalib, records it into `recon/SKN2-FORMAT.md`, then implements the parser against the pinned layout. This mirrors the `vis` plan's Task 3 (determine-then-implement). **Be honest:** the exact `SKN2` field offsets in `skn2.rs` are filled from Task 4 Step 1's output — the code below is written against the *probed header shape* (magic `SKN2`, a header block, a NUL-terminated name string, then per-piece/per-vertex float+index arrays) and is completed once the recon pins the field widths.
+The mesh loader is **pure reuse** (Grounded fact 5): `vis_mesh.dll` loads meshes as `MASCEV04`
+`Storage::Repository`s of `[Vis.*]` objects — the SAME Storage format `crates/storage` + `crates/vis`
+already read/write byte-exact. So the loader is `storage::Repository::restore` through
+`vis::register_all`'s typed factories, then a walk over the restored typed objects (RECON §3:
+`buildTree`/`initGroups`/`initPieces`). **No byte parser, no recon-then-build, no `.SKIN` handling** —
+the shipped `.SKIN` (`SKN2`) is kdgame's format and is deferred to the kdgame port
+(`recon/SKN2-FORMAT.md`, git-preserved). No `.masce` ships, so there is **no env-gated real-file
+test**; the coverage is a **synthetic-but-real-format** `MASCEV04` repo built in-memory with the `vis`
+crate (Task 5) — it drives the exact `restore` → typed-object-iterate path on genuine Storage bytes.
 
-### Task 4: Pin the SKN2 layout + implement the byte parser (`skn2.rs`)
-
-**Files:**
-- Create: `crates/vis_mesh/recon/SKN2-FORMAT.md`
-- Create: `crates/vis_mesh/src/skn2.rs`
-- Modify: `crates/vis_mesh/src/lib.rs` (add `pub mod skn2;`)
-
-- [ ] **Step 1: Pin the SKN2 on-disk layout via idalib (authoritative)**
-
-Seed the `Mesh(name, AppFront*, MlObjHandle)` ctor @ `0x10009260` and let the recon script chase the read helpers it calls (the ones that consume the `mll_fs` file handle / istream). Then decompile the chased subs:
-
-```bash
-[ -f /tmp/vis_mesh.dll ] || cp "/Volumes/T7/Games/ParadiseCrackedRemaster/vis_mesh.dll" /tmp/vis_mesh.dll
-TARGET=/tmp/vis_mesh.dll SEED_EAS=0x10009260 \
-  .venv-ida/bin/python crates/vis_mesh/recon/vis_mesh_recon.py \
-      > crates/vis_mesh/recon/dump/_skn2_ctor.txt 2>&1
-# From _skn2_ctor.txt, collect the sub_1000xxxx it calls to read the stream, then chase them:
-TARGET=/tmp/vis_mesh.dll SEED_EAS=<comma-separated read-helper EAs from the ctor> \
-  .venv-ida/bin/python crates/vis_mesh/recon/vis_mesh_recon.py \
-      > crates/vis_mesh/recon/dump/_skn2_readers.txt 2>&1
-```
-
-Cross-check the decompile against a real file's bytes:
-
-```bash
-xxd "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Skins/Characters/bik14.SKIN" | head -40
-```
-
-Record into `recon/SKN2-FORMAT.md` the exact sequence: magic (`"SKN2"`, 4 bytes), the header block after it (from the probe: `00 26 4e 01 …` — pin whether these are version/counts/flags), the material/skin name c-string (`"bigratskinn_shad4"`), then how vertices (Position3 = 3×f32), indices (Index16 = u16), poly-groups, the node/bone hierarchy, and per-piece grouping are laid out (counts, order, any per-vertex skin weights/bone ids). Note byte offsets for each field. This file is the durable deliverable — the parser reads exactly it.
-
-- [ ] **Step 2: Write `crates/vis_mesh/src/skn2.rs`** against the pinned layout. The struct below is the loader's raw output (parsed tables, before they become `MeshPiece`/`MeshNode` in Task 5). **Fill the parse body from `SKN2-FORMAT.md`**; the skeleton encodes the reader mechanics (cursor over LE bytes, magic check, error type) and the fields we know must exist (name, vertices, indices, per-piece ranges, bone table, poly-groups). Replace each `read_*` sequence with the pinned field order.
-
-```rust
-//! `SKN2` `.SKIN` byte parser (RECON-THEN-BUILD; layout pinned in `recon/SKN2-FORMAT.md` via idalib
-//! on the `Mesh(name, AppFront*, MlObjHandle)` ctor @ 0x10009260). Produces the raw mesh tables the
-//! `Mesh` loader (mesh.rs) turns into `MeshPiece`/`MeshNode`. Pure safe Rust: a little cursor over a
-//! borrowed `&[u8]`, no unsafe, bounds-checked.
-
-use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
-
-pub const MAGIC: &[u8; 4] = b"SKN2";
-
-/// Failure to parse a `.SKIN` (truncation, bad magic, or an out-of-range count/index).
-#[derive(Debug, PartialEq, Eq)]
-pub enum Skn2Error {
-    BadMagic,
-    UnexpectedEof { pos: usize, need: usize },
-    UnterminatedString { pos: usize },
-    BadCount { what: &'static str, value: u32 },
-}
-
-/// One raw bone/node from the skin's hierarchy (fields it carries in SKN2; the transform fields map
-/// onto `MeshNode` in Task 5). `parent` is an index into the node table, or `u32::MAX` for a root.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawNode {
-    pub name: String,
-    pub parent: u32,
-    pub rest_rotation: Quaternion,
-    pub rest_translation: Vector3,
-    pub pre_rotate: Matrix3,
-    pub pre_translate: Matrix3,
-    pub post_transform: Matrix3,
-}
-
-/// One raw drawable piece: a contiguous vertex/index range + the node it is bound to + its material.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawPiece {
-    pub name: String,
-    pub node_index: u32,
-    pub material_index: u32,
-    pub vertices: Vec<Point3>,
-    pub indices: Vec<u16>,
-}
-
-/// One raw poly-group: a named set of (piece, poly-id) pairs.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawPolyGroup {
-    pub name: String,
-    pub polys: Vec<(u32, u16)>, // (piece_index, poly_id)
-}
-
-/// The whole parsed skin.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawSkin {
-    pub name: String,
-    pub nodes: Vec<RawNode>,
-    pub pieces: Vec<RawPiece>,
-    pub poly_groups: Vec<RawPolyGroup>,
-    pub materials: Vec<String>, // material names (options loaded separately / empty in shipped data)
-}
-
-/// A bounds-checked LE cursor.
-struct Cur<'a> {
-    b: &'a [u8],
-    pos: usize,
-}
-impl<'a> Cur<'a> {
-    fn new(b: &'a [u8]) -> Self {
-        Cur { b, pos: 0 }
-    }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], Skn2Error> {
-        if self.pos + n > self.b.len() {
-            return Err(Skn2Error::UnexpectedEof { pos: self.pos, need: n });
-        }
-        let s = &self.b[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(s)
-    }
-    fn u32(&mut self) -> Result<u32, Skn2Error> {
-        let s = self.take(4)?;
-        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-    }
-    fn u16(&mut self) -> Result<u16, Skn2Error> {
-        let s = self.take(2)?;
-        Ok(u16::from_le_bytes([s[0], s[1]]))
-    }
-    fn f32(&mut self) -> Result<f32, Skn2Error> {
-        let s = self.take(4)?;
-        Ok(f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-    }
-    fn point3(&mut self) -> Result<Point3, Skn2Error> {
-        Ok(Point3([self.f32()?, self.f32()?, self.f32()?]))
-    }
-    fn vector3(&mut self) -> Result<Vector3, Skn2Error> {
-        Ok(Vector3([self.f32()?, self.f32()?, self.f32()?]))
-    }
-    fn quaternion(&mut self) -> Result<Quaternion, Skn2Error> {
-        Ok(Quaternion([self.f32()?, self.f32()?, self.f32()?, self.f32()?]))
-    }
-    fn matrix3(&mut self) -> Result<Matrix3, Skn2Error> {
-        let mut a = [0.0f32; 16];
-        for x in &mut a {
-            *x = self.f32()?;
-        }
-        Ok(Matrix3(a))
-    }
-    /// A NUL-terminated c-string (SKN2 name fields). If the format uses a length-prefixed string
-    /// instead, replace this per `SKN2-FORMAT.md`.
-    fn cstr(&mut self) -> Result<String, Skn2Error> {
-        let start = self.pos;
-        while self.pos < self.b.len() && self.b[self.pos] != 0 {
-            self.pos += 1;
-        }
-        if self.pos >= self.b.len() {
-            return Err(Skn2Error::UnterminatedString { pos: start });
-        }
-        let s = String::from_utf8_lossy(&self.b[start..self.pos]).into_owned();
-        self.pos += 1;
-        Ok(s)
-    }
-}
-
-const MAX_COUNT: u32 = 10_000_000; // sanity guard against a corrupt/misparsed count
-
-fn guard(what: &'static str, n: u32) -> Result<usize, Skn2Error> {
-    if n > MAX_COUNT {
-        return Err(Skn2Error::BadCount { what, value: n });
-    }
-    Ok(n as usize)
-}
-
-/// Parse a `SKN2` `.SKIN`. **The body order below is filled from `recon/SKN2-FORMAT.md` (Task 4
-/// Step 1).** The structure shown is the shape the parser produces; the exact field order/widths
-/// between the name and the vertex arrays come from the recon. Anything not yet pinned is read in the
-/// order the decompile dictates.
-pub fn parse(bytes: &[u8]) -> Result<RawSkin, Skn2Error> {
-    let mut c = Cur::new(bytes);
-    if c.take(4)? != MAGIC {
-        return Err(Skn2Error::BadMagic);
-    }
-
-    // --- header block (pinned in SKN2-FORMAT.md): version/flags/global counts ---
-    // e.g. let _version = c.u32()?; let n_nodes = c.u32()?; let n_pieces = c.u32()?; ...
-    // (exact fields from the recon)
-
-    // --- skin/material name ---
-    let name = c.cstr()?;
-
-    // --- materials ---
-    let n_mat = c.u32()?;
-    let mut materials = Vec::with_capacity(guard("materials", n_mat)?);
-    for _ in 0..n_mat {
-        materials.push(c.cstr()?);
-    }
-
-    // --- node/bone hierarchy ---
-    let n_nodes = c.u32()?;
-    let mut nodes = Vec::with_capacity(guard("nodes", n_nodes)?);
-    for _ in 0..n_nodes {
-        nodes.push(RawNode {
-            name: c.cstr()?,
-            parent: c.u32()?,
-            rest_rotation: c.quaternion()?,
-            rest_translation: c.vector3()?,
-            pre_rotate: c.matrix3()?,
-            pre_translate: c.matrix3()?,
-            post_transform: c.matrix3()?,
-        });
-    }
-
-    // --- drawable pieces ---
-    let n_pieces = c.u32()?;
-    let mut pieces = Vec::with_capacity(guard("pieces", n_pieces)?);
-    for _ in 0..n_pieces {
-        let piece_name = c.cstr()?;
-        let node_index = c.u32()?;
-        let material_index = c.u32()?;
-        let n_verts = c.u32()?;
-        let mut vertices = Vec::with_capacity(guard("vertices", n_verts)?);
-        for _ in 0..n_verts {
-            vertices.push(c.point3()?);
-        }
-        let n_idx = c.u32()?;
-        let mut indices = Vec::with_capacity(guard("indices", n_idx)?);
-        for _ in 0..n_idx {
-            indices.push(c.u16()?);
-        }
-        pieces.push(RawPiece { name: piece_name, node_index, material_index, vertices, indices });
-    }
-
-    // --- poly-groups ---
-    let n_pg = c.u32()?;
-    let mut poly_groups = Vec::with_capacity(guard("poly_groups", n_pg)?);
-    for _ in 0..n_pg {
-        let pg_name = c.cstr()?;
-        let n_polys = c.u32()?;
-        let mut polys = Vec::with_capacity(guard("polys", n_polys)?);
-        for _ in 0..n_polys {
-            let piece_index = c.u32()?;
-            let poly_id = c.u16()?;
-            polys.push((piece_index, poly_id));
-        }
-        poly_groups.push(RawPolyGroup { name: pg_name, polys });
-    }
-
-    Ok(RawSkin { name, nodes, pieces, poly_groups, materials })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Build a minimal SKN2 buffer matching the parser's assumed layout (so the test is
-    /// self-consistent with `parse`; the real-file structural test in tests/skn2_real.rs validates
-    /// against actual `.SKIN` bytes once SKN2-FORMAT.md is pinned).
-    fn synth() -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(MAGIC);
-        // name
-        b.extend_from_slice(b"skin0\0");
-        // materials: 1
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"mat0\0");
-        // nodes: 1 root
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes()); // parent = none
-        for _ in 0..4 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_rotation (x,y,z,w) -> set w below
-        }
-        // fix rotation w = 1
-        let wlen = b.len();
-        b[wlen - 4..wlen].copy_from_slice(&1.0f32.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_translation
-        }
-        for _ in 0..(16 * 3) {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // pre_rotate, pre_translate, post_transform
-        }
-        // pieces: 1 (one triangle)
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"piece0\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // node_index
-        b.extend_from_slice(&0u32.to_le_bytes()); // material_index
-        b.extend_from_slice(&3u32.to_le_bytes()); // 3 vertices
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes()); // 3 indices
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        // poly-groups: 1
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"head\0");
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 poly
-        b.extend_from_slice(&0u32.to_le_bytes()); // piece_index
-        b.extend_from_slice(&0u16.to_le_bytes()); // poly_id
-        b
-    }
-
-    #[test]
-    fn bad_magic_is_rejected() {
-        assert_eq!(parse(b"XXXX....").unwrap_err(), Skn2Error::BadMagic);
-    }
-
-    #[test]
-    fn synthetic_skn2_parses_to_expected_tables() {
-        let skin = parse(&synth()).unwrap();
-        assert_eq!(skin.name, "skin0");
-        assert_eq!(skin.materials, vec!["mat0".to_string()]);
-        assert_eq!(skin.nodes.len(), 1);
-        assert_eq!(skin.nodes[0].name, "root");
-        assert_eq!(skin.nodes[0].parent, u32::MAX);
-        assert_eq!(skin.nodes[0].rest_rotation, Quaternion([0.0, 0.0, 0.0, 1.0]));
-        assert_eq!(skin.pieces.len(), 1);
-        assert_eq!(skin.pieces[0].vertices.len(), 3);
-        assert_eq!(skin.pieces[0].indices, vec![0, 1, 2]);
-        assert_eq!(skin.poly_groups.len(), 1);
-        assert_eq!(skin.poly_groups[0].name, "head");
-        assert_eq!(skin.poly_groups[0].polys, vec![(0u32, 0u16)]);
-    }
-
-    #[test]
-    fn truncation_is_an_error_not_a_panic() {
-        let full = synth();
-        let err = parse(&full[..full.len() - 3]).unwrap_err();
-        assert!(matches!(err, Skn2Error::UnexpectedEof { .. } | Skn2Error::BadCount { .. }));
-    }
-
-    #[test]
-    fn corrupt_count_is_rejected_before_allocating() {
-        // A 4-byte magic + huge material count must error via the guard, not OOM.
-        let mut b = Vec::new();
-        b.extend_from_slice(MAGIC);
-        b.extend_from_slice(b"n\0");
-        b.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // absurd material count
-        assert!(matches!(parse(&b), Err(Skn2Error::BadCount { .. })));
-    }
-}
-```
-
-- [ ] **Step 3: Register the module** — add to `crates/vis_mesh/src/lib.rs` after `pub mod geometry;`:
-
-```rust
-pub mod skn2;
-```
-
-- [ ] **Step 4: Run the tests**
-
-Run: `source ~/.cargo/env && cargo test -p vis_mesh skn2::`
-Expected: PASS (4 tests). If Task 4 Step 1 pinned a different field order, the `synth()` builder and `parse` move together (both edited to the pinned order) so the round-trip stays green; the real-file check in Task 5 is what validates against actual bytes.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add crates/vis_mesh/recon/SKN2-FORMAT.md crates/vis_mesh/src/skn2.rs crates/vis_mesh/src/lib.rs
-git commit -m "feat(vis_mesh): SKN2 .SKIN byte parser (recon-pinned layout) -> raw mesh tables"
-```
-
-### Task 5: `Mesh` loader — SKN2 tables → runtime mesh (`mesh.rs`) + real-`.SKIN` structural test
+### Task 4: `Mesh` loader — restore a `MASCEV04` Repository, build the runtime `Mesh` (`mesh.rs`)
 
 **Files:**
 - Create: `crates/vis_mesh/src/mesh.rs`
-- Create: `crates/vis_mesh/tests/skn2_real.rs`
 - Modify: `crates/vis_mesh/src/lib.rs` (add `pub mod mesh;`)
 
-`Mesh::from_skn2` runs the recon's load steps (RECON §3) against the SKN2 tables: `buildTree` (node parent links), `initGroups` (poly-groups by name), `initPieces` (drawable pieces with geometry). `MeshPiece` is defined in Task 6, so this task defines `MeshNode`, `MeshMaterial`, `MeshPolyGroup`, and `Mesh` holding the **raw piece tables** (`RawPiece`s); Task 6 adds the `pieces()` accessor that builds `MeshPiece`s. (Keeping the raw tables here and building `MeshPiece`s in Task 6 keeps the two tasks independently testable.)
+`Mesh::from_masce(bytes)` restores the `[Vis.*]` object graph (`Repository::restore(&mut IbinStream,
+"MASCEV04", &reg)` with `reg` from `vis::register_all`), then runs the recon's 3 load steps (RECON §3)
+over the **typed** objects: **buildTree** (node hierarchy from `[Vis.Node]`s, parent links resolved by
+`Ref`), **initPieces** (one drawable piece per `[Vis.Shape]`, its `Position3` + `Index16` geometry
+pulled from the `[Vis.Channel]`s that back-reference it), **initGroups** (`[Vis.PolyGroup]`s →
+`MeshPolyGroup`s), plus materials from `[Vis.Material]`s. Every field maps 1:1 off the already-ported
+`vis` accessors (`Node::{rotation,translation,pre_rotate,pre_translate,post_transform,parent_ref}`,
+`Shape`/`PieceBody::{name,node_ref,material_ref}`, `Channel::data`, `PolyGroup::{name,polys}`,
+`Material::{name,options}`).
+
+Cross-object `Ref`s (a `Storage::PtrJunction` id) resolve to the object's **ordinal** in the
+repository's restore order — the index scheme `storage`'s `KNOWN_DIVERGENCES` §3 anticipates for the
+`vis`/`vis_mesh` schemas (for a real MASCEV04 stream the junction id equals the object's stream
+position, which our insertion-order `Repository` preserves through `store`/`restore`). `MeshPiece` (the
+traceable form) is built in Task 6; this task defines `MeshNode`/`MeshMaterial`/`MeshPolyGroup`/
+`RawPiece`/`Mesh` and holds the **raw piece tables** (`RawPiece`s), so the loader stays independent of
+the tracing code. `RawPiece.node_index`/`material_index` are `u32` (index into `Mesh::nodes`/`materials`,
+or `u32::MAX` for none) — the exact shape Task 6's `Mesh::pieces()` consumes.
 
 - [ ] **Step 1: Write `crates/vis_mesh/src/mesh.rs`**
 
 ```rust
-//! `Vis::Mesh` (RECON §2/§3) — a loaded mesh asset: a node/bone hierarchy, drawable pieces, named
-//! poly-groups, and materials, built from a parsed `SKN2` skin. The runtime `MeshPiece`s (traceable
-//! geometry) are built from this in piece.rs (Task 6); `Mesh` holds the raw per-piece tables so the
-//! loader stays independent of the tracing code.
+//! `Vis::Mesh` (RECON §2/§3) — a loaded mesh asset built from a `MASCEV04` `Storage::Repository` of
+//! `[Vis.*]` objects: a bone/node hierarchy (`[Vis.Node]`), drawable pieces (`[Vis.Shape]` + their
+//! `Position3`/`Index16` `[Vis.Channel]`s), materials (`[Vis.Material]`), and named poly-groups
+//! (`[Vis.PolyGroup]`). This is PURE REUSE of `crates/storage` + `crates/vis`: `Repository::restore`
+//! through `vis::register_all`'s typed factories, then iterate the typed objects (RECON §3:
+//! buildTree/initGroups/initPieces). It is NOT a bespoke byte parser. The shipped `.SKIN` (`SKN2`) is
+//! kdgame's raw format — kdgame converts it to `MASCEV04` before `vis_mesh` sees it; that conversion +
+//! the `SKN2` parser are deferred to the kdgame port (`recon/SKN2-FORMAT.md`, git-preserved).
+//!
+//! The runtime `MeshPiece`s (traceable geometry) are built from this in `piece.rs` (Task 6); `Mesh`
+//! holds the raw per-piece tables so the loader stays independent of the tracing code.
 
-use crate::skn2::{self, RawPiece, Skn2Error};
-use vis::algebra::{Matrix3, Quaternion, Vector3};
+use storage::persistent::Persistent;
+use storage::registry::Registry;
+use storage::repository::Repository;
+use storage::slot::Ref;
+use storage::StorageError;
+use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
+use vis::channel::{Channel, ChannelData};
+use vis::material::Material;
+use vis::node::Node;
 use vis::optionset::OptionSet;
+use vis::polygroup::PolyGroup;
+use vis::shape::Shape;
 
-/// One bone/node of the transform hierarchy (RECON §5b). `parent` indexes `Mesh::nodes`, or `None`
-/// for a root. The rest-pose local rotation/translation seed `MeshState` (Task 8); the pre/post
-/// transforms feed `get_transformation_pure` (Task 9).
+/// The `Storage::Repository` tag a mesh file carries (RECON §3: the `Mesh` ctor builds the repository
+/// with magic `"MASCEV04"`). `Repository::restore` checks the stream's leading tag against this.
+pub const MASCE_TAG: &str = "MASCEV04";
+
+/// One bone/node of the transform hierarchy (from `[Vis.Node]`, RECON §5b). `parent` indexes
+/// `Mesh::nodes`, or `None` for a root. The rest-pose local `rest_rotation`/`rest_translation` seed
+/// `MeshState` (Task 8); the static `pre_rotate`/`pre_translate`/`post_transform` feed
+/// `get_transformation_pure` (Task 9). All fields map 1:1 off `vis::node::Node`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshNode {
     pub name: String,
@@ -1090,15 +789,15 @@ pub struct MeshNode {
 }
 
 /// A material — only the bits the tracer needs: the name + its `OptionSet` (for the `TraceType`
-/// gate, RECON §4d). The renderer-only "body"/shader string is kept verbatim but unused here.
+/// gate, RECON §4d). Maps from `vis::material::Material` (the renderer-only `body` string is dropped).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MeshMaterial {
     pub name: String,
     pub options: OptionSet,
 }
 
-/// A named poly-group (RECON §4e): which `(piece, poly-id)` pairs belong to a body part. `is_your_poly`
-/// answers "does this group own poly `poly_id` of piece `piece_index`?".
+/// A named poly-group (RECON §4e): which `(piece, poly-id)` pairs belong to a body part.
+/// `is_your_poly` answers "does this group own poly `poly_id` of piece `piece_index`?".
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshPolyGroup {
     pub name: String,
@@ -1106,9 +805,23 @@ pub struct MeshPolyGroup {
 }
 
 impl MeshPolyGroup {
+    #[must_use]
     pub fn is_your_poly(&self, piece_index: usize, poly_id: u16) -> bool {
         self.polys.iter().any(|&(pi, pid)| pi == piece_index && pid == poly_id)
     }
+}
+
+/// Raw per-piece geometry (from a `[Vis.Shape]` + its channels): the piece name, the bone/material it
+/// binds to (index into `Mesh::nodes`/`materials`, or `u32::MAX` for none), and its `Position3`
+/// vertices + `Index16` triangle indices. Turned into a traceable `MeshPiece` by `Mesh::pieces()`
+/// (Task 6).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawPiece {
+    pub name: String,
+    pub node_index: u32,
+    pub material_index: u32,
+    pub vertices: Vec<Point3>,
+    pub indices: Vec<u16>,
 }
 
 /// A loaded mesh asset.
@@ -1118,191 +831,406 @@ pub struct Mesh {
     pub nodes: Vec<MeshNode>,
     pub materials: Vec<MeshMaterial>,
     pub poly_groups: Vec<MeshPolyGroup>,
-    /// Raw per-piece geometry tables (name, node/material index, vertices, indices) — turned into
-    /// traceable `MeshPiece`s by `Mesh::pieces()` (Task 6).
     pub raw_pieces: Vec<RawPiece>,
 }
 
+/// Failure to load a mesh: the underlying `MASCEV04` `Repository::restore` failed (bad tag/version,
+/// unknown class, truncated stream).
+#[derive(Debug)]
+pub enum MeshLoadError {
+    Restore(StorageError),
+}
+
+/// Resolve a `Ref` (PtrJunction id == object ordinal) to a role index (`u32::MAX` = none/unresolved).
+fn resolve_ref(r: Ref, n: usize, of_ord: &[usize]) -> u32 {
+    if r.is_null() {
+        return u32::MAX;
+    }
+    let ord = r.0 as usize;
+    if ord < n && of_ord[ord] != usize::MAX {
+        of_ord[ord] as u32
+    } else {
+        u32::MAX
+    }
+}
+
 impl Mesh {
-    /// Load from `SKN2` `.SKIN` bytes (RECON §3): parse, then buildTree/initGroups/initPieces.
-    pub fn from_skn2(bytes: &[u8]) -> Result<Mesh, Skn2Error> {
-        let raw = skn2::parse(bytes)?;
-
-        // buildTree: parent u32::MAX -> None, else Some(index).
-        let nodes = raw
-            .nodes
-            .into_iter()
-            .map(|n| MeshNode {
-                name: n.name,
-                parent: (n.parent != u32::MAX).then_some(n.parent as usize),
-                rest_rotation: n.rest_rotation,
-                rest_translation: n.rest_translation,
-                pre_rotate: n.pre_rotate,
-                pre_translate: n.pre_translate,
-                post_transform: n.post_transform,
-            })
-            .collect();
-
-        let materials =
-            raw.materials.into_iter().map(|name| MeshMaterial { name, ..Default::default() }).collect();
-
-        // initGroups: keep group order; map (piece_index, poly_id).
-        let poly_groups = raw
-            .poly_groups
-            .into_iter()
-            .map(|g| MeshPolyGroup {
-                name: g.name,
-                polys: g.polys.into_iter().map(|(pi, pid)| (pi as usize, pid)).collect(),
-            })
-            .collect();
-
-        Ok(Mesh { name: raw.name, nodes, materials, poly_groups, raw_pieces: raw.pieces })
+    /// Load a mesh from `MASCEV04` `Storage::Repository` bytes (RECON §3): restore the `[Vis.*]`
+    /// object graph through the typed registry, then build the runtime model.
+    ///
+    /// # Errors
+    /// [`MeshLoadError::Restore`] if the byte stream is not a well-formed `MASCEV04` repository.
+    pub fn from_masce(bytes: &[u8]) -> Result<Mesh, MeshLoadError> {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut r = mll_core::io::IbinStream::new(bytes);
+        let repo = Repository::restore(&mut r, MASCE_TAG, &reg).map_err(MeshLoadError::Restore)?;
+        Ok(Mesh::from_repository(&repo))
     }
 
-    /// The index of a node by name (bone lookup for animation binding, Task 12).
+    /// Build the runtime `Mesh` from an already-restored `MASCEV04` repository (RECON §3:
+    /// buildTree/initGroups/initPieces over the typed `[Vis.*]` objects). Cross-object `Ref`s resolve
+    /// to the object's ordinal in `repo.all()` (the restore/stream order == the PtrJunction index).
+    #[must_use]
+    pub fn from_repository(repo: &Repository) -> Mesh {
+        let objects: Vec<&dyn Persistent> = repo.all().collect();
+        let n = objects.len();
+
+        // Ordinal (PtrJunction id) -> role index, so cross-object Refs resolve by index.
+        let mut node_of_ord = vec![usize::MAX; n];
+        let mut mat_of_ord = vec![usize::MAX; n];
+        let mut piece_of_ord = vec![usize::MAX; n];
+
+        // --- buildTree: [Vis.Node]s (parent links resolved in a second pass) ---
+        let mut nodes: Vec<MeshNode> = Vec::new();
+        let mut parent_refs: Vec<Ref> = Vec::new();
+        for (ord, obj) in objects.iter().enumerate() {
+            if let Some(node) = obj.as_any().downcast_ref::<Node>() {
+                node_of_ord[ord] = nodes.len();
+                parent_refs.push(node.parent_ref);
+                nodes.push(MeshNode {
+                    name: node.name.clone(),
+                    parent: None,
+                    rest_rotation: node.rotation,
+                    rest_translation: node.translation,
+                    pre_rotate: node.pre_rotate,
+                    pre_translate: node.pre_translate,
+                    post_transform: node.post_transform,
+                });
+            }
+        }
+        for (ni, pref) in parent_refs.iter().enumerate() {
+            let idx = resolve_ref(*pref, n, &node_of_ord);
+            if idx != u32::MAX {
+                nodes[ni].parent = Some(idx as usize);
+            }
+        }
+
+        // --- materials: [Vis.Material]s ---
+        let mut materials: Vec<MeshMaterial> = Vec::new();
+        for (ord, obj) in objects.iter().enumerate() {
+            if let Some(m) = obj.as_any().downcast_ref::<Material>() {
+                mat_of_ord[ord] = materials.len();
+                materials.push(MeshMaterial { name: m.name.clone(), options: m.options.clone() });
+            }
+        }
+
+        // --- initPieces (part 1): [Vis.Shape]s (geometry gathered from channels below) ---
+        struct RawShape {
+            name: String,
+            node_ref: Ref,
+            material_ref: Ref,
+        }
+        let mut shapes: Vec<RawShape> = Vec::new();
+        for (ord, obj) in objects.iter().enumerate() {
+            if let Some(s) = obj.as_any().downcast_ref::<Shape>() {
+                piece_of_ord[ord] = shapes.len();
+                shapes.push(RawShape {
+                    name: s.body.name.clone(),
+                    node_ref: s.body.node_ref,
+                    material_ref: s.body.material_ref,
+                });
+            }
+        }
+
+        // --- initPieces (part 2): match each piece's Position3 + Index16 channel by piece_ref ---
+        // A channel back-references its owning Shape via `base.piece_ref` (RECON §3: the tracer needs
+        // only Position3 + Index16; Normal3/TexCoord*/Float/UInt are renderer channels).
+        let mut positions: Vec<Vec<Point3>> = vec![Vec::new(); shapes.len()];
+        let mut index_lists: Vec<Vec<u16>> = vec![Vec::new(); shapes.len()];
+        for obj in &objects {
+            if let Some(ch) = obj.as_any().downcast_ref::<Channel>() {
+                let owner = ch.base.piece_ref.0 as usize;
+                if owner >= n {
+                    continue;
+                }
+                let pi = piece_of_ord[owner];
+                if pi == usize::MAX {
+                    continue;
+                }
+                match &ch.data {
+                    ChannelData::Position3(v) => positions[pi] = v.clone(),
+                    ChannelData::Index16(v) => index_lists[pi] = v.clone(),
+                    _ => {}
+                }
+            }
+        }
+
+        let mut raw_pieces: Vec<RawPiece> = Vec::with_capacity(shapes.len());
+        for (pi, s) in shapes.iter().enumerate() {
+            raw_pieces.push(RawPiece {
+                name: s.name.clone(),
+                node_index: resolve_ref(s.node_ref, n, &node_of_ord),
+                material_index: resolve_ref(s.material_ref, n, &mat_of_ord),
+                vertices: std::mem::take(&mut positions[pi]),
+                indices: std::mem::take(&mut index_lists[pi]),
+            });
+        }
+
+        // --- initGroups: [Vis.PolyGroup]s -> MeshPolyGroup (poly.piece_ref -> piece index) ---
+        let mut poly_groups: Vec<MeshPolyGroup> = Vec::new();
+        for obj in &objects {
+            if let Some(pg) = obj.as_any().downcast_ref::<PolyGroup>() {
+                let polys = pg
+                    .polys
+                    .iter()
+                    .filter_map(|p| {
+                        let pi = resolve_ref(p.piece_ref, n, &piece_of_ord);
+                        (pi != u32::MAX).then_some((pi as usize, p.poly_id))
+                    })
+                    .collect();
+                poly_groups.push(MeshPolyGroup { name: pg.name.clone(), polys });
+            }
+        }
+
+        // MASCEV04 mesh repos carry no top-level name; use the first shape's (material) name.
+        let name = raw_pieces.first().map(|p| p.name.clone()).unwrap_or_default();
+        Mesh { name, nodes, materials, poly_groups, raw_pieces }
+    }
+
+    /// The index of a node by name (bone lookup for animation binding).
+    #[must_use]
     pub fn node_index(&self, name: &str) -> Option<usize> {
         self.nodes.iter().position(|n| n.name == name)
     }
 }
 
 #[cfg(test)]
+pub(crate) mod test_support {
+    //! Shared synthetic-`MASCEV04` scene builder — used by the mesh/state/anim/mgr unit tests so they
+    //! all exercise the real `storage`+`vis` restore path instead of a hand-rolled byte layout.
+
+    use super::MASCE_TAG;
+    use mll_core::io::ObinStream;
+    use storage::registry::Registry;
+    use storage::repository::Repository;
+    use storage::slot::Ref;
+    use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
+    use vis::channel::{Channel, ChannelBase, ChannelData};
+    use vis::material::Material;
+    use vis::node::Node;
+    use vis::optionset::OptionSet;
+    use vis::piece::PieceBody;
+    use vis::polygroup::{PolyGroup, PolyId};
+    use vis::shape::Shape;
+
+    /// The 4x4 identity (row-major), as a `Matrix3`.
+    pub(crate) const IDENTITY16: Matrix3 = Matrix3([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+
+    /// Serialize a `MASCEV04` mesh repository to bytes (exactly what `Mesh::from_masce` reads). Object
+    /// ordinals: `0`=Node, `1`=Material, `2`=Shape, `3`=Position3 channel, `4`=Index16 channel,
+    /// `5+`=PolyGroups. The single root node uses the given `pre_translate` (identity for most tests);
+    /// the one Shape holds the standard triangle `(0,0,0)/(1,0,0)/(0,1,0)`; each `poly_groups` entry is
+    /// a group name + the poly ids of piece 0 it owns. Built with the `vis` crate + `storage`, so it is
+    /// a real Storage stream, not a mock.
+    pub(crate) fn synth_mesh_bytes(
+        pre_translate: Matrix3,
+        poly_groups: &[(&str, &[u16])],
+    ) -> Vec<u8> {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let cid = |name: &str| reg.class_by_name(name).unwrap();
+
+        let mut repo = Repository::new(MASCE_TAG);
+        // ord 0: the root Node.
+        repo.add_object(Box::new(Node {
+            class: cid("[Vis.Node]"),
+            name: "root".into(),
+            parent_ref: Ref::NULL,
+            options: OptionSet::new(),
+            pre_rotate: IDENTITY16,
+            pre_translate,
+            rotation: Quaternion([0.0, 0.0, 0.0, 1.0]),
+            translation: Vector3([0.0, 0.0, 0.0]),
+            post_transform: IDENTITY16,
+        }));
+        // ord 1: a Material.
+        repo.add_object(Box::new(Material {
+            class: cid("[Vis.Material]"),
+            name: "mat".into(),
+            body: String::new(),
+            options: OptionSet::new(),
+        }));
+        // ord 2: the Shape (binds node 0 + material 1).
+        repo.add_object(Box::new(Shape {
+            class: cid("[Vis.Shape]"),
+            body: PieceBody {
+                name: "piece0".into(),
+                node_ref: Ref(0),
+                material_ref: Ref(1),
+                options: OptionSet::new(),
+            },
+        }));
+        // ord 3: the Position3 channel (owned by shape ord 2).
+        repo.add_object(Box::new(Channel {
+            class: cid("[Vis.Channel<Position3>]"),
+            base: ChannelBase { name: "position".into(), piece_ref: Ref(2) },
+            data: ChannelData::Position3(vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ]),
+        }));
+        // ord 4: the Index16 channel (one triangle).
+        repo.add_object(Box::new(Channel {
+            class: cid("[Vis.Channel<Index16>]"),
+            base: ChannelBase { name: "index".into(), piece_ref: Ref(2) },
+            data: ChannelData::Index16(vec![0, 1, 2]),
+        }));
+        // ord 5+: the poly-groups (each owns polys of piece 0 == shape ord 2).
+        for (name, polys) in poly_groups {
+            repo.add_object(Box::new(PolyGroup {
+                class: cid("[Vis.PolyGroup]"),
+                name: (*name).to_string(),
+                polys: polys
+                    .iter()
+                    .map(|&poly_id| PolyId { piece_ref: Ref(2), poly_id })
+                    .collect(),
+            }));
+        }
+
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |c| reg.info(c).name.as_str());
+        w.into_bytes()
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::test_support::{synth_mesh_bytes, IDENTITY16};
     use super::*;
 
-    // Reuse the SKN2 synthetic builder via a tiny inline copy of a minimal valid skin.
-    fn synth_skin() -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skn2::MAGIC);
-        b.extend_from_slice(b"skin0\0");
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 material
-        b.extend_from_slice(b"mat0\0");
-        b.extend_from_slice(&2u32.to_le_bytes()); // 2 nodes: root + child
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        push_node_transforms(&mut b);
-        b.extend_from_slice(b"child\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // parent = node 0
-        push_node_transforms(&mut b);
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 piece
-        b.extend_from_slice(b"piece0\0");
-        b.extend_from_slice(&1u32.to_le_bytes()); // node_index = child
-        b.extend_from_slice(&0u32.to_le_bytes()); // material_index
-        b.extend_from_slice(&3u32.to_le_bytes()); // 3 verts
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 poly-group
-        b.extend_from_slice(b"torso\0");
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&0u32.to_le_bytes()); // piece 0
-        b.extend_from_slice(&0u16.to_le_bytes()); // poly 0
-        b
-    }
-    fn push_node_transforms(b: &mut Vec<u8>) {
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_rotation x,y,z
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes()); // rest_rotation w = 1
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_translation
-        }
-        for _ in 0..(16 * 3) {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // 3 matrices
-        }
+    fn empty_masce_bytes() -> Vec<u8> {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut w = mll_core::io::ObinStream::new();
+        Repository::new(MASCE_TAG).store(&mut w, |c| reg.info(c).name.as_str());
+        w.into_bytes()
     }
 
     #[test]
-    fn from_skn2_builds_tree_groups_and_pieces() {
-        let mesh = Mesh::from_skn2(&synth_skin()).unwrap();
-        assert_eq!(mesh.name, "skin0");
-        assert_eq!(mesh.nodes.len(), 2);
-        assert_eq!(mesh.nodes[0].parent, None); // root
-        assert_eq!(mesh.nodes[1].parent, Some(0)); // child -> root
-        assert_eq!(mesh.node_index("child"), Some(1));
+    fn empty_masce_repository_loads_to_an_empty_mesh() {
+        let mesh = Mesh::from_masce(&empty_masce_bytes()).unwrap();
+        assert!(mesh.nodes.is_empty());
+        assert!(mesh.raw_pieces.is_empty());
+        assert!(mesh.materials.is_empty());
+        assert!(mesh.poly_groups.is_empty());
+    }
+
+    #[test]
+    fn from_masce_reads_nodes_materials_and_piece_geometry() {
+        let mesh = Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[])).unwrap();
+        assert_eq!(mesh.nodes.len(), 1);
+        assert_eq!(mesh.nodes[0].name, "root");
+        assert_eq!(mesh.nodes[0].parent, None);
+        assert_eq!(mesh.node_index("root"), Some(0));
         assert_eq!(mesh.materials.len(), 1);
+        assert_eq!(mesh.materials[0].name, "mat");
         assert_eq!(mesh.raw_pieces.len(), 1);
-        assert_eq!(mesh.raw_pieces[0].node_index, 1);
-        assert_eq!(mesh.poly_groups.len(), 1);
-        assert!(mesh.poly_groups[0].is_your_poly(0, 0));
-        assert!(!mesh.poly_groups[0].is_your_poly(0, 1));
+        assert_eq!(mesh.raw_pieces[0].node_index, 0); // resolved -> node 0
+        assert_eq!(mesh.raw_pieces[0].material_index, 0); // resolved -> material 0
+        assert_eq!(mesh.raw_pieces[0].vertices.len(), 3);
+        assert_eq!(mesh.raw_pieces[0].indices, vec![0, 1, 2]);
+        assert_eq!(mesh.name, "piece0");
+    }
+
+    #[test]
+    fn poly_group_membership() {
+        let g = MeshPolyGroup { name: "head".into(), polys: vec![(0, 3), (1, 7)] };
+        assert!(g.is_your_poly(0, 3));
+        assert!(g.is_your_poly(1, 7));
+        assert!(!g.is_your_poly(0, 7));
+    }
+
+    #[test]
+    fn bad_tag_is_a_load_error() {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut w = mll_core::io::ObinStream::new();
+        Repository::new("NOTMASCE").store(&mut w, |c| reg.info(c).name.as_str());
+        assert!(matches!(Mesh::from_masce(&w.into_bytes()), Err(MeshLoadError::Restore(_))));
     }
 }
 ```
 
-- [ ] **Step 2: Write `crates/vis_mesh/tests/skn2_real.rs`** — the env-gated real-file structural test (proves the pinned parser handles every shipped `.SKIN`; hermetic-clean when `/Volumes/T7` is absent).
-
-```rust
-//! Env-gated: parse EVERY shipped `.SKIN` and assert structural sanity (parses; sane node/piece
-//! counts; every triangle index is in range for its piece). Skips cleanly when the skin dir is
-//! absent. Honors `$KDR_SKINS`.
-
-use std::path::PathBuf;
-use vis_mesh::mesh::Mesh;
-
-fn skins_dir() -> Option<PathBuf> {
-    let p = std::env::var("KDR_SKINS").unwrap_or_else(|_| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Skins/Characters"
-            .to_string()
-    });
-    let p = PathBuf::from(p);
-    p.is_dir().then_some(p)
-}
-
-#[test]
-fn every_shipped_skin_parses_with_sane_geometry() {
-    let Some(dir) = skins_dir() else {
-        eprintln!("KDR_SKINS not present — skipping");
-        return;
-    };
-    let mut checked = 0usize;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("skin"))
-            != Some(true)
-        {
-            continue;
-        }
-        let bytes = std::fs::read(&path).unwrap();
-        let mesh = Mesh::from_skn2(&bytes)
-            .unwrap_or_else(|e| panic!("parse {} failed: {e:?}", path.display()));
-        assert!(!mesh.nodes.is_empty(), "no nodes in {}", path.display());
-        assert!(!mesh.raw_pieces.is_empty(), "no pieces in {}", path.display());
-        for (pi, p) in mesh.raw_pieces.iter().enumerate() {
-            assert_eq!(p.indices.len() % 3, 0, "piece {pi} index count not a multiple of 3");
-            let nv = p.vertices.len() as u16;
-            for &idx in &p.indices {
-                assert!(idx < nv, "piece {pi} index {idx} >= {nv} verts in {}", path.display());
-            }
-        }
-        checked += 1;
-    }
-    eprintln!("skn2_real: {checked} .SKIN files parsed with in-range geometry");
-    assert!(checked >= 30, "expected ~203 skins, checked {checked}");
-}
-```
-
-- [ ] **Step 3: Register the module** — add to `crates/vis_mesh/src/lib.rs`:
+- [ ] **Step 2: Register the module** — add to `crates/vis_mesh/src/lib.rs` after `pub mod geometry;`:
 
 ```rust
 pub mod mesh;
 ```
 
-- [ ] **Step 4: Run**
+- [ ] **Step 3: Run the tests**
 
-Run: `source ~/.cargo/env && cargo test -p vis_mesh mesh:: && cargo test -p vis_mesh --test skn2_real -- --nocapture`
-Expected: `mesh::` unit test PASS (1); with `/Volumes/T7` mounted the real-file test prints `skn2_real: N .SKIN files parsed …` and PASSES. **If a real `.SKIN` fails to parse, STOP and fix `SKN2-FORMAT.md` + `skn2::parse` — do not weaken the assertion.** (Absent drive ⇒ prints skip, passes.)
+Run: `source ~/.cargo/env && cargo test -p vis_mesh mesh::`
+Expected: PASS (4 unit tests — empty-repo load, nodes/materials/geometry from `synth_mesh_bytes`,
+the poly-group membership helper, bad-tag error). The full synthetic-scene assertions come in Task 5.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-git add crates/vis_mesh/src/mesh.rs crates/vis_mesh/tests/skn2_real.rs crates/vis_mesh/src/lib.rs
-git commit -m "feat(vis_mesh): Mesh loader (buildTree/initGroups/initPieces from SKN2) + real-.SKIN structural test"
+git add crates/vis_mesh/src/mesh.rs crates/vis_mesh/src/lib.rs
+git commit -m "feat(vis_mesh): Mesh loader — restore MASCEV04 [Vis.*] Repository (reuse storage+vis), buildTree/initGroups/initPieces"
+```
+
+### Task 5: Hermetic synthetic-`MASCEV04` load test (`mesh.rs` tests)
+
+**Files:**
+- Modify: `crates/vis_mesh/src/mesh.rs` (add the full synthetic-scene load test)
+
+Build a **real-format** `MASCEV04` repository in-memory with the `vis` crate — a `[Vis.Node]`, a
+`[Vis.Material]`, a `[Vis.Shape]`, a `[Vis.Channel<Position3>]` of known vertices, a
+`[Vis.Channel<Index16>]` of known triangles, and a `[Vis.PolyGroup]` — `Repository::store` it to bytes,
+load those bytes through `Mesh::from_masce`, and assert the runtime mesh (piece count, vertex/triangle
+counts, node tree, poly-group ownership). **There is deliberately NO env-gated real-file test here:** no
+`.masce` ships (the shipped `.SKIN` is kdgame's, Grounded fact 5), so synthetic-but-real-format IS the
+coverage — it drives the exact `storage::Repository::restore` → typed-object-iterate path on genuine
+Storage bytes, differing from a real mesh only in scale. (`synth_mesh_bytes` was defined in Task 4's
+`test_support`; this task adds the assertion-rich scene test that consumes it.)
+
+- [ ] **Step 1: Add the synthetic-scene test** — append inside `mesh.rs`'s `#[cfg(test)] mod tests`:
+
+```rust
+    #[test]
+    fn synthetic_masce_scene_loads_into_the_runtime_mesh() {
+        // A real-format MASCEV04 repo (Node + Material + Shape + Position3/Index16 channels + a
+        // PolyGroup), built with the vis crate and round-tripped through storage — the coverage that
+        // stands in for a real .masce (none ship; the shipped .SKIN is kdgame's — Grounded fact 5).
+        let bytes = synth_mesh_bytes(IDENTITY16, &[("torso", &[0])]);
+        let mesh = Mesh::from_masce(&bytes).unwrap();
+
+        // node tree: one parentless root (the bone hierarchy from [Vis.Node]).
+        assert_eq!(mesh.nodes.len(), 1);
+        assert_eq!(mesh.nodes[0].parent, None);
+
+        // piece + geometry (vertex + triangle counts, from the Position3 + Index16 channels).
+        assert_eq!(mesh.raw_pieces.len(), 1);
+        assert_eq!(mesh.raw_pieces[0].vertices.len(), 3);
+        assert_eq!(mesh.raw_pieces[0].indices.len(), 3); // 1 triangle
+        assert_eq!(mesh.raw_pieces[0].node_index, 0);
+
+        // poly-group ownership (resolved from the PolyGroup's piece_ref -> piece 0).
+        assert_eq!(mesh.poly_groups.len(), 1);
+        assert_eq!(mesh.poly_groups[0].name, "torso");
+        assert!(mesh.poly_groups[0].is_your_poly(0, 0));
+        assert!(!mesh.poly_groups[0].is_your_poly(0, 1));
+    }
+```
+
+- [ ] **Step 2: Run**
+
+Run: `source ~/.cargo/env && cargo test -p vis_mesh mesh::`
+Expected: PASS (Task 4's 4 tests + this 1 = 5). `synthetic_masce_scene_loads_into_the_runtime_mesh`
+proves the full `[Vis.*]` graph → runtime `Mesh` mapping (nodes, pieces, geometry, poly-groups) on real
+Storage bytes. **This is the loader's authoritative coverage** — the differential-vs-original oracle is
+deferred (Grounded fact 5 / Phase 6); never fabricate a `.masce` golden.
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add crates/vis_mesh/src/mesh.rs
+git commit -m "test(vis_mesh): hermetic synthetic-MASCEV04 load — build a [Vis.*] mesh repo with the vis crate, assert the runtime Mesh"
 ```
 
 ---
@@ -1522,10 +1450,10 @@ Add inside `impl Mesh`:
 ```rust
     #[test]
     fn pieces_builds_traceable_geometry_from_raw_tables() {
-        let mesh = Mesh::from_skn2(&synth_skin()).unwrap();
+        let mesh = Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[])).unwrap();
         let pieces = mesh.pieces();
         assert_eq!(pieces.len(), 1);
-        assert_eq!(pieces[0].node_index, 1);
+        assert_eq!(pieces[0].node_index, 0);
         assert_eq!(pieces[0].material_index, Some(0));
         assert_eq!(pieces[0].triangles.len(), 1);
     }
@@ -1734,8 +1662,8 @@ impl MeshState {
 
     /// `initMatrices`/`initMatrix` (RECON §5c): recompose every bone's world matrix. A node's world =
     /// `get_transformation_pure(node) * parentWorld` (row-vector); roots use `self.world` as parent.
-    /// Nodes are processed parent-before-child (SKN2 lists parents first; a defensive pass handles
-    /// any order). **Task 8 uses a stub `get_transformation_pure` (identity-compose of the local
+    /// Nodes are processed parent-before-child (the mesh usually lists parents first; a defensive
+    /// pass handles any order). **Task 8 uses a stub `get_transformation_pure` (identity-compose of the local
     /// transform); Task 9 replaces it with the recon-pinned formula.**
     pub(crate) fn init_matrices(&mut self) {
         let n = self.nodes.len();
@@ -1842,43 +1770,15 @@ mod tests {
     use super::*;
     use crate::geometry::{translation_matrix, Ray3};
     use crate::mesh::Mesh;
+    use vis::algebra::Point3;
 
-    // A one-root-one-piece mesh, offset so we can see set_world move the world OBB.
+    // A one-root-one-piece mesh (standard triangle in z=0, x,y in [0,1]), built as a real MASCEV04
+    // repository with the `vis` crate (crate::mesh::test_support::synth_mesh_bytes, Task 4). Loading it
+    // through `Mesh::from_masce` exercises the exact restore→iterate path the runtime uses.
     fn synth_state() -> MeshState {
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skn2::MAGIC);
-        b.extend_from_slice(b"s\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // 0 materials
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 node
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes()); // rest_rotation w=1
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_translation
-        }
-        for _ in 0..(16 * 3) {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 piece
-        b.extend_from_slice(b"p\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // node 0
-        b.extend_from_slice(&u32::MAX.to_le_bytes()); // no material
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        b.extend_from_slice(&0u32.to_le_bytes()); // 0 poly-groups
-        let mesh = Rc::new(Mesh::from_skn2(&b).unwrap());
-        MeshState::new(mesh)
+        let bytes =
+            crate::mesh::test_support::synth_mesh_bytes(crate::mesh::test_support::IDENTITY16, &[]);
+        MeshState::new(Rc::new(Mesh::from_masce(&bytes).unwrap()))
     }
 
     #[test]
@@ -1971,59 +1871,17 @@ From the decompile, record into `RECON.md` §5 the exact product order of `pre_r
 ```rust
     #[test]
     fn get_transformation_pure_folds_in_node_pre_translate() {
-        // Build a state whose single node has a non-identity pre_translate (shift +5 in x); at rest
-        // pose (identity rot/trans) the bone world must reflect that shift, moving the world OBB.
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skn2::MAGIC);
-        b.extend_from_slice(b"s\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // materials
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 node
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes()); // rot w=1
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes()); // rest_translation
-        }
-        // pre_rotate = identity
-        push_identity_matrix(&mut b);
-        // pre_translate = translate +5 x  (row-major: [12]=5)
-        let mut pre_t = identity16();
-        pre_t[12] = 5.0;
-        for x in pre_t {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
-        // post_transform = identity
-        push_identity_matrix(&mut b);
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 piece
-        b.extend_from_slice(b"p\0");
-        b.extend_from_slice(&0u32.to_le_bytes());
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        b.extend_from_slice(&0u32.to_le_bytes()); // poly-groups
-        let st = MeshState::new(Rc::new(Mesh::from_skn2(&b).unwrap()));
+        use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
+        // A single node with a non-identity pre_translate (shift +5 in x); at rest pose (identity
+        // rot/trans) the bone world must reflect that shift, moving the world OBB. `[Vis.Node]`
+        // carries pre_rotate/pre_translate/post_transform, so the MASCEV04 loader fills them directly.
+        let mut pre_translate = IDENTITY16;
+        pre_translate.0[12] = 5.0; // row-major translation element [12] = +5 x
+        let st = MeshState::new(Rc::new(
+            Mesh::from_masce(&synth_mesh_bytes(pre_translate, &[])).unwrap(),
+        ));
         // The triangle (x in [0,1]) shifted +5 -> world OBB center x near 5.5.
         assert!((st.world_obb.center[0] - 5.5).abs() < 1e-4, "center.x={}", st.world_obb.center[0]);
-    }
-
-    fn identity16() -> [f32; 16] {
-        [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-    }
-    fn push_identity_matrix(b: &mut Vec<u8>) {
-        for x in identity16() {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
     }
 ```
 
@@ -2194,44 +2052,11 @@ Add inside `impl MeshState`:
 
     #[test]
     fn trace_ray_with_group_resolves_the_owning_group() {
-        // Rebuild synth with a poly-group owning piece 0 poly 0, named "torso".
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skn2::MAGIC);
-        b.extend_from_slice(b"s\0");
-        b.extend_from_slice(&0u32.to_le_bytes());
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        for _ in 0..(16 * 3) {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"p\0");
-        b.extend_from_slice(&0u32.to_le_bytes());
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 poly-group
-        b.extend_from_slice(b"torso\0");
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&0u32.to_le_bytes());
-        b.extend_from_slice(&0u16.to_le_bytes());
-        let st = MeshState::new(Rc::new(Mesh::from_skn2(&b).unwrap()));
+        use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
+        // A synthetic MASCEV04 mesh whose one [Vis.PolyGroup] "torso" owns piece 0 poly 0.
+        let st = MeshState::new(Rc::new(
+            Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[("torso", &[0])])).unwrap(),
+        ));
         let ray = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.25, 0.25, -1.0]));
         let tr = st.trace_ray_with_group(&ray);
         assert!((tr.dist - 1.0).abs() < 1e-4);
@@ -2258,209 +2083,47 @@ git commit -m "feat(vis_mesh): MeshState::trace_ray / trace_ray_typed / trace_ra
 
 # Phase 5 — animation + managers
 
-### Task 11: `MeshAnim` — SKEL loader (RECON-THEN-BUILD) (`skel.rs`, `anim.rs` part 1)
+### Task 11: `MeshAnim` — restore a `MASCEV04` Repository of `[Vis.AnimTrack]` (`anim.rs` part 1)
 
 **Files:**
-- Create: `crates/vis_mesh/recon/SKEL-FORMAT.md`
-- Create: `crates/vis_mesh/src/skel.rs`
 - Create: `crates/vis_mesh/src/anim.rs`
-- Create: `crates/vis_mesh/tests/skel_real.rs`
-- Modify: `crates/vis_mesh/src/lib.rs` (add `pub mod anim;` + `pub mod skel;`)
+- Modify: `crates/vis_mesh/src/lib.rs` (add `pub mod anim;`)
 
-Animations are `.SKEL` files (Grounded fact 5). Like SKN2, the layout is not pre-known → pin via idalib on the `MeshAnim(name, istream)` ctor (RECON §2), record into `recon/SKEL-FORMAT.md`, then implement. A `MeshAnim` is a set of per-node `AnimTrack`s (origin keyframes = time+Point3; orient keyframes = time+Quaternion), matching `vis::AnimTrack`'s model but with runtime `f32` time for interpolation.
+Like the mesh loader, `MeshAnim` is **pure reuse** (Grounded fact 5 / RECON §2: "`MeshAnim` = its own
+`Storage::Repository` of `AnimTrack`s"): `MeshAnim::from_masce(bytes)` runs `Repository::restore` through
+`vis::register_all` and wraps each restored `[Vis.AnimTrack]` (already ported as
+`vis::animtrack::AnimTrack`, whose keys carry `u32` tick times) in a runtime `AnimTrack` with `f32`
+keyframe times for interpolation. **No `.SKEL` byte parser, no recon-then-build** — the shipped `.SKEL`
+is kdgame's raw format, converted to `MASCEV04` before `vis_mesh` sees it, so it is deferred to the
+kdgame port. No `.masce` anim ships, so coverage is a **synthetic-but-real-format** `[Vis.AnimTrack]`
+repo built in-memory with the `vis` crate.
 
-- [ ] **Step 1: Pin the SKEL layout via idalib (authoritative)**
-
-```bash
-[ -f /tmp/vis_mesh.dll ] || cp "/Volumes/T7/Games/ParadiseCrackedRemaster/vis_mesh.dll" /tmp/vis_mesh.dll
-# MeshAnim ctor RVA from the export table, then decompile it + its read helpers:
-objdump -p "/Volumes/T7/Games/ParadiseCrackedRemaster/vis_mesh.dll" | grep -iE "MeshAnim@Vis@@QAE@"
-TARGET=/tmp/vis_mesh.dll SEED_EAS=<MeshAnim ctor EA>,<read-helper EAs> \
-  .venv-ida/bin/python crates/vis_mesh/recon/vis_mesh_recon.py \
-      > crates/vis_mesh/recon/dump/_skel.txt 2>&1
-xxd "$(find /Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Anims -iname '*.SKEL' | head -1)" | head -30
-```
-
-Record `recon/SKEL-FORMAT.md`: magic/header, duration, per-node track count, and each track's `node_name` + origin keys (`[u32 n] + n×{time, Point3}`) + orient keys (`[u32 n] + n×{time, Quaternion}`). Note whether time is `u32` ticks or `f32` seconds (convert to `f32` seconds on load).
-
-- [ ] **Step 2: Write `crates/vis_mesh/src/skel.rs`** — the byte parser (same cursor mechanics as `skn2.rs`), against the pinned layout:
+- [ ] **Step 1: Write `crates/vis_mesh/src/anim.rs`**
 
 ```rust
-//! `SKEL` animation byte parser (RECON-THEN-BUILD; layout pinned in `recon/SKEL-FORMAT.md`). Produces
-//! the raw per-node track tables that `MeshAnim` (anim.rs) wraps. Pure safe Rust cursor over `&[u8]`.
+//! `Vis::MeshAnim` (RECON §2) — a loaded animation asset: its own `MASCEV04` `Storage::Repository`
+//! of `[Vis.AnimTrack]` objects (RECON §2: "`MeshAnim` = its own `Storage::Repository` of
+//! `AnimTrack`s"). PURE REUSE of `storage` + `vis::animtrack::AnimTrack` — NOT a bespoke byte parser.
+//! The shipped `.SKEL` is kdgame's raw format (kdgame converts it to `MASCEV04` before `vis_mesh` sees
+//! it); that conversion + the `.SKEL` parser are deferred to the kdgame port. `MeshStateAnim` (Task
+//! 12) drives a `MeshState` from these tracks.
 
-use vis::algebra::{Point3, Quaternion};
-
-pub const MAGIC: &[u8; 4] = b"SKL2"; // exact magic pinned in Step 1 (placeholder until recorded)
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum SkelError {
-    BadMagic,
-    UnexpectedEof { pos: usize, need: usize },
-    UnterminatedString { pos: usize },
-    BadCount { what: &'static str, value: u32 },
-}
-
-/// One node's raw keyframe track.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawTrack {
-    pub node_name: String,
-    pub origin: Vec<(f32, Point3)>,
-    pub orient: Vec<(f32, Quaternion)>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawAnim {
-    pub name: String,
-    pub duration: f32,
-    pub tracks: Vec<RawTrack>,
-}
-
-struct Cur<'a> {
-    b: &'a [u8],
-    pos: usize,
-}
-impl<'a> Cur<'a> {
-    fn new(b: &'a [u8]) -> Self {
-        Cur { b, pos: 0 }
-    }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], SkelError> {
-        if self.pos + n > self.b.len() {
-            return Err(SkelError::UnexpectedEof { pos: self.pos, need: n });
-        }
-        let s = &self.b[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(s)
-    }
-    fn u32(&mut self) -> Result<u32, SkelError> {
-        let s = self.take(4)?;
-        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-    }
-    fn f32(&mut self) -> Result<f32, SkelError> {
-        let s = self.take(4)?;
-        Ok(f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-    }
-    fn point3(&mut self) -> Result<Point3, SkelError> {
-        Ok(Point3([self.f32()?, self.f32()?, self.f32()?]))
-    }
-    fn quaternion(&mut self) -> Result<Quaternion, SkelError> {
-        Ok(Quaternion([self.f32()?, self.f32()?, self.f32()?, self.f32()?]))
-    }
-    fn cstr(&mut self) -> Result<String, SkelError> {
-        let start = self.pos;
-        while self.pos < self.b.len() && self.b[self.pos] != 0 {
-            self.pos += 1;
-        }
-        if self.pos >= self.b.len() {
-            return Err(SkelError::UnterminatedString { pos: start });
-        }
-        let s = String::from_utf8_lossy(&self.b[start..self.pos]).into_owned();
-        self.pos += 1;
-        Ok(s)
-    }
-}
-
-const MAX_COUNT: u32 = 10_000_000;
-fn guard(what: &'static str, n: u32) -> Result<usize, SkelError> {
-    if n > MAX_COUNT {
-        return Err(SkelError::BadCount { what, value: n });
-    }
-    Ok(n as usize)
-}
-
-/// Parse a `.SKEL`. **Body order filled from `recon/SKEL-FORMAT.md`** (Step 1). If SKEL stores time
-/// as `u32` ticks, read `u32` and divide by the pinned tick rate to get `f32` seconds here.
-pub fn parse(bytes: &[u8]) -> Result<RawAnim, SkelError> {
-    let mut c = Cur::new(bytes);
-    if c.take(4)? != MAGIC {
-        return Err(SkelError::BadMagic);
-    }
-    let name = c.cstr()?;
-    let duration = c.f32()?;
-    let n_tracks = c.u32()?;
-    let mut tracks = Vec::with_capacity(guard("tracks", n_tracks)?);
-    for _ in 0..n_tracks {
-        let node_name = c.cstr()?;
-        let n_origin = c.u32()?;
-        let mut origin = Vec::with_capacity(guard("origin_keys", n_origin)?);
-        for _ in 0..n_origin {
-            let t = c.f32()?;
-            origin.push((t, c.point3()?));
-        }
-        let n_orient = c.u32()?;
-        let mut orient = Vec::with_capacity(guard("orient_keys", n_orient)?);
-        for _ in 0..n_orient {
-            let t = c.f32()?;
-            orient.push((t, c.quaternion()?));
-        }
-        tracks.push(RawTrack { node_name, origin, orient });
-    }
-    Ok(RawAnim { name, duration, tracks })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn synth() -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(MAGIC);
-        b.extend_from_slice(b"walk\0");
-        b.extend_from_slice(&1.0f32.to_le_bytes()); // duration
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 track
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&2u32.to_le_bytes()); // 2 origin keys
-        b.extend_from_slice(&0.0f32.to_le_bytes());
-        for x in [0.0f32, 0.0, 0.0] {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes());
-        for x in [10.0f32, 0.0, 0.0] {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 orient key
-        b.extend_from_slice(&0.5f32.to_le_bytes());
-        for x in [0.0f32, 0.0, 0.0, 1.0] {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
-        b
-    }
-
-    #[test]
-    fn bad_magic_rejected() {
-        assert_eq!(parse(b"ZZZZ....").unwrap_err(), SkelError::BadMagic);
-    }
-
-    #[test]
-    fn synthetic_skel_parses() {
-        let a = parse(&synth()).unwrap();
-        assert_eq!(a.name, "walk");
-        assert_eq!(a.duration, 1.0);
-        assert_eq!(a.tracks.len(), 1);
-        assert_eq!(a.tracks[0].node_name, "root");
-        assert_eq!(a.tracks[0].origin.len(), 2);
-        assert_eq!(a.tracks[0].origin[1], (1.0, Point3([10.0, 0.0, 0.0])));
-        assert_eq!(a.tracks[0].orient.len(), 1);
-    }
-
-    #[test]
-    fn truncation_errors() {
-        let full = synth();
-        assert!(parse(&full[..full.len() - 2]).is_err());
-    }
-}
-```
-
-- [ ] **Step 3: Write `crates/vis_mesh/src/anim.rs`** — `MeshAnim` wraps the raw tracks with keyframe **sampling** (linear interp for origin, nlerp for orient):
-
-```rust
-//! `Vis::MeshAnim` (RECON §2) — a loaded animation asset: per-node keyframe tracks. `MeshStateAnim`
-//! (Task 12) drives a `MeshState` from these. Built from a parsed `.SKEL`.
-
-use crate::skel::{self, SkelError};
+use storage::persistent::Persistent;
+use storage::registry::Registry;
+use storage::repository::Repository;
+use storage::StorageError;
 use vis::algebra::{Point3, Quaternion, Vector3};
+use vis::animtrack::AnimTrack as VisAnimTrack;
 
-/// One node's animation track: origin (translation) + orient (rotation) keyframes.
+/// The `Storage::Repository` tag an animation file carries — the same `MASCEV04` Storage format as a
+/// mesh repo (RECON §2/§3). The exact anim-repo tag is confirmable once the kdgame converter exists;
+/// `MASCEV04` is the format the ported Storage stack round-trips.
+pub const ANIM_TAG: &str = "MASCEV04";
+
+/// One node's runtime animation track: origin (translation) + orient (rotation) keyframes. Converted
+/// from `vis::animtrack::AnimTrack` (whose keys carry `u32` tick times) to `f32` times for
+/// interpolation — same data, runtime-friendly time (the tick→seconds scale is a kdgame-side detail,
+/// deferred; the player supplies `t` in the same units).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnimTrack {
     pub node_name: String,
@@ -2469,6 +2132,14 @@ pub struct AnimTrack {
 }
 
 impl AnimTrack {
+    fn from_vis(v: &VisAnimTrack) -> AnimTrack {
+        AnimTrack {
+            node_name: v.node_name.clone(),
+            origin: v.origin_anim.iter().map(|k| (k.time as f32, k.value)).collect(),
+            orient: v.orient_anim.iter().map(|k| (k.time as f32, k.value)).collect(),
+        }
+    }
+
     /// Sample the translation at `t` (linear interp; clamp to the endpoints; empty -> zero).
     pub fn sample_origin(&self, t: f32) -> Vector3 {
         match sample(&self.origin, t, |a, b, f| {
@@ -2533,7 +2204,7 @@ fn nlerp(a: Quaternion, b: Quaternion, f: f32) -> Quaternion {
     Quaternion(q)
 }
 
-/// A loaded animation asset.
+/// A loaded animation asset (a `MASCEV04` repository of `[Vis.AnimTrack]`s).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshAnim {
     pub name: String,
@@ -2541,18 +2212,46 @@ pub struct MeshAnim {
     pub tracks: Vec<AnimTrack>,
 }
 
+/// Failure to load an animation: the underlying `MASCEV04` `Repository::restore` failed.
+#[derive(Debug)]
+pub enum AnimLoadError {
+    Restore(StorageError),
+}
+
 impl MeshAnim {
-    pub fn from_skel(bytes: &[u8]) -> Result<MeshAnim, SkelError> {
-        let raw = skel::parse(bytes)?;
-        Ok(MeshAnim {
-            name: raw.name,
-            duration: raw.duration,
-            tracks: raw
-                .tracks
-                .into_iter()
-                .map(|t| AnimTrack { node_name: t.node_name, origin: t.origin, orient: t.orient })
-                .collect(),
-        })
+    /// Load an animation from `MASCEV04` `Storage::Repository` bytes: restore the `[Vis.AnimTrack]`
+    /// objects through the typed registry, then wrap them (RECON §2). The asset `name` is set by the
+    /// caller (`AnimMgr::embed_anim`); the repo carries no top-level name.
+    ///
+    /// # Errors
+    /// [`AnimLoadError::Restore`] if the byte stream is not a well-formed `MASCEV04` repository.
+    pub fn from_masce(bytes: &[u8]) -> Result<MeshAnim, AnimLoadError> {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut r = mll_core::io::IbinStream::new(bytes);
+        let repo = Repository::restore(&mut r, ANIM_TAG, &reg).map_err(AnimLoadError::Restore)?;
+        Ok(MeshAnim::from_repository(&repo))
+    }
+
+    /// Build from an already-restored `MASCEV04` animation repository: one runtime `AnimTrack` per
+    /// `[Vis.AnimTrack]`; `duration` = the max keyframe time across all tracks.
+    #[must_use]
+    pub fn from_repository(repo: &Repository) -> MeshAnim {
+        let mut tracks: Vec<AnimTrack> = Vec::new();
+        for obj in repo.all() {
+            if let Some(v) = obj.as_any().downcast_ref::<VisAnimTrack>() {
+                tracks.push(AnimTrack::from_vis(v));
+            }
+        }
+        let duration = tracks
+            .iter()
+            .map(|t| {
+                let a = t.origin.last().map(|k| k.0).unwrap_or(0.0);
+                let b = t.orient.last().map(|k| k.0).unwrap_or(0.0);
+                a.max(b)
+            })
+            .fold(0.0f32, f32::max);
+        MeshAnim { name: String::new(), duration, tracks }
     }
 
     pub fn track_for(&self, node_name: &str) -> Option<&AnimTrack> {
@@ -2563,6 +2262,27 @@ impl MeshAnim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mll_core::io::ObinStream;
+    use vis::animtrack::Key;
+
+    /// Build a `MASCEV04` animation repo (one `[Vis.AnimTrack]`) with the `vis` crate -> bytes.
+    fn synth_anim_bytes() -> Vec<u8> {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut repo = Repository::new(ANIM_TAG);
+        repo.add_object(Box::new(VisAnimTrack {
+            class: reg.class_by_name("[Vis.AnimTrack]").unwrap(),
+            node_name: "root".into(),
+            origin_anim: vec![
+                Key { time: 0, value: Point3([0.0, 0.0, 0.0]) },
+                Key { time: 1, value: Point3([10.0, 0.0, 0.0]) },
+            ],
+            orient_anim: vec![Key { time: 0, value: Quaternion([0.0, 0.0, 0.0, 1.0]) }],
+        }));
+        let mut w = ObinStream::new();
+        repo.store(&mut w, |c| reg.info(c).name.as_str());
+        w.into_bytes()
+    }
 
     fn track() -> AnimTrack {
         AnimTrack {
@@ -2589,96 +2309,46 @@ mod tests {
     }
 
     #[test]
-    fn from_skel_roundtrips_a_synthetic_anim() {
-        // Reuse skel::tests::synth via a fresh minimal buffer.
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skel::MAGIC);
-        b.extend_from_slice(b"walk\0");
-        b.extend_from_slice(&1.0f32.to_le_bytes());
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&0.0f32.to_le_bytes());
-        for x in [0.0f32, 0.0, 0.0] {
-            b.extend_from_slice(&x.to_le_bytes());
-        }
-        b.extend_from_slice(&0u32.to_le_bytes()); // 0 orient keys
-        let a = MeshAnim::from_skel(&b).unwrap();
-        assert_eq!(a.name, "walk");
-        assert_eq!(a.track_for("root").unwrap().origin.len(), 1);
+    fn from_masce_loads_a_synthetic_anim_repo() {
+        // Real-format MASCEV04 anim repo ([Vis.AnimTrack]) built with the vis crate — the hermetic
+        // stand-in for a real .masce anim (none ship; .SKEL is kdgame's — Grounded fact 5).
+        let anim = MeshAnim::from_masce(&synth_anim_bytes()).unwrap();
+        assert_eq!(anim.tracks.len(), 1);
+        let tr = anim.track_for("root").unwrap();
+        assert_eq!(tr.origin.len(), 2);
+        assert_eq!(tr.origin[1], (1.0, Point3([10.0, 0.0, 0.0])));
+        assert_eq!(tr.orient.len(), 1);
+        assert_eq!(anim.duration, 1.0); // max key time (ticks -> f32)
+    }
+
+    #[test]
+    fn bad_tag_is_a_load_error() {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut w = ObinStream::new();
+        Repository::new("NOTMASCE").store(&mut w, |c| reg.info(c).name.as_str());
+        assert!(matches!(MeshAnim::from_masce(&w.into_bytes()), Err(AnimLoadError::Restore(_))));
     }
 }
 ```
 
-- [ ] **Step 4: Write `crates/vis_mesh/tests/skel_real.rs`** — env-gated real-file structural test:
-
-```rust
-//! Env-gated: parse EVERY shipped `.SKEL` and assert structural sanity (parses; non-negative
-//! duration; monotonic-ish keyframe times). Skips cleanly when the anim dir is absent. Honors
-//! `$KDR_ANIMS`.
-
-use std::path::PathBuf;
-use vis_mesh::anim::MeshAnim;
-
-fn anims_dir() -> Option<PathBuf> {
-    let p = std::env::var("KDR_ANIMS").unwrap_or_else(|_| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Anims".to_string()
-    });
-    let p = PathBuf::from(p);
-    p.is_dir().then_some(p)
-}
-
-fn skels(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
-    for e in std::fs::read_dir(dir).unwrap().flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            skels(&p, out);
-        } else if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("skel"))
-            == Some(true)
-        {
-            out.push(p);
-        }
-    }
-}
-
-#[test]
-fn every_shipped_skel_parses() {
-    let Some(dir) = anims_dir() else {
-        eprintln!("KDR_ANIMS not present — skipping");
-        return;
-    };
-    let mut files = Vec::new();
-    skels(&dir, &mut files);
-    let mut checked = 0usize;
-    for path in &files {
-        let bytes = std::fs::read(path).unwrap();
-        let anim = MeshAnim::from_skel(&bytes)
-            .unwrap_or_else(|e| panic!("parse {} failed: {e:?}", path.display()));
-        assert!(anim.duration >= 0.0, "negative duration in {}", path.display());
-        checked += 1;
-    }
-    eprintln!("skel_real: {checked} .SKEL files parsed");
-    assert!(checked >= 30, "expected many anims, checked {checked}");
-}
-```
-
-- [ ] **Step 5: Register the modules** — add to `crates/vis_mesh/src/lib.rs`:
+- [ ] **Step 2: Register the module** — add to `crates/vis_mesh/src/lib.rs`:
 
 ```rust
 pub mod anim;
-pub mod skel;
 ```
 
-- [ ] **Step 6: Run**
+- [ ] **Step 3: Run**
 
-Run: `source ~/.cargo/env && cargo test -p vis_mesh skel:: anim:: && cargo test -p vis_mesh --test skel_real -- --nocapture`
-Expected: `skel::` (3) + `anim::` (3) PASS; real-file test prints `skel_real: N …` and PASSES with the drive mounted (skip otherwise). **If a real `.SKEL` fails, fix `SKEL-FORMAT.md` + `skel::parse` — do not weaken the assertion.**
+Run: `source ~/.cargo/env && cargo test -p vis_mesh anim::`
+Expected: PASS (4 tests: origin interp/clamp, empty-track neutral, `from_masce` on a synthetic
+`[Vis.AnimTrack]` repo, bad-tag error). Hermetic — no `.SKEL`/`.masce` needed.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-git add crates/vis_mesh/recon/SKEL-FORMAT.md crates/vis_mesh/src/skel.rs crates/vis_mesh/src/anim.rs crates/vis_mesh/tests/skel_real.rs crates/vis_mesh/src/lib.rs
-git commit -m "feat(vis_mesh): MeshAnim — SKEL parser (recon-pinned) + keyframe sampling (lerp/nlerp) + real-.SKEL test"
+git add crates/vis_mesh/src/anim.rs crates/vis_mesh/src/lib.rs
+git commit -m "feat(vis_mesh): MeshAnim — restore MASCEV04 [Vis.AnimTrack] Repository (reuse storage+vis) + keyframe sampling (lerp/nlerp)"
 ```
 
 ### Task 12: `MeshStateAnim::update` — keyframe playback into the pose (`state.rs`, `anim.rs` part 2)
@@ -2815,10 +2485,8 @@ RECON §2: `MeshMgr`/`AnimMgr` are process caches (`embedMesh`/`getMesh`/`hasMes
 //! parsed asset; `get_*` returns the shared handle. File-locating is abstracted behind `MeshSource`
 //! (wired to `mll_fs::system` in the game); as owned values, not global singletons.
 
-use crate::anim::MeshAnim;
-use crate::mesh::Mesh;
-use crate::skel::SkelError;
-use crate::skn2::Skn2Error;
+use crate::anim::{AnimLoadError, MeshAnim};
+use crate::mesh::{Mesh, MeshLoadError};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -2837,9 +2505,9 @@ impl MeshMgr {
     pub fn new() -> Self {
         MeshMgr::default()
     }
-    /// Parse `bytes` as a `SKN2` skin, cache under `name`, return the shared handle.
-    pub fn embed_mesh(&mut self, name: &str, bytes: &[u8]) -> Result<Rc<Mesh>, Skn2Error> {
-        let mesh = Rc::new(Mesh::from_skn2(bytes)?);
+    /// Load `bytes` as a `MASCEV04` mesh repository, cache under `name`, return the shared handle.
+    pub fn embed_mesh(&mut self, name: &str, bytes: &[u8]) -> Result<Rc<Mesh>, MeshLoadError> {
+        let mesh = Rc::new(Mesh::from_masce(bytes)?);
         self.meshes.insert(name.to_string(), Rc::clone(&mesh));
         Ok(mesh)
     }
@@ -2876,8 +2544,8 @@ impl AnimMgr {
     pub fn new() -> Self {
         AnimMgr::default()
     }
-    pub fn embed_anim(&mut self, name: &str, bytes: &[u8]) -> Result<Rc<MeshAnim>, SkelError> {
-        let anim = Rc::new(MeshAnim::from_skel(bytes)?);
+    pub fn embed_anim(&mut self, name: &str, bytes: &[u8]) -> Result<Rc<MeshAnim>, AnimLoadError> {
+        let anim = Rc::new(MeshAnim::from_masce(bytes)?);
         self.anims.insert(name.to_string(), Rc::clone(&anim));
         Ok(anim)
     }
@@ -2907,13 +2575,13 @@ impl AnimMgr {
 #[derive(Debug)]
 pub enum MeshMgrError {
     NotFound(String),
-    Parse(Skn2Error),
+    Parse(MeshLoadError),
 }
 /// `AnimMgrError`/`AnimLoadFailureError` (RECON §2).
 #[derive(Debug)]
 pub enum AnimMgrError {
     NotFound(String),
-    Parse(SkelError),
+    Parse(AnimLoadError),
 }
 
 #[cfg(test)]
@@ -2927,47 +2595,17 @@ mod tests {
         }
     }
 
-    fn min_skin() -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(crate::skn2::MAGIC);
-        b.extend_from_slice(b"m\0");
-        b.extend_from_slice(&0u32.to_le_bytes()); // materials
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 node
-        b.extend_from_slice(b"root\0");
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1.0f32.to_le_bytes());
-        for _ in 0..3 {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        for _ in 0..(16 * 3) {
-            b.extend_from_slice(&0.0f32.to_le_bytes());
-        }
-        b.extend_from_slice(&1u32.to_le_bytes()); // 1 piece
-        b.extend_from_slice(b"p\0");
-        b.extend_from_slice(&0u32.to_le_bytes());
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-        }
-        b.extend_from_slice(&3u32.to_le_bytes());
-        for i in [0u16, 1, 2] {
-            b.extend_from_slice(&i.to_le_bytes());
-        }
-        b.extend_from_slice(&0u32.to_le_bytes()); // poly-groups
-        b
+    fn min_masce() -> Vec<u8> {
+        // A minimal real-format MASCEV04 mesh repo (one node, one triangle piece), built with the vis
+        // crate (crate::mesh::test_support::synth_mesh_bytes) — the exact bytes Mesh::from_masce reads.
+        crate::mesh::test_support::synth_mesh_bytes(crate::mesh::test_support::IDENTITY16, &[])
     }
 
     #[test]
     fn embed_get_has_remove() {
         let mut mgr = MeshMgr::new();
         assert!(!mgr.has_mesh("bik14"));
-        let m = mgr.embed_mesh("bik14", &min_skin()).unwrap();
+        let m = mgr.embed_mesh("bik14", &min_masce()).unwrap();
         assert_eq!(Rc::strong_count(&m), 2); // ours + the cache's
         assert!(mgr.has_mesh("bik14"));
         assert!(mgr.get_mesh("bik14").is_some());
@@ -2978,14 +2616,14 @@ mod tests {
     #[test]
     fn load_mesh_uses_the_source_then_caches() {
         let mut files = HashMap::new();
-        files.insert("char/bik14.SKIN".to_string(), min_skin());
+        files.insert("char/bik14.masce".to_string(), min_masce());
         let src = MapSource(files);
         let mut mgr = MeshMgr::new();
-        let a = mgr.load_mesh("char/bik14.SKIN", &src).unwrap();
-        let b = mgr.load_mesh("char/bik14.SKIN", &src).unwrap(); // second time: from cache
+        let a = mgr.load_mesh("char/bik14.masce", &src).unwrap();
+        let b = mgr.load_mesh("char/bik14.masce", &src).unwrap(); // second time: from cache
         assert!(Rc::ptr_eq(&a, &b));
         assert!(matches!(
-            mgr.load_mesh("missing.SKIN", &src),
+            mgr.load_mesh("missing.masce", &src),
             Err(MeshMgrError::NotFound(_))
         ));
     }
@@ -3012,223 +2650,100 @@ git commit -m "feat(vis_mesh): MeshMgr + AnimMgr caches (embed/load/get/has/remo
 
 ---
 
-# Phase 6 — differential oracle (direct-call, wine, NO Frida)
+# Phase 6 — differential oracle: DEFERRED to the `kdgame` port
 
-Per `docs/00-canonical-module-flow.md`: a DLL uses the **direct-call** transport (a mingw C harness `LoadLibrary`s the original `vis_mesh.dll` + its deps under wine, calls the exports on fuzzed inputs, dumps outputs → committed goldens; a native Rust replay diffs our reimpl vs the goldens). Because this is C++ member calls across **5 interdependent DLLs** (`vis_mesh` + `vis` + `Storage` + `mll_fs` + `mutual` + stlport + MSVCR110), Task 14 is a **spike** that proves ONE `traceRay` round-trips before the full fuzz harness. **If the spike can't run, the oracle stays skipped** (record it in `SPIKE-RESULT.md`; the crate ships on hermetic unit + synthetic + real-file-structural tests) — never fabricate goldens.
+Grounded fact 5: `vis_mesh.dll` traces a `MASCEV04` mesh, and **none ship** (the shipped `.SKIN` is
+kdgame's; `Data_unpacked/` has 0 `.masce`). A differential-vs-original oracle needs a mesh to feed BOTH
+the original DLL and our port — and that mesh only exists once kdgame's `SKN2→MASCEV04` converter is
+built. So the **behavioral oracle is deferred to the kdgame port**, and `vis_mesh` ships verified by the
+**hermetic unit + synthetic-`MASCEV04` load→pose→trace tests** already written (Phases 2–5): a real
+Storage-format mesh built with the `vis` crate, loaded, posed, and traced end-to-end. **Never fabricate a
+`.masce` golden** (canonical-flow rule). This phase records the deferred plan (Task 14) and, optionally, a
+clearly-labeled **non-verifying** wine load-spike (Task 15) that only de-risks the future transport. Do
+NOT build a fuzz oracle now.
 
-### Task 14: Oracle SPIKE — prove one `traceRay` round-trips through the original DLL
+### Task 14: Document the deferred differential oracle (`oracle/DEFERRED-ORACLE.md`)
+
+**Files:**
+- Create: `crates/vis_mesh/oracle/DEFERRED-ORACLE.md`
+
+- [ ] **Step 1: Write `crates/vis_mesh/oracle/DEFERRED-ORACLE.md`** — the plan for the oracle that will
+  run **once kdgame's `SKN2→MASCEV04` converter exists**. State, concretely:
+  - **Why deferred:** no `MASCEV04` mesh ships; the original `vis_mesh.dll`'s `Mesh` ctor /
+    `MeshMgr::embedMesh` consume a `MASCEV04` `Repository` (RECON §3), and the shipped `.SKIN` (`SKN2`)
+    is kdgame's input, not vis_mesh's. Until the kdgame port produces a `.masce` (by converting a real
+    `.SKIN`), there is nothing to trace on both sides.
+  - **What it will do (when unblocked):** direct-call under wine (per `docs/00-canonical-module-flow.md`:
+    DLL ⇒ direct-call transport, NO Frida) — `LoadLibrary` the original `vis_mesh.dll` + its deps
+    (`vis`, `Storage`, `mll_fs`, `mutual`, `stlport`, `MSVCR110`), `MeshMgr::embedMesh` the converter's
+    `MASCEV04` bytes, build a `MeshState`, drive `setWorld`/`MeshStateAnim::update`, and call
+    `traceRay`/`traceRayWithGroup(+TraceType)` on a deterministic seeded fuzz of rays — diffing distances
+    + hit poly-groups against our Rust reimpl fed the SAME converter bytes (`Mesh::from_masce`). Goldens
+    committed only if the transport round-trips; tolerant float compare (documented eps), sabotage-checked.
+  - **Where it will live:** the `kdgame` port (which owns the converter), consuming both this crate and
+    the original DLL. Cross-reference `oracle/KNOWN_DIVERGENCES.md`.
+  - **Current coverage (why deferral is safe):** the hermetic synthetic-`MASCEV04` tests (Phases 2–5)
+    exercise the exact restore→iterate→pose→trace path on real Storage bytes, and the geometry/trace math
+    is unit-tested against hand-computed expectations. The only thing deferred is the byte-level distance
+    match vs the original on a *real* mesh — which needs data that does not yet exist.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add crates/vis_mesh/oracle/DEFERRED-ORACLE.md
+git commit -m "docs(vis_mesh): deferred differential-oracle plan — runs at the kdgame port once the SKN2->MASCEV04 converter exists"
+```
+
+### Task 15 (OPTIONAL): Non-verifying wine load-spike — prove the original DLL + deps LOAD
 
 **Files:**
 - Create: `crates/vis_mesh/oracle/harness/direct_call/build.sh`
-- Create: `crates/vis_mesh/oracle/harness/direct_call/spike.c`
+- Create: `crates/vis_mesh/oracle/harness/direct_call/load_spike.c`
 - Create: `crates/vis_mesh/oracle/harness/direct_call/README.md`
-- Create: `crates/vis_mesh/oracle/SPIKE-RESULT.md`
 
-- [ ] **Step 1: Map the entry points needed for a single trace.** Extend the recon (`tools/ida_dump.py` MAP_EMIT / the export table) to record, into `README.md`, the RVAs + thiscall ABIs for: `MeshMgr::instance`, `MeshMgr::embedMesh(name, istream&, handle)` (or the `Mesh(name, AppFront*, handle)` ctor @ `0x10009260` for the SKN2 path), `MeshState` ctor `(MlObjHandle<Mesh>)`, `MeshState::setWorld(base_matrix3&)`, `MeshState::traceRay(base_ray3&) const`, and `MeshState::traceRayWithGroup(base_ray3&) const`. Reuse the `mll_fs` direct-call harness (`crates/mll_fs/oracle/harness/direct_call/`) as the template for STLport-string construction + `LoadLibrary`/`GetProcAddress` under wine.
+> **Optional, and explicitly NON-VERIFYING.** This spike does NOT diff any trace output (there is no
+> mesh to trace — Task 14). It only de-risks the *future* oracle's transport by proving the original
+> `vis_mesh.dll` + its 5 dependency DLLs `LoadLibrary` under wine and one trivial exported getter can be
+> called without a crash. Skip this task entirely if wine/mingw are unavailable — it gates nothing, and
+> the crate's verification does not depend on it.
 
-- [ ] **Step 2: Write `spike.c`** — the minimal round-trip. It: loads the 5 dep DLLs in order (`stlport`, `mutual`, `mll_fs`, `Storage`, `vis`, then `vis_mesh`); gets `MeshMgr::instance`; embeds ONE real `.SKIN` (`bik14.SKIN`) via the SKN2 ctor; builds a `MeshState`; calls `setWorld(identity)`; calls `traceRay` with ONE hand-picked ray aimed through the model's bounding center; prints the returned `float` distance. (Concrete `NativeFunction`/`__thiscall` shims + STLport arg construction are filled from Step 1's ABI map, mirroring the `mll_fs` harness — this is the load-bearing unknown the spike de-risks.)
+- [ ] **Step 1: Write `load_spike.c`** — load the DLLs in dependency order (`stlport`, `mutual`,
+  `mll_fs`, `Storage`, `vis`, then `vis_mesh`), `GetProcAddress` one side-effect-free exported getter
+  (e.g. `MeshMgr::instance` or an `AnimMgr` accessor), call it, and print `LOAD OK`. No mesh, no
+  `MeshState`, no `traceRay`. Reuse the `mll_fs` direct-call harness
+  (`crates/mll_fs/oracle/harness/direct_call/`) as the `LoadLibrary`/`GetProcAddress`-under-wine template.
 
 ```c
-/* spike.c — prove ONE MeshState::traceRay round-trips through the ORIGINAL vis_mesh.dll under wine.
- * Build+run: oracle/harness/direct_call/build.sh (mingw i686) then wine spike.exe <game_dir> <skin>.
- * ABI shims (thiscall wrappers, STLport basic_string ctor) are copied from the mll_fs direct-call
- * harness and specialized to the RVAs recorded in README.md (Task 14 Step 1). Prints: TRACE <dist>. */
+/* load_spike.c — NON-VERIFYING: prove the ORIGINAL vis_mesh.dll + its deps LOAD under wine and one
+ * trivial exported getter is callable. This diffs NOTHING (no MASCEV04 mesh ships to trace — see
+ * oracle/DEFERRED-ORACLE.md); it only de-risks the future oracle's transport. Build+run:
+ * oracle/harness/direct_call/build.sh (mingw i686) then wine load_spike.exe <game_dir>. Prints LOAD OK. */
 #include <windows.h>
 #include <stdio.h>
-/* ... LoadLibrary the 5 deps + vis_mesh; GetProcAddress the mapped exports; construct the STLport
- * string arg; embed bik14.SKIN; build MeshState; setWorld(identity); traceRay(ray); print dist. */
+/* ... LoadLibrary the 5 deps in order + vis_mesh; GetProcAddress one exported getter; call it; print. */
 int main(int argc, char** argv) {
-    /* filled from README.md ABI map — see mll_fs harness for the thiscall + basic_string pattern */
+    /* see the mll_fs harness for the LoadLibrary/GetProcAddress-under-wine pattern; NO trace is done */
     return 0;
 }
 ```
 
-- [ ] **Step 3: Build + run the spike under wine**
+- [ ] **Step 2: Build + run the spike under wine (if available)**
 
 ```bash
-cd crates/vis_mesh/oracle/harness/direct_call && ./build.sh   # i686-w64-mingw32-gcc -> spike.exe
+cd crates/vis_mesh/oracle/harness/direct_call && ./build.sh   # i686-w64-mingw32-gcc -> load_spike.exe
 cp "/Volumes/T7/Games/ParadiseCrackedRemaster/"{vis_mesh,vis,Storage,mll_fs,mutual,stlport}.dll .
-cp "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Animations/Skins/Characters/bik14.SKIN" .
-wine spike.exe . bik14.SKIN 2>&1 | tee /tmp/vis_mesh_spike.log
+wine load_spike.exe . 2>&1 | tee /tmp/vis_mesh_load_spike.log
 ```
 
-Expected (SUCCESS): prints `TRACE <finite float>` (a real distance, or `-1` for a clean miss) with no crash. Run it **twice** and confirm the value is identical (wine determinism check, per canonical-flow).
+Expected: prints `LOAD OK` with no crash — the transport is viable for the future oracle. If it can't
+run (wine/dep/ABI), record that in `README.md`; it blocks nothing (this task is optional and
+non-verifying).
 
-- [ ] **Step 4: Record the outcome in `SPIKE-RESULT.md`** — honestly, one of:
-  - **PASS:** the round-trip works → Task 15 builds the full fuzz harness + goldens.
-  - **BLOCKED:** the transport can't run (dep load order, STLport ABI, thiscall, wine crash) → record exactly what failed; **the oracle stays skipped**; the crate's verification is the hermetic unit tests + synthetic round-trips + the real-`.SKIN`/`.SKEL` structural tests. Note this in `KNOWN_DIVERGENCES.md` and `HANDOFF.md`.
-
-- [ ] **Step 5: Commit**
+- [ ] **Step 3: Commit (only if the spike was attempted)**
 
 ```bash
-git add crates/vis_mesh/oracle/harness/direct_call crates/vis_mesh/oracle/SPIKE-RESULT.md
-git commit -m "test(vis_mesh): oracle spike — direct-call MeshState::traceRay through original vis_mesh.dll (result recorded)"
-```
-
-### Task 15: Fuzz harness + goldens + native replay (GATED on Task 14 = PASS)
-
-**Files:**
-- Create: `crates/vis_mesh/oracle/harness/direct_call/fuzz_capture.c`
-- Create: `crates/vis_mesh/oracle/golden/VisMesh/*.json` (committed goldens)
-- Create: `crates/vis_mesh/tests/vis_mesh_oracle.rs`
-
-> **If Task 14 is BLOCKED, SKIP this task.** Write `tests/vis_mesh_oracle.rs` as a stub that prints a skip line referencing `SPIKE-RESULT.md` and passes, and record the deferral. Do NOT fabricate goldens.
-
-- [ ] **Step 1: Write `fuzz_capture.c`** — extends the spike: for a fixed set of real skins (e.g. `bik14`, `police_men`, `roy`) and a deterministic fuzz of rays (seeded RNG: origins on a sphere around the model center + directions toward/through it, plus a few grazing/edge rays), and a few world matrices (identity, a translation, a rotation) and a couple `MeshStateAnim::update(t)` poses, call `traceRay`/`traceRayWithGroup(+TraceType)` and dump each `{skin, world, anim_time, ray, trace_type} -> {dist, group_name}` record to `golden/VisMesh/<skin>.json`. Deterministic seed so re-capture is byte-stable.
-
-- [ ] **Step 2: Capture the goldens under wine**
-
-```bash
-cd crates/vis_mesh/oracle/harness/direct_call && ./build.sh fuzz
-wine fuzz_capture.exe . ../../golden/VisMesh 2>&1 | tee /tmp/vis_mesh_capture.log
-# re-run once and diff to confirm determinism:
-wine fuzz_capture.exe . /tmp/vis_mesh_golden_2 && diff -r ../../golden/VisMesh /tmp/vis_mesh_golden_2
-```
-
-Expected: `golden/VisMesh/*.json` written; the re-capture `diff -r` is empty (deterministic).
-
-- [ ] **Step 3: Write `crates/vis_mesh/tests/vis_mesh_oracle.rs`** — the native replay: parse each golden record, reconstruct the scene in our Rust reimpl (`MeshMgr::embed_mesh` the same `.SKIN`, build `MeshState`, `set_world`, `apply_anim`, then `trace_ray`/`trace_ray_typed`/`trace_ray_with_group` on the same ray), and compare **functionally** (distance within tolerance; hit group name equal). Env-gated on the goldens' presence; **sabotage-checked** (perturbing a distance must fail).
-
-```rust
-//! Differential oracle replay (RECON §8): our `MeshState` tracing vs goldens captured from the
-//! ORIGINAL `vis_mesh.dll` (direct-call under wine, Task 15). Functional comparison: distances within
-//! `DIST_EPS` (documented in KNOWN_DIVERGENCES), hit group names equal. Env-gated on the goldens and
-//! the skin dir; skips cleanly when absent. Sabotage-checked. If Task 14 was BLOCKED there are no
-//! goldens and this test prints a skip line + passes.
-
-use std::path::{Path, PathBuf};
-use vis_mesh::geometry::Ray3;
-use vis_mesh::mgr::MeshMgr;
-use vis_mesh::piece::TraceType;
-use vis_mesh::state::MeshState;
-use vis::algebra::{Matrix3, Point3, Vector3};
-use std::rc::Rc;
-
-/// Float tolerance for a functional distance match (see KNOWN_DIVERGENCES: MSVCR110 vs Rust libm on
-/// transcendental ops in the pose compose, + our permissive broad-phase). Sabotage-checked below.
-const DIST_EPS: f32 = 1e-3;
-
-fn golden_dir() -> Option<PathBuf> {
-    let p = PathBuf::from(
-        std::env::var("KDR_VIS_MESH_GOLDEN")
-            .unwrap_or_else(|_| "crates/vis_mesh/oracle/golden/VisMesh".to_string()),
-    );
-    // Empty (Task 14 BLOCKED) or absent -> skip.
-    (p.is_dir() && std::fs::read_dir(&p).map(|mut d| d.next().is_some()).unwrap_or(false))
-        .then_some(p)
-}
-
-/// One golden record (schema written by fuzz_capture.c). Parsed with a tiny hand-rolled reader to
-/// avoid a serde dep (no new third-party crates).
-struct Record {
-    skin_path: String,
-    world: [f32; 16],
-    anim_path: Option<String>,
-    anim_time: f32,
-    ray: [f32; 6], // dir(3) + origin(3)
-    trace_type: Option<u8>,
-    dist: f32,
-    group: Option<String>,
-}
-
-// parse_records(json_text) -> Vec<Record>: implemented against fuzz_capture.c's exact JSON schema
-// (Task 15 Step 1). A minimal reader (each record on one line as flat key:number/string) keeps this
-// dependency-free; see oracle/harness/direct_call/README.md for the schema.
-fn parse_records(_text: &str) -> Vec<Record> {
-    // filled to match fuzz_capture.c's schema (Task 15 Step 1)
-    Vec::new()
-}
-
-fn replay(rec: &Record, mgr: &mut MeshMgr) -> (f32, Option<String>) {
-    let bytes = std::fs::read(&rec.skin_path).expect("skin bytes");
-    let mesh = mgr.embed_mesh(&rec.skin_path, &bytes).expect("embed");
-    let mut st = MeshState::new(Rc::clone(&mesh));
-    st.set_world(Matrix3(rec.world));
-    if let Some(ap) = &rec.anim_path {
-        let ab = std::fs::read(ap).expect("anim bytes");
-        let anim = vis_mesh::anim::MeshAnim::from_skel(&ab).expect("skel");
-        st.apply_anim(&anim, rec.anim_time);
-    }
-    let ray = Ray3::new(
-        Vector3([rec.ray[0], rec.ray[1], rec.ray[2]]),
-        Point3([rec.ray[3], rec.ray[4], rec.ray[5]]),
-    );
-    match rec.trace_type {
-        None => {
-            let tr = st.trace_ray_with_group(&ray);
-            let name = tr.group.map(|g| st.mesh.poly_groups[g].name.clone());
-            (tr.dist, name)
-        }
-        Some(0) => (st.trace_ray_typed(&ray, TraceType::Cursor), None),
-        Some(1) => (st.trace_ray_typed(&ray, TraceType::Visibility), None),
-        _ => (st.trace_ray_typed(&ray, TraceType::Physics), None),
-    }
-}
-
-fn dist_matches(a: f32, b: f32) -> bool {
-    // both miss, or both finite within eps.
-    (a < 0.0 && b < 0.0) || (a >= 0.0 && b >= 0.0 && (a - b).abs() <= DIST_EPS)
-}
-
-fn all_records(dir: &Path) -> Vec<Record> {
-    let mut out = Vec::new();
-    for e in std::fs::read_dir(dir).unwrap().flatten() {
-        let p = e.path();
-        if p.extension().and_then(|x| x.to_str()) == Some("json") {
-            out.extend(parse_records(&std::fs::read_to_string(&p).unwrap()));
-        }
-    }
-    out
-}
-
-#[test]
-fn our_traces_match_the_original_dll_goldens() {
-    let Some(dir) = golden_dir() else {
-        eprintln!("no vis_mesh goldens (Task 14 BLOCKED or drive absent) — skipping");
-        return;
-    };
-    let records = all_records(&dir);
-    assert!(!records.is_empty(), "golden dir present but empty");
-    let mut mgr = MeshMgr::new();
-    let mut checked = 0usize;
-    for rec in &records {
-        if !Path::new(&rec.skin_path).exists() {
-            continue; // skin dir not mounted -> skip this record
-        }
-        let (dist, group) = replay(rec, &mut mgr);
-        assert!(
-            dist_matches(dist, rec.dist),
-            "dist mismatch: ours={dist} golden={} (skin {})",
-            rec.dist,
-            rec.skin_path
-        );
-        assert_eq!(group, rec.group, "hit group mismatch for {}", rec.skin_path);
-        checked += 1;
-    }
-    eprintln!("vis_mesh oracle: {checked} traces matched the original DLL within {DIST_EPS}");
-    assert!(checked > 0, "no records replayable (skins not mounted?)");
-}
-
-#[test]
-fn comparator_is_sabotage_checked() {
-    // The tolerant comparator must still catch a real value bug.
-    assert!(dist_matches(5.0, 5.0005)); // within eps
-    assert!(!dist_matches(5.0, 5.5)); // real divergence caught
-    assert!(dist_matches(-1.0, -1.0)); // both miss
-    assert!(!dist_matches(-1.0, 5.0)); // miss vs hit caught
-}
-```
-
-- [ ] **Step 4: Run**
-
-Run: `source ~/.cargo/env && cargo test -p vis_mesh --test vis_mesh_oracle -- --nocapture`
-Expected: with goldens present + skins mounted, prints `vis_mesh oracle: N traces matched …` and PASSES; the `comparator_is_sabotage_checked` test always runs and PASSES. If Task 14 was BLOCKED (no goldens), prints the skip line and passes (only the sabotage test runs).
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add crates/vis_mesh/oracle/harness/direct_call/fuzz_capture.c crates/vis_mesh/oracle/golden crates/vis_mesh/tests/vis_mesh_oracle.rs
-git commit -m "test(vis_mesh): differential oracle — fuzz traceRay/traceRayWithGroup vs original DLL goldens + tolerant replay (sabotage-checked)"
+git add crates/vis_mesh/oracle/harness/direct_call
+git commit -m "test(vis_mesh): optional non-verifying wine load-spike — original vis_mesh.dll + deps LoadLibrary (de-risks the deferred oracle)"
 ```
 
 ---
@@ -3249,24 +2764,24 @@ The 114 exports group (via the existing `Vis` branch in `check_exports.py`, firs
 ```json
 {
   "module": "vis_mesh",
-  "source_of_truth": "vis_mesh.dll = the runtime mesh + geometry-tracing layer that consumes the serialized [Vis.*] objects (vis.dll) and turns them into a posable, ray-traceable runtime model. NOT a renderer (imports no DDRAW/D3D/GDI). 114 exports group (via the check_exports Vis branch, first @Vis@@ owner) into 8 classes, disjoint from vis.dll's class names. Verified by hermetic unit + synthetic tests, real-.SKIN/.SKEL structural tests, and a direct-call behavioral oracle (traceRay/traceRayWithGroup vs the original DLL under wine) when the transport spike passes.",
+  "source_of_truth": "vis_mesh.dll = the runtime mesh + geometry-tracing layer that consumes the serialized [Vis.*] objects (vis.dll) and turns them into a posable, ray-traceable runtime model. NOT a renderer (imports no DDRAW/D3D/GDI). 114 exports group (via the check_exports Vis branch, first @Vis@@ owner) into 8 classes, disjoint from vis.dll's class names. The mesh/anim loaders are pure reuse of storage+vis (restore a MASCEV04 Repository of [Vis.*] objects). Verified by hermetic unit + synthetic-MASCEV04 load/pose/trace tests; the differential-vs-original oracle is DEFERRED to the kdgame port (no MASCEV04 mesh ships to feed the original DLL — the shipped .SKIN is kdgame's).",
   "image_base": "0x10000000",
-  "status": "ported: geometry primitives (Ray3/Obb3/slab/tri/matrix), SKN2 mesh loader, MeshPiece tracing, MeshState pose+traceRay/traceRayWithGroup, MeshStateAnim playback, MeshMgr/AnimMgr. Oracle: direct-call spike-gated (see oracle/SPIKE-RESULT.md).",
+  "status": "ported: geometry primitives (Ray3/Obb3/slab/tri/matrix), MASCEV04 mesh loader (reuse storage+vis), MeshPiece tracing, MeshState pose+traceRay/traceRayWithGroup, MeshStateAnim playback, MeshMgr/AnimMgr. Oracle: differential-vs-original DEFERRED to the kdgame port (see oracle/DEFERRED-ORACLE.md).",
   "classes": [
     {
       "class": "MeshState",
       "ours": "vis_mesh::state::MeshState",
       "exports": "31: ctor(MlObjHandle<Mesh>)/copy/dtor, constructTreeFromMesh, initMatrices/initMatrix, getWorld/setWorld, calcObb/getObb, getNodeTree/getHandler, reset, updateFromNode, traceRay(+TraceType), traceRayWithGroup(+TraceType), RTTI shims, vtable",
       "ours_detail": "state::{MeshState, StateNode, TraceResult}: Rc<Mesh> + world matrix + per-bone StateNode tree (local rot/trans + world matrix) + cached world OBB. set_world -> init_matrices -> calc_obb; trace_ray/_typed/_with_group walk bones->pieces->triangles.",
-      "oracle": "hermetic unit (pose + trace synthetic mesh) + direct-call goldens (spike-gated)",
+      "oracle": "hermetic unit (pose + trace synthetic-MASCEV04 mesh); differential oracle deferred to kdgame",
       "status": "done"
     },
     {
       "class": "Mesh",
       "ours": "vis_mesh::mesh::Mesh",
-      "exports": "18: ctor(name,istream,AppFront*,handle) / ctor(name,AppFront*,handle) [SKN2], buildTree, initGroups, initPieces, getStorage, getPolyGroups/getPolyGroup, begin/end, RTTI, vtable",
-      "ours_detail": "mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup} + from_skn2 (buildTree/initGroups/initPieces) + pieces() (traceable MeshPiece build). SKN2 parser in skn2.rs (recon-pinned).",
-      "oracle": "real-.SKIN structural test (all shipped skins) + synthetic",
+      "exports": "18: ctor(name,istream&,AppFront*,handle) [MASCEV04 Repository::restore], buildTree, initGroups, initPieces, getStorage, getPolyGroups/getPolyGroup, begin/end, RTTI, vtable",
+      "ours_detail": "mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup, RawPiece} + from_masce (Repository::restore via vis::register_all, then buildTree/initGroups/initPieces over the typed [Vis.*] objects) + pieces() (traceable MeshPiece build). Pure reuse of storage+vis; the shipped SKN2 .SKIN is kdgame's, deferred.",
+      "oracle": "hermetic synthetic-MASCEV04 load test (build a [Vis.*] mesh repo with the vis crate)",
       "status": "done"
     },
     {
@@ -3274,7 +2789,7 @@ The 114 exports group (via the existing `Vis` branch in `check_exports.py`, firs
       "ours": "vis_mesh::anim::MeshStateAnim",
       "exports": "16: ctor(MlObjHandle<MeshState>,MlObjHandle<MeshAnim>)/copy/dtor, update(time), makeNodeData, getCurrentTime/getDuration/getMeshAnim, RTTI, vtable",
       "ours_detail": "anim::MeshStateAnim (Rc<MeshAnim> + time) drives MeshState::apply_anim: sample tracks -> per-bone local rot/trans -> init_matrices (NO calc_obb, faithful stale OBB).",
-      "oracle": "hermetic unit (animate synthetic state, bone matrix changes) + direct-call goldens (spike-gated)",
+      "oracle": "hermetic unit (animate synthetic-MASCEV04 state, bone matrix changes); differential oracle deferred to kdgame",
       "status": "done"
     },
     {
@@ -3289,8 +2804,8 @@ The 114 exports group (via the existing `Vis` branch in `check_exports.py`, firs
       "class": "MeshAnim",
       "ours": "vis_mesh::anim::MeshAnim",
       "exports": "12: ctor(name,istream)/dtor, getName, getDuration, getRepository, RTTI, vtable",
-      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_skel (SKEL parser in skel.rs, recon-pinned) + keyframe sampling (lerp origin, nlerp orient).",
-      "oracle": "real-.SKEL structural test (all shipped anims) + synthetic",
+      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_masce (Repository::restore a MASCEV04 repo of [Vis.AnimTrack] via vis::register_all) + keyframe sampling (lerp origin, nlerp orient). Pure reuse; the shipped .SKEL is kdgame's, deferred.",
+      "oracle": "hermetic synthetic-MASCEV04 anim load test ([Vis.AnimTrack] repo built with the vis crate)",
       "status": "done"
     },
     {
@@ -3378,8 +2893,9 @@ verified.
    boxes are oriented (`base_obb3` with 3 axes); we build axis-aligned enclosing boxes. A looser
    reject box never falsely rejects, and the authoritative stage is ray-vs-triangle in each bone's
    local frame, so the final nearest-hit distance + hit group are **identical** to the original's
-   (proven by the correctness argument in the plan's Grounded fact 3a and, when the spike passes, by
-   the direct-call oracle). We keep the `emptyFlag`/slab semantics for parity.
+   (proven by the correctness argument in the plan's Grounded fact 3a; the deferred differential
+   oracle will re-confirm it once a `MASCEV04` mesh exists). We keep the `emptyFlag`/slab semantics
+   for parity.
 
 2. **Octree replaced by brute-force nearest-hit.** The original lazily builds a `HashTree<Triangle>`
    octree; we iterate all triangles and keep the nearest hit. The octree is a performance accel, not
@@ -3388,20 +2904,26 @@ verified.
    was observed, and the oracle's group comparison would surface it (documented here as the only
    theoretical tie-break divergence).
 
-3. **Float tolerance.** The oracle compares distances within `DIST_EPS = 1e-3` (see
-   `tests/vis_mesh_oracle.rs`). Sources: MSVCR110 `sinf`/`acosf` vs Rust libm in the quaternion→matrix
-   / anim compose, and f32 accumulation order in the 4×4 products. The tolerance is sabotage-checked
-   (a 0.5-unit perturbation must fail); it never masks a real value bug.
+3. **Float tolerance (for the deferred oracle).** When the differential-vs-original oracle runs at the
+   kdgame port (`oracle/DEFERRED-ORACLE.md`), it will compare distances within a documented `DIST_EPS`
+   (~`1e-3`), sabotage-checked (a 0.5-unit perturbation must fail). Sources of the tolerance: MSVCR110
+   `sinf`/`acosf` vs Rust libm in the quaternion→matrix / anim compose, and f32 accumulation order in
+   the 4×4 products. The hermetic tests use tighter tolerances against hand-computed values.
 
 4. **Matrix element order + `getTransformationPure` composition are recon-pinned.** The `base_matrix3`
    layout (row- vs column-major) and the bone-compose product order come from idalib decompiles
    (Task 3 / Task 9). The reference implementation uses the row-vector convention; the oracle is the
    end-to-end arbiter (a wrong convention shows as a pose-wide distance divergence).
 
-5. **SKN2 / SKEL formats are recon-pinned.** The shipped `.SKIN` (`SKN2`) and `.SKEL` on-disk layouts
-   were not exported/documented; they are pinned by idalib on the `Mesh`/`MeshAnim` ctors and recorded
-   in `recon/SKN2-FORMAT.md` / `recon/SKEL-FORMAT.md`, then parsed exactly. Validated by parsing every
-   shipped file (structural sanity: in-range indices, non-negative durations).
+5. **Mesh/anim loaders are `MASCEV04` reuse, not a byte parser.** `vis_mesh.dll` loads meshes and
+   animations as `MASCEV04` `Storage::Repository`s of `[Vis.*]` objects (RECON §3) — the SAME format
+   `crates/storage` + `crates/vis` already read/write byte-exact. So the loaders are
+   `storage::Repository::restore` + a typed-object walk (`Mesh::from_masce` / `MeshAnim::from_masce`),
+   not a bespoke parser. The shipped `.SKIN` (`SKN2`) and `.SKEL` are **kdgame's** raw formats, parsed
+   by `kdgame.exe` and converted to `MASCEV04` before `vis_mesh` sees them; that conversion + the
+   `SKN2`/`SKEL` parsers are deferred to the kdgame port. The `SKN2` format note is preserved in
+   `recon/SKN2-FORMAT.md` (header-annotated as kdgame's). Coverage: a synthetic-but-real-format
+   `MASCEV04` repo built in-memory with the `vis` crate (no `.masce` ships to gate on).
 
 6. **Renderer seams deferred.** `PieceBuffer` (`MeshPiece::getBuffer`) and `AppFront` are GPU/vertex-
    buffer handles produced for the renderer; they are not part of the tracing contract and are not in
@@ -3416,10 +2938,12 @@ verified.
    (like `storage::Registry` / `mll_fs::system`), with the file-locating behind a `MeshSource` trait
    (wired to `mll_fs::system` in the game). No global state.
 
-9. **Oracle transport (if BLOCKED).** If the Task 14 spike could not round-trip a `traceRay` through
-   the original DLL under wine, the direct-call oracle is SKIPPED (per canonical-flow: never fabricate
-   goldens). See `oracle/SPIKE-RESULT.md`. Verification then rests on the hermetic unit + synthetic
-   tests + the real-`.SKIN`/`.SKEL` structural tests.
+9. **Differential-vs-original oracle DEFERRED to the kdgame port.** Tracing the original `vis_mesh.dll`
+   needs a `MASCEV04` mesh, and none ship (the shipped `.SKIN` is kdgame's — Grounded fact 5). The
+   oracle runs once kdgame's `SKN2→MASCEV04` converter produces a mesh to feed BOTH the original DLL and
+   our port (`oracle/DEFERRED-ORACLE.md`; an optional non-verifying wine load-spike de-risks the
+   transport). Until then, verification rests on the hermetic unit + synthetic-`MASCEV04`
+   load/pose/trace tests. Never fabricate a `.masce` golden (canonical-flow rule).
 ```
 
 - [ ] **Step 2: Create `crates/vis_mesh/README.md`**
@@ -3434,31 +2958,34 @@ caches. **NOT a renderer** (the original imports no DDRAW/D3D/GDI): pure math + 
 `crates/vis/` (object model + `mll::algebra` POD types) and `crates/storage/`. Pure safe Rust
 (`#![forbid(unsafe_code)]`).
 
-- Recon: `recon/RECON.md` (trace pipeline, matrix/pose pipeline, geometry layouts); formats:
-  `recon/SKN2-FORMAT.md`, `recon/SKEL-FORMAT.md`.
+- Recon: `recon/RECON.md` (trace pipeline, matrix/pose pipeline, geometry layouts). `recon/SKN2-FORMAT.md`
+  documents **kdgame's** SKN2 skin format (NOT vis_mesh's — vis_mesh loads MASCEV04), preserved for the
+  future kdgame port.
 - Ledger: `oracle/portmap.json` (114 exports → 8 classes); divergences: `oracle/KNOWN_DIVERGENCES.md`;
-  oracle transport status: `oracle/SPIKE-RESULT.md`.
+  deferred differential oracle: `oracle/DEFERRED-ORACLE.md`.
 
 ## Layout
 `geometry.rs` Ray3/Obb3 + ray-vs-OBB slab + ray-vs-triangle + 4×4 matrix ops (reuses
-`vis::algebra`) · `skn2.rs`/`mesh.rs` the SKN2 skin loader → `Mesh` (nodes/pieces/poly-groups/
-materials) · `piece.rs` `MeshPiece` (triangles + local OBB + material-gated trace) · `state.rs`
-`MeshState` (per-bone world-matrix tree + `trace_ray`/`trace_ray_typed`/`trace_ray_with_group`) ·
-`skel.rs`/`anim.rs` `MeshAnim` (SKEL) + `MeshStateAnim` playback · `mgr.rs` the caches.
+`vis::algebra`) · `mesh.rs` the **MASCEV04 mesh loader** (`storage::Repository::restore` via
+`vis::register_all`, then buildTree/initGroups/initPieces over the typed `[Vis.*]` objects) → `Mesh`
+(nodes/pieces/poly-groups/materials) · `piece.rs` `MeshPiece` (triangles + local OBB + material-gated
+trace) · `state.rs` `MeshState` (per-bone world-matrix tree +
+`trace_ray`/`trace_ray_typed`/`trace_ray_with_group`) · `anim.rs` `MeshAnim` (a MASCEV04 repo of
+`[Vis.AnimTrack]`) + `MeshStateAnim` playback · `mgr.rs` the caches.
 
 ## Tests & oracle
-`cargo test -p vis_mesh` — hermetic by default (geometry/piece/state/anim/mgr unit tests +
-synthetic mesh/anim round-trips). With `/Volumes/T7` mounted (or `$KDR_SKINS`/`$KDR_ANIMS`) the
-env-gated `tests/skn2_real.rs` / `tests/skel_real.rs` parse every shipped `.SKIN`/`.SKEL`. The
-direct-call behavioral oracle (`tests/vis_mesh_oracle.rs`) diffs our `traceRay`/`traceRayWithGroup`
-vs goldens captured from the original DLL under wine (present only if the Task-14 spike passed).
+`cargo test -p vis_mesh` — **fully hermetic** (geometry/mesh/piece/state/anim/mgr unit tests +
+synthetic-`MASCEV04` load/pose/trace round-trips built in-memory with the `vis` crate). No env-gated
+real-file tests: no `.masce` ships (the shipped `.SKIN`/`.SKEL` are kdgame's). The differential-vs-
+original oracle is **deferred to the kdgame port** (`oracle/DEFERRED-ORACLE.md`) — it needs a
+`MASCEV04` mesh from kdgame's `SKN2→MASCEV04` converter to feed both the original DLL and our port.
 
 Checker: `python3 tools/check_exports.py <vis_mesh.dll> crates/vis_mesh/oracle/portmap.json`
 ```
 
-- [ ] **Step 3: Update `docs/current.md`** — in the component table mark `vis_mesh` ✅ DONE (runtime mesh + ray/OBB tracing built on `vis`); in the dependency graph / tiers mark `vis_mesh` done and move the "active next" pointer to the exe (`kdgame`); in "Current position" add a `Done: vis_mesh` bullet (crate `crates/vis_mesh/`; geometry primitives + SKN2 loader + MeshPiece tracing + MeshState pose/traceRay/traceRayWithGroup + MeshStateAnim + managers; hermetic + real-file tests green; direct-call oracle spike-gated; `check_exports` PASS 114→8, no vis regression). Update the progress line to **6 of 7 engine modules ported** (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`); next = the exe (`kdgame`).
+- [ ] **Step 3: Update `docs/current.md`** — in the component table mark `vis_mesh` ✅ DONE (runtime mesh + ray/OBB tracing built on `vis`); in the dependency graph / tiers mark `vis_mesh` done and move the "active next" pointer to the exe (`kdgame`); in "Current position" add a `Done: vis_mesh` bullet (crate `crates/vis_mesh/`; geometry primitives + MASCEV04 mesh loader (pure reuse of `storage`+`vis`) + MeshPiece tracing + MeshState pose/traceRay/traceRayWithGroup + MeshStateAnim + managers; hermetic + synthetic-`MASCEV04` tests green; differential-vs-original oracle DEFERRED to the kdgame port; `check_exports` PASS 114→8, no vis regression). Update the progress line to **6 of 7 engine modules ported** (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`, `vis_mesh`); next = the exe (`kdgame`).
 
-- [ ] **Step 4: Update `HANDOFF.md`** — set the header/TL;DR to `vis_mesh` **DONE** and `NEXT = kdgame (exe)`. Add a "✅ vis_mesh DONE" summary: crate `crates/vis_mesh/`, built on `vis`+`storage`; the SKN2/SKEL recon-pinned loaders; the trace pipeline (whole-mesh reject → bone-local → piece → triangle; `traceRay`/`traceRayWithGroup`/TraceType); `MeshStateAnim` playback (faithful stale-OBB); `MeshMgr`/`AnimMgr`; oracle status from `SPIKE-RESULT.md`; `check_exports` PASS 114→8; plan at `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`. Note the seam: `vis` = geometry DATA; `vis_mesh` = the runtime tracing built from it; the whole engine data stack (`mll_fs`→`mll_core`→`Storage`→`vis`→`vis_mesh`, + `muffle`) is now ported — the remaining work is `kdgame.exe`.
+- [ ] **Step 4: Update `HANDOFF.md`** — set the header/TL;DR to `vis_mesh` **DONE** and `NEXT = kdgame (exe)`. Add a "✅ vis_mesh DONE" summary: crate `crates/vis_mesh/`, built on `vis`+`storage`+`mll_core`; the **MASCEV04 mesh/anim loaders** (pure reuse of `storage`+`vis` — `Repository::restore` a `MASCEV04` repo of `[Vis.*]` objects; the shipped `.SKIN`/`.SKEL` are kdgame's, deferred); the trace pipeline (whole-mesh reject → bone-local → piece → triangle; `traceRay`/`traceRayWithGroup`/TraceType); `MeshStateAnim` playback (faithful stale-OBB); `MeshMgr`/`AnimMgr`; the differential-vs-original oracle **deferred to the kdgame port** (`oracle/DEFERRED-ORACLE.md`); `check_exports` PASS 114→8; plan at `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`. Note the seam: `vis` = geometry DATA; `vis_mesh` = the runtime tracing built from it; kdgame owns the `SKN2→MASCEV04` conversion. The whole engine data stack (`mll_fs`→`mll_core`→`Storage`→`vis`→`vis_mesh`, + `muffle`) is now ported — the remaining work is `kdgame.exe`.
 
 - [ ] **Step 5: Commit**
 
@@ -3494,7 +3021,7 @@ python3 tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/vis_mes
 python3 tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/vis.dll crates/vis/oracle/portmap.json
 ```
 
-Expected: (1) `cargo test -p vis_mesh` all green (geometry/skn2/mesh/piece/state/skel/anim/mgr unit tests + the env-gated real-file + oracle tests exercised while `/Volumes/T7` is mounted); (2) `cargo test -p vis` + `cargo test -p storage` still green (vis_mesh only added a new crate; it did not modify vis/storage — a regression here means an unintended edit); (3) `check_exports` PASS on **both** vis_mesh (114→8) and vis (395→13, no regression). `cargo fmt --check` + `clippy` clean from Step 1.
+Expected: (1) `cargo test -p vis_mesh` all green — **fully hermetic** (geometry/mesh/piece/state/anim/mgr unit tests + the synthetic-`MASCEV04` load/pose/trace tests; no `/Volumes/T7` or env gating); (2) `cargo test -p vis` + `cargo test -p storage` still green (vis_mesh only added a new crate; it did not modify vis/storage — a regression here means an unintended edit); (3) `check_exports` PASS on **both** vis_mesh (114→8) and vis (395→13, no regression). `cargo fmt --check` + `clippy` clean from Step 1.
 
 - [ ] **Step 3: Final commit**
 
@@ -3511,28 +3038,29 @@ Then follow `superpowers:finishing-a-development-branch` (the merge of `feat/vis
 
 **RECON coverage → task:**
 - §6 geometry primitive layouts → T2 (Ray3/Obb3/slab/triangle) + T3 (matrix mul/inverse/transform).
-- §3 load path (Mesh(name,…)/buildTree/initGroups/initPieces) → T4 (SKN2 parser) + T5 (Mesh loader) + T6 (`Mesh::pieces`).
+- §3 load path (`Mesh(name,istream)` → `Repository::restore` → buildTree/initGroups/initPieces over the `[Vis.*]` objects) → T4 (MASCEV04 `Mesh` loader, pure reuse of `storage`+`vis`) + T5 (hermetic synthetic-`MASCEV04` test) + T6 (`Mesh::pieces`).
 - §4a/§4c trace pipeline → T6 (`MeshPiece::trace_ray`) + T10 (`MeshState::trace_ray`).
 - §4d TraceType material gate → T7 (`trace_ray_typed`, `is_opaque_to`).
-- §4e traceRayWithGroup + MeshPolyGroup → T10 (`trace_ray_with_group`) + T5 (`MeshPolyGroup::is_your_poly`).
+- §4e traceRayWithGroup + MeshPolyGroup → T10 (`trace_ray_with_group`) + T4 (`MeshPolyGroup::is_your_poly`).
 - §5 matrix/pose pipeline (world matrix, per-bone tree, initMatrices/initMatrix, calcObb, getTransformationPure, setWorld) → T8 (skeleton) + T9 (getTransformationPure) + T10 (traces).
-- §5d MeshStateAnim::update / updateFromNode / stale-OBB → T11 (MeshAnim/SKEL) + T12 (`apply_anim`/`MeshStateAnim::update`).
+- §5d MeshStateAnim::update / updateFromNode / stale-OBB → T11 (MeshAnim, a MASCEV04 `[Vis.AnimTrack]` loader) + T12 (`apply_anim`/`MeshStateAnim::update`).
 - §2 MeshMgr/AnimMgr/MeshAnim → T11 (MeshAnim) + T13 (managers).
-- §8 oracle (fuzz traceRay/traceRayWithGroup vs original DLL, direct-call under wine) → T14 (spike) + T15 (fuzz + replay).
+- §8 oracle (differential `traceRay`/`traceRayWithGroup` vs the original DLL) → **DEFERRED to the kdgame port** (Grounded fact 5): T14 documents the deferred plan, T15 is an optional non-verifying wine load-spike.
 - 114 exports → 8 classes ledger + check_exports (no vis regression) → T16.
 
-**Placeholder scan.** No "TBD"/"handle edge cases"/"similar to Task N"/"add tests". The **honestly-flagged discovered-in-task items** (per the framing's explicit allowance) are: (a) the **SKN2 field offsets** in `skn2::parse` (T4) — the parser mechanics + known fields are complete; the exact field order is filled from `SKN2-FORMAT.md` pinned in T4 Step 1, and the self-consistent synthetic test + the real-`.SKIN` test move with it; (b) the **SKEL field offsets** in `skel::parse` (T11) — same structure; (c) the **matrix element order** (T3) + **getTransformationPure product order** (T9) — pinned by idalib, complete reference code for the row-vector convention, oracle-validated; (d) the **oracle C harness bodies** (`spike.c`/`fuzz_capture.c`, T14/T15) — the transport is the load-bearing unknown the spike de-risks; the ABI shims are copied from the proven `mll_fs` direct-call harness and specialized to the mapped RVAs, and **if the spike is BLOCKED the oracle is skipped, not faked**; (e) `parse_records` in the replay test (T15) — filled to the `fuzz_capture.c` JSON schema. Everything else (geometry, MeshPiece, MeshState, MeshAnim sampling, managers) is complete, compilable code with concrete tests + expected output.
+**Placeholder scan.** No "TBD"/"handle edge cases"/"similar to Task N"/"add tests". The mesh/anim loaders (T4/T11) are **complete, compilable reuse** of the already-ported `storage`+`vis` — there is no "discovered-in-task field offset" left, because the on-disk byte format IS the ported `MASCEV04` Storage format (`storage::Repository` + `vis` typed factories, both golden-backed by the `.mllev` maps). The **honestly-flagged discovered-in-task items** are only: (a) the **matrix element order** (T3) + **getTransformationPure product order** (T9) — pinned by idalib on `/tmp/vis_mesh.dll`/`/tmp/vis.dll`, with complete reference code for the row-vector convention; if IDA is unavailable the reference convention stands (the deferred oracle is the eventual arbiter); (b) the **optional non-verifying load-spike** C body (`load_spike.c`, T15) — clearly labeled non-verifying, gates nothing, copied from the proven `mll_fs` `LoadLibrary` template. Everything else (geometry, the MASCEV04 mesh/anim loaders, MeshPiece, MeshState, MeshAnim sampling, managers) is complete code with concrete tests + expected output. The differential-vs-original oracle is **deferred, not stubbed** — no golden is fabricated (canonical-flow rule).
 
-**Type consistency (checked across tasks).** `vis::algebra::{Point3, Vector3, Quaternion, Matrix3}` reused verbatim (never redefined). `geometry::{Ray3, Obb3}` (T2) + the matrix ops (T3) are consumed by `piece.rs` (T6/T7: `ray_vs_triangle`, `obb_from_points`), `state.rs` (T8/T10: `mat_mul`, `mat_inverse`, `obb_transform`, `obb_union`, `ray_vs_obb`, `transform_ray`), and the oracle replay (T15: `Ray3`). `skn2::{RawSkin, RawPiece, RawNode, RawPolyGroup}` (T4) → `mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup}` (T5). `mesh::Mesh::pieces()` (T6) → `piece::MeshPiece` (T6/T7). `piece::{MeshPiece, TraceType, IntermediateTraceResult}` (T6/T7) → `state::MeshState` (T10). `state::{MeshState, StateNode, TraceResult}` (T8/T10) + `state::MeshState::apply_anim` (T12) consumed by `anim::MeshStateAnim` (T12) and the oracle (T15). `skel::RawAnim` (T11) → `anim::{MeshAnim, AnimTrack}` (T11). `mgr::{MeshMgr, AnimMgr, MeshSource}` (T13) use `mesh::Mesh` + `anim::MeshAnim`. Every `pub(crate)`/`pub` symbol used in a later task is defined in an earlier one; module decls in `lib.rs` are added in the task that creates each file (`geometry` T1/T2 → `skn2` T4 → `mesh` T5 → `piece` T6 → `state` T8 → `anim`+`skel` T11 → `mgr` T13). No forward references.
+**Type consistency (checked across tasks).** `vis::algebra::{Point3, Vector3, Quaternion, Matrix3}` reused verbatim (never redefined). `geometry::{Ray3, Obb3}` (T2) + the matrix ops (T3) are consumed by `piece.rs` (T6/T7: `ray_vs_triangle`, `obb_from_points`) and `state.rs` (T8/T10: `mat_mul`, `mat_inverse`, `obb_transform`, `obb_union`, `ray_vs_obb`, `transform_ray`). The MASCEV04 loader in `mesh.rs` (T4) restores `vis::{node::Node, shape::Shape, channel::{Channel, ChannelData}, material::Material, polygroup::PolyGroup}` through `storage::{registry::Registry, repository::Repository, slot::Ref}` (+ `mll_core::io::IbinStream`) and produces `mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup, RawPiece, MeshLoadError}`; `Mesh::pieces()` (T6) → `piece::MeshPiece`. `piece::{MeshPiece, TraceType, IntermediateTraceResult}` (T6/T7) → `state::MeshState` (T10). `state::{MeshState, StateNode, TraceResult}` (T8/T10) + `state::MeshState::apply_anim` (T12) consumed by `anim::MeshStateAnim` (T12). `anim.rs` (T11) restores `vis::animtrack::AnimTrack` → `anim::{MeshAnim, AnimTrack, AnimLoadError}`. `mgr::{MeshMgr, AnimMgr, MeshSource}` (T13) use `mesh::{Mesh, MeshLoadError}` + `anim::{MeshAnim, AnimLoadError}`. The shared `#[cfg(test)] pub(crate) mesh::test_support::synth_mesh_bytes` (T4) builds a real `MASCEV04` repo with the `vis` crate and is reused by the mesh/state/mgr unit tests (state.rs also imports `vis::algebra::Point3` for its ray tests). Module decls in `lib.rs` are added in the task that creates each file (`geometry` T1/T2 → `mesh` T4 → `piece` T6 → `state` T8 → `anim` T11 → `mgr` T13). No forward references; no removed module (`skn2`/`skel`) is referenced anywhere.
 
-**`#![forbid(unsafe_code)]` holds.** The crate is pure safe Rust (`Rc` for shared ownership, `Vec`/`HashMap`, byte cursors with bounds checks). The only native/unsafe code is the **separate mingw C oracle harness** (`oracle/harness/direct_call/`), which never links into the crate. No new third-party crates (the replay test hand-rolls a minimal record reader to avoid a serde dep).
+**`#![forbid(unsafe_code)]` holds.** The crate is pure safe Rust (`Rc` for shared ownership, `Vec`/`HashMap`, the reused `storage`/`vis` safe APIs, `downcast_ref` for typed object access, byte cursors with bounds checks). The only native/unsafe code is the **optional, separate mingw C load-spike** (`oracle/harness/direct_call/`), which never links into the crate. Deps are path-only (`vis`, `storage`, `mll_core` — all workspace members, not third-party).
 
 **Load-bearing decisions made during planning (open items surfaced honestly):**
-1. **Broad-phase OBBs modeled as axis-aligned (permissive), not oriented** — with the correctness argument (Grounded fact 3a) that this yields identical trace outputs. This sidesteps reproducing oriented reject-box math while keeping the per-triangle stage authoritative.
-2. **Octree replaced by brute-force nearest-hit** — same nearest-hit result; the only theoretical divergence is an exact-tie poly-id tie-break (documented).
-3. **`vis::Node::getTransformationPure` is implemented in `vis_mesh`, not `vis`** — keeping `vis` pure serialization data; the composition formula is recon-pinned (T9).
-4. **The oracle is spike-gated and may ship SKIPPED** — driving 5 interdependent DLLs' C++ member calls under wine is the biggest transport risk; the plan proves it with a spike first and never fabricates goldens (canonical-flow rule). If BLOCKED, the crate is still verified by hermetic + real-file-structural tests.
-5. **`check_exports.py` needs no code change** — the existing `Vis` branch attributes each DLL's exports independently; vis_mesh's class keys (`Mesh*`) are disjoint from vis's, so P7 only adds a portmap and re-runs vis's checker to prove no regression.
+1. **Mesh/anim loaders are `MASCEV04` REUSE of `storage`+`vis`, not a byte parser** (the foundational correction vs the earlier draft) — RECON §3 proves `vis_mesh.dll` restores a `MASCEV04` `Repository` (the already-ported format), and 0 `.masce` ship; the shipped `.SKIN` (`SKN2`) / `.SKEL` are kdgame's raw formats, so their parsers + the `SKN2→MASCEV04` conversion are deferred to the kdgame port (the `SKN2` note is preserved in `recon/SKN2-FORMAT.md`).
+2. **Broad-phase OBBs modeled as axis-aligned (permissive), not oriented** — with the correctness argument (Grounded fact 3a) that this yields identical trace outputs; the per-triangle stage is authoritative.
+3. **Octree replaced by brute-force nearest-hit** — same nearest-hit result; the only theoretical divergence is an exact-tie poly-id tie-break (documented).
+4. **`vis::Node::getTransformationPure` is implemented in `vis_mesh`, not `vis`** — keeping `vis` pure serialization data; the composition formula is recon-pinned (T9).
+5. **The differential-vs-original oracle is DEFERRED to the kdgame port** — it needs a `MASCEV04` mesh that only exists once kdgame's `SKN2→MASCEV04` converter is built; for now the crate is verified by hermetic + synthetic-`MASCEV04` tests, and no golden is fabricated (canonical-flow rule).
+6. **`check_exports.py` needs no code change** — the existing `Vis` branch attributes each DLL's exports independently; vis_mesh's class keys (`Mesh*`) are disjoint from vis's, so P7 only adds a portmap and re-runs vis's checker to prove no regression.
 
 ---
 
@@ -3540,9 +3068,12 @@ Then follow `superpowers:finishing-a-development-branch` (the merge of `feat/vis
 
 This plan is ready to execute task-by-task on branch `feat/vis_mesh` with
 `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans`. Each of the
-**18 tasks** is an independent, testable unit ending in a green `cargo test -p vis_mesh` + a commit;
-the RECON-THEN-BUILD tasks (T3 matrix convention, T4 SKN2, T9 getTransformationPure, T11 SKEL, T14
-oracle spike) begin with the exact idalib/wine commands to pin their unknown before implementing.
+**18 tasks** is an independent, testable unit ending in a green `cargo test -p vis_mesh` + a commit.
+The mesh/anim loaders (P2/P5) are **pure reuse** of the already-ported `storage`+`vis` (restore a
+`MASCEV04` `Repository` of `[Vis.*]` objects) — no byte-format recon. The two idalib recon-then-build
+tasks (T3 matrix convention, T9 getTransformationPure) begin with the exact commands to pin their
+unknown before implementing; Phase 6 (T14/T15) **defers the differential-vs-original oracle to the
+kdgame port** (no `MASCEV04` mesh ships) and adds only a plan doc + an optional non-verifying load-spike.
 
 **Want me to start executing** (Task 1: crate skeleton → Task 18: hygiene + done-check), or would you
 like to review/adjust the phase structure, the permissive-OBB decision, or the oracle spike gating
