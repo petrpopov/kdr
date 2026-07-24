@@ -33,6 +33,29 @@ fn imgs(base: &Path, d: &ImagesDef) -> HotspotImages {
     }
 }
 
+/// Nanosecond wall-clock seed for per-launch randomness (starting picture + tip of the day).
+fn seed_from_time() -> u64 {
+    let s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9E37_79B9_7F4A_7C15);
+    if s == 0 {
+        0x9E37_79B9_7F4A_7C15
+    } else {
+        s
+    }
+}
+
+/// xorshift64 — a cheap non-crypto RNG; we only need a couple of random indices.
+fn next_rand(state: &mut u64) -> u64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
 /// Build the window. `base` = folder containing profile.lsf + images/ + sounds/ + locale/.
 pub fn build(
     profile: &Profile,
@@ -62,27 +85,35 @@ pub fn build(
         })
         .collect();
 
+    // Per-launch randomness: the original shows a random starting picture + a random tip each run.
+    let mut rng = seed_from_time();
     let slideshow = profile.animation.as_ref().map(|a| {
-        SlideShow::new(
+        let mut ss = SlideShow::new(
             a.images
                 .iter()
                 .filter_map(|p| load_tga(base, &Some(p.clone())))
                 .collect(),
             a.origin,
             a.delay,
-        )
+        );
+        if !ss.images.is_empty() {
+            ss.idx = (next_rand(&mut rng) as usize) % ss.images.len();
+        }
+        ss
     });
 
     let tips = profile.tips.as_ref().and_then(|t| {
         let raw = std::fs::read(base.join(&t.source)).ok()?;
         let text = TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT);
         let lines_raw = tips::parse(&decode_cp1251(&raw));
-        // wrap the first tip to the panel width (rotation handled by the app later; MVP = first tip)
+        // The original shows a RANDOM "tip of the day" each launch (not always the first).
         let px = 16.0;
-        let wrapped = lines_raw
-            .first()
-            .map(|first| text.wrap(first, t.rect.2 - t.rect.0, px))
-            .unwrap_or_default();
+        let wrapped = if lines_raw.is_empty() {
+            Vec::new()
+        } else {
+            let i = (next_rand(&mut rng) as usize) % lines_raw.len();
+            text.wrap(&lines_raw[i], t.rect.2 - t.rect.0, px)
+        };
         Some(TextPanel {
             rect: Rect::new(t.rect.0, t.rect.1, t.rect.2, t.rect.3),
             lines: wrapped,

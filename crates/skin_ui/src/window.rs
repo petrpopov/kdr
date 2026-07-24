@@ -13,6 +13,7 @@ use crate::app::{Flow, SkinnedWindow};
 use crate::audio::SoundPlayer;
 use crate::text::TextRenderer;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -62,6 +63,7 @@ pub fn run<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow>(
         down: false,
         gfx: None,
         started: false,
+        anim_last: Instant::now(),
     };
     event_loop.run_app(&mut app).expect("run");
 }
@@ -94,6 +96,7 @@ struct Driver<A, S, F> {
     down: bool,
     gfx: Option<Gfx>,
     started: bool,
+    anim_last: Instant,
 }
 
 impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Driver<A, S, F> {
@@ -360,6 +363,25 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             }
             WindowEvent::RedrawRequested => self.present(),
             _ => {}
+        }
+    }
+
+    /// Drive the slideshow's `delay`-second auto-advance (the profile's `animation { delay = N }`).
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if let Some(ss) = &mut self.win.slideshow {
+            if ss.images.len() > 1 {
+                let delay = Duration::from_secs(ss.delay_secs.max(1));
+                if self.anim_last.elapsed() >= delay {
+                    ss.advance();
+                    self.anim_last = Instant::now();
+                    if let Some(g) = &self.gfx {
+                        g.window.request_redraw();
+                    }
+                }
+                el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                    self.anim_last + delay,
+                ));
+            }
         }
     }
 }
