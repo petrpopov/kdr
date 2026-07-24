@@ -10,6 +10,7 @@
 //! The runtime `MeshPiece`s (traceable geometry) are built from this in `piece.rs` (Task 6); `Mesh`
 //! holds the raw per-piece tables so the loader stays independent of the tracing code.
 
+use crate::piece::MeshPiece;
 use storage::persistent::Persistent;
 use storage::registry::Registry;
 use storage::repository::Repository;
@@ -263,6 +264,28 @@ impl Mesh {
     #[must_use]
     pub fn node_index(&self, name: &str) -> Option<usize> {
         self.nodes.iter().position(|n| n.name == name)
+    }
+
+    /// Build the traceable `MeshPiece`s from the raw SKN2 piece tables (initPieces, RECON §3): each
+    /// raw piece with geometry becomes a `MeshPiece`; empty-geometry pieces are skipped (the original
+    /// only `new`s a MeshPiece when `channel.getSize() != 0`).
+    pub fn pieces(&self) -> Vec<MeshPiece> {
+        self.raw_pieces
+            .iter()
+            .filter(|rp| !rp.indices.is_empty() && !rp.vertices.is_empty())
+            .map(|rp| {
+                let mat = (rp.material_index != u32::MAX
+                    && (rp.material_index as usize) < self.materials.len())
+                .then_some(rp.material_index as usize);
+                MeshPiece::build(
+                    rp.name.clone(),
+                    rp.node_index as usize,
+                    mat,
+                    &rp.vertices,
+                    &rp.indices,
+                )
+            })
+            .collect()
     }
 }
 
@@ -587,5 +610,15 @@ mod tests {
         assert_eq!(mesh.raw_pieces[1].material_index, 1);
         assert_eq!(mesh.raw_pieces[1].vertices.len(), 4);
         assert_eq!(mesh.raw_pieces[1].indices.len(), 6); // 2 triangles
+    }
+
+    #[test]
+    fn pieces_builds_traceable_geometry_from_raw_tables() {
+        let mesh = Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[])).unwrap();
+        let pieces = mesh.pieces();
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].node_index, 0);
+        assert_eq!(pieces[0].material_index, Some(0));
+        assert_eq!(pieces[0].triangles.len(), 1);
     }
 }
