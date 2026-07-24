@@ -81,7 +81,9 @@ fn is_video(path: &str) -> bool {
 impl Screen {
     pub fn parse(text: &str) -> Result<Screen, ParseError> {
         let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-        let header = lines.next().ok_or_else(|| ParseError("empty table".into()))?;
+        let header = lines
+            .next()
+            .ok_or_else(|| ParseError("empty table".into()))?;
         let cols: Vec<&str> = header.split('\t').map(|c| c.trim()).collect();
         let idx = |name: &str| cols.iter().position(|c| *c == name);
         let col = |row: &[&str], name: &str| -> Option<String> {
@@ -127,6 +129,20 @@ impl Screen {
                         col(&row, "button_sound_pushed").unwrap_or_default(),
                     ],
                 },
+                Some("widget") if col(&row, "button_image_normal").is_some() => {
+                    WidgetKind::Button {
+                        images: [
+                            col(&row, "button_image_normal").unwrap_or_default(),
+                            col(&row, "button_image_selected").unwrap_or_default(),
+                            col(&row, "button_image_pushed").unwrap_or_default(),
+                        ],
+                        sounds: [
+                            col(&row, "button_sound_normal").unwrap_or_default(),
+                            col(&row, "button_sound_selected").unwrap_or_default(),
+                            col(&row, "button_sound_pushed").unwrap_or_default(),
+                        ],
+                    }
+                }
                 Some("widget") => match image {
                     Some(img) if is_video(&img) => WidgetKind::Video {
                         clip: img,
@@ -245,5 +261,18 @@ rain\twidget\t172,120,626,553\tbinks-kdr/rain.bik\t\t\t\t\t\t\t
                 y1: 4
             }
         );
+    }
+
+    #[test]
+    fn legacy_widget_rows_with_button_art_are_buttons() {
+        let t = "name\ttype\tregion\timage\tbutton_image_normal\tbutton_image_selected\tbutton_image_pushed\n\
+exit\twidget\t643,541,761,573\told-exit.tga\tback.tga\tback-touch.tga\tback-push.tga\n";
+        let screen = Screen::parse(t).unwrap();
+        match &screen.widget("exit").unwrap().kind {
+            WidgetKind::Button { images, .. } => {
+                assert_eq!(images, &["back.tga", "back-touch.tga", "back-push.tga"]);
+            }
+            other => panic!("expected legacy widget button, got {other:?}"),
+        }
     }
 }

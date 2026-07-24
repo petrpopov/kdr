@@ -1,9 +1,14 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
+use crate::core::boot::{next_menu, MenuAction, Transition};
+use crate::core::menu::{Screen, Widget, WidgetKind};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, UiEvent, VideoWidget};
+use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
+use video::Openh264Source;
 
 /// The shipped game-data layout under a ParadiseCrackedRemaster installation.
 pub struct Assets {
@@ -16,7 +21,23 @@ impl Assets {
     }
 
     fn scripts(&self) -> PathBuf {
-        self.base.join("Data_unpacked/kdr_scripts/Scripts")
+        self.pack_root().join("Scripts")
+    }
+
+    fn pack_root(&self) -> PathBuf {
+        self.base.join("Data_unpacked/kdr_scripts")
+    }
+
+    fn overlay_roots(&self) -> [PathBuf; 6] {
+        let unpacked = self.base.join("Data_unpacked");
+        [
+            unpacked.join("kdr_scripts"),
+            unpacked.join("kdr_pictures"),
+            unpacked.join("kdr_sounds_new"),
+            unpacked.join("kdr_sounds"),
+            unpacked.join("datavz"),
+            self.base.clone(),
+        ]
     }
 
     /// `interface/<Name>.txt` screen definition.
@@ -26,12 +47,16 @@ impl Assets {
 
     /// Resolve a path referenced by interface TSV: scripts-root first, game-root fallback.
     pub fn asset(&self, rel: &str) -> PathBuf {
-        let scripts_path = self.scripts().join(rel);
-        if scripts_path.exists() {
-            scripts_path
-        } else {
-            self.base.join(rel)
+        for root in self
+            .overlay_roots()
+            .into_iter()
+            .chain(std::iter::once(self.scripts()))
+        {
+            if let Some(path) = resolve_case_insensitive(&root, rel) {
+                return path;
+            }
         }
+        self.base.join(rel)
     }
 
     /// Logical boot-film name → offline-transcoded H.264 stream beside the original Bink.
@@ -49,6 +74,29 @@ impl Assets {
             + ".h264";
         self.asset(&h264)
     }
+}
+
+/// The original Windows VFS treated archive paths case-insensitively. Preserve that behaviour for
+/// unpacked assets on case-sensitive Linux filesystems as well.
+fn resolve_case_insensitive(root: &std::path::Path, rel: &str) -> Option<PathBuf> {
+    let mut current = root.to_path_buf();
+    for component in rel.split(['/', '\\']).filter(|part| !part.is_empty()) {
+        let exact = current.join(component);
+        if exact.exists() {
+            current = exact;
+            continue;
+        }
+        let matching = std::fs::read_dir(&current).ok()?.find_map(|entry| {
+            let entry = entry.ok()?;
+            entry
+                .file_name()
+                .to_str()
+                .filter(|name| name.eq_ignore_ascii_case(component))
+                .map(|_| entry.path())
+        })?;
+        current = matching;
+    }
+    current.exists().then_some(current)
 }
 
 /// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
@@ -111,6 +159,256 @@ impl Scene for FilmScene {
     }
 }
 
+/// One interactive menu screen. Subscreens are pushed and popped inside the scene so the outer
+/// winit driver remains unaware of kdgame's menu graph.
+pub struct MenuScene {
+    assets: Rc<Assets>,
+    stack: Vec<String>,
+    background: Canvas,
+    static_images: Vec<(Canvas, i32, i32)>,
+    videos: Vec<VideoWidget>,
+    hotspots: Vec<Hotspot<MenuAction>>,
+    mouse: (i32, i32),
+    into_game_stub: bool,
+}
+
+impl MenuScene {
+    pub fn open(assets: Rc<Assets>, screen: &str) -> Self {
+        let mut scene = Self {
+            assets,
+            stack: vec![screen.to_owned()],
+            background: Canvas::new(800, 600),
+            static_images: Vec::new(),
+            videos: Vec::new(),
+            hotspots: Vec::new(),
+            mouse: (0, 0),
+            into_game_stub: false,
+        };
+        scene.load_active();
+        scene
+    }
+
+    fn load_active(&mut self) {
+        let name = self
+            .stack
+            .last()
+            .expect("menu stack is never empty")
+            .clone();
+        let screen = std::fs::read_to_string(self.assets.screen_file(&name))
+            .ok()
+            .and_then(|text| Screen::parse(&text).ok())
+            .unwrap_or(Screen {
+                region: Default::default(),
+                background: None,
+                widgets: Vec::new(),
+            });
+
+        self.background = Canvas::new(800, 600);
+        if let Some(background) = screen
+            .background
+            .as_deref()
+            .and_then(|rel| load_tga(&self.assets.asset(rel)))
+        {
+            self.background.blit_opaque(&background, 0, 0);
+        }
+
+        self.static_images.clear();
+        self.videos.clear();
+        self.hotspots.clear();
+        for widget in &screen.widgets {
+            match &widget.kind {
+                WidgetKind::Button { images, .. } => {
+                    if let Some(action) = action_for(&name, &widget.name) {
+                        self.hotspots
+                            .push(make_hotspot(&self.assets, widget, images, action));
+                    } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
+                        self.static_images
+                            .push((image, widget.region.x0, widget.region.y0));
+                    }
+                }
+                WidgetKind::Video { clip, looping } => {
+                    if let Some(source) = Openh264Source::open(&self.assets.clip(clip)) {
+                        self.videos.push(VideoWidget::new(
+                            Box::new(source.looping(*looping)),
+                            rect_tuple(widget),
+                        ));
+                    }
+                }
+                WidgetKind::Image { image } | WidgetKind::Link { image, .. } => {
+                    if let Some(image) = load_tga(&self.assets.asset(image)) {
+                        self.static_images
+                            .push((image, widget.region.x0, widget.region.y0));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn act(&mut self, action: MenuAction) -> SceneCmd {
+        match next_menu(
+            self.stack.last().expect("menu stack is never empty"),
+            action,
+        ) {
+            Transition::Push(name) => {
+                self.stack.push(name.to_owned());
+                self.load_active();
+                SceneCmd::Redraw
+            }
+            Transition::Pop => {
+                if self.stack.len() > 1 {
+                    self.stack.pop();
+                    self.load_active();
+                    SceneCmd::Redraw
+                } else {
+                    SceneCmd::Continue
+                }
+            }
+            Transition::Quit => SceneCmd::Quit,
+            Transition::IntoGame => {
+                self.into_game_stub = true;
+                eprintln!("kdr: would load level h_house (gameplay is Milestone 2)");
+                SceneCmd::Redraw
+            }
+            Transition::None => SceneCmd::Continue,
+        }
+    }
+}
+
+impl Scene for MenuScene {
+    fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
+        for video in &mut self.videos {
+            video.tick(dt);
+        }
+        SceneCmd::Redraw
+    }
+
+    fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        match event {
+            UiEvent::MouseMove { x, y } => {
+                self.mouse = (x, y);
+                for hotspot in &mut self.hotspots {
+                    let effects = hotspot.on_mouse(x, y, false);
+                    if effects.play_over {
+                        if let Some(path) = &hotspot.sounds.mouse_over {
+                            ctx.sound.play_hover(path);
+                        }
+                    }
+                }
+                SceneCmd::Redraw
+            }
+            UiEvent::MouseDown => {
+                for hotspot in &mut self.hotspots {
+                    hotspot.on_mouse(self.mouse.0, self.mouse.1, true);
+                }
+                SceneCmd::Redraw
+            }
+            UiEvent::MouseUp => {
+                let mut fired = None;
+                for hotspot in &mut self.hotspots {
+                    let effects = hotspot.on_release(self.mouse.0, self.mouse.1);
+                    if effects.play_click {
+                        if let Some(path) = &hotspot.sounds.mouse_click {
+                            ctx.sound.play_oneshot(path);
+                        }
+                    }
+                    if effects.fire {
+                        fired = Some(hotspot.action);
+                    }
+                }
+                fired.map_or(SceneCmd::Redraw, |action| self.act(action))
+            }
+            UiEvent::Key(_) if self.stack.len() > 1 => self.act(MenuAction::Back),
+            _ => SceneCmd::Continue,
+        }
+    }
+
+    fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
+        let mut canvas = Canvas::new(800, 600);
+        canvas.blit_opaque(&self.background, 0, 0);
+        for (image, x, y) in &self.static_images {
+            canvas.blit_alpha(image, *x, *y);
+        }
+        for video in &self.videos {
+            video.composite(&mut canvas);
+        }
+        for hotspot in &self.hotspots {
+            if let Some(image) = hotspot.image() {
+                canvas.blit_alpha(image, hotspot.rect.l, hotspot.rect.t);
+            }
+        }
+        if self.into_game_stub {
+            ctx.text.draw_str(
+                &mut canvas,
+                220,
+                565,
+                "Gameplay starts in Milestone 2",
+                18.0,
+                0xFFFF_FFFF,
+            );
+        }
+        canvas
+    }
+}
+
+fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
+    if screen != "MainMenu" {
+        return matches!(name, "exit" | "back").then_some(MenuAction::Back);
+    }
+    Some(match name {
+        "game" => MenuAction::NewGame,
+        "options" => MenuAction::Options,
+        "cinematic" | "cinematics" => MenuAction::Cinematic,
+        "credits" => MenuAction::Credits,
+        "exit" => MenuAction::Exit,
+        _ => return None,
+    })
+}
+
+fn rect_tuple(widget: &Widget) -> (i32, i32, i32, i32) {
+    (
+        widget.region.x0,
+        widget.region.y0,
+        widget.region.x1,
+        widget.region.y1,
+    )
+}
+
+fn load_tga(path: &std::path::Path) -> Option<Canvas> {
+    skin_ui::tga::decode(&std::fs::read(path).ok()?).ok()
+}
+
+fn make_hotspot(
+    assets: &Assets,
+    widget: &Widget,
+    images: &[String; 3],
+    action: MenuAction,
+) -> Hotspot<MenuAction> {
+    let load = |rel: &str| {
+        if rel.is_empty() {
+            None
+        } else {
+            load_tga(&assets.asset(rel))
+        }
+    };
+    Hotspot::new(
+        Rect::new(
+            widget.region.x0,
+            widget.region.y0,
+            widget.region.x1,
+            widget.region.y1,
+        ),
+        HotspotImages {
+            normal: load(&images[0]),
+            selected: load(&images[1]),
+            pressed: load(&images[2]),
+            disabled: None,
+        },
+        HotspotSounds::default(),
+        action,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +449,70 @@ mod tests {
             assets.clip("binks-kdr/rain.bik"),
             base.join("binks-kdr/rain.h264")
         );
+    }
+
+    #[test]
+    fn assets_resolve_pack_root_and_windows_case_insensitively() {
+        let root = std::env::temp_dir().join(format!(
+            "kdr-assets-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("asset-test")
+        ));
+        let actual_dir = root.join("Data_unpacked/kdr_scripts/Pictures/Interface");
+        std::fs::create_dir_all(&actual_dir).unwrap();
+        let actual = actual_dir.join("Button.tga");
+        std::fs::write(&actual, b"test").unwrap();
+
+        let assets = Assets::new(root.clone());
+        let resolved = assets.asset("pictures/interface/button.tga");
+        assert_eq!(
+            std::fs::read(&resolved).unwrap(),
+            b"test",
+            "original VFS paths are Windows-case-insensitive and rooted at the unpacked pack"
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn real_main_menu_button_resolves_across_pack_overlays() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            return;
+        }
+        let assets = Assets::new(base);
+        assert!(
+            assets
+                .asset("pictures/interface/MainMenu/game.tga")
+                .is_file(),
+            "button art lives in kdr_pictures/datavz, not kdr_scripts"
+        );
+    }
+
+    #[test]
+    fn menu_scene_exit_quits_and_submenu_can_pop() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu");
+
+        assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Quit));
+        assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+    }
+
+    #[test]
+    fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            return;
+        }
+        let menu = MenuScene::open(std::rc::Rc::new(Assets::new(base)), "MainMenu");
+        assert_eq!(menu.hotspots.len(), 5);
+        assert_eq!(menu.videos.len(), 5);
+        assert!(menu.hotspots.iter().all(|hotspot| {
+            hotspot.images.normal.is_some()
+                && hotspot.images.selected.is_some()
+                && hotspot.images.pressed.is_some()
+        }));
     }
 
     #[test]
