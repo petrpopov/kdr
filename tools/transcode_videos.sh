@@ -6,10 +6,15 @@
 set -euo pipefail
 GAME_DIR="${GAME_DIR:?set GAME_DIR to the game root}"
 convert() { # <src.bik> <dst-base>
-  # pad to even dims: libx264+yuv420p rejects odd sizes (e.g. binks-kdr/bink1.bik is 95x52)
+  # pad to even dims: libx264+yuv420p rejects odd sizes (e.g. binks-kdr/bink1.bik is 95x52).
+  # baseline profile (no B-frames): the openh264 decoder drops B-frames, so anything higher
+  # loses most of the clip.
   ffmpeg -y -i "$1" -an -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' \
-    -c:v libx264 -pix_fmt yuv420p -f h264 "$2.h264"
+    -c:v libx264 -profile:v baseline -pix_fmt yuv420p -f h264 "$2.h264"
   ffmpeg -y -i "$1" -vn -c:a libvorbis "$2.ogg" || true   # some clips have no audio track
+  # sidecar fps (raw Annex-B has no container timing; clips range 10..30 fps): "30/1" → "30"
+  ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate \
+    -of default=nw=1:nk=1 "$1" | cut -d/ -f1 > "$2.fps"
 }
 for name in pub_logo mist_logo intro; do
   convert "$GAME_DIR/Video/$name.bik" "$GAME_DIR/Video/$name"
