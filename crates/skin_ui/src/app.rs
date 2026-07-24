@@ -44,7 +44,7 @@ impl<A: Clone> SkinnedWindow<A> {
                     break;
                 }
                 text.draw_str(&mut c, tp.rect.l, y, line, tp.px, tp.color);
-                y += (tp.px * 1.3) as i32;
+                y += (tp.px * 1.2) as i32;
             }
         }
         // Clip to mask: zero out pixels outside the polygon (transparent).
