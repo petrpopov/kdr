@@ -248,6 +248,20 @@ pub fn obb_union(a: &Obb3, b: &Obb3) -> Obb3 {
     obb_from_points(&pts)
 }
 
+/// Transform an OBB by a matrix, re-fitting to an axis-aligned enclosing box (permissive broad-phase,
+/// Grounded fact 3a). Empty stays empty. Used by `MeshState::calc_obb`.
+pub fn obb_transform(obb: &Obb3, mat: &Matrix3) -> Obb3 {
+    if obb.is_empty() {
+        return Obb3::empty();
+    }
+    let pts: Vec<Point3> = obb
+        .corners()
+        .iter()
+        .map(|c| transform_point(Point3(*c), mat))
+        .collect();
+    obb_from_points(&pts)
+}
+
 /// Index into a 4x4 stored row-major: element (row r, col c) = data[r*4 + c].
 #[inline]
 fn m(mat: &Matrix3, r: usize, c: usize) -> f32 {
