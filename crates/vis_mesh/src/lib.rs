@@ -11,5 +11,6 @@
 pub mod anim;
 pub mod geometry;
 pub mod mesh;
+pub mod mgr;
 pub mod piece;
 pub mod state;
