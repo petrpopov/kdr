@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` (first executable) now DONE** on branch `feat/startup` — two crates: the reusable `skin_ui` shaped-window toolkit + the `startup` launcher; cross-platform, no registry writes→opt-in `.reg`, oracle = golden parser + build_smoke + deferred visual gate. **NEXT = the last executable, `kdgame.exe`.**)_
+_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` (first executable) DONE + MERGED to `main` + PUSHED** — two crates: the reusable `skin_ui` shaped-window toolkit + the `startup` launcher; cross-platform, no registry writes→opt-in `.reg`, oracle = golden parser + build_smoke + deferred visual gate. Initial merge `4107a08`; **post-merge polish merge `c3cc7e7`** (softbuffer→**wgpu** for a true transparent shaped window; random tip/picture per launch + 60s slideshow; recon-faithful tip font size; cross-platform launcher **icon**). `skin_ui` is now the project's first **GPU-rendering** component (wgpu) — the foundation `kdgame`'s renderer can build on. **NEXT = the last executable, `kdgame.exe`.**)_
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
@@ -44,8 +44,9 @@ no ABI constraint). **📖 Authoritative spec:**
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
 `main` clean/pushed with everything (Options C++ + the full Rust engine stack: mll_fs, mll_core,
-Storage, muffle, `vis`, `vis_mesh`). Current `main` = merge `e36c04a` (vis_mesh), pushed to origin.
-No open feature branches for the engine stack (feat/vis + feat/vis_mesh merged & deleted).
+Storage, muffle, `vis`, `vis_mesh` + the `StartUp.exe` launcher: `skin_ui`+`startup`). Current `main` =
+merge `c3cc7e7` (StartUp polish; StartUp first merged at `4107a08`), pushed to origin. Branches
+`feat/startup` + `fix/skin_ui-wgpu-transparent-window` are merged & pushed (kept on origin).
 
 ---
 
@@ -57,26 +58,33 @@ No open feature branches for the engine stack (feat/vis + feat/vis_mesh merged &
 **`mll_fs`, `mll_core`, and `Storage` are COMPLETE and merged to `main`** (each with an oracle vs the
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **All 6 engine DLLs are done;
-`StartUp.exe` (first executable) is now DONE too** (branch `feat/startup` — below). **NEXT = the last
-executable, `kdgame.exe`.**
+`StartUp.exe` (first executable) is DONE + MERGED to `main` + PUSHED too** (merge `c3cc7e7` — below).
+**NEXT = the last executable, `kdgame.exe`.**
 
-### ✅ `StartUp.exe` (launcher) DONE (branch `feat/startup`) — NEXT = `kdgame` (exe)
+### ✅ `StartUp.exe` (launcher) DONE — merged to `main` (`4107a08` + polish `c3cc7e7`, pushed) — NEXT = `kdgame` (exe)
 The KDR launcher, ported cross-platform as **two pure-safe-Rust crates**. The original is a
 **data-driven** MiST Land "Universal Launcher" (VS2003 project `LauncherA`) configured for KDR entirely
 by `Launcher/profile.lsf` + assets; it links **ZERO engine DLLs** (pure Win32/GDI + ADVAPI32 + WINMM +
 SHELL32) — so it does NOT depend on `muffle`/`vis`/etc.
-- **`crates/skin_ui/`** — a **reusable cross-platform skinned shaped-window toolkit** (winit+softbuffer,
-  **zero `unsafe`**), deliberately generic (knows nothing about launchers/`profile.lsf`): `raster`
-  (ARGB Canvas+blits), `shape` (polygon `Mask`+hit-test), `tga`, `text` (fontdue + bundled DejaVu
-  Sans), `audio` (`SoundPlayer` seam + `CpalSoundPlayer`), `widget` (`Hotspot<A>` state machine +
-  `SlideShow` + `TextPanel`), `app` (`SkinnedWindow<A>` deterministic `render()`), `window` (live
-  loop). **★ Earmarked as the foundation for a future `poweroflawenc`-style in-game journal window** in
-  the `kdgame` port (its intended second consumer — same shaped-window+hotspot+skin pattern, different
-  skin). 20 tests.
+- **`crates/skin_ui/`** — a **reusable cross-platform skinned shaped-window toolkit** (winit + **wgpu**),
+  deliberately generic (knows nothing about launchers/`profile.lsf`): `raster` (ARGB Canvas+blits),
+  `shape` (polygon `Mask`+hit-test), `tga`, `text` (fontdue + bundled DejaVu Sans), `audio`
+  (`SoundPlayer` seam + `CpalSoundPlayer`), `widget` (`Hotspot<A>` state machine + `SlideShow` +
+  `TextPanel`), `app` (`SkinnedWindow<A>` deterministic `render()`), `window` (live loop + a generic
+  `icon_png` seam). **★ Presents through wgpu (composite `alpha_mode`) for a TRUE transparent
+  shaped window** on macOS/Windows/Linux — **softbuffer was dropped** (its macOS backend hardcodes
+  `NoneSkipFirst` → ignores per-pixel alpha → an opaque black box around the skin). Safe Rust except
+  **one** small `#[cfg(macos)]` `objc2` block that sets the Dock icon (the only `unsafe` in the crate).
+  **★ Earmarked as the foundation for a future `poweroflawenc`-style in-game journal window** in the
+  `kdgame` port (its intended second consumer) — and as the project's **first GPU-rendering component**,
+  a seed for `kdgame`'s renderer. 20 tests.
 - **`crates/startup/`** — the `startup` launcher binary (`#![forbid(unsafe_code)]`): `lsf`
   tokenizer+recursive-descent parser+model of the brace-DSL `profile.lsf` (NOT ANTLR), `strres`/`tips`
   (CP1251), `gate` (install probe + `fs2` single-instance lock), `launch` (URL/exe/alias/close),
-  `reg_export` (`.reg`), `app` (Profile→`SkinnedWindow`) + `main` (+`--export-reg`). 21 tests.
+  `reg_export` (`.reg`), `app` (Profile→`SkinnedWindow`; **random tip-of-the-day + random starting
+  picture per launch**, recon-faithful tip font size = profile `90` = 9pt ≈ 12px) + `main`
+  (+`--export-reg`). Bundles the **launcher icon** (extracted from the exe `.rsrc`) applied
+  cross-platform (macOS Dock + Windows/Linux window). 21 tests.
 - **★ Recon finding:** the original **never writes the registry** (the `RegSetValueExA` write wrapper
   `sub_41AA70` is dead — zero callers); it only READS `HKLM\SOFTWARE\MiST land\PowerOfLawMissions`
   (existence ⇒ installed). So the port writes nothing by default; the install-check is a read-side
