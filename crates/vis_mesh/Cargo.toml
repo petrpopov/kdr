@@ -9,3 +9,4 @@ repository.workspace = true
 [dependencies]
 vis = { path = "../vis" }
 storage = { path = "../storage" }
+mll_core = { path = "../mll_core" }
