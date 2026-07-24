@@ -193,8 +193,13 @@ impl MeshState {
     pub(crate) fn calc_obb(&mut self) {
         let mut acc = Obb3::empty();
         for piece in &self.pieces {
-            let w = self.nodes[piece.node_index].world;
-            let world_obb = obb_transform(&piece.local_obb, &w);
+            // Skip a piece whose node index is out of range (unresolved `node_ref` == usize::MAX);
+            // mirrors the defensive `self.nodes.get(..)` in `ray_to_bone_local` (unreachable for
+            // valid meshes, but the two paths must match — never index-panic here).
+            let Some(node) = self.nodes.get(piece.node_index) else {
+                continue;
+            };
+            let world_obb = obb_transform(&piece.local_obb, &node.world);
             acc = obb_union(&acc, &world_obb);
         }
         self.world_obb = acc;
@@ -465,5 +470,78 @@ mod tests {
         assert_eq!(player.current_time(), 1.0);
         assert_eq!(player.duration(), 2.0);
         assert!((st.nodes[0].local_translation.0[0] - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn get_transformation_pure_pins_pre_translate_before_the_runtime_translation() {
+        // The Task-9 compose order is idalib-pinned (RECON §6b) as
+        //   pre_rotate · R · pre_translate · T · post_transform,
+        // i.e. the node's static `pre_translate` is applied BEFORE the runtime translation `T`. The
+        // other pre_translate test uses a PURE-translation pre_translate, which COMMUTES with `T` and
+        // therefore CANNOT distinguish the pinned order from the swapped one. Here `pre_translate`
+        // carries a non-uniform SCALE block, so it does NOT commute with `T`: the pinned order and the
+        // swapped order (pre_rotate · R · T · pre_translate · post_transform) yield different matrices,
+        // and we assert `get_transformation_pure` matches the PINNED one — catching a future regression
+        // that swaps `pre_translate` past `T`.
+        use crate::geometry::{mat_mul, quat_to_matrix, translation_matrix};
+        use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
+
+        // pre_translate = non-uniform scale diag(2,3,4) + a translation -> NOT a pure translation.
+        let mut pre_t = IDENTITY16;
+        pre_t.0[0] = 2.0;
+        pre_t.0[5] = 3.0;
+        pre_t.0[10] = 4.0;
+        pre_t.0[12] = 1.5;
+        pre_t.0[13] = -2.5;
+        pre_t.0[14] = 0.5;
+
+        let st = MeshState::new(Rc::new(
+            Mesh::from_masce(&synth_mesh_bytes(pre_t, &[])).unwrap(),
+        ));
+        let node = &st.mesh.nodes[0];
+        assert_eq!(
+            node.pre_translate, pre_t,
+            "loader carried the scale-block pre_translate"
+        );
+
+        // Non-trivial runtime rotation (90 deg about +z) + translation.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let rotation = Quaternion([0.0, 0.0, s, s]);
+        let translation = Vector3([3.0, 4.0, 5.0]);
+        let r = quat_to_matrix(rotation);
+        let t = translation_matrix(translation);
+        let approx = |a: &Matrix3, b: &Matrix3| {
+            a.0.iter()
+                .zip(b.0.iter())
+                .all(|(x, y)| (x - y).abs() < 1e-4)
+        };
+
+        // PINNED: pre_rotate · R · pre_translate · T · post_transform.
+        let mut pinned = mat_mul(&node.pre_rotate, &r);
+        pinned = mat_mul(&pinned, &node.pre_translate);
+        pinned = mat_mul(&pinned, &t);
+        pinned = mat_mul(&pinned, &node.post_transform);
+
+        // SWAPPED: pre_rotate · R · T · pre_translate · post_transform  (the regression to catch).
+        let mut swapped = mat_mul(&node.pre_rotate, &r);
+        swapped = mat_mul(&swapped, &t);
+        swapped = mat_mul(&swapped, &node.pre_translate);
+        swapped = mat_mul(&swapped, &node.post_transform);
+
+        // The scale block makes the two orders genuinely different (guards the test itself).
+        assert!(
+            !approx(&pinned, &swapped),
+            "the scale-block pre_translate must not commute with T (else the test proves nothing)"
+        );
+
+        let got = st.get_transformation_pure(0, rotation, translation);
+        assert!(
+            approx(&got, &pinned),
+            "must match the PINNED order pre_rotate·R·pre_translate·T·post"
+        );
+        assert!(
+            !approx(&got, &swapped),
+            "must NOT match the swapped order (a swap of pre_translate past T is a regression)"
+        );
     }
 }

@@ -266,7 +266,7 @@ impl Mesh {
         self.nodes.iter().position(|n| n.name == name)
     }
 
-    /// Build the traceable `MeshPiece`s from the raw SKN2 piece tables (initPieces, RECON §3): each
+    /// Build the traceable `MeshPiece`s from the raw MASCEV04 piece tables (initPieces, RECON §3): each
     /// raw piece with geometry becomes a `MeshPiece`; empty-geometry pieces are skipped (the original
     /// only `new`s a MeshPiece when `channel.getSize() != 0`).
     pub fn pieces(&self) -> Vec<MeshPiece> {

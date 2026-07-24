@@ -45,7 +45,7 @@ Transport per `docs/00-canonical-module-flow.md`: **DLL ⇒ direct-call under wi
    head-on / grazing / behind-origin / parallel / point-blank cases.
 6. **Diff the OUTPUTS:** `traceRay`, `traceRay(TraceType)`, and `traceRayWithGroup` — compare the
    returned nearest-hit **distances** (tolerant float compare, `DIST_EPS ≈ 1e-3`, see
-   `KNOWN_DIVERGENCES.md` item 3) and the **hit poly-group** (exact) against our port.
+   `KNOWN_DIVERGENCES.md` item 9) and the **hit poly-group** (exact) against our port.
 7. **Sabotage-check** the comparison: a deliberate 0.5-unit distance perturbation, or a swapped
    poly-group, MUST make the diff FAIL — proving the compare is real, not a rubber stamp.
 8. **Commit goldens only if the transport round-trips** and the diff passes; store them next to the
