@@ -1,0 +1,17 @@
+[package]
+name = "kdgame"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — cross-platform reimplementation of kdgame.exe (the engine host); Milestone 1: boot → main menu"
+
+[dependencies]
+skin_ui = { path = "../skin_ui" }
+video = { path = "../video" }
+mll_fs = { path = "../mll_fs" }
+muffle = { path = "../muffle" }
+fs2 = "0.4"
+
+[dev-dependencies]
+# (real-data golden tests read from the game dir; no extra deps)

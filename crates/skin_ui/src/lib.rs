@@ -9,6 +9,7 @@ pub mod app;
 #[cfg(feature = "cpal-audio")]
 pub mod audio;
 pub mod raster;
+pub mod scene;
 pub mod shape;
 pub mod text;
 pub mod tga;
