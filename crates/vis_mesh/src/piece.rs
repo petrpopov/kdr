@@ -4,6 +4,7 @@
 
 use crate::geometry::{obb_from_points, ray_vs_triangle, Obb3, Ray3};
 use vis::algebra::Point3;
+use vis::optionset::{OptionSet, OptionValue};
 
 /// Which kind of ray is being traced (RECON §4d). Each maps to a material option name; a piece is
 /// opaque to the ray iff the option is absent or true.
@@ -112,6 +113,36 @@ impl MeshPiece {
         }
         best
     }
+
+    /// Is this piece opaque to a `trace_type` ray, given its material's options (RECON §4d)?
+    /// Opaque iff the option is ABSENT or present-and-true. A missing material ⇒ opaque (default).
+    pub fn is_opaque_to(options: Option<&OptionSet>, trace_type: TraceType) -> bool {
+        let Some(opts) = options else {
+            return true;
+        };
+        let name = trace_type.option_name();
+        match opts.entries.iter().find(|(k, _)| k == name) {
+            None => true, // option absent -> opaque
+            Some((_, OptionValue::Scalar { bytes, .. })) => bytes.iter().any(|&b| b != 0),
+            Some((_, OptionValue::Null)) => false, // explicit null -> transparent
+            Some(_) => true, // a non-bool value present -> treat as opaque (present == set)
+        }
+    }
+
+    /// Trace only if opaque to `trace_type` (RECON §4d); otherwise miss. `options` is the piece's
+    /// material `OptionSet` (or `None` if the piece has no material).
+    pub fn trace_ray_typed(
+        &self,
+        local_ray: &Ray3,
+        trace_type: TraceType,
+        options: Option<&OptionSet>,
+    ) -> IntermediateTraceResult {
+        if MeshPiece::is_opaque_to(options, trace_type) {
+            self.trace_ray(local_ray)
+        } else {
+            IntermediateTraceResult::MISS
+        }
+    }
 }
 
 #[cfg(test)]
@@ -168,5 +199,63 @@ mod tests {
         assert_eq!(TraceType::Cursor.option_name(), "cursoropaque");
         assert_eq!(TraceType::Visibility.option_name(), "visibilityopaque");
         assert_eq!(TraceType::Physics.option_name(), "physicsopaque");
+    }
+
+    #[test]
+    fn absent_option_is_opaque_present_false_is_transparent() {
+        let empty = OptionSet::new();
+        assert!(MeshPiece::is_opaque_to(Some(&empty), TraceType::Physics)); // absent -> opaque
+        assert!(MeshPiece::is_opaque_to(None, TraceType::Physics)); // no material -> opaque
+
+        let mut opaque_true = OptionSet::new();
+        opaque_true.entries.push((
+            "physicsopaque".into(),
+            OptionValue::Scalar {
+                tag: 1,
+                bytes: [1, 0, 0, 0],
+            },
+        ));
+        assert!(MeshPiece::is_opaque_to(
+            Some(&opaque_true),
+            TraceType::Physics
+        ));
+
+        let mut opaque_false = OptionSet::new();
+        opaque_false.entries.push((
+            "physicsopaque".into(),
+            OptionValue::Scalar {
+                tag: 1,
+                bytes: [0, 0, 0, 0],
+            },
+        ));
+        assert!(!MeshPiece::is_opaque_to(
+            Some(&opaque_false),
+            TraceType::Physics
+        ));
+    }
+
+    #[test]
+    fn typed_trace_skips_a_transparent_piece() {
+        let p = two_triangle_piece();
+        let ray = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.25, 0.25, -1.0]));
+        // Opaque to cursor (option absent) -> hits.
+        assert!(
+            p.trace_ray_typed(&ray, TraceType::Cursor, Some(&OptionSet::new()))
+                .dist
+                >= 0.0
+        );
+        // Transparent to physics (option false) -> miss.
+        let mut transparent = OptionSet::new();
+        transparent.entries.push((
+            "physicsopaque".into(),
+            OptionValue::Scalar {
+                tag: 1,
+                bytes: [0, 0, 0, 0],
+            },
+        ));
+        assert_eq!(
+            p.trace_ray_typed(&ray, TraceType::Physics, Some(&transparent)),
+            IntermediateTraceResult::MISS
+        );
     }
 }
