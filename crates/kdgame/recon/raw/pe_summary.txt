@@ -1,0 +1,29 @@
+target      : /tmp/kdgame_copy.exe
+input name  : kdgame_copy.exe
+open rc     : 0
+bitness     : 32-bit   proc: metapc
+image base  : 0x400000
+functions   : 10041
+strings     : 4403
+entry points: 1
+  [0] ord=6553903 ea=0x64012f start
+import mods : 19
+  - stlport
+  - muffle
+  - vis
+  - vis_mesh
+  - antlr
+  - DINPUT
+  - DDRAW
+  - SHLWAPI
+  - mll_core
+  - binkw32
+  - ijl10
+  - mutual
+  - KERNEL32
+  - USER32
+  - GDI32
+  - ADVAPI32
+  - SHELL32
+  - ole32
+  - MSVCR110
