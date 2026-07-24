@@ -3,9 +3,11 @@
 //! `new`/`set_world` recompose the bone matrices (`init_matrices`) and rebuild the world OBB
 //! (`calc_obb`); the trace methods (Task 10) walk bones -> pieces -> triangles.
 
-use crate::geometry::{mat_mul, obb_transform, obb_union, Obb3};
+use crate::geometry::{
+    mat_inverse, mat_mul, obb_transform, obb_union, ray_vs_obb, transform_ray, Obb3, Ray3,
+};
 use crate::mesh::Mesh;
-use crate::piece::MeshPiece;
+use crate::piece::{MeshPiece, TraceType};
 use std::rc::Rc;
 use vis::algebra::{Matrix3, Quaternion, Vector3};
 
@@ -20,6 +22,14 @@ pub struct StateNode {
     pub local_rotation: Quaternion,
     pub local_translation: Vector3,
     pub world: Matrix3,
+}
+
+/// The result of `traceRayWithGroup` (RECON §4e): nearest hit distance (`-1` = miss) + the owning
+/// poly-group index (into `Mesh::poly_groups`), or `None` if no group owns the hit poly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceResult {
+    pub dist: f32,
+    pub group: Option<usize>,
 }
 
 /// A posed instance of a mesh.
@@ -168,6 +178,115 @@ impl MeshState {
         }
         self.world_obb = acc;
     }
+
+    /// `MeshState::traceRay(ray) const -> f32` (RECON §4a): nearest hit distance across all pieces,
+    /// or `-1.0` on a miss. Whole-mesh OBB reject, then per-bone local trace.
+    #[must_use]
+    pub fn trace_ray(&self, ray: &Ray3) -> f32 {
+        if self.reject_whole_mesh(ray) {
+            return -1.0;
+        }
+        let mut best = -1.0f32;
+        for piece in &self.pieces {
+            let Some(local_ray) = self.ray_to_bone_local(ray, piece.node_index) else {
+                continue;
+            };
+            if ray_vs_obb(&piece.local_obb, &local_ray) == [-1.0, -1.0] {
+                continue;
+            }
+            let r = piece.trace_ray(&local_ray);
+            best = Self::nearer(best, r.dist);
+        }
+        best
+    }
+
+    /// The `TraceType`-gated overload (RECON §4d): identical walk, but each piece is traced only if
+    /// opaque to `trace_type` (per its material's options).
+    #[must_use]
+    pub fn trace_ray_typed(&self, ray: &Ray3, trace_type: TraceType) -> f32 {
+        if self.reject_whole_mesh(ray) {
+            return -1.0;
+        }
+        let mut best = -1.0f32;
+        for piece in &self.pieces {
+            let Some(local_ray) = self.ray_to_bone_local(ray, piece.node_index) else {
+                continue;
+            };
+            if ray_vs_obb(&piece.local_obb, &local_ray) == [-1.0, -1.0] {
+                continue;
+            }
+            let opts = piece
+                .material_index
+                .map(|mi| &self.mesh.materials[mi].options);
+            let r = piece.trace_ray_typed(&local_ray, trace_type, opts);
+            best = Self::nearer(best, r.dist);
+        }
+        best
+    }
+
+    /// `MeshState::traceRayWithGroup(ray) const -> TraceResult` (RECON §4e): the nearest hit plus the
+    /// owning `MeshPolyGroup` (searched by `is_your_poly` over the hit piece + poly id).
+    #[must_use]
+    pub fn trace_ray_with_group(&self, ray: &Ray3) -> TraceResult {
+        if self.reject_whole_mesh(ray) {
+            return TraceResult {
+                dist: -1.0,
+                group: None,
+            };
+        }
+        let mut best_dist = -1.0f32;
+        let mut best_piece = 0usize;
+        let mut best_poly = 0u16;
+        for (pi, piece) in self.pieces.iter().enumerate() {
+            let Some(local_ray) = self.ray_to_bone_local(ray, piece.node_index) else {
+                continue;
+            };
+            if ray_vs_obb(&piece.local_obb, &local_ray) == [-1.0, -1.0] {
+                continue;
+            }
+            let r = piece.trace_ray(&local_ray);
+            if r.dist >= 0.0 && (best_dist < 0.0 || r.dist < best_dist) {
+                best_dist = r.dist;
+                best_piece = pi;
+                best_poly = r.poly_id;
+            }
+        }
+        if best_dist < 0.0 {
+            return TraceResult {
+                dist: -1.0,
+                group: None,
+            };
+        }
+        let group = self
+            .mesh
+            .poly_groups
+            .iter()
+            .position(|g| g.is_your_poly(best_piece, best_poly));
+        TraceResult {
+            dist: best_dist,
+            group,
+        }
+    }
+
+    // ---- shared helpers ---------------------------------------------------------------------
+    fn reject_whole_mesh(&self, ray: &Ray3) -> bool {
+        ray_vs_obb(&self.world_obb, ray) == [-1.0, -1.0]
+    }
+
+    /// Transform `ray` into bone `node_index`'s local frame (invert its world matrix). `None` if the
+    /// piece's node index is out of range (defensive).
+    fn ray_to_bone_local(&self, ray: &Ray3, node_index: usize) -> Option<Ray3> {
+        let node = self.nodes.get(node_index)?;
+        Some(transform_ray(ray, &mat_inverse(&node.world)))
+    }
+
+    fn nearer(best: f32, candidate: f32) -> f32 {
+        if candidate >= 0.0 && (best < 0.0 || candidate < best) {
+            candidate
+        } else {
+            best
+        }
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +294,7 @@ mod tests {
     use super::*;
     use crate::geometry::translation_matrix;
     use crate::mesh::Mesh;
+    use vis::algebra::Point3;
 
     // A one-root-one-piece mesh (standard triangle in z=0, x,y in [0,1]), built as a real MASCEV04
     // repository with the `vis` crate (crate::mesh::test_support::synth_mesh_bytes, Task 4). Loading it
@@ -223,6 +343,54 @@ mod tests {
             (st.world_obb.center[0] - 5.5).abs() < 1e-4,
             "center.x={}",
             st.world_obb.center[0]
+        );
+    }
+
+    #[test]
+    fn trace_ray_hits_the_triangle_at_rest_pose() {
+        let st = synth_state();
+        // Ray from z=-1 toward +z through (0.25,0.25) -> hit at t=1.
+        let ray = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.25, 0.25, -1.0]));
+        assert!(
+            (st.trace_ray(&ray) - 1.0).abs() < 1e-4,
+            "dist={}",
+            st.trace_ray(&ray)
+        );
+        // A ray that misses the whole-mesh OBB returns -1.
+        let miss = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([9.0, 9.0, -1.0]));
+        assert_eq!(st.trace_ray(&miss), -1.0);
+    }
+
+    #[test]
+    fn trace_ray_follows_the_posed_bone() {
+        let mut st = synth_state();
+        // Move the whole state +5 in x; a ray through (5.25,0.25) now hits, one through (0.25,..) misses.
+        st.set_world(translation_matrix(Vector3([5.0, 0.0, 0.0])));
+        let hit = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([5.25, 0.25, -1.0]));
+        assert!((st.trace_ray(&hit) - 1.0).abs() < 1e-4);
+        let now_miss = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.25, 0.25, -1.0]));
+        assert_eq!(st.trace_ray(&now_miss), -1.0);
+    }
+
+    #[test]
+    fn trace_ray_with_group_resolves_the_owning_group() {
+        use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
+        // A synthetic MASCEV04 mesh whose one [Vis.PolyGroup] "torso" owns piece 0 poly 0.
+        let st = MeshState::new(Rc::new(
+            Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[("torso", &[0])])).unwrap(),
+        ));
+        let ray = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.25, 0.25, -1.0]));
+        let tr = st.trace_ray_with_group(&ray);
+        assert!((tr.dist - 1.0).abs() < 1e-4);
+        assert_eq!(tr.group, Some(0)); // owned by poly-group "torso"
+                                       // A miss yields no group.
+        let miss = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([9.0, 9.0, -1.0]));
+        assert_eq!(
+            st.trace_ray_with_group(&miss),
+            TraceResult {
+                dist: -1.0,
+                group: None
+            }
         );
     }
 }
