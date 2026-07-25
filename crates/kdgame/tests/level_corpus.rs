@@ -100,8 +100,12 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             let dynamic_64 = document
                 .object_placements
                 .iter()
-                .find(|placement| placement.path.ends_with("/DynamicObj64"))
-                .expect("h_house must decode the proven DynamicObj64 static placement");
+                .find(|placement| {
+                    placement
+                        .path
+                        .ends_with("/Mesh_DynamicObj64_hhb1window_1shad_1")
+                })
+                .expect("h_house must decode the proven DynamicObj64 static placement entry");
             assert_eq!(
                 dynamic_64.shared_mesh_index, 63,
                 "object entry name is not the shared-mesh payload index"
