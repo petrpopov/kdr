@@ -26,6 +26,8 @@ symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm
 cpal = "0.15"
 winit = "0.30"
 wgpu = "22"
+glam = "0.29"
+bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 fontdue = "0.9"
 open = "5"
