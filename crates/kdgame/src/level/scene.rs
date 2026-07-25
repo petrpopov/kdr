@@ -123,8 +123,19 @@ impl GameScene {
         let level_bytes = assets
             .level_bytes(level_name)
             .map_err(GameLoadError::Asset)?;
+        Self::load_from_bytes(assets, level_name, &level_bytes)
+    }
+
+    /// Builds CPU-only scene data from caller-supplied level bytes. Shader and texture
+    /// resources still resolve through `assets`; this permits corpus callers to validate
+    /// a specific mounted map file without a same-name asset reread.
+    pub fn load_from_bytes(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+    ) -> Result<Self, GameLoadError> {
         let document =
-            LevelDocument::parse(level_name, &level_bytes).map_err(GameLoadError::Document)?;
+            LevelDocument::parse(level_name, level_bytes).map_err(GameLoadError::Document)?;
         let mut diagnostics = BTreeSet::new();
         let shader = load_level_shader_or_fallback(&assets, level_name, &mut diagnostics)?;
         let mut assembly = assemble_static_level(

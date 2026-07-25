@@ -1,0 +1,206 @@
+//! Headless real-data gate for every shipped KDR map.  The proprietary corpus is
+//! discovered at runtime and is never copied into this repository.
+
+use kdgame::level::document::LevelDocument;
+use kdgame::level::scene::GameScene;
+use kdgame::shell::Assets;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
+const CHECKERBOARD_KEY: &str = "__kdr_checkerboard__";
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+fn maps_dir() -> PathBuf {
+    std::env::var_os("KDR_MAPS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
+}
+
+fn map_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = fs::read_dir(root)
+        .expect("read canonical KDR map directory")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
+        })
+        .collect::<Vec<_>>();
+    files.sort();
+    files
+}
+
+fn finite(values: &[f32]) -> bool {
+    values.iter().all(|value| value.is_finite())
+}
+
+#[test]
+fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!(
+            "skip: canonical KDR level corpus unavailable (maps={}, game={})",
+            maps.display(),
+            base.display()
+        );
+        return;
+    }
+
+    let files = map_files(&maps);
+    assert_eq!(
+        files.len(),
+        32,
+        "canonical KDR corpus must contain 32 .mllev maps"
+    );
+    let assets = Rc::new(Assets::new(base));
+
+    for path in files {
+        let level = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 map filename");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let document = LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: structural parse failed: {error}"));
+        assert_eq!(
+            document.consumed,
+            bytes.len(),
+            "{level}: parser must consume all bytes"
+        );
+        assert!(!document.meshes.is_empty(), "{level}: no mesh repositories");
+
+        let mut source_pieces = 0usize;
+        let mut source_triangles = 0usize;
+        for mesh in &document.meshes {
+            for node in &mesh.nodes {
+                assert!(
+                    finite(&node.rest_rotation.0)
+                        && finite(&node.rest_translation.0)
+                        && finite(&node.pre_rotate.0)
+                        && finite(&node.pre_translate.0)
+                        && finite(&node.post_transform.0),
+                    "{level}/{}: non-finite source node transform",
+                    node.name
+                );
+            }
+            for piece in &mesh.raw_pieces {
+                source_pieces += 1;
+                source_triangles += piece.indices.len() / 3;
+                assert!(
+                    piece.vertices.iter().all(|point| finite(&point.0)),
+                    "{level}/{}: non-finite source position",
+                    piece.name
+                );
+                assert!(
+                    piece.tex_coords.iter().all(|point| finite(&point.0)),
+                    "{level}/{}: non-finite source UV",
+                    piece.name
+                );
+                assert!(
+                    piece
+                        .indices
+                        .iter()
+                        .all(|index| usize::from(*index) < piece.vertices.len()),
+                    "{level}/{}: source index outside {} vertices",
+                    piece.name,
+                    piece.vertices.len()
+                );
+            }
+        }
+        assert!(source_pieces > 0, "{level}: no mesh pieces");
+        assert!(source_triangles > 0, "{level}: no triangles");
+
+        // This is the same renderer-neutral projection consumed by GameScene's
+        // assembly, checked before it is converted into GPU packets.
+        for mesh in &document.meshes {
+            let render = mesh.render_mesh();
+            assert!(
+                finite(&render.bounds.axes)
+                    && finite(&render.bounds.center)
+                    && finite(&render.bounds.half),
+                "{level}: non-finite render bounds"
+            );
+            for piece in render.pieces {
+                assert!(
+                    finite(&piece.world.0),
+                    "{level}/{}: non-finite render transform",
+                    piece.name
+                );
+                assert!(
+                    piece.positions.iter().all(|point| finite(&point.0)),
+                    "{level}/{}: non-finite render position",
+                    piece.name
+                );
+                assert!(
+                    piece.tex_coords.iter().all(|point| finite(&point.0)),
+                    "{level}/{}: non-finite render UV",
+                    piece.name
+                );
+                assert!(
+                    piece
+                        .indices
+                        .iter()
+                        .all(|index| usize::from(*index) < piece.positions.len()),
+                    "{level}/{}: render index outside {} vertices",
+                    piece.name,
+                    piece.positions.len()
+                );
+            }
+        }
+
+        // GameScene exercises the actual material selection, texture fallback, and
+        // PreparedLevel assembly without constructing a wgpu device.
+        let scene = GameScene::load_from_bytes(assets.clone(), level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: CPU scene assembly failed: {error}"));
+        let prepared = scene.prepared();
+        prepared
+            .validate()
+            .unwrap_or_else(|error| panic!("{level}: invalid CPU draw packets: {error}"));
+        assert!(
+            !prepared.draws.is_empty(),
+            "{level}: no prepared draw packets"
+        );
+        let fallback_draws = prepared
+            .draws
+            .iter()
+            .filter(|draw| prepared.texture_keys[draw.texture] == CHECKERBOARD_KEY)
+            .count();
+        let triangle_count: usize = prepared
+            .draws
+            .iter()
+            .map(|draw| draw.indices.len() / 3)
+            .sum();
+        println!(
+            "map={level} bytes={} meshes={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws}",
+            bytes.len(),
+            document.meshes.len(),
+            source_pieces,
+            triangle_count,
+            prepared.draws.len(),
+            prepared.textures.len(),
+        );
+
+        // Keep only the next map's working set alive; maps can contain many meshes
+        // and decoded textures.
+        drop(scene);
+        drop(document);
+    }
+
+    let missing_textures = assets.drain_missing_texture_diagnostics();
+    println!(
+        "level_corpus maps=32 missing_textures={} paths={:?}",
+        missing_textures.len(),
+        missing_textures
+    );
+}
