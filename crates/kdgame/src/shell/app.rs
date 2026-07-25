@@ -5,8 +5,9 @@ use crate::core::config::SystemConfig;
 use crate::shell::instance::InstanceGuard;
 use crate::shell::scenes::{FilmScene, MenuScene};
 use crate::shell::Assets;
-use skin_ui::scene::{FrameSource, Scene};
+use skin_ui::scene::{FrameSource, SceneNode};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::window::WindowPolicy;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -23,6 +24,17 @@ fn base_dir() -> PathBuf {
     )
 }
 
+fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy {
+    let fullscreen = options.fullscreen.unwrap_or(!config.video().windowed);
+    WindowPolicy {
+        initial_size: (1280, 720),
+        logical_canvas: (800, 600),
+        resizable: true,
+        transparent: false,
+        fullscreen,
+    }
+}
+
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
     let _instance = match InstanceGuard::acquire() {
@@ -34,14 +46,15 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
-    let _config = SystemConfig::load(&assets.base);
+    let config = SystemConfig::load(&assets.base);
+    let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     if plan.route == Route::IntoGame {
         eprintln!("kdr: -level/-load requested; gameplay is Milestone 2 — showing menu");
     }
 
-    let menu: Box<dyn Scene> = Box::new(MenuScene::open(assets.clone(), "MainMenu"));
-    let initial: Box<dyn Scene> = if plan.films.is_empty() {
+    let menu = SceneNode::Canvas(Box::new(MenuScene::open(assets.clone(), "MainMenu")));
+    let initial = if plan.films.is_empty() {
         menu
     } else {
         let sources: Vec<Box<dyn FrameSource>> = plan
@@ -55,16 +68,14 @@ pub fn run() -> i32 {
         if sources.is_empty() {
             menu
         } else {
-            Box::new(FilmScene::from_sources(sources, menu))
+            SceneNode::Canvas(Box::new(FilmScene::from_sources(sources, menu)))
         }
     };
 
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     match skin_ui::audio::CpalSoundPlayer::new() {
-        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, (800, 600)),
-        None => {
-            skin_ui::window::run_scenes(initial, text, skin_ui::audio::SilentPlayer, (800, 600))
-        }
+        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy),
+        None => skin_ui::window::run_scenes(initial, text, skin_ui::audio::SilentPlayer, policy),
     }
     0
 }
@@ -82,5 +93,31 @@ mod tests {
             ),
             std::path::PathBuf::from("/mounted/game")
         );
+    }
+
+    #[test]
+    fn window_policy_uses_cli_override_or_system_video_windowed_flag() {
+        let windowed = SystemConfig::parse("system.video.windowed 1\n");
+        let fullscreen = SystemConfig::parse("system.video.windowed 0\n");
+        let expected = |fullscreen| WindowPolicy {
+            initial_size: (1280, 720),
+            logical_canvas: (800, 600),
+            resizable: true,
+            transparent: false,
+            fullscreen,
+        };
+
+        assert_eq!(
+            window_policy(&LaunchOptions::default(), &windowed),
+            expected(false)
+        );
+        assert_eq!(
+            window_policy(&LaunchOptions::default(), &fullscreen),
+            expected(true)
+        );
+        let fs = LaunchOptions::from_args(["-fs".to_owned()]);
+        let windowed_flag = LaunchOptions::from_args(["-windowed".to_owned()]);
+        assert_eq!(window_policy(&fs, &windowed), expected(true));
+        assert_eq!(window_policy(&windowed_flag, &fullscreen), expected(false));
     }
 }

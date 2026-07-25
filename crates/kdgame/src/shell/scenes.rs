@@ -3,7 +3,9 @@ use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 pub use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
-use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, UiEvent, VideoWidget};
+use skin_ui::scene::{
+    FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, VideoWidget,
+};
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -14,11 +16,11 @@ use video::Openh264Source;
 pub struct FilmScene {
     current: VideoWidget,
     queue: VecDeque<Box<dyn FrameSource>>,
-    next: Option<Box<dyn Scene>>,
+    next: Option<SceneNode>,
 }
 
 impl FilmScene {
-    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: Box<dyn Scene>) -> Self {
+    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: SceneNode) -> Self {
         assert!(
             !sources.is_empty(),
             "FilmScene requires at least one video source"
@@ -58,7 +60,11 @@ impl Scene for FilmScene {
 
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
         match event {
-            UiEvent::Key(_) | UiEvent::MouseDown => self.advance(),
+            UiEvent::Key {
+                state: UiElementState::Pressed,
+                ..
+            }
+            | UiEvent::MouseDown => self.advance(),
             _ => SceneCmd::Continue,
         }
     }
@@ -229,7 +235,10 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
-            UiEvent::Key(_) if self.stack.len() > 1 => self.act(MenuAction::Back),
+            UiEvent::Key {
+                state: UiElementState::Pressed,
+                ..
+            } if self.stack.len() > 1 => self.act(MenuAction::Back),
             _ => SceneCmd::Continue,
         }
     }
@@ -428,7 +437,10 @@ mod tests {
 
     #[test]
     fn film_scene_switches_when_queue_drains() {
-        let mut film = FilmScene::from_sources(vec![Box::new(OneFrame)], Box::new(EmptyScene));
+        let mut film = FilmScene::from_sources(
+            vec![Box::new(OneFrame)],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
         let sound = skin_ui::audio::SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = SceneCtx {
