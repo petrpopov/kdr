@@ -82,6 +82,31 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             !document.static_meshes.is_empty(),
             "{level}: no transient floor-basis mesh repositories"
         );
+        for placement in &document.object_placements {
+            assert!(
+                placement.shared_mesh_index < document.shared_meshes.len(),
+                "{level}/{}: static placement mesh index {} outside {} shared repositories",
+                placement.path,
+                placement.shared_mesh_index,
+                document.shared_meshes.len(),
+            );
+            assert!(
+                finite(&placement.world.0),
+                "{level}/{}: non-finite static placement world matrix",
+                placement.path,
+            );
+        }
+        if level == "h_house" {
+            let dynamic_64 = document
+                .object_placements
+                .iter()
+                .find(|placement| placement.path.ends_with("/DynamicObj64"))
+                .expect("h_house must decode the proven DynamicObj64 static placement");
+            assert_eq!(
+                dynamic_64.shared_mesh_index, 63,
+                "object entry name is not the shared-mesh payload index"
+            );
+        }
 
         let mut source_pieces = 0usize;
         let mut source_triangles = 0usize;
@@ -185,10 +210,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
         println!(
-            "map={level} bytes={} shared_repos={} static_repos={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
+            "map={level} bytes={} shared_repos={} static_repos={} placed_objects={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
             bytes.len(),
             document.shared_meshes.len(),
             document.static_meshes.len(),
+            document.object_placements.len(),
             source_pieces,
             triangle_count,
             prepared.draws.len(),

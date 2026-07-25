@@ -10,6 +10,7 @@ use std::fmt;
 use std::ops::Range;
 use storage::registry::Registry;
 use storage::{Repository, StorageError};
+use vis::algebra::Matrix3;
 use vis_mesh::mesh::{Mesh, MASCE_TAG};
 
 const ARCHIVE_MAJOR: u32 = 1;
@@ -22,6 +23,9 @@ const MAX_NAME_BYTES: usize = 4 * 1024;
 /// Sum of display paths across all SectionRecords; 8 MiB is far above the shipped corpus.
 const MAX_TOTAL_PATH_BYTES: usize = 8 * 1024 * 1024;
 const MIN_ENTRY_BYTES: usize = 13; // empty name + kind + payload_size + child_count
+const MAX_OBJECT_PROPERTIES: usize = 4 * 1024;
+const STATIC_OBJECT_REMAINDER_BYTES: usize = 112;
+const STATIC_OBJECT_DEFERRED_TAIL_BYTES: usize = 44;
 
 /// A parsed named entry, including generic/deferred sections that M2 intentionally does not activate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +42,20 @@ pub struct SectionRecord {
     pub range: Range<usize>,
 }
 
+/// The intentionally narrow static subset of `general/floors/*/object/*`.
+///
+/// Object payloads can contain runtime behavior after this known prefix.  Only entries with the
+/// exact 112-byte remainder after their property C-strings are safe to instance during M2.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectPlacement {
+    /// Exact archive display path, including the object entry name.
+    pub path: String,
+    /// Direct index into [`LevelDocument::shared_meshes`], not the object entry's name.
+    pub shared_mesh_index: usize,
+    /// Row-vector world transform decoded from the static prefix.
+    pub world: Matrix3,
+}
+
 /// A fully framed `.mllev` document.
 #[derive(Debug)]
 pub struct LevelDocument {
@@ -46,6 +64,8 @@ pub struct LevelDocument {
     pub shared_meshes: Vec<Mesh>,
     /// Static world geometry from `root/transient/floors/*/basis/mesh`, in archive floor order.
     pub static_meshes: Vec<Mesh>,
+    /// Safe static object instances from `root/general/floors/*/object/*`.
+    pub object_placements: Vec<ObjectPlacement>,
     pub sections: Vec<SectionRecord>,
     pub consumed: usize,
 }
@@ -91,6 +111,11 @@ pub enum LevelErrorKind {
     },
     Allocation {
         resource: &'static str,
+    },
+    NonFiniteObjectTransform,
+    ObjectMeshIndexOutOfBounds {
+        index: u32,
+        available: usize,
     },
 }
 
@@ -142,6 +167,13 @@ impl fmt::Display for LevelError {
             LevelErrorKind::Allocation { resource } => {
                 write!(f, "allocation failed for {resource}")
             }
+            LevelErrorKind::NonFiniteObjectTransform => {
+                write!(f, "static object placement matrix has a non-finite value")
+            }
+            LevelErrorKind::ObjectMeshIndexOutOfBounds { index, available } => write!(
+                f,
+                "static object shared mesh index {index} is outside {available} repositories"
+            ),
         }
     }
 }
@@ -278,6 +310,103 @@ fn is_floor_basis_container(path: &str) -> bool {
     !floor.is_empty() && suffix == "basis"
 }
 
+fn is_static_object_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("root/general/floors/") else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(floor), Some("object"), Some(name), None) if !floor.is_empty() && !name.is_empty()
+    )
+}
+
+fn object_error(
+    level: &str,
+    section: &str,
+    payload_start: usize,
+    pos: usize,
+    kind: LevelErrorKind,
+) -> LevelError {
+    LevelError {
+        level: level.into(),
+        section: section.into(),
+        offset: payload_start.saturating_add(pos),
+        kind,
+    }
+}
+
+fn read_object_bytes<'a>(
+    payload: &'a [u8],
+    pos: &mut usize,
+    len: usize,
+    level: &str,
+    section: &str,
+    payload_start: usize,
+) -> Result<&'a [u8], LevelError> {
+    let start = *pos;
+    let remaining = payload.len().saturating_sub(start);
+    let end = start
+        .checked_add(len)
+        .filter(|end| *end <= payload.len())
+        .ok_or_else(|| {
+            object_error(
+                level,
+                section,
+                payload_start,
+                start,
+                LevelErrorKind::Truncated {
+                    needed: len,
+                    remaining,
+                },
+            )
+        })?;
+    *pos = end;
+    Ok(&payload[start..end])
+}
+
+fn read_object_u32(
+    payload: &[u8],
+    pos: &mut usize,
+    level: &str,
+    section: &str,
+    payload_start: usize,
+) -> Result<u32, LevelError> {
+    let bytes = read_object_bytes(payload, pos, 4, level, section, payload_start)?;
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn read_object_cstr(
+    payload: &[u8],
+    pos: &mut usize,
+    level: &str,
+    section: &str,
+    payload_start: usize,
+) -> Result<(), LevelError> {
+    let start = *pos;
+    let remaining = payload.len().saturating_sub(start);
+    let scan_len = remaining.min(MAX_NAME_BYTES.saturating_add(1));
+    let Some(nul) = payload[start..start + scan_len]
+        .iter()
+        .position(|byte| *byte == 0)
+    else {
+        let kind = if remaining > MAX_NAME_BYTES {
+            LevelErrorKind::ResourceLimit {
+                resource: "object placement property bytes",
+                limit: MAX_NAME_BYTES,
+            }
+        } else {
+            LevelErrorKind::Truncated {
+                needed: 1,
+                remaining,
+            }
+        };
+        return Err(object_error(level, section, payload_start, start, kind));
+    };
+    *pos = start + nul + 1;
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum MeshTarget {
     Shared { index: usize },
@@ -390,6 +519,7 @@ struct Parser<'a> {
     version: (u32, u32),
     shared_meshes: Vec<Mesh>,
     static_meshes: Vec<Mesh>,
+    object_placements: Vec<ObjectPlacement>,
     sections: Vec<SectionRecord>,
     registry: Registry,
     budget: DocumentBudget,
@@ -409,6 +539,7 @@ impl<'a> Parser<'a> {
             version: (0, 0),
             shared_meshes: Vec::new(),
             static_meshes: Vec::new(),
+            object_placements: Vec::new(),
             sections: Vec::new(),
             registry,
             budget: DocumentBudget::default(),
@@ -502,6 +633,7 @@ impl<'a> Parser<'a> {
         Ok(LevelDocument {
             shared_meshes: self.shared_meshes,
             static_meshes: self.static_meshes,
+            object_placements: self.object_placements,
             sections: self.sections,
             consumed: self.cursor.pos,
         })
@@ -597,6 +729,22 @@ impl<'a> Parser<'a> {
         self.budget
             .reserve_children(&path, count_offset, self.cursor.level, child_count)?;
         self.validate_canonical_count(&path, child_count, count_offset)?;
+        if is_static_object_path(&path) && kind == 0 && child_count == 0 {
+            if let Some(placement) =
+                self.parse_static_object_placement(&path, payload_start, payload)?
+            {
+                self.object_placements.try_reserve(1).map_err(|_| {
+                    self.cursor.error(
+                        &path,
+                        payload_start,
+                        LevelErrorKind::Allocation {
+                            resource: "static object placements",
+                        },
+                    )
+                })?;
+                self.object_placements.push(placement);
+            }
+        }
         if let Some(target) = mesh_target {
             if let MeshTarget::Shared { index } = target {
                 let expected_name = index.to_string();
@@ -690,6 +838,92 @@ impl<'a> Parser<'a> {
             range: start..end,
         });
         Ok(())
+    }
+
+    fn parse_static_object_placement(
+        &self,
+        path: &str,
+        payload_start: usize,
+        payload: &[u8],
+    ) -> Result<Option<ObjectPlacement>, LevelError> {
+        let mut pos = 0usize;
+        let property_count =
+            read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)? as usize;
+        if property_count > MAX_OBJECT_PROPERTIES {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::ResourceLimit {
+                    resource: "object placement properties",
+                    limit: MAX_OBJECT_PROPERTIES,
+                },
+            });
+        }
+        for _ in 0..property_count {
+            read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+        }
+        let remainder = payload.len().saturating_sub(pos);
+        if remainder > STATIC_OBJECT_REMAINDER_BYTES {
+            return Ok(None);
+        }
+        if remainder < STATIC_OBJECT_REMAINDER_BYTES {
+            return Err(object_error(
+                self.cursor.level,
+                path,
+                payload_start,
+                pos,
+                LevelErrorKind::Truncated {
+                    needed: STATIC_OBJECT_REMAINDER_BYTES,
+                    remaining: remainder,
+                },
+            ));
+        }
+        let index = read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)?;
+        let matrix_bytes = read_object_bytes(
+            payload,
+            &mut pos,
+            Matrix3::BYTES,
+            self.cursor.level,
+            path,
+            payload_start,
+        )?;
+        let world = Matrix3::from_le_bytes(matrix_bytes);
+        if !world.0.iter().all(|value| value.is_finite()) {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start + pos - Matrix3::BYTES,
+                kind: LevelErrorKind::NonFiniteObjectTransform,
+            });
+        }
+        let _tail = read_object_bytes(
+            payload,
+            &mut pos,
+            STATIC_OBJECT_DEFERRED_TAIL_BYTES,
+            self.cursor.level,
+            path,
+            payload_start,
+        )?;
+        debug_assert_eq!(pos, payload.len());
+        let shared_mesh_index = index as usize;
+        if shared_mesh_index >= self.shared_meshes.len() {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::ObjectMeshIndexOutOfBounds {
+                    index,
+                    available: self.shared_meshes.len(),
+                },
+            });
+        }
+        Ok(Some(ObjectPlacement {
+            path: path.into(),
+            shared_mesh_index,
+            world,
+        }))
     }
 
     fn validate_canonical_count(

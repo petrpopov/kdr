@@ -189,6 +189,180 @@ fn fixture_with_static_floor_basis() -> Vec<u8> {
     writer.into_bytes()
 }
 
+fn placement_payload(
+    properties: &[(&str, &str)],
+    mesh_index: u32,
+    world: [f32; 16],
+    tail: usize,
+) -> Vec<u8> {
+    let mut writer = ObinStream::new();
+    writer.write_u32(properties.len() as u32);
+    for (key, value) in properties {
+        writer.write_cstr(key);
+        writer.write_cstr(value);
+    }
+    writer.write_u32(mesh_index);
+    for value in world {
+        writer.write_bytes(&value.to_le_bytes());
+    }
+    writer.write_bytes(&vec![0xA5; tail]);
+    writer.into_bytes()
+}
+
+fn fixture_with_object(payload: Vec<u8>) -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("conditions", 0, vec![], vec![]),
+            entry("basis", 0, vec![], vec![]),
+            entry(
+                "floors",
+                1,
+                vec![],
+                vec![entry(
+                    "floor1",
+                    1,
+                    vec![],
+                    vec![entry(
+                        "object",
+                        1,
+                        vec![],
+                        vec![entry("StaticObj", 0, payload, vec![])],
+                    )],
+                )],
+            ),
+            entry("grass", 0, vec![], vec![]),
+            entry("objects", 0, vec![], vec![]),
+        ],
+    );
+    let transient = entry(
+        "transient",
+        1,
+        vec![],
+        vec![entry(
+            "floors",
+            1,
+            vec![],
+            vec![entry(
+                "floor1",
+                1,
+                vec![],
+                vec![entry(
+                    "basis",
+                    1,
+                    vec![],
+                    vec![entry("mesh", 0, repository(), vec![])],
+                )],
+            )],
+        )],
+    );
+    let root = entry("root", 1, vec![], vec![general, transient]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(1);
+    writer.write_u32(0);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
+fn identity() -> [f32; 16] {
+    [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]
+}
+
+#[test]
+fn parses_exact_static_object_placement_from_floor_object_path() {
+    let mut world = identity();
+    world[12..15].copy_from_slice(&[12.0, -3.0, 7.5]);
+    let bytes = fixture_with_object(placement_payload(&[("class", "static")], 0, world, 44));
+
+    let doc = LevelDocument::parse("placement", &bytes).expect("static placement");
+    assert_eq!(doc.object_placements.len(), 1);
+    let placement = &doc.object_placements[0];
+    assert_eq!(
+        placement.path,
+        "root/general/floors/floor1/object/StaticObj"
+    );
+    assert_eq!(placement.shared_mesh_index, 0);
+    assert_eq!(placement.world.0, world);
+}
+
+#[test]
+fn preserves_long_tail_object_section_without_renderable_static_placement() {
+    let bytes = fixture_with_object(placement_payload(&[], 0, identity(), 45));
+    let doc = LevelDocument::parse("long-tail", &bytes).expect("known deferred payload");
+
+    assert!(doc.object_placements.is_empty());
+    assert!(doc
+        .sections
+        .iter()
+        .any(|section| section.path == "root/general/floors/floor1/object/StaticObj"));
+}
+
+#[test]
+fn rejects_short_static_object_remainder_after_valid_properties() {
+    let bytes = fixture_with_object(placement_payload(&[], 0, identity(), 43));
+    let error = LevelDocument::parse("short-tail", &bytes).expect_err("111-byte remainder");
+
+    assert_eq!(error.level, "short-tail");
+    assert_eq!(error.section, "root/general/floors/floor1/object/StaticObj");
+    assert!(matches!(
+        error.kind,
+        LevelErrorKind::Truncated {
+            needed: 112,
+            remaining: 111
+        }
+    ));
+}
+
+#[test]
+fn rejects_malformed_nonfinite_and_oob_static_object_placements_with_context() {
+    let malformed = fixture_with_object(vec![1, 0, 0, 0, b'k']);
+    let error = LevelDocument::parse("malformed", &malformed).expect_err("truncated property");
+    assert_eq!(error.section, "root/general/floors/floor1/object/StaticObj");
+    assert!(matches!(error.kind, LevelErrorKind::Truncated { .. }));
+
+    let mut nonfinite = identity();
+    nonfinite[0] = f32::NAN;
+    let error = LevelDocument::parse(
+        "nonfinite",
+        &fixture_with_object(placement_payload(&[], 0, nonfinite, 44)),
+    )
+    .expect_err("non-finite transform");
+    assert!(matches!(
+        error.kind,
+        LevelErrorKind::NonFiniteObjectTransform
+    ));
+
+    let error = LevelDocument::parse(
+        "oob",
+        &fixture_with_object(placement_payload(&[], 1, identity(), 44)),
+    )
+    .expect_err("shared mesh index outside repository");
+    assert!(matches!(
+        error.kind,
+        LevelErrorKind::ObjectMeshIndexOutOfBounds {
+            index: 1,
+            available: 1
+        }
+    ));
+}
+
 #[test]
 fn parses_complete_archive_with_meshes_and_deferred_sections() {
     let bytes = valid_fixture();

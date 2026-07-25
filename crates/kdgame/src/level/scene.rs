@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
-use vis_mesh::geometry::{obb_union, Obb3};
+use vis_mesh::geometry::{mat_mul, obb_transform, obb_union, Obb3};
 use vis_mesh::RenderMesh;
 use winit::keyboard::KeyCode;
 
@@ -166,7 +166,7 @@ impl GameScene {
             .map_err(GameLoadError::Trace)?;
         let mut assembly = assemble_static_level(
             &assets,
-            document.static_meshes.iter().map(|mesh| mesh.render_mesh()),
+            project_static_and_placed_meshes(&document),
             &shader,
         )?;
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
@@ -186,8 +186,9 @@ impl GameScene {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
         eprintln!(
-            "kdr level {level_name}: static_repos={} pieces={} triangles={} materials={} textures={} fallback={}",
+            "kdr level {level_name}: static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
             document.static_meshes.len(),
+            document.object_placements.len(),
             assembly.prepared.draws.len(),
             assembly.triangle_count,
             assembly.material_count,
@@ -244,6 +245,32 @@ impl GameScene {
         self.gpu_error = Some(error.to_string());
         clear_error_frame(frame);
     }
+}
+
+/// Projects M2 world geometry.  A level's transient floor-basis meshes are already in world
+/// coordinates; the safe object subset instances `shared_meshes` with its row-vector placement.
+fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh> {
+    let mut renders = Vec::with_capacity(
+        document
+            .static_meshes
+            .len()
+            .saturating_add(document.object_placements.len()),
+    );
+    renders.extend(document.static_meshes.iter().map(|mesh| mesh.render_mesh()));
+    for placement in &document.object_placements {
+        // `LevelDocument` bounds-checks the index while parsing.  Keep this defensive guard so a
+        // manually assembled public document cannot make scene projection panic.
+        let Some(mesh) = document.shared_meshes.get(placement.shared_mesh_index) else {
+            continue;
+        };
+        let mut render = mesh.render_mesh();
+        for piece in &mut render.pieces {
+            piece.world = mat_mul(&piece.world, &placement.world);
+        }
+        render.bounds = obb_transform(&render.bounds, &placement.world);
+        renders.push(render);
+    }
+    renders
 }
 
 fn load_level_shader_or_fallback(
@@ -504,8 +531,66 @@ fn clear_error_frame(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vis::algebra::{Matrix3, Point2, Point3};
+    use crate::level::document::ObjectPlacement;
+    use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
+    use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::{RenderMesh, RenderPiece};
+
+    fn identity() -> Matrix3 {
+        Matrix3([
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ])
+    }
+
+    #[test]
+    fn projects_shared_mesh_at_static_object_world_with_row_vector_composition() {
+        let mut placement_world = identity();
+        placement_world.0[12] = 4.0;
+        let mesh = Mesh {
+            name: "shared".into(),
+            nodes: vec![MeshNode {
+                name: "root".into(),
+                parent: None,
+                rest_rotation: Quaternion([0.0, 0.0, 0.0, 1.0]),
+                rest_translation: Vector3([2.0, 0.0, 0.0]),
+                pre_rotate: identity(),
+                pre_translate: identity(),
+                post_transform: identity(),
+            }],
+            materials: vec![],
+            poly_groups: vec![],
+            raw_pieces: vec![RawPiece {
+                name: "triangle".into(),
+                node_index: 0,
+                material_index: u32::MAX,
+                vertices: vec![
+                    Point3([0.0, 0.0, 0.0]),
+                    Point3([1.0, 0.0, 0.0]),
+                    Point3([0.0, 1.0, 0.0]),
+                ],
+                normals: vec![],
+                tex_coords: vec![Point2([0.0, 0.0]); 3],
+                indices: vec![0, 1, 2],
+            }],
+        };
+        let document = LevelDocument {
+            shared_meshes: vec![mesh],
+            static_meshes: vec![],
+            object_placements: vec![ObjectPlacement {
+                path: "root/general/floors/floor1/object/StaticObj".into(),
+                shared_mesh_index: 0,
+                world: placement_world,
+            }],
+            sections: vec![],
+            consumed: 0,
+        };
+
+        let renders = project_static_and_placed_meshes(&document);
+        assert_eq!(renders.len(), 1);
+        assert_eq!(renders[0].pieces[0].world.0[12], 6.0);
+        assert_eq!(renders[0].bounds.center[0], 6.5);
+        assert_eq!(renders[0].bounds.half[0], 0.5);
+    }
 
     #[test]
     fn missing_level_shader_uses_empty_material_set_and_reports_it() {
