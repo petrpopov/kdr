@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
-use vis_mesh::geometry::{mat_mul, obb_transform, obb_union, Obb3};
+use vis_mesh::geometry::{mat_mul, obb_from_points, obb_transform, obb_union, Obb3};
 use vis_mesh::RenderMesh;
 use winit::keyboard::KeyCode;
 
@@ -248,7 +248,8 @@ impl GameScene {
 }
 
 /// Projects M2 world geometry.  A level's transient floor-basis meshes are already in world
-/// coordinates; the safe object subset instances `shared_meshes` with its row-vector placement.
+/// coordinates; the safe object subset instances `shared_meshes` by applying its serialized
+/// row-vector placement in map space before the shared asset's root transform.
 fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh> {
     let mut renders = Vec::with_capacity(
         document
@@ -264,10 +265,15 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh>
             continue;
         };
         let mut render = mesh.render_mesh();
+        let mut bounds = Obb3::empty();
         for piece in &mut render.pieces {
-            piece.world = mat_mul(&piece.world, &placement.world);
+            piece.world = mat_mul(&placement.world, &piece.world);
+            bounds = obb_union(
+                &bounds,
+                &obb_transform(&obb_from_points(&piece.positions), &piece.world),
+            );
         }
-        render.bounds = obb_transform(&render.bounds, &placement.world);
+        render.bounds = bounds;
         renders.push(render);
     }
     renders
@@ -543,19 +549,25 @@ mod tests {
     }
 
     #[test]
-    fn projects_shared_mesh_at_static_object_world_with_row_vector_composition() {
-        let mut placement_world = identity();
-        placement_world.0[12] = 4.0;
+    fn projects_serialized_object_placement_before_non_commuting_shared_root_world() {
+        let placement_world = Matrix3([
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 4.0, 5.0, 6.0, 1.0,
+        ]);
+        // Shared assets often contain this coordinate-system conversion at their root.  Applying
+        // the serialized placement after it would leave the placement translation unconverted.
+        let shared_root_world = Matrix3([
+            1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 10.0, 20.0, 30.0, 1.0,
+        ]);
         let mesh = Mesh {
             name: "shared".into(),
             nodes: vec![MeshNode {
                 name: "root".into(),
                 parent: None,
                 rest_rotation: Quaternion([0.0, 0.0, 0.0, 1.0]),
-                rest_translation: Vector3([2.0, 0.0, 0.0]),
+                rest_translation: Vector3([0.0, 0.0, 0.0]),
                 pre_rotate: identity(),
                 pre_translate: identity(),
-                post_transform: identity(),
+                post_transform: shared_root_world,
             }],
             materials: vec![],
             poly_groups: vec![],
@@ -565,8 +577,8 @@ mod tests {
                 material_index: u32::MAX,
                 vertices: vec![
                     Point3([0.0, 0.0, 0.0]),
-                    Point3([1.0, 0.0, 0.0]),
-                    Point3([0.0, 1.0, 0.0]),
+                    Point3([2.0, 0.0, 0.0]),
+                    Point3([0.0, 4.0, 0.0]),
                 ],
                 normals: vec![],
                 tex_coords: vec![Point2([0.0, 0.0]); 3],
@@ -587,9 +599,12 @@ mod tests {
 
         let renders = project_static_and_placed_meshes(&document);
         assert_eq!(renders.len(), 1);
-        assert_eq!(renders[0].pieces[0].world.0[12], 6.0);
-        assert_eq!(renders[0].bounds.center[0], 6.5);
-        assert_eq!(renders[0].bounds.half[0], 0.5);
+        assert_eq!(
+            renders[0].pieces[0].world,
+            mat_mul(&placement_world, &shared_root_world)
+        );
+        assert_eq!(renders[0].bounds.center, [15.0, 13.0, 24.0]);
+        assert_eq!(renders[0].bounds.half, [1.0, 2.0, 0.0]);
     }
 
     #[test]
