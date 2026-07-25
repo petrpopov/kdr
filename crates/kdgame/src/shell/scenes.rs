@@ -1,6 +1,7 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::menu::{Screen, Widget, WidgetKind};
+use crate::level::scene::GameScene;
 pub use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
@@ -16,7 +17,12 @@ use video::Openh264Source;
 pub struct FilmScene {
     current: VideoWidget,
     queue: VecDeque<Box<dyn FrameSource>>,
-    next: Option<SceneNode>,
+    next: Option<FilmNext>,
+}
+
+enum FilmNext {
+    Ready(SceneNode),
+    Deferred(Box<dyn FnOnce() -> SceneNode>),
 }
 
 impl FilmScene {
@@ -29,7 +35,25 @@ impl FilmScene {
         Self {
             current: VideoWidget::new(first, (0, 0, 800, 600)),
             queue: sources.into(),
-            next: Some(next),
+            next: Some(FilmNext::Ready(next)),
+        }
+    }
+
+    /// Defers a potentially expensive route target (such as CPU level preparation) until every
+    /// intro film has completed or been skipped. The factory is consumed exactly once.
+    pub fn from_sources_deferred<F>(mut sources: Vec<Box<dyn FrameSource>>, next: F) -> Self
+    where
+        F: FnOnce() -> SceneNode + 'static,
+    {
+        assert!(
+            !sources.is_empty(),
+            "FilmScene requires at least one video source"
+        );
+        let first = sources.remove(0);
+        Self {
+            current: VideoWidget::new(first, (0, 0, 800, 600)),
+            queue: sources.into(),
+            next: Some(FilmNext::Deferred(Box::new(next))),
         }
     }
 
@@ -39,11 +63,17 @@ impl FilmScene {
                 self.current = VideoWidget::new(source, (0, 0, 800, 600));
                 SceneCmd::Redraw
             }
-            None => SceneCmd::Switch(
-                self.next
+            None => {
+                let next = match self
+                    .next
                     .take()
-                    .expect("FilmScene advanced after switching away"),
-            ),
+                    .expect("FilmScene advanced after switching away")
+                {
+                    FilmNext::Ready(scene) => scene,
+                    FilmNext::Deferred(factory) => factory(),
+                };
+                SceneCmd::Switch(next)
+            }
         }
     }
 }
@@ -86,7 +116,6 @@ pub struct MenuScene {
     videos: Vec<VideoWidget>,
     hotspots: Vec<Hotspot<MenuAction>>,
     mouse: (i32, i32),
-    into_game_stub: bool,
 }
 
 impl MenuScene {
@@ -99,7 +128,6 @@ impl MenuScene {
             videos: Vec::new(),
             hotspots: Vec::new(),
             mouse: (0, 0),
-            into_game_stub: false,
         };
         scene.load_active();
         scene
@@ -182,11 +210,13 @@ impl MenuScene {
                 }
             }
             Transition::Quit => SceneCmd::Quit,
-            Transition::IntoGame => {
-                self.into_game_stub = true;
-                eprintln!("kdr: would load level h_house (gameplay is Milestone 2)");
-                SceneCmd::Redraw
-            }
+            Transition::IntoGame => match GameScene::start_level(&self.assets) {
+                Ok(level) => SceneCmd::Switch(GameScene::load_node(self.assets.clone(), &level)),
+                Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
+                    self.assets.clone(),
+                    error.to_string(),
+                )),
+            },
             Transition::None => SceneCmd::Continue,
         }
     }
@@ -243,7 +273,7 @@ impl Scene for MenuScene {
         }
     }
 
-    fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
+    fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
         canvas.blit_opaque(&self.background, 0, 0);
         for (image, x, y) in &self.static_images {
@@ -256,16 +286,6 @@ impl Scene for MenuScene {
             if let Some(image) = hotspot.image() {
                 canvas.blit_alpha(image, hotspot.rect.l, hotspot.rect.t);
             }
-        }
-        if self.into_game_stub {
-            ctx.text.draw_str(
-                &mut canvas,
-                220,
-                565,
-                "Gameplay starts in Milestone 2",
-                18.0,
-                0xFFFF_FFFF,
-            );
         }
         canvas
     }
@@ -420,6 +440,16 @@ mod tests {
     }
 
     #[test]
+    fn new_game_load_error_switches_to_canvas_diagnostic() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu");
+        assert!(matches!(
+            menu.act(MenuAction::NewGame),
+            SceneCmd::Switch(SceneNode::Canvas(_))
+        ));
+    }
+
+    #[test]
     fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
@@ -452,5 +482,44 @@ mod tests {
             film.tick(Duration::from_millis(100), &mut ctx),
             SceneCmd::Switch(_)
         ));
+    }
+
+    #[test]
+    fn deferred_film_target_is_created_once_only_after_the_final_film() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let factory_calls = calls.clone();
+        let mut film = FilmScene::from_sources_deferred(
+            vec![Box::new(OneFrame), Box::new(OneFrame)],
+            move || {
+                factory_calls.set(factory_calls.get() + 1);
+                SceneNode::Canvas(Box::new(EmptyScene))
+            },
+        );
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        assert_eq!(
+            calls.get(),
+            0,
+            "construction must not load the route target"
+        );
+        assert!(matches!(
+            film.tick(Duration::from_millis(100), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(
+            calls.get(),
+            0,
+            "intermediate films must not load the route target"
+        );
+        assert!(matches!(
+            film.tick(Duration::from_millis(100), &mut ctx),
+            SceneCmd::Switch(SceneNode::Canvas(_))
+        ));
+        assert_eq!(calls.get(), 1, "final film creates the target exactly once");
     }
 }

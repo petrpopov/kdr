@@ -1,0 +1,509 @@
+//! CPU-first level loading and the direct-wgpu game scene.
+
+use super::assets::{AssetError, DecodedTexture};
+use super::camera::{Camera, CameraInput};
+use super::document::{LevelDocument, LevelError};
+use super::gpu::{GpuError, GpuLevel, PreparedLevel};
+use super::shader::{ShaderError, ShaderFile};
+use crate::shell::scenes::MenuScene;
+use crate::shell::Assets;
+use skin_ui::raster::Canvas;
+use skin_ui::scene::{
+    CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
+    UiWheelDelta,
+};
+use std::collections::BTreeSet;
+use std::fmt;
+use std::rc::Rc;
+use std::time::Duration;
+use vis_mesh::geometry::{obb_union, Obb3};
+use vis_mesh::RenderMesh;
+use winit::keyboard::KeyCode;
+
+/// A contextual failure while constructing CPU-only data for a level scene.
+#[derive(Debug)]
+pub enum GameLoadError {
+    Asset(AssetError),
+    Document(LevelError),
+    Shader { level: String, source: ShaderError },
+    Prepare(GpuError),
+}
+
+impl fmt::Display for GameLoadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asset(error) => error.fmt(formatter),
+            Self::Document(error) => error.fmt(formatter),
+            Self::Shader { level, source } => {
+                write!(formatter, "level {level:?} shader parse failed: {source}")
+            }
+            Self::Prepare(error) => write!(formatter, "level render preparation failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for GameLoadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Asset(error) => Some(error),
+            Self::Document(error) => Some(error),
+            Self::Shader { source, .. } => Some(source),
+            Self::Prepare(error) => Some(error),
+        }
+    }
+}
+
+#[derive(Default)]
+struct PressedKeys {
+    forward: bool,
+    backward: bool,
+    left: bool,
+    right: bool,
+    up: bool,
+    down: bool,
+}
+
+impl PressedKeys {
+    fn input(&self) -> CameraInput {
+        CameraInput {
+            forward: self.forward,
+            backward: self.backward,
+            left: self.left,
+            right: self.right,
+            up: self.up,
+            down: self.down,
+        }
+    }
+
+    fn set(&mut self, code: KeyCode, pressed: bool) {
+        match code {
+            KeyCode::KeyW => self.forward = pressed,
+            KeyCode::KeyS => self.backward = pressed,
+            KeyCode::KeyA => self.left = pressed,
+            KeyCode::KeyD => self.right = pressed,
+            KeyCode::KeyE => self.up = pressed,
+            KeyCode::KeyQ => self.down = pressed,
+            _ => {}
+        }
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
+pub struct GameScene {
+    assets: Rc<Assets>,
+    level_name: String,
+    prepared: PreparedLevel,
+    camera: Camera,
+    pressed: PressedKeys,
+    captured: bool,
+    gpu: Option<GpuLevel>,
+    gpu_error: Option<String>,
+}
+
+struct StaticAssembly {
+    prepared: PreparedLevel,
+    diagnostics: BTreeSet<String>,
+    material_count: usize,
+    fallback_count: usize,
+    triangle_count: usize,
+}
+
+impl GameScene {
+    /// Reads and validates the data-selected start level without inventing a fallback map.
+    pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
+        assets.start_level()
+    }
+
+    /// Loads a complete level document and render preparation without touching a wgpu device.
+    pub fn load(assets: Rc<Assets>, level_name: &str) -> Result<Self, GameLoadError> {
+        let level_bytes = assets
+            .level_bytes(level_name)
+            .map_err(GameLoadError::Asset)?;
+        let document =
+            LevelDocument::parse(level_name, &level_bytes).map_err(GameLoadError::Document)?;
+        let mut diagnostics = BTreeSet::new();
+        let shader = load_level_shader_or_fallback(&assets, level_name, &mut diagnostics)?;
+        let mut assembly = assemble_static_level(
+            &assets,
+            document.meshes.iter().map(|mesh| mesh.render_mesh()),
+            &shader,
+        )?;
+        diagnostics.append(&mut assembly.diagnostics);
+        for diagnostic in diagnostics {
+            eprintln!("kdr level {level_name}: {diagnostic}");
+        }
+        eprintln!(
+            "kdr level {level_name}: repos={} pieces={} triangles={} materials={} textures={} fallback={}",
+            document.meshes.len(),
+            assembly.prepared.draws.len(),
+            assembly.triangle_count,
+            assembly.material_count,
+            assembly.prepared.textures.len(),
+            assembly.fallback_count,
+        );
+        let camera = Camera::from_bounds(&assembly.prepared.bounds);
+        Ok(Self {
+            assets,
+            level_name: level_name.to_owned(),
+            prepared: assembly.prepared,
+            camera,
+            pressed: PressedKeys::default(),
+            captured: false,
+            gpu: None,
+            gpu_error: None,
+        })
+    }
+
+    #[must_use]
+    pub fn prepared(&self) -> &PreparedLevel {
+        &self.prepared
+    }
+
+    #[must_use]
+    pub fn camera(&self) -> &Camera {
+        &self.camera
+    }
+
+    /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
+    pub fn diagnostic_node(assets: Rc<Assets>, message: impl Into<String>) -> SceneNode {
+        SceneNode::Canvas(Box::new(DiagnosticScene {
+            assets,
+            message: message.into(),
+        }))
+    }
+
+    /// Converts a direct load failure into the required Canvas error scene.
+    pub fn load_node(assets: Rc<Assets>, level_name: &str) -> SceneNode {
+        match Self::load(assets.clone(), level_name) {
+            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
+            Err(error) => Self::diagnostic_node(assets, error.to_string()),
+        }
+    }
+
+    fn gpu_failure(&mut self, error: GpuError, frame: &mut GpuFrame<'_>) {
+        self.gpu_error = Some(error.to_string());
+        clear_error_frame(frame);
+    }
+}
+
+fn load_level_shader_or_fallback(
+    assets: &Assets,
+    level_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Result<ShaderFile, GameLoadError> {
+    match assets.level_shader_bytes(level_name) {
+        Ok(bytes) => ShaderFile::parse_bytes(&bytes).map_err(|source| GameLoadError::Shader {
+            level: level_name.to_owned(),
+            source,
+        }),
+        Err(AssetError::Missing { logical }) => {
+            diagnostics.insert(format!(
+                "missing shader {logical:?}; using empty material set"
+            ));
+            Ok(ShaderFile::default())
+        }
+        Err(error) => Err(GameLoadError::Asset(error)),
+    }
+}
+
+fn assemble_static_level<I>(
+    assets: &Assets,
+    render_meshes: I,
+    shader: &ShaderFile,
+) -> Result<StaticAssembly, GameLoadError>
+where
+    I: IntoIterator<Item = RenderMesh>,
+{
+    let mut pieces = Vec::new();
+    let mut bounds = Obb3::empty();
+    let mut diagnostics = BTreeSet::new();
+    let mut material_count = 0_usize;
+    let mut fallback_count = 0_usize;
+    let mut triangle_count = 0_usize;
+    for render in render_meshes {
+        bounds = obb_union(&bounds, &render.bounds);
+        for piece in render.pieces {
+            triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
+            let material = piece
+                .material_name
+                .as_deref()
+                .and_then(|name| shader.definition(name))
+                .and_then(|definition| definition.base_material());
+            let (texture_key, texture, uv_scale) = match material {
+                Some(material) => {
+                    material_count = material_count.saturating_add(1);
+                    match assets.texture_rgba(&material.texture) {
+                        Ok(texture) => (material.texture, texture, material.uv_scale),
+                        Err(error) => {
+                            fallback_count = fallback_count.saturating_add(1);
+                            diagnostics.insert(format!("texture error: {error}"));
+                            (
+                                "__kdr_checkerboard__".to_owned(),
+                                DecodedTexture::checkerboard(),
+                                material.uv_scale,
+                            )
+                        }
+                    }
+                }
+                None => {
+                    fallback_count = fallback_count.saturating_add(1);
+                    let name = piece.material_name.as_deref().unwrap_or("<none>");
+                    diagnostics.insert(format!("no usable base material {name:?}"));
+                    (
+                        "__kdr_checkerboard__".to_owned(),
+                        DecodedTexture::checkerboard(),
+                        [1.0, 1.0],
+                    )
+                }
+            };
+            pieces.push((piece, texture_key, texture, uv_scale));
+        }
+    }
+    let prepared = PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+    Ok(StaticAssembly {
+        prepared,
+        diagnostics,
+        material_count,
+        fallback_count,
+        triangle_count,
+    })
+}
+
+impl GpuScene for GameScene {
+    fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
+        if let Some(error) = self.gpu_error.take() {
+            self.captured = false;
+            return SceneCmd::Switch(Self::diagnostic_node(
+                self.assets.clone(),
+                format!("level {:?} GPU error: {error}", self.level_name),
+            ));
+        }
+        self.camera.update(self.pressed.input(), dt.as_secs_f32());
+        SceneCmd::Redraw
+    }
+
+    fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
+        match event {
+            UiEvent::Key {
+                code,
+                state,
+                repeat: _,
+            } => {
+                let pressed = state == UiElementState::Pressed;
+                self.pressed.set(code, pressed);
+                if pressed && code == KeyCode::KeyR {
+                    self.camera.reset();
+                }
+                if pressed && code == KeyCode::Escape {
+                    self.captured = false;
+                    self.pressed.clear();
+                    return SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
+                        self.assets.clone(),
+                        "MainMenu",
+                    ))));
+                }
+                SceneCmd::Redraw
+            }
+            UiEvent::MouseButton {
+                state: UiElementState::Pressed,
+                ..
+            } => {
+                self.captured = true;
+                SceneCmd::Redraw
+            }
+            UiEvent::RelativeMouseMotion { delta } if self.captured => {
+                let (x, y) = delta;
+                if x.is_finite() && y.is_finite() {
+                    self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
+                }
+                SceneCmd::Redraw
+            }
+            UiEvent::Wheel(delta) => {
+                let units = match delta {
+                    UiWheelDelta::Lines(_, y) => y,
+                    UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
+                };
+                self.camera.adjust_speed_from_wheel(units);
+                SceneCmd::Redraw
+            }
+            UiEvent::Focused(false) => {
+                self.captured = false;
+                self.pressed.clear();
+                SceneCmd::Redraw
+            }
+            UiEvent::Close => SceneCmd::Quit,
+            _ => SceneCmd::Continue,
+        }
+    }
+
+    fn render(&mut self, _ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+        if self.gpu_error.is_some() {
+            clear_error_frame(frame);
+            return;
+        }
+        if self.gpu.is_none() {
+            match GpuLevel::create(frame, &self.prepared) {
+                Ok(gpu) => self.gpu = Some(gpu),
+                Err(error) => {
+                    self.gpu_failure(error, frame);
+                    return;
+                }
+            }
+        }
+        if let Some(gpu) = &mut self.gpu {
+            if let Err(error) = gpu.render(frame, &self.prepared, &self.camera) {
+                self.gpu_failure(error, frame);
+            }
+        }
+    }
+
+    fn cursor_mode(&self) -> CursorMode {
+        if self.captured {
+            CursorMode::Captured
+        } else {
+            CursorMode::Released
+        }
+    }
+}
+
+struct DiagnosticScene {
+    assets: Rc<Assets>,
+    message: String,
+}
+
+impl Scene for DiagnosticScene {
+    fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
+        match event {
+            UiEvent::Key {
+                state: UiElementState::Pressed,
+                ..
+            }
+            | UiEvent::MouseDown
+            | UiEvent::MouseButton {
+                state: UiElementState::Pressed,
+                ..
+            } => SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
+                self.assets.clone(),
+                "MainMenu",
+            )))),
+            UiEvent::Close => SceneCmd::Quit,
+            _ => SceneCmd::Continue,
+        }
+    }
+
+    fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
+        let mut canvas = Canvas::new(800, 600);
+        ctx.text
+            .draw_str(&mut canvas, 32, 48, "Level load error", 28.0, 0xFFFF_6060);
+        for (line, text) in self.message.lines().enumerate() {
+            ctx.text.draw_str(
+                &mut canvas,
+                32,
+                96 + line as i32 * 24,
+                text,
+                16.0,
+                0xFFFF_FFFF,
+            );
+        }
+        ctx.text.draw_str(
+            &mut canvas,
+            32,
+            560,
+            "Back (any key or mouse button)",
+            18.0,
+            0xFFFF_FFFF,
+        );
+        canvas
+    }
+}
+
+fn clear_error_frame(frame: &mut GpuFrame<'_>) {
+    let _pass = frame
+        .encoder
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("level GPU error clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: frame.color,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.65,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            occlusion_query_set: None,
+            timestamp_writes: None,
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vis::algebra::{Matrix3, Point2, Point3};
+    use vis_mesh::{RenderMesh, RenderPiece};
+
+    #[test]
+    fn missing_level_shader_uses_empty_material_set_and_reports_it() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-missing-level-shader"));
+        let mut diagnostics = BTreeSet::new();
+        let shader = load_level_shader_or_fallback(&assets, "fixture", &mut diagnostics)
+            .expect("a missing shader file is a resource fallback");
+
+        assert!(shader.definitions.is_empty());
+        assert_eq!(
+            diagnostics,
+            BTreeSet::from([
+                "missing shader \"shaders/fixture.shader\"; using empty material set".to_owned()
+            ])
+        );
+    }
+
+    #[test]
+    fn empty_shader_assembles_missing_material_as_checkerboard_with_diagnostic() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-empty-shader-assembly"));
+        let piece = RenderPiece {
+            name: "fixture-piece".to_owned(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            indices: vec![0, 1, 2],
+            material_name: Some("missing/material".to_owned()),
+            world: Matrix3([
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ]),
+        };
+        let assembly = assemble_static_level(
+            &assets,
+            vec![RenderMesh {
+                pieces: vec![piece],
+                bounds: Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            }],
+            &ShaderFile::default(),
+        )
+        .expect("missing shader material is a render fallback");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        assert_eq!(
+            assembly.prepared.textures.as_ref(),
+            [DecodedTexture::checkerboard()]
+        );
+        assert_eq!(assembly.fallback_count, 1);
+        assert_eq!(
+            assembly.diagnostics,
+            BTreeSet::from(["no usable base material \"missing/material\"".to_owned()])
+        );
+    }
+}

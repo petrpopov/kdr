@@ -4,4 +4,5 @@ pub mod assets;
 pub mod camera;
 pub mod document;
 pub mod gpu;
+pub mod scene;
 pub mod shader;

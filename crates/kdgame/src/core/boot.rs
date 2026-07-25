@@ -6,10 +6,28 @@ use crate::core::cli::LaunchOptions;
 /// Faithful film sequence (logical names; the shell maps name → transcoded file).
 pub const FILM_SEQUENCE: [&str; 3] = ["pub_logo", "mist_logo", "intro"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The requested game-entry target.  Save-game restoration remains deliberately distinct from a
+/// normal direct level: M8 owns its implementation and must never be mistaken for a loaded map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameRoute {
+    DirectLevel(String),
+    DeferredLoad(String),
+}
+
+impl GameRoute {
+    #[must_use]
+    pub fn diagnostic(&self) -> String {
+        match self {
+            Self::DirectLevel(level) => format!("level {level:?} could not be loaded"),
+            Self::DeferredLoad(save) => format!("save loading (-load {save}) is deferred to M8"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
     MainMenu,
-    IntoGame,
+    IntoGame(GameRoute),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,8 +43,10 @@ impl BootPlan {
         } else {
             FILM_SEQUENCE.to_vec()
         };
-        let route = if o.level.is_some() || o.load.is_some() {
-            Route::IntoGame
+        let route = if let Some(level) = &o.level {
+            Route::IntoGame(GameRoute::DirectLevel(level.clone()))
+        } else if let Some(save) = &o.load {
+            Route::IntoGame(GameRoute::DeferredLoad(save.clone()))
         } else {
             Route::MainMenu
         };
@@ -96,10 +116,16 @@ mod tests {
     fn level_or_load_routes_into_game() {
         let mut o = opts();
         o.level = Some("h_house".into());
-        assert_eq!(BootPlan::from(&o).route, Route::IntoGame);
+        assert_eq!(
+            BootPlan::from(&o).route,
+            Route::IntoGame(GameRoute::DirectLevel("h_house".into()))
+        );
         let mut o2 = opts();
         o2.load = Some("s1".into());
-        assert_eq!(BootPlan::from(&o2).route, Route::IntoGame);
+        assert_eq!(
+            BootPlan::from(&o2).route,
+            Route::IntoGame(GameRoute::DeferredLoad("s1".into()))
+        );
     }
     #[test]
     fn default_routes_to_menu() {

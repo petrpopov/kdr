@@ -1,7 +1,8 @@
 //! Boot orchestration: guard → config → boot plan → intro films → main menu.
-use crate::core::boot::{BootPlan, Route};
+use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
 use crate::core::config::SystemConfig;
+use crate::level::scene::GameScene;
 use crate::shell::instance::InstanceGuard;
 use crate::shell::scenes::{FilmScene, MenuScene};
 use crate::shell::Assets;
@@ -35,6 +36,16 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
     }
 }
 
+fn route_scene(assets: Rc<Assets>, route: &Route) -> SceneNode {
+    match route {
+        Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
+        Route::IntoGame(GameRoute::DirectLevel(level)) => GameScene::load_node(assets, level),
+        Route::IntoGame(GameRoute::DeferredLoad(save)) => {
+            GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
+        }
+    }
+}
+
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
     let _instance = match InstanceGuard::acquire() {
@@ -49,13 +60,8 @@ pub fn run() -> i32 {
     let config = SystemConfig::load(&assets.base);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
-    if plan.route == Route::IntoGame {
-        eprintln!("kdr: -level/-load requested; gameplay is Milestone 2 — showing menu");
-    }
-
-    let menu = SceneNode::Canvas(Box::new(MenuScene::open(assets.clone(), "MainMenu")));
     let initial = if plan.films.is_empty() {
-        menu
+        route_scene(assets.clone(), &plan.route)
     } else {
         let sources: Vec<Box<dyn FrameSource>> = plan
             .films
@@ -66,9 +72,22 @@ pub fn run() -> i32 {
             })
             .collect();
         if sources.is_empty() {
-            menu
+            route_scene(assets.clone(), &plan.route)
         } else {
-            SceneNode::Canvas(Box::new(FilmScene::from_sources(sources, menu)))
+            match &plan.route {
+                Route::IntoGame(GameRoute::DirectLevel(level)) => {
+                    let assets = assets.clone();
+                    let level = level.clone();
+                    SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
+                        sources,
+                        move || GameScene::load_node(assets, &level),
+                    )))
+                }
+                _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
+                    sources,
+                    route_scene(assets.clone(), &plan.route),
+                ))),
+            }
         }
     };
 
