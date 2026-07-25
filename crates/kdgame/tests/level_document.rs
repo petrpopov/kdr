@@ -71,7 +71,27 @@ fn fixture_with_counts(
 
     let mut root_children = vec![
         entry("general", 1, vec![], general_children),
-        entry("metadata", 0, vec![], vec![]),
+        entry(
+            "transient",
+            1,
+            vec![],
+            vec![entry(
+                "floors",
+                1,
+                vec![],
+                vec![entry(
+                    "floor1",
+                    1,
+                    vec![],
+                    vec![entry(
+                        "basis",
+                        1,
+                        vec![],
+                        vec![entry("mesh", 0, repository(), vec![])],
+                    )],
+                )],
+            )],
+        ),
     ];
     root_children.extend(
         (0..root_count.saturating_sub(2))
@@ -112,14 +132,85 @@ fn valid_fixture() -> Vec<u8> {
     ])
 }
 
+/// A representative M2 archive: shared meshes are an asset repository, while rendered static
+/// geometry is stored as one `MASCEV04` payload per `transient/floors/*/basis/mesh` path.
+fn fixture_with_static_floor_basis() -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("conditions", 0, vec![], vec![]),
+            entry("basis", 0, vec![], vec![]),
+            entry("lightmap", 0, vec![], vec![]),
+            entry("grass", 0, vec![], vec![]),
+            entry("objects", 0, vec![], vec![]),
+        ],
+    );
+    let transient = entry(
+        "transient",
+        1,
+        vec![],
+        vec![entry(
+            "floors",
+            1,
+            vec![],
+            vec![entry(
+                "floor1",
+                1,
+                vec![],
+                vec![entry(
+                    "basis",
+                    1,
+                    vec![],
+                    vec![entry("mesh", 0, repository(), vec![])],
+                )],
+            )],
+        )],
+    );
+    let root = entry("root", 1, vec![], vec![general, transient]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(1);
+    writer.write_u32(0);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
 #[test]
 fn parses_complete_archive_with_meshes_and_deferred_sections() {
     let bytes = valid_fixture();
     let doc = LevelDocument::parse("fixture", &bytes).expect("valid fixture");
-    assert_eq!(doc.meshes.len(), 2);
+    assert_eq!(doc.shared_meshes.len(), 2);
+    assert_eq!(doc.static_meshes.len(), 1);
     assert!(doc.sections.iter().any(|s| s.path.ends_with("/floors")));
     assert!(doc.sections.iter().any(|s| s.path.ends_with("/objects")));
     assert_eq!(doc.consumed, bytes.len());
+}
+
+#[test]
+fn separates_shared_asset_repositories_from_transient_floor_basis_geometry() {
+    let doc = LevelDocument::parse("fixture", &fixture_with_static_floor_basis())
+        .expect("valid static floor basis fixture");
+
+    assert_eq!(doc.shared_meshes.len(), 1);
+    assert_eq!(doc.static_meshes.len(), 1);
+    assert!(doc
+        .sections
+        .iter()
+        .any(|section| section.path == "root/transient/floors/floor1/basis/mesh"));
 }
 
 #[test]
@@ -366,10 +457,10 @@ fn restores_a_typed_storage_mesh_through_the_outer_document() {
     repo.store(&mut writer, |id| registry.info(id).name.as_str());
     let bytes = fixture(vec![entry("0", 0, writer.into_bytes(), vec![])]);
     let doc = LevelDocument::parse("typed", &bytes).expect("typed mesh document");
-    assert_eq!(doc.meshes.len(), 1);
-    assert_eq!(doc.meshes[0].raw_pieces.len(), 1);
-    assert_eq!(doc.meshes[0].raw_pieces[0].vertices.len(), 3);
-    assert_eq!(doc.meshes[0].raw_pieces[0].indices, vec![0, 1, 2]);
+    assert_eq!(doc.shared_meshes.len(), 1);
+    assert_eq!(doc.shared_meshes[0].raw_pieces.len(), 1);
+    assert_eq!(doc.shared_meshes[0].raw_pieces[0].vertices.len(), 3);
+    assert_eq!(doc.shared_meshes[0].raw_pieces[0].indices, vec![0, 1, 2]);
 }
 
 #[test]
@@ -399,16 +490,16 @@ fn preserves_distinct_raw_non_utf8_section_names() {
 fn rejects_declared_child_expansion_over_document_budget_without_panicking() {
     let mut bytes = valid_fixture();
     let metadata = bytes
-        .windows(b"metadata\0".len())
-        .position(|w| w == b"metadata\0")
+        .windows(b"effects\0".len())
+        .position(|w| w == b"effects\0")
         .unwrap();
-    let count = metadata + b"metadata\0".len() + 8;
+    let count = metadata + b"effects\0".len() + 8;
     bytes[count..count + 4].copy_from_slice(&9_999u32.to_le_bytes());
     let result = std::panic::catch_unwind(|| LevelDocument::parse("fixture", &bytes));
     let error = result
         .expect("budget must not panic")
         .expect_err("expansion limit");
-    assert_eq!(error.section, "root/metadata");
+    assert_eq!(error.section, "root/general/effects");
     assert!(matches!(error.kind, LevelErrorKind::ResourceLimit { .. }));
 }
 

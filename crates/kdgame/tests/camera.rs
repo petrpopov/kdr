@@ -1,5 +1,5 @@
 use glam::{Vec3, Vec4};
-use kdgame::level::camera::{engine_matrix3_to_glam, Camera, CameraInput};
+use kdgame::level::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
 use vis::algebra::Matrix3;
 use vis_mesh::geometry::Obb3;
 
@@ -32,6 +32,43 @@ fn bounds_framed_initial_camera_puts_center_and_every_corner_in_the_viewport() {
             "point {point:?} maps outside the viewport: clip={clip:?}, ndc={ndc:?}"
         );
     }
+}
+
+#[test]
+fn initial_camera_is_elevated_and_obliquely_aimed_at_the_bounds_center() {
+    let bounds = bounds();
+    let camera = Camera::from_bounds(&bounds);
+    let center = Vec3::from_array(bounds.center);
+    let target_direction = (center - camera.position()).normalize();
+
+    assert!(
+        camera.position().z > center.z,
+        "camera must start above the level"
+    );
+    assert!(
+        camera.forward().dot(target_direction) > 0.999,
+        "initial forward vector must aim at bounds center"
+    );
+    assert!(
+        camera.forward().z < 0.0,
+        "initial view must be pitched downward"
+    );
+}
+
+#[test]
+fn explicit_pose_camera_keeps_a_test_view_independent_of_startup_framing() {
+    let pose = CameraPose {
+        position: Vec3::new(0.0, 0.0, 0.0),
+        yaw_radians: 0.0,
+        pitch_radians: 0.0,
+    };
+    let mut camera = Camera::from_pose(&bounds(), pose);
+
+    assert_eq!(camera.pose(), pose);
+    assert_vec3_close(camera.forward(), Vec3::Y);
+    camera.look(0.5, -0.2);
+    camera.reset();
+    assert_eq!(camera.pose(), pose);
 }
 
 #[test]
@@ -120,7 +157,8 @@ fn reset_restores_the_exact_initial_pose() {
 
 #[test]
 fn grounded_engine_axes_are_z_up_y_forward_and_right_handed() {
-    let camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    let mut camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    camera.look(0.0, -camera.pitch_radians());
 
     assert_vec3_close(Camera::WORLD_UP, Vec3::Z);
     assert_vec3_close(camera.forward(), Vec3::Y);

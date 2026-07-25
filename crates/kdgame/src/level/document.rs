@@ -1,7 +1,8 @@
 //! Exact reader for the outer recursive `.mllev` archive.
 //!
-//! The `MASCEV04` bytes are repository payloads inside `root/general/shared/mesh/<n>`;
-//! they are never discovered by scanning the enclosing level file.
+//! `root/general/shared/mesh/<n>` holds reusable asset repositories.  Rendered static geometry
+//! instead comes from the declared `root/transient/floors/*/basis/mesh` payloads; neither class
+//! of repository is discovered by scanning the enclosing level file for a magic tag.
 
 use mll_core::io::IbinStream;
 use std::error::Error;
@@ -40,7 +41,11 @@ pub struct SectionRecord {
 /// A fully framed `.mllev` document.
 #[derive(Debug)]
 pub struct LevelDocument {
-    pub meshes: Vec<Mesh>,
+    /// Reusable mesh repositories from `root/general/shared/mesh/<n>`.  M2 retains these for
+    /// future object instancing but deliberately does not render them as level geometry.
+    pub shared_meshes: Vec<Mesh>,
+    /// Static world geometry from `root/transient/floors/*/basis/mesh`, in archive floor order.
+    pub static_meshes: Vec<Mesh>,
     pub sections: Vec<SectionRecord>,
     pub consumed: usize,
 }
@@ -256,6 +261,29 @@ struct MeshPayload<'a> {
     bytes: &'a [u8],
 }
 
+fn is_floor_container(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("root/transient/floors/") else {
+        return false;
+    };
+    !rest.is_empty() && !rest.contains('/')
+}
+
+fn is_floor_basis_container(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("root/transient/floors/") else {
+        return false;
+    };
+    let Some((floor, suffix)) = rest.split_once('/') else {
+        return false;
+    };
+    !floor.is_empty() && suffix == "basis"
+}
+
+#[derive(Clone, Copy)]
+enum MeshTarget {
+    Shared { index: usize },
+    StaticFloorBasis,
+}
+
 #[derive(Default)]
 struct DocumentBudget {
     entries: usize,
@@ -360,13 +388,16 @@ impl DocumentBudget {
 struct Parser<'a> {
     cursor: Cursor<'a>,
     version: (u32, u32),
-    meshes: Vec<Mesh>,
+    shared_meshes: Vec<Mesh>,
+    static_meshes: Vec<Mesh>,
     sections: Vec<SectionRecord>,
     registry: Registry,
     budget: DocumentBudget,
     saw_general: bool,
     saw_shared: bool,
     saw_mesh: bool,
+    saw_transient: bool,
+    saw_transient_floors: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -376,13 +407,16 @@ impl<'a> Parser<'a> {
         Self {
             cursor: Cursor::new(level, bytes),
             version: (0, 0),
-            meshes: Vec::new(),
+            shared_meshes: Vec::new(),
+            static_meshes: Vec::new(),
             sections: Vec::new(),
             registry,
             budget: DocumentBudget::default(),
             saw_general: false,
             saw_shared: false,
             saw_mesh: false,
+            saw_transient: false,
+            saw_transient_floors: false,
         }
     }
 
@@ -438,6 +472,24 @@ impl<'a> Parser<'a> {
                 },
             ));
         }
+        if !self.saw_transient {
+            return Err(self.cursor.error(
+                "root",
+                self.cursor.pos,
+                LevelErrorKind::BadPath {
+                    expected: "root/transient".into(),
+                },
+            ));
+        }
+        if !self.saw_transient_floors || self.static_meshes.is_empty() {
+            return Err(self.cursor.error(
+                "root/transient",
+                self.cursor.pos,
+                LevelErrorKind::BadPath {
+                    expected: "root/transient/floors/*/basis/mesh".into(),
+                },
+            ));
+        }
         if self.cursor.remaining() != 0 {
             return Err(self.cursor.error(
                 "root",
@@ -448,7 +500,8 @@ impl<'a> Parser<'a> {
             ));
         }
         Ok(LevelDocument {
-            meshes: self.meshes,
+            shared_meshes: self.shared_meshes,
+            static_meshes: self.static_meshes,
             sections: self.sections,
             consumed: self.cursor.pos,
         })
@@ -478,7 +531,7 @@ impl<'a> Parser<'a> {
         &mut self,
         parent: &str,
         expected_name: Option<&[u8]>,
-        mesh_index: Option<usize>,
+        mesh_target: Option<MeshTarget>,
         depth: usize,
     ) -> Result<(), LevelError> {
         if depth > MAX_DEPTH {
@@ -544,14 +597,26 @@ impl<'a> Parser<'a> {
         self.budget
             .reserve_children(&path, count_offset, self.cursor.level, child_count)?;
         self.validate_canonical_count(&path, child_count, count_offset)?;
-        if let Some(index) = mesh_index {
-            let expected_name = index.to_string();
-            if name != expected_name {
+        if let Some(target) = mesh_target {
+            if let MeshTarget::Shared { index } = target {
+                let expected_name = index.to_string();
+                if name != expected_name {
+                    return Err(self.cursor.error(
+                        &path,
+                        kind_offset,
+                        LevelErrorKind::BadName {
+                            expected: expected_name,
+                            got: name,
+                        },
+                    ));
+                }
+            }
+            if matches!(target, MeshTarget::StaticFloorBasis) && name != "mesh" {
                 return Err(self.cursor.error(
                     &path,
                     kind_offset,
                     LevelErrorKind::BadName {
-                        expected: expected_name,
+                        expected: "mesh".into(),
                         got: name,
                     },
                 ));
@@ -576,23 +641,36 @@ impl<'a> Parser<'a> {
                     },
                 ));
             }
-            self.restore_mesh_payload(MeshPayload {
-                path: &path,
-                payload_start,
-                bytes: payload,
-            })?;
+            self.restore_mesh_payload(
+                MeshPayload {
+                    path: &path,
+                    payload_start,
+                    bytes: payload,
+                },
+                target,
+            )?;
         }
         self.ensure_possible_count(&path, count_offset, child_count)?;
 
         for index in 0..child_count as usize {
-            let is_mesh = path == "root/general/shared/mesh";
+            let mesh_target = if path == "root/general/shared/mesh" {
+                Some(MeshTarget::Shared { index })
+            } else if is_floor_basis_container(&path) {
+                Some(MeshTarget::StaticFloorBasis)
+            } else {
+                None
+            };
             let expected_child = match (path.as_str(), index) {
                 ("root", 0) => Some(b"general".as_slice()),
+                ("root", 1) => Some(b"transient".as_slice()),
                 ("root/general", 0) => Some(b"shared".as_slice()),
                 ("root/general/shared", 0) => Some(b"mesh".as_slice()),
+                ("root/transient", 0) => Some(b"floors".as_slice()),
+                _ if is_floor_container(&path) && index == 0 => Some(b"basis".as_slice()),
+                _ if is_floor_basis_container(&path) && index == 0 => Some(b"mesh".as_slice()),
                 _ => None,
             };
-            self.read_entry(&path, expected_child, is_mesh.then_some(index), depth + 1)?;
+            self.read_entry(&path, expected_child, mesh_target, depth + 1)?;
         }
         let end = self.cursor.pos;
         self.sections.try_reserve(1).map_err(|_| {
@@ -624,6 +702,7 @@ impl<'a> Parser<'a> {
             "root" => Some(2),
             "root/general" => Some(6),
             "root/general/shared" => Some(1),
+            _ if is_floor_container(path) || is_floor_basis_container(path) => Some(1),
             _ => None,
         };
         if let Some(expected) = expected {
@@ -651,7 +730,12 @@ impl<'a> Parser<'a> {
     ) -> Result<(), LevelError> {
         let canonical = matches!(
             path,
-            "root" | "root/general" | "root/general/shared" | "root/general/shared/mesh"
+            "root"
+                | "root/general"
+                | "root/general/shared"
+                | "root/general/shared/mesh"
+                | "root/transient"
+                | "root/transient/floors"
         );
         if canonical && kind != 1 {
             return Err(self.cursor.error(
@@ -673,16 +757,44 @@ impl<'a> Parser<'a> {
                 },
             ));
         }
+        if is_floor_container(path) || is_floor_basis_container(path) {
+            if kind != 1 {
+                return Err(self.cursor.error(
+                    path,
+                    kind_offset,
+                    LevelErrorKind::BadKind {
+                        expected: 1,
+                        got: kind,
+                    },
+                ));
+            }
+            if payload_size != 0 {
+                return Err(self.cursor.error(
+                    path,
+                    size_offset,
+                    LevelErrorKind::BadCount {
+                        expected: 0,
+                        got: payload_size as u32,
+                    },
+                ));
+            }
+        }
         match path {
             "root/general" => self.saw_general = true,
             "root/general/shared" => self.saw_shared = true,
             "root/general/shared/mesh" => self.saw_mesh = true,
+            "root/transient" => self.saw_transient = true,
+            "root/transient/floors" => self.saw_transient_floors = true,
             _ => {}
         }
         Ok(())
     }
 
-    fn restore_mesh_payload(&mut self, mesh: MeshPayload<'_>) -> Result<(), LevelError> {
+    fn restore_mesh_payload(
+        &mut self,
+        mesh: MeshPayload<'_>,
+        target: MeshTarget,
+    ) -> Result<(), LevelError> {
         let mut stream = IbinStream::new(mesh.bytes);
         let repository =
             Repository::restore(&mut stream, MASCE_TAG, &self.registry).map_err(|error| {
@@ -702,14 +814,20 @@ impl<'a> Parser<'a> {
                 },
             ));
         }
-        self.meshes.try_reserve(1).map_err(|_| {
+        let destination = match target {
+            MeshTarget::Shared { .. } => &mut self.shared_meshes,
+            MeshTarget::StaticFloorBasis => &mut self.static_meshes,
+        };
+        destination.try_reserve(1).map_err(|_| {
             self.cursor.error(
                 mesh.path,
                 mesh.payload_start,
-                LevelErrorKind::Allocation { resource: "meshes" },
+                LevelErrorKind::Allocation {
+                    resource: "mesh repositories",
+                },
             )
         })?;
-        self.meshes.push(Mesh::from_repository(&repository));
+        destination.push(Mesh::from_repository(&repository));
         Ok(())
     }
 }

@@ -42,6 +42,9 @@ impl Camera {
     pub const MIN_SPEED: f32 = 0.25;
     pub const MAX_SPEED: f32 = 4_096.0;
     pub const INITIAL_SPEED: f32 = 12.0;
+    /// Elevated overview is deliberately independent of the level's local transform: the free
+    /// camera still faces engine +Y horizontally and looks down toward the static-bounds center.
+    pub const INITIAL_PITCH_RADIANS: f32 = -core::f32::consts::FRAC_PI_6;
     /// Lower projection aspect bound. This is far outside realistic portrait displays while
     /// preventing `fov_scale / aspect` from overflowing for positive subnormal inputs.
     pub const MIN_ASPECT_RATIO: f32 = 1.0e-3;
@@ -57,10 +60,15 @@ impl Camera {
         // for floating point error and later level geometry that slightly exceeds its OBB.
         let distance = (bounds_radius / (Self::VERTICAL_FOV_RADIANS * 0.5).sin() * 1.1)
             .max(Self::NEAR_PLANE * 4.0);
+        let initial_forward = Vec3::new(
+            0.0,
+            Self::INITIAL_PITCH_RADIANS.cos(),
+            Self::INITIAL_PITCH_RADIANS.sin(),
+        );
         let initial_pose = CameraPose {
-            position: center - Vec3::Y * distance,
+            position: center - initial_forward * distance,
             yaw_radians: 0.0,
-            pitch_radians: 0.0,
+            pitch_radians: Self::INITIAL_PITCH_RADIANS,
         };
         Self {
             pose: initial_pose,
@@ -68,6 +76,28 @@ impl Camera {
             bounds_radius,
             speed: Self::INITIAL_SPEED,
         }
+    }
+
+    /// Creates a bounds-configured camera with a caller-supplied initial pose.  This keeps
+    /// deterministic render harnesses independent of the interactive elevated startup framing;
+    /// non-finite input conservatively falls back to [`Self::from_bounds`].
+    #[must_use]
+    pub fn from_pose(bounds: &Obb3, pose: CameraPose) -> Self {
+        let mut camera = Self::from_bounds(bounds);
+        if pose.position.is_finite()
+            && pose.yaw_radians.is_finite()
+            && pose.pitch_radians.is_finite()
+        {
+            let max_pitch = core::f32::consts::FRAC_PI_2 - Self::PITCH_MARGIN;
+            let pose = CameraPose {
+                position: pose.position,
+                yaw_radians: pose.yaw_radians.rem_euclid(core::f32::consts::TAU),
+                pitch_radians: pose.pitch_radians.clamp(-max_pitch, max_pitch),
+            };
+            camera.pose = pose;
+            camera.initial_pose = pose;
+        }
+        camera
     }
 
     #[must_use]

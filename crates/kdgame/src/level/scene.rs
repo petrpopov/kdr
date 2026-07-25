@@ -166,7 +166,7 @@ impl GameScene {
             .map_err(GameLoadError::Trace)?;
         let mut assembly = assemble_static_level(
             &assets,
-            document.meshes.iter().map(|mesh| mesh.render_mesh()),
+            document.static_meshes.iter().map(|mesh| mesh.render_mesh()),
             &shader,
         )?;
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
@@ -186,8 +186,8 @@ impl GameScene {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
         eprintln!(
-            "kdr level {level_name}: repos={} pieces={} triangles={} materials={} textures={} fallback={}",
-            document.meshes.len(),
+            "kdr level {level_name}: static_repos={} pieces={} triangles={} materials={} textures={} fallback={}",
+            document.static_meshes.len(),
             assembly.prepared.draws.len(),
             assembly.triangle_count,
             assembly.material_count,

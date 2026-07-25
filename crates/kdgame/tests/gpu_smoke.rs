@@ -1,5 +1,5 @@
 use kdgame::level::assets::DecodedTexture;
-use kdgame::level::camera::Camera;
+use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{GpuLevel, GpuVertex, PreparedLevel};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
@@ -42,6 +42,19 @@ fn fixture() -> PreparedLevel {
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
     .unwrap()
+}
+
+/// A deterministic +Y-facing test view.  GPU pixel tests must not depend on the game's
+/// user-facing elevated startup camera.
+fn test_camera(bounds: &Obb3) -> Camera {
+    Camera::from_pose(
+        bounds,
+        CameraPose {
+            position: glam::Vec3::new(0.0, -3.0, 0.0),
+            yaw_radians: 0.0,
+            pitch_radians: 0.0,
+        },
+    )
 }
 
 #[test]
@@ -98,7 +111,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
         return;
     };
     let prepared = fixture();
-    let camera = Camera::from_bounds(&prepared.bounds);
+    let camera = test_camera(&prepared.bounds);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
@@ -326,7 +339,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
         Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
     )
     .unwrap();
-    let camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
     device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
@@ -482,7 +495,7 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         Obb3::aabb([0.0, 4.0, 0.0], [1.0, 0.1, 1.0]),
     )
     .unwrap();
-    let camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
     device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
@@ -555,7 +568,7 @@ fn gpu_level_rejects_same_length_prepared_resource_mutations() {
         return;
     };
     let prepared = two_texture_fixture();
-    let camera = Camera::from_bounds(&prepared.bounds);
+    let camera = test_camera(&prepared.bounds);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,

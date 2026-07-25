@@ -78,11 +78,14 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             bytes.len(),
             "{level}: parser must consume all bytes"
         );
-        assert!(!document.meshes.is_empty(), "{level}: no mesh repositories");
+        assert!(
+            !document.static_meshes.is_empty(),
+            "{level}: no transient floor-basis mesh repositories"
+        );
 
         let mut source_pieces = 0usize;
         let mut source_triangles = 0usize;
-        for mesh in &document.meshes {
+        for mesh in &document.static_meshes {
             for node in &mesh.nodes {
                 assert!(
                     finite(&node.rest_rotation.0)
@@ -123,7 +126,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
 
         // This is the same renderer-neutral projection consumed by GameScene's
         // assembly, checked before it is converted into GPU packets.
-        for mesh in &document.meshes {
+        for mesh in &document.static_meshes {
             let render = mesh.render_mesh();
             assert!(
                 finite(&render.bounds.axes)
@@ -182,13 +185,16 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
         println!(
-            "map={level} bytes={} meshes={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws}",
+            "map={level} bytes={} shared_repos={} static_repos={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
             bytes.len(),
-            document.meshes.len(),
+            document.shared_meshes.len(),
+            document.static_meshes.len(),
             source_pieces,
             triangle_count,
             prepared.draws.len(),
             prepared.textures.len(),
+            prepared.bounds.center,
+            prepared.bounds.half,
         );
 
         // Keep only the next map's working set alive; maps can contain many meshes
