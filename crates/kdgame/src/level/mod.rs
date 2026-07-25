@@ -6,3 +6,4 @@ pub mod document;
 pub mod gpu;
 pub mod scene;
 pub mod shader;
+pub mod trace;

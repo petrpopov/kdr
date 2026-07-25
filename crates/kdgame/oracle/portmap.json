@@ -1,7 +1,7 @@
 {
   "binary": "kdgame.exe",
-  "milestone": "1-boot-menu",
-  "note": "The executable has no export gate; recon targets map to Rust symbols and behavioural verification.",
+  "milestone": "1-boot-menu + 2-static-level-renderer",
+  "note": "The executable has no export gate; recon targets map to Rust symbols and behavioural verification. M2 progress callbacks are grounded in oracle/map/LevelLoad.json.",
   "entries": [
     {
       "rva_fn": "sub_46B020",
@@ -50,6 +50,30 @@
       "role": "data-driven menu tables",
       "ours": "kdgame::core::menu::Screen + kdgame::shell::scenes::MenuScene",
       "verified": "menu_golden + build_smoke + /tmp/kdr-m1-menu-fixed.png"
+    },
+    {
+      "rva_fn": "sub_41EF70",
+      "role": "M2 level-load orchestrator: original-relative phases and static geometry preparation",
+      "ours": "kdgame::level::scene::GameScene::{load,load_from_bytes,load_from_bytes_with_trace}; kdgame::level::document::LevelDocument::parse",
+      "verified": "oracle_level_trace + level_corpus + /tmp/kdr-task11-level-corpus.log"
+    },
+    {
+      "rva_fn": "sub_40F1D0",
+      "role": "M2 cdecl progress callback with stage and level STL strings",
+      "ours": "kdgame::level::trace::{LevelTrace,LEVEL_LOAD_STAGES}; crates/kdgame/oracle/capture_level.js",
+      "verified": "oracle_level_trace; real Frida capture pending (see oracle/reference/README.md)"
+    },
+    {
+      "rva_fn": "sub_421F30",
+      "role": "configured per-level shader/environment lookup",
+      "ours": "kdgame::shell::assets::Assets::level_shader_bytes; kdgame::level::shader::{ShaderFile,ShaderDefinition}",
+      "verified": "shader_corpus + level_assets + level_corpus"
+    },
+    {
+      "rva_fn": "sub_4B12D0",
+      "role": "original tactical camera configuration (not faithfully active in M2)",
+      "ours": "kdgame::level::camera::Camera",
+      "verified": "camera; documented M5 divergence"
     }
   ]
 }

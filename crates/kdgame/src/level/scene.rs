@@ -5,6 +5,7 @@ use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
 use super::gpu::{GpuError, GpuLevel, PreparedLevel};
 use super::shader::{ShaderError, ShaderFile};
+use super::trace::{LevelTrace, LevelTraceError};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -27,6 +28,7 @@ pub enum GameLoadError {
     Document(LevelError),
     Shader { level: String, source: ShaderError },
     Prepare(GpuError),
+    Trace(LevelTraceError),
 }
 
 impl fmt::Display for GameLoadError {
@@ -38,6 +40,7 @@ impl fmt::Display for GameLoadError {
                 write!(formatter, "level {level:?} shader parse failed: {source}")
             }
             Self::Prepare(error) => write!(formatter, "level render preparation failed: {error}"),
+            Self::Trace(error) => write!(formatter, "level trace construction failed: {error}"),
         }
     }
 }
@@ -49,6 +52,7 @@ impl std::error::Error for GameLoadError {
             Self::Document(error) => Some(error),
             Self::Shader { source, .. } => Some(source),
             Self::Prepare(error) => Some(error),
+            Self::Trace(error) => Some(error),
         }
     }
 }
@@ -102,6 +106,7 @@ pub struct GameScene {
     captured: bool,
     gpu: Option<GpuLevel>,
     gpu_error: Option<String>,
+    load_trace: LevelTrace,
 }
 
 struct StaticAssembly {
@@ -134,15 +139,48 @@ impl GameScene {
         level_name: &str,
         level_bytes: &[u8],
     ) -> Result<Self, GameLoadError> {
+        let mut load_trace = LevelTrace::default();
+        Self::load_from_bytes_with_trace(assets, level_name, level_bytes, &mut load_trace)
+    }
+
+    /// Builds CPU-only scene data and records the original-relative progress phases at the points
+    /// this loader reaches them.  Deferred M2 sections deliberately complete immediately.
+    pub fn load_from_bytes_with_trace(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+        load_trace: &mut LevelTrace,
+    ) -> Result<Self, GameLoadError> {
+        load_trace
+            .level_enter(level_name)
+            .map_err(GameLoadError::Trace)?;
+        load_trace
+            .stage("ld_loadlevel")
+            .map_err(GameLoadError::Trace)?;
         let document =
             LevelDocument::parse(level_name, level_bytes).map_err(GameLoadError::Document)?;
         let mut diagnostics = BTreeSet::new();
         let shader = load_level_shader_or_fallback(&assets, level_name, &mut diagnostics)?;
+        load_trace
+            .stage("ld_loadlevelgeom")
+            .map_err(GameLoadError::Trace)?;
         let mut assembly = assemble_static_level(
             &assets,
             document.meshes.iter().map(|mesh| mesh.render_mesh()),
             &shader,
         )?;
+        // The original pass/object/light/effect/sound consumers are inactive in M2, but their
+        // progress callbacks remain part of the compatibility contract and complete in order.
+        for stage in [
+            "ld_loadlevelpass",
+            "ld_loadlevelobj",
+            "ld_loadlevellght",
+            "ld_loadleveleff",
+            "ld_loadlevelsound",
+            "ld_loadlevelend",
+        ] {
+            load_trace.stage(stage).map_err(GameLoadError::Trace)?;
+        }
         diagnostics.append(&mut assembly.diagnostics);
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: {diagnostic}");
@@ -157,6 +195,7 @@ impl GameScene {
             assembly.fallback_count,
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
+        load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         Ok(Self {
             assets,
             level_name: level_name.to_owned(),
@@ -166,7 +205,13 @@ impl GameScene {
             captured: false,
             gpu: None,
             gpu_error: None,
+            load_trace: load_trace.clone(),
         })
+    }
+
+    #[must_use]
+    pub fn load_trace(&self) -> &LevelTrace {
+        &self.load_trace
     }
 
     #[must_use]

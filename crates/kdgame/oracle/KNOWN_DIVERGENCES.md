@@ -1,4 +1,4 @@
-# kdgame Milestone 1 — known divergences and data findings
+# kdgame Milestones 1–2 — known divergences and data findings
 
 ## Deliberate platform substitutions
 
@@ -18,13 +18,46 @@
   Button sound names (`mainmenu_button_*`) are also not resolved to files, so Milestone 1 is silent.
 - **Launch mode:** `system.cfg`, `-fs`, `-windowed`, and `-config` are parsed, but the current scene
   presenter still opens one fixed 800×600 window. Fullscreen/profile application remains follow-up.
-- **`-level` / `-load` / New Game:** correctly route to `IntoGame`, log the request, and show the
-  menu because level loading and gameplay are Milestone 2.
+- **`-level` / New Game:** enter the M2 static renderer; `-load` remains a diagnostic because
+  gameplay save restoration belongs to M8.
 - **Options/Cinematics/Credits depth:** the MainMenu transition stack exists, but complete content,
   settings application, cinematics browser, and scrolling credits belong to later milestones.
 - **Tip text:** TSV tip keys and `Tips.txt` are not yet rendered by `MenuScene`.
 - **Visual oracle:** automated image comparison is deferred until a permitted capture of the
   original menu is available. Animated video regions will need masking/tolerant comparison.
+
+## M2 static-level renderer boundaries
+
+- **No `$lightmap` selection or base×lightmap multiplication.** Static geometry is deliberately
+  base-texture-only. **Destination: M2.1.**
+- **Unlit/full-bright material output.** There is no original light contribution, light probe, or
+  lightmap darkness in the M2 shader. **Destination: M2.1.**
+- **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
+  `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
+- **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
+  choosing the one M2 base texture. **Destination: M2.3.**
+- **No environment/sky shader rendering.** An environment shader can parse structurally but does
+  not become a sky draw. **Destination: M2.3.**
+- **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
+  texture-coordinate operation is static `tcMod scale`. **Destination: M2.4.**
+- **No mipmap/filtering, batching/culling optimization, or pixel-fidelity gate.** The current
+  texture upload and draw preparation prioritise observable geometry over original raster fidelity.
+  **Destination: M2.5.**
+- **Objects/entities, skeletons, and animation are inactive.** Their archive sections are retained
+  structurally and their logical load stage remains in the trace. **Destination: M3.**
+- **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**
+  **Destination: M4.**
+- **Free developer camera replaces the original tactical camera.** WASD/QE/mouse/wheel/R are M2
+  inspection controls, not a faithful camera. **Destination: M5.**
+- **No shooting, weapons, damage, equipment, or inventory.** **Destination: M6.**
+- **Runtime effects, dynamic lights, AI/spawners, and mission phases are inactive.** Effects and
+  lights still complete immediately in the M2 stage trace. **Destination: M7.**
+- **No save/load gameplay, HUD/pause, world audio, or remaining game screens/cinematics.** Sound
+  archive sections are structurally retained but not played. **Destination: M8.**
+- **Checkerboard fallback inventory:** 7 draw packets in `gigamarket`, 4 in `hall_temp`, 85 in
+  `lift_temp`, and 247 in `suburbia_night` use the diagnostic checkerboard because their selected
+  material has no usable active base stage. This is visible rather than silently dropped.
+  **Destination: M2.3/M2.4/M2.5** (complete stage semantics and fidelity policy).
 
 ## Shipped-data findings
 
