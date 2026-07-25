@@ -1,11 +1,65 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-24 (Rust port; **all 6 engine DLLs ported & MERGED to `main`**; `mutual` absorbed into `Storage`. `vis` = the serializable `[Vis.*]` object model on Storage (merge `0029a8b`); `vis_mesh` = the runtime mesh + ray/OBB tracing built on `vis` (merge `e36c04a`), differential oracle DEFERRED to kdgame. **`StartUp.exe` DONE + MERGED + PUSHED** (`4107a08` + polish `c3cc7e7`). **`kdgame.exe` Milestone 1 is implemented on `feat/kdgame`**: the `kdr` binary runs natively on macOS, plays offline-transcoded `pub_logo→mist_logo→intro`, and renders the real shipped MainMenu with 5 buttons + 5 looping videos; `-nointro` is smoke-tested. Golden/config/build-smoke/oracle gates exist. Known M1 fidelity boundaries are explicit in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`. **NEXT = finish/integrate M1 branch, then Milestone 2 level load + gameplay.**)_
+_Updated: 2026-07-25. `main`/`origin/main` remain M1 (`8948742`); active branch `codex/kdgame-m2-level-renderer` contains the 16 M2 commits `93978f9..1d0aaf2`. Base-texture static-level M2 implementation is complete; closure is pending (verification, manual controls, docs/review/integration, and an externally blocked original trace)._)
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
 **complete cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la
 DevilutionX). KDR is a **pure data/resource mod** — engine 100% stock 1.64.
+
+## M2 current status / what remains (2026-07-25)
+
+**Status: implementation complete / closure pending — do not mark M2 fully complete yet.** `main` and
+`origin/main` remain at M1 commit `8948742`; the active branch
+`codex/kdgame-m2-level-renderer` contains 16 M2 commits, `93978f9..1d0aaf2`.
+
+**Implemented base-texture static-level M2:** an exact full `.mllev` reader; renderer-neutral geometry;
+the shader subset with overlays/TGA; one shared GPU host; bounds camera; depth-tested unlit base TGA
+with static `tcMod scale`; New Game and `-level` routing; the all-map/shader corpus oracle; transient
+floor basis; safe static-object placements whose post-property record is exactly 112 bytes; and game-root
+auto-discovery. Longer runtime tails are deferred; dynamic/animated objects and entities remain M3.
+
+**Evidence and visual interpretation:** the latest native `h_house` run reports `static_repos=2`,
+`placed_objects=95`, `pieces=244`, `triangles=17681`, `textures=74`, `fallback=2`. After the placement
+correction, the full real T7 corpus is **32 maps PASS in 117.58s** with `missing_textures=20`
+and deterministic diagnostics/checkerboard fallback; focused parser coverage is 18/18, the transform
+test passes, and `fmt` plus kdgame clippy pass. The dominant black `h_house` shell is
+intentional: fully opaque `groundfon` boundary material (13 draws / 896 triangles), not missing walls or
+alpha leakage. Its remaining flat look is the expected base-texture-only gap: lightmaps and multistage
+rendering are not yet implemented. These are targeted results, **not final workspace verification**.
+
+**Original-trace constraint:** the Frida level-stage agent/map/test are ready and Parallels+Frida
+instrumentation is verified, but the original currently crashes before the loader with `Power Of Law:
+Missions Exception` and emits zero callbacks. The authentic original trace is externally blocked; do
+not fabricate one. Retry only when the original reaches the loader.
+
+### Remaining base-M2 closure gates
+
+1. Run fresh `cargo test --workspace`, workspace `cargo fmt --check`, and workspace clippy.
+2. Manually verify interactive camera, resize, and Escape (automated/headless coverage exists only).
+3. Finish Task 12 documentation/review/branch integration, including the stale follow-ups:
+   `crates/kdgame/README.md`, `NEXT-SESSION-KICKOFF.md`, the master-roadmap spec, and
+   `KNOWN_DIVERGENCES`/reference metrics after the corrected placements.
+4. Keep the original trace blocked rather than substituting synthetic evidence; retry it only after the
+   original reaches the loader.
+
+### Follow-on M2 fidelity order (after base closure)
+
+1. **M2.1:** lightmaps / base×light (next code task).
+2. **M2.2:** alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`.
+3. **M2.3:** multipass, reflection, `clampmap`, stage ordering, and sky.
+4. **M2.4:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
+5. **M2.5:** mipmaps/filtering/batching/culling and a pixel visual gate.
+
+**M3+ (not M2):** long-tail runtime objects/entities, SKN2/animation, ACT/grid/combat, and the other
+runtime gameplay systems.
+
+Run a native static level without setting `KDR_GAME_DIR` (game-root auto-discovery):
+
+```bash
+cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house
+```
+
 
 ### ⭐ ARCHITECTURE (decided 2026-07-22 — this is the current plan)
 **Full port is written in Rust.** Model = **rebuild everything + verify by oracle**, NOT an
@@ -44,9 +98,10 @@ no ABI constraint). **📖 Authoritative spec:**
 
 **Repo:** `github.com/petrpopov/kdr` (private). Dir `/Users/petrpopov/Developer/projects/main/kdr`.
 `main` clean/pushed with everything (Options C++ + the full Rust engine stack: mll_fs, mll_core,
-Storage, muffle, `vis`, `vis_mesh` + the `StartUp.exe` launcher: `skin_ui`+`startup`). Current `main` =
-merge `c3cc7e7` (StartUp polish; StartUp first merged at `4107a08`), pushed to origin. Branches
-`feat/startup` + `fix/skin_ui-wgpu-transparent-window` are merged & pushed (kept on origin).
+Storage, muffle, `vis`, `vis_mesh` + the `StartUp.exe` launcher: `skin_ui`+`startup` + `kdgame`
+Milestone 1). Current `main` = merge `8948742` (`kdgame` M1), pushed to origin. Branches
+`feat/startup`, `fix/skin_ui-wgpu-transparent-window`, and `feat/kdgame` are merged & pushed
+(kept on origin).
 
 ---
 
@@ -59,7 +114,21 @@ merge `c3cc7e7` (StartUp polish; StartUp first merged at `4107a08`), pushed to o
 original: mll_fs/mll_core direct-call under wine; Storage byte-exact vs real `.mllev`). **`muffle` is
 COMPLETE and merged to `main`** (merge commit `4c3bd18`; summary below). **All 6 engine DLLs are done;
 `StartUp.exe` (first executable) is DONE + MERGED to `main` + PUSHED too** (merge `c3cc7e7` — below).
-**`kdgame.exe` M1 boot→films→MainMenu is implemented on `feat/kdgame`; NEXT = integrate M1, then M2 gameplay.**
+**`kdgame.exe` M1 boot→films→MainMenu is DONE + MERGED + PUSHED** (merge `8948742`).
+**M2 base static-level implementation is complete / closure pending** on `codex/kdgame-m2-level-renderer`;
+see the authoritative M2 block above for exact remaining work and follow-on fidelity order.
+
+### Run the current native build
+
+```bash
+cd /Users/petrpopov/Developer/projects/main/kdr
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house
+```
+
+The plain native command uses game-root auto-discovery; it needs no `KDR_GAME_DIR`. For the
+offline-transcoded intro queue, create the `.h264`/`.ogg`/`.fps` sidecars with
+`tools/transcode_videos.sh /Volumes/T7/Games/ParadiseCrackedRemaster`.
 
 ### ✅ `StartUp.exe` (launcher) DONE — merged to `main` (`4107a08` + polish `c3cc7e7`, pushed)
 The KDR launcher, ported cross-platform as **two pure-safe-Rust crates**. The original is a
@@ -231,8 +300,9 @@ listener / themes).
 
 ---
 
-**▶ NEXT: finish/integrate `kdgame.exe` Milestone 1, then start Milestone 2 (level load + gameplay).**
-Milestone 1 wires the runnable `kdr` boot path, H.264 intro queue, and shipped data-driven MainMenu.
+**▶ CURRENT: M2 base static-level implementation is complete / closure pending.**
+Milestone 1 is merged; M2 on `codex/kdgame-m2-level-renderer` adds static-level loading and
+base-texture rendering. The authoritative M2 block near the top lists the closure gates and M2.1–M2.5.
 `StartUp.exe` is ✅ done; all engine modules + the launcher are ported.
 (The full kdgame port still owns later gameplay/rendering work and `ijl10`/`BINKW32` replacement.)
 **All 7 engine modules + the launcher are now ported**
@@ -242,7 +312,7 @@ Milestone 1 wires the runnable `kdr` boot path, H.264 intro queue, and shipped d
 `vis_mesh`'s **deferred** differential oracle (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`: feed the
 converter's MASCEV04 bytes to BOTH the original `vis_mesh.dll` under wine — the load-spike proved the
 transport — and our `Mesh::from_masce`, then diff `traceRay`/`traceRayWithGroup`). Recipe = the same
-per-module flow (`git checkout -b feat/kdgame`, idalib recon via `tools/ida_dump.py`,
+per-module flow (create a new M2 feature branch, idalib recon via `tools/ida_dump.py`,
 `superpowers:writing-plans`, `docs/00-canonical-module-flow.md`; exe ⇒ **Frida** transport).
 
 **⏸️ `mutual` DEFERRED (2026-07-23).** Reconned in full (`crates/mutual/recon/RECON.md`) then skipped:

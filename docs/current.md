@@ -1,20 +1,67 @@
 # KDR Port — Master Plan & Current Position
 
-_Last updated: 2026-07-24. Living document: the single place that answers "what are we porting, in
+_Last updated: 2026-07-25. Living document: the single place that answers "what are we porting, in
 what order, and where are we now?" Authoritative design: `superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`;
 canonical per-module flow: `00-canonical-module-flow.md`._
 
-> **Status (2026-07-24): the whole engine data stack is ported & on `main`, pushed; `StartUp.exe`
-> is DONE + MERGED + PUSHED; `kdgame.exe` Milestone 1 is implemented on `feat/kdgame`.** All 6 engine DLLs done (`mll_fs`, `mll_core`,
-> `Storage`, `muffle`, `vis`, `vis_mesh`) + `mutual` absorbed. `vis` merged at `0029a8b`, `vis_mesh` at
-> `e36c04a`. **`StartUp.exe` ported as two crates** — the reusable `skin_ui` shaped-window toolkit + the
-> `startup` launcher (see "StartUp — DONE" below); merged to `main` at `4107a08`, **post-merge polish at
-> `c3cc7e7`** (softbuffer→**wgpu** for a true transparent shaped window; random tip/picture per launch;
-> recon-faithful font size; cross-platform launcher **icon**). `skin_ui` is the project's first
-> **GPU-rendering** component (wgpu). Current `main` = `c3cc7e7`, pushed. The runnable `kdr` binary
-> now reaches `boot → pub_logo/mist_logo/intro → real MainMenu` from shipped data, with `-nointro`
-> and the launch-flag/config/instance foundations. **NEXT = kdgame Milestone 2: level load +
-> gameplay**, including the `SKN2→MASCEV04` converter that unblocks `vis_mesh`'s deferred oracle.
+> **Status (2026-07-25): `main` and `origin/main` remain M1 commit `8948742`; the active branch
+> `codex/kdgame-m2-level-renderer` holds 16 M2 commits, `93978f9..1d0aaf2`.** The engine stack and
+> `StartUp.exe` remain merged/pushed; M2 base static-level implementation is complete, but closure is
+> pending. The authoritative M2 block below distinguishes closure gates, follow-on fidelity work, and
+> M3+ runtime gameplay.
+
+## M2 current status / what remains (2026-07-25)
+
+**Status: implementation complete / closure pending — do not mark M2 fully complete yet.** `main` and
+`origin/main` remain at M1 commit `8948742`; the active branch
+`codex/kdgame-m2-level-renderer` contains 16 M2 commits, `93978f9..1d0aaf2`.
+
+**Implemented base-texture static-level M2:** an exact full `.mllev` reader; renderer-neutral geometry;
+the shader subset with overlays/TGA; one shared GPU host; bounds camera; depth-tested unlit base TGA
+with static `tcMod scale`; New Game and `-level` routing; the all-map/shader corpus oracle; transient
+floor basis; safe static-object placements whose post-property record is exactly 112 bytes; and game-root
+auto-discovery. Longer runtime tails are deferred; dynamic/animated objects and entities remain M3.
+
+**Evidence and visual interpretation:** the latest native `h_house` run reports `static_repos=2`,
+`placed_objects=95`, `pieces=244`, `triangles=17681`, `textures=74`, `fallback=2`. After the placement
+correction, the full real T7 corpus is **32 maps PASS in 117.58s** with `missing_textures=20`
+and deterministic diagnostics/checkerboard fallback; focused parser coverage is 18/18, the transform
+test passes, and `fmt` plus kdgame clippy pass. The dominant black `h_house` shell is
+intentional: fully opaque `groundfon` boundary material (13 draws / 896 triangles), not missing walls or
+alpha leakage. Its remaining flat look is the expected base-texture-only gap: lightmaps and multistage
+rendering are not yet implemented. These are targeted results, **not final workspace verification**.
+
+**Original-trace constraint:** the Frida level-stage agent/map/test are ready and Parallels+Frida
+instrumentation is verified, but the original currently crashes before the loader with `Power Of Law:
+Missions Exception` and emits zero callbacks. The authentic original trace is externally blocked; do
+not fabricate one. Retry only when the original reaches the loader.
+
+### Remaining base-M2 closure gates
+
+1. Run fresh `cargo test --workspace`, workspace `cargo fmt --check`, and workspace clippy.
+2. Manually verify interactive camera, resize, and Escape (automated/headless coverage exists only).
+3. Finish Task 12 documentation/review/branch integration, including the stale follow-ups:
+   `crates/kdgame/README.md`, `NEXT-SESSION-KICKOFF.md`, the master-roadmap spec, and
+   `KNOWN_DIVERGENCES`/reference metrics after the corrected placements.
+4. Keep the original trace blocked rather than substituting synthetic evidence; retry it only after the
+   original reaches the loader.
+
+### Follow-on M2 fidelity order (after base closure)
+
+1. **M2.1:** lightmaps / base×light (next code task).
+2. **M2.2:** alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`.
+3. **M2.3:** multipass, reflection, `clampmap`, stage ordering, and sky.
+4. **M2.4:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
+5. **M2.5:** mipmaps/filtering/batching/culling and a pixel visual gate.
+
+**M3+ (not M2):** long-tail runtime objects/entities, SKN2/animation, ACT/grid/combat, and the other
+runtime gameplay systems.
+
+Run a native static level without setting `KDR_GAME_DIR` (game-root auto-discovery):
+
+```bash
+cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house
+```
 
 ## Goal
 
@@ -66,7 +113,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 |---|---|---|---|
 | `Options.exe` | settings dialog | reconstructed in **C++** | ✅ **DONE** (merged; may be re-ported to Rust later) |
 | `StartUp.exe` | launcher | PORT | ✅ **DONE + MERGED** (`4107a08` + polish `c3cc7e7`; 2 crates: `skin_ui` **on wgpu** + `startup`; cross-platform; true transparent shaped window; launcher icon; no registry→`.reg`; no `muffle` dep; oracle = golden parser + build_smoke + deferred visual gate) |
-| `kdgame.exe` | the engine host itself | PORT by runnable milestones | ✅ **M1 boot→films→MainMenu implemented** on `feat/kdgame`; M2+ gameplay ongoing |
+| `kdgame.exe` | the engine host itself | PORT by runnable milestones | M1 ✅ merged/pushed (`8948742`); M2 base static-level implementation ✅ **closure pending** on `codex/kdgame-m2-level-renderer` |
 
 _Only code change across the whole game vs stock 1.64: 64 bytes at `0x4f1a00` in `kdgame.exe` = the
 pak password. Everything else is resource/data modding._
@@ -110,8 +157,8 @@ kdgame   → everything
 1. `Storage` ✅ (absorbed the `mutual`/RTTI role) · `muffle` ✅ (needs mll_core ✅)
 2. `vis` ✅ (needs Storage ✅) — the `[Vis.*]` object model on `storage`, NOT a graphics backend
 3. `vis_mesh` ✅ (needs vis ✅) — the runtime mesh + ray/OBB tracing built on `vis`
-4. `StartUp.exe` ✅ (launcher; 2 crates `skin_ui`+`startup`) · `kdgame.exe` ✅ **M1**
-   (boot→offline-transcoded films→real MainMenu) · **M2 level load/gameplay ◀ next**
+4. `StartUp.exe` ✅ (launcher; 2 crates `skin_ui`+`startup`) · `kdgame.exe` M1 ✅
+   (boot→offline-transcoded films→real MainMenu) · M2 base static-level implementation ✅ **closure pending**
 
 ## Current position
 
@@ -175,7 +222,24 @@ kdgame   → everything
   recon `crates/vis_mesh/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
 - **Progress:** all engine-library work is ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
   `vis_mesh`; `mutual` absorbed) and merged/pushed. `StartUp.exe` is merged/pushed. `kdgame.exe`
-  Milestone 1 is implemented on `feat/kdgame`; next is integration, then Milestone 2 gameplay.
+  Milestone 1 is merged/pushed at `8948742`; M2 base static-level implementation is complete /
+  closure pending on `codex/kdgame-m2-level-renderer` (see the authoritative M2 block above).
+
+## Run the current native game
+
+```bash
+cd /Users/petrpopov/Developer/projects/main/kdr
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house
+```
+
+The plain native command uses game-root auto-discovery; no `KDR_GAME_DIR` is needed. To run the
+complete `pub_logo → mist_logo → intro → MainMenu` path, generate the offline `.h264`, `.ogg`, and
+`.fps` sidecars once with:
+
+```bash
+tools/transcode_videos.sh /Volumes/T7/Games/ParadiseCrackedRemaster
+```
 
 ## Definition of "done" for a module (the self-check, run on every lib)
 
@@ -306,5 +370,5 @@ in; the reference screenshot needs a manual Screen-Recording-permitted wine capt
 `crates/startup/oracle/portmap.json` (NOT export-gated — an exe has no exports; maps recon
 target-functions → our Rust symbols → how verified); divergences
 `crates/startup/oracle/KNOWN_DIVERGENCES.md`; recon `crates/startup/recon/RECON.md`; READMEs
-`crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` M1 is now implemented;
-level loading, rendering and gameplay remain in M2+.
+`crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` M1 is merged and pushed;
+M2 base static-level implementation is complete / closure pending (authoritative status above).
