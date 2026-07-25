@@ -1,103 +1,14 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::menu::{Screen, Widget, WidgetKind};
+pub use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, UiEvent, VideoWidget};
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use video::Openh264Source;
-
-/// The shipped game-data layout under a ParadiseCrackedRemaster installation.
-pub struct Assets {
-    pub base: PathBuf,
-}
-
-impl Assets {
-    pub fn new(base: PathBuf) -> Self {
-        Self { base }
-    }
-
-    fn scripts(&self) -> PathBuf {
-        self.pack_root().join("Scripts")
-    }
-
-    fn pack_root(&self) -> PathBuf {
-        self.base.join("Data_unpacked/kdr_scripts")
-    }
-
-    fn overlay_roots(&self) -> [PathBuf; 6] {
-        let unpacked = self.base.join("Data_unpacked");
-        [
-            unpacked.join("kdr_scripts"),
-            unpacked.join("kdr_pictures"),
-            unpacked.join("kdr_sounds_new"),
-            unpacked.join("kdr_sounds"),
-            unpacked.join("datavz"),
-            self.base.clone(),
-        ]
-    }
-
-    /// `interface/<Name>.txt` screen definition.
-    pub fn screen_file(&self, name: &str) -> PathBuf {
-        self.scripts().join("interface").join(format!("{name}.txt"))
-    }
-
-    /// Resolve a path referenced by interface TSV: scripts-root first, game-root fallback.
-    pub fn asset(&self, rel: &str) -> PathBuf {
-        for root in self
-            .overlay_roots()
-            .into_iter()
-            .chain(std::iter::once(self.scripts()))
-        {
-            if let Some(path) = resolve_case_insensitive(&root, rel) {
-                return path;
-            }
-        }
-        self.base.join(rel)
-    }
-
-    /// Logical boot-film name → offline-transcoded H.264 stream beside the original Bink.
-    pub fn film(&self, name: &str) -> PathBuf {
-        self.base.join("Video").join(format!("{name}.h264"))
-    }
-
-    /// Menu-widget `.bik` reference → its offline-transcoded `.h264` sibling.
-    pub fn clip(&self, rel: &str) -> PathBuf {
-        let h264 = rel
-            .strip_suffix(".bik")
-            .or_else(|| rel.strip_suffix(".BIK"))
-            .unwrap_or(rel)
-            .to_owned()
-            + ".h264";
-        self.asset(&h264)
-    }
-}
-
-/// The original Windows VFS treated archive paths case-insensitively. Preserve that behaviour for
-/// unpacked assets on case-sensitive Linux filesystems as well.
-fn resolve_case_insensitive(root: &std::path::Path, rel: &str) -> Option<PathBuf> {
-    let mut current = root.to_path_buf();
-    for component in rel.split(['/', '\\']).filter(|part| !part.is_empty()) {
-        let exact = current.join(component);
-        if exact.exists() {
-            current = exact;
-            continue;
-        }
-        let matching = std::fs::read_dir(&current).ok()?.find_map(|entry| {
-            let entry = entry.ok()?;
-            entry
-                .file_name()
-                .to_str()
-                .filter(|name| name.eq_ignore_ascii_case(component))
-                .map(|_| entry.path())
-        })?;
-        current = matching;
-    }
-    current.exists().then_some(current)
-}
 
 /// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
