@@ -10,7 +10,7 @@ canonical per-module flow: `00-canonical-module-flow.md`._
 > `cargo test`, incl. the 32-map corpus, shader corpus, byte-exact engine oracles, and offscreen GPU
 > render). The only genuinely-outstanding M2 item is the **original Frida stage-trace** (externally
 > blocked — the original crashes before the loader) and a human interactive visual pass. Next code task
-> = **M2.1 lightmaps** — now COMPLETE; next = **M2.2**.
+> = **M2.1 lightmaps** — COMPLETE and merged (`2bd2bc1`); next = **M2.2 draw state**.
 
 ## M2 current status (2026-07-28) — COMPLETE, base texture
 
@@ -61,10 +61,19 @@ not fabricate one. Retry only when the original reaches the loader.
    `875d2f6..90a0ddb`). Also moved rendered geometry onto `general/basis` (the stream the original
    renders, and the only one carrying a lightmap UV) and fixed a `vis` quaternion component-order
    bug that had M2 rendering the world mirrored on Y and Z. See `HANDOFF.md`.
-2. **M2.2:** alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`.
-3. **M2.3:** multipass, reflection, `clampmap`, stage ordering, and sky.
-4. **M2.4:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
-5. **M2.5:** mipmaps/filtering/batching/culling and a pixel visual gate.
+2. **M2.2:** alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`. Backface culling also fixes
+   billboards being legible from behind.
+3. **M2.3:** DDS decoder + texture-resolution fallback. Small and self-contained; removes the
+   magenta checkerboard patches. *(New — added 2026-07-28 from the manual play-test.)*
+4. **M2.4:** roofs / per-floor visibility. **Recon-first:** the original exposed a roof on/off
+   toggle and the port draws no roofs at all; the cause is not yet diagnosed.
+   *(New — added 2026-07-28 from the manual play-test.)*
+5. **M2.5:** multipass, reflection, `clampmap`, stage ordering, and sky/environment backdrop.
+6. **M2.6:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
+7. **M2.7:** mipmaps/filtering/batching/culling and a pixel visual gate.
+
+> **Renumbered 2026-07-28.** M2.3 (DDS) and M2.4 (roofs) are new, so the former M2.3/M2.4/M2.5
+> became M2.5/M2.6/M2.7. Ordering follows visible payoff, not the original write-up order.
 
 **M3+ (not M2):** long-tail runtime objects/entities, SKN2/animation, ACT/grid/combat, and the other
 runtime gameplay systems.

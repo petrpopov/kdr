@@ -44,7 +44,7 @@
   and renders levels near-black.
 - **Absolute brightness is not oracle-verified.** The blend math, the neutral point, and the UV
   alignment are pinned by tests and by rendering shipped levels both ways, but no pixel comparison
-  against the original exists yet. **Destination: M2.5 pixel-fidelity gate.**
+  against the original exists yet. **Destination: M2.7 pixel-fidelity gate.**
 - **`gigamarket` ships a corrupt lightmap `size` field** (`0x17300000` for `0x00300000`) with a
   correct payload. The original reads `size` bytes into a buffer sized from the dimensions, i.e. it
   reads toward 389 MB into a 3 MB allocation — an unbounded heap overflow in the stock engine and a
@@ -62,11 +62,11 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 | # | Observation | Verdict | Where |
 |---|---|---|---|
 | 1 | Large black areas on building walls | Interior seen through missing roofs — same cause as #2 | see #2 |
-| 2 | Roofs are never drawn | **Open, needs recon.** The original could toggle roof display per floor | **M2.2** |
-| 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.5** |
+| 2 | Roofs are never drawn | **Open, needs recon.** The original could toggle roof display per floor | **M2.4** |
+| 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.3** |
 | 4 | Billboard mirrored and upside down | **FIXED** — file V origin is top-left, the port was flipping it | done, `16163a7` |
-| 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.4** |
-| 6 | No background/backdrop around the map | Sky/environment shader is not executed | **M2.3** |
+| 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.6** |
+| 6 | No background/backdrop around the map | Sky/environment shader is not executed | **M2.5** |
 | 7 | `level_capture` "did not start anything" | Not a defect — it is an offscreen test that writes PNGs, not a window | docs |
 | 8 | Resizing the window aborted the process | **FIXED** — surface exceeded the downlevel 2048 texture limit | done, `450723e` |
 | 9 | Mouse could not be released | **FIXED** — Escape now frees the pointer before leaving the level | done, `9f9a76d` |
@@ -99,14 +99,14 @@ Needs a DDS decoder plus a resolution fallback.
 - **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
   `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
 - **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
-  choosing the one M2 base texture. **Destination: M2.3.**
+  choosing the one M2 base texture. **Destination: M2.5.**
 - **No environment/sky shader rendering.** An environment shader can parse structurally but does
-  not become a sky draw. **Destination: M2.3.**
+  not become a sky draw. **Destination: M2.5.**
 - **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
-  texture-coordinate operation is static `tcMod scale`. **Destination: M2.4.**
+  texture-coordinate operation is static `tcMod scale`. **Destination: M2.6.**
 - **No mipmap/filtering, batching/culling optimization, or pixel-fidelity gate.** The current
   texture upload and draw preparation prioritise observable geometry over original raster fidelity.
-  **Destination: M2.5.**
+  **Destination: M2.7.**
 - **Objects/entities, skeletons, and animation are inactive.** Their archive sections are retained
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**
@@ -121,7 +121,7 @@ Needs a DDS decoder plus a resolution fallback.
 - **Checkerboard fallback inventory:** 7 draw packets in `gigamarket`, 4 in `hall_temp`, 85 in
   `lift_temp`, and 247 in `suburbia_night` use the diagnostic checkerboard because their selected
   material has no usable active base stage. This is visible rather than silently dropped.
-  **Destination: M2.3/M2.4/M2.5** (complete stage semantics and fidelity policy).
+  **Destination: M2.5/M2.6/M2.7** (complete stage semantics and fidelity policy).
 
 ## Shipped-data findings
 
