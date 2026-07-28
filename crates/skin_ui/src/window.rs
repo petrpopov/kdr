@@ -167,6 +167,15 @@ impl SurfaceState {
     }
 }
 
+/// A surface is a texture, so its size must stay inside the device's texture-dimension limit.
+/// Exceeding it makes `Surface::configure` fail validation, and because that happens inside a
+/// non-unwinding platform callback the process aborts rather than returning an error. Clamping
+/// keeps an oversized or HiDPI window renderable (letterboxed at the limit) instead of fatal.
+fn clamp_surface_size(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
+    let max = device.limits().max_texture_dimension_2d.max(1);
+    (width.clamp(1, max), height.clamp(1, max))
+}
+
 /// The explicit recovery policy for a failed wgpu surface acquire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceErrorAction {
@@ -408,8 +417,9 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(size) => {
                 if let Some(g) = &mut self.gfx {
-                    g.config.width = size.width.max(1);
-                    g.config.height = size.height.max(1);
+                    let (width, height) = clamp_surface_size(&g.device, size.width, size.height);
+                    g.config.width = width;
+                    g.config.height = height;
                     g.surface.configure(&g.device, &g.config);
                     g.window.request_redraw();
                 }
@@ -488,7 +498,12 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
                 &wgpu::DeviceDescriptor {
                     label: Some("skin_ui"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_defaults(),
+                    // Keep the downlevel floor for portability but take the adapter's real
+                    // texture-dimension ceiling: the surface is a texture, and downlevel's 2048
+                    // limit is smaller than an ordinary desktop window on a HiDPI display, which
+                    // made `Surface::configure` fail validation and abort the process on resize.
+                    required_limits: wgpu::Limits::downlevel_defaults()
+                        .using_resolution(adapter.limits()),
                     memory_hints: wgpu::MemoryHints::default(),
                 },
                 None,
@@ -529,6 +544,7 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
              (available alpha_modes={:?})",
         caps.alpha_modes
     );
+    let (sw, sh) = clamp_surface_size(&device, sw, sh);
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
@@ -973,8 +989,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             return;
         }
         if let Some(gfx) = &mut self.gfx {
-            gfx.config.width = physical_size.0;
-            gfx.config.height = physical_size.1;
+            let (width, height) = clamp_surface_size(&gfx.device, physical_size.0, physical_size.1);
+            gfx.config.width = width;
+            gfx.config.height = height;
             gfx.surface.configure(&gfx.device, &gfx.config);
         }
     }
