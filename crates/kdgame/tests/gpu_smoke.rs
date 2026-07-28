@@ -70,7 +70,8 @@ fn prepared_packets_interleave_vertices_group_materials_and_flip_file_v_once() {
         prepared.draws[0].vertices[0],
         GpuVertex {
             position: [-0.8, 0.0, -0.4],
-            uv: [0.0, 1.0]
+            uv: [0.0, 1.0],
+            lm_uv: [0.0, 0.0],
         }
     );
     assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 0.0]);
@@ -659,7 +660,9 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
-    limits.max_buffer_size = 80;
+    // Room for the 3-vertex fixture (3 * size_of::<GpuVertex>() = 84 bytes) but not for the
+    // oversized cases below.
+    limits.max_buffer_size = 96;
     let mut oversized_vertex = prepared.clone();
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
@@ -667,10 +670,12 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
             GpuVertex {
                 position: [0.0; 3],
                 uv: [0.0; 2],
+                lm_uv: [0.0, 0.0],
             },
             GpuVertex {
                 position: [0.0; 3],
                 uv: [0.0; 2],
+                lm_uv: [0.0, 0.0],
             },
         ]);
     assert!(matches!(
@@ -681,7 +686,7 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     let mut oversized_index = prepared.clone();
-    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 42];
+    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 60];
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
@@ -838,4 +843,178 @@ fn buffer_init_allocation_matches_wgpu_alignment_before_limit_checks() {
         buffer_init_allocation_size(u64::MAX),
         Err(kdgame::level::gpu::GpuError::ArithmeticOverflow { .. })
     ));
+}
+
+// --- M2.1: base texture x lightmap x 2 ---
+//
+// The shipped shaders pair an opaque base stage (`blendFunc ONE ZERO`) with a `map $lightmap`
+// stage at `blendFunc DST_COLOR SRC_COLOR`, which resolves to base*light + light*base, i.e. a 2x
+// overbright multiply. See crates/kdgame/recon/LEVEL-FORMAT.md.
+
+/// A full-screen-ish quad carrying BOTH UV sets, sampling a flat base and a flat lightmap.
+fn lightmapped_fixture(base: [u8; 4], light: [u8; 4]) -> PreparedLevel {
+    let piece = RenderPiece {
+        name: "lightmapped quad".into(),
+        positions: vec![
+            Point3([-0.9, 4.0, -0.9]),
+            Point3([0.9, 4.0, -0.9]),
+            Point3([-0.9, 4.0, 0.9]),
+            Point3([0.9, 4.0, 0.9]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.5, 0.5]); 4],
+        lightmap_uv: vec![Point2([0.5, 0.5]); 4],
+        indices: vec![0, 1, 2, 2, 1, 3],
+        material_name: Some("flat".into()),
+        world: identity(),
+    };
+    let base = DecodedTexture::new(1, 1, base.to_vec()).unwrap();
+    let light = DecodedTexture::new(1, 1, light.to_vec()).unwrap();
+    PreparedLevel::from_pieces(
+        [(piece, "flat/base.tga", base, [1.0, 1.0])],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap()
+    .with_lightmap(light)
+    .unwrap()
+}
+
+#[test]
+fn prepare_interleaves_both_uv_sets() {
+    let piece = RenderPiece {
+        name: "two-uv".into(),
+        positions: vec![
+            Point3([0.0, 0.0, 0.0]),
+            Point3([1.0, 0.0, 0.0]),
+            Point3([0.0, 1.0, 0.0]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]), Point2([4.0, 0.0]), Point2([0.0, 4.0])],
+        lightmap_uv: vec![
+            Point2([0.25, 0.0]),
+            Point2([0.75, 0.0]),
+            Point2([0.25, 1.0]),
+        ],
+        indices: vec![0, 1, 2],
+        material_name: Some("m".into()),
+        world: identity(),
+    };
+    let texture = DecodedTexture::new(1, 1, vec![255; 4]).unwrap();
+    let prepared =
+        PreparedLevel::from_pieces([(piece, "m", texture, [1.0, 1.0])], Obb3::empty()).unwrap();
+    let vertices = &prepared.draws[0].vertices;
+
+    // Both sets survive, and the V origin flip is applied to each exactly once.
+    assert_eq!(vertices[0].uv, [0.0, 1.0]);
+    assert_eq!(vertices[0].lm_uv, [0.25, 1.0]);
+    assert_eq!(vertices[1].uv, [4.0, 1.0]);
+    assert_eq!(vertices[1].lm_uv, [0.75, 1.0]);
+    assert_eq!(vertices[2].uv, [0.0, -3.0]);
+    assert_eq!(vertices[2].lm_uv, [0.25, 0.0]);
+}
+
+#[test]
+fn a_piece_without_lightmap_uvs_gets_a_zeroed_second_set() {
+    // Mirrors the M2 zero-fill hardening for a missing base UV: a piece with no lightmap UV must
+    // still render rather than abort the level.
+    let prepared = fixture();
+    assert!(prepared.draws[0]
+        .vertices
+        .iter()
+        .all(|vertex| vertex.lm_uv == [0.0, 0.0]));
+}
+
+#[test]
+fn a_level_without_an_atlas_has_no_lightmap_texture() {
+    assert!(fixture().lightmap.is_none());
+}
+
+#[test]
+fn offscreen_multiply_is_base_times_light_times_two() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    // Deliberately mid-range values so the 2x overbright neither saturates nor rounds to zero:
+    // 0.5 base x 0.25 light x 2 = 0.25.
+    let base = [128, 64, 32, 255];
+    let light = [64, 128, 255, 255];
+    let target = (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb);
+
+    let lit = lightmapped_fixture(base, light);
+    let mut gpu = create_gpu(&device, &queue, &lit, target.0, target.1, target.2);
+    let lit_pixels = render(
+        &device,
+        &queue,
+        &lit,
+        &test_camera(&lit.bounds),
+        target,
+        &mut gpu,
+    );
+
+    let unlit = lightmapped_fixture(base, light);
+    let unlit = PreparedLevel {
+        lightmap: None,
+        ..unlit
+    };
+    let mut gpu = create_gpu(&device, &queue, &unlit, target.0, target.1, target.2);
+    let unlit_pixels = render(
+        &device,
+        &queue,
+        &unlit,
+        &test_camera(&unlit.bounds),
+        target,
+        &mut gpu,
+    );
+
+    let center = (target.1 as usize / 2) * target.0 as usize + target.0 as usize / 2;
+    let lit_texel = lit_pixels[center];
+    let unlit_texel = unlit_pixels[center];
+
+    // Base-only must be the base color exactly -- the M2 path is unchanged.
+    assert_eq!(
+        [unlit_texel[0], unlit_texel[1], unlit_texel[2]],
+        [base[0], base[1], base[2]],
+        "the lightmaps-off path must stay byte-identical to M2"
+    );
+
+    // base * light * 2 in GAMMA space. The original is a fixed-function 8-bit DirectDraw blend, so
+    // the arithmetic runs directly on the encoded values -- which is what makes a lightmap texel of
+    // 0.5 neutral under the 2x overbright. Multiplying the linearized samples instead would crush
+    // mid-grey to roughly a third of its value.
+    for channel in 0..3 {
+        let gamma = |value: u8| f64::from(value) / 255.0;
+        let expected = ((gamma(base[channel]) * gamma(light[channel]) * 2.0).clamp(0.0, 1.0)
+            * 255.0)
+            .round() as i32;
+        let actual = i32::from(lit_texel[channel]);
+        assert!(
+            (actual - expected).abs() <= 3,
+            "channel {channel}: expected ~{expected}, got {actual} (lit={lit_texel:?})"
+        );
+        if expected != i32::from(unlit_texel[channel]) {
+            assert_ne!(
+                lit_texel[channel], unlit_texel[channel],
+                "channel {channel}: the multiply must change the result"
+            );
+        }
+    }
+
+    // The defining property of the 2x overbright: a lightmap value of 128 is NEUTRAL, leaving the
+    // base untouched. Channel 1 above is exactly that case (light = 128), and it is only true
+    // because the multiply runs in gamma space.
+    assert_eq!(light[1], 128, "channel 1 is the neutral-lightmap case");
+    assert_eq!(
+        lit_texel[1], base[1],
+        "a lightmap value of 128 must leave the base color unchanged"
+    );
+    // Channel 0 darkens (light 64 < 128) and channel 2 brightens (light 255 > 128).
+    assert!(
+        lit_texel[0] < base[0],
+        "a lightmap value below 128 must darken"
+    );
+    assert!(
+        lit_texel[2] > base[2],
+        "a lightmap value above 128 must brighten"
+    );
 }

@@ -7,6 +7,7 @@ use super::document::{LevelDocument, LevelError};
 use super::gpu::{GpuError, GpuLevel, PreparedLevel};
 use super::shader::{ShaderError, ShaderFile};
 use super::trace::{LevelTrace, LevelTraceError};
+use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -208,7 +209,32 @@ impl GameScene {
                 ("transient/floors", pieces, bounds)
             }
         };
-        let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader)?;
+        // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
+        // does; with it off, or on a map that ships none, the base-only pipeline runs.
+        let lightmaps_enabled = SystemConfig::load(&assets.base).video().lightmaps;
+        let lightmap_summary;
+        let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
+            (true, Some(atlas)) => {
+                lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
+                if let Some(bogus) = atlas.declared_size_mismatch {
+                    diagnostics.insert(format!(
+                        "lightmap header declares size {bogus} but the dimensions require \
+                         {}; using the dimensions",
+                        atlas.rgba.len() / 4 * 3
+                    ));
+                }
+                Some(atlas.clone().into_texture().map_err(GameLoadError::Asset)?)
+            }
+            (false, Some(_)) => {
+                lightmap_summary = "off".to_owned();
+                None
+            }
+            (_, None) => {
+                lightmap_summary = "none".to_owned();
+                None
+            }
+        };
+        let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader, lightmap)?;
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -226,7 +252,7 @@ impl GameScene {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -458,6 +484,7 @@ fn assemble_static_level<I>(
     render_pieces: I,
     bounds: Obb3,
     shader: &ShaderFile,
+    lightmap: Option<DecodedTexture>,
 ) -> Result<StaticAssembly, GameLoadError>
 where
     I: IntoIterator<Item = RenderPiece>,
@@ -505,7 +532,13 @@ where
             pieces.push((piece, texture_key, texture, uv_scale));
         }
     }
-    let prepared = PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+    let mut prepared =
+        PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+    if let Some(atlas) = lightmap {
+        prepared = prepared
+            .with_lightmap(atlas)
+            .map_err(GameLoadError::Prepare)?;
+    }
     Ok(StaticAssembly {
         prepared,
         diagnostics,
@@ -802,6 +835,7 @@ mod tests {
             vec![piece],
             Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
             &ShaderFile::default(),
+            None,
         )
         .expect("missing shader material is a render fallback");
 
