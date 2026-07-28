@@ -1,7 +1,8 @@
 //! CPU draw preparation and the deliberately small base-texture wgpu renderer.
 //!
-//! File UVs use the engine's bottom-left origin. They become top-left GPU UVs exactly once while
-//! preparing [`GpuVertex`]; the WGSL deliberately performs no V flip.
+//! File UVs already use a top-left origin, matching both the decoded texture row order and the GPU
+//! convention, so neither [`GpuVertex`] preparation nor the WGSL flips V. See `prepare_draw` for
+//! the corpus measurement behind that.
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
@@ -328,18 +329,25 @@ fn prepare_draw(
         // Missing/short TexCoord2 channels fall back to a zeroed UV so untextured static geometry
         // still renders (the material's base/checkerboard texel) instead of aborting the whole
         // level. Extra UVs beyond the vertex count are ignored. File V origin is flipped once here.
+        // File V origin is TOP-left, matching the decoded texture's row order, so V passes through
+        // unchanged. Measured on the shipped corpus: for near-vertical faces the vertex higher in
+        // the world carries the SMALLER V on 5135 of 5215 h_house faces (4362/4496 cityhall,
+        // 7068/8065 china_town). Both UV sets come out of the same 44-byte vertex record and agree.
+        //
+        // M2 flipped V here and looked right only because it also rendered the world mirrored on Z
+        // (the quaternion component-order bug); the two errors cancelled. Fixing the world
+        // orientation left this flip uncompensated and turned every sign upside down.
+        //
+        // A piece with no UV falls back to zeros so untextured geometry still renders.
         let uv = piece
             .tex_coords
             .get(vertex)
-            .map(|uv| [uv.0[0], 1.0 - uv.0[1]])
+            .map(|uv| uv.0)
             .unwrap_or([0.0, 0.0]);
-        // The lightmap UV comes out of the same 44-byte vertex record as the base UV and shares
-        // its bottom-left origin, so it takes the same single V flip. A piece with no second set
-        // gets zeros and renders through the base-only pipeline.
         let lm_uv = piece
             .lightmap_uv
             .get(vertex)
-            .map(|uv| [uv.0[0], 1.0 - uv.0[1]])
+            .map(|uv| uv.0)
             .unwrap_or([0.0, 0.0]);
         if !position
             .iter()

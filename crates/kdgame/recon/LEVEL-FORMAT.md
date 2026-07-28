@@ -259,8 +259,31 @@ engine `(0,0,1,0)` under identity becomes the same glam `(0,0,1,0)`.
 [`crates/skin_ui/src/tga.rs`](../../skin_ui/src/tga.rs) `decode` tests TGA
 descriptor bit 5 and maps `src_row` into top-left canvas rows; the fullscreen
 blit in [`crates/skin_ui/src/window.rs`](../../skin_ui/src/window.rs) constant
-`SHADER` samples `(0,0)` at top-left (`(1.0 - xy.y) * 0.5`). Mesh UVs are
-authored in the engine's bottom-left convention, therefore upload
-`uv_gpu=(u,1-v_file)` once, before wrapping. Example from h_house repo 0: file
-`(1.99899995,1.01960456)` becomes `(1.99899995,-0.01960456)`; no later shader
-flip is allowed.
+`SHADER` samples `(0,0)` at top-left (`(1.0 - xy.y) * 0.5`).
+
+**Mesh UVs use a TOP-left V origin — upload `uv_gpu = (u, v_file)` unchanged.**
+Neither the CPU packet build nor any shader may flip V.
+
+> ⚠️ Corrected 2026-07-28. This section previously claimed a bottom-left origin
+> and prescribed `uv_gpu=(u,1-v_file)`. That was wrong, and it went unnoticed
+> through M2 because the port simultaneously rendered the world mirrored on Y
+> and Z (the rest-rotation quaternion component-order bug, see above). The two
+> errors cancelled on screen. Fixing the world orientation left the V flip
+> uncompensated and turned every sign and billboard upside down.
+
+Measured on the shipped corpus, over near-vertical faces (a Z spread above 0.25
+world units), counting whether the vertex higher in the world carries the higher
+or lower file V:
+
+| map | `general/basis` UV0 | `general/basis` UV1 | MASCEV04 floors | shared props |
+|---|---|---|---|---|
+| `h_house` | 80 higher / **5135 lower** | 1430 / **4537** | 80 / **5135** | 172 / **1585** |
+| `china_town` | 997 / **7068** | 2855 / **5914** | 997 / **7068** | 205 / **3856** |
+| `cityhall` | 134 / **4362** | 1297 / **3530** | 134 / **4362** | 332 / **2350** |
+
+Higher in the world consistently means a SMALLER V, i.e. V increases downward,
+which is the top-left origin. Every container agrees — level geometry, both of
+its UV sets, and the placed props — so a single pass-through rule covers all of
+them. `general/basis` UV0 and the MASCEV04 floor `TexCoord2` produce identical
+counts, confirming the two containers hold the same UVs as well as the same
+geometry.

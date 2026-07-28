@@ -31,7 +31,7 @@ fn fixture() -> PreparedLevel {
             Point3([0.0, 0.0, 0.8]),
         ],
         normals: vec![],
-        // File UV origin is bottom-left. The packet must flip V exactly once.
+        // File UV origin is top-left, matching the decoded texture rows; V passes through as-is.
         tex_coords: vec![Point2([0.0, 0.0]), Point2([1.0, 0.0]), Point2([0.5, 1.0])],
         lightmap_uv: Vec::new(),
         indices: vec![0, 1, 2],
@@ -59,7 +59,7 @@ fn test_camera(bounds: &Obb3) -> Camera {
 }
 
 #[test]
-fn prepared_packets_interleave_vertices_group_materials_and_flip_file_v_once() {
+fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through() {
     let prepared = fixture();
     assert_eq!(prepared.draws.len(), 1);
     assert_eq!(prepared.textures.len(), 1);
@@ -70,11 +70,11 @@ fn prepared_packets_interleave_vertices_group_materials_and_flip_file_v_once() {
         prepared.draws[0].vertices[0],
         GpuVertex {
             position: [-0.8, 0.0, -0.4],
-            uv: [0.0, 1.0],
+            uv: [0.0, 0.0],
             lm_uv: [0.0, 0.0],
         }
     );
-    assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 0.0]);
+    assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 1.0]);
     assert!(prepared.draws[0]
         .model
         .iter()
@@ -505,13 +505,14 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
             Point3([0.9, 4.0, 0.9]),
         ],
         normals: vec![],
-        // Interior file UVs avoid Repeat's exact-1 wrap. File v=0.75 is visually top after the
-        // CPU-only `1-v` conversion, matching the decoded texture's top row.
+        // Interior file UVs avoid Repeat's exact-1 wrap. Authored the way the shipped corpus does
+        // it: the vertices HIGHER in the world carry the SMALLER V, so with V passed through they
+        // land on the decoded texture's top row.
         tex_coords: vec![
-            Point2([0.25, 0.25]),
-            Point2([0.75, 0.25]),
-            Point2([0.25, 0.75]),
-            Point2([0.75, 0.75]),
+            Point2([0.25, 0.75]), // bottom-left  -> decoded bottom-left (blue)
+            Point2([0.75, 0.75]), // bottom-right -> decoded bottom-right (yellow)
+            Point2([0.25, 0.25]), // top-left     -> decoded top-left (red)
+            Point2([0.75, 0.25]), // top-right    -> decoded top-right (green)
         ],
         lightmap_uv: Vec::new(),
         indices: vec![0, 1, 2, 2, 1, 3],
@@ -904,13 +905,14 @@ fn prepare_interleaves_both_uv_sets() {
         PreparedLevel::from_pieces([(piece, "m", texture, [1.0, 1.0])], Obb3::empty()).unwrap();
     let vertices = &prepared.draws[0].vertices;
 
-    // Both sets survive, and the V origin flip is applied to each exactly once.
-    assert_eq!(vertices[0].uv, [0.0, 1.0]);
-    assert_eq!(vertices[0].lm_uv, [0.25, 1.0]);
-    assert_eq!(vertices[1].uv, [4.0, 1.0]);
-    assert_eq!(vertices[1].lm_uv, [0.75, 1.0]);
-    assert_eq!(vertices[2].uv, [0.0, -3.0]);
-    assert_eq!(vertices[2].lm_uv, [0.25, 0.0]);
+    // Both sets survive as distinct channels, and neither is flipped: the file V origin is
+    // top-left already.
+    assert_eq!(vertices[0].uv, [0.0, 0.0]);
+    assert_eq!(vertices[0].lm_uv, [0.25, 0.0]);
+    assert_eq!(vertices[1].uv, [4.0, 0.0]);
+    assert_eq!(vertices[1].lm_uv, [0.75, 0.0]);
+    assert_eq!(vertices[2].uv, [0.0, 4.0]);
+    assert_eq!(vertices[2].lm_uv, [0.25, 1.0]);
 }
 
 #[test]
