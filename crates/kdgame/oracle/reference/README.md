@@ -103,3 +103,46 @@ osascript -e 'tell application "System Events" to tell process "kdr" to set fron
 Thus resize/camera/Escape were **not manually claimed**. Their headless coverage is retained in
 `tests/camera.rs` and `tests/game_route.rs`; a future accessibility-permitted interactive run must
 exercise and screenshot those controls.
+
+## M2.1 lightmap visual gate (2026-07-28)
+
+No screenshots are committed. `crates/kdgame/tests/level_capture.rs` renders shipped levels
+offscreen through the real `GameScene` → `PreparedLevel` → `GpuLevel` path; setting
+`KDR_CAPTURE_DIR` dumps PNGs to a local scratch directory for inspection:
+
+```bash
+KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test -p kdgame --test level_capture --release -- --nocapture
+```
+
+Observations from the local run (Apple Metal adapter, 640×480, default framing camera):
+
+| level | draws | textures | distinct colors, base-only | distinct colors, lightmapped |
+|---|---|---|---|---|
+| `h_house` | 233 | 74 | 10659 | 6468 |
+| `cityhall` | 420 | 89 | 29583 | 14683 |
+| `china_town` | 560 | 108 | 16764 | 12189 |
+
+**Geometry-source switch (base texture only, before any multiply).** `cityhall` and `h_house`
+render as one coherent block: buildings, streets, and props share a world. Before the `vis`
+quaternion fix the placed objects appeared as a separate cluster mirrored away from the level, which
+is what surfaced that bug.
+
+**Lightmap multiply.** Surfaces are shaded rather than full-bright: smooth pools of light on the
+ground with falloff, gradients across walls, brighter patches under lamps, and dark corners. Base
+textures still tile correctly.
+
+**V-flip direction, decided by evidence.** Rendered both ways. With the same single V flip the base
+UV gets, light pools are smooth and follow the geometry. Without it, surfaces pick up misaligned
+rectangular patches from unrelated parts of the atlas. The flipped result is the shipped behaviour.
+
+**Gamma vs linear multiply.** A first implementation multiplied the linearized samples and rendered
+every level near-black (`cityhall` mean luminance 52.8 vs 55.1 in gamma space, with visibly crushed
+mid-tones). The original blends 8-bit gamma-encoded values, so the shader now does too.
+
+**Not covered:** absolute brightness against the original. No permitted capture of the original
+level render exists, so the pixel-fidelity comparison stays routed to M2.5.
+
+**Known data gaps visible in captures:** `china_town` shows magenta checkerboard over several ground
+surfaces (missing `.tga` files — 5 fallback draws), and `suburbia_night`/`hall_temp`/`lift_temp`
+render entirely untextured because their per-level `.shader` is absent or has empty material bodies.
+Both predate M2.1.

@@ -1,11 +1,52 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-28. Base-texture static-level **M2 is COMPLETE, VERIFIED, and MERGED** into `main` (18 commits `93978f9..d870d18`). Full workspace verification is green with the T7 drive mounted (fmt / clippy `-D warnings` / whole-workspace `cargo test`, incl. the 32-map corpus, shader corpus, byte-exact engine oracles, and offscreen GPU render). Outstanding: the externally-blocked original Frida stage-trace and a human interactive visual pass. Next code task = **M2.1 lightmaps**._
+_Updated: 2026-07-28. **M2.1 lightmaps is COMPLETE** on branch `feat/kdgame-m2.1-lightmaps` (6 commits `875d2f6..90a0ddb`, on top of merged M2). Levels now render from `general/basis` — the geometry the original itself renders — with the baked 1024² atlas multiplied over the base texture in gamma space (`base × light × 2`), gated by `system.video.lightmaps`. Two engine-level bugs were found and fixed on the way: a `(w,x,y,z)`/`(x,y,z,w)` quaternion order slip in `vis` that had M2 rendering the whole world mirrored on Y and Z, and a corrupt lightmap `size` field in `gigamarket` that makes the STOCK engine read 389 MB into a 3 MB buffer. Full verification green with T7 mounted (fmt / clippy `-D warnings` / whole-workspace `cargo test`, 66 suites, incl. the 32-map corpus and byte-exact engine oracles). Next code task = **M2.2 alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`**._
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
 **complete cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la
 DevilutionX). KDR is a **pure data/resource mod** — engine 100% stock 1.64.
+
+## M2.1 lightmaps (2026-07-28) — COMPLETE
+
+Branch `feat/kdgame-m2.1-lightmaps`, 6 commits `875d2f6..90a0ddb`. Plan:
+`docs/superpowers/plans/2026-07-28-kdgame-m2.1-lightmaps.md`.
+
+**The load-bearing discovery.** The plan's Chunk 1 decision gate asked where the port gets a second
+UV set. A per-`[Vis.Shape]` census over the whole corpus answered it decisively: **7324 shapes, every
+one owning exactly one `TexCoord2`**. The lightmap UV is not in the geometry M2 rendered at all. It
+lives only in `root/general/basis/dat` — the 44-byte 2-UV stream the ORIGINAL renders from (load
+step 7, `sub_418890`). With the user's approval the milestone widened to include that reader.
+
+**What shipped:**
+1. `crates/kdgame/src/level/basis.rs` — the `general/basis` reader. Decompiled the three header
+   helpers to pin the layout: name table, **20-byte** on-disk face records (`sub_4182C0` reads 5
+   dwords and sets the 6th in-memory dword to `-1`, so the stride is 20, not the 24 `sub_419C30`
+   reserves), then 44-byte vertices carrying both UV sets. Verified on all 32 maps.
+2. `crates/kdgame/src/level/lightmap.rs` — the 1024×1024×24bpp atlas, RGB→RGBA.
+3. `crates/kdgame/src/level/lightmap.wgsl` + a second pipeline — `base × light × 2` in **gamma
+   space**, config-gated, falling back to the untouched M2 base-only pipeline.
+4. `crates/kdgame/tests/level_capture.rs` — offscreen real-level render capture (`KDR_CAPTURE_DIR`
+   dumps PNGs) used for the visual gate.
+
+**Two engine-level bugs found:**
+- **Quaternion component order** (`crates/vis/src/algebra.rs`). The stream stores `(w,x,y,z)`; the
+  port read `(x,y,z,w)`. All 3162 shipped nodes carry `1,0,0,0`, which that misreading turns into a
+  180° rotation about X on every mesh — so M2 had been rendering the world mirrored on Y and Z. It
+  hid because floors and objects mirrored together. Proof: the floor repositories' RAW vertices
+  match `general/basis` exactly, so their rest rotation must be the identity. The byte-exact
+  `.mllev` oracle still passes (read/write reordered symmetrically).
+- **`gigamarket`'s lightmap `size` field** is `0x17300000` where `0x00300000` is correct, with a
+  correct payload. `sub_41E040` sizes its buffer from width/height/bpp but reads `size` bytes into
+  it → the STOCK engine reads toward 389 MB into a 3 MB allocation. A concrete candidate for the
+  project's unexplained crashes. Written up in `crates/kdgame/recon/LEVEL-FORMAT.md`.
+
+**Gamma vs linear.** The multiply must run on gamma-encoded values, matching the original's
+fixed-function 8-bit DirectDraw blend. Under the 2× overbright a lightmap texel of 128 is NEUTRAL,
+which only holds in gamma space; a first pass multiplying linearized samples rendered every level
+near-black. Pinned by test.
+
+**Not verified:** absolute brightness against the original (no pixel oracle yet — M2.5).
 
 ## M2 current status (2026-07-28) — COMPLETE, base texture
 

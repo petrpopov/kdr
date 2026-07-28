@@ -26,12 +26,36 @@
 - **Visual oracle:** automated image comparison is deferred until a permitted capture of the
   original menu is available. Animated video regions will need masking/tolerant comparison.
 
-## M2 static-level renderer boundaries
+## M2.1 lightmaps — completed, with these findings
 
-- **No `$lightmap` selection or base×lightmap multiplication.** Static geometry is deliberately
-  base-texture-only. **Destination: M2.1.**
-- **Unlit/full-bright material output.** There is no original light contribution, light probe, or
-  lightmap darkness in the M2 shader. **Destination: M2.1.**
+- **Rendered geometry moved to `general/basis`.** M2 rendered the `MASCEV04`
+  `transient/floors/*/basis/mesh` repositories; the original renders the 44-byte 2-UV
+  `general/basis` stream (load step 7, `sub_418890`), which is the only place a lightmap UV set
+  exists. The two containers hold the same geometry (identical triangle counts and raw vertices),
+  so this is a source change, not a content change. The repositories still decode and still feed
+  tracing and the corpus gate.
+- **Rest-rotation quaternion order was wrong.** The stream stores `(w,x,y,z)`; the port read
+  `(x,y,z,w)`. Every shipped node carries the byte pattern `1,0,0,0`, so M2 had been rendering the
+  entire world mirrored on Y and Z. Fixed in `vis`; the byte-exact `.mllev` oracle still passes
+  because read and write were reordered symmetrically.
+- **The multiply runs in gamma space, deliberately.** The original is a fixed-function 8-bit
+  DirectDraw blend, so `DST_COLOR SRC_COLOR` (= `2 * base * light`) operates on encoded values.
+  Multiplying linearized samples instead makes a neutral lightmap texel (128) darken the surface
+  and renders levels near-black.
+- **Absolute brightness is not oracle-verified.** The blend math, the neutral point, and the UV
+  alignment are pinned by tests and by rendering shipped levels both ways, but no pixel comparison
+  against the original exists yet. **Destination: M2.5 pixel-fidelity gate.**
+- **`gigamarket` ships a corrupt lightmap `size` field** (`0x17300000` for `0x00300000`) with a
+  correct payload. The original reads `size` bytes into a buffer sized from the dimensions, i.e. it
+  reads toward 389 MB into a 3 MB allocation — an unbounded heap overflow in the stock engine and a
+  candidate for the project's unexplained crashes. The port derives the length from the dimensions.
+- **Non-finite lightmap UVs are zeroed, not rejected.** 26 of the 32 shipped maps carry a handful
+  (3–354 components). The original never validates them.
+- **`suburbia_night`, `hall_temp`, and `lift_temp` render fully untextured.** Their per-level
+  `.shader` is absent or defines every material with an empty body, so every material falls back to
+  the checkerboard. This predates M2.1 and is a data property, not a port defect.
+
+## M2 static-level renderer boundaries
 - **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
   `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
 - **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
