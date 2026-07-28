@@ -114,6 +114,98 @@ framing before leaving them inactive. The `floors` bytes immediately after the
 last `mesh/<n>` child prove why a mesh-only reader must return its cursor to
 this same archive owner rather than magic-scan for a later archive header.
 
+## `general/basis` — the primary level render geometry (M2.1)
+
+Step 7 of the load order consumes `general/basis` with `sub_418890`. This, not
+the `transient/floors/*/basis/mesh` `MASCEV04` repositories, is the stream the
+original renders the world from, and it is the **only** place a second (lightmap)
+UV set exists. Raw dumps: [`raw/sub_418890.c`](raw/sub_418890.c),
+[`raw/sub_40EF70.c`](raw/sub_40EF70.c), [`raw/sub_418330.c`](raw/sub_418330.c),
+[`raw/sub_4182C0.c`](raw/sub_4182C0.c), [`raw/sub_419C30.c`](raw/sub_419C30.c),
+[`raw/sub_40C280.c`](raw/sub_40C280.c), [`raw/sub_40CBF0.c`](raw/sub_40CBF0.c).
+
+Payload layout of the `root/general/basis/dat` leaf, in `sub_418890`'s read order:
+
+| # | bytes | field |
+|---|---|---|
+| 1 | 4 | `i32 v`. If `v == -1`, then `u32 major`, `u32 minor`, `u32 name_count` follow; otherwise `name_count = v` and `major = 0`. All 32 shipped maps take the second branch. |
+| 2 | var | `name_count` NUL-terminated material/shader names (`sub_418330` fills a pre-sized vector of 12-byte `basic_string`s that `sub_40C280` resized to `name_count`). |
+| 3 | 4 | `u32 face_count` (passed to `sub_419C30`, which resizes a vector of **24-byte** elements). |
+| 4 | `20 * face_count` | face records. `sub_4182C0` reads **5 dwords (20 bytes)** per face and sets the sixth in-memory dword (`+20`) to `-1`, so the on-disk stride is 20, not 24. |
+| 5 | 4 | `u32 vertex_count`. |
+| 6 | `44 * vertex_count` | vertices, read by `sub_40EF70` as `12 + 12 + 4 + 8 + 8`. |
+| 7 | var | trailer: the `load_helper` structure built at `sub_418890`'s `operator new(0x50)` and its 8 child slots (an octree; `sub_419CF0` per non-null child). Not needed for rendering. |
+
+If `major > 1` the loader reads two explicit 12-byte AABB corners instead of
+deriving bounds; otherwise it walks every face's three vertices through
+`sub_40CBF0` (an AABB-expand) to compute the level bounds. Since every shipped
+map has `major == 0`, the port derives bounds the same way.
+
+### Vertex record (44 bytes)
+
+| offset | size | field |
+|---|---|---|
+| +0 | 12 | position (3x f32) |
+| +12 | 12 | normal (3x f32) |
+| +24 | 4 | packed color / scalar (u32) |
+| +28 | 8 | **UV0** (2x f32) — base texture UV |
+| +36 | 8 | **UV1** (2x f32) — lightmap UV |
+
+### Face record (20 bytes on disk)
+
+| offset | size | field |
+|---|---|---|
+| +0 | 12 | three `u32` vertex indices |
+| +12 | 4 | `u32` small enum, observed range 0..2 across the whole corpus |
+| +16 | 4 | `u32` **index into the name table** of field 2 (the face's material/shader) |
+
+### Corpus evidence (all 32 maps, read-only probe)
+
+Decoding every shipped map with the layout above consumes the name/face/vertex
+region exactly and leaves only the octree trailer:
+
+* Every face index is inside the vertex table (`bad_idx == 0`), and every
+  position is finite, on all 32 maps.
+* `max(face[+16]) == name_count - 1` on **every** map — pinning field `+16` as
+  the name-table index.
+* `max(face[+12]) == 2` on every map.
+* **UV1 lies in `[0, 0.998]`** on 31 of 32 maps (`gigamarket` reaches `-1.0`),
+  while UV0 ranges far outside `[0,1]` (e.g. `[-740.9, 735.2]` in `hall`,
+  `[-425.5, 874.6]` in `suburbia`). Bounded-vs-tiling is the base/lightmap
+  signature: **UV1 is the lightmap UV**, UV0 is the tiling base UV.
+* Scale, e.g. `h_house`: 66 names, 14530 faces, 20867 vertices, 365904-byte
+  trailer; `china_town`: 78 / 23036 / 33500.
+
+### Why the port cannot get the lightmap UV from its current geometry
+
+The M2 renderer builds geometry from `MASCEV04` `[Vis.Shape]` repositories. A
+per-shape channel census over the whole corpus (not just totals) shows
+**7324 shapes, every one owning exactly one `TexCoord2`** — the channel set is
+invariably `Index16 + Position3 + Normal3 + TexCoord2`, one of each. No shape
+anywhere carries a second UV set, so `crates/vis_mesh/src/mesh.rs`'s
+"last `TexCoord2` wins" collection never discards anything. The lightmap UV
+exists only in the 44-byte `general/basis` stream above.
+
+## `general/lightmap` — the baked atlas (M2.1)
+
+`sub_41E040` (call site `0x41FA7A`, stage `ld_loadlevellght`) loads the
+`root/general/lightmap/dat` leaf into a level-keyed singleton texture, gated by
+`system.video.lightmaps` (default `1`, `sub_4908A0`). Layout is a 16-byte header
+`u32 width, u32 height, u32 bpp, u32 size` followed by `size = width*height*bpp/8`
+raw bytes. Every shipped map carries one 1024x1024x24bpp RGB atlas: the
+`root/general/lightmap/dat` entry measures 3145760 bytes, i.e. 16 header bytes +
+`1024*1024*3` payload bytes plus the archive entry's own framing. No lightmap
+files exist on disk.
+
+Blend math comes from the per-level `.shader` (`sub_4B2E00` = the `VShader`
+ctor): the lightmap stage is stage type 3 and is dropped when
+`system.video.lightmaps == 0`. Across the shipped shader corpus the pattern is
+invariant — the base stage is `blendFunc ONE ZERO`, the `map $lightmap` stage is
+`blendFunc DST_COLOR SRC_COLOR`. That resolves to
+`base*light + light*base = 2*(base*light)`, a **2x overbright multiply**, not
+Quake's plain `GL_DST_COLOR GL_ZERO`. No `tcMod`/`tcGen` appears on the lightmap
+stage.
+
 ## Progress hook ABI
 
 All eight `ld_loadlevel*` keys are constructed in `sub_41EF70` and passed to
