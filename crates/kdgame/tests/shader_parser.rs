@@ -1,7 +1,19 @@
-use kdgame::level::shader::{BaseMaterial, ShaderFile};
+use kdgame::level::shader::{
+    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, ShaderFile,
+};
 
 fn parse(source: &str) -> ShaderFile {
     ShaderFile::parse(source).expect("shader fixture must parse")
+}
+
+/// Builds a one-stage material with the given stage body, for `MaterialState` extraction tests
+/// that only care about a single `blendfunc`/`alphaFunc`/`depthFunc`/`depthWrite` spelling.
+fn material_state_for_stage(stage_body: &str) -> MaterialState {
+    let source = format!("mat\n{{\n {{\n  map textures/a.tga\n{stage_body}\n }}\n}}\n");
+    parse(&source)
+        .definition("mat")
+        .expect("definition")
+        .material_state()
 }
 
 #[test]
@@ -234,4 +246,270 @@ fn reports_y_axis_scale_overflow_at_the_later_y_number() {
     .expect_err("Y scale product overflow must fail");
     assert_eq!((error.line, error.column), (5, 15));
     assert!(error.message.contains("scale product"));
+}
+
+// --- MaterialState: every observed keyword/argument spelling from the M2.2 plan's census table
+// (`docs/superpowers/plans/2026-07-28-kdgame-m2.2-draw-state.md`). ---
+
+#[test]
+fn absent_directives_produce_the_conservative_default_state() {
+    let state = parse("mat {\n {\n  map textures/a.tga\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(
+        state,
+        MaterialState {
+            blend: BlendMode::Opaque,
+            cull: CullMode::None,
+            alpha_test: None,
+            depth_write: true,
+            depth_equal: false,
+            lightmapped: true,
+            trans: false,
+            nonsolid: false,
+        }
+    );
+}
+
+#[test]
+fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
+    // Lightmap-only: no stage `base_material`/`material_state` can select a blend/alpha/depth
+    // state from, but material-level directives must still apply.
+    let state = parse("mat {\n cull back\n surfaceParam trans\n {\n  map $lightmap\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(
+        state,
+        MaterialState {
+            blend: BlendMode::Opaque,
+            cull: CullMode::Back,
+            alpha_test: None,
+            depth_write: true,
+            depth_equal: false,
+            lightmapped: true,
+            trans: true,
+            nonsolid: false,
+        }
+    );
+}
+
+#[test]
+fn blendfunc_argument_spellings_classify_as_the_census_documents() {
+    // (stage body, expected blend). Every two-token spelling in the plan's `blendfunc` argument
+    // frequency table, plus the two shorthands, in mixed case to also cover case-insensitivity.
+    let cases = [
+        ("blendFunc ONE ZERO", BlendMode::Opaque),
+        (
+            "blendFunc DST_COLOR SRC_COLOR",
+            BlendMode::ModulateOpaqueFallback {
+                source: BlendFactor::DstColor,
+                destination: BlendFactor::SrcColor,
+            },
+        ),
+        (
+            "blendFunc SRC_ALPHA INV_SRC_ALPHA",
+            BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::InvSrcAlpha,
+            },
+        ),
+        (
+            "blendFunc ONE ONE",
+            BlendMode::Blend {
+                source: BlendFactor::One,
+                destination: BlendFactor::One,
+            },
+        ),
+        (
+            "blendFunc DST_COLOR INV_SRC_COLOR",
+            BlendMode::ModulateOpaqueFallback {
+                source: BlendFactor::DstColor,
+                destination: BlendFactor::InvSrcColor,
+            },
+        ),
+        (
+            "blendFunc DST_COLOR ONE",
+            BlendMode::ModulateOpaqueFallback {
+                source: BlendFactor::DstColor,
+                destination: BlendFactor::One,
+            },
+        ),
+        (
+            "blendFunc DST_COLOR ZERO",
+            BlendMode::ModulateOpaqueFallback {
+                source: BlendFactor::DstColor,
+                destination: BlendFactor::Zero,
+            },
+        ),
+        (
+            "blendFunc INV_SRC_ALPHA SRC_ALPHA",
+            BlendMode::Blend {
+                source: BlendFactor::InvSrcAlpha,
+                destination: BlendFactor::SrcAlpha,
+            },
+        ),
+        (
+            "blendFunc SRC_ALPHA ONE",
+            BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::One,
+            },
+        ),
+        (
+            "blendFunc DST_COLOR SRC_ALPHA",
+            BlendMode::ModulateOpaqueFallback {
+                source: BlendFactor::DstColor,
+                destination: BlendFactor::SrcAlpha,
+            },
+        ),
+        (
+            "blendFunc blend",
+            BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::InvSrcAlpha,
+            },
+        ),
+        (
+            "blendFunc add",
+            BlendMode::Blend {
+                source: BlendFactor::One,
+                destination: BlendFactor::One,
+            },
+        ),
+    ];
+    for (stage_body, expected) in cases {
+        let state = material_state_for_stage(stage_body);
+        assert_eq!(state.blend, expected, "{stage_body}");
+    }
+}
+
+#[test]
+fn unrecognized_or_unimplemented_blendfunc_shorthands_fall_back_to_opaque() {
+    // `filter`/`modulate2x` are grammar-level shorthands with zero occurrences in the shipped
+    // corpus (recon `SHADER-RENDER-STATE.md` §1); a made-up expansion would be exactly the kind of
+    // fabrication this milestone avoids, so both fall back to the conservative default.
+    for stage_body in [
+        "blendFunc filter",
+        "blendFunc modulate2x",
+        "blendFunc bogus bogus",
+    ] {
+        let state = material_state_for_stage(stage_body);
+        assert_eq!(state.blend, BlendMode::Opaque, "{stage_body}");
+    }
+}
+
+#[test]
+fn modulate_family_fallback_still_defaults_depth_write_on() {
+    // The M2.2 design renders the modulate-family exception opaque, so its depth-write default
+    // follows the opaque rule, not the blended one.
+    let state = material_state_for_stage("blendFunc DST_COLOR SRC_COLOR");
+    assert!(state.depth_write);
+}
+
+#[test]
+fn a_real_blend_defaults_depth_write_off_but_an_explicit_depthwrite_forces_it_on() {
+    let blended = material_state_for_stage("blendFunc SRC_ALPHA INV_SRC_ALPHA");
+    assert!(!blended.depth_write);
+
+    let forced = material_state_for_stage("blendFunc SRC_ALPHA INV_SRC_ALPHA\ndepthWrite");
+    assert!(forced.depth_write);
+}
+
+#[test]
+fn alphafunc_gt0_and_ge128_decode_to_the_documented_thresholds() {
+    let gt0 = material_state_for_stage("alphaFunc gt0");
+    assert_eq!(gt0.alpha_test, Some(0.0));
+
+    let ge128 = material_state_for_stage("AlphaFunc GE128");
+    assert_eq!(ge128.alpha_test, Some(127.5 / 255.0));
+}
+
+#[test]
+fn alphafunc_lt128_and_unknown_spellings_are_not_modeled() {
+    // `lt128` exists in the shipped grammar's token table but at zero occurrences in the corpus,
+    // and its "keep if less than" sense does not fit the single greater-than threshold model.
+    for stage_body in ["alphaFunc lt128", "alphaFunc bogus"] {
+        let state = material_state_for_stage(stage_body);
+        assert_eq!(state.alpha_test, None, "{stage_body}");
+    }
+}
+
+#[test]
+fn depthfunc_equal_sets_depth_equal_and_other_depthfunc_values_do_not() {
+    let equal = material_state_for_stage("depthFunc equal");
+    assert!(equal.depth_equal);
+
+    let always = material_state_for_stage("depthFunc always");
+    assert!(!always.depth_equal);
+}
+
+#[test]
+fn material_level_cull_and_surfaceparam_spellings_decode_as_observed() {
+    let back = parse("mat {\n cull back\n {\n  map textures/a.tga\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(back.cull, CullMode::Back);
+
+    let none = parse("mat {\n cull none\n {\n  map textures/a.tga\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(none.cull, CullMode::None);
+
+    let flags = parse(
+        "mat {\n surfaceParam nolightmap\n surfaceParam trans\n surfaceParam nonsolid\n {\n  map textures/a.tga\n }\n}\n",
+    )
+    .definition("mat")
+    .unwrap()
+    .material_state();
+    assert!(!flags.lightmapped);
+    assert!(flags.trans);
+    assert!(flags.nonsolid);
+}
+
+#[test]
+fn material_state_survives_the_malformed_brace_recovery_path() {
+    // Same missing-close-brace shipped-data shape covered by
+    // `recovers_a_missing_definition_close_before_the_next_material_header`, but exercising
+    // `material_state` specifically: the recovered definitions must still yield sane state, not
+    // just a recoverable `base_material`.
+    let file = parse(
+        "q1\n{\n cull back\n {\n  map textures/q1.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n }\n\n q3\n {\n  {\n   map textures/q3.tga\n  }\n }\n",
+    );
+    let q1 = file.definition("q1").unwrap().material_state();
+    assert_eq!(q1.cull, CullMode::Back);
+    assert_eq!(
+        q1.blend,
+        BlendMode::Blend {
+            source: BlendFactor::SrcAlpha,
+            destination: BlendFactor::InvSrcAlpha,
+        }
+    );
+    let q3 = file.definition("q3").unwrap().material_state();
+    assert_eq!(q3.blend, BlendMode::Opaque);
+    assert_eq!(file.diagnostics.len(), 1);
+}
+
+#[test]
+fn material_state_is_extracted_from_the_same_stage_base_material_selects() {
+    // Mirrors `ranks_blend_modes_and_preserves_first_stage_for_ties`: the opaque, first-in-file
+    // stage wins the ranking, so `material_state` must reflect ITS blend, not a later stage's.
+    let file = parse(
+        "ranked {\n  {\n    map textures/first.tga\n  }\n  {\n    map textures/alpha.tga\n    blendFunc SRC_ALPHA INV_SRC_ALPHA\n  }\n  {\n    map textures/opaque-first.tga\n    blendFunc ONE ZERO\n  }\n  {\n    map textures/opaque-later.tga\n    blendFunc ONE ZERO\n    alphaFunc ge128\n  }\n}\n",
+    );
+    let definition = file.definition("ranked").unwrap();
+    assert_eq!(
+        definition.base_material(),
+        Some(BaseMaterial {
+            texture: "textures/opaque-first.tga".into(),
+            uv_scale: [1.0, 1.0],
+        })
+    );
+    let state = definition.material_state();
+    assert_eq!(state.blend, BlendMode::Opaque);
+    // The later `opaque-later` stage's alphaFunc must NOT leak into the selected stage's state.
+    assert_eq!(state.alpha_test, None);
 }

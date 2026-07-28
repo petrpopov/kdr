@@ -5,7 +5,7 @@ use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
 use super::gpu::{GpuError, GpuLevel, PreparedLevel};
-use super::shader::{ShaderError, ShaderFile};
+use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile};
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
@@ -497,11 +497,17 @@ where
     {
         for piece in render_pieces {
             triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
-            let material = piece
+            let definition = piece
                 .material_name
                 .as_deref()
-                .and_then(|name| shader.definition(name))
-                .and_then(|definition| definition.base_material());
+                .and_then(|name| shader.definition(name));
+            let material = definition.and_then(ShaderDef::base_material);
+            // Extracted even when `base_material` is None: a definition that only has lightmap-
+            // only/reflection-only stages still has real material-level `cull`/`surfaceparam`
+            // directives worth keeping, even though its texture falls back to the checkerboard
+            // below. A piece with no resolvable definition at all gets the conservative default.
+            let material_state =
+                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
             let (texture_key, texture, uv_scale) = match material {
                 Some(material) => {
                     material_count = material_count.saturating_add(1);
@@ -529,7 +535,7 @@ where
                     )
                 }
             };
-            pieces.push((piece, texture_key, texture, uv_scale));
+            pieces.push((piece, texture_key, texture, uv_scale, material_state));
         }
     }
     let mut prepared =

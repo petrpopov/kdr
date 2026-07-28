@@ -6,6 +6,7 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
+use super::shader::MaterialState;
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use skin_ui::scene::GpuFrame;
@@ -43,6 +44,10 @@ pub struct PreparedDraw {
     /// Engine row-matrix transformed numerically into glam's column-matrix array.
     pub model: [f32; 16],
     pub uv_scale: [f32; 2],
+    /// The selected material's blend/cull/alpha-test/depth/surface-flag state (M2.2). Not yet
+    /// consumed by the single fixed pipeline this file builds; carried through so the M2.2 GPU
+    /// milestone can key a pipeline cache on it without another pass over `scene.rs`.
+    pub state: MaterialState,
 }
 
 /// GPU-independent level data, safe to prepare before a device exists.
@@ -178,14 +183,14 @@ impl PreparedLevel {
     /// Converts renderer-neutral pieces to packets and deduplicates textures by normalized key.
     pub fn from_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
-        I: IntoIterator<Item = (RenderPiece, S, DecodedTexture, [f32; 2])>,
+        I: IntoIterator<Item = (RenderPiece, S, DecodedTexture, [f32; 2], MaterialState)>,
         S: AsRef<str>,
     {
         let mut textures = Vec::new();
         let mut texture_keys = Vec::new();
         let mut texture_indices = BTreeMap::<String, usize>::new();
         let mut draws = Vec::new();
-        for (piece, key, texture, uv_scale) in pieces {
+        for (piece, key, texture, uv_scale, state) in pieces {
             let key = normalize_logical(key.as_ref());
             validate_texture(&key, &texture)?;
             let texture_index = if let Some(index) = texture_indices.get(&key) {
@@ -197,7 +202,7 @@ impl PreparedLevel {
                 textures.push(texture);
                 index
             };
-            draws.push(prepare_draw(piece, texture_index, uv_scale)?);
+            draws.push(prepare_draw(piece, texture_index, uv_scale, state)?);
         }
         let prepared = Self {
             draws: Arc::from(draws),
@@ -303,6 +308,7 @@ fn prepare_draw(
     piece: RenderPiece,
     texture: usize,
     uv_scale: [f32; 2],
+    state: MaterialState,
 ) -> Result<PreparedDraw, GpuError> {
     if !piece.indices.len().is_multiple_of(3) {
         return Err(GpuError::InvalidIndexCount {
@@ -385,6 +391,7 @@ fn prepare_draw(
         texture,
         model,
         uv_scale,
+        state,
     })
 }
 

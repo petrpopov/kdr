@@ -52,6 +52,107 @@ pub struct BaseMaterial {
     pub uv_scale: [f32; 2],
 }
 
+/// One D3D7-native alpha-blend factor, named after the shipped `.shader` keyword spellings
+/// rather than any particular graphics API's enum. Recon: `SHADER-RENDER-STATE.md` §2 — the
+/// engine uses stock, unremapped `D3DBLEND` numbering, and this dialect's grammar has no
+/// `dst_alpha`/`inv_dst_alpha` tokens at all (`T_DST_ALPHA` is absent from the token table), so
+/// those two are deliberately not modeled here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlendFactor {
+    One,
+    Zero,
+    SrcColor,
+    InvSrcColor,
+    SrcAlpha,
+    InvSrcAlpha,
+    DstColor,
+    InvDstColor,
+}
+
+/// The selected stage's blend state, faithfully carrying the observed two-factor pair through
+/// (design doc §2) except for one deliberate M2.2 exception.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlendMode {
+    /// No `blendfunc` directive, or the literal `one zero` pair: replace the framebuffer.
+    #[default]
+    Opaque,
+    /// A `dst_color` (modulate-family) source factor selected because the material has no `one
+    /// zero` stage to draw instead — i.e. a multipass material whose earlier stages this
+    /// milestone does not draw. Blending it against the bare background would be wrong, so it is
+    /// rendered **opaque** instead (same as [`Self::Opaque`]) and this variant exists so the
+    /// corpus histogram can count how often that approximation applies. True multipass drawing is
+    /// deferred to M2.5 (design doc §2, "deliberate exception").
+    ModulateOpaqueFallback {
+        source: BlendFactor,
+        destination: BlendFactor,
+    },
+    /// Any other explicit two-factor blend, carried through unmodified.
+    Blend {
+        source: BlendFactor,
+        destination: BlendFactor,
+    },
+}
+
+/// Material-level face culling, D3D7's own default (`D3DCULL_NONE`) unless a shader says
+/// otherwise (recon `SHADER-RENDER-STATE.md` §3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CullMode {
+    #[default]
+    None,
+    Back,
+    Front,
+}
+
+/// Per-material render state the renderer needs beyond the base texture: extracted from the same
+/// selected stage [`ShaderDef::base_material`] picks, plus the material-level `cull`/
+/// `surfaceparam` directives (design doc §1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialState {
+    /// From the selected stage's `blendfunc`.
+    pub blend: BlendMode,
+    /// Material level; default [`CullMode::None`].
+    pub cull: CullMode,
+    /// Alpha-test discard threshold in `[0, 1]`: keep the fragment when `alpha > alpha_test`.
+    /// `gt0` -> `Some(0.0)`; `ge128` -> `Some(127.5 / 255.0)` (`>= 128` over 8-bit values is
+    /// exactly `> 127.5`); no `alphaFunc`, or an unmodeled spelling -> `None` (design doc §3).
+    pub alpha_test: Option<f32>,
+    /// Whether the selected stage writes depth. Default **on** for an opaque (`one zero` /
+    /// absent / modulate-fallback) selected stage, **off** for any other blend; an explicit
+    /// `depthwrite` directive forces it on regardless (design doc §5 — the engine's true
+    /// unspecified default was not recovered, so this is a documented assumption, not a fact).
+    pub depth_write: bool,
+    /// `depthfunc equal` on the selected stage.
+    pub depth_equal: bool,
+    /// `!surfaceparam nolightmap`, material level.
+    pub lightmapped: bool,
+    /// `surfaceparam trans`, material level. Recorded for sort-bucket use; recon could not
+    /// establish whether the original treats it as a render or a collision flag (§6).
+    pub trans: bool,
+    /// `surfaceparam nonsolid`, material level. A trace flag, not a render flag (design doc §7) —
+    /// recorded here only because it is read from the same material-level directives.
+    pub nonsolid: bool,
+}
+
+impl Default for MaterialState {
+    /// The state for a piece whose material could not be resolved at all (no matching shader
+    /// definition for its name). Deliberately identical to what a definition with no directives
+    /// at all would produce (see `absent_directives_produce_the_conservative_default_state` in
+    /// `tests/shader_parser.rs`) rather than a blanket per-field `Default` derive, since a plain
+    /// `bool::default()` would get `depth_write`/`lightmapped` backwards.
+    fn default() -> Self {
+        Self {
+            blend: BlendMode::default(),
+            cull: CullMode::default(),
+            alpha_test: None,
+            depth_write: true,
+            depth_equal: false,
+            lightmapped: true,
+            trans: false,
+            nonsolid: false,
+        }
+    }
+}
+
 /// A source-location-aware shader parse error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShaderError {
@@ -127,19 +228,81 @@ impl ShaderDef {
     /// Chooses a usable base texture without attempting to emulate every legacy
     /// shader directive. Ties deliberately retain first-in-file ordering.
     pub fn base_material(&self) -> Option<BaseMaterial> {
-        let mut best: Option<(u8, BaseMaterial)> = None;
+        self.selected_base_stage().map(|(_, material)| material)
+    }
+
+    /// The full per-draw render state: material-level `cull`/`surfaceparam` directives, plus the
+    /// blend/alpha-test/depth fields of the same stage [`Self::base_material`] selects. A
+    /// definition with no usable base stage at all (e.g. lightmap-only or reflection-only, see
+    /// [`ShaderStage::base_material`]) still gets a well-defined, conservative state: opaque, no
+    /// alpha test, depth-write on.
+    #[must_use]
+    pub fn material_state(&self) -> MaterialState {
+        let (blend, alpha_test, depth_write, depth_equal) = self
+            .selected_base_stage()
+            .map_or((BlendMode::Opaque, None, true, false), |(stage, _)| {
+                stage.state()
+            });
+        MaterialState {
+            blend,
+            cull: self.cull(),
+            alpha_test,
+            depth_write,
+            depth_equal,
+            lightmapped: !self.has_surfaceparam("nolightmap"),
+            trans: self.has_surfaceparam("trans"),
+            nonsolid: self.has_surfaceparam("nonsolid"),
+        }
+    }
+
+    /// The stage `base_material`/`material_state` agree on, ranked by [`ShaderStage::base_score`].
+    /// Ties deliberately retain first-in-file ordering.
+    fn selected_base_stage(&self) -> Option<(&ShaderStage, BaseMaterial)> {
+        let mut best: Option<(u8, &ShaderStage, BaseMaterial)> = None;
         for stage in &self.stages {
             let (Some(material), Some(score)) = (stage.base_material(), stage.base_score()) else {
                 continue;
             };
             if best
                 .as_ref()
-                .is_none_or(|(best_score, _)| score > *best_score)
+                .is_none_or(|(best_score, _, _)| score > *best_score)
             {
-                best = Some((score, material));
+                best = Some((score, stage, material));
             }
         }
-        best.map(|(_, material)| material)
+        best.map(|(_, stage, material)| (stage, material))
+    }
+
+    /// Material-level `cull`; the shipped corpus has only `back`/`none` arguments, `front` is
+    /// modeled for completeness (recon `SHADER-RENDER-STATE.md` §1's token table). An unrecognized
+    /// argument is treated the same as `none`/absent: the device's own default (§3).
+    fn cull(&self) -> CullMode {
+        self.directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "cull"))
+            .and_then(|directive| directive.arguments.first())
+            .map_or(CullMode::None, |argument| {
+                if is_word(argument, "back") {
+                    CullMode::Back
+                } else if is_word(argument, "front") {
+                    CullMode::Front
+                } else {
+                    CullMode::None
+                }
+            })
+    }
+
+    /// Whether any material-level `surfaceparam` directive names `flag` among its arguments. The
+    /// shipped corpus writes one flag per directive (`surfaceparam nolightmap`), but this also
+    /// tolerates several on one line.
+    fn has_surfaceparam(&self, flag: &str) -> bool {
+        self.directives.iter().any(|directive| {
+            is_word(&directive.name, "surfaceparam")
+                && directive
+                    .arguments
+                    .iter()
+                    .any(|argument| is_word(argument, flag))
+        })
     }
 }
 
@@ -221,6 +384,125 @@ impl ShaderStage {
                 && is_word(&directive.arguments[0], source)
                 && is_word(&directive.arguments[1], destination)
         })
+    }
+
+    /// `(blend, alpha_test, depth_write, depth_equal)` for [`MaterialState`], all read from this
+    /// stage's own directives (design doc §1/§2/§3/§5).
+    fn state(&self) -> (BlendMode, Option<f32>, bool, bool) {
+        let blend = self.blend_mode();
+        let alpha_test = self.alpha_test();
+        let depth_equal = self.directives.iter().any(|directive| {
+            is_word(&directive.name, "depthfunc")
+                && directive
+                    .arguments
+                    .first()
+                    .is_some_and(|argument| is_word(argument, "equal"))
+        });
+        let explicit_depth_write = self
+            .directives
+            .iter()
+            .any(|directive| is_word(&directive.name, "depthwrite"));
+        // Design doc §5: default on for an opaque selected stage (including the modulate-family
+        // opaque fallback, since that is what actually gets drawn this milestone), off otherwise;
+        // an explicit `depthwrite` always forces it on.
+        let depth_write = explicit_depth_write
+            || matches!(
+                blend,
+                BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. }
+            );
+        (blend, alpha_test, depth_write, depth_equal)
+    }
+
+    /// Faithful `blendfunc` factor mapping plus the two observed shorthands (design doc §2).
+    /// `filter`/`modulate2x` are grammar-level shorthands (recon `SHADER-RENDER-STATE.md` §1) with
+    /// zero occurrences in the shipped corpus; not modeled, falls through to [`BlendMode::Opaque`]
+    /// like any other unrecognized spelling rather than guessing their expansion.
+    fn blend_mode(&self) -> BlendMode {
+        let Some(directive) = self
+            .directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "blendfunc"))
+        else {
+            return BlendMode::Opaque;
+        };
+        match directive.arguments.as_slice() {
+            [shorthand] if is_word(shorthand, "blend") => BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::InvSrcAlpha,
+            },
+            [shorthand] if is_word(shorthand, "add") => BlendMode::Blend {
+                source: BlendFactor::One,
+                destination: BlendFactor::One,
+            },
+            [source, destination] => {
+                match (parse_blend_factor(source), parse_blend_factor(destination)) {
+                    (Some(source), Some(destination)) => classify_blend(source, destination),
+                    _ => BlendMode::Opaque,
+                }
+            }
+            _ => BlendMode::Opaque,
+        }
+    }
+
+    /// `alphaFunc` -> discard threshold (design doc §3). Only the two spellings observed in the
+    /// shipped corpus are modeled; see [`MaterialState::alpha_test`].
+    fn alpha_test(&self) -> Option<f32> {
+        let directive = self
+            .directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "alphafunc"))?;
+        let argument = directive.arguments.first()?;
+        if is_word(argument, "gt0") {
+            Some(0.0)
+        } else if is_word(argument, "ge128") {
+            Some(127.5 / 255.0)
+        } else {
+            // `lt128` (grammar-level, recon §1) is never used in the shipped corpus, and its
+            // "keep if LESS than" sense does not fit the single-threshold "discard when alpha <=
+            // alpha_test" model this milestone uses; not modeled rather than guessed.
+            None
+        }
+    }
+}
+
+fn parse_blend_factor(word: &str) -> Option<BlendFactor> {
+    if is_word(word, "one") {
+        Some(BlendFactor::One)
+    } else if is_word(word, "zero") {
+        Some(BlendFactor::Zero)
+    } else if is_word(word, "src_color") {
+        Some(BlendFactor::SrcColor)
+    } else if is_word(word, "inv_src_color") {
+        Some(BlendFactor::InvSrcColor)
+    } else if is_word(word, "src_alpha") {
+        Some(BlendFactor::SrcAlpha)
+    } else if is_word(word, "inv_src_alpha") {
+        Some(BlendFactor::InvSrcAlpha)
+    } else if is_word(word, "dst_color") {
+        Some(BlendFactor::DstColor)
+    } else if is_word(word, "inv_dst_color") {
+        Some(BlendFactor::InvDstColor)
+    } else {
+        None
+    }
+}
+
+/// `one zero` (or a stage with no `blendfunc`, handled by the caller) is opaque; a `dst_color`
+/// source with no earlier opaque stage selected is the modulate-family fallback exception (design
+/// doc §2); everything else is a faithful two-factor blend.
+fn classify_blend(source: BlendFactor, destination: BlendFactor) -> BlendMode {
+    if matches!(source, BlendFactor::One) && matches!(destination, BlendFactor::Zero) {
+        BlendMode::Opaque
+    } else if matches!(source, BlendFactor::DstColor) {
+        BlendMode::ModulateOpaqueFallback {
+            source,
+            destination,
+        }
+    } else {
+        BlendMode::Blend {
+            source,
+            destination,
+        }
     }
 }
 

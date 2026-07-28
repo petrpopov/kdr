@@ -1,6 +1,7 @@
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{GpuLevel, GpuVertex, PreparedLevel};
+use kdgame::level::shader::{BlendMode, CullMode, MaterialState};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
 use vis::algebra::{Matrix3, Point2, Point3};
@@ -11,6 +12,22 @@ fn identity() -> Matrix3 {
     Matrix3([
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ])
+}
+
+/// These GPU pixel/lifecycle tests don't exercise M2.2 render state (the fixed single pipeline
+/// this file builds does not consume `PreparedDraw::state` yet); a plain opaque, unculled,
+/// non-alpha-tested state keeps them focused on what they actually assert.
+fn opaque_state() -> MaterialState {
+    MaterialState {
+        blend: BlendMode::Opaque,
+        cull: CullMode::None,
+        alpha_test: None,
+        depth_write: true,
+        depth_equal: false,
+        lightmapped: true,
+        trans: false,
+        nonsolid: false,
+    }
 }
 
 fn fixture() -> PreparedLevel {
@@ -39,7 +56,13 @@ fn fixture() -> PreparedLevel {
         world: identity(),
     };
     PreparedLevel::from_pieces(
-        [(piece, "Textures\\Fixture\\Checker.tga", texture, [2.0, 3.0])],
+        [(
+            piece,
+            "Textures\\Fixture\\Checker.tga",
+            texture,
+            [2.0, 3.0],
+            opaque_state(),
+        )],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
     .unwrap()
@@ -96,15 +119,23 @@ fn malformed_render_data_returns_structured_error_without_panicking() {
     };
     let texture = DecodedTexture::checkerboard();
     assert!(PreparedLevel::from_pieces(
-        [(piece.clone(), "bad", texture.clone(), [1.0, 1.0])],
+        [(
+            piece.clone(),
+            "bad",
+            texture.clone(),
+            [1.0, 1.0],
+            opaque_state()
+        )],
         Obb3::empty()
     )
     .is_err());
     piece.indices = vec![0, 0, 0];
     piece.tex_coords = vec![Point2([f32::NAN, 0.0])];
-    assert!(
-        PreparedLevel::from_pieces([(piece, "bad", texture, [1.0, 1.0])], Obb3::empty()).is_err()
-    );
+    assert!(PreparedLevel::from_pieces(
+        [(piece, "bad", texture, [1.0, 1.0], opaque_state())],
+        Obb3::empty()
+    )
+    .is_err());
 }
 
 #[test]
@@ -126,7 +157,13 @@ fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
         world: identity(),
     };
     let prepared = PreparedLevel::from_pieces(
-        [(piece, "no-uv", DecodedTexture::checkerboard(), [1.0, 1.0])],
+        [(
+            piece,
+            "no-uv",
+            DecodedTexture::checkerboard(),
+            [1.0, 1.0],
+            opaque_state(),
+        )],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
     .expect("missing UVs must not abort level preparation");
@@ -368,8 +405,20 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
     // Far first is green. The identically shaped red triangle is one unit closer to the camera.
     let prepared = PreparedLevel::from_pieces(
         [
-            (piece("far", 5.0), "far.tga", green, [1.0, 1.0]),
-            (piece("near", 4.0), "near.tga", red, [1.0, 1.0]),
+            (
+                piece("far", 5.0),
+                "far.tga",
+                green,
+                [1.0, 1.0],
+                opaque_state(),
+            ),
+            (
+                piece("near", 4.0),
+                "near.tga",
+                red,
+                [1.0, 1.0],
+                opaque_state(),
+            ),
         ],
         Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
     )
@@ -442,12 +491,14 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
                 "shared\\material.tga",
                 texture.clone(),
                 [1.0, 1.0],
+                opaque_state(),
             ),
             (
                 piece("second", identity()),
                 "Shared/material.tga",
                 texture,
                 [1.0, 1.0],
+                opaque_state(),
             ),
         ],
         Obb3::empty(),
@@ -472,7 +523,8 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
             piece("nonfinite", nonfinite),
             "valid",
             DecodedTexture::checkerboard(),
-            [1.0, 1.0]
+            [1.0, 1.0],
+            opaque_state()
         )],
         Obb3::empty()
     )
@@ -483,7 +535,13 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
         rgba: vec![],
     };
     assert!(PreparedLevel::from_pieces(
-        [(piece("zero", identity()), "zero", zero, [1.0, 1.0])],
+        [(
+            piece("zero", identity()),
+            "zero",
+            zero,
+            [1.0, 1.0],
+            opaque_state()
+        )],
         Obb3::empty()
     )
     .is_err());
@@ -529,7 +587,13 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
     )
     .unwrap();
     let prepared = PreparedLevel::from_pieces(
-        [(piece, "fixture/four-corner.tga", texture, [1.0, 1.0])],
+        [(
+            piece,
+            "fixture/four-corner.tga",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+        )],
         Obb3::aabb([0.0, 4.0, 0.0], [1.0, 0.1, 1.0]),
     )
     .unwrap();
@@ -733,12 +797,14 @@ fn two_texture_fixture() -> PreparedLevel {
                 "first.tga",
                 DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap(),
                 [1.0, 1.0],
+                opaque_state(),
             ),
             (
                 piece("second"),
                 "second.tga",
                 DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap(),
                 [1.0, 1.0],
+                opaque_state(),
             ),
         ],
         Obb3::aabb([0.0; 3], [1.0; 3]),
@@ -807,7 +873,8 @@ fn prepared_level_rejects_nonfinite_bounds_before_gpu_creation() {
                     piece.clone(),
                     "bounds.tga",
                     DecodedTexture::checkerboard(),
-                    [1.0, 1.0]
+                    [1.0, 1.0],
+                    opaque_state()
                 )],
                 bounds,
             )
@@ -872,7 +939,7 @@ fn lightmapped_fixture(base: [u8; 4], light: [u8; 4]) -> PreparedLevel {
     let base = DecodedTexture::new(1, 1, base.to_vec()).unwrap();
     let light = DecodedTexture::new(1, 1, light.to_vec()).unwrap();
     PreparedLevel::from_pieces(
-        [(piece, "flat/base.tga", base, [1.0, 1.0])],
+        [(piece, "flat/base.tga", base, [1.0, 1.0], opaque_state())],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
     .unwrap()
@@ -901,8 +968,11 @@ fn prepare_interleaves_both_uv_sets() {
         world: identity(),
     };
     let texture = DecodedTexture::new(1, 1, vec![255; 4]).unwrap();
-    let prepared =
-        PreparedLevel::from_pieces([(piece, "m", texture, [1.0, 1.0])], Obb3::empty()).unwrap();
+    let prepared = PreparedLevel::from_pieces(
+        [(piece, "m", texture, [1.0, 1.0], opaque_state())],
+        Obb3::empty(),
+    )
+    .unwrap();
     let vertices = &prepared.draws[0].vertices;
 
     // Both sets survive as distinct channels, and neither is flipped: the file V origin is
