@@ -79,20 +79,38 @@ impl Vector3 {
 }
 
 /// `base_quaternion<float>` (rotation) — 16 bytes.
+///
+/// The in-memory component order is `[x, y, z, w]` (what `quat_to_matrix` and the animation
+/// interpolation expect), but the STREAM stores `(w, x, y, z)` — the scalar comes first. The two
+/// conversions below are the only place that difference exists; everything else sees `[x,y,z,w]`.
+///
+/// Evidence for the stream order, from the shipped corpus:
+/// * All 3162 `[Vis.Node]` rest rotations across all 32 maps are the identical byte pattern
+///   `1.0, 0.0, 0.0, 0.0`. Read as `(x,y,z,w)` that is a 180 degree rotation about X on **every**
+///   mesh in the game; read as `(w,x,y,z)` it is the identity, which is what static level props
+///   with no bone animation are expected to carry.
+/// * Decisive cross-check: a level's `transient/floors/*/basis/mesh` repositories hold the same
+///   geometry as its `general/basis` stream, and their raw vertices match it EXACTLY (`h_house`:
+///   both span `[0.1195, 0.107, -1.2] .. [50.074, 60.192, 16.0]`). Those vertices are therefore
+///   already posed, so the rest rotation must be the identity. Reading `(x,y,z,w)` instead yielded
+///   `diag(1,-1,-1)` and mirrored the whole world on Y and Z.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Quaternion(pub [f32; 4]);
 
 impl Quaternion {
     pub const BYTES: usize = 16;
+    /// Reads the stream's `(w, x, y, z)` into this type's `[x, y, z, w]`.
     pub fn from_le_bytes(b: &[u8]) -> Self {
         let mut a = [0f32; 4];
         load_f32s(b, &mut a);
-        Quaternion(a)
+        Quaternion([a[1], a[2], a[3], a[0]])
     }
+    /// Writes this type's `[x, y, z, w]` back out as the stream's `(w, x, y, z)`.
     pub fn to_le_bytes(&self) -> [u8; 16] {
         let mut o = [0u8; 16];
-        store_f32s(&self.0, &mut o);
+        let [x, y, z, w] = self.0;
+        store_f32s(&[w, x, y, z], &mut o);
         o
     }
 }
@@ -144,6 +162,28 @@ mod tests {
         let q = Quaternion([0.0, 0.0, 0.0, 1.0]);
         assert_eq!(Quaternion::from_le_bytes(&q.to_le_bytes()), q);
         assert_eq!(q.to_le_bytes().len(), 16);
+    }
+
+    #[test]
+    fn quaternion_stream_order_is_scalar_first() {
+        // The byte pattern every shipped [Vis.Node] carries is 1,0,0,0. It must decode to the
+        // IDENTITY rotation (w=1), not to a 180-degree turn about X (x=1) -- see the type's docs
+        // for the corpus evidence.
+        let mut bytes = [0u8; 16];
+        bytes[0..4].copy_from_slice(&1.0f32.to_le_bytes());
+        let q = Quaternion::from_le_bytes(&bytes);
+        assert_eq!(q, Quaternion([0.0, 0.0, 0.0, 1.0]), "w must come first");
+
+        // A distinguishable rotation pins every component, not just the scalar.
+        let mut bytes = [0u8; 16];
+        for (index, value) in [0.5f32, 0.5, -0.5, 0.5].iter().enumerate() {
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let q = Quaternion::from_le_bytes(&bytes);
+        assert_eq!(q, Quaternion([0.5, -0.5, 0.5, 0.5]));
+        // Storing must reproduce the original stream bytes exactly (the .mllev oracle depends on
+        // this being symmetric).
+        assert_eq!(q.to_le_bytes(), bytes);
     }
 
     #[test]

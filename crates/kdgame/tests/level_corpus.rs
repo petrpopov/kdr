@@ -7,6 +7,7 @@ use kdgame::shell::Assets;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use vis_mesh::geometry::transform_point;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
@@ -260,6 +261,49 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             !prepared.draws.is_empty(),
             "{level}: no prepared draw packets"
         );
+        // Orientation guard. World geometry comes from general/basis while placed objects come
+        // from shared repositories carrying their own rest pose, so the two must agree on world
+        // space. A component-order slip in the rest-rotation quaternion previously mirrored the
+        // repositories on Y and Z, putting essentially every object a level-width outside the
+        // world. Checked as a fraction rather than as absolute bounds because designers do park
+        // the odd unused prop far off-map (gigamarket has exactly one, at x = -386).
+        // The floor repositories hold the same geometry as general/basis, so projecting them
+        // through their rest pose must land on the basis world. That pins the rest-rotation
+        // quaternion decode: reading its stream order as (x,y,z,w) rather than (w,x,y,z) turns
+        // every node's identity rotation into a 180-degree turn about X, mirroring Y and Z.
+        if let Some(basis) = document.basis.as_ref() {
+            let mut posed_min = [f32::MAX; 3];
+            let mut posed_max = [f32::MIN; 3];
+            for mesh in &document.static_meshes {
+                for piece in mesh.render_mesh().pieces {
+                    for position in &piece.positions {
+                        let posed = transform_point(*position, &piece.world);
+                        for axis in 0..3 {
+                            posed_min[axis] = posed_min[axis].min(posed.0[axis]);
+                            posed_max[axis] = posed_max[axis].max(posed.0[axis]);
+                        }
+                    }
+                }
+            }
+            for axis in 0..3 {
+                let span = (basis.bounds_max[axis] - basis.bounds_min[axis])
+                    .abs()
+                    .max(1.0);
+                let tolerance = span * 0.01;
+                assert!(
+                    (posed_min[axis] - basis.bounds_min[axis]).abs() <= tolerance
+                        && (posed_max[axis] - basis.bounds_max[axis]).abs() <= tolerance,
+                    "{level}: posed floor repositories span [{}, {}] on axis {axis} but \
+                     general/basis spans [{}, {}] -- the two containers hold the same geometry, \
+                     so a mismatch means the rest pose is being decoded wrong",
+                    posed_min[axis],
+                    posed_max[axis],
+                    basis.bounds_min[axis],
+                    basis.bounds_max[axis],
+                );
+            }
+        }
+
         let fallback_draws = prepared
             .draws
             .iter()

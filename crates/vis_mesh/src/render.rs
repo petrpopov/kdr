@@ -21,6 +21,13 @@ pub struct RenderPiece {
     pub positions: Vec<Point3>,
     pub normals: Vec<Vector3>,
     pub tex_coords: Vec<Point2>,
+    /// The second (lightmap) UV set, when the source carries one.
+    ///
+    /// Always EMPTY for a `MASCEV04` [`Mesh`]: across the whole shipped KDR corpus every one of the
+    /// 7324 `[Vis.Shape]`s owns exactly one `TexCoord2` channel, so these repositories have no
+    /// second UV set to project. A lightmap UV reaches a renderer only from the level's
+    /// `general/basis` stream, which the kdgame port reads separately.
+    pub lightmap_uv: Vec<Point2>,
     pub indices: Vec<u16>,
     pub material_name: Option<String>,
     pub world: Matrix3,
@@ -67,6 +74,7 @@ impl Mesh {
                     positions: piece.vertices.clone(),
                     normals: piece.normals.clone(),
                     tex_coords: piece.tex_coords.clone(),
+                    lightmap_uv: Vec::new(),
                     indices: piece.indices.clone(),
                     material_name,
                     world,
