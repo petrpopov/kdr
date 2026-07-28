@@ -57,11 +57,6 @@ pub struct PreparedLevel {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuError {
-    MissingUv {
-        piece: String,
-        positions: usize,
-        uv: usize,
-    },
     InvalidIndexCount {
         piece: String,
         count: usize,
@@ -112,11 +107,6 @@ pub enum GpuError {
 impl fmt::Display for GpuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingUv {
-                piece,
-                positions,
-                uv,
-            } => write!(f, "piece {piece:?} has {positions} positions but {uv} UVs"),
             Self::InvalidIndexCount { piece, count } => {
                 write!(f, "piece {piece:?} has non-triangle index count {count}")
             }
@@ -295,13 +285,6 @@ fn prepare_draw(
     texture: usize,
     uv_scale: [f32; 2],
 ) -> Result<PreparedDraw, GpuError> {
-    if piece.positions.len() != piece.tex_coords.len() {
-        return Err(GpuError::MissingUv {
-            piece: piece.name,
-            positions: piece.positions.len(),
-            uv: piece.tex_coords.len(),
-        });
-    }
     if !piece.indices.len().is_multiple_of(3) {
         return Err(GpuError::InvalidIndexCount {
             piece: piece.name,
@@ -322,9 +305,16 @@ fn prepare_draw(
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
     let mut vertices = Vec::with_capacity(piece.positions.len());
-    for (vertex, (position, uv)) in piece.positions.iter().zip(&piece.tex_coords).enumerate() {
+    for (vertex, position) in piece.positions.iter().enumerate() {
         let position = position.0;
-        let uv = [uv.0[0], 1.0 - uv.0[1]];
+        // Missing/short TexCoord2 channels fall back to a zeroed UV so untextured static geometry
+        // still renders (the material's base/checkerboard texel) instead of aborting the whole
+        // level. Extra UVs beyond the vertex count are ignored. File V origin is flipped once here.
+        let uv = piece
+            .tex_coords
+            .get(vertex)
+            .map(|uv| [uv.0[0], 1.0 - uv.0[1]])
+            .unwrap_or([0.0, 0.0]);
         if !position
             .iter()
             .chain(uv.iter())

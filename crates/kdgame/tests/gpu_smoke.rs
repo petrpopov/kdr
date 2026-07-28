@@ -105,6 +105,36 @@ fn malformed_render_data_returns_structured_error_without_panicking() {
 }
 
 #[test]
+fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
+    // A piece carrying valid positions/indices but no TexCoord2 channel must still prepare (with
+    // zeroed UVs) so untextured static geometry renders instead of aborting the whole level.
+    let piece = RenderPiece {
+        name: "no-uv".into(),
+        positions: vec![
+            Point3([0.0, 0.0, 0.0]),
+            Point3([1.0, 0.0, 0.0]),
+            Point3([0.0, 1.0, 0.0]),
+        ],
+        normals: vec![],
+        tex_coords: vec![],
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world: identity(),
+    };
+    let prepared = PreparedLevel::from_pieces(
+        [(piece, "no-uv", DecodedTexture::checkerboard(), [1.0, 1.0])],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .expect("missing UVs must not abort level preparation");
+    assert_eq!(prepared.draws.len(), 1);
+    assert_eq!(prepared.draws[0].vertices.len(), 3);
+    assert!(prepared.draws[0]
+        .vertices
+        .iter()
+        .all(|vertex| vertex.uv == [0.0, 0.0]));
+}
+
+#[test]
 fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() {
     let Some((device, queue)) = test_device() else {
         skip_no_adapter();

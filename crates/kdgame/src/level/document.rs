@@ -865,20 +865,11 @@ impl<'a> Parser<'a> {
             read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
         }
         let remainder = payload.len().saturating_sub(pos);
-        if remainder > STATIC_OBJECT_REMAINDER_BYTES {
+        // Only a leaf whose trailing bytes are exactly one index+matrix record is a renderable
+        // static placement. Anything else — a larger deferred object record, or too few bytes for
+        // index+matrix — is consumed as an inert section rather than failing the whole level load.
+        if remainder != STATIC_OBJECT_REMAINDER_BYTES {
             return Ok(None);
-        }
-        if remainder < STATIC_OBJECT_REMAINDER_BYTES {
-            return Err(object_error(
-                self.cursor.level,
-                path,
-                payload_start,
-                pos,
-                LevelErrorKind::Truncated {
-                    needed: STATIC_OBJECT_REMAINDER_BYTES,
-                    remaining: remainder,
-                },
-            ));
         }
         let index = read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)?;
         let matrix_bytes = read_object_bytes(

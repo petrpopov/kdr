@@ -315,19 +315,18 @@ fn preserves_long_tail_object_section_without_renderable_static_placement() {
 }
 
 #[test]
-fn rejects_short_static_object_remainder_after_valid_properties() {
+fn skips_short_static_object_remainder_after_valid_properties() {
+    // A leaf whose trailing bytes are fewer than one index+matrix record is not a placement we
+    // recognise; it is consumed as an inert section so the level still loads (symmetric with the
+    // long-tail case) rather than aborting the whole load.
     let bytes = fixture_with_object(placement_payload(&[], 0, identity(), 43));
-    let error = LevelDocument::parse("short-tail", &bytes).expect_err("111-byte remainder");
+    let doc = LevelDocument::parse("short-tail", &bytes).expect("short remainder is skipped");
 
-    assert_eq!(error.level, "short-tail");
-    assert_eq!(error.section, "root/general/floors/floor1/object/StaticObj");
-    assert!(matches!(
-        error.kind,
-        LevelErrorKind::Truncated {
-            needed: 112,
-            remaining: 111
-        }
-    ));
+    assert!(doc.object_placements.is_empty());
+    assert!(doc
+        .sections
+        .iter()
+        .any(|section| section.path == "root/general/floors/floor1/object/StaticObj"));
 }
 
 #[test]
