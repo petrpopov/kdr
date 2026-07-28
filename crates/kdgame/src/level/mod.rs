@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod basis;
 pub mod camera;
+pub mod dds;
 pub mod document;
 pub mod gpu;
 pub mod lightmap;

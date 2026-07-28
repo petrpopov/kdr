@@ -1,4 +1,5 @@
 //! Typed level, shader, and texture access over the shared game-data overlays.
+use crate::level::dds;
 use crate::shell::assets::normalize_logical;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -21,6 +22,10 @@ pub enum AssetError {
     DecodeTexture {
         logical: String,
         source: skin_ui::tga::TgaError,
+    },
+    DecodeDds {
+        logical: String,
+        source: dds::DdsError,
     },
     InvalidText {
         logical: String,
@@ -46,6 +51,9 @@ impl fmt::Display for AssetError {
             Self::DecodeTexture { logical, source } => {
                 write!(formatter, "cannot decode texture {logical}: {source}")
             }
+            Self::DecodeDds { logical, source } => {
+                write!(formatter, "cannot decode DDS texture {logical}: {source}")
+            }
             Self::InvalidText { logical, context } => {
                 write!(formatter, "invalid text in {logical} ({context})")
             }
@@ -66,6 +74,7 @@ impl std::error::Error for AssetError {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::DecodeTexture { source, .. } => Some(source),
+            Self::DecodeDds { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -152,21 +161,35 @@ impl Assets {
         Ok(name.to_owned())
     }
 
-    /// Decodes a TGA to RGBA8. Missing and malformed assets are reported to the
-    /// caller; checkerboard substitution intentionally belongs to material assembly.
+    /// Decodes a texture (TGA or DDS) to RGBA8. The requested logical path is resolved
+    /// through the ordered fallback in [`Assets::resolve_texture_path`] before giving up;
+    /// missing and malformed assets are reported to the caller, and checkerboard
+    /// substitution intentionally belongs to material assembly, not here.
     pub fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
         let logical = normalize_logical(logical);
-        let Some(path) = self.indexed_path(&logical) else {
+        let Some((path, resolved)) = self.resolve_texture_path(&logical) else {
             self.note_missing_texture(logical.clone());
             return Err(AssetError::Missing { logical });
         };
+        // Decode using the extension actually found on disk (a fallback hit can change it,
+        // e.g. a `.tga` reference resolving to a shipped `.dds` sibling).
+        let decode_logical = resolved.unwrap_or_else(|| logical.clone());
         let bytes = std::fs::read(path).map_err(|source| AssetError::Io {
             logical: logical.clone(),
             context: "read texture",
             source,
         })?;
-        let canvas = skin_ui::tga::decode(&bytes)
-            .map_err(|source| AssetError::DecodeTexture { logical, source })?;
+        // `.dds` gets the DDS decoder; every other extension (in practice always `.tga`,
+        // which is the only other format this decoder understands) goes through TGA. An
+        // unrelated format resolved by the fallback (e.g. an unsupported `.jpg`/`.bmp`/`.pcx`
+        // sibling) fails cleanly here with a typed `TgaError`, since its header will not pass
+        // TGA validation — never a panic or silently-decoded garbage.
+        let canvas = if decode_logical.ends_with(".dds") {
+            dds::decode(&bytes).map_err(|source| AssetError::DecodeDds { logical, source })?
+        } else {
+            skin_ui::tga::decode(&bytes)
+                .map_err(|source| AssetError::DecodeTexture { logical, source })?
+        };
         DecodedTexture::from_canvas(canvas)
     }
 
