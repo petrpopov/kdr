@@ -55,6 +55,46 @@
   `.shader` is absent or defines every material with an empty body, so every material falls back to
   the checkerboard. This predates M2.1 and is a data property, not a port defect.
 
+## Findings from the 2026-07-28 manual play-test (h_house, china_town)
+
+Nine observations, triaged. "Fixed now" means it belonged to already-completed work.
+
+| # | Observation | Verdict | Where |
+|---|---|---|---|
+| 1 | Large black areas on building walls | Interior seen through missing roofs — same cause as #2 | see #2 |
+| 2 | Roofs are never drawn | **Open, needs recon.** The original could toggle roof display per floor | **M2.2** |
+| 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.5** |
+| 4 | Billboard mirrored and upside down | **FIXED** — file V origin is top-left, the port was flipping it | done, `16163a7` |
+| 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.4** |
+| 6 | No background/backdrop around the map | Sky/environment shader is not executed | **M2.3** |
+| 7 | `level_capture` "did not start anything" | Not a defect — it is an offscreen test that writes PNGs, not a window | docs |
+| 8 | Resizing the window aborted the process | **FIXED** — surface exceeded the downlevel 2048 texture limit | done, `450723e` |
+| 9 | Mouse could not be released | **FIXED** — Escape now frees the pointer before leaving the level | done, `9f9a76d` |
+
+### #2 roofs — what is actually known
+
+Not yet diagnosed; do not assume. `general/basis` faces carry a small enum at
+byte `+12` whose observed range is `0..=2` across the entire corpus, which is
+the most likely per-face classification (the original exposed a roof on/off
+toggle, so some such flag must exist). The port currently draws every face
+regardless, so if roof geometry were present it would already be visible — that
+it is not suggests roofs live in a section the port does not yet read, or are
+gated by state the port ignores. Resolve with recon before writing code.
+
+**Product decision (user, 2026-07-28):** the original could only show roofs when
+the camera could zoom out far enough, and that restriction is NOT to be
+reproduced. The port should zoom freely and be able to display roofs.
+
+### #3 DDS textures
+
+20 texture references across the 32-map corpus resolve to nothing. They are not
+missing data: the files ship as `.dds` (e.g. the shader asks for
+`textures/art/graffity_1.tga` while the disk holds `textures/Art/Graffity_1.dds`),
+and a few differ only by a suffix or subdirectory (`Graffity_1s.tga`,
+`Signes/signs/Sign_Japan1.tga`). The corpus is overwhelmingly TGA — 2495 `.tga`
+against 19 `.dds` — so this is a small bounded tail, not a format migration.
+Needs a DDS decoder plus a resolution fallback.
+
 ## M2 static-level renderer boundaries
 - **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
   `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
