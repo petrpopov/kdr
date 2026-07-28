@@ -197,6 +197,24 @@ raw bytes. Every shipped map carries one 1024x1024x24bpp RGB atlas: the
 `1024*1024*3` payload bytes plus the archive entry's own framing. No lightmap
 files exist on disk.
 
+### `gigamarket`'s corrupt `size` field — a heap overflow in the stock engine
+
+31 of the 32 shipped maps carry a fully consistent header
+(`1024, 1024, 24, 3145728`, payload `3145744` bytes = 16 + `1024*1024*3`).
+**`gigamarket` declares `size = 389021696` (`0x17300000`) where `0x00300000` is
+correct** — a single corrupted high byte. Its payload is nevertheless exactly the
+right length, and its `width`/`height`/`bpp` are correct.
+
+That matters because of how `sub_41E040` uses the two: it sizes the destination
+image from `width`/`height`/`bpp` via `sub_4B4EC0`, then issues
+`istream::read(stream, buffer, size)` using the **declared** `size`. On
+`gigamarket` the stock engine therefore reads toward 389 MB into a 3 MB
+allocation — an unbounded heap overflow, and a concrete candidate for the
+project's "crashes without obvious cause".
+
+The port derives the byte count from the dimensions instead and records the bogus
+field in `LightmapAtlas::declared_size_mismatch`, so all 32 maps load.
+
 Blend math comes from the per-level `.shader` (`sub_4B2E00` = the `VShader`
 ctor): the lightmap stage is stage type 3 and is dropped when
 `system.video.lightmaps == 0`. Across the shipped shader corpus the pattern is

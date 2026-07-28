@@ -170,6 +170,44 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             basis.bounds_max,
         );
 
+        // root/general/lightmap/dat — the baked atlas every shipped map embeds.
+        let lightmap = document
+            .lightmap
+            .as_ref()
+            .unwrap_or_else(|| panic!("{level}: no root/general/lightmap/dat atlas"));
+        assert_eq!(
+            (lightmap.width, lightmap.height),
+            (1024, 1024),
+            "{level}: unexpected lightmap atlas dimensions"
+        );
+        assert_eq!(
+            lightmap.rgba.len(),
+            1024 * 1024 * 4,
+            "{level}: lightmap atlas buffer does not match its dimensions"
+        );
+        assert!(
+            lightmap.rgba.chunks_exact(4).all(|texel| texel[3] == 255),
+            "{level}: lightmap atlas alpha must be opaque"
+        );
+        // A baked atlas is not a flat fill; if it were, the multiply would be a no-op.
+        let distinct = lightmap
+            .rgba
+            .chunks_exact(4)
+            .map(|texel| [texel[0], texel[1], texel[2]])
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(
+            distinct.len() > 16,
+            "{level}: lightmap atlas has only {} distinct colors",
+            distinct.len()
+        );
+        println!(
+            "map={level} lightmap={}x{} distinct_colors={} declared_size_mismatch={:?}",
+            lightmap.width,
+            lightmap.height,
+            distinct.len(),
+            lightmap.declared_size_mismatch,
+        );
+
         let mut source_pieces = 0usize;
         let mut source_triangles = 0usize;
         for mesh in &document.static_meshes {

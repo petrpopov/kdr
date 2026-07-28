@@ -747,6 +747,7 @@ mod tests {
                 world: placement_world,
             }],
             basis: None,
+            lightmap: None,
             sections: vec![],
             consumed: 0,
         };

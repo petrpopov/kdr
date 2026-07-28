@@ -5,6 +5,7 @@
 //! of repository is discovered by scanning the enclosing level file for a magic tag.
 
 use super::basis::BasisGeometry;
+use super::lightmap::LightmapAtlas;
 use mll_core::io::IbinStream;
 use std::error::Error;
 use std::fmt;
@@ -27,6 +28,8 @@ const MIN_ENTRY_BYTES: usize = 13; // empty name + kind + payload_size + child_c
 const MAX_OBJECT_PROPERTIES: usize = 4 * 1024;
 /// The archive leaf holding the level's primary render geometry (load step 7, `sub_418890`).
 const BASIS_PATH: &str = "root/general/basis/dat";
+/// The archive leaf holding the baked lightmap atlas (load step 14, `sub_41E040`).
+const LIGHTMAP_PATH: &str = "root/general/lightmap/dat";
 const STATIC_OBJECT_REMAINDER_BYTES: usize = 112;
 const STATIC_OBJECT_DEFERRED_TAIL_BYTES: usize = 44;
 
@@ -72,6 +75,9 @@ pub struct LevelDocument {
     /// The level's primary render geometry from `root/general/basis/dat` — the only stream that
     /// carries a second (lightmap) UV set.  `None` when the map declares no such leaf.
     pub basis: Option<BasisGeometry>,
+    /// The level's baked lightmap atlas from `root/general/lightmap/dat`, expanded to RGBA.
+    /// `None` when the map declares no such leaf, in which case it renders base-texture only.
+    pub lightmap: Option<LightmapAtlas>,
     pub sections: Vec<SectionRecord>,
     pub consumed: usize,
 }
@@ -135,6 +141,11 @@ pub enum LevelErrorKind {
         available: usize,
     },
     NonFiniteBasisVertex,
+    /// A `general/lightmap` atlas at a bit depth this reader does not support. Every shipped map
+    /// is 24bpp RGB.
+    UnsupportedLightmapDepth {
+        bpp: u32,
+    },
 }
 
 /// A contextual `.mllev` reader failure.
@@ -202,6 +213,9 @@ impl fmt::Display for LevelError {
             ),
             LevelErrorKind::NonFiniteBasisVertex => {
                 write!(f, "basis vertex has a non-finite value")
+            }
+            LevelErrorKind::UnsupportedLightmapDepth { bpp } => {
+                write!(f, "lightmap atlas bit depth {bpp} is not supported")
             }
         }
     }
@@ -550,6 +564,7 @@ struct Parser<'a> {
     static_meshes: Vec<Mesh>,
     object_placements: Vec<ObjectPlacement>,
     basis: Option<BasisGeometry>,
+    lightmap: Option<LightmapAtlas>,
     sections: Vec<SectionRecord>,
     registry: Registry,
     budget: DocumentBudget,
@@ -571,6 +586,7 @@ impl<'a> Parser<'a> {
             static_meshes: Vec::new(),
             object_placements: Vec::new(),
             basis: None,
+            lightmap: None,
             sections: Vec::new(),
             registry,
             budget: DocumentBudget::default(),
@@ -666,6 +682,7 @@ impl<'a> Parser<'a> {
             static_meshes: self.static_meshes,
             object_placements: self.object_placements,
             basis: self.basis,
+            lightmap: self.lightmap,
             sections: self.sections,
             consumed: self.cursor.pos,
         })
@@ -779,6 +796,14 @@ impl<'a> Parser<'a> {
         }
         if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
             self.basis = Some(super::basis::parse(
+                self.cursor.level,
+                &path,
+                payload_start,
+                payload,
+            )?);
+        }
+        if path == LIGHTMAP_PATH && kind == 0 && child_count == 0 && self.lightmap.is_none() {
+            self.lightmap = Some(super::lightmap::parse(
                 self.cursor.level,
                 &path,
                 payload_start,

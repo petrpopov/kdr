@@ -1142,3 +1142,202 @@ fn a_document_without_a_basis_dat_leaf_simply_has_no_basis() {
     assert!(document.basis.is_none());
     assert_eq!(document.consumed, bytes.len());
 }
+
+// --- root/general/lightmap/dat: the baked 1024x1024 RGB atlas (M2.1) ---
+//
+// sub_41E040 (call site 0x41FA7A, stage ld_loadlevellght) reads a 16-byte header
+// `u32 width, height, bpp, size` followed by `size = width*height*bpp/8` raw bytes.
+
+fn lightmap_payload(width: u32, height: u32, bpp: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(&bpp.to_le_bytes());
+    out.extend_from_slice(&(pixels.len() as u32).to_le_bytes());
+    out.extend_from_slice(pixels);
+    out
+}
+
+/// The shipped archive shape: `general/lightmap` is a container with a single `dat` child.
+fn fixture_with_lightmap(payload: Vec<u8>) -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("floors", 1, vec![], vec![]),
+            entry("Global Conditions", 0, vec![], vec![]),
+            entry("basis", 0, vec![], vec![]),
+            entry(
+                "lightmap",
+                1,
+                vec![],
+                vec![entry("dat", 0, payload, vec![])],
+            ),
+            entry("grass_seeds", 0, vec![], vec![]),
+        ],
+    );
+    let transient = entry(
+        "transient",
+        1,
+        vec![],
+        vec![entry(
+            "floors",
+            1,
+            vec![],
+            vec![entry(
+                "floor1",
+                1,
+                vec![],
+                vec![entry(
+                    "basis",
+                    1,
+                    vec![],
+                    vec![entry("mesh", 0, repository(), vec![])],
+                )],
+            )],
+        )],
+    );
+    let root = entry("root", 1, vec![], vec![general, transient]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(1);
+    writer.write_u32(0);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
+fn parse_lightmap(payload: Vec<u8>) -> kdgame::level::lightmap::LightmapAtlas {
+    let bytes = fixture_with_lightmap(payload);
+    let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
+    assert_eq!(
+        document.consumed,
+        bytes.len(),
+        "the lightmap reader must not disturb outer archive framing"
+    );
+    document
+        .lightmap
+        .expect("root/general/lightmap/dat decodes")
+}
+
+fn lightmap_error(payload: Vec<u8>) -> LevelErrorKind {
+    LevelDocument::parse("fixture", &fixture_with_lightmap(payload))
+        .expect_err("malformed lightmap payload must be a structured error")
+        .kind
+}
+
+#[test]
+fn lightmap_expands_rgb_to_rgba_with_opaque_alpha() {
+    // 2x2 RGB: red, green, blue, white.
+    let pixels = vec![
+        255, 0, 0, //
+        0, 255, 0, //
+        0, 0, 255, //
+        255, 255, 255,
+    ];
+    let atlas = parse_lightmap(lightmap_payload(2, 2, 24, &pixels));
+
+    assert_eq!(atlas.width, 2);
+    assert_eq!(atlas.height, 2);
+    assert_eq!(atlas.rgba.len(), 2 * 2 * 4);
+    assert_eq!(
+        atlas.rgba,
+        vec![
+            255, 0, 0, 255, //
+            0, 255, 0, 255, //
+            0, 0, 255, 255, //
+            255, 255, 255, 255,
+        ]
+    );
+}
+
+#[test]
+fn lightmap_converts_into_a_decoded_texture() {
+    let atlas = parse_lightmap(lightmap_payload(2, 1, 24, &[1, 2, 3, 4, 5, 6]));
+    let texture = atlas.into_texture().expect("atlas is a valid texture");
+    assert_eq!((texture.width, texture.height), (2, 1));
+    assert_eq!(texture.rgba, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+}
+
+#[test]
+fn a_document_without_a_lightmap_dat_leaf_simply_has_no_lightmap() {
+    // A map with no baked atlas must still load; it just renders base-texture only.
+    let bytes = fixture_with_static_floor_basis();
+    let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
+    assert!(document.lightmap.is_none());
+    assert_eq!(document.consumed, bytes.len());
+}
+
+#[test]
+fn lightmap_derives_its_length_from_the_dimensions_not_the_declared_size() {
+    // `gigamarket` ships a corrupted `size` field (0x17300000 for 0x00300000) with a payload of
+    // exactly the right length. The original sizes its buffer from width/height/bpp but then reads
+    // `size` bytes into it, so trusting the field means reading 389 MB into a 3 MB allocation.
+    // The port derives the length and records the bogus value.
+    let mut payload = lightmap_payload(2, 2, 24, &[7; 12]);
+    payload[12..16].copy_from_slice(&0x1730_0000u32.to_le_bytes());
+    let atlas = parse_lightmap(payload);
+
+    assert_eq!(atlas.declared_size_mismatch, Some(0x1730_0000));
+    assert_eq!((atlas.width, atlas.height), (2, 2));
+    assert_eq!(atlas.rgba, [7, 7, 7, 255].repeat(4));
+}
+
+#[test]
+fn lightmap_reports_no_mismatch_for_a_consistent_header() {
+    let atlas = parse_lightmap(lightmap_payload(2, 1, 24, &[1, 2, 3, 4, 5, 6]));
+    assert_eq!(atlas.declared_size_mismatch, None);
+}
+
+#[test]
+fn lightmap_with_an_unsupported_bit_depth_is_an_error() {
+    let payload = lightmap_payload(2, 2, 32, &[0; 16]);
+    assert!(matches!(
+        lightmap_error(payload),
+        LevelErrorKind::UnsupportedLightmapDepth { bpp: 32 }
+    ));
+}
+
+#[test]
+fn lightmap_truncated_before_its_declared_payload_is_an_error() {
+    let mut payload = lightmap_payload(2, 2, 24, &[0; 12]);
+    payload.truncate(payload.len() - 3);
+    assert!(matches!(
+        lightmap_error(payload),
+        LevelErrorKind::Truncated { .. }
+    ));
+}
+
+#[test]
+fn lightmap_larger_than_the_allocation_budget_is_an_error_not_an_allocation() {
+    // A hostile header must be rejected on arithmetic, before any reservation.
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&65_536u32.to_le_bytes());
+    payload.extend_from_slice(&65_536u32.to_le_bytes());
+    payload.extend_from_slice(&24u32.to_le_bytes());
+    payload.extend_from_slice(&u32::MAX.to_le_bytes());
+    assert!(matches!(
+        lightmap_error(payload),
+        LevelErrorKind::ResourceLimit { .. } | LevelErrorKind::Truncated { .. }
+    ));
+}
+
+#[test]
+fn lightmap_with_zero_dimensions_is_an_error() {
+    assert!(matches!(
+        lightmap_error(lightmap_payload(0, 0, 24, &[])),
+        LevelErrorKind::BadCount { .. } | LevelErrorKind::ResourceLimit { .. }
+    ));
+}
