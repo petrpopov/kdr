@@ -1,0 +1,833 @@
+use kdgame::level::assets::DecodedTexture;
+use kdgame::level::camera::{Camera, CameraPose};
+use kdgame::level::gpu::{GpuLevel, GpuVertex, PreparedLevel};
+use skin_ui::scene::GpuFrame;
+use std::sync::{Arc, Once};
+use vis::algebra::{Matrix3, Point2, Point3};
+use vis_mesh::geometry::Obb3;
+use vis_mesh::RenderPiece;
+
+fn identity() -> Matrix3 {
+    Matrix3([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ])
+}
+
+fn fixture() -> PreparedLevel {
+    let texture = DecodedTexture::new(
+        2,
+        2,
+        vec![
+            255, 0, 0, 255, 0, 255, 0, 255, // top: red, green
+            0, 0, 255, 255, 255, 255, 0, 255, // bottom: blue, yellow
+        ],
+    )
+    .unwrap();
+    let piece = RenderPiece {
+        name: "triangle".into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![],
+        // File UV origin is bottom-left. The packet must flip V exactly once.
+        tex_coords: vec![Point2([0.0, 0.0]), Point2([1.0, 0.0]), Point2([0.5, 1.0])],
+        indices: vec![0, 1, 2],
+        material_name: Some("fixture/checker.tga".into()),
+        world: identity(),
+    };
+    PreparedLevel::from_pieces(
+        [(piece, "Textures\\Fixture\\Checker.tga", texture, [2.0, 3.0])],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap()
+}
+
+/// A deterministic +Y-facing test view.  GPU pixel tests must not depend on the game's
+/// user-facing elevated startup camera.
+fn test_camera(bounds: &Obb3) -> Camera {
+    Camera::from_pose(
+        bounds,
+        CameraPose {
+            position: glam::Vec3::new(0.0, -3.0, 0.0),
+            yaw_radians: 0.0,
+            pitch_radians: 0.0,
+        },
+    )
+}
+
+#[test]
+fn prepared_packets_interleave_vertices_group_materials_and_flip_file_v_once() {
+    let prepared = fixture();
+    assert_eq!(prepared.draws.len(), 1);
+    assert_eq!(prepared.textures.len(), 1);
+    assert_eq!(prepared.draws[0].texture, 0);
+    assert_eq!(prepared.draws[0].uv_scale, [2.0, 3.0]);
+    assert_eq!(prepared.draws[0].indices, vec![0, 1, 2]);
+    assert_eq!(
+        prepared.draws[0].vertices[0],
+        GpuVertex {
+            position: [-0.8, 0.0, -0.4],
+            uv: [0.0, 1.0]
+        }
+    );
+    assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 0.0]);
+    assert!(prepared.draws[0]
+        .model
+        .iter()
+        .all(|value| value.is_finite()));
+    assert_eq!(prepared.bounds, Obb3::aabb([0.0; 3], [1.0; 3]));
+}
+
+#[test]
+fn malformed_render_data_returns_structured_error_without_panicking() {
+    let mut piece = RenderPiece {
+        name: "bad".into(),
+        positions: vec![Point3([0.0; 3])],
+        normals: vec![],
+        tex_coords: vec![],
+        indices: vec![1, 1, 1],
+        material_name: None,
+        world: identity(),
+    };
+    let texture = DecodedTexture::checkerboard();
+    assert!(PreparedLevel::from_pieces(
+        [(piece.clone(), "bad", texture.clone(), [1.0, 1.0])],
+        Obb3::empty()
+    )
+    .is_err());
+    piece.indices = vec![0, 0, 0];
+    piece.tex_coords = vec![Point2([f32::NAN, 0.0])];
+    assert!(
+        PreparedLevel::from_pieces([(piece, "bad", texture, [1.0, 1.0])], Obb3::empty()).is_err()
+    );
+}
+
+#[test]
+fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
+    // A piece carrying valid positions/indices but no TexCoord2 channel must still prepare (with
+    // zeroed UVs) so untextured static geometry renders instead of aborting the whole level.
+    let piece = RenderPiece {
+        name: "no-uv".into(),
+        positions: vec![
+            Point3([0.0, 0.0, 0.0]),
+            Point3([1.0, 0.0, 0.0]),
+            Point3([0.0, 1.0, 0.0]),
+        ],
+        normals: vec![],
+        tex_coords: vec![],
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world: identity(),
+    };
+    let prepared = PreparedLevel::from_pieces(
+        [(piece, "no-uv", DecodedTexture::checkerboard(), [1.0, 1.0])],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .expect("missing UVs must not abort level preparation");
+    assert_eq!(prepared.draws.len(), 1);
+    assert_eq!(prepared.draws[0].vertices.len(), 3);
+    assert!(prepared.draws[0]
+        .vertices
+        .iter()
+        .all(|vertex| vertex.uv == [0.0, 0.0]));
+}
+
+#[test]
+fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let prepared = fixture();
+    let camera = test_camera(&prepared.bounds);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let first = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert!(first.iter().any(|pixel| *pixel != [7, 11, 19, 255]));
+    assert!(first.iter().any(|pixel| pixel[0] > 200 && pixel[1] < 80));
+    let initial = gpu.stats();
+    let second = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert_eq!(first, second);
+    assert_eq!(initial, gpu.stats());
+    let _ = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (32, 48, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert_eq!(gpu.stats().buffers_generation, initial.buffers_generation);
+    assert_eq!(gpu.stats().textures_generation, initial.textures_generation);
+    assert!(gpu.stats().depth_generation > initial.depth_generation);
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+fn skip_no_adapter() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| eprintln!("gpu_smoke skipped: no compatible wgpu adapter/device"));
+}
+
+fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+            })
+            .await
+            .or_else(|| {
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::LowPower,
+                    force_fallback_adapter: true,
+                    compatible_surface: None,
+                }))
+            })?;
+        adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("gpu-smoke"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::downlevel_defaults(),
+                    memory_hints: wgpu::MemoryHints::MemoryUsage,
+                },
+                None,
+            )
+            .await
+            .ok()
+    })
+}
+
+fn offscreen(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> (wgpu::Texture, wgpu::TextureView, wgpu::CommandEncoder) {
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("offscreen"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+    let encoder = device.create_command_encoder(&Default::default());
+    (color, view, encoder)
+}
+
+fn create_gpu(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> GpuLevel {
+    let (_, view, mut encoder) = offscreen(device, width, height, format);
+    let frame = GpuFrame {
+        device,
+        queue,
+        encoder: &mut encoder,
+        color: &view,
+        format,
+        width,
+        height,
+    };
+    GpuLevel::create(&frame, prepared).unwrap()
+}
+
+fn render(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    target: (u32, u32, wgpu::TextureFormat),
+    gpu: &mut GpuLevel,
+) -> Vec<[u8; 4]> {
+    let (width, height, format) = target;
+    let (color, view, mut encoder) = offscreen(device, width, height, format);
+    {
+        let mut frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format,
+            width,
+            height,
+        };
+        gpu.render(&mut frame, prepared, camera).unwrap();
+    }
+    let bytes_per_row = 256;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: u64::from(bytes_per_row * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: &color,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &readback,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit(Some(encoder.finish()));
+    let slice = readback.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let data = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((width * height) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let i = (y * bytes_per_row + x * 4) as usize;
+            pixels.push([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+        }
+    }
+    drop(data);
+    readback.unmap();
+    pixels
+}
+
+#[test]
+fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let piece = |name: &str, y: f32| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-0.8, y, -0.4]),
+            Point3([0.8, y, -0.4]),
+            Point3([0.0, y, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        indices: vec![0, 1, 2],
+        material_name: Some(name.into()),
+        world: identity(),
+    };
+    let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    let green = DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap();
+    // Far first is green. The identically shaped red triangle is one unit closer to the camera.
+    let prepared = PreparedLevel::from_pieces(
+        [
+            (piece("far", 5.0), "far.tga", green, [1.0, 1.0]),
+            (piece("near", 4.0), "near.tga", red, [1.0, 1.0]),
+        ],
+        Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
+    )
+    .unwrap();
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let image = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert_eq!(
+        image[32 * 64 + 32],
+        [255, 0, 0, 255],
+        "near red triangle must win the depth test"
+    );
+    let before_format = gpu.stats();
+    let _ = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8Unorm),
+        &mut gpu,
+    );
+    assert_eq!(
+        gpu.stats().buffers_generation,
+        before_format.buffers_generation
+    );
+    assert_eq!(
+        gpu.stats().textures_generation,
+        before_format.textures_generation
+    );
+    assert_eq!(gpu.stats().depth_generation, before_format.depth_generation);
+    assert!(gpu.stats().pipeline_generation > before_format.pipeline_generation);
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+#[test]
+fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_texture() {
+    let piece = |name: &str, world: Matrix3| RenderPiece {
+        name: name.into(),
+        positions: vec![Point3([0.0; 3]); 3],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0; 2]); 3],
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world,
+    };
+    let texture = DecodedTexture::checkerboard();
+    let prepared = PreparedLevel::from_pieces(
+        [
+            (
+                piece("first", identity()),
+                "shared\\material.tga",
+                texture.clone(),
+                [1.0, 1.0],
+            ),
+            (
+                piece("second", identity()),
+                "Shared/material.tga",
+                texture,
+                [1.0, 1.0],
+            ),
+        ],
+        Obb3::empty(),
+    )
+    .unwrap();
+    assert_eq!(
+        prepared.texture_keys.as_ref(),
+        ["shared/material.tga".to_owned()]
+    );
+    assert_eq!(
+        prepared
+            .draws
+            .iter()
+            .map(|draw| draw.texture)
+            .collect::<Vec<_>>(),
+        [0, 0]
+    );
+    let mut nonfinite = identity();
+    nonfinite.0[12] = f32::NAN;
+    assert!(PreparedLevel::from_pieces(
+        [(
+            piece("nonfinite", nonfinite),
+            "valid",
+            DecodedTexture::checkerboard(),
+            [1.0, 1.0]
+        )],
+        Obb3::empty()
+    )
+    .is_err());
+    let zero = DecodedTexture {
+        width: 0,
+        height: 0,
+        rgba: vec![],
+    };
+    assert!(PreparedLevel::from_pieces(
+        [(piece("zero", identity()), "zero", zero, [1.0, 1.0])],
+        Obb3::empty()
+    )
+    .is_err());
+}
+
+#[test]
+fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let piece = RenderPiece {
+        name: "four-corner quad".into(),
+        // Bottom-left, bottom-right, top-left, top-right in the Z-up world.
+        positions: vec![
+            Point3([-0.9, 4.0, -0.9]),
+            Point3([0.9, 4.0, -0.9]),
+            Point3([-0.9, 4.0, 0.9]),
+            Point3([0.9, 4.0, 0.9]),
+        ],
+        normals: vec![],
+        // Interior file UVs avoid Repeat's exact-1 wrap. File v=0.75 is visually top after the
+        // CPU-only `1-v` conversion, matching the decoded texture's top row.
+        tex_coords: vec![
+            Point2([0.25, 0.25]),
+            Point2([0.75, 0.25]),
+            Point2([0.25, 0.75]),
+            Point2([0.75, 0.75]),
+        ],
+        indices: vec![0, 1, 2, 2, 1, 3],
+        material_name: Some("four-corner".into()),
+        world: identity(),
+    };
+    let texture = DecodedTexture::new(
+        2,
+        2,
+        vec![
+            255, 0, 0, 255, 0, 255, 0, 255, // decoded top: red, green
+            0, 0, 255, 255, 255, 255, 0, 255, // decoded bottom: blue, yellow
+        ],
+    )
+    .unwrap();
+    let prepared = PreparedLevel::from_pieces(
+        [(piece, "fixture/four-corner.tga", texture, [1.0, 1.0])],
+        Obb3::aabb([0.0, 4.0, 0.0], [1.0, 0.1, 1.0]),
+    )
+    .unwrap();
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let image = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    // Search interior windows rather than edge pixels: rasterization and perspective may move an
+    // edge by a pixel, but cannot move a whole fixture quadrant to the wrong window.
+    assert_window_contains(&image, 64, 12..28, 12..28, [255, 0, 0, 255], "top-left red");
+    assert_window_contains(
+        &image,
+        64,
+        36..52,
+        12..28,
+        [0, 255, 0, 255],
+        "top-right green",
+    );
+    assert_window_contains(
+        &image,
+        64,
+        12..28,
+        36..52,
+        [0, 0, 255, 255],
+        "bottom-left blue",
+    );
+    assert_window_contains(
+        &image,
+        64,
+        36..52,
+        36..52,
+        [255, 255, 0, 255],
+        "bottom-right yellow",
+    );
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+fn assert_window_contains(
+    image: &[[u8; 4]],
+    width: usize,
+    x: std::ops::Range<usize>,
+    y: std::ops::Range<usize>,
+    expected: [u8; 4],
+    quadrant: &str,
+) {
+    assert!(
+        y.flat_map(|row| x.clone().map(move |column| image[row * width + column]))
+            .any(|pixel| pixel == expected),
+        "expected {expected:?} inside {quadrant} window"
+    );
+}
+
+#[test]
+fn gpu_level_rejects_same_length_prepared_resource_mutations() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let prepared = two_texture_fixture();
+    let camera = test_camera(&prepared.bounds);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+
+    let mut geometry = prepared.clone();
+    Arc::make_mut(&mut geometry.draws)[0].vertices[0].position[0] += 0.125;
+    assert_resource_mismatch(&device, &queue, &mut gpu, &geometry, &camera);
+    let mut texture_ref = prepared.clone();
+    Arc::make_mut(&mut texture_ref.draws)[0].texture = 1;
+    assert_resource_mismatch(&device, &queue, &mut gpu, &texture_ref, &camera);
+    let mut key = prepared.clone();
+    Arc::make_mut(&mut key.texture_keys)[0] = "mutated/key.tga".into();
+    assert_resource_mismatch(&device, &queue, &mut gpu, &key, &camera);
+    let mut rgba = prepared.clone();
+    Arc::make_mut(&mut rgba.textures)[0].rgba[0] ^= 0xFF;
+    assert_resource_mismatch(&device, &queue, &mut gpu, &rgba, &camera);
+    let mut bounds = prepared.clone();
+    bounds.bounds.center[0] = 42.0;
+    assert_resource_mismatch(&device, &queue, &mut gpu, &bounds, &camera);
+    device.poll(wgpu::Maintain::Wait);
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+#[test]
+fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
+    let prepared = fixture();
+    let mut limits = wgpu::Limits::downlevel_defaults();
+    limits.max_texture_dimension_2d = 32;
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&prepared, 64, 16, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "target/depth texture width",
+            ..
+        })
+    ));
+    limits.max_texture_dimension_2d = 1;
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "texture width",
+            ..
+        })
+    ));
+    assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
+    limits = wgpu::Limits::downlevel_defaults();
+    limits.max_buffer_size = 80;
+    let mut oversized_vertex = prepared.clone();
+    Arc::make_mut(&mut oversized_vertex.draws)[0]
+        .vertices
+        .extend([
+            GpuVertex {
+                position: [0.0; 3],
+                uv: [0.0; 2],
+            },
+            GpuVertex {
+                position: [0.0; 3],
+                uv: [0.0; 2],
+            },
+        ]);
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&oversized_vertex, 1, 1, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "vertex buffer",
+            ..
+        })
+    ));
+    let mut oversized_index = prepared.clone();
+    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 42];
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "index buffer",
+            ..
+        })
+    ));
+    limits = wgpu::Limits::downlevel_defaults();
+    limits.max_uniform_buffer_binding_size = 79;
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "draw uniform",
+            ..
+        })
+    ));
+    limits = wgpu::Limits::downlevel_defaults();
+    limits.max_bind_groups = 2;
+    assert!(matches!(
+        kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded {
+            resource: "bind groups",
+            ..
+        })
+    ));
+}
+
+fn two_texture_fixture() -> PreparedLevel {
+    let piece = |name: &str| RenderPiece {
+        name: name.into(),
+        positions: vec![Point3([0.0; 3]); 3],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0; 2]); 3],
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world: identity(),
+    };
+    PreparedLevel::from_pieces(
+        [
+            (
+                piece("first"),
+                "first.tga",
+                DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap(),
+                [1.0, 1.0],
+            ),
+            (
+                piece("second"),
+                "second.tga",
+                DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap(),
+                [1.0, 1.0],
+            ),
+        ],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap()
+}
+
+fn assert_resource_mismatch(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &mut GpuLevel,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+) {
+    let (_, view, mut encoder) = offscreen(device, 64, 64, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let mut frame = GpuFrame {
+        device,
+        queue,
+        encoder: &mut encoder,
+        color: &view,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        width: 64,
+        height: 64,
+    };
+    assert!(matches!(
+        gpu.render(&mut frame, prepared, camera),
+        Err(kdgame::level::gpu::GpuError::ResourceMismatch)
+    ));
+}
+
+#[test]
+fn prepared_level_rejects_nonfinite_bounds_before_gpu_creation() {
+    let piece = RenderPiece {
+        name: "bounds".into(),
+        positions: vec![Point3([0.0; 3]); 3],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0; 2]); 3],
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world: identity(),
+    };
+    for bounds in [
+        Obb3 {
+            empty: 0,
+            axes: [f32::NAN; 9],
+            half: [1.0; 3],
+            center: [0.0; 3],
+        },
+        Obb3 {
+            empty: 0,
+            axes: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            half: [f32::INFINITY, 1.0, 1.0],
+            center: [0.0; 3],
+        },
+        Obb3 {
+            empty: 1,
+            axes: [0.0; 9],
+            half: [0.0; 3],
+            center: [f32::NEG_INFINITY, 0.0, 0.0],
+        },
+    ] {
+        assert!(
+            PreparedLevel::from_pieces(
+                [(
+                    piece.clone(),
+                    "bounds.tga",
+                    DecodedTexture::checkerboard(),
+                    [1.0, 1.0]
+                )],
+                bounds,
+            )
+            .is_err(),
+            "non-finite bounds must be rejected: {bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn buffer_init_allocation_matches_wgpu_alignment_before_limit_checks() {
+    use kdgame::level::gpu::buffer_init_allocation_size;
+
+    assert_eq!(buffer_init_allocation_size(0).unwrap(), 0);
+    let allocated = buffer_init_allocation_size(6).unwrap();
+    assert_eq!(
+        allocated, 8,
+        "wgpu create_buffer_init rounds 3 u16 indices to 8 bytes"
+    );
+    let fits_synthetic_limit = |limit| allocated <= limit;
+    assert!(
+        !fits_synthetic_limit(6),
+        "synthetic max_buffer_size=6 must reject"
+    );
+    assert!(
+        !fits_synthetic_limit(7),
+        "synthetic max_buffer_size=7 must reject"
+    );
+    assert!(
+        fits_synthetic_limit(8),
+        "synthetic max_buffer_size=8 accepts"
+    );
+    assert!(matches!(
+        buffer_init_allocation_size(u64::MAX),
+        Err(kdgame::level::gpu::GpuError::ArithmeticOverflow { .. })
+    ));
+}

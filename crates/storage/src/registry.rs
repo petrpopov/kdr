@@ -1,4 +1,5 @@
 use crate::class_info::{ClassId, ClassInfo};
+use crate::error::Result;
 use crate::persistent::{Factory, Persistent};
 use crate::slot::ReadSlot;
 use std::collections::HashMap;
@@ -61,8 +62,8 @@ impl Registry {
         false
     }
 
-    /// Construct a new object of `class` by reading its body from `slot`.
-    pub fn make(&self, class: ClassId, slot: &mut ReadSlot) -> Box<dyn Persistent> {
+    /// Fallibly construct a new object of `class` from its bounded body slot.
+    pub fn make(&self, class: ClassId, slot: &mut ReadSlot) -> Result<Box<dyn Persistent>> {
         (self.factories[class])(class, slot)
     }
 }
@@ -73,7 +74,7 @@ mod tests {
     use crate::persistent::RawPersistent;
 
     fn raw_factory() -> Factory {
-        |class, slot| Box::new(RawPersistent::from_slot(class, slot))
+        |class, slot| Ok(Box::new(RawPersistent::from_slot(class, slot)))
     }
 
     #[test]

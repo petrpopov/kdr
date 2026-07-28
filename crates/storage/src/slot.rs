@@ -75,6 +75,10 @@ impl<'a> ReadSlot<'a> {
     pub fn read_ref(&mut self) -> Result<Ref, mll_core::io::StreamError> {
         Ok(Ref(self.inp.read_u32()?))
     }
+    /// Number of unread bytes in this object's blob.
+    pub fn remaining(&self) -> usize {
+        self.inp.remaining()
+    }
     /// The remaining unread bytes of this object's blob.
     pub fn rest(&mut self) -> &'a [u8] {
         let n = self.inp.remaining();

@@ -5,10 +5,12 @@
 //! synthetic round-trip only (KNOWN_DIVERGENCES).
 
 use crate::algebra::{Point3, Quaternion};
+use crate::checked_elements;
 use std::any::Any;
 use storage::class_info::ClassId;
 use storage::persistent::Persistent;
 use storage::slot::{ReadSlot, WriteSlot};
+use storage::{Result, StorageError};
 
 /// Version header the writer emits, from vis.dll globals `dword_10025050` / `dword_10025054`.
 pub const VERSION_MAJOR: u32 = 0;
@@ -30,44 +32,47 @@ pub struct AnimTrack {
 }
 
 impl AnimTrack {
-    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Self {
-        let major = slot.read_u32().expect("animtrack version major");
-        let minor = slot.read_u32().expect("animtrack version minor");
-        // The original throws AnimError on mismatch; real tracks are always {0,1}. We re-emit the
-        // constant on store, so we only accept the known version for well-formed data.
-        assert_eq!(
-            (major, minor),
-            (VERSION_MAJOR, VERSION_MINOR),
-            "unexpected AnimTrack version {major}.{minor}"
-        );
-        let node_name = slot.read_string().expect("animtrack node_name");
-
-        let n_origin = slot.read_u32().expect("originAnim nkeys") as usize;
+    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Result<Self> {
+        let major = slot.read_u32()?;
+        let minor = slot.read_u32()?;
+        if (major, minor) != (VERSION_MAJOR, VERSION_MINOR) {
+            return Err(StorageError::Malformed("unexpected AnimTrack version"));
+        }
+        let node_name = slot.read_string()?;
+        let origin_count = slot.read_u32()?;
+        let n_origin = checked_elements(
+            slot,
+            origin_count,
+            16,
+            "AnimTrack origin count exceeds body",
+        )?;
         let mut origin_anim = Vec::with_capacity(n_origin);
         for _ in 0..n_origin {
-            let time = slot.read_u32().expect("origin key time");
-            let value =
-                Point3::from_le_bytes(slot.read_bytes(Point3::BYTES).expect("origin key value"));
-            origin_anim.push(Key { time, value });
+            origin_anim.push(Key {
+                time: slot.read_u32()?,
+                value: Point3::from_le_bytes(slot.read_bytes(Point3::BYTES)?),
+            });
         }
-
-        let n_orient = slot.read_u32().expect("orientAnim nkeys") as usize;
+        let orient_count = slot.read_u32()?;
+        let n_orient = checked_elements(
+            slot,
+            orient_count,
+            20,
+            "AnimTrack orient count exceeds body",
+        )?;
         let mut orient_anim = Vec::with_capacity(n_orient);
         for _ in 0..n_orient {
-            let time = slot.read_u32().expect("orient key time");
-            let value = Quaternion::from_le_bytes(
-                slot.read_bytes(Quaternion::BYTES)
-                    .expect("orient key value"),
-            );
-            orient_anim.push(Key { time, value });
+            orient_anim.push(Key {
+                time: slot.read_u32()?,
+                value: Quaternion::from_le_bytes(slot.read_bytes(Quaternion::BYTES)?),
+            });
         }
-
-        AnimTrack {
+        Ok(AnimTrack {
             class,
             node_name,
             origin_anim,
             orient_anim,
-        }
+        })
     }
 }
 
@@ -125,7 +130,10 @@ mod tests {
         a.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        assert_eq!(AnimTrack::from_slot(a.class(), &mut r), a);
+        assert_eq!(
+            AnimTrack::from_slot(a.class(), &mut r).expect("valid AnimTrack"),
+            a
+        );
         // header {0,1}(8) + "Bone01\0"(7) + [n=2](4) + 2*(time 4 + point3 12) + [n=1](4) + 1*(4+16)
         assert_eq!(body.len(), 8 + 7 + 4 + 2 * 16 + 4 + 20);
         assert_eq!(&body[0..8], &[0, 0, 0, 0, 1, 0, 0, 0]); // version {0,1}
@@ -143,7 +151,10 @@ mod tests {
         a.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        assert_eq!(AnimTrack::from_slot(a.class(), &mut r), a);
+        assert_eq!(
+            AnimTrack::from_slot(a.class(), &mut r).expect("valid AnimTrack"),
+            a
+        );
         assert_eq!(body.len(), 8 + 2 + 4 + 4); // header + "n\0" + two u32 counts
     }
 }

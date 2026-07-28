@@ -1,113 +1,32 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::menu::{Screen, Widget, WidgetKind};
+use crate::level::scene::GameScene;
+pub use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
-use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, UiEvent, VideoWidget};
+use skin_ui::scene::{
+    FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, VideoWidget,
+};
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use video::Openh264Source;
-
-/// The shipped game-data layout under a ParadiseCrackedRemaster installation.
-pub struct Assets {
-    pub base: PathBuf,
-}
-
-impl Assets {
-    pub fn new(base: PathBuf) -> Self {
-        Self { base }
-    }
-
-    fn scripts(&self) -> PathBuf {
-        self.pack_root().join("Scripts")
-    }
-
-    fn pack_root(&self) -> PathBuf {
-        self.base.join("Data_unpacked/kdr_scripts")
-    }
-
-    fn overlay_roots(&self) -> [PathBuf; 6] {
-        let unpacked = self.base.join("Data_unpacked");
-        [
-            unpacked.join("kdr_scripts"),
-            unpacked.join("kdr_pictures"),
-            unpacked.join("kdr_sounds_new"),
-            unpacked.join("kdr_sounds"),
-            unpacked.join("datavz"),
-            self.base.clone(),
-        ]
-    }
-
-    /// `interface/<Name>.txt` screen definition.
-    pub fn screen_file(&self, name: &str) -> PathBuf {
-        self.scripts().join("interface").join(format!("{name}.txt"))
-    }
-
-    /// Resolve a path referenced by interface TSV: scripts-root first, game-root fallback.
-    pub fn asset(&self, rel: &str) -> PathBuf {
-        for root in self
-            .overlay_roots()
-            .into_iter()
-            .chain(std::iter::once(self.scripts()))
-        {
-            if let Some(path) = resolve_case_insensitive(&root, rel) {
-                return path;
-            }
-        }
-        self.base.join(rel)
-    }
-
-    /// Logical boot-film name → offline-transcoded H.264 stream beside the original Bink.
-    pub fn film(&self, name: &str) -> PathBuf {
-        self.base.join("Video").join(format!("{name}.h264"))
-    }
-
-    /// Menu-widget `.bik` reference → its offline-transcoded `.h264` sibling.
-    pub fn clip(&self, rel: &str) -> PathBuf {
-        let h264 = rel
-            .strip_suffix(".bik")
-            .or_else(|| rel.strip_suffix(".BIK"))
-            .unwrap_or(rel)
-            .to_owned()
-            + ".h264";
-        self.asset(&h264)
-    }
-}
-
-/// The original Windows VFS treated archive paths case-insensitively. Preserve that behaviour for
-/// unpacked assets on case-sensitive Linux filesystems as well.
-fn resolve_case_insensitive(root: &std::path::Path, rel: &str) -> Option<PathBuf> {
-    let mut current = root.to_path_buf();
-    for component in rel.split(['/', '\\']).filter(|part| !part.is_empty()) {
-        let exact = current.join(component);
-        if exact.exists() {
-            current = exact;
-            continue;
-        }
-        let matching = std::fs::read_dir(&current).ok()?.find_map(|entry| {
-            let entry = entry.ok()?;
-            entry
-                .file_name()
-                .to_str()
-                .filter(|name| name.eq_ignore_ascii_case(component))
-                .map(|_| entry.path())
-        })?;
-        current = matching;
-    }
-    current.exists().then_some(current)
-}
 
 /// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
     current: VideoWidget,
     queue: VecDeque<Box<dyn FrameSource>>,
-    next: Option<Box<dyn Scene>>,
+    next: Option<FilmNext>,
+}
+
+enum FilmNext {
+    Ready(SceneNode),
+    Deferred(Box<dyn FnOnce() -> SceneNode>),
 }
 
 impl FilmScene {
-    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: Box<dyn Scene>) -> Self {
+    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: SceneNode) -> Self {
         assert!(
             !sources.is_empty(),
             "FilmScene requires at least one video source"
@@ -116,7 +35,25 @@ impl FilmScene {
         Self {
             current: VideoWidget::new(first, (0, 0, 800, 600)),
             queue: sources.into(),
-            next: Some(next),
+            next: Some(FilmNext::Ready(next)),
+        }
+    }
+
+    /// Defers a potentially expensive route target (such as CPU level preparation) until every
+    /// intro film has completed or been skipped. The factory is consumed exactly once.
+    pub fn from_sources_deferred<F>(mut sources: Vec<Box<dyn FrameSource>>, next: F) -> Self
+    where
+        F: FnOnce() -> SceneNode + 'static,
+    {
+        assert!(
+            !sources.is_empty(),
+            "FilmScene requires at least one video source"
+        );
+        let first = sources.remove(0);
+        Self {
+            current: VideoWidget::new(first, (0, 0, 800, 600)),
+            queue: sources.into(),
+            next: Some(FilmNext::Deferred(Box::new(next))),
         }
     }
 
@@ -126,11 +63,17 @@ impl FilmScene {
                 self.current = VideoWidget::new(source, (0, 0, 800, 600));
                 SceneCmd::Redraw
             }
-            None => SceneCmd::Switch(
-                self.next
+            None => {
+                let next = match self
+                    .next
                     .take()
-                    .expect("FilmScene advanced after switching away"),
-            ),
+                    .expect("FilmScene advanced after switching away")
+                {
+                    FilmNext::Ready(scene) => scene,
+                    FilmNext::Deferred(factory) => factory(),
+                };
+                SceneCmd::Switch(next)
+            }
         }
     }
 }
@@ -147,7 +90,11 @@ impl Scene for FilmScene {
 
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
         match event {
-            UiEvent::Key(_) | UiEvent::MouseDown => self.advance(),
+            UiEvent::Key {
+                state: UiElementState::Pressed,
+                ..
+            }
+            | UiEvent::MouseDown => self.advance(),
             _ => SceneCmd::Continue,
         }
     }
@@ -169,7 +116,6 @@ pub struct MenuScene {
     videos: Vec<VideoWidget>,
     hotspots: Vec<Hotspot<MenuAction>>,
     mouse: (i32, i32),
-    into_game_stub: bool,
 }
 
 impl MenuScene {
@@ -182,7 +128,6 @@ impl MenuScene {
             videos: Vec::new(),
             hotspots: Vec::new(),
             mouse: (0, 0),
-            into_game_stub: false,
         };
         scene.load_active();
         scene
@@ -265,11 +210,13 @@ impl MenuScene {
                 }
             }
             Transition::Quit => SceneCmd::Quit,
-            Transition::IntoGame => {
-                self.into_game_stub = true;
-                eprintln!("kdr: would load level h_house (gameplay is Milestone 2)");
-                SceneCmd::Redraw
-            }
+            Transition::IntoGame => match GameScene::start_level(&self.assets) {
+                Ok(level) => SceneCmd::Switch(GameScene::load_node(self.assets.clone(), &level)),
+                Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
+                    self.assets.clone(),
+                    error.to_string(),
+                )),
+            },
             Transition::None => SceneCmd::Continue,
         }
     }
@@ -318,12 +265,15 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
-            UiEvent::Key(_) if self.stack.len() > 1 => self.act(MenuAction::Back),
+            UiEvent::Key {
+                state: UiElementState::Pressed,
+                ..
+            } if self.stack.len() > 1 => self.act(MenuAction::Back),
             _ => SceneCmd::Continue,
         }
     }
 
-    fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
+    fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
         canvas.blit_opaque(&self.background, 0, 0);
         for (image, x, y) in &self.static_images {
@@ -336,16 +286,6 @@ impl Scene for MenuScene {
             if let Some(image) = hotspot.image() {
                 canvas.blit_alpha(image, hotspot.rect.l, hotspot.rect.t);
             }
-        }
-        if self.into_game_stub {
-            ctx.text.draw_str(
-                &mut canvas,
-                220,
-                565,
-                "Gameplay starts in Milestone 2",
-                18.0,
-                0xFFFF_FFFF,
-            );
         }
         canvas
     }
@@ -500,6 +440,16 @@ mod tests {
     }
 
     #[test]
+    fn new_game_load_error_switches_to_canvas_diagnostic() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu");
+        assert!(matches!(
+            menu.act(MenuAction::NewGame),
+            SceneCmd::Switch(SceneNode::Canvas(_))
+        ));
+    }
+
+    #[test]
     fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
@@ -517,7 +467,10 @@ mod tests {
 
     #[test]
     fn film_scene_switches_when_queue_drains() {
-        let mut film = FilmScene::from_sources(vec![Box::new(OneFrame)], Box::new(EmptyScene));
+        let mut film = FilmScene::from_sources(
+            vec![Box::new(OneFrame)],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
         let sound = skin_ui::audio::SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = SceneCtx {
@@ -529,5 +482,44 @@ mod tests {
             film.tick(Duration::from_millis(100), &mut ctx),
             SceneCmd::Switch(_)
         ));
+    }
+
+    #[test]
+    fn deferred_film_target_is_created_once_only_after_the_final_film() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let factory_calls = calls.clone();
+        let mut film = FilmScene::from_sources_deferred(
+            vec![Box::new(OneFrame), Box::new(OneFrame)],
+            move || {
+                factory_calls.set(factory_calls.get() + 1);
+                SceneNode::Canvas(Box::new(EmptyScene))
+            },
+        );
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        assert_eq!(
+            calls.get(),
+            0,
+            "construction must not load the route target"
+        );
+        assert!(matches!(
+            film.tick(Duration::from_millis(100), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(
+            calls.get(),
+            0,
+            "intermediate films must not load the route target"
+        );
+        assert!(matches!(
+            film.tick(Duration::from_millis(100), &mut ctx),
+            SceneCmd::Switch(SceneNode::Canvas(_))
+        ));
+        assert_eq!(calls.get(), 1, "final film creates the target exactly once");
     }
 }

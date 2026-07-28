@@ -3,6 +3,7 @@
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
 use std::time::Duration;
+use winit::keyboard::KeyCode;
 
 /// A source of decoded RGBA video frames. `next_rgba` returns the current frame's pixels
 /// (tightly packed RGBA8, `w*h*4` bytes) after advancing playback by `dt`, or `None` if no new
@@ -12,28 +13,107 @@ pub trait FrameSource {
     fn finished(&self) -> bool;
 }
 
-/// Input events delivered to a scene (window coords are in canvas/skin pixels).
+/// A renderer-neutral key state.  It deliberately mirrors winit without exposing a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiElementState {
+    Pressed,
+    Released,
+}
+
+/// Mouse buttons expressed without a platform window handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiMouseButton {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+    Other(u16),
+}
+
+/// Wheel motion in physical window coordinates. Lines retain their native units; pixels are
+/// physical pixels and are never Canvas-scaled for GPU scenes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UiWheelDelta {
+    Lines(f32, f32),
+    Pixels(f64, f64),
+}
+
+/// Input events delivered to a scene. Canvas pointer coordinates are logical pixels; all GPU
+/// coordinates, resize values and relative deltas are physical surface pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiEvent {
-    MouseMove { x: i32, y: i32 },
+    MouseMove {
+        x: i32,
+        y: i32,
+    },
     MouseDown,
     MouseUp,
-    Key(u32), // winit KeyCode discriminant is mapped in window.rs; scenes match on constants
+    MouseButton {
+        button: UiMouseButton,
+        state: UiElementState,
+    },
+    Key {
+        code: KeyCode,
+        state: UiElementState,
+        repeat: bool,
+    },
+    Wheel(UiWheelDelta),
+    CursorPosition {
+        physical: (f64, f64),
+    },
+    RelativeMouseMotion {
+        delta: (f64, f64),
+    },
+    Resized {
+        physical_size: (u32, u32),
+    },
+    ScaleFactorChanged {
+        scale_factor: f64,
+        physical_size: (u32, u32),
+    },
+    Focused(bool),
     Close,
+}
+
+/// Cursor ownership requested by the active scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorMode {
+    #[default]
+    Released,
+    Captured,
 }
 
 /// What a scene asks the driver to do next.
 pub enum SceneCmd {
     Continue,
     Redraw,
-    Switch(Box<dyn Scene>),
+    Switch(SceneNode),
     Quit,
+}
+
+/// Either legacy CPU Canvas presentation or direct rendering into the shared wgpu surface.
+pub enum SceneNode {
+    Canvas(Box<dyn Scene>),
+    Gpu(Box<dyn GpuScene>),
 }
 
 /// Per-call context handed to scenes (side-effect capabilities without owning them).
 pub struct SceneCtx<'a> {
     pub sound: &'a dyn crate::audio::SoundPlayer,
     pub text: &'a TextRenderer,
+}
+
+/// Borrowed state of a single acquired surface frame. GPU scenes encode into `encoder`; the
+/// driver remains the sole owner of submission and presentation.
+pub struct GpuFrame<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub color: &'a wgpu::TextureView,
+    pub format: wgpu::TextureFormat,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A full-window unit of the UI. Each scene renders an owned `Canvas` (window-sized); the driver
@@ -47,6 +127,59 @@ pub trait Scene {
         SceneCmd::Continue
     }
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas;
+}
+
+/// A direct wgpu scene. It shares the driver's device, queue, surface and frame lifecycle.
+pub trait GpuScene {
+    fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd;
+    fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd;
+    fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>);
+    fn cursor_mode(&self) -> CursorMode;
+}
+
+/// Small headless reducer used by the live window driver and tests. Scene switching never owns or
+/// recreates graphics resources; `graphics_generation` only changes when the window driver says a
+/// surface/device was actually recreated.
+pub struct SceneDriver {
+    scene: SceneNode,
+    graphics_generation: u64,
+}
+
+impl SceneDriver {
+    pub fn new(scene: SceneNode) -> Self {
+        Self {
+            scene,
+            graphics_generation: 0,
+        }
+    }
+    pub fn graphics_generation(&self) -> u64 {
+        self.graphics_generation
+    }
+    pub fn scene(&self) -> &SceneNode {
+        &self.scene
+    }
+    pub fn scene_mut(&mut self) -> &mut SceneNode {
+        &mut self.scene
+    }
+    pub fn apply(&mut self, cmd: SceneCmd) -> bool {
+        match cmd {
+            SceneCmd::Switch(scene) => {
+                self.scene = scene;
+                true
+            }
+            SceneCmd::Redraw => true,
+            SceneCmd::Continue | SceneCmd::Quit => false,
+        }
+    }
+    pub fn note_graphics_recreated(&mut self) {
+        self.graphics_generation = self.graphics_generation.saturating_add(1);
+    }
+    pub fn cursor_mode(&self) -> CursorMode {
+        match &self.scene {
+            SceneNode::Canvas(_) => CursorMode::Released,
+            SceneNode::Gpu(scene) => scene.cursor_mode(),
+        }
+    }
 }
 
 /// A looping/one-shot video decoration bound to a region. Holds a `FrameSource`, keeps the latest

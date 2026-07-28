@@ -13,4 +13,7 @@ pub mod geometry;
 pub mod mesh;
 pub mod mgr;
 pub mod piece;
+pub mod render;
 pub mod state;
+
+pub use render::{RenderMesh, RenderPiece};

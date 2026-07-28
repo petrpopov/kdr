@@ -16,9 +16,282 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
+
+/// A physical-pixel rectangle used to present a fixed-size Canvas inside a resizable surface.
+/// Its right and bottom edges are exclusive, matching wgpu's viewport and cursor hit testing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Viewport {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Canvas dimensions used by [`surface_to_logical`].
+    pub logical_size: (u32, u32),
+}
+impl Default for Viewport {
+    fn default() -> Self {
+        Self::new(0, 0, 0, 0)
+    }
+}
+
+impl Viewport {
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+            logical_size: (width, height),
+        }
+    }
+
+    pub const fn with_logical(
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        logical_size: (u32, u32),
+    ) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+            logical_size,
+        }
+    }
+}
+
+/// Compute the largest aspect-preserving physical viewport, centred in `surface`.
+/// A zero logical or surface dimension has no drawable viewport.
+pub fn letterbox(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
+    let (sw, sh) = surface;
+    let (lw, lh) = logical;
+    if sw == 0 || sh == 0 || lw == 0 || lh == 0 {
+        return Viewport::default();
+    }
+    let (width, height) = if (sw as u64) * (lh as u64) <= (sh as u64) * (lw as u64) {
+        (sw, ((sw as u64) * (lh as u64) / (lw as u64)) as u32)
+    } else {
+        (((sh as u64) * (lw as u64) / (lh as u64)) as u32, sh)
+    };
+    Viewport {
+        x: (sw - width) / 2,
+        y: (sh - height) / 2,
+        width,
+        height,
+        logical_size: (lw, lh),
+    }
+}
+
+/// Map a physical surface point into a logical Canvas point.  Black bars and the exclusive
+/// right/bottom viewport edges return `None`; valid points are floored and clamped by construction
+/// to the Canvas's last pixel.
+pub fn surface_to_logical(viewport: Viewport, point: (f64, f64)) -> Option<(i32, i32)> {
+    if viewport.width == 0 || viewport.height == 0 || !point.0.is_finite() || !point.1.is_finite() {
+        return None;
+    }
+    let x = point.0 - f64::from(viewport.x);
+    let y = point.1 - f64::from(viewport.y);
+    if x < 0.0 || y < 0.0 || x >= f64::from(viewport.width) || y >= f64::from(viewport.height) {
+        return None;
+    }
+    Some((
+        (x * f64::from(viewport.logical_size.0) / f64::from(viewport.width)).floor() as i32,
+        (y * f64::from(viewport.logical_size.1) / f64::from(viewport.height)).floor() as i32,
+    ))
+}
+
+/// Route an absolute cursor position without a live window. Canvas scenes receive logical
+/// coordinates only inside their letterboxed viewport; direct GPU scenes keep physical pixels.
+pub fn route_cursor(
+    gpu_scene: bool,
+    surface: (u32, u32),
+    logical_canvas: (u32, u32),
+    physical: (f64, f64),
+) -> Option<crate::scene::UiEvent> {
+    if gpu_scene {
+        Some(crate::scene::UiEvent::CursorPosition { physical })
+    } else {
+        surface_to_logical(letterbox(surface, logical_canvas), physical)
+            .map(|(x, y)| crate::scene::UiEvent::MouseMove { x, y })
+    }
+}
+
+/// Convert a physical Canvas click only after its cursor position passed the letterbox hit test.
+/// This prevents a click in a black bar from reusing the last in-Canvas pointer position.
+pub fn route_canvas_button(
+    pointer_inside: bool,
+    button: crate::scene::UiMouseButton,
+    state: crate::scene::UiElementState,
+) -> Option<crate::scene::UiEvent> {
+    use crate::scene::{UiElementState, UiEvent, UiMouseButton};
+    if !pointer_inside {
+        return None;
+    }
+    match (button, state) {
+        (UiMouseButton::Left, UiElementState::Pressed) => Some(UiEvent::MouseDown),
+        (UiMouseButton::Left, UiElementState::Released) => Some(UiEvent::MouseUp),
+        _ => Some(UiEvent::MouseButton { button, state }),
+    }
+}
+
+/// Active scene input contract; no window/display handle is retained so it can be tested headless.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputTarget {
+    Canvas,
+    Gpu(CursorMode),
+}
+
+/// Whether the surface currently has a nonzero physical extent and may be acquired/drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceState {
+    physical_size: (u32, u32),
+}
+
+impl SurfaceState {
+    pub const fn new(physical_size: (u32, u32)) -> Self {
+        Self { physical_size }
+    }
+    pub const fn physical_size(&self) -> (u32, u32) {
+        self.physical_size
+    }
+    pub const fn drawable(&self) -> bool {
+        self.physical_size.0 != 0 && self.physical_size.1 != 0
+    }
+    pub fn resize(&mut self, physical_size: (u32, u32)) {
+        self.physical_size = physical_size;
+    }
+}
+
+/// The explicit recovery policy for a failed wgpu surface acquire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceErrorAction {
+    Reconfigure,
+    Skip,
+    Exit,
+}
+
+pub fn surface_error_action(error: wgpu::SurfaceError) -> SurfaceErrorAction {
+    match error {
+        wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated => SurfaceErrorAction::Reconfigure,
+        wgpu::SurfaceError::Timeout => SurfaceErrorAction::Skip,
+        wgpu::SurfaceError::OutOfMemory => SurfaceErrorAction::Exit,
+    }
+}
+
+/// Pure translation/state reducer used by `SceneRuntime` for every winit input path.
+/// It owns only physical surface dimensions, focus and the Canvas letterbox hit state.
+#[derive(Clone, Debug)]
+pub struct InputRouter {
+    surface: (u32, u32),
+    logical_canvas: (u32, u32),
+    focused: bool,
+    canvas_pointer_inside: bool,
+}
+
+impl InputRouter {
+    pub fn new(surface: (u32, u32), logical_canvas: (u32, u32)) -> Self {
+        Self {
+            surface,
+            logical_canvas,
+            focused: true,
+            canvas_pointer_inside: false,
+        }
+    }
+
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
+    fn reset_canvas_pointer(&mut self) {
+        self.canvas_pointer_inside = false;
+    }
+
+    /// Called by the scene reducer for every Canvas↔GPU or Canvas↔Canvas replacement.
+    pub fn on_scene_switch(&mut self) {
+        self.reset_canvas_pointer();
+    }
+
+    pub fn cursor(&mut self, target: InputTarget, physical: (f64, f64)) -> Option<UiEvent> {
+        match target {
+            InputTarget::Canvas => {
+                let event = route_cursor(false, self.surface, self.logical_canvas, physical);
+                self.canvas_pointer_inside = event.is_some();
+                event
+            }
+            InputTarget::Gpu(_) => route_cursor(true, self.surface, self.logical_canvas, physical),
+        }
+    }
+
+    pub fn mouse_button(
+        &self,
+        target: InputTarget,
+        button: MouseButton,
+        state: ElementState,
+    ) -> Option<UiEvent> {
+        let button = map_button(button);
+        let state = map_state(state);
+        match target {
+            InputTarget::Canvas => route_canvas_button(self.canvas_pointer_inside, button, state),
+            InputTarget::Gpu(_) => Some(UiEvent::MouseButton { button, state }),
+        }
+    }
+
+    pub fn key(
+        &self,
+        code: winit::keyboard::KeyCode,
+        state: ElementState,
+        repeat: bool,
+    ) -> UiEvent {
+        UiEvent::Key {
+            code,
+            state: map_state(state),
+            repeat,
+        }
+    }
+
+    pub fn wheel(&self, delta: MouseScrollDelta) -> UiEvent {
+        UiEvent::Wheel(map_wheel(delta))
+    }
+
+    pub fn resize(&mut self, physical_size: (u32, u32)) -> UiEvent {
+        self.surface = physical_size;
+        self.reset_canvas_pointer();
+        UiEvent::Resized { physical_size }
+    }
+
+    pub fn scale_factor(&mut self, scale_factor: f64, physical_size: (u32, u32)) -> UiEvent {
+        self.surface = physical_size;
+        self.reset_canvas_pointer();
+        UiEvent::ScaleFactorChanged {
+            scale_factor,
+            physical_size,
+        }
+    }
+
+    pub fn focus(&mut self, focused: bool) -> UiEvent {
+        self.focused = focused;
+        if !focused {
+            self.reset_canvas_pointer();
+        }
+        UiEvent::Focused(focused)
+    }
+
+    pub fn close(&self) -> UiEvent {
+        UiEvent::Close
+    }
+
+    pub fn relative(&self, target: InputTarget, delta: (f64, f64)) -> Option<UiEvent> {
+        matches!(target, InputTarget::Gpu(CursorMode::Captured))
+            .then_some(())
+            .filter(|_| self.focused)
+            .map(|()| UiEvent::RelativeMouseMotion { delta })
+    }
+}
 
 /// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface
 /// `alpha_mode`), so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the
@@ -449,13 +722,18 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
 
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
-        present_canvas(self.gfx.as_mut(), &frame);
+        let _ = present_canvas(self.gfx.as_mut(), &frame, None, true);
     }
 }
 
 /// Upload a composited canvas into the presentation texture and blit it. Shared by both drivers.
-fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
-    let Some(g) = gfx else { return };
+fn present_canvas(
+    gfx: Option<&mut Gfx>,
+    frame: &crate::raster::Canvas,
+    viewport: Option<Viewport>,
+    drawable: bool,
+) -> Option<SurfaceErrorAction> {
+    let g = gfx?;
     // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
     let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
@@ -481,13 +759,16 @@ fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
 
     let output = match g.surface.get_current_texture() {
         Ok(o) => o,
-        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-            g.surface.configure(&g.device, &g.config);
-            return;
-        }
-        Err(e) => {
-            eprintln!("skin_ui/wgpu: surface error: {e:?}");
-            return;
+        Err(error) => {
+            let action = surface_error_action(error);
+            match action {
+                SurfaceErrorAction::Reconfigure if drawable => {
+                    g.surface.configure(&g.device, &g.config)
+                }
+                SurfaceErrorAction::Exit => eprintln!("skin_ui/wgpu: out of memory"),
+                SurfaceErrorAction::Reconfigure | SurfaceErrorAction::Skip => {}
+            }
+            return Some(action);
         }
     };
     let view = output
@@ -505,13 +786,17 @@ fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
                 view: &view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    // Clear to fully transparent so any pixel the triangle doesn't
-                    // cover stays see-through.
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.0,
-                        g: 0.0,
-                        b: 0.0,
-                        a: 0.0,
+                    // Legacy shaped windows retain transparent clearing; letterboxed Canvas scenes
+                    // explicitly clear their complete surface black before drawing the viewport.
+                    load: wgpu::LoadOp::Clear(if viewport.is_some() {
+                        wgpu::Color::BLACK
+                    } else {
+                        wgpu::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        }
                     }),
                     store: wgpu::StoreOp::Store,
                 },
@@ -520,183 +805,392 @@ fn present_canvas(gfx: Option<&mut Gfx>, frame: &crate::raster::Canvas) {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        rpass.set_pipeline(&g.pipeline);
-        rpass.set_bind_group(0, &g.bind_group, &[]);
-        rpass.draw(0..3, 0..1);
+        let drawable = viewport.is_none_or(|viewport| viewport.width != 0 && viewport.height != 0);
+        if let Some(viewport) =
+            viewport.filter(|viewport| viewport.width != 0 && viewport.height != 0)
+        {
+            rpass.set_viewport(
+                viewport.x as f32,
+                viewport.y as f32,
+                viewport.width as f32,
+                viewport.height as f32,
+                0.0,
+                1.0,
+            );
+        }
+        if drawable {
+            rpass.set_pipeline(&g.pipeline);
+            rpass.set_bind_group(0, &g.bind_group, &[]);
+            rpass.draw(0..3, 0..1);
+        }
     }
     g.queue.submit(std::iter::once(encoder.finish()));
     output.present();
+    None
 }
 
 // ---------------------------------------------------------------------------
-// Scene driver: a swappable-`Scene` pump over the same wgpu presentation path.
+// Scene driver: Canvas and direct-GPU scenes share one winit window and one wgpu device.
 // ---------------------------------------------------------------------------
-use crate::scene::{Scene, SceneCmd, SceneCtx, UiEvent};
+use crate::scene::{
+    CursorMode, GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiElementState, UiEvent,
+    UiMouseButton, UiWheelDelta,
+};
 
-/// Run a swappable-`Scene` UI in a `size`-pixel transparent window until a scene returns
-/// `SceneCmd::Quit` (or the OS closes it). Presents each `scene.render()` through the same wgpu
-/// path as `run`. Uses `ControlFlow::Poll` + a per-frame `tick(dt)` so scenes can animate
-/// (video/menus).
+/// Window creation policy for a swappable scene application. All sizes are physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowPolicy {
+    pub initial_size: (u32, u32),
+    pub logical_canvas: (u32, u32),
+    pub resizable: bool,
+    pub transparent: bool,
+    pub fullscreen: bool,
+}
+
+impl Default for WindowPolicy {
+    fn default() -> Self {
+        Self {
+            initial_size: (800, 600),
+            logical_canvas: (800, 600),
+            resizable: false,
+            transparent: true,
+            fullscreen: false,
+        }
+    }
+}
+
+/// Run a swappable CPU Canvas/direct-wgpu scene application. Scene switches reuse the same
+/// window, surface, device and queue. The direct-GPU branch owns no presentation lifecycle: it
+/// only encodes into the driver's single command encoder.
 pub fn run_scenes<S: SoundPlayer>(
-    initial: Box<dyn Scene>,
+    initial: SceneNode,
     text: TextRenderer,
     sound: S,
-    size: (u32, u32),
+    policy: WindowPolicy,
 ) {
     let event_loop = EventLoop::new().expect("event loop");
-    let mut app = SceneDriver {
-        scene: Some(initial),
+    let mut app = SceneRuntime {
+        driver: SceneDriver::new(initial),
         text,
         sound,
-        size,
-        mouse: (0, 0),
+        policy,
         gfx: None,
         last: Instant::now(),
+        input: InputRouter::new(policy.initial_size, policy.logical_canvas),
+        surface_state: SurfaceState::new(policy.initial_size),
     };
     event_loop.run_app(&mut app).expect("run");
 }
 
-struct SceneDriver<S> {
-    scene: Option<Box<dyn Scene>>,
+struct SceneRuntime<S> {
+    driver: SceneDriver,
     text: TextRenderer,
     sound: S,
-    size: (u32, u32),
-    mouse: (i32, i32),
+    policy: WindowPolicy,
     gfx: Option<Gfx>,
     last: Instant,
+    input: InputRouter,
+    surface_state: SurfaceState,
 }
 
-impl<S: SoundPlayer> SceneDriver<S> {
-    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop) {
-        match cmd {
-            SceneCmd::Continue => {}
-            SceneCmd::Redraw => self.request_redraw(),
-            SceneCmd::Switch(next) => {
-                self.scene = Some(next);
-                self.request_redraw();
-            }
-            SceneCmd::Quit => el.exit(),
-        }
-    }
+impl<S: SoundPlayer> SceneRuntime<S> {
     fn request_redraw(&self) {
-        if let Some(g) = &self.gfx {
-            g.window.request_redraw();
+        if self.surface_state.drawable() {
+            if let Some(g) = &self.gfx {
+                g.window.request_redraw();
+            }
         }
     }
-    fn present(&mut self) {
-        let frame = {
-            let mut ctx = SceneCtx {
-                sound: &self.sound,
-                text: &self.text,
-            };
-            match &mut self.scene {
-                Some(s) => s.render(&mut ctx),
-                None => return,
-            }
-        };
-        present_canvas(self.gfx.as_mut(), &frame);
-    }
-}
 
-impl<S: SoundPlayer> ApplicationHandler for SceneDriver<S> {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        let (w, h) = self.size;
-        let attrs = Window::default_attributes()
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_resizable(false)
-            .with_title("kdr")
-            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
-        let window = Arc::new(el.create_window(attrs).expect("window"));
-        self.gfx = Some(create_gfx(window, w, h));
-        el.set_control_flow(winit::event_loop::ControlFlow::Poll);
-    }
-
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
-        let cmd = match ev {
-            WindowEvent::CloseRequested => {
-                el.exit();
-                return;
+    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop) {
+        if matches!(cmd, SceneCmd::Quit) {
+            el.exit();
+            return;
+        }
+        let switched = matches!(&cmd, SceneCmd::Switch(_));
+        if self.driver.apply(cmd) {
+            if switched {
+                self.input.on_scene_switch();
             }
-            WindowEvent::Resized(size) => {
-                if let Some(g) = &mut self.gfx {
-                    g.config.width = size.width.max(1);
-                    g.config.height = size.height.max(1);
-                    g.surface.configure(&g.device, &g.config);
-                }
-                self.request_redraw();
-                return;
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                self.mouse = (position.x as i32, position.y as i32);
-                let mut ctx = SceneCtx {
-                    sound: &self.sound,
-                    text: &self.text,
-                };
-                self.scene.as_mut().map(|s| {
-                    s.on_event(
-                        UiEvent::MouseMove {
-                            x: self.mouse.0,
-                            y: self.mouse.1,
-                        },
-                        &mut ctx,
-                    )
-                })
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let ev = if state == ElementState::Pressed {
-                    UiEvent::MouseDown
-                } else {
-                    UiEvent::MouseUp
-                };
-                let mut ctx = SceneCtx {
-                    sound: &self.sound,
-                    text: &self.text,
-                };
-                self.scene.as_mut().map(|s| s.on_event(ev, &mut ctx))
-            }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let mut ctx = SceneCtx {
-                    sound: &self.sound,
-                    text: &self.text,
-                };
-                self.scene
-                    .as_mut()
-                    .map(|s| s.on_event(UiEvent::Key(0), &mut ctx))
-            }
-            WindowEvent::RedrawRequested => {
-                self.present();
-                None
-            }
-            _ => None,
-        };
-        if let Some(cmd) = cmd {
-            self.apply(cmd, el);
             self.request_redraw();
         }
+        self.apply_cursor();
     }
 
-    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
-        let dt = self.last.elapsed();
-        self.last = Instant::now();
+    fn apply_cursor(&self) {
+        let Some(gfx) = &self.gfx else { return };
+        let captured = self.input.focused() && self.driver.cursor_mode() == CursorMode::Captured;
+        if captured {
+            // Locked is best for FPS controls; some Wayland/X11 backends only offer Confined.
+            if gfx.window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
+                let _ = gfx.window.set_cursor_grab(CursorGrabMode::Confined);
+            }
+            gfx.window.set_cursor_visible(false);
+        } else {
+            let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
+            gfx.window.set_cursor_visible(true);
+        }
+    }
+
+    fn dispatch(&mut self, event: UiEvent, el: &ActiveEventLoop) {
         let cmd = {
             let mut ctx = SceneCtx {
                 sound: &self.sound,
                 text: &self.text,
             };
-            self.scene.as_mut().map(|s| s.tick(dt, &mut ctx))
+            match self.driver.scene_mut() {
+                SceneNode::Canvas(scene) => scene.on_event(event, &mut ctx),
+                SceneNode::Gpu(scene) => scene.on_event(event, &mut ctx),
+            }
         };
-        if let Some(cmd) = cmd {
-            let redraw = !matches!(cmd, SceneCmd::Continue);
-            self.apply(cmd, _el);
-            if redraw {
-                self.request_redraw();
+        self.apply(cmd, el);
+    }
+
+    fn tick(&mut self, dt: Duration, el: &ActiveEventLoop) {
+        let cmd = {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            };
+            match self.driver.scene_mut() {
+                SceneNode::Canvas(scene) => scene.tick(dt, &mut ctx),
+                SceneNode::Gpu(scene) => scene.tick(dt, &mut ctx),
+            }
+        };
+        self.apply(cmd, el);
+    }
+
+    fn input_target(&self) -> InputTarget {
+        match self.driver.scene() {
+            SceneNode::Canvas(_) => InputTarget::Canvas,
+            SceneNode::Gpu(scene) => InputTarget::Gpu(scene.cursor_mode()),
+        }
+    }
+
+    fn sync_surface_size(&mut self, physical_size: (u32, u32)) {
+        self.surface_state.resize(physical_size);
+        if !self.surface_state.drawable() {
+            return;
+        }
+        if let Some(gfx) = &mut self.gfx {
+            gfx.config.width = physical_size.0;
+            gfx.config.height = physical_size.1;
+            gfx.surface.configure(&gfx.device, &gfx.config);
+        }
+    }
+
+    fn present(&mut self, el: &ActiveEventLoop) {
+        if !self.surface_state.drawable() {
+            return;
+        }
+        let Some(gfx) = self.gfx.as_mut() else { return };
+        match self.driver.scene_mut() {
+            SceneNode::Canvas(scene) => {
+                let frame = {
+                    let mut ctx = SceneCtx {
+                        sound: &self.sound,
+                        text: &self.text,
+                    };
+                    scene.render(&mut ctx)
+                };
+                let viewport = letterbox(
+                    (gfx.config.width, gfx.config.height),
+                    self.policy.logical_canvas,
+                );
+                if matches!(
+                    present_canvas(
+                        Some(gfx),
+                        &frame,
+                        Some(viewport),
+                        self.surface_state.drawable(),
+                    ),
+                    Some(SurfaceErrorAction::Exit)
+                ) {
+                    el.exit();
+                }
+            }
+            SceneNode::Gpu(scene) => {
+                let output = match gfx.surface.get_current_texture() {
+                    Ok(output) => output,
+                    Err(error) => match surface_error_action(error) {
+                        SurfaceErrorAction::Reconfigure => {
+                            if self.surface_state.drawable() {
+                                gfx.surface.configure(&gfx.device, &gfx.config);
+                            }
+                            return;
+                        }
+                        SurfaceErrorAction::Skip => return,
+                        SurfaceErrorAction::Exit => {
+                            eprintln!("skin_ui/wgpu: out of memory");
+                            el.exit();
+                            return;
+                        }
+                    },
+                };
+                let color = output
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default());
+                let mut encoder =
+                    gfx.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("skin_ui gpu scene"),
+                        });
+                {
+                    let mut ctx = SceneCtx {
+                        sound: &self.sound,
+                        text: &self.text,
+                    };
+                    let mut frame = GpuFrame {
+                        device: &gfx.device,
+                        queue: &gfx.queue,
+                        encoder: &mut encoder,
+                        color: &color,
+                        format: gfx.config.format,
+                        width: gfx.config.width,
+                        height: gfx.config.height,
+                    };
+                    scene.render(&mut ctx, &mut frame);
+                }
+                gfx.queue.submit(std::iter::once(encoder.finish()));
+                output.present();
             }
         }
+    }
+}
+
+impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        let (w, h) = self.policy.initial_size;
+        let attrs = Window::default_attributes()
+            .with_decorations(false)
+            .with_transparent(self.policy.transparent)
+            .with_resizable(self.policy.resizable)
+            .with_fullscreen(
+                self.policy
+                    .fullscreen
+                    .then_some(Fullscreen::Borderless(None)),
+            )
+            .with_title("kdr")
+            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+        self.gfx = Some(create_gfx(
+            window,
+            self.policy.logical_canvas.0,
+            self.policy.logical_canvas.1,
+        ));
+        self.driver.note_graphics_recreated();
+        if let Some(gfx) = &self.gfx {
+            let physical_size = gfx.window.inner_size();
+            let physical_size = (physical_size.width, physical_size.height);
+            self.surface_state.resize(physical_size);
+            self.input.resize(physical_size);
+        }
+        self.apply_cursor();
+        el.set_control_flow(winit::event_loop::ControlFlow::Poll);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => {
+                let event = self.input.close();
+                self.dispatch(event, el);
+                el.exit();
+            }
+            WindowEvent::Resized(size) => {
+                self.sync_surface_size((size.width, size.height));
+                let event = self.input.resize((size.width, size.height));
+                self.dispatch(event, el);
+                self.request_redraw();
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                let size = self
+                    .gfx
+                    .as_ref()
+                    .map(|gfx| gfx.window.inner_size())
+                    .unwrap_or_default();
+                let physical_size = (size.width, size.height);
+                self.sync_surface_size(physical_size);
+                let event = self.input.scale_factor(scale_factor, physical_size);
+                self.dispatch(event, el);
+                self.request_redraw();
+            }
+            WindowEvent::Focused(focused) => {
+                let event = self.input.focus(focused);
+                self.dispatch(event, el);
+                self.apply_cursor();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let target = self.input_target();
+                if let Some(event) = self.input.cursor(target, (position.x, position.y)) {
+                    self.dispatch(event, el);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let target = self.input_target();
+                if let Some(event) = self.input.mouse_button(target, button, state) {
+                    self.dispatch(event, el);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let event = self.input.wheel(delta);
+                self.dispatch(event, el)
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
+                    let translated = self.input.key(code, event.state, event.repeat);
+                    self.dispatch(translated, el);
+                }
+            }
+            WindowEvent::RedrawRequested => self.present(el),
+            _ => {}
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        el: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::MouseMotion { delta } = event {
+            let target = self.input_target();
+            if let Some(event) = self.input.relative(target, delta) {
+                self.dispatch(event, el);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let dt = self.last.elapsed();
+        self.last = Instant::now();
+        self.tick(dt, el);
+        self.request_redraw();
+    }
+}
+
+fn map_state(state: ElementState) -> UiElementState {
+    if state == ElementState::Pressed {
+        UiElementState::Pressed
+    } else {
+        UiElementState::Released
+    }
+}
+
+fn map_button(button: MouseButton) -> UiMouseButton {
+    match button {
+        MouseButton::Left => UiMouseButton::Left,
+        MouseButton::Right => UiMouseButton::Right,
+        MouseButton::Middle => UiMouseButton::Middle,
+        MouseButton::Back => UiMouseButton::Back,
+        MouseButton::Forward => UiMouseButton::Forward,
+        MouseButton::Other(value) => UiMouseButton::Other(value),
+    }
+}
+
+fn map_wheel(delta: MouseScrollDelta) -> UiWheelDelta {
+    match delta {
+        MouseScrollDelta::LineDelta(x, y) => UiWheelDelta::Lines(x, y),
+        MouseScrollDelta::PixelDelta(position) => UiWheelDelta::Pixels(position.x, position.y),
     }
 }
 

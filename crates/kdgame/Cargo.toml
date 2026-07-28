@@ -11,7 +11,16 @@ skin_ui = { path = "../skin_ui" }
 video = { path = "../video" }
 mll_fs = { path = "../mll_fs" }
 muffle = { path = "../muffle" }
+mll_core = { path = "../mll_core" }
+storage = { path = "../storage" }
+vis = { path = "../vis" }
+vis_mesh = { path = "../vis_mesh" }
 fs2 = "0.4"
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+pollster.workspace = true
 
 [dev-dependencies]
 # (real-data golden tests read from the game dir; no extra deps)

@@ -1,79 +1,303 @@
-//! Minimal uncompressed TGA decoder (image type 2, 16/24/32 bpp) → raster::Canvas (ARGB).
+//! Minimal true-colour TGA decoder (types 2 and 10, 16/24/32 bpp) → ARGB [`Canvas`].
 use crate::raster::Canvas;
+use std::fmt;
 
-#[derive(Debug)]
+/// Hard upper bound for decoded TGA dimensions.
+///
+/// The largest image in the shipped KDR data is 4096×4096 (16,777,216 pixels).
+/// A 24-Mi-pixel limit leaves 50% headroom while bounding each decoded RGBA/ARGB
+/// buffer to 96 MiB.
+pub const MAX_TGA_PIXELS: usize = 24 * 1024 * 1024;
+pub const MAX_TGA_DECODED_BYTES: usize = MAX_TGA_PIXELS * 4;
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum TgaError {
     TooShort,
     Unsupported(u8),
     BadBpp(u8),
+    PacketOverrun,
+    DimensionsOverflow,
+    TooLarge {
+        width: u32,
+        height: u32,
+        max_pixels: usize,
+    },
+    AllocationFailed {
+        requested_bytes: usize,
+    },
 }
 
-/// Decode an uncompressed (type 2) 16-, 24-, or 32-bpp TGA. Handles the vertical-flip bit.
+impl fmt::Display for TgaError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooShort => formatter.write_str("truncated TGA"),
+            Self::Unsupported(image_type) => write!(formatter, "unsupported TGA type {image_type}"),
+            Self::BadBpp(bpp) => write!(formatter, "unsupported TGA pixel depth {bpp}"),
+            Self::PacketOverrun => formatter.write_str("TGA RLE packet exceeds image pixels"),
+            Self::DimensionsOverflow => {
+                formatter.write_str("TGA dimensions overflow host address space")
+            }
+            Self::TooLarge {
+                width,
+                height,
+                max_pixels,
+            } => write!(
+                formatter,
+                "TGA dimensions {width}x{height} exceed the {max_pixels}-pixel limit"
+            ),
+            Self::AllocationFailed { requested_bytes } => {
+                write!(
+                    formatter,
+                    "cannot allocate {requested_bytes} bytes for decoded TGA"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for TgaError {}
+
+/// Decode an uncompressed (type 2) or RLE (type 10) 16-, 24-, or 32-bpp TGA.
+/// Both horizontal and vertical origin bits are applied to the returned top-left
+/// canvas. Packet boundaries are deliberately independent of scanline boundaries.
 pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
     if bytes.len() < 18 {
         return Err(TgaError::TooShort);
     }
-    let id_len = bytes[0] as usize;
-    let img_type = bytes[2];
-    if img_type != 2 {
-        return Err(TgaError::Unsupported(img_type));
+    let id_len = usize::from(bytes[0]);
+    let image_type = bytes[2];
+    if image_type != 2 && image_type != 10 {
+        return Err(TgaError::Unsupported(image_type));
     }
-    let w = u16::from_le_bytes([bytes[12], bytes[13]]) as u32;
-    let h = u16::from_le_bytes([bytes[14], bytes[15]]) as u32;
+    let width = u32::from(u16::from_le_bytes([bytes[12], bytes[13]]));
+    let height = u32::from(u16::from_le_bytes([bytes[14], bytes[15]]));
     let bpp = bytes[16];
-    let desc = bytes[17];
-    let top_down = desc & 0x20 != 0; // bit5: 1 = origin top-left
-    let bpb = match bpp {
-        16 => 2usize,
-        24 => 3usize,
-        32 => 4usize,
-        b => return Err(TgaError::BadBpp(b)),
+    let descriptor = bytes[17];
+    let bytes_per_pixel = match bpp {
+        16 => 2,
+        24 => 3,
+        32 => 4,
+        other => return Err(TgaError::BadBpp(other)),
     };
-    let off = 18 + id_len;
-    let need = off + (w * h) as usize * bpb;
-    if bytes.len() < need {
+    let offset = 18usize.checked_add(id_len).ok_or(TgaError::TooShort)?;
+    if offset > bytes.len() {
         return Err(TgaError::TooShort);
     }
+    let pixel_count_u64 = u64::from(width)
+        .checked_mul(u64::from(height))
+        .ok_or(TgaError::DimensionsOverflow)?;
+    let decoded_bytes_u64 = pixel_count_u64
+        .checked_mul(4)
+        .ok_or(TgaError::DimensionsOverflow)?;
+    if pixel_count_u64 > MAX_TGA_PIXELS as u64 || decoded_bytes_u64 > MAX_TGA_DECODED_BYTES as u64 {
+        return Err(TgaError::TooLarge {
+            width,
+            height,
+            max_pixels: MAX_TGA_PIXELS,
+        });
+    }
+    let pixel_count = usize::try_from(pixel_count_u64).map_err(|_| TgaError::DimensionsOverflow)?;
+    let decoded_bytes =
+        usize::try_from(decoded_bytes_u64).map_err(|_| TgaError::DimensionsOverflow)?;
+    if decoded_bytes
+        != pixel_count
+            .checked_mul(4)
+            .ok_or(TgaError::DimensionsOverflow)?
+    {
+        return Err(TgaError::DimensionsOverflow);
+    }
+    let pixels = match image_type {
+        2 => decode_raw(
+            &bytes[offset..],
+            pixel_count,
+            bytes_per_pixel,
+            decoded_bytes,
+        )?,
+        10 => decode_rle(
+            &bytes[offset..],
+            pixel_count,
+            bytes_per_pixel,
+            decoded_bytes,
+        )?,
+        _ => unreachable!("validated TGA image type"),
+    };
+
     // Some shipped 16-bpp menu TGAs advertise one attribute bit but store zero in that bit for
     // every pixel. The original renderer treats those images as opaque RGB555, not invisible.
     let alpha_plane_used = bpp == 16
-        && desc & 0x0F != 0
-        && bytes[off..need]
-            .chunks_exact(2)
-            .any(|pair| u16::from_le_bytes([pair[0], pair[1]]) & 0x8000 != 0);
-    let mut c = Canvas::new(w, h);
-    for row in 0..h {
-        let src_row = if top_down { row } else { h - 1 - row };
-        for col in 0..w {
-            let i = off + ((src_row * w + col) as usize) * bpb;
-            let (r, g, b, a) = if bpp == 16 {
-                let pixel = u16::from_le_bytes([bytes[i], bytes[i + 1]]);
-                let expand5 = |v: u16| -> u32 {
-                    let v = v as u32;
-                    (v << 3) | (v >> 2)
-                };
-                (
-                    expand5((pixel >> 10) & 0x1F),
-                    expand5((pixel >> 5) & 0x1F),
-                    expand5(pixel & 0x1F),
-                    if !alpha_plane_used || pixel & 0x8000 != 0 {
-                        0xFF
-                    } else {
-                        0
-                    },
-                )
+        && descriptor & 0x0F != 0
+        && pixels
+            .iter()
+            .any(|pixel| u16::from_le_bytes([pixel[0], pixel[1]]) & 0x8000 != 0);
+
+    let top_down = descriptor & 0x20 != 0;
+    let right_to_left = descriptor & 0x10 != 0;
+    let mut canvas = new_canvas(width, height, pixel_count, decoded_bytes)?;
+    for row in 0..height {
+        let source_row = if top_down { row } else { height - 1 - row };
+        for column in 0..width {
+            let source_column = if right_to_left {
+                width - 1 - column
             } else {
-                (
-                    bytes[i + 2] as u32,
-                    bytes[i + 1] as u32,
-                    bytes[i] as u32, // TGA is BGRA
-                    if bpp == 32 { bytes[i + 3] as u32 } else { 0xFF },
-                )
+                column
             };
-            c.px[(row * w + col) as usize] = (a << 24) | (r << 16) | (g << 8) | b;
+            let source_index = usize::try_from(
+                u64::from(source_row) * u64::from(width) + u64::from(source_column),
+            )
+            .map_err(|_| TgaError::DimensionsOverflow)?;
+            canvas.px[usize::try_from(u64::from(row) * u64::from(width) + u64::from(column))
+                .map_err(|_| TgaError::DimensionsOverflow)?] =
+                decode_pixel(pixels[source_index], bpp, alpha_plane_used);
         }
     }
-    Ok(c)
+    Ok(canvas)
+}
+
+fn decode_raw(
+    data: &[u8],
+    pixel_count: usize,
+    bytes_per_pixel: usize,
+    decoded_bytes: usize,
+) -> Result<Vec<[u8; 4]>, TgaError> {
+    let needed = pixel_count
+        .checked_mul(bytes_per_pixel)
+        .ok_or(TgaError::DimensionsOverflow)?;
+    if data.len() < needed {
+        return Err(TgaError::TooShort);
+    }
+    let mut result = Vec::new();
+    reserve_exact(&mut result, pixel_count, decoded_bytes)?;
+    result.extend(
+        data[..needed]
+            .chunks_exact(bytes_per_pixel)
+            .map(pixel_bytes),
+    );
+    Ok(result)
+}
+
+fn decode_rle(
+    data: &[u8],
+    pixel_count: usize,
+    bytes_per_pixel: usize,
+    decoded_bytes: usize,
+) -> Result<Vec<[u8; 4]>, TgaError> {
+    validate_rle(data, pixel_count, bytes_per_pixel)?;
+
+    let mut result = Vec::new();
+    reserve_exact(&mut result, pixel_count, decoded_bytes)?;
+    let mut offset = 0usize;
+    while result.len() < pixel_count {
+        let header = data[offset];
+        offset += 1;
+        let count = usize::from(header & 0x7F) + 1;
+        if header & 0x80 != 0 {
+            let packet = read_pixel(data, &mut offset, bytes_per_pixel)?;
+            result.extend(std::iter::repeat_n(packet, count));
+        } else {
+            for _ in 0..count {
+                result.push(read_pixel(data, &mut offset, bytes_per_pixel)?);
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn validate_rle(data: &[u8], pixel_count: usize, bytes_per_pixel: usize) -> Result<(), TgaError> {
+    let mut decoded = 0usize;
+    let mut offset = 0usize;
+    while decoded < pixel_count {
+        let Some(&header) = data.get(offset) else {
+            return Err(TgaError::TooShort);
+        };
+        offset += 1;
+        let count = usize::from(header & 0x7F) + 1;
+        if count > pixel_count - decoded {
+            return Err(TgaError::PacketOverrun);
+        }
+        let encoded_pixels = if header & 0x80 != 0 { 1 } else { count };
+        let encoded_bytes = encoded_pixels
+            .checked_mul(bytes_per_pixel)
+            .ok_or(TgaError::DimensionsOverflow)?;
+        let end = offset
+            .checked_add(encoded_bytes)
+            .ok_or(TgaError::TooShort)?;
+        if data.get(offset..end).is_none() {
+            return Err(TgaError::TooShort);
+        }
+        offset = end;
+        decoded += count;
+    }
+    Ok(())
+}
+
+fn reserve_exact<T>(
+    buffer: &mut Vec<T>,
+    elements: usize,
+    requested_bytes: usize,
+) -> Result<(), TgaError> {
+    buffer
+        .try_reserve_exact(elements)
+        .map_err(|_| TgaError::AllocationFailed { requested_bytes })
+}
+
+fn new_canvas(
+    width: u32,
+    height: u32,
+    pixel_count: usize,
+    decoded_bytes: usize,
+) -> Result<Canvas, TgaError> {
+    let mut pixels = Vec::new();
+    reserve_exact(&mut pixels, pixel_count, decoded_bytes)?;
+    pixels.resize(pixel_count, 0);
+    Ok(Canvas {
+        w: width,
+        h: height,
+        px: pixels,
+    })
+}
+
+fn read_pixel(
+    data: &[u8],
+    offset: &mut usize,
+    bytes_per_pixel: usize,
+) -> Result<[u8; 4], TgaError> {
+    let end = offset
+        .checked_add(bytes_per_pixel)
+        .ok_or(TgaError::TooShort)?;
+    let slice = data.get(*offset..end).ok_or(TgaError::TooShort)?;
+    *offset = end;
+    Ok(pixel_bytes(slice))
+}
+
+fn pixel_bytes(bytes: &[u8]) -> [u8; 4] {
+    let mut pixel = [0; 4];
+    pixel[..bytes.len()].copy_from_slice(bytes);
+    pixel
+}
+
+fn decode_pixel(pixel: [u8; 4], bpp: u8, alpha_plane_used: bool) -> u32 {
+    if bpp == 16 {
+        let pixel = u16::from_le_bytes([pixel[0], pixel[1]]);
+        let expand5 = |value: u16| -> u32 {
+            let value = u32::from(value);
+            (value << 3) | (value >> 2)
+        };
+        let alpha = if !alpha_plane_used || pixel & 0x8000 != 0 {
+            0xFF
+        } else {
+            0
+        };
+        (alpha << 24)
+            | (expand5((pixel >> 10) & 0x1F) << 16)
+            | (expand5((pixel >> 5) & 0x1F) << 8)
+            | expand5(pixel & 0x1F)
+    } else {
+        let alpha = if bpp == 32 { u32::from(pixel[3]) } else { 0xFF };
+        (alpha << 24)
+            | (u32::from(pixel[2]) << 16)
+            | (u32::from(pixel[1]) << 8)
+            | u32::from(pixel[0])
+    }
 }
 
 #[cfg(test)]
@@ -119,12 +343,106 @@ mod tests {
         let c = decode(&png).unwrap();
         assert_eq!(c.get(0, 0), 0x80_33_22_11);
     }
-    #[test]
-    fn rejects_rle() {
-        let mut v = tga_1x1_bgra(0, 0, 0, 0);
-        v[2] = 10;
-        assert!(matches!(decode(&v), Err(TgaError::Unsupported(10))));
+
+    fn tga_header(width: u16, height: u16, bpp: u8, desc: u8, image_type: u8) -> Vec<u8> {
+        let mut v = vec![0u8; 18];
+        v[2] = image_type;
+        v[12..14].copy_from_slice(&width.to_le_bytes());
+        v[14..16].copy_from_slice(&height.to_le_bytes());
+        v[16] = bpp;
+        v[17] = desc;
+        v
     }
+
+    #[test]
+    fn decodes_rle_raw_packets() {
+        let mut tga = tga_header(3, 1, 24, 0x20, 10);
+        tga.extend_from_slice(&[2, 0, 0, 255, 0, 255, 0, 255, 0, 0]);
+        let canvas = decode(&tga).unwrap();
+        assert_eq!(canvas.px, [0xFFFF0000, 0xFF00FF00, 0xFF0000FF]);
+    }
+
+    #[test]
+    fn decodes_rle_repeat_packets() {
+        let mut tga = tga_header(3, 1, 24, 0x20, 10);
+        tga.extend_from_slice(&[0x82, 0x33, 0x22, 0x11]);
+        let canvas = decode(&tga).unwrap();
+        assert_eq!(canvas.px, [0xFF112233; 3]);
+    }
+
+    #[test]
+    fn rle_packets_may_cross_scanlines_and_respect_both_origin_bits() {
+        let mut tga = tga_header(2, 2, 32, 0x30, 10);
+        // First three source pixels are a raw packet; it crosses a logical row.
+        tga.extend_from_slice(&[
+            2, 3, 2, 1, 255, 6, 5, 4, 128, 9, 8, 7, 64, // RGB(A): 1,2,3; 4,5,6; 7,8,9
+            0x80, 12, 11, 10, 32, // final repeated pixel
+        ]);
+        let canvas = decode(&tga).unwrap();
+        assert_eq!(canvas.px, [0x80040506, 0xFF010203, 0x200A0B0C, 0x40070809]);
+    }
+
+    #[test]
+    fn decodes_rle_16_bit_pixels() {
+        let mut tga = tga_header(1, 1, 16, 1, 10);
+        tga.extend_from_slice(&[0x80, 0x00, 0xFC]);
+        assert_eq!(decode(&tga).unwrap().get(0, 0), 0xFFFF0000);
+    }
+
+    #[test]
+    fn type_two_uses_the_same_right_to_left_origin_rule() {
+        let mut tga = tga_header(2, 1, 24, 0x30, 2);
+        // Source begins at top-right, so the second source pixel is displayed left.
+        tga.extend_from_slice(&[0, 0, 255, 0, 255, 0]);
+        assert_eq!(decode(&tga).unwrap().px, [0xFF00FF00, 0xFFFF0000]);
+    }
+
+    #[test]
+    fn rejects_truncated_or_overrunning_rle_packets() {
+        let mut truncated = tga_header(2, 1, 24, 0, 10);
+        truncated.extend_from_slice(&[0x81, 1, 2]);
+        assert!(decode(&truncated).is_err());
+
+        let mut overrun = tga_header(1, 1, 24, 0, 10);
+        overrun.extend_from_slice(&[0x81, 1, 2, 3]);
+        assert!(decode(&overrun).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_types_and_depths() {
+        let unsupported_type = tga_header(1, 1, 24, 0, 1);
+        assert!(matches!(
+            decode(&unsupported_type),
+            Err(TgaError::Unsupported(1))
+        ));
+
+        let unsupported_depth = tga_header(1, 1, 8, 0, 10);
+        assert!(matches!(
+            decode(&unsupported_depth),
+            Err(TgaError::BadBpp(8))
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_type_two_and_type_ten_before_allocation() {
+        for image_type in [2, 10] {
+            let oversized = tga_header(u16::MAX, u16::MAX, 32, 0, image_type);
+            assert!(matches!(decode(&oversized), Err(TgaError::TooLarge { .. })));
+        }
+    }
+
+    #[test]
+    fn accepts_the_pixel_limit_then_reports_truncated_payload() {
+        let width = 24_576;
+        let height = 1_024;
+        assert_eq!(usize::from(width) * usize::from(height), MAX_TGA_PIXELS);
+
+        for image_type in [2, 10] {
+            let boundary = tga_header(width, height, 32, 0, image_type);
+            assert!(matches!(decode(&boundary), Err(TgaError::TooShort)));
+        }
+    }
+
     #[test]
     fn decodes_real_shipped_tga() {
         // Env-gated on the real game dir; skips cleanly in CI.

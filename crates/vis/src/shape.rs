@@ -6,6 +6,7 @@ use std::any::Any;
 use storage::class_info::ClassId;
 use storage::persistent::Persistent;
 use storage::slot::{ReadSlot, WriteSlot};
+use storage::Result;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
@@ -14,11 +15,11 @@ pub struct Shape {
 }
 
 impl Shape {
-    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Self {
-        Shape {
+    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Result<Self> {
+        Ok(Shape {
             class,
-            body: PieceBody::from_slot(slot),
-        }
+            body: PieceBody::from_slot(slot)?,
+        })
     }
 }
 
@@ -55,6 +56,6 @@ mod tests {
         s.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        assert_eq!(Shape::from_slot(s.class(), &mut r), s);
+        assert_eq!(Shape::from_slot(s.class(), &mut r).expect("valid shape"), s);
     }
 }

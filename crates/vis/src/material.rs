@@ -5,6 +5,7 @@ use std::any::Any;
 use storage::class_info::ClassId;
 use storage::persistent::Persistent;
 use storage::slot::{ReadSlot, WriteSlot};
+use storage::Result;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
@@ -17,16 +18,16 @@ pub struct Material {
 }
 
 impl Material {
-    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Self {
-        let name = slot.read_string().expect("material name");
-        let body = slot.read_string().expect("material body");
-        let options = OptionSet::from_slot(slot);
-        Material {
+    pub fn from_slot(class: ClassId, slot: &mut ReadSlot) -> Result<Self> {
+        let name = slot.read_string()?;
+        let body = slot.read_string()?;
+        let options = OptionSet::from_slot(slot)?;
+        Ok(Material {
             class,
             name,
             body,
             options,
-        }
+        })
     }
 }
 
@@ -53,7 +54,7 @@ mod tests {
         m.store(&mut w);
         let body = w.into_bytes();
         let mut r = ReadSlot::new(&body);
-        Material::from_slot(m.class(), &mut r)
+        Material::from_slot(m.class(), &mut r).expect("valid material")
     }
 
     #[test]

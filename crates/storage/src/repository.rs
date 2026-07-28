@@ -125,9 +125,13 @@ impl Repository {
             });
         }
 
-        // Type table: names -> ClassIds via the registry.
         let num_classes = r.read_u32()? as usize;
-        let mut table: Vec<ClassId> = Vec::with_capacity(num_classes);
+        if num_classes > r.remaining() {
+            return Err(StorageError::Malformed(
+                "class count cannot fit NUL-terminated names",
+            ));
+        }
+        let mut table: Vec<ClassId> = Vec::new();
         for _ in 0..num_classes {
             let name = r.read_cstr()?;
             let cid = reg
@@ -137,24 +141,43 @@ impl Repository {
         }
 
         let num_objects = r.read_u32()? as usize;
-
-        // Class-index table (RLE): (index-into-table, run) until runs sum to num_objects.
-        let mut per_object_class: Vec<ClassId> = Vec::with_capacity(num_objects);
+        if num_objects > r.remaining() / 4 {
+            return Err(StorageError::Malformed(
+                "object count cannot fit blob length fields",
+            ));
+        }
+        let mut per_object_class: Vec<ClassId> = Vec::new();
         while per_object_class.len() < num_objects {
             let idx = r.read_u32()? as usize;
             let run = r.read_u32()? as usize;
-            for _ in 0..run {
-                per_object_class.push(table[idx]);
+            let class = *table.get(idx).ok_or(StorageError::Malformed(
+                "RLE class index outside type table",
+            ))?;
+            if run == 0 {
+                return Err(StorageError::Malformed("RLE run is zero"));
             }
+            let end = per_object_class
+                .len()
+                .checked_add(run)
+                .ok_or(StorageError::Malformed("RLE run count overflows"))?;
+            if end > num_objects {
+                return Err(StorageError::Malformed("RLE runs exceed object count"));
+            }
+            per_object_class.resize(end, class);
         }
 
-        // Object blobs: [len][bytes] -> factory.
         let mut repo = Repository::new(own_tag);
-        for &cid in per_object_class.iter() {
+        for cid in per_object_class {
             let len = r.read_u32()? as usize;
             let blob = r.read_bytes(len)?;
             let mut slot = ReadSlot::new(blob);
-            repo.add_object(reg.make(cid, &mut slot));
+            let object = reg.make(cid, &mut slot)?;
+            if slot.remaining() != 0 {
+                return Err(StorageError::Malformed(
+                    "typed object has trailing body bytes",
+                ));
+            }
+            repo.add_object(object);
         }
         Ok(repo)
     }
@@ -277,8 +300,12 @@ mod tests {
 
     fn two_class_registry() -> Registry {
         let mut reg = Registry::new();
-        reg.register("[A]", None, |c, s| Box::new(RawPersistent::from_slot(c, s)));
-        reg.register("[B]", None, |c, s| Box::new(RawPersistent::from_slot(c, s)));
+        reg.register("[A]", None, |c, s| {
+            Ok(Box::new(RawPersistent::from_slot(c, s)))
+        });
+        reg.register("[B]", None, |c, s| {
+            Ok(Box::new(RawPersistent::from_slot(c, s)))
+        });
         reg
     }
 
@@ -398,5 +425,37 @@ mod tests {
             ),
             Ok(_) => panic!("expected WrongVersion error"),
         }
+    }
+}
+
+#[cfg(test)]
+mod hostile_restore_tests {
+    use super::*;
+    use crate::persistent::RawPersistent;
+    use crate::registry::Registry;
+    use mll_core::io::ObinStream;
+
+    #[test]
+    fn restore_rejects_invalid_rle_index_without_panicking() {
+        let mut registry = Registry::new();
+        registry.register("[Raw]", None, |class, slot| {
+            Ok(Box::new(RawPersistent::from_slot(class, slot)))
+        });
+        let mut bytes = ObinStream::new();
+        bytes.write_cstr("repo");
+        bytes.write_u32(0);
+        bytes.write_u32(2);
+        bytes.write_u32(1);
+        bytes.write_cstr("[Raw]");
+        bytes.write_u32(1);
+        bytes.write_u32(1); // outside one-entry table
+        bytes.write_u32(1);
+        bytes.write_u32(0);
+        let result = std::panic::catch_unwind(|| {
+            let mut input = IbinStream::new(bytes.as_bytes());
+            Repository::restore(&mut input, "repo", &registry)
+        });
+        assert!(result.is_ok(), "malformed RLE must not panic");
+        assert!(result.expect("no panic").is_err());
     }
 }

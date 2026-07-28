@@ -17,6 +17,73 @@ pub(crate) const IDENTITY: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
 
+/// Compose rest-pose node world matrices without cloning a [`Mesh`] or building temporary tracing
+/// triangles. Bounds remain caller-specific: `MeshState` uses traceable pieces, while renderer
+/// projection includes every raw position channel.
+pub(crate) fn rest_pose_worlds(mesh: &Mesh) -> Vec<Matrix3> {
+    let n = mesh.nodes.len();
+    let mut worlds = vec![IDENTITY; n];
+    let mut done = vec![false; n];
+    let mut remaining = n;
+    while remaining > 0 {
+        let mut progressed = false;
+        for i in 0..n {
+            if done[i] {
+                continue;
+            }
+            let parent_world = match mesh.nodes[i].parent {
+                None => IDENTITY,
+                Some(parent) if done[parent] => worlds[parent],
+                Some(_) => continue,
+            };
+            worlds[i] = mat_mul(
+                &transformation_pure(
+                    &mesh.nodes[i],
+                    mesh.nodes[i].rest_rotation,
+                    mesh.nodes[i].rest_translation,
+                ),
+                &parent_world,
+            );
+            done[i] = true;
+            remaining -= 1;
+            progressed = true;
+        }
+        if !progressed {
+            // Match `init_matrices`: a malformed cyclic tree falls back to identity-parent.
+            for i in 0..n {
+                if !done[i] {
+                    worlds[i] = mat_mul(
+                        &transformation_pure(
+                            &mesh.nodes[i],
+                            mesh.nodes[i].rest_rotation,
+                            mesh.nodes[i].rest_translation,
+                        ),
+                        &IDENTITY,
+                    );
+                    done[i] = true;
+                }
+            }
+            break;
+        }
+    }
+
+    worlds
+}
+
+fn transformation_pure(
+    node: &crate::mesh::MeshNode,
+    rotation: Quaternion,
+    translation: Vector3,
+) -> Matrix3 {
+    use crate::geometry::{quat_to_matrix, translation_matrix};
+    let r = quat_to_matrix(rotation);
+    let t = translation_matrix(translation);
+    let mut acc = mat_mul(&node.pre_rotate, &r);
+    acc = mat_mul(&acc, &node.pre_translate);
+    acc = mat_mul(&acc, &t);
+    mat_mul(&acc, &node.post_transform)
+}
+
 /// One posed bone (RECON §5b): current local rotation/translation + the composed WORLD matrix.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StateNode {
@@ -48,13 +115,15 @@ impl MeshState {
     /// mesh's rest pose, world = identity, then compose bone matrices and the world OBB.
     #[must_use]
     pub fn new(mesh: Rc<Mesh>) -> MeshState {
+        let rest_worlds = rest_pose_worlds(&mesh);
         let nodes = mesh
             .nodes
             .iter()
-            .map(|n| StateNode {
+            .zip(rest_worlds)
+            .map(|(n, world)| StateNode {
                 local_rotation: n.rest_rotation,
                 local_translation: n.rest_translation,
-                world: IDENTITY,
+                world,
             })
             .collect();
         let pieces = mesh.pieces();
@@ -65,7 +134,6 @@ impl MeshState {
             nodes,
             world_obb: Obb3::empty(),
         };
-        st.init_matrices();
         st.calc_obb();
         st
     }
@@ -139,7 +207,8 @@ impl MeshState {
                 progressed = true;
             }
             if !progressed {
-                // A cycle or dangling parent: compose the rest against identity to avoid a hang.
+                // A cycle: compose the rest against identity to avoid a hang. Dangling parents
+                // violate `MeshNode::parent`'s in-range invariant guaranteed by the loader.
                 // Index access is load-bearing: `get_transformation_pure` borrows `self`, then we
                 // write `self.nodes[i]` — an iterator over `self.nodes` would double-borrow.
                 #[allow(clippy::needless_range_loop)]
@@ -176,16 +245,7 @@ impl MeshState {
         rotation: Quaternion,
         translation: Vector3,
     ) -> Matrix3 {
-        use crate::geometry::{mat_mul, quat_to_matrix, translation_matrix};
-        let node = &self.mesh.nodes[node_index];
-        let r = quat_to_matrix(rotation);
-        let t = translation_matrix(translation);
-        // pre_rotate · R · pre_translate · T · post_transform  (RECON §6b, idalib-pinned).
-        let mut acc = mat_mul(&node.pre_rotate, &r);
-        acc = mat_mul(&acc, &node.pre_translate);
-        acc = mat_mul(&acc, &t);
-        acc = mat_mul(&acc, &node.post_transform);
-        acc
+        transformation_pure(&self.mesh.nodes[node_index], rotation, translation)
     }
 
     /// `calcObb` (RECON §5c): the world OBB = union of every piece's local OBB transformed by its

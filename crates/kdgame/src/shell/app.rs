@@ -1,25 +1,88 @@
 //! Boot orchestration: guard → config → boot plan → intro films → main menu.
-use crate::core::boot::{BootPlan, Route};
+use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
 use crate::core::config::SystemConfig;
+use crate::level::scene::GameScene;
 use crate::shell::instance::InstanceGuard;
-use crate::shell::scenes::{Assets, FilmScene, MenuScene};
-use skin_ui::scene::{FrameSource, Scene};
+use crate::shell::scenes::{FilmScene, MenuScene};
+use crate::shell::Assets;
+use skin_ui::scene::{FrameSource, SceneNode};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::window::WindowPolicy;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use video::Openh264Source;
 
-fn resolve_base_dir(configured: Option<OsString>, current: PathBuf) -> PathBuf {
-    configured.map(PathBuf::from).unwrap_or(current)
+fn resolve_base_dir(
+    configured: Option<OsString>,
+    current: PathBuf,
+    executable_parent: Option<PathBuf>,
+    mounted_game: PathBuf,
+) -> PathBuf {
+    if let Some(configured) = configured {
+        return configured.into();
+    }
+
+    if is_game_root(&current) {
+        return current;
+    }
+    if let Some(executable_parent) = executable_parent.filter(|path| is_game_root(path)) {
+        return executable_parent;
+    }
+    if is_game_root(&mounted_game) {
+        return mounted_game;
+    }
+
+    current
+}
+
+fn is_game_root(path: &Path) -> bool {
+    path.join("kdgame.exe").is_file()
+        && (path.join("Data").is_dir() || path.join("Data_unpacked").is_dir())
+}
+
+fn known_macos_game_dir() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PathBuf::new()
+    }
 }
 
 fn base_dir() -> PathBuf {
     resolve_base_dir(
         std::env::var_os("KDR_GAME_DIR"),
         std::env::current_dir().unwrap_or_default(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(Path::to_path_buf)),
+        known_macos_game_dir(),
     )
+}
+
+fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy {
+    let fullscreen = options.fullscreen.unwrap_or(!config.video().windowed);
+    WindowPolicy {
+        initial_size: (1280, 720),
+        logical_canvas: (800, 600),
+        resizable: true,
+        transparent: false,
+        fullscreen,
+    }
+}
+
+fn route_scene(assets: Rc<Assets>, route: &Route) -> SceneNode {
+    match route {
+        Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
+        Route::IntoGame(GameRoute::DirectLevel(level)) => GameScene::load_node(assets, level),
+        Route::IntoGame(GameRoute::DeferredLoad(save)) => {
+            GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
+        }
+    }
 }
 
 pub fn run() -> i32 {
@@ -33,15 +96,11 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
-    let _config = SystemConfig::load(&assets.base);
+    let config = SystemConfig::load(&assets.base);
+    let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
-    if plan.route == Route::IntoGame {
-        eprintln!("kdr: -level/-load requested; gameplay is Milestone 2 — showing menu");
-    }
-
-    let menu: Box<dyn Scene> = Box::new(MenuScene::open(assets.clone(), "MainMenu"));
-    let initial: Box<dyn Scene> = if plan.films.is_empty() {
-        menu
+    let initial = if plan.films.is_empty() {
+        route_scene(assets.clone(), &plan.route)
     } else {
         let sources: Vec<Box<dyn FrameSource>> = plan
             .films
@@ -52,18 +111,29 @@ pub fn run() -> i32 {
             })
             .collect();
         if sources.is_empty() {
-            menu
+            route_scene(assets.clone(), &plan.route)
         } else {
-            Box::new(FilmScene::from_sources(sources, menu))
+            match &plan.route {
+                Route::IntoGame(GameRoute::DirectLevel(level)) => {
+                    let assets = assets.clone();
+                    let level = level.clone();
+                    SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
+                        sources,
+                        move || GameScene::load_node(assets, &level),
+                    )))
+                }
+                _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
+                    sources,
+                    route_scene(assets.clone(), &plan.route),
+                ))),
+            }
         }
     };
 
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     match skin_ui::audio::CpalSoundPlayer::new() {
-        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, (800, 600)),
-        None => {
-            skin_ui::window::run_scenes(initial, text, skin_ui::audio::SilentPlayer, (800, 600))
-        }
+        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy),
+        None => skin_ui::window::run_scenes(initial, text, skin_ui::audio::SilentPlayer, policy),
     }
     0
 }
@@ -74,12 +144,121 @@ mod tests {
 
     #[test]
     fn explicit_game_dir_wins_over_current_directory() {
+        let root = test_dir("explicit");
         assert_eq!(
             resolve_base_dir(
-                Some(std::ffi::OsString::from("/mounted/game")),
-                std::path::PathBuf::from("/cwd"),
+                Some(root.clone().into_os_string()),
+                test_dir("cwd"),
+                Some(test_dir("executable")),
+                test_dir("mounted"),
             ),
-            std::path::PathBuf::from("/mounted/game")
+            root
         );
+    }
+
+    #[test]
+    fn discovers_current_game_root_before_other_candidates() {
+        let current = game_root("current");
+        let executable = game_root("executable");
+        let mounted = game_root("mounted");
+
+        assert_eq!(
+            resolve_base_dir(None, current.clone(), Some(executable), mounted),
+            current
+        );
+    }
+
+    #[test]
+    fn discovers_executable_parent_when_current_directory_is_not_game_root() {
+        let current = test_dir("cwd");
+        let executable = game_root("executable");
+        let mounted = game_root("mounted");
+
+        assert_eq!(
+            resolve_base_dir(None, current, Some(executable.clone()), mounted),
+            executable
+        );
+    }
+
+    #[test]
+    fn discovers_mounted_game_root_after_current_and_executable() {
+        let current = test_dir("cwd");
+        let executable = test_dir("executable");
+        let mounted = game_root("mounted");
+
+        assert_eq!(
+            resolve_base_dir(None, current, Some(executable), mounted.clone()),
+            mounted
+        );
+    }
+
+    #[test]
+    fn falls_back_to_current_directory_when_no_candidate_is_game_root() {
+        let current = test_dir("cwd");
+        assert_eq!(
+            resolve_base_dir(
+                None,
+                current.clone(),
+                Some(test_dir("executable")),
+                test_dir("mounted"),
+            ),
+            current
+        );
+    }
+
+    #[test]
+    fn unpacked_overlay_is_a_valid_game_root() {
+        let root = test_dir("unpacked");
+        std::fs::write(root.join("kdgame.exe"), []).unwrap();
+        std::fs::create_dir(root.join("Data_unpacked")).unwrap();
+
+        assert!(is_game_root(&root));
+    }
+
+    fn game_root(label: &str) -> PathBuf {
+        let root = test_dir(label);
+        std::fs::write(root.join("kdgame.exe"), []).unwrap();
+        std::fs::create_dir(root.join("Data")).unwrap();
+        root
+    }
+
+    fn test_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_TEST_DIR: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "kdgame-app-test-{label}-{}-{}",
+            std::process::id(),
+            NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn window_policy_uses_cli_override_or_system_video_windowed_flag() {
+        let windowed = SystemConfig::parse("system.video.windowed 1\n");
+        let fullscreen = SystemConfig::parse("system.video.windowed 0\n");
+        let expected = |fullscreen| WindowPolicy {
+            initial_size: (1280, 720),
+            logical_canvas: (800, 600),
+            resizable: true,
+            transparent: false,
+            fullscreen,
+        };
+
+        assert_eq!(
+            window_policy(&LaunchOptions::default(), &windowed),
+            expected(false)
+        );
+        assert_eq!(
+            window_policy(&LaunchOptions::default(), &fullscreen),
+            expected(true)
+        );
+        let fs = LaunchOptions::from_args(["-fs".to_owned()]);
+        let windowed_flag = LaunchOptions::from_args(["-windowed".to_owned()]);
+        assert_eq!(window_policy(&fs, &windowed), expected(true));
+        assert_eq!(window_policy(&windowed_flag, &fullscreen), expected(false));
     }
 }

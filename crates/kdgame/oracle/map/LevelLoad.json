@@ -1,0 +1,44 @@
+{
+  "binary": "kdgame.exe",
+  "image_base": "0x400000",
+  "config": "arg0-pointer",
+  "config_size_bytes": 0,
+  "functions": [
+    {
+      "name": "loadLevel",
+      "rva": "0x1EF70",
+      "cc": "thiscall",
+      "ret": "int",
+      "args": [
+        "_WORD *"
+      ],
+      "proto": "int __thiscall(_WORD *this)",
+      "note": "sub_41EF70"
+    },
+    {
+      "name": "progress",
+      "rva": "0xF1D0",
+      "cc": "cdecl",
+      "ret": "int",
+      "args": [
+        "int",
+        "int"
+      ],
+      "proto": "int __cdecl(int a1, int a2)",
+      "note": "sub_40F1D0",
+      "caveat": "arg0: pointer to STL string stage key; arg1: pointer to STL string level name; cdecl"
+    },
+    {
+      "name": "stlStringCStr",
+      "rva": "0x281AC8",
+      "address_kind": "iat",
+      "cc": "thiscall",
+      "ret": "char *",
+      "args": [
+        "basic_string *this"
+      ],
+      "proto": "char * __thiscall(basic_string *this)",
+      "note": "IAT target invoked twice by sub_40F1D0 after loading progress args [ebp+12] then [ebp+8]; use to decode the actual STL objects without field-offset assumptions."
+    }
+  ]
+}

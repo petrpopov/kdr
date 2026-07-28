@@ -21,3 +21,17 @@ pub mod registry;
 pub mod shape;
 
 pub use registry::register_all;
+
+/// Check a typed-body element count before allocating its vector.
+pub(crate) fn checked_elements(
+    slot: &storage::slot::ReadSlot,
+    count: u32,
+    min_element_bytes: usize,
+    detail: &'static str,
+) -> storage::Result<usize> {
+    let count = count as usize;
+    if count > slot.remaining() / min_element_bytes {
+        return Err(storage::StorageError::Malformed(detail));
+    }
+    Ok(count)
+}

@@ -1,12 +1,13 @@
 use crate::class_info::ClassId;
+use crate::error::Result;
 use crate::slot::{ReadSlot, WriteSlot};
 use std::any::Any;
 
-/// A factory that reconstructs an object of `class` from a `ReadSlot`.
-pub type Factory = fn(class: ClassId, slot: &mut ReadSlot) -> Box<dyn Persistent>;
+/// A fallible factory that reconstructs an object of `class` from a bounded `ReadSlot`.
+pub type Factory = fn(class: ClassId, slot: &mut ReadSlot) -> Result<Box<dyn Persistent>>;
 
 /// The contract every serializable object honors (`Storage::PersistentBase`): it knows its class
-/// and can write its own fields. Reconstruction is via a `Factory` (registered in the `Registry`).
+/// and can write its own fields. Reconstruction is fallible via a `Factory` registered in `Registry`.
 pub trait Persistent: Any {
     fn class(&self) -> ClassId;
     /// Write this object's fields (the base `PersistentBase::store` is empty — a bare object writes
