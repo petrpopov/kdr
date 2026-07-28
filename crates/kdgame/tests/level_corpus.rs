@@ -112,6 +112,63 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             );
         }
 
+        // root/general/basis/dat — the level's primary render geometry and the only stream that
+        // carries a second (lightmap) UV set.  See crates/kdgame/recon/LEVEL-FORMAT.md.
+        let basis = document
+            .basis
+            .as_ref()
+            .unwrap_or_else(|| panic!("{level}: no root/general/basis/dat geometry"));
+        assert!(!basis.names.is_empty(), "{level}: empty basis name table");
+        assert!(!basis.faces.is_empty(), "{level}: no basis faces");
+        assert!(!basis.vertices.is_empty(), "{level}: no basis vertices");
+        for face in &basis.faces {
+            for index in face.indices {
+                assert!(
+                    (index as usize) < basis.vertices.len(),
+                    "{level}: basis face index {index} outside {} vertices",
+                    basis.vertices.len()
+                );
+            }
+            assert!(
+                basis.material_name(face).is_some(),
+                "{level}: basis face material {} outside {} names",
+                face.material,
+                basis.names.len()
+            );
+        }
+        let mut lightmap_uv_in_unit_range = true;
+        for vertex in &basis.vertices {
+            assert!(
+                finite(&vertex.position) && finite(&vertex.normal),
+                "{level}: non-finite basis vertex"
+            );
+            // Non-finite UVs are sanitized to zero by the reader (26 of 32 shipped maps carry
+            // some in their lightmap UVs), so nothing non-finite may survive into the geometry.
+            assert!(
+                finite(&vertex.uv) && finite(&vertex.lightmap_uv),
+                "{level}: non-finite basis UV survived sanitizing"
+            );
+            lightmap_uv_in_unit_range &= vertex
+                .lightmap_uv
+                .iter()
+                .all(|value| (0.0..=1.0).contains(value));
+        }
+        assert!(
+            finite(&basis.bounds_min) && finite(&basis.bounds_max),
+            "{level}: non-finite basis bounds"
+        );
+        println!(
+            "map={level} basis_names={} basis_faces={} basis_verts={} basis_trailer={} lm_uv_unit={lightmap_uv_in_unit_range} sanitized_uv={} sanitized_lm_uv={} basis_min={:?} basis_max={:?}",
+            basis.names.len(),
+            basis.faces.len(),
+            basis.vertices.len(),
+            basis.trailer_bytes,
+            basis.sanitized_uvs,
+            basis.sanitized_lightmap_uvs,
+            basis.bounds_min,
+            basis.bounds_max,
+        );
+
         let mut source_pieces = 0usize;
         let mut source_triangles = 0usize;
         for mesh in &document.static_meshes {

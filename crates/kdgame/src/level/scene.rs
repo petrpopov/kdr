@@ -593,6 +593,7 @@ mod tests {
                 shared_mesh_index: 0,
                 world: placement_world,
             }],
+            basis: None,
             sections: vec![],
             consumed: 0,
         };

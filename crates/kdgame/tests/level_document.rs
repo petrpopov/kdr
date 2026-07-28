@@ -705,3 +705,440 @@ fn rejects_mesh_child_count_before_attempting_storage_restore() {
         }
     ));
 }
+
+// --- root/general/basis/dat: the 44-byte 2-UV level render geometry (M2.1) ---
+//
+// Layout per crates/kdgame/recon/LEVEL-FORMAT.md, decompiled from sub_418890 + sub_40EF70 +
+// sub_418330 + sub_4182C0 + sub_419C30 and corpus-verified on all 32 shipped maps. The on-disk
+// face stride is 20 bytes, not 24: sub_4182C0 reads 5 dwords and sets the sixth in-memory dword
+// to -1.
+
+struct BasisBuilder {
+    version: Option<(u32, u32)>,
+    names: Vec<String>,
+    faces: Vec<[u32; 5]>,
+    vertices: Vec<[f32; 11]>,
+    declared_face_count: Option<u32>,
+    declared_vertex_count: Option<u32>,
+    declared_name_count: Option<u32>,
+    trailer: Vec<u8>,
+    truncate_to: Option<usize>,
+}
+
+impl BasisBuilder {
+    fn new() -> Self {
+        Self {
+            version: None,
+            names: Vec::new(),
+            faces: Vec::new(),
+            vertices: Vec::new(),
+            declared_face_count: None,
+            declared_vertex_count: None,
+            declared_name_count: None,
+            trailer: Vec::new(),
+            truncate_to: None,
+        }
+    }
+    fn name(mut self, name: &str) -> Self {
+        self.names.push(name.into());
+        self
+    }
+    /// `i0,i1,i2`, then the small enum at +12 and the name-table index at +16.
+    fn face(mut self, indices: [u32; 3], flags: u32, material: u32) -> Self {
+        self.faces
+            .push([indices[0], indices[1], indices[2], flags, material]);
+        self
+    }
+    /// position(3), normal(3), color-as-f32-bits(1), uv(2), lightmap_uv(2).
+    fn vertex(
+        mut self,
+        position: [f32; 3],
+        normal: [f32; 3],
+        color: u32,
+        uv: [f32; 2],
+        lightmap_uv: [f32; 2],
+    ) -> Self {
+        self.vertices.push([
+            position[0],
+            position[1],
+            position[2],
+            normal[0],
+            normal[1],
+            normal[2],
+            f32::from_bits(color),
+            uv[0],
+            uv[1],
+            lightmap_uv[0],
+            lightmap_uv[1],
+        ]);
+        self
+    }
+    fn build(self) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let name_count = self.declared_name_count.unwrap_or(self.names.len() as u32);
+        match self.version {
+            Some((major, minor)) => {
+                out.extend_from_slice(&(-1i32).to_le_bytes());
+                out.extend_from_slice(&major.to_le_bytes());
+                out.extend_from_slice(&minor.to_le_bytes());
+                out.extend_from_slice(&name_count.to_le_bytes());
+            }
+            None => out.extend_from_slice(&name_count.to_le_bytes()),
+        }
+        for name in &self.names {
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+        }
+        let face_count = self.declared_face_count.unwrap_or(self.faces.len() as u32);
+        out.extend_from_slice(&face_count.to_le_bytes());
+        for face in &self.faces {
+            for word in face {
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        let vertex_count = self
+            .declared_vertex_count
+            .unwrap_or(self.vertices.len() as u32);
+        out.extend_from_slice(&vertex_count.to_le_bytes());
+        for vertex in &self.vertices {
+            for value in vertex {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&self.trailer);
+        if let Some(limit) = self.truncate_to {
+            out.truncate(limit);
+        }
+        out
+    }
+}
+
+/// A minimal but structurally complete triangle: two materials, one face, three vertices whose
+/// base UVs tile outside [0,1] while their lightmap UVs stay inside it (the corpus signature).
+fn basis_triangle() -> BasisBuilder {
+    BasisBuilder::new()
+        .name("cwallshad")
+        .name("cfloorshad")
+        .face([0, 1, 2], 1, 1)
+        .vertex(
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            0x0224_0108,
+            [4.0, -2.0],
+            [0.25, 0.75],
+        )
+        .vertex(
+            [2.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            0x0224_0109,
+            [8.0, -2.0],
+            [0.5, 0.75],
+        )
+        .vertex(
+            [2.0, 3.0, -1.0],
+            [0.0, 0.0, 1.0],
+            0x0224_010A,
+            [8.0, 6.0],
+            [0.5, 0.125],
+        )
+}
+
+/// The archive shape the shipped maps actually use: `general/basis` is a container whose single
+/// `dat` child holds the payload.
+fn fixture_with_basis(payload: Vec<u8>) -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    // Mirrors the shipped layout: `general` declares six children and `basis` is a container whose
+    // single `dat` child holds the payload.
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("floors", 1, vec![], vec![]),
+            entry("Global Conditions", 0, vec![], vec![]),
+            entry("basis", 1, vec![], vec![entry("dat", 0, payload, vec![])]),
+            entry("lightmap", 1, vec![], vec![]),
+            entry("grass_seeds", 0, vec![], vec![]),
+        ],
+    );
+    let transient = entry(
+        "transient",
+        1,
+        vec![],
+        vec![entry(
+            "floors",
+            1,
+            vec![],
+            vec![entry(
+                "floor1",
+                1,
+                vec![],
+                vec![entry(
+                    "basis",
+                    1,
+                    vec![],
+                    vec![entry("mesh", 0, repository(), vec![])],
+                )],
+            )],
+        )],
+    );
+    let root = entry("root", 1, vec![], vec![general, transient]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(1);
+    writer.write_u32(0);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
+fn parse_basis(payload: Vec<u8>) -> kdgame::level::basis::BasisGeometry {
+    let bytes = fixture_with_basis(payload);
+    let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
+    assert_eq!(
+        document.consumed,
+        bytes.len(),
+        "the basis reader must not disturb outer archive framing"
+    );
+    document.basis.expect("root/general/basis/dat decodes")
+}
+
+fn basis_error(payload: Vec<u8>) -> LevelErrorKind {
+    LevelDocument::parse("fixture", &fixture_with_basis(payload))
+        .expect_err("malformed basis payload must be a structured error")
+        .kind
+}
+
+#[test]
+fn basis_decodes_names_faces_and_both_uv_sets() {
+    let basis = parse_basis(basis_triangle().build());
+
+    assert_eq!(basis.version, (0, 0));
+    assert_eq!(basis.names, vec!["cwallshad", "cfloorshad"]);
+
+    assert_eq!(basis.faces.len(), 1);
+    assert_eq!(basis.faces[0].indices, [0, 1, 2]);
+    assert_eq!(basis.faces[0].flags, 1);
+    assert_eq!(basis.faces[0].material, 1);
+
+    assert_eq!(basis.vertices.len(), 3);
+    assert_eq!(basis.vertices[0].position, [0.0, 0.0, 0.0]);
+    assert_eq!(basis.vertices[2].position, [2.0, 3.0, -1.0]);
+    assert_eq!(basis.vertices[0].normal, [0.0, 0.0, 1.0]);
+    assert_eq!(basis.vertices[1].color, 0x0224_0109);
+
+    // The whole point of the milestone: the two UV sets stay distinct.
+    assert_eq!(basis.vertices[0].uv, [4.0, -2.0]);
+    assert_eq!(basis.vertices[0].lightmap_uv, [0.25, 0.75]);
+    assert_eq!(basis.vertices[2].uv, [8.0, 6.0]);
+    assert_eq!(basis.vertices[2].lightmap_uv, [0.5, 0.125]);
+}
+
+#[test]
+fn basis_resolves_each_face_material_to_a_name() {
+    let basis = parse_basis(basis_triangle().build());
+    assert_eq!(basis.material_name(&basis.faces[0]), Some("cfloorshad"));
+}
+
+#[test]
+fn basis_derives_bounds_by_expanding_over_face_vertices() {
+    // sub_418890 walks every face's three vertices through the sub_40CBF0 AABB-expand when the
+    // major version is <= 1, which is every shipped map.
+    let basis = parse_basis(basis_triangle().build());
+    assert_eq!(basis.bounds_min, [0.0, 0.0, -1.0]);
+    assert_eq!(basis.bounds_max, [2.0, 3.0, 0.0]);
+}
+
+#[test]
+fn basis_ignores_vertices_no_face_references_when_deriving_bounds() {
+    // The AABB-expand is driven by the face table, not the vertex table.
+    let payload = basis_triangle()
+        .vertex(
+            [1000.0, -1000.0, 500.0],
+            [0.0, 0.0, 1.0],
+            0,
+            [0.0, 0.0],
+            [0.0, 0.0],
+        )
+        .build();
+    let basis = parse_basis(payload);
+    assert_eq!(basis.vertices.len(), 4);
+    assert_eq!(basis.bounds_min, [0.0, 0.0, -1.0]);
+    assert_eq!(basis.bounds_max, [2.0, 3.0, 0.0]);
+}
+
+#[test]
+fn basis_accepts_the_explicit_minus_one_version_header() {
+    let mut builder = basis_triangle();
+    builder.version = Some((1, 2));
+    let basis = parse_basis(builder.build());
+    assert_eq!(basis.version, (1, 2));
+    assert_eq!(basis.names, vec!["cwallshad", "cfloorshad"]);
+    assert_eq!(basis.vertices.len(), 3);
+}
+
+#[test]
+fn basis_records_the_unparsed_octree_trailer_length() {
+    let mut builder = basis_triangle();
+    builder.trailer = vec![0xAB; 37];
+    let basis = parse_basis(builder.build());
+    assert_eq!(basis.trailer_bytes, 37);
+}
+
+#[test]
+fn basis_face_index_outside_the_vertex_table_is_an_error() {
+    // sub_418890 throws out_of_range on exactly this; we return a structured error instead.
+    let payload = BasisBuilder::new()
+        .name("m")
+        .face([0, 1, 9], 0, 0)
+        .vertex([0.0; 3], [0.0; 3], 0, [0.0; 2], [0.0; 2])
+        .vertex([1.0; 3], [0.0; 3], 0, [0.0; 2], [0.0; 2])
+        .vertex([2.0; 3], [0.0; 3], 0, [0.0; 2], [0.0; 2])
+        .build();
+    assert!(matches!(
+        basis_error(payload),
+        LevelErrorKind::BasisIndexOutOfBounds {
+            index: 9,
+            available: 3
+        }
+    ));
+}
+
+#[test]
+fn basis_material_index_outside_the_name_table_is_an_error() {
+    let payload = BasisBuilder::new()
+        .name("m")
+        .face([0, 0, 0], 0, 7)
+        .vertex([0.0; 3], [0.0; 3], 0, [0.0; 2], [0.0; 2])
+        .build();
+    assert!(matches!(
+        basis_error(payload),
+        LevelErrorKind::BasisMaterialOutOfBounds {
+            index: 7,
+            available: 1
+        }
+    ));
+}
+
+#[test]
+fn basis_non_finite_position_is_an_error() {
+    // A non-finite position would poison the derived AABB and the vertex buffer, and no shipped map
+    // has one.
+    let payload = BasisBuilder::new()
+        .name("m")
+        .face([0, 0, 0], 0, 0)
+        .vertex([0.0, f32::NAN, 0.0], [0.0; 3], 0, [0.0; 2], [0.0; 2])
+        .build();
+    assert!(matches!(
+        basis_error(payload),
+        LevelErrorKind::NonFiniteBasisVertex
+    ));
+}
+
+#[test]
+fn basis_zeroes_non_finite_uvs_instead_of_rejecting_the_level() {
+    // 26 of the 32 shipped maps carry non-finite LIGHTMAP UVs on a handful of vertices (3 to 354
+    // components per map).  The original never validates these fields, so refusing the level would
+    // make the port strictly weaker than the engine; we zero them and count them instead.
+    let payload = BasisBuilder::new()
+        .name("m")
+        .face([0, 1, 1], 0, 0)
+        .vertex([0.0; 3], [0.0; 3], 0, [1.0, 2.0], [f32::NAN, f32::INFINITY])
+        .vertex(
+            [1.0; 3],
+            [0.0; 3],
+            0,
+            [f32::NEG_INFINITY, 0.5],
+            [0.25, 0.25],
+        )
+        .build();
+    let basis = parse_basis(payload);
+
+    assert_eq!(basis.sanitized_lightmap_uvs, 1);
+    assert_eq!(basis.vertices[0].lightmap_uv, [0.0, 0.0]);
+    assert_eq!(basis.vertices[0].uv, [1.0, 2.0], "a good UV is untouched");
+
+    assert_eq!(basis.sanitized_uvs, 1);
+    assert_eq!(basis.vertices[1].uv, [0.0, 0.0]);
+    assert_eq!(basis.vertices[1].lightmap_uv, [0.25, 0.25]);
+}
+
+#[test]
+fn basis_reports_no_sanitizing_for_clean_geometry() {
+    let basis = parse_basis(basis_triangle().build());
+    assert_eq!(basis.sanitized_uvs, 0);
+    assert_eq!(basis.sanitized_lightmap_uvs, 0);
+}
+
+#[test]
+fn basis_face_count_overrunning_the_payload_is_an_error_not_an_allocation() {
+    let mut builder = basis_triangle();
+    builder.declared_face_count = Some(u32::MAX);
+    assert!(matches!(
+        basis_error(builder.build()),
+        LevelErrorKind::Truncated { .. }
+    ));
+}
+
+#[test]
+fn basis_vertex_count_overrunning_the_payload_is_an_error_not_an_allocation() {
+    let mut builder = basis_triangle();
+    builder.declared_vertex_count = Some(u32::MAX);
+    assert!(matches!(
+        basis_error(builder.build()),
+        LevelErrorKind::Truncated { .. }
+    ));
+}
+
+#[test]
+fn basis_name_count_overrunning_the_payload_is_an_error() {
+    let mut builder = basis_triangle();
+    builder.declared_name_count = Some(u32::MAX);
+    assert!(matches!(
+        basis_error(builder.build()),
+        LevelErrorKind::Truncated { .. } | LevelErrorKind::ResourceLimit { .. }
+    ));
+}
+
+#[test]
+fn basis_truncated_mid_vertex_is_an_error() {
+    let full = basis_triangle().build();
+    let mut builder = basis_triangle();
+    builder.truncate_to = Some(full.len() - 6);
+    assert!(matches!(
+        basis_error(builder.build()),
+        LevelErrorKind::Truncated { .. }
+    ));
+}
+
+#[test]
+fn basis_unterminated_name_table_is_an_error() {
+    let mut payload: Vec<u8> = Vec::new();
+    payload.extend_from_slice(&2u32.to_le_bytes());
+    payload.extend_from_slice(b"first\0");
+    payload.extend_from_slice(b"unterminated");
+    assert!(matches!(
+        basis_error(payload),
+        LevelErrorKind::Truncated { .. } | LevelErrorKind::ResourceLimit { .. }
+    ));
+}
+
+#[test]
+fn a_document_without_a_basis_dat_leaf_simply_has_no_basis() {
+    // general/basis exists in every fixture already used by the M2 tests as an inert leaf; the
+    // reader must stay silent rather than fail the document.
+    let bytes = fixture_with_static_floor_basis();
+    let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
+    assert!(document.basis.is_none());
+    assert_eq!(document.consumed, bytes.len());
+}
