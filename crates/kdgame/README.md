@@ -47,9 +47,29 @@ runtime dependency nor shipped with the port.
 export PATH="$HOME/.cargo/bin:$PATH"
 KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game
 KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game -- -nointro
+
+# Straight into a level (use --release; a map is 10k-33k triangles)
+KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+  cargo run -p kdr-game --release -- -nointro -nofilms -windowed -level h_house
 ```
 
-`-level h_house` and `-load <save>` currently log the requested game route and return to the menu.
+`-level <name>` enters the static level renderer directly. `-load <save>` is still a diagnostic;
+save restoration belongs to M8.
+
+**Camera (developer free-fly, not the original tactical camera):** click in the window to capture
+the mouse, `W`/`A`/`S`/`D` to move, `E`/`Q` up/down, mouse to look, wheel to change speed, `R` to
+reset the pose, `Escape` to release the mouse and return to the main menu.
+
+**Lightmaps** are on by default. `system.video.lightmaps 0` in `$KDR_GAME_DIR/system.cfg` turns them
+off, which falls back to the M2 base-texture-only pipeline — the quickest way to see the difference
+side by side. Note that no `system.cfg` ships with the game, so absent the file the defaults apply.
+
+To render levels offscreen to PNGs instead of driving the window:
+
+```bash
+KDR_CAPTURE_DIR=/tmp/kdr_capture \
+  cargo test -p kdgame --test level_capture --release -- --nocapture
+```
 
 ## Architecture
 
