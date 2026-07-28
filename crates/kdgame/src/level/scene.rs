@@ -574,8 +574,15 @@ impl GpuScene for GameScene {
                     self.camera.reset();
                 }
                 if pressed && code == KeyCode::Escape {
+                    // Escape releases the mouse first and only leaves the level once it is already
+                    // free. Going straight to the menu made the pointer feel trapped: the one key
+                    // that frees it also threw away the level you were inspecting.
+                    let was_captured = self.captured;
                     self.captured = false;
                     self.pressed.clear();
+                    if was_captured {
+                        return SceneCmd::Redraw;
+                    }
                     return SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
                         self.assets.clone(),
                         "MainMenu",

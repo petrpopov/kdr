@@ -6,7 +6,7 @@
 //!
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
-use kdgame::level::camera::Camera;
+use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{GpuLevel, PreparedLevel};
 use kdgame::level::scene::GameScene;
 use kdgame::shell::Assets;
@@ -178,6 +178,19 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         eprintln!("skip: no wgpu adapter");
         return;
     };
+    // KDR_CAPTURE_POSE="x,y,z,yaw_deg,pitch_deg" aims the camera at a specific spot, which is how
+    // texture-orientation questions get answered (a sign has to be legible on screen).
+    let pose = std::env::var("KDR_CAPTURE_POSE").ok().and_then(|spec| {
+        let parts: Vec<f32> = spec
+            .split(',')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
+        (parts.len() == 5).then(|| CameraPose {
+            position: glam::Vec3::new(parts[0], parts[1], parts[2]),
+            yaw_radians: parts[3].to_radians(),
+            pitch_radians: parts[4].to_radians(),
+        })
+    });
     let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
@@ -192,7 +205,11 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         let scene = GameScene::load_from_bytes(assets.clone(), level, &bytes)
             .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
         let prepared = scene.prepared();
-        let pixels = render_level(&device, &queue, prepared, scene.camera());
+        let camera = match pose {
+            Some(pose) => Camera::from_pose(&prepared.bounds, pose),
+            None => scene.camera().clone(),
+        };
+        let pixels = render_level(&device, &queue, prepared, &camera);
 
         let total = (WIDTH * HEIGHT) as usize;
         let mut covered = 0usize;

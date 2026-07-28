@@ -58,7 +58,7 @@ save restoration belongs to M8.
 
 **Camera (developer free-fly, not the original tactical camera):** click in the window to capture
 the mouse, `W`/`A`/`S`/`D` to move, `E`/`Q` up/down, mouse to look, wheel to change speed, `R` to
-reset the pose, `Escape` to release the mouse and return to the main menu.
+reset the pose. `Escape` releases the mouse; press it again to return to the main menu.
 
 **Lightmaps** are on by default. `system.video.lightmaps 0` in `$KDR_GAME_DIR/system.cfg` turns them
 off, which falls back to the M2 base-texture-only pipeline — the quickest way to see the difference
