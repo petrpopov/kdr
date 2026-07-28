@@ -4,17 +4,25 @@ _Last updated: 2026-07-25. Living document: the single place that answers "what 
 what order, and where are we now?" Authoritative design: `superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`;
 canonical per-module flow: `00-canonical-module-flow.md`._
 
-> **Status (2026-07-25): `main` and `origin/main` remain M1 commit `8948742`; the active branch
-> `codex/kdgame-m2-level-renderer` holds 16 M2 commits, `93978f9..1d0aaf2`.** The engine stack and
-> `StartUp.exe` remain merged/pushed; M2 base static-level implementation is complete, but closure is
-> pending. The authoritative M2 block below distinguishes closure gates, follow-on fidelity work, and
-> M3+ runtime gameplay.
+> **Status (2026-07-28): base-texture static-level M2 is COMPLETE and VERIFIED; branch
+> `codex/kdgame-m2-level-renderer` merged into `main`** (18 M2 commits `93978f9..d870d18`). Full
+> workspace verification is green with the T7 drive mounted (fmt / clippy `-D warnings` / whole-workspace
+> `cargo test`, incl. the 32-map corpus, shader corpus, byte-exact engine oracles, and offscreen GPU
+> render). The only genuinely-outstanding M2 item is the **original Frida stage-trace** (externally
+> blocked — the original crashes before the loader) and a human interactive visual pass. Next code task
+> = **M2.1 lightmaps**.
 
-## M2 current status / what remains (2026-07-25)
+## M2 current status (2026-07-28) — COMPLETE, base texture
 
-**Status: implementation complete / closure pending — do not mark M2 fully complete yet.** `main` and
-`origin/main` remain at M1 commit `8948742`; the active branch
-`codex/kdgame-m2-level-renderer` contains 16 M2 commits, `93978f9..1d0aaf2`.
+**Status: base-texture static-level M2 complete + verified + merged.** The branch
+`codex/kdgame-m2-level-renderer` (18 commits `93978f9..d870d18`) is merged into `main`.
+
+**Review (2026-07-28):** an independent code review + full real-data re-run confirmed the work is
+faithful to the plan and regression-free — the storage/vis/vis_mesh "fallible decode" refactor touches
+only the READ path (write/serialization byte-identical; byte-exact `.mllev` oracles still pass on all
+32 maps). Two robustness gaps the review flagged (a missing/short TexCoord2 channel and an unrecognised
+object leaf each hard-failing a whole level) were hardened to skip-with-fallback in `d870d18`; the
+corpus is unaffected. fmt / clippy `-D warnings` / whole-workspace `cargo test` all green.
 
 **Implemented base-texture static-level M2:** an exact full `.mllev` reader; renderer-neutral geometry;
 the shader subset with overlays/TGA; one shared GPU host; bounds camera; depth-tested unlit base TGA
@@ -36,15 +44,16 @@ instrumentation is verified, but the original currently crashes before the loade
 Missions Exception` and emits zero callbacks. The authentic original trace is externally blocked; do
 not fabricate one. Retry only when the original reaches the loader.
 
-### Remaining base-M2 closure gates
+### Base-M2 closure gates — status
 
-1. Run fresh `cargo test --workspace`, workspace `cargo fmt --check`, and workspace clippy.
-2. Manually verify interactive camera, resize, and Escape (automated/headless coverage exists only).
-3. Finish Task 12 documentation/review/branch integration, including the stale follow-ups:
-   `crates/kdgame/README.md`, `NEXT-SESSION-KICKOFF.md`, the master-roadmap spec, and
-   `KNOWN_DIVERGENCES`/reference metrics after the corrected placements.
-4. Keep the original trace blocked rather than substituting synthetic evidence; retry it only after the
-   original reaches the loader.
+1. ✅ Fresh `cargo test --workspace` + `cargo fmt --check` + workspace clippy `-D warnings` — all green
+   with the T7 drive mounted (32-map corpus, shader corpus, byte-exact engine oracles, offscreen GPU).
+2. ⏳ Manually verify interactive camera, resize, and Escape (automated/headless coverage exists; a
+   human at the native window is still worthwhile).
+3. ⏳ Task 12 doc follow-ups: `crates/kdgame/README.md`, `NEXT-SESSION-KICKOFF.md`, and the
+   master-roadmap spec still describe pre-merge state.
+4. 🚫 Original Frida trace stays blocked (the original crashes before the loader); do not substitute
+   synthetic evidence — retry only when it reaches the loader.
 
 ### Follow-on M2 fidelity order (after base closure)
 
@@ -113,7 +122,7 @@ in Rust), **REPLACE** (swap for a modern analog — do NOT reverse-engineer), **
 |---|---|---|---|
 | `Options.exe` | settings dialog | reconstructed in **C++** | ✅ **DONE** (merged; may be re-ported to Rust later) |
 | `StartUp.exe` | launcher | PORT | ✅ **DONE + MERGED** (`4107a08` + polish `c3cc7e7`; 2 crates: `skin_ui` **on wgpu** + `startup`; cross-platform; true transparent shaped window; launcher icon; no registry→`.reg`; no `muffle` dep; oracle = golden parser + build_smoke + deferred visual gate) |
-| `kdgame.exe` | the engine host itself | PORT by runnable milestones | M1 ✅ merged/pushed (`8948742`); M2 base static-level implementation ✅ **closure pending** on `codex/kdgame-m2-level-renderer` |
+| `kdgame.exe` | the engine host itself | PORT by runnable milestones | M1 ✅ merged/pushed (`8948742`); M2 base-texture static level ✅ **DONE + MERGED** (`93978f9..d870d18`; verified on the 32-map corpus); next = M2.1 lightmaps |
 
 _Only code change across the whole game vs stock 1.64: 64 bytes at `0x4f1a00` in `kdgame.exe` = the
 pak password. Everything else is resource/data modding._
@@ -222,8 +231,8 @@ kdgame   → everything
   recon `crates/vis_mesh/recon/RECON.md`; plan `docs/superpowers/plans/2026-07-23-vis_mesh-port.md`.
 - **Progress:** all engine-library work is ported (`mll_fs`, `mll_core`, `Storage`, `muffle`, `vis`,
   `vis_mesh`; `mutual` absorbed) and merged/pushed. `StartUp.exe` is merged/pushed. `kdgame.exe`
-  Milestone 1 is merged/pushed at `8948742`; M2 base static-level implementation is complete /
-  closure pending on `codex/kdgame-m2-level-renderer` (see the authoritative M2 block above).
+  Milestone 1 is merged/pushed at `8948742`; M2 base-texture static level is complete, verified, and
+  merged (`93978f9..d870d18`; see the M2 status block above). Next code task = M2.1 lightmaps.
 
 ## Run the current native game
 
@@ -371,4 +380,4 @@ in; the reference screenshot needs a manual Screen-Recording-permitted wine capt
 target-functions → our Rust symbols → how verified); divergences
 `crates/startup/oracle/KNOWN_DIVERGENCES.md`; recon `crates/startup/recon/RECON.md`; READMEs
 `crates/startup/README.md` + `crates/skin_ui/README.md`. `kdgame.exe` M1 is merged and pushed;
-M2 base static-level implementation is complete / closure pending (authoritative status above).
+M2 base-texture static level is complete, verified, and merged (authoritative status above).

@@ -1,17 +1,20 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-25. `main`/`origin/main` remain M1 (`8948742`); active branch `codex/kdgame-m2-level-renderer` contains the 16 M2 commits `93978f9..1d0aaf2`. Base-texture static-level M2 implementation is complete; closure is pending (verification, manual controls, docs/review/integration, and an externally blocked original trace)._)
+_Updated: 2026-07-28. Base-texture static-level **M2 is COMPLETE, VERIFIED, and MERGED** into `main` (18 commits `93978f9..d870d18`). Full workspace verification is green with the T7 drive mounted (fmt / clippy `-D warnings` / whole-workspace `cargo test`, incl. the 32-map corpus, shader corpus, byte-exact engine oracles, and offscreen GPU render). Outstanding: the externally-blocked original Frida stage-trace and a human interactive visual pass. Next code task = **M2.1 lightmaps**._
 
 ## TL;DR — where we are
 Reverse-engineering the fan remaster **Код Доступа: Рай (Paradise Cracked)**. Goal =
 **complete cross-platform PORT** of the stock ВЗ:ПИ **1.64** engine (functional reimpl à la
 DevilutionX). KDR is a **pure data/resource mod** — engine 100% stock 1.64.
 
-## M2 current status / what remains (2026-07-25)
+## M2 current status (2026-07-28) — COMPLETE, base texture
 
-**Status: implementation complete / closure pending — do not mark M2 fully complete yet.** `main` and
-`origin/main` remain at M1 commit `8948742`; the active branch
-`codex/kdgame-m2-level-renderer` contains 16 M2 commits, `93978f9..1d0aaf2`.
+**Status: base-texture static-level M2 complete + verified + merged into `main`** (18 commits
+`93978f9..d870d18`). An independent code review + full real-data re-run (T7 mounted) confirmed the work
+is faithful to the plan and regression-free: the storage/vis/vis_mesh "fallible decode" refactor touches
+only the READ path (write/serialization byte-identical; byte-exact `.mllev` oracles still pass on all 32
+maps). Two robustness gaps (missing/short TexCoord2 channel, unrecognised object leaf) were hardened to
+skip-with-fallback in `d870d18`. fmt / clippy `-D warnings` / whole-workspace `cargo test` all green.
 
 **Implemented base-texture static-level M2:** an exact full `.mllev` reader; renderer-neutral geometry;
 the shader subset with overlays/TGA; one shared GPU host; bounds camera; depth-tested unlit base TGA
@@ -300,9 +303,9 @@ listener / themes).
 
 ---
 
-**▶ CURRENT: M2 base static-level implementation is complete / closure pending.**
-Milestone 1 is merged; M2 on `codex/kdgame-m2-level-renderer` adds static-level loading and
-base-texture rendering. The authoritative M2 block near the top lists the closure gates and M2.1–M2.5.
+**▶ CURRENT: M2 base-texture static level is COMPLETE, verified, and merged into `main`.**
+Next code task = **M2.1 lightmaps**. M2 added static-level loading + base-texture rendering (32-map
+corpus verified). The authoritative M2 block near the top lists the remaining M2.1–M2.5 fidelity order.
 `StartUp.exe` is ✅ done; all engine modules + the launcher are ported.
 (The full kdgame port still owns later gameplay/rendering work and `ijl10`/`BINKW32` replacement.)
 **All 7 engine modules + the launcher are now ported**
