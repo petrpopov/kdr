@@ -4,6 +4,8 @@
 //! instead comes from the declared `root/transient/floors/*/basis/mesh` payloads; neither class
 //! of repository is discovered by scanning the enclosing level file for a magic tag.
 
+use super::basis::BasisGeometry;
+use super::lightmap::LightmapAtlas;
 use mll_core::io::IbinStream;
 use std::error::Error;
 use std::fmt;
@@ -24,6 +26,10 @@ const MAX_NAME_BYTES: usize = 4 * 1024;
 const MAX_TOTAL_PATH_BYTES: usize = 8 * 1024 * 1024;
 const MIN_ENTRY_BYTES: usize = 13; // empty name + kind + payload_size + child_count
 const MAX_OBJECT_PROPERTIES: usize = 4 * 1024;
+/// The archive leaf holding the level's primary render geometry (load step 7, `sub_418890`).
+const BASIS_PATH: &str = "root/general/basis/dat";
+/// The archive leaf holding the baked lightmap atlas (load step 14, `sub_41E040`).
+const LIGHTMAP_PATH: &str = "root/general/lightmap/dat";
 const STATIC_OBJECT_REMAINDER_BYTES: usize = 112;
 const STATIC_OBJECT_DEFERRED_TAIL_BYTES: usize = 44;
 
@@ -66,6 +72,12 @@ pub struct LevelDocument {
     pub static_meshes: Vec<Mesh>,
     /// Safe static object instances from `root/general/floors/*/object/*`.
     pub object_placements: Vec<ObjectPlacement>,
+    /// The level's primary render geometry from `root/general/basis/dat` — the only stream that
+    /// carries a second (lightmap) UV set.  `None` when the map declares no such leaf.
+    pub basis: Option<BasisGeometry>,
+    /// The level's baked lightmap atlas from `root/general/lightmap/dat`, expanded to RGBA.
+    /// `None` when the map declares no such leaf, in which case it renders base-texture only.
+    pub lightmap: Option<LightmapAtlas>,
     pub sections: Vec<SectionRecord>,
     pub consumed: usize,
 }
@@ -116,6 +128,23 @@ pub enum LevelErrorKind {
     ObjectMeshIndexOutOfBounds {
         index: u32,
         available: usize,
+    },
+    /// A `general/basis` face references a vertex past the end of the vertex table.  `sub_418890`
+    /// throws `_STL::__stl_throw_out_of_range("vector")` on exactly this condition.
+    BasisIndexOutOfBounds {
+        index: u32,
+        available: usize,
+    },
+    /// A `general/basis` face names a material outside the section's name table.
+    BasisMaterialOutOfBounds {
+        index: u32,
+        available: usize,
+    },
+    NonFiniteBasisVertex,
+    /// A `general/lightmap` atlas at a bit depth this reader does not support. Every shipped map
+    /// is 24bpp RGB.
+    UnsupportedLightmapDepth {
+        bpp: u32,
     },
 }
 
@@ -174,6 +203,20 @@ impl fmt::Display for LevelError {
                 f,
                 "static object shared mesh index {index} is outside {available} repositories"
             ),
+            LevelErrorKind::BasisIndexOutOfBounds { index, available } => write!(
+                f,
+                "basis face vertex index {index} is outside {available} vertices"
+            ),
+            LevelErrorKind::BasisMaterialOutOfBounds { index, available } => write!(
+                f,
+                "basis face material index {index} is outside {available} names"
+            ),
+            LevelErrorKind::NonFiniteBasisVertex => {
+                write!(f, "basis vertex has a non-finite value")
+            }
+            LevelErrorKind::UnsupportedLightmapDepth { bpp } => {
+                write!(f, "lightmap atlas bit depth {bpp} is not supported")
+            }
         }
     }
 }
@@ -520,6 +563,8 @@ struct Parser<'a> {
     shared_meshes: Vec<Mesh>,
     static_meshes: Vec<Mesh>,
     object_placements: Vec<ObjectPlacement>,
+    basis: Option<BasisGeometry>,
+    lightmap: Option<LightmapAtlas>,
     sections: Vec<SectionRecord>,
     registry: Registry,
     budget: DocumentBudget,
@@ -540,6 +585,8 @@ impl<'a> Parser<'a> {
             shared_meshes: Vec::new(),
             static_meshes: Vec::new(),
             object_placements: Vec::new(),
+            basis: None,
+            lightmap: None,
             sections: Vec::new(),
             registry,
             budget: DocumentBudget::default(),
@@ -634,6 +681,8 @@ impl<'a> Parser<'a> {
             shared_meshes: self.shared_meshes,
             static_meshes: self.static_meshes,
             object_placements: self.object_placements,
+            basis: self.basis,
+            lightmap: self.lightmap,
             sections: self.sections,
             consumed: self.cursor.pos,
         })
@@ -744,6 +793,22 @@ impl<'a> Parser<'a> {
                 })?;
                 self.object_placements.push(placement);
             }
+        }
+        if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
+            self.basis = Some(super::basis::parse(
+                self.cursor.level,
+                &path,
+                payload_start,
+                payload,
+            )?);
+        }
+        if path == LIGHTMAP_PATH && kind == 0 && child_count == 0 && self.lightmap.is_none() {
+            self.lightmap = Some(super::lightmap::parse(
+                self.cursor.level,
+                &path,
+                payload_start,
+                payload,
+            )?);
         }
         if let Some(target) = mesh_target {
             if let MeshTarget::Shared { index } = target {

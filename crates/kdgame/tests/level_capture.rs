@@ -1,0 +1,243 @@
+//! Offscreen real-data render capture.
+//!
+//! Renders shipped levels through the exact `GameScene` -> `PreparedLevel` -> `GpuLevel` path used
+//! by the window, into an offscreen target, and reports coverage/color statistics. Set
+//! `KDR_CAPTURE_DIR` to also write PNGs there for eyeballing; nothing proprietary is committed.
+//!
+//! Skips silently when the corpus is not mounted or no wgpu adapter exists.
+
+use kdgame::level::camera::Camera;
+use kdgame::level::gpu::{GpuLevel, PreparedLevel};
+use kdgame::level::scene::GameScene;
+use kdgame::shell::Assets;
+use skin_ui::scene::GpuFrame;
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 480;
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// The renderer's clear color, as it lands in an 8-bit sRGB target.
+const CLEAR: [u8; 3] = [7, 11, 19];
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+fn maps_dir() -> PathBuf {
+    std::env::var_os("KDR_MAPS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
+}
+
+fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+            })
+            .await?;
+        adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("level-capture"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: adapter.limits(),
+                    memory_hints: wgpu::MemoryHints::MemoryUsage,
+                },
+                None,
+            )
+            .await
+            .ok()
+    })
+}
+
+/// Render one level and return the RGBA pixels, row-major, top-left origin.
+fn render_level(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+) -> Vec<u8> {
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("capture-color"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    {
+        let mut frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        gpu.render(&mut frame, prepared, camera).expect("render");
+    }
+
+    // Readback needs a 256-byte-aligned row stride.
+    let padded = (WIDTH * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("capture-readback"),
+        size: u64::from(padded) * u64::from(HEIGHT),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: &color,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &buffer,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(HEIGHT),
+            },
+        },
+        wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let mapped = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    for row in 0..HEIGHT {
+        let start = (row * padded) as usize;
+        pixels.extend_from_slice(&mapped[start..start + (WIDTH * 4) as usize]);
+    }
+    drop(mapped);
+    buffer.unmap();
+    pixels
+}
+
+fn write_png(path: &PathBuf, pixels: &[u8]) {
+    let file = fs::File::create(path).expect("create capture png");
+    let mut encoder = png::Encoder::new(file, WIDTH, HEIGHT);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .expect("png header")
+        .write_image_data(pixels)
+        .expect("png data");
+}
+
+#[test]
+fn shipped_levels_render_textured_geometry_offscreen() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
+    if let Some(dir) = &capture_dir {
+        fs::create_dir_all(dir).expect("create capture dir");
+    }
+
+    let assets = Rc::new(Assets::new(base));
+    // Three contrasting maps. suburbia_night/hall_temp/lift_temp are deliberately excluded: they
+    // ship an absent or stub per-level .shader, so every material falls back to the checkerboard.
+    // That predates the general/basis switch and is tracked in KNOWN_DIVERGENCES.md.
+    for level in ["h_house", "cityhall", "china_town"] {
+        let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+        let scene = GameScene::load_from_bytes(assets.clone(), level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+        let prepared = scene.prepared();
+        let pixels = render_level(&device, &queue, prepared, scene.camera());
+
+        let total = (WIDTH * HEIGHT) as usize;
+        let mut covered = 0usize;
+        let mut distinct = std::collections::BTreeSet::new();
+        let mut luminance_sum = 0u64;
+        for pixel in pixels.chunks_exact(4) {
+            let rgb = [pixel[0], pixel[1], pixel[2]];
+            // Anything not within a hair of the clear color is rendered geometry.
+            if rgb
+                .iter()
+                .zip(CLEAR.iter())
+                .any(|(value, clear)| value.abs_diff(*clear) > 2)
+            {
+                covered += 1;
+                distinct.insert(rgb);
+                luminance_sum += u64::from(rgb[0]) + u64::from(rgb[1]) + u64::from(rgb[2]);
+            }
+        }
+        let coverage = covered as f64 / total as f64;
+        let mean_luminance = if covered == 0 {
+            0.0
+        } else {
+            luminance_sum as f64 / (covered as f64 * 3.0)
+        };
+        println!(
+            "capture level={level} draws={} textures={} coverage={coverage:.3} distinct_colors={} mean_luminance={mean_luminance:.1}",
+            prepared.draws.len(),
+            prepared.textures.len(),
+            distinct.len(),
+        );
+
+        if let Some(dir) = &capture_dir {
+            write_png(&dir.join(format!("{level}.png")), &pixels);
+        }
+
+        // The default camera frames the level bounds, so geometry must fill a real part of the
+        // view, and a textured render must show many distinct colors rather than a flat fill.
+        assert!(
+            coverage > 0.10,
+            "{level}: only {coverage:.3} of the view has geometry"
+        );
+        assert!(
+            distinct.len() > 500,
+            "{level}: only {} distinct colors -- textures are not reaching the surfaces",
+            distinct.len()
+        );
+    }
+}

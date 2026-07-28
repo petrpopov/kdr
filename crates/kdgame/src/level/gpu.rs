@@ -28,6 +28,8 @@ const CLEAR_COLOR: wgpu::Color = wgpu::Color {
 pub struct GpuVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
+    /// The lightmap UV set. Zeroed when the source piece carries none.
+    pub lm_uv: [f32; 2],
 }
 
 /// CPU-only draw packet. `texture` indexes [`PreparedLevel::textures`].
@@ -53,6 +55,10 @@ pub struct PreparedLevel {
     pub bounds: Obb3,
     /// Normalized texture identities parallel to `textures`; used for deterministic deduplication.
     pub texture_keys: Arc<[String]>,
+    /// The level's baked lightmap atlas. `None` selects the base-only pipeline, which is byte
+    /// identical to M2: a map with no atlas, a disabled `system.video.lightmaps`, or geometry with
+    /// no second UV set all land here.
+    pub lightmap: Option<Arc<DecodedTexture>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,9 +203,20 @@ impl PreparedLevel {
             textures: Arc::from(textures),
             bounds,
             texture_keys: Arc::from(texture_keys),
+            lightmap: None,
         };
         prepared.validate()?;
         Ok(prepared)
+    }
+
+    /// Attach the level's baked lightmap atlas, selecting the multiply pipeline.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if the atlas buffer and its dimensions disagree.
+    pub fn with_lightmap(mut self, atlas: DecodedTexture) -> Result<Self, GpuError> {
+        validate_texture("__kdr_lightmap__", &atlas)?;
+        self.lightmap = Some(Arc::new(atlas));
+        Ok(self)
     }
 
     /// Validates externally assembled public packets before creating GPU resources.
@@ -255,6 +272,7 @@ impl PreparedLevel {
                     .position
                     .iter()
                     .chain(value.uv.iter())
+                    .chain(value.lm_uv.iter())
                     .all(|value| value.is_finite())
                 {
                     return Err(GpuError::NonFiniteVertex {
@@ -315,9 +333,18 @@ fn prepare_draw(
             .get(vertex)
             .map(|uv| [uv.0[0], 1.0 - uv.0[1]])
             .unwrap_or([0.0, 0.0]);
+        // The lightmap UV comes out of the same 44-byte vertex record as the base UV and shares
+        // its bottom-left origin, so it takes the same single V flip. A piece with no second set
+        // gets zeros and renders through the base-only pipeline.
+        let lm_uv = piece
+            .lightmap_uv
+            .get(vertex)
+            .map(|uv| [uv.0[0], 1.0 - uv.0[1]])
+            .unwrap_or([0.0, 0.0]);
         if !position
             .iter()
             .chain(uv.iter())
+            .chain(lm_uv.iter())
             .all(|value| value.is_finite())
         {
             return Err(GpuError::NonFiniteVertex {
@@ -325,7 +352,11 @@ fn prepare_draw(
                 vertex,
             });
         }
-        vertices.push(GpuVertex { position, uv });
+        vertices.push(GpuVertex {
+            position,
+            uv,
+            lm_uv,
+        });
     }
     if let Some(index) = piece
         .indices
@@ -378,22 +409,23 @@ pub fn validate_gpu_requirements(
     require_minimum(
         "bindings per bind group",
         u64::from(limits.max_bindings_per_bind_group),
-        2,
+        if prepared.lightmap.is_some() { 4 } else { 2 },
     )?;
     require_minimum(
         "non-sampler bindings",
         u64::from(limits.max_non_sampler_bindings),
         3,
     )?;
+    let maps = if prepared.lightmap.is_some() { 2 } else { 1 };
     require_minimum(
         "sampled textures per shader stage",
         u64::from(limits.max_sampled_textures_per_shader_stage),
-        1,
+        maps,
     )?;
     require_minimum(
         "samplers per shader stage",
         u64::from(limits.max_samplers_per_shader_stage),
-        1,
+        maps,
     )?;
     require_minimum(
         "uniform buffers per shader stage",
@@ -404,7 +436,7 @@ pub fn validate_gpu_requirements(
     require_minimum(
         "vertex attributes",
         u64::from(limits.max_vertex_attributes),
-        2,
+        3,
     )?;
     require_minimum(
         "vertex buffer array stride",
@@ -414,7 +446,7 @@ pub fn validate_gpu_requirements(
     require_minimum(
         "inter-stage shader components",
         u64::from(limits.max_inter_stage_shader_components),
-        2,
+        if prepared.lightmap.is_some() { 4 } else { 2 },
     )?;
     require_minimum(
         "color attachments",
@@ -605,6 +637,9 @@ pub struct GpuLevel {
     depth_size: (u32, u32),
     depth: Depth,
     pipeline: wgpu::RenderPipeline,
+    /// Whether `pipeline` is the multiply variant; recreating on a format change must preserve it.
+    lightmapped: bool,
+    _lightmap: Option<wgpu::Texture>,
     layouts: Layouts,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -621,8 +656,9 @@ impl GpuLevel {
     pub fn create(frame: &GpuFrame<'_>, prepared: &PreparedLevel) -> Result<Self, GpuError> {
         let limits = frame.device.limits();
         validate_gpu_requirements(prepared, frame.width, frame.height, &limits)?;
-        let layouts = Layouts::new(frame.device);
-        let pipeline = create_pipeline(frame.device, frame.format, &layouts);
+        let lightmapped = prepared.lightmap.is_some();
+        let layouts = Layouts::new(frame.device, lightmapped);
+        let pipeline = create_pipeline(frame.device, frame.format, &layouts, lightmapped);
         let depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
         let sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level repeat sampler"),
@@ -633,6 +669,31 @@ impl GpuLevel {
             min_filter: wgpu::FilterMode::Nearest,
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
+        });
+        // The atlas is one packed sheet of per-surface patches, so it must clamp rather than
+        // repeat (a wrapped sample would bleed in an unrelated patch) and filter linearly, since
+        // its texels are far larger on screen than a base texture's.
+        let lightmap_sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level lightmap sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let lightmap_texture = prepared
+            .lightmap
+            .as_ref()
+            .map(|atlas| create_plain_texture(frame.device, frame.queue, atlas, &limits))
+            .transpose()?;
+        let lightmap_view = lightmap_texture
+            .as_ref()
+            .map(|texture| texture.create_view(&Default::default()));
+        let lightmap_binding = lightmap_view.as_ref().map(|view| LightmapBinding {
+            view,
+            sampler: &lightmap_sampler,
         });
         let textures = prepared
             .textures
@@ -645,6 +706,7 @@ impl GpuLevel {
                     &sampler,
                     &layouts.texture,
                     &limits,
+                    lightmap_binding.as_ref(),
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -673,6 +735,8 @@ impl GpuLevel {
             depth_size: (frame.width, frame.height),
             depth,
             pipeline,
+            lightmapped,
+            _lightmap: lightmap_texture,
             layouts,
             camera_buffer,
             camera_bind_group,
@@ -705,6 +769,7 @@ impl GpuLevel {
             || !Arc::ptr_eq(&self.prepared_textures, &prepared.textures)
             || !Arc::ptr_eq(&self.prepared_texture_keys, &prepared.texture_keys)
             || self.prepared_bounds != prepared.bounds
+            || self.lightmapped != prepared.lightmap.is_some()
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -714,7 +779,8 @@ impl GpuLevel {
             self.stats.depth_generation = self.stats.depth_generation.saturating_add(1);
         }
         if self.format != frame.format {
-            self.pipeline = create_pipeline(frame.device, frame.format, &self.layouts);
+            self.pipeline =
+                create_pipeline(frame.device, frame.format, &self.layouts, self.lightmapped);
             // The cached layouts are reused, so every existing bind group stays compatible.
             self.format = frame.format;
             self.stats.pipeline_generation = self.stats.pipeline_generation.saturating_add(1);
@@ -773,31 +839,21 @@ struct Layouts {
     draw: wgpu::BindGroupLayout,
 }
 impl Layouts {
-    fn new(device: &wgpu::Device) -> Self {
+    /// `lightmapped` adds the atlas texture + sampler to the per-base-texture group, so the
+    /// multiply shader reaches both maps without a fourth bind group.
+    fn new(device: &wgpu::Device, lightmapped: bool) -> Self {
         let camera = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level camera layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
         });
+        let mut texture_entries = vec![texture_entry(0), sampler_entry(1)];
+        if lightmapped {
+            texture_entries.push(texture_entry(2));
+            texture_entries.push(sampler_entry(3));
+        }
         let texture = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level texture layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &texture_entries,
         });
         let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level draw layout"),
@@ -808,6 +864,26 @@ impl Layouts {
             texture,
             draw,
         }
+    }
+}
+fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
     }
 }
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -823,6 +899,12 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
     }
 }
 
+/// The atlas view + sampler appended to every base-texture bind group when lightmaps are active.
+struct LightmapBinding<'a> {
+    view: &'a wgpu::TextureView,
+    sampler: &'a wgpu::Sampler,
+}
+
 fn create_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -830,6 +912,7 @@ fn create_texture(
     sampler: &wgpu::Sampler,
     layout: &wgpu::BindGroupLayout,
     limits: &wgpu::Limits,
+    lightmap: Option<&LightmapBinding<'_>>,
 ) -> Result<GpuTexture, GpuError> {
     validate_texture_for_limits("GPU texture", decoded, limits)?;
     let bytes_per_row = rgba8_bytes_per_row(decoded.width)?;
@@ -867,25 +950,82 @@ fn create_texture(
         },
     );
     let view = texture.create_view(&Default::default());
+    let mut entries = vec![
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        },
+    ];
+    if let Some(lightmap) = lightmap {
+        entries.push(wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::TextureView(lightmap.view),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: 3,
+            resource: wgpu::BindingResource::Sampler(lightmap.sampler),
+        });
+    }
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("level texture"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
+        entries: &entries,
     });
     Ok(GpuTexture {
         _texture: texture,
         bind_group,
     })
 }
+/// Upload a decoded texture with no bind group of its own; the atlas is referenced by every
+/// base-texture bind group instead.
+fn create_plain_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    decoded: &DecodedTexture,
+    limits: &wgpu::Limits,
+) -> Result<wgpu::Texture, GpuError> {
+    validate_texture_for_limits("lightmap atlas", decoded, limits)?;
+    let bytes_per_row = rgba8_bytes_per_row(decoded.width)?;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("level lightmap atlas"),
+        size: wgpu::Extent3d {
+            width: decoded.width,
+            height: decoded.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &decoded.rgba,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(bytes_per_row),
+            rows_per_image: Some(decoded.height),
+        },
+        wgpu::Extent3d {
+            width: decoded.width,
+            height: decoded.height,
+            depth_or_array_layers: 1,
+        },
+    );
+    Ok(texture)
+}
+
 fn create_draw(
     device: &wgpu::Device,
     draw: &PreparedDraw,
@@ -969,10 +1109,15 @@ fn create_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     layouts: &Layouts,
+    lightmapped: bool,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("level base texture"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("base_texture.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(if lightmapped {
+            include_str!("lightmap.wgsl").into()
+        } else {
+            include_str!("base_texture.wgsl").into()
+        }),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("level base texture"),
@@ -988,7 +1133,7 @@ fn create_pipeline(
             buffers: &[wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2],
             }],
             compilation_options: Default::default(),
         },

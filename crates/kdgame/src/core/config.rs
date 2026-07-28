@@ -20,6 +20,10 @@ pub struct VideoConfig {
     pub freq: i64,
     pub windowed: bool,
     pub triple: bool,
+    /// `system.video.lightmaps` — whether the per-level baked lightmap atlas is loaded and
+    /// multiplied over the base texture. `sub_4908A0` defaults it to 1, and `sub_4B2E00` drops the
+    /// `map $lightmap` shader stage when it is 0.
+    pub lightmaps: bool,
 }
 impl Default for VideoConfig {
     fn default() -> Self {
@@ -32,6 +36,7 @@ impl Default for VideoConfig {
             freq: 0,
             windowed: true,
             triple: false,
+            lightmaps: true,
         }
     }
 }
@@ -78,6 +83,9 @@ impl SystemConfig {
             freq: self.get_int("system.video.freq").unwrap_or(d.freq),
             windowed: self.get_bool("system.video.windowed").unwrap_or(d.windowed),
             triple: self.get_bool("system.video.triple").unwrap_or(d.triple),
+            lightmaps: self
+                .get_bool("system.video.lightmaps")
+                .unwrap_or(d.lightmaps),
         }
     }
 }
@@ -102,6 +110,22 @@ system.sound.volume 100
         assert_eq!(c.get_bool("system.video.windowed"), Some(true));
         assert_eq!(c.get_bool("system.video.triple"), Some(false));
     }
+    #[test]
+    fn lightmaps_default_on_and_are_config_gated() {
+        // sub_4908A0 defaults system.video.lightmaps to 1.
+        assert!(SystemConfig::parse(SAMPLE).video().lightmaps);
+        assert!(
+            !SystemConfig::parse("system.video.lightmaps 0\n")
+                .video()
+                .lightmaps
+        );
+        assert!(
+            SystemConfig::parse("system.video.lightmaps 1\n")
+                .video()
+                .lightmaps
+        );
+    }
+
     #[test]
     fn typed_video_view() {
         let v = SystemConfig::parse(SAMPLE).video();

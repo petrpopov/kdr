@@ -1,75 +1,57 @@
-# kdgame Milestone 1 — NEXT-SESSION KICKOFF
+# NEXT SESSION — execute kdgame M2.1 (lightmaps). No planning needed.
 
-**Purpose:** start implementing immediately next session. Recon, spec and plan are **done and
-approved** — do NOT re-research, re-recon, or re-plan. Just execute the plan task-by-task.
+**You are on branch `feat/kdgame-m2.1-lightmaps` (cut from `main` @ M2 merge `eef32c7`).** Everything
+below is decided. Do NOT re-plan or re-recon — just execute.
 
 ## Paste this as the first message next session
+> Continue the kdgame port on branch `feat/kdgame-m2.1-lightmaps`. Recon + plan are done (do NOT re-plan
+> or re-recon). Execute `docs/superpowers/plans/2026-07-28-kdgame-m2.1-lightmaps.md` with
+> `superpowers:executing-plans`, starting at Chunk 1 Task 1 Step 1 (the per-shape TexCoord2 decision
+> gate). T7 drive is mounted at /Volumes/T7/Games/ParadiseCrackedRemaster.
 
-> Continue the kdgame port on branch `feat/kdgame`. Recon + spec + plan are already approved (do NOT
-> re-plan or re-recon). Execute `docs/superpowers/plans/2026-07-24-kdgame-boot-menu-milestone.md`
-> **subagent-driven** (superpowers:subagent-driven-development), starting at Task 0.1, one task at a
-> time with a review between tasks. Game dir = `/Volumes/T7/Games/ParadiseCrackedRemaster` (export
-> `KDR_GAME_DIR`). Answer in Russian.
+## What is already true
+- **M2 (base-texture static level) is DONE, verified, merged & pushed to `main`** (`93978f9..eef32c7`).
+  32-map corpus, shader corpus, offscreen GPU render, byte-exact engine oracles — all green.
+- **M2.1 recon is DONE.** Load-bearing facts decompiled and preserved in `crates/kdgame/recon/raw/`:
+  `sub_41E040.c` (atlas loader), `sub_4B2E00.c` (VShader compile), `sub_418890.c` (geometry consumer),
+  `sub_40EF70.c` (44-byte vertex reader). Summary in memory `kdr-lightmap-format`.
 
-## The three approved artifacts (read these, nothing else needed to start)
-- **Plan (execute this):** `docs/superpowers/plans/2026-07-24-kdgame-boot-menu-milestone.md`
-- **Spec (design rationale):** `docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md`
-- **Recon (boot subsystem facts):** `crates/kdgame/recon/RECON.md` (+ `recon/raw/` decompiles)
+## The three grounded facts you build on
+1. **Atlas:** each `.mllev` embeds ONE `1024×1024×24bpp RGB` lightmap at `root/general/lightmap/dat`
+   (16-byte header `u32 w,h,bpp,size` + `w·h·3` RGB). M2 records-but-skips it. Gated by
+   `system.video.lightmaps` (default 1).
+2. **Lightmap UVs are a per-vertex SECOND UV set (UV1)** — NOT generated/planar/tcGen. The engine's
+   `general/basis` render vertex is 44 bytes: `pos[12]+normal[12]+color[4]+UV0[8]+UV1[8]`.
+3. **Blend = `base × light × 2`** (base stage `ONE ZERO`, lightmap stage `DST_COLOR SRC_COLOR`).
 
-## Preconditions (verify once, up front)
+## Execute this, in order
+**Plan: `docs/superpowers/plans/2026-07-28-kdgame-m2.1-lightmaps.md` — follow Chunk 1 → 4 (TDD,
+checkbox tracking).**
+
+**START HERE — Chunk 1, Task 1, Step 1 (the one decision gate):** with the drive mounted, empirically
+count `[Vis.Channel<TexCoord2>]` channels **per `[Vis.Shape]`** across all 32 shipped maps (the recon
+only compared totals). Then branch:
+- If any shape owns TWO `TexCoord2` → that second set is the lightmap UV → plumb through `vis_mesh`
+  (`mesh.rs:~222` currently lets a 2nd same-type channel overwrite — keep both) → `RenderPiece.lightmap_uv`.
+- If every shape has exactly ONE `TexCoord2` → the lightmap UV lives only in the 44-byte `general/basis`
+  stream the port does not yet read → **STOP and present the two smallest-boundary options to the user**
+  (add a `general/basis` reader vs. accept no lightmap UV). Do not code around it.
+
+Then Chunk 2 (decode atlas → RGBA in `document.rs`), Chunk 3 (GPU: 2nd texture + `@location(2) lm_uv` +
+WGSL `base.rgb * lm.rgb * 2.0`, base-only fallback when config off / no atlas / no lm_uv — mirror M2's
+zero-fill hardening), Chunk 4 (32-map corpus + native visual gate + docs + finish-branch → merge to main).
+
+## Guardrails (unchanged from M2)
+Base × lightmap × 2 ONLY. No alpha/blend beyond it, no reflection/multipass/animated UV/rgbGen, no
+dynamic lights, no sky, no entity animation, no `.grid` collision. If the lightmap path seems to need
+one, stop and ask.
+
+## Verify commands (drive mounted)
 ```bash
-cd /Users/petrpopov/Developer/projects/main/kdr
-git checkout feat/kdgame          # branch already has recon+spec+plan committed
-git log --oneline -3              # expect: plan (1633634), spec (76c4c16) on top
-source ~/.cargo/env               # cargo toolchain
-cargo build --workspace           # baseline: current tree builds green
+export PATH="$HOME/.cargo/bin:$PATH"
+export KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster
+export KDR_MAPS=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps
+cargo test --workspace && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house   # visual gate
 ```
-- **Game data present:** `/Volumes/T7/Games/ParadiseCrackedRemaster` mounted (maps/scripts/videos).
-  All tests are env-gated on it and skip cleanly if absent, but the manual smoke needs it.
-- **ffmpeg for the offline transcode** (Task 6.1, one-time): `brew install ffmpeg`, then
-  `GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster tools/transcode_videos.sh` — writes
-  `.h264`/`.ogg` beside the `.bik`s. ffmpeg is a **dev tool only**; never a game dependency. Assets
-  (incl. transcodes) are **never committed**.
-
-## Execution mode
-**Subagent-driven (recommended).** Per task: dispatch a fresh subagent with the task's steps, then a
-two-stage review (spec-compliance + quality) before the next task, per
-`superpowers:subagent-driven-development`. Inline batch execution (`superpowers:executing-plans`) is
-the alternative if preferred.
-
-## Task order (from the plan — do not reorder)
-- **Phase 0** 0.1–0.2: scaffold `crates/kdgame` (lib) + `crates/video` + `skin_ui::scene` (Scene/FrameSource).
-- **Phase 1–4** (platform-free core, full code in plan, pure TDD): `cli` → `config` → `menu` (TSV) → `boot` (FSM).
-- **Phase 5** 5.1–5.2: `skin_ui` — extract `create_gfx()`, add `run_scenes()` (generic Scene driver).
-- **Phase 6** 6.1–6.2: `video` crate — transcode script; `Openh264Source` (Annex-B → RGBA). **Highest
-  risk** — do the openh264 spike (6.2 Step 1) FIRST; fallback documented in the plan + divergences.
-- **Phase 7** 7.1–7.6: `VideoWidget` (skin_ui) → `instance` → `Assets` → `FilmScene` → `MenuScene` →
-  `shell::app::run` wired into the `kdr` binary (`crates/game`).
-- **Phase 8** 8.1–8.3: golden TSV/config + build_smoke + deferred visual gate + portmap/divergences/
-  README + `HANDOFF.md`/`docs/current.md` + finish branch.
-
-## Load-bearing facts (so nothing gets re-derived)
-- **kdgame = library crate**; the existing `crates/game` (`kdr` binary, launched by `startup`) becomes
-  a thin `kdgame::run()`. Keep the binary name `kdr`.
-- **Strategy:** walking skeleton — this milestone ends with a **runnable `kdr`** that boots → films →
-  main menu on real data. Gameplay is Milestone 2 (the `game` button logs "would load h_house").
-- **Graphics:** winit + wgpu via `skin_ui`; every Scene renders an 800×600 `Canvas`, presented through
-  the existing transparent-window path. Window is 800×600 (hardcoded in the original).
-- **Video:** offline `.bik`→H.264 Annex-B (`.h264`) + Vorbis (`.ogg`); runtime = `openh264` (video) +
-  `symphonia` (audio) behind `skin_ui::scene::FrameSource`. No MP4/AAC container work on desktop.
-- **Boot flow (recon-pinned):** single-instance lock → load `system.cfg` (dotted keys
-  `system.video.*`) → films `pub_logo→mist_logo→intro` (skip on `-nointro`/`-nofilms`/any input) →
-  if `-level`/`-load` → into-game (stub) else main menu. Native flags `-nointro/-nofilms/-fs/-level/
-  -load` + custom `-windowed/-config/-console`.
-- **Menu is data:** `interface/*.txt` are tab-separated tables (header + widget rows); `core::menu`
-  parses them; `MenuScene` maps them to `skin_ui` Hotspots + VideoWidgets. Main menu buttons:
-  game/options/cinematic/credits/exit.
-- **`core` is `#![forbid(unsafe_code)]`** and tests on macOS with no GPU/window/codec deps.
-- **Run it:** `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game`
-  (`... -- -nointro` to skip straight to the menu).
-
-## Definition of done (spec §9 / plan Phase 8)
-`cargo test --workspace` green (no engine regression) · `fmt`/`clippy -D warnings` clean · golden
-TSV/config + build_smoke pass on real data · manual smoke shows films + interactive menu · deferred
-visual gate present (skips w/o reference) · portmap/KNOWN_DIVERGENCES/README written ·
-`HANDOFF.md`/`docs/current.md` updated · branch finished.
+Next milestone after M2.1 = **M2.2** (alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`).

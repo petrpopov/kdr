@@ -1,11 +1,13 @@
 //! CPU-first level loading and the direct-wgpu game scene.
 
 use super::assets::{AssetError, DecodedTexture};
+use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
 use super::gpu::{GpuError, GpuLevel, PreparedLevel};
 use super::shader::{ShaderError, ShaderFile};
 use super::trace::{LevelTrace, LevelTraceError};
+use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -13,12 +15,13 @@ use skin_ui::scene::{
     CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
     UiWheelDelta,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
+use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::geometry::{mat_mul, obb_from_points, obb_transform, obb_union, Obb3};
-use vis_mesh::RenderMesh;
+use vis_mesh::{RenderMesh, RenderPiece};
 use winit::keyboard::KeyCode;
 
 /// A contextual failure while constructing CPU-only data for a level scene.
@@ -26,9 +29,17 @@ use winit::keyboard::KeyCode;
 pub enum GameLoadError {
     Asset(AssetError),
     Document(LevelError),
-    Shader { level: String, source: ShaderError },
+    Shader {
+        level: String,
+        source: ShaderError,
+    },
     Prepare(GpuError),
     Trace(LevelTraceError),
+    /// A `general/basis` section with more vertices than a `u16` index can address. No shipped map
+    /// comes close (33500 is the corpus maximum), so this guards modded data rather than truncating.
+    BasisTooManyVertices {
+        vertices: usize,
+    },
 }
 
 impl fmt::Display for GameLoadError {
@@ -41,6 +52,11 @@ impl fmt::Display for GameLoadError {
             }
             Self::Prepare(error) => write!(formatter, "level render preparation failed: {error}"),
             Self::Trace(error) => write!(formatter, "level trace construction failed: {error}"),
+            Self::BasisTooManyVertices { vertices } => write!(
+                formatter,
+                "general/basis has {vertices} vertices, beyond the {} a u16 index can address",
+                u16::MAX
+            ),
         }
     }
 }
@@ -53,6 +69,7 @@ impl std::error::Error for GameLoadError {
             Self::Shader { source, .. } => Some(source),
             Self::Prepare(error) => Some(error),
             Self::Trace(error) => Some(error),
+            Self::BasisTooManyVertices { .. } => None,
         }
     }
 }
@@ -164,11 +181,60 @@ impl GameScene {
         load_trace
             .stage("ld_loadlevelgeom")
             .map_err(GameLoadError::Trace)?;
-        let mut assembly = assemble_static_level(
-            &assets,
-            project_static_and_placed_meshes(&document),
-            &shader,
-        )?;
+        // Render from `general/basis` — the stream the original itself renders — and fall back to
+        // the MASCEV04 floor repositories only for a document that declares no such section. The
+        // repositories keep decoding either way: they still feed tracing and the corpus gate.
+        let (geometry_source, pieces, bounds) = match document.basis.as_ref() {
+            Some(basis) => {
+                // `general/basis` supersedes the floor-basis repositories, but NOT the placed
+                // objects: the original loads those from a separate section (step 13) and draws
+                // them on top of the world geometry.
+                let objects = project_placed_objects(&document);
+                let bounds = objects.iter().fold(basis_bounds(basis), |bounds, render| {
+                    obb_union(&bounds, &render.bounds)
+                });
+                let mut pieces = project_basis_geometry(basis)?;
+                pieces.extend(objects.into_iter().flat_map(|render| render.pieces));
+                ("general/basis", pieces, bounds)
+            }
+            None => {
+                let renders = project_static_and_placed_meshes(&document);
+                let bounds = renders.iter().fold(Obb3::empty(), |bounds, render| {
+                    obb_union(&bounds, &render.bounds)
+                });
+                let pieces = renders
+                    .into_iter()
+                    .flat_map(|render| render.pieces)
+                    .collect();
+                ("transient/floors", pieces, bounds)
+            }
+        };
+        // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
+        // does; with it off, or on a map that ships none, the base-only pipeline runs.
+        let lightmaps_enabled = SystemConfig::load(&assets.base).video().lightmaps;
+        let lightmap_summary;
+        let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
+            (true, Some(atlas)) => {
+                lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
+                if let Some(bogus) = atlas.declared_size_mismatch {
+                    diagnostics.insert(format!(
+                        "lightmap header declares size {bogus} but the dimensions require \
+                         {}; using the dimensions",
+                        atlas.rgba.len() / 4 * 3
+                    ));
+                }
+                Some(atlas.clone().into_texture().map_err(GameLoadError::Asset)?)
+            }
+            (false, Some(_)) => {
+                lightmap_summary = "off".to_owned();
+                None
+            }
+            (_, None) => {
+                lightmap_summary = "none".to_owned();
+                None
+            }
+        };
+        let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader, lightmap)?;
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -186,7 +252,7 @@ impl GameScene {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
         eprintln!(
-            "kdr level {level_name}: static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -258,6 +324,17 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh>
             .saturating_add(document.object_placements.len()),
     );
     renders.extend(document.static_meshes.iter().map(|mesh| mesh.render_mesh()));
+    renders.extend(project_placed_objects(document));
+    renders
+}
+
+/// Just the placed object instances, without the floor-basis repositories.
+///
+/// The original loads world geometry (`general/basis`, step 7) and objects (step 13) from separate
+/// sections, so rendering from `general/basis` must still draw these on top; the floor-basis
+/// repositories are the part `general/basis` supersedes.
+fn project_placed_objects(document: &LevelDocument) -> Vec<RenderMesh> {
+    let mut renders = Vec::with_capacity(document.object_placements.len());
     for placement in &document.object_placements {
         // `LevelDocument` bounds-checks the index while parsing.  Keep this defensive guard so a
         // manually assembled public document cannot make scene projection panic.
@@ -278,6 +355,109 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh>
     }
     renders
 }
+
+/// Projects the level's `general/basis` geometry into renderer-neutral pieces, one per material.
+///
+/// This is the stream the original renders from (load step 7, `sub_418890`), and unlike the
+/// `MASCEV04` floor repositories it carries a second (lightmap) UV set. Positions are already in
+/// world space, so every piece's transform is the identity.
+///
+/// Faces are grouped by their name-table material because the renderer binds one base texture per
+/// draw. Indices are remapped per group, which also keeps each group's vertex count inside `u16`:
+/// the largest shipped map has 33500 basis vertices in total.
+fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, GameLoadError> {
+    // Every draw carries u16 indices, so a group's remapped vertex table must fit in u16. Checking
+    // the level total once makes that true for every group. The largest shipped map has 33500.
+    if basis.vertices.len() > usize::from(u16::MAX) {
+        return Err(GameLoadError::BasisTooManyVertices {
+            vertices: basis.vertices.len(),
+        });
+    }
+
+    let mut faces_by_material: BTreeMap<u32, Vec<&BasisFace>> = BTreeMap::new();
+    for face in &basis.faces {
+        faces_by_material
+            .entry(face.material)
+            .or_default()
+            .push(face);
+    }
+
+    // One scratch row reused across groups, reset through `touched` so the cost stays proportional
+    // to the group rather than to the level's whole vertex table.
+    let mut local_of_global = vec![u16::MAX; basis.vertices.len()];
+    let mut touched: Vec<u32> = Vec::new();
+    let mut pieces = Vec::with_capacity(faces_by_material.len());
+
+    for (material, faces) in faces_by_material {
+        let mut indices: Vec<u16> = Vec::with_capacity(faces.len() * 3);
+        let mut global_of_local: Vec<u32> = Vec::new();
+        for face in faces {
+            for global in face.indices {
+                let slot = global as usize;
+                let mut local = local_of_global[slot];
+                if local == u16::MAX {
+                    local = global_of_local.len() as u16;
+                    local_of_global[slot] = local;
+                    global_of_local.push(global);
+                    touched.push(global);
+                }
+                indices.push(local);
+            }
+        }
+        for global in touched.drain(..) {
+            local_of_global[global as usize] = u16::MAX;
+        }
+
+        let mut positions = Vec::with_capacity(global_of_local.len());
+        let mut normals = Vec::with_capacity(global_of_local.len());
+        let mut tex_coords = Vec::with_capacity(global_of_local.len());
+        let mut lightmap_uv = Vec::with_capacity(global_of_local.len());
+        for global in &global_of_local {
+            let vertex = &basis.vertices[*global as usize];
+            positions.push(Point3(vertex.position));
+            normals.push(Vector3(vertex.normal));
+            tex_coords.push(Point2(vertex.uv));
+            lightmap_uv.push(Point2(vertex.lightmap_uv));
+        }
+        let material_name = basis.names.get(material as usize).cloned();
+        pieces.push(RenderPiece {
+            name: material_name
+                .clone()
+                .unwrap_or_else(|| format!("basis_material_{material}")),
+            positions,
+            normals,
+            tex_coords,
+            lightmap_uv,
+            indices,
+            material_name,
+            world: BASIS_WORLD,
+        });
+    }
+    Ok(pieces)
+}
+
+/// The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.
+/// `general/basis` geometry needs no per-piece transform, so the section's own derived bounds
+/// (`sub_418890`'s AABB-expand over face vertices) are already in world space.
+fn basis_bounds(basis: &BasisGeometry) -> Obb3 {
+    let center = [
+        (basis.bounds_min[0] + basis.bounds_max[0]) * 0.5,
+        (basis.bounds_min[1] + basis.bounds_max[1]) * 0.5,
+        (basis.bounds_min[2] + basis.bounds_max[2]) * 0.5,
+    ];
+    let half = [
+        (basis.bounds_max[0] - basis.bounds_min[0]) * 0.5,
+        (basis.bounds_max[1] - basis.bounds_min[1]) * 0.5,
+        (basis.bounds_max[2] - basis.bounds_min[2]) * 0.5,
+    ];
+    Obb3::aabb(center, half)
+}
+
+/// The engine's row-major identity, used as every basis piece's transform: `general/basis`
+/// positions are already in world space.
+const BASIS_WORLD: Matrix3 = Matrix3([
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+]);
 
 fn load_level_shader_or_fallback(
     assets: &Assets,
@@ -301,21 +481,21 @@ fn load_level_shader_or_fallback(
 
 fn assemble_static_level<I>(
     assets: &Assets,
-    render_meshes: I,
+    render_pieces: I,
+    bounds: Obb3,
     shader: &ShaderFile,
+    lightmap: Option<DecodedTexture>,
 ) -> Result<StaticAssembly, GameLoadError>
 where
-    I: IntoIterator<Item = RenderMesh>,
+    I: IntoIterator<Item = RenderPiece>,
 {
     let mut pieces = Vec::new();
-    let mut bounds = Obb3::empty();
     let mut diagnostics = BTreeSet::new();
     let mut material_count = 0_usize;
     let mut fallback_count = 0_usize;
     let mut triangle_count = 0_usize;
-    for render in render_meshes {
-        bounds = obb_union(&bounds, &render.bounds);
-        for piece in render.pieces {
+    {
+        for piece in render_pieces {
             triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
             let material = piece
                 .material_name
@@ -352,7 +532,13 @@ where
             pieces.push((piece, texture_key, texture, uv_scale));
         }
     }
-    let prepared = PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+    let mut prepared =
+        PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+    if let Some(atlas) = lightmap {
+        prepared = prepared
+            .with_lightmap(atlas)
+            .map_err(GameLoadError::Prepare)?;
+    }
     Ok(StaticAssembly {
         prepared,
         diagnostics,
@@ -540,7 +726,7 @@ mod tests {
     use crate::level::document::ObjectPlacement;
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
-    use vis_mesh::{RenderMesh, RenderPiece};
+    use vis_mesh::RenderPiece;
 
     fn identity() -> Matrix3 {
         Matrix3([
@@ -593,6 +779,8 @@ mod tests {
                 shared_mesh_index: 0,
                 world: placement_world,
             }],
+            basis: None,
+            lightmap: None,
             sections: vec![],
             consumed: 0,
         };
@@ -635,6 +823,7 @@ mod tests {
             ],
             normals: Vec::new(),
             tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv: Vec::new(),
             indices: vec![0, 1, 2],
             material_name: Some("missing/material".to_owned()),
             world: Matrix3([
@@ -643,11 +832,10 @@ mod tests {
         };
         let assembly = assemble_static_level(
             &assets,
-            vec![RenderMesh {
-                pieces: vec![piece],
-                bounds: Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
-            }],
+            vec![piece],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
             &ShaderFile::default(),
+            None,
         )
         .expect("missing shader material is a render fallback");
 

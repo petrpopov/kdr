@@ -16,6 +16,8 @@ struct DrawUniform {
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
+    // GpuVertex always carries the second (lightmap) UV set; this base-only pipeline ignores it.
+    @location(2) lm_uv: vec2<f32>,
 };
 
 struct VertexOutput {

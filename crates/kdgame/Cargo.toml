@@ -23,4 +23,6 @@ winit.workspace = true
 pollster.workspace = true
 
 [dev-dependencies]
-# (real-data golden tests read from the game dir; no extra deps)
+# (real-data golden tests read from the game dir)
+# level_capture renders shipped levels offscreen and can dump PNGs for visual inspection.
+png.workspace = true

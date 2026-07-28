@@ -7,6 +7,7 @@ use kdgame::shell::Assets;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use vis_mesh::geometry::transform_point;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
@@ -112,6 +113,101 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             );
         }
 
+        // root/general/basis/dat — the level's primary render geometry and the only stream that
+        // carries a second (lightmap) UV set.  See crates/kdgame/recon/LEVEL-FORMAT.md.
+        let basis = document
+            .basis
+            .as_ref()
+            .unwrap_or_else(|| panic!("{level}: no root/general/basis/dat geometry"));
+        assert!(!basis.names.is_empty(), "{level}: empty basis name table");
+        assert!(!basis.faces.is_empty(), "{level}: no basis faces");
+        assert!(!basis.vertices.is_empty(), "{level}: no basis vertices");
+        for face in &basis.faces {
+            for index in face.indices {
+                assert!(
+                    (index as usize) < basis.vertices.len(),
+                    "{level}: basis face index {index} outside {} vertices",
+                    basis.vertices.len()
+                );
+            }
+            assert!(
+                basis.material_name(face).is_some(),
+                "{level}: basis face material {} outside {} names",
+                face.material,
+                basis.names.len()
+            );
+        }
+        let mut lightmap_uv_in_unit_range = true;
+        for vertex in &basis.vertices {
+            assert!(
+                finite(&vertex.position) && finite(&vertex.normal),
+                "{level}: non-finite basis vertex"
+            );
+            // Non-finite UVs are sanitized to zero by the reader (26 of 32 shipped maps carry
+            // some in their lightmap UVs), so nothing non-finite may survive into the geometry.
+            assert!(
+                finite(&vertex.uv) && finite(&vertex.lightmap_uv),
+                "{level}: non-finite basis UV survived sanitizing"
+            );
+            lightmap_uv_in_unit_range &= vertex
+                .lightmap_uv
+                .iter()
+                .all(|value| (0.0..=1.0).contains(value));
+        }
+        assert!(
+            finite(&basis.bounds_min) && finite(&basis.bounds_max),
+            "{level}: non-finite basis bounds"
+        );
+        println!(
+            "map={level} basis_names={} basis_faces={} basis_verts={} basis_trailer={} lm_uv_unit={lightmap_uv_in_unit_range} sanitized_uv={} sanitized_lm_uv={} basis_min={:?} basis_max={:?}",
+            basis.names.len(),
+            basis.faces.len(),
+            basis.vertices.len(),
+            basis.trailer_bytes,
+            basis.sanitized_uvs,
+            basis.sanitized_lightmap_uvs,
+            basis.bounds_min,
+            basis.bounds_max,
+        );
+
+        // root/general/lightmap/dat — the baked atlas every shipped map embeds.
+        let lightmap = document
+            .lightmap
+            .as_ref()
+            .unwrap_or_else(|| panic!("{level}: no root/general/lightmap/dat atlas"));
+        assert_eq!(
+            (lightmap.width, lightmap.height),
+            (1024, 1024),
+            "{level}: unexpected lightmap atlas dimensions"
+        );
+        assert_eq!(
+            lightmap.rgba.len(),
+            1024 * 1024 * 4,
+            "{level}: lightmap atlas buffer does not match its dimensions"
+        );
+        assert!(
+            lightmap.rgba.chunks_exact(4).all(|texel| texel[3] == 255),
+            "{level}: lightmap atlas alpha must be opaque"
+        );
+        // A baked atlas is not a flat fill; if it were, the multiply would be a no-op.
+        let distinct = lightmap
+            .rgba
+            .chunks_exact(4)
+            .map(|texel| [texel[0], texel[1], texel[2]])
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(
+            distinct.len() > 16,
+            "{level}: lightmap atlas has only {} distinct colors",
+            distinct.len()
+        );
+        println!(
+            "map={level} lightmap={}x{} distinct_colors={} declared_size_mismatch={:?}",
+            lightmap.width,
+            lightmap.height,
+            distinct.len(),
+            lightmap.declared_size_mismatch,
+        );
+
         let mut source_pieces = 0usize;
         let mut source_triangles = 0usize;
         for mesh in &document.static_meshes {
@@ -203,6 +299,49 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             !prepared.draws.is_empty(),
             "{level}: no prepared draw packets"
         );
+        // Orientation guard. World geometry comes from general/basis while placed objects come
+        // from shared repositories carrying their own rest pose, so the two must agree on world
+        // space. A component-order slip in the rest-rotation quaternion previously mirrored the
+        // repositories on Y and Z, putting essentially every object a level-width outside the
+        // world. Checked as a fraction rather than as absolute bounds because designers do park
+        // the odd unused prop far off-map (gigamarket has exactly one, at x = -386).
+        // The floor repositories hold the same geometry as general/basis, so projecting them
+        // through their rest pose must land on the basis world. That pins the rest-rotation
+        // quaternion decode: reading its stream order as (x,y,z,w) rather than (w,x,y,z) turns
+        // every node's identity rotation into a 180-degree turn about X, mirroring Y and Z.
+        if let Some(basis) = document.basis.as_ref() {
+            let mut posed_min = [f32::MAX; 3];
+            let mut posed_max = [f32::MIN; 3];
+            for mesh in &document.static_meshes {
+                for piece in mesh.render_mesh().pieces {
+                    for position in &piece.positions {
+                        let posed = transform_point(*position, &piece.world);
+                        for axis in 0..3 {
+                            posed_min[axis] = posed_min[axis].min(posed.0[axis]);
+                            posed_max[axis] = posed_max[axis].max(posed.0[axis]);
+                        }
+                    }
+                }
+            }
+            for axis in 0..3 {
+                let span = (basis.bounds_max[axis] - basis.bounds_min[axis])
+                    .abs()
+                    .max(1.0);
+                let tolerance = span * 0.01;
+                assert!(
+                    (posed_min[axis] - basis.bounds_min[axis]).abs() <= tolerance
+                        && (posed_max[axis] - basis.bounds_max[axis]).abs() <= tolerance,
+                    "{level}: posed floor repositories span [{}, {}] on axis {axis} but \
+                     general/basis spans [{}, {}] -- the two containers hold the same geometry, \
+                     so a mismatch means the rest pose is being decoded wrong",
+                    posed_min[axis],
+                    posed_max[axis],
+                    basis.bounds_min[axis],
+                    basis.bounds_max[axis],
+                );
+            }
+        }
+
         let fallback_draws = prepared
             .draws
             .iter()
