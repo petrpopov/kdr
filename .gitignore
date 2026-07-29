@@ -43,3 +43,10 @@ scratch/
 # Frida spike/capture venv (module-local, e.g. Options/faithful/oracle/.venv-frida) — not tracked
 .venv-frida/
 /target
+
+# recon_index.py corpus (tools/recon_index.py + docs/04-recon-corpus.md) lives OUTSIDE
+# the repo by default (~/.cache/kdr-recon or $KDR_RECON_CACHE) — this is defense-in-depth
+# in case --cache-root is ever pointed inside the repo by mistake (corpus + persisted
+# IDA .i64/.idb can be 100s of MB, must never be committed).
+/kdr-recon-cache/
+/.kdr-recon-cache/
