@@ -675,6 +675,43 @@ convention -- see `level/wave.rs`'s own doc comment for the specific "do not fix
   307200 pixels changed, bounding box `(182,183)-(427,332)`) -- every other existing capture/corpus
   test continues to pin `0.0` explicitly, so none of them became non-deterministic by this change.
 
+## M2.7 items 3-4 (batching/culling measurement + the pixel-fidelity gate)
+
+Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.7-quality.md`.
+
+- **Item 3 (batching/culling): measured, found not to matter at this scale, and nothing was
+  added.** A new GPU-device-independent `gpu.rs::frame_submission_stats` mirrors `GpuLevel::render`
+  /`draw_order`'s exact bucketing, back-to-front sort, and per-stage `PipelineKey`/texture
+  resolution over a `PreparedLevel` alone (no `wgpu::Device`), so it runs in the CPU-only
+  `level_corpus.rs` gate across all 32 shipped maps at each map's own default camera. Measured:
+  **12410 total `draw_indexed` calls across the whole 32-map corpus, 854 at the heaviest single map
+  (`final`)** -- both draw-call counts and per-material state changes were already near their
+  theoretical ceiling for this data (`pipeline_switches=628`/`texture_switches=729` out of 854 draw
+  calls at `final`, i.e. the opaque bucket is already close to "every draw switches state" because
+  it is grouped by material insertion order, not sorted by pipeline). A real GPU timing measurement
+  (`level_capture.rs::heaviest_map_render_time_is_far_under_frame_budget`, 20 samples after 3
+  warmup iterations, `final`'s 854 draw calls, each sample including full CPU encode + GPU execute
+  via a blocking `device.poll(Wait)`, Apple Metal adapter) measured **mean 2.696ms, min 2.135ms, max
+  3.540ms per frame** -- roughly a sixth of a 60fps (16.6ms) frame budget, on the corpus's own
+  worst-case map, with per-frame blocking waits a real windowed loop would not even pay. Per the
+  plan's own explicit instruction ("if the numbers show it does not matter at this scale, say so
+  and stop"): **no frustum culling, no draw sorting/batching by pipeline or texture, and no other
+  machinery was added.** The existing correctness properties (transparent bucket stays sorted
+  back-to-front, the skybox stays camera-centered and unculled, per-floor visibility and per-asset
+  front face) are all unchanged, since `draw_order`/`render` themselves were not touched -- only a
+  read-only measurement function was added alongside them.
+- **Item 4 (the pixel-fidelity gate): still blocked, one bounded attempt made, honestly deferred.**
+  See `oracle/DEFERRED-PIXEL-GATE.md` for the full writeup (mirrors `crates/vis_mesh/oracle/
+  DEFERRED-ORACLE.md`'s convention). Summary: both `kdgame.exe` (KDR) and the stock ВЗ:ПИ 1.64
+  `polmis.exe` were tried under Parallels; **both crash identically** (same `0xc0000005` access
+  violation, same fault offset `0x001231ea`, same `2015-06-28` PE time stamp) when launched
+  non-interactively, which is new evidence that the crash is shared stock-engine behavior and not
+  something KDR's password patch introduced -- but the identical crash also means **no reference
+  frame was obtained, and the gate remains deferred, not fabricated.** An interactive (session-1)
+  confirmation attempt was blocked by this session's own permission system (the standard
+  scheduled-task technique for that was treated as an unauthorized persistence mechanism); this is
+  recorded as the concrete next step rather than worked around.
+
 ## M2 static-level renderer boundaries
 - **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the
   implementation, its two documented assumptions, and the visual check performed.
@@ -686,8 +723,8 @@ convention -- see `level/wave.rs`'s own doc comment for the specific "do not fix
   `CreateVertexBuffer`/FVF call site is located, per `ANIMATION-AND-COLOR.md` Q2's concrete next
   step.**
 - **Per-asset front face and mipmaps/filtering are done (M2.7 items 1-2, see the section above).
-  Batching/culling optimization and the pixel-fidelity gate remain open.** **Destination: M2.7
-  items 3-4.**
+  Batching/culling was measured and deliberately left alone (M2.7 item 3 -- see the section above);
+  the pixel-fidelity gate remains deferred (M2.7 item 4, `oracle/DEFERRED-PIXEL-GATE.md`).**
 - **Objects/entities, skeletons, and animation are inactive.** Their archive sections are retained
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**

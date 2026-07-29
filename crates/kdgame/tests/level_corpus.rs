@@ -2,7 +2,7 @@
 //! discovered at runtime and is never copied into this repository.
 
 use kdgame::level::document::LevelDocument;
-use kdgame::level::gpu::Floor;
+use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::{AlphaGen, RgbGen};
 use kdgame::shell::Assets;
@@ -73,6 +73,14 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     let mut total_color_animated_draws = 0usize;
     let mut total_uv_animated_draws = 0usize;
     let mut total_zbias_draws = 0usize;
+    // M2.7 item 3: measurement-first batching/culling numbers (draw calls, pipeline switches,
+    // bind-group/texture switches) at each map's own default (bounds-framing) camera, summed and
+    // maxed across the whole corpus. See the M2.7 report for what this was used to decide.
+    let mut total_draw_calls = 0usize;
+    let mut total_pipeline_switches = 0usize;
+    let mut total_texture_switches = 0usize;
+    let mut max_draw_calls = 0usize;
+    let mut max_draw_calls_map = String::new();
 
     for path in files {
         let level = path
@@ -381,6 +389,26 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
 
+        // M2.7 item 3: measurement-first batching/culling numbers, at this level's own default
+        // camera (the same bounds-framing pose `level_capture.rs` uses when no `KDR_CAPTURE_POSE`
+        // is set), GPU-device-independent (`frame_submission_stats` mirrors `GpuLevel::render`'s
+        // own draw order/pipeline-key/texture resolution without needing a `wgpu::Device`).
+        let submission = frame_submission_stats(prepared, scene.camera(), FloorVisibility::All);
+        total_draw_calls += submission.draw_calls;
+        total_pipeline_switches += submission.pipeline_switches;
+        total_texture_switches += submission.texture_switches;
+        if submission.draw_calls > max_draw_calls {
+            max_draw_calls = submission.draw_calls;
+            max_draw_calls_map = level.to_owned();
+        }
+        println!(
+            "map={level} visible_draws={} draw_calls={} pipeline_switches={} texture_switches={}",
+            submission.visible_draws,
+            submission.draw_calls,
+            submission.pipeline_switches,
+            submission.texture_switches,
+        );
+
         // M2.4: per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
         // a material used on both floors becomes two draws; count that too so a regression that
         // silently folds floors back together (or splits everything unconditionally) shows up as
@@ -477,6 +505,12 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     println!(
         "level_corpus maps=32 total_color_animated_draws={total_color_animated_draws} \
          total_uv_animated_draws={total_uv_animated_draws} total_zbias_draws={total_zbias_draws}",
+    );
+    println!(
+        "level_corpus maps=32 total_draw_calls={total_draw_calls} \
+         total_pipeline_switches={total_pipeline_switches} \
+         total_texture_switches={total_texture_switches} \
+         max_draw_calls={max_draw_calls} max_draw_calls_map={max_draw_calls_map}",
     );
 
     let missing_textures = assets.drain_missing_texture_diagnostics();

@@ -31,6 +31,30 @@ pre-load exception/crash, not Frida availability. No JSONL trace is committed an
 `KDR_ORIGINAL_LEVEL_TRACE` remains optional until an authentic normal level load can emit all eight
 stage callbacks.
 
+**2026-07-29 (M2.7 item 4 bounded re-attempt).** Tried again, widened to both engine copies (they
+are byte-identical, `CLAUDE.md`'s diff finding) since the earlier attempts above only tried the KDR
+copy. Non-interactive Parallels launch (`prlctl exec`, session 0/SYSTEM, no interactive desktop)
+of a `\\Mac\Home`-shared copy of each exe:
+
+- `polmis.exe` (stock ВЗ:ПИ 1.64, `/Volumes/T7/Games/PowerOfLawMissions`) and `kdgame.exe` (KDR)
+  **crash identically**: Windows Error Reporting logged `Exception code: 0xc0000005`,
+  `Fault offset: 0x001231ea`, module time stamp `0x55901c15` (`2015-06-28 16:08:53` UTC -- the same
+  build date `CLAUDE.md`'s PE-timestamp diff already established independently) for BOTH binaries,
+  byte-for-byte the same signature.
+- No `report.html`/`*.log`/`spawnerr.log` anywhere in the exe directory, `%APPDATA%`, or `%TEMP%`.
+- Local `idalib` recon (no VM access needed) resolved the fault to `sub_5231E0` (VA `0x5231ea`,
+  image base `0x400000` read directly from the PE header): a small STL-container-lookup helper,
+  faulting on its very first dereference (`v7 = **v3;`) -- the shape of a null/uninitialized
+  container read, not a data-content bug.
+- A concrete, plausible, but **unconfirmed** hypothesis (the missing
+  `HKLM\SOFTWARE\MiST land\PowerOfLawMissions` install-registry key `crates/startup`'s own recon
+  already found the launcher checks) and the one remaining test that would separate "genuine
+  stock-1.64 bootstrap bug" from "cannot run outside an interactive session at all" (a real
+  session-1 launch) both require actions this session's own permission system declined as outside
+  a read-only "check whether it reproduces" bounded attempt -- see `../DEFERRED-PIXEL-GATE.md` for
+  the full writeup and what would unblock it. All local scratch copies used for this attempt were
+  deleted afterward; nothing proprietary was committed.
+
 ## Structural 32-map oracle
 
 Command (the mounted proprietary corpus stays outside the checkout):

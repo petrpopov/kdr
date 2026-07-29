@@ -2116,6 +2116,105 @@ impl GpuLevel {
     }
 }
 
+/// M2.7 item 3 (batching/culling), measurement side. What one call to [`GpuLevel::render`] would
+/// actually submit for a given camera pose and [`FloorVisibility`]: how many `draw_indexed` calls
+/// go out, and how many times consecutive calls in `render`'s own submission order (opaque bucket
+/// in material-grouped order, then the transparent bucket back-to-front) rebind a different
+/// [`PipelineKey`] or a different base-texture bind group. This mirrors `draw_order`'s
+/// bucketing/sort and `create_draw`/`pipeline_key_for_stage`'s per-stage key/texture resolution
+/// exactly, but needs only a [`PreparedLevel`] -- no `wgpu::Device`, no [`GpuLevel`] -- so it can
+/// run in a CPU-only test across the real 32-map corpus instead of only the handful of maps the
+/// GPU-backed capture tests cover. See the M2.7 report for what this measured and why (or why not)
+/// anything was built on top of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FrameSubmissionStats {
+    /// [`PreparedDraw`]s that pass the `floors` filter (opaque + transparent buckets combined).
+    pub visible_draws: usize,
+    /// Individual `draw_indexed` calls: one per stage of each visible draw.
+    pub draw_calls: usize,
+    /// How many of the `draw_calls.saturating_sub(1)` consecutive pairs, in submission order, bind
+    /// a different [`PipelineKey`] than the one before it.
+    pub pipeline_switches: usize,
+    /// How many of the same consecutive pairs bind a different base-texture bind group (texture
+    /// index + wrap/clamp choice).
+    pub texture_switches: usize,
+}
+
+#[must_use]
+pub fn frame_submission_stats(
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    floors: FloorVisibility,
+) -> FrameSubmissionStats {
+    let ground_floor = prepared
+        .draws
+        .iter()
+        .filter_map(|draw| match draw.floor {
+            Floor::Numbered(number) => Some(number),
+            Floor::Unassigned | Floor::Sky => None,
+        })
+        .min();
+    let floor_visible = |floor: Floor| match (floors, floor) {
+        (FloorVisibility::All, _) | (_, Floor::Unassigned | Floor::Sky) => true,
+        (FloorVisibility::GroundOnly, Floor::Numbered(number)) => Some(number) == ground_floor,
+    };
+    let lightmapped = prepared.lightmap.is_some();
+    let camera_position = camera.position();
+    let mut opaque = Vec::with_capacity(prepared.draws.len());
+    let mut transparent: Vec<(usize, f32)> = Vec::new();
+    for (index, draw) in prepared.draws.iter().enumerate() {
+        if !floor_visible(draw.floor) {
+            continue;
+        }
+        if draw_is_transparent(&draw.state, &draw.stages) {
+            let model = Mat4::from_cols_array(&draw.model);
+            let centroid = Vec3::from_array(draw.centroid);
+            let world_centroid = model.transform_point3(centroid);
+            transparent.push((index, world_centroid.distance_squared(camera_position)));
+        } else {
+            opaque.push(index);
+        }
+    }
+    transparent.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    let order = opaque
+        .into_iter()
+        .chain(transparent.into_iter().map(|(index, _)| index));
+
+    let mut stats = FrameSubmissionStats::default();
+    let mut previous: Option<(PipelineKey, usize, bool)> = None;
+    for index in order {
+        let draw = &prepared.draws[index];
+        stats.visible_draws += 1;
+        let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
+        let front_face = effective_front_face(draw.floor, draw.polarity);
+        for stage in &draw.stages {
+            let key = pipeline_key_for_stage(
+                stage,
+                draw.folds_lightmap,
+                lightmapped,
+                cull,
+                front_face,
+                draw.floor,
+            );
+            let (texture_index, clamp) = match stage.source {
+                StageSource::Texture(texture_index) => (texture_index, stage.clamp),
+                StageSource::Lightmap => (draw.texture, false),
+            };
+            if let Some((previous_key, previous_texture, previous_clamp)) = previous {
+                if previous_key != key {
+                    stats.pipeline_switches += 1;
+                }
+                if previous_texture != texture_index || previous_clamp != clamp {
+                    stats.texture_switches += 1;
+                }
+            }
+            previous = Some((key, texture_index, clamp));
+            stats.draw_calls += 1;
+        }
+    }
+    stats
+}
+
 struct Layouts {
     camera: wgpu::BindGroupLayout,
     texture: wgpu::BindGroupLayout,

@@ -7,7 +7,9 @@
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{FloorVisibility, GpuLevel, GpuStats, PreparedLevel};
+use kdgame::level::gpu::{
+    frame_submission_stats, FloorVisibility, GpuLevel, GpuStats, PreparedLevel,
+};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
 use kdgame::shell::Assets;
@@ -15,6 +17,7 @@ use skin_ui::scene::GpuFrame;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
@@ -445,5 +448,127 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
         "{level}: rendering at clock={clock_a} and clock={clock_b} produced byte-identical \
          images -- expected at least one animated material (tcMod rotate/scroll, rgbGen/alphaGen \
          wave) to visibly differ"
+    );
+}
+
+/// M2.7 item 3 (batching/culling) measurement: how long `GpuLevel::render` actually takes on real
+/// hardware, on the heaviest map in the 32-map corpus by draw-call count
+/// (`level_corpus.rs`'s `max_draw_calls_map`, measured separately as `final`, 854 `draw_indexed`
+/// calls at its own default camera). One `GpuLevel` is created once, then `render` is called
+/// repeatedly on fresh encoders and the queue is drained (`device.poll(Wait)`) after each submit,
+/// so each sample's wall time is CPU command recording plus actual GPU execution of that one
+/// frame -- not just encoding. No PNG readback is included (a real windowed frame does not read
+/// back either), so this is a closer proxy to real frame cost than `render_level`'s capture path.
+/// This does not assert a tight budget (frame cost is hardware-dependent and this is a measurement,
+/// not a portable gate) -- only that it stays far below any plausible frame budget, so a genuine
+/// regression (e.g. an accidental O(n^2) submission bug) would still fail loudly.
+#[test]
+fn heaviest_map_render_time_is_far_under_frame_budget() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+
+    let level = "final";
+    let assets = Rc::new(Assets::new(base));
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame-time-color"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+
+    let mut create_encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut create_encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    queue.submit([create_encoder.finish()]);
+    device.poll(wgpu::Maintain::Wait);
+
+    const WARMUP: usize = 3;
+    const SAMPLES: usize = 20;
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for iteration in 0..(WARMUP + SAMPLES) {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let start = Instant::now();
+        {
+            let mut frame = GpuFrame {
+                device: &device,
+                queue: &queue,
+                encoder: &mut encoder,
+                color: &view,
+                format: FORMAT,
+                width: WIDTH,
+                height: HEIGHT,
+            };
+            gpu.render(&mut frame, prepared, &camera, FloorVisibility::All, 0.0)
+                .expect("render");
+        }
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::Maintain::Wait);
+        let elapsed = start.elapsed();
+        if iteration >= WARMUP {
+            samples.push(elapsed);
+        }
+    }
+
+    let total: std::time::Duration = samples.iter().sum();
+    let mean = total / samples.len() as u32;
+    let min = samples.iter().min().copied().unwrap_or_default();
+    let max = samples.iter().max().copied().unwrap_or_default();
+    let stats = gpu.stats();
+    let submission = frame_submission_stats(prepared, &camera, FloorVisibility::All);
+    println!(
+        "frame_time level={level} prepared_draws={} draw_calls={} pipeline_switches={} \
+         texture_switches={} live_pipelines={} samples={} mean_ms={:.3} min_ms={:.3} max_ms={:.3}",
+        prepared.draws.len(),
+        submission.draw_calls,
+        submission.pipeline_switches,
+        submission.texture_switches,
+        stats.live_pipelines,
+        samples.len(),
+        mean.as_secs_f64() * 1000.0,
+        min.as_secs_f64() * 1000.0,
+        max.as_secs_f64() * 1000.0,
+    );
+    // A generous sanity bound, not a tuned performance budget (measurement-first, per the plan):
+    // catches a gross regression (e.g. a submission-cost blowup) without asserting a portable
+    // frame-time target on unknown CI hardware. The observed numbers belong in the M2.7 report,
+    // not in this assertion.
+    assert!(
+        mean.as_secs_f64() < 0.5,
+        "{level}: mean render() time {:.3}ms is unexpectedly high for {} draw calls",
+        mean.as_secs_f64() * 1000.0,
+        submission.draw_calls
     );
 }
