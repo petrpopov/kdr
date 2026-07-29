@@ -24,7 +24,20 @@ pub struct VideoConfig {
     /// multiplied over the base texture. `sub_4908A0` defaults it to 1, and `sub_4B2E00` drops the
     /// `map $lightmap` shader stage when it is 0.
     pub lightmaps: bool,
+    /// `system.video.gamma` — the exponent of the whole-screen hardware gamma ramp the original
+    /// uploads via `IDirectDrawGammaControl::SetGammaRamp` once per apply (recon
+    /// `LIGHTING-AND-GAMMA.md` Q2, `sub_4ACDA0` @ `0x4acda0`, default `sub_48FFC0("system.video.gamma",
+    /// 1061997773 /* = 0.8f */)`). Already clamped to `[GAMMA_MIN, GAMMA_MAX]` here, exactly as
+    /// `sub_4ACDA0` clamps its `a3` argument before storing it into `dword_6F3640`, so every other
+    /// reader of this field can use it directly as the ramp exponent's denominator.
+    pub gamma: f32,
 }
+
+/// `sub_4ACDA0`'s clamp on the config value, applied before it is ever used as the ramp exponent's
+/// denominator (`dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`).
+pub const GAMMA_MIN: f32 = 0.5;
+pub const GAMMA_MAX: f32 = 6.0;
+
 impl Default for VideoConfig {
     fn default() -> Self {
         // Faithful boot defaults: windowed 800×600 @ 32bpp (resolution is hardcoded 800×600 in
@@ -37,6 +50,7 @@ impl Default for VideoConfig {
             windowed: true,
             triple: false,
             lightmaps: true,
+            gamma: 0.8,
         }
     }
 }
@@ -73,6 +87,9 @@ impl SystemConfig {
     pub fn get_bool(&self, key: &str) -> Option<bool> {
         self.get_int(key).map(|n| n != 0)
     }
+    pub fn get_float(&self, key: &str) -> Option<f32> {
+        self.get_str(key).and_then(|s| s.parse().ok())
+    }
 
     pub fn video(&self) -> VideoConfig {
         let d = VideoConfig::default();
@@ -86,6 +103,10 @@ impl SystemConfig {
             lightmaps: self
                 .get_bool("system.video.lightmaps")
                 .unwrap_or(d.lightmaps),
+            gamma: self
+                .get_float("system.video.gamma")
+                .unwrap_or(d.gamma)
+                .clamp(GAMMA_MIN, GAMMA_MAX),
         }
     }
 }
@@ -139,6 +160,30 @@ system.sound.volume 100
         let v = SystemConfig::parse("").video();
         assert_eq!(v.bpp, 32); // default
         assert!(v.windowed); // default windowed
+        assert_eq!(v.gamma, 0.8); // sub_48FFC0("system.video.gamma", 1061997773 /* 0.8f */)
+    }
+    #[test]
+    fn gamma_default_and_clamp() {
+        // sub_4ACDA0 @ 0x4acda0: dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3).
+        assert_eq!(SystemConfig::parse(SAMPLE).video().gamma, 0.8);
+        assert_eq!(
+            SystemConfig::parse("system.video.gamma 0.1\n")
+                .video()
+                .gamma,
+            0.5
+        );
+        assert_eq!(
+            SystemConfig::parse("system.video.gamma 12.0\n")
+                .video()
+                .gamma,
+            6.0
+        );
+        assert_eq!(
+            SystemConfig::parse("system.video.gamma 2.0\n")
+                .video()
+                .gamma,
+            2.0
+        );
     }
     #[test]
     fn ignores_blank_and_comment_lines() {

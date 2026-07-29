@@ -136,6 +136,11 @@ pub struct GameScene {
     /// elapsed time in `tick`; [`Self::set_clock_seconds`] lets a test/capture pin it to an exact
     /// value instead, so animation stays deterministic wherever determinism is required.
     clock_seconds: f32,
+    /// `system.video.gamma`, already clamped (`VideoConfig::gamma`) -- the present/blit pass's
+    /// whole-frame tone-curve exponent (recon `LIGHTING-AND-GAMMA.md` Q2). Read once at load time,
+    /// the same way `lightmaps_enabled` above is; [`Self::set_gamma`] lets a capture/test override
+    /// it, matching the pattern [`Self::set_clock_seconds`] already established.
+    gamma: f32,
 }
 
 struct StaticAssembly {
@@ -239,7 +244,8 @@ impl GameScene {
         };
         // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
         // does; with it off, or on a map that ships none, the base-only pipeline runs.
-        let lightmaps_enabled = SystemConfig::load(&assets.base).video().lightmaps;
+        let video_config = SystemConfig::load(&assets.base).video();
+        let lightmaps_enabled = video_config.lightmaps;
         let lightmap_summary;
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
@@ -327,6 +333,7 @@ impl GameScene {
             load_trace: load_trace.clone(),
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
+            gamma: video_config.gamma,
         })
     }
 
@@ -342,6 +349,21 @@ impl GameScene {
     /// calls this before rendering, rather than relying on real wall-clock time or a global default.
     pub fn set_clock_seconds(&mut self, seconds: f32) {
         self.clock_seconds = seconds;
+    }
+
+    /// The current `system.video.gamma`, already clamped. See [`Self::set_gamma`].
+    #[must_use]
+    pub fn gamma(&self) -> f32 {
+        self.gamma
+    }
+
+    /// Overrides the loaded `system.video.gamma` value (already clamped by the caller, or left
+    /// unclamped to exercise the shader's own `pow(x, 1/gamma)` at an out-of-range exponent --
+    /// this setter does not re-clamp, matching [`Self::set_clock_seconds`]'s "caller controls it
+    /// exactly" contract). Used by capture/tests that need a specific gamma sweep value rather
+    /// than whatever `system.cfg` happens to say.
+    pub fn set_gamma(&mut self, gamma: f32) {
+        self.gamma = gamma;
     }
 
     #[must_use]
@@ -913,6 +935,7 @@ impl GpuScene for GameScene {
                 &self.camera,
                 self.floor_visibility,
                 self.clock_seconds,
+                self.gamma,
             ) {
                 self.gpu_failure(error, frame);
             }

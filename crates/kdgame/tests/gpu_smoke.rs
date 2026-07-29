@@ -428,7 +428,7 @@ fn render_with_floors(
             width,
             height,
         };
-        gpu.render(&mut frame, prepared, camera, floors, 0.0)
+        gpu.render(&mut frame, prepared, camera, floors, 0.0, 1.0)
             .unwrap();
     }
     let bytes_per_row = 256;
@@ -1409,7 +1409,7 @@ fn assert_resource_mismatch(
         height: 64,
     };
     assert!(matches!(
-        gpu.render(&mut frame, prepared, camera, FloorVisibility::All, 0.0),
+        gpu.render(&mut frame, prepared, camera, FloorVisibility::All, 0.0, 1.0),
         Err(kdgame::level::gpu::GpuError::ResourceMismatch)
     ));
 }

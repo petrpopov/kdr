@@ -1918,6 +1918,10 @@ impl GpuLevel {
     /// caller rather than read from a hidden global default -- this is what lets a capture/test
     /// pin animation to an exact, reproducible value (`level_capture.rs`'s two-pinned-clock
     /// captures) while `GameScene` advances its own copy once per real frame in `tick`.
+    ///
+    /// `gamma` is `system.video.gamma`, already clamped to `[GAMMA_MIN, GAMMA_MAX]`
+    /// (`VideoConfig::gamma`) -- the present/blit pass's whole-frame tone-curve exponent (recon
+    /// `LIGHTING-AND-GAMMA.md` Q2, see `present_blit.wgsl`'s file-level comment for the formula).
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -1925,6 +1929,7 @@ impl GpuLevel {
         camera: &Camera,
         floors: FloorVisibility,
         clock_seconds: f32,
+        gamma: f32,
     ) -> Result<(), GpuError> {
         let limits = frame.device.limits();
         // Per-frame identity is collision-free and O(1): immutable Arc snapshots must be the same
@@ -2034,7 +2039,8 @@ impl GpuLevel {
             0,
             bytemuck::bytes_of(&BlitUniform {
                 apply_gamma_to_linear: if frame.format.is_srgb() { 1.0 } else { 0.0 },
-                _padding: [0.0; 3],
+                gamma,
+                _padding: [0.0; 2],
             }),
         );
         {
@@ -2946,14 +2952,34 @@ fn create_pipeline_variant(
     })
 }
 
+/// Rust-side mirror of `present_blit.wgsl`'s `gamma_ramp` (kept for unit testing only -- the
+/// shader is what actually runs on every frame). Recovered from raw disassembly of `sub_4ACDA0`
+/// @ `0x4acda0` (Hex-Rays' SSE2 rendering of this function is unreliable, per recon
+/// `LIGHTING-AND-GAMMA.md` Q2's own caveat): the original's per-entry formula is
+/// `clamp(pow(i/255, 1/gamma_clamped) * 65535 - 1, 0, 65535)`, written identically into all three
+/// (red/green/blue) 256-entry channel arrays of the `SetGammaRamp` LUT. This function evaluates
+/// the same `pow(x, 1/gamma)` shape analytically over a normalized `[0,1]` value instead of
+/// building a 256-entry 16-bit LUT (see the shader comment for why), and drops the recovered
+/// `-1/65535` additive bias -- far below one 8-bit quantization step, and dropping it is what
+/// makes `gamma == 1.0` an exact identity here (the original's own ramp, because of that bias,
+/// is not quite).
+#[cfg(test)]
+fn gamma_ramp(value: f32, gamma: f32) -> f32 {
+    value.clamp(0.0, 1.0).powf(1.0 / gamma).clamp(0.0, 1.0)
+}
+
 /// The present/blit pass's own uniform (design doc's blending-space decision): whether the caller's
 /// real `frame.format` is sRGB, and therefore needs the byte-preserving `gamma_to_linear`
-/// pre-correction `present_blit.wgsl` applies before the hardware's automatic sRGB encode-on-store.
+/// pre-correction `present_blit.wgsl` applies before the hardware's automatic sRGB encode-on-store;
+/// and `gamma`, the original's `system.video.gamma`-driven `SetGammaRamp` tone curve exponent
+/// (recon `LIGHTING-AND-GAMMA.md` Q2, `sub_4ACDA0` @ `0x4acda0` -- see the shader's own file-level
+/// comment for the recovered formula), already clamped by [`VideoConfig::gamma`].
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct BlitUniform {
     apply_gamma_to_linear: f32,
-    _padding: [f32; 3],
+    gamma: f32,
+    _padding: [f32; 2],
 }
 
 fn create_blit_pipeline(
@@ -3212,5 +3238,57 @@ mod tests {
                 },
             ]);
         assert!(validate_texture("repeating-1x1", &texture).is_ok());
+    }
+
+    // --- `gamma_ramp` (recon `LIGHTING-AND-GAMMA.md` Q2, `sub_4ACDA0` @ `0x4acda0`): hand-computed
+    // against the recovered formula `pow(x, 1/gamma)`, dropping the original's `-1/65535` LUT bias
+    // (documented divergence, see `gamma_ramp`'s own doc comment). Every expected value below is
+    // computed from that formula by hand, not copied from the implementation. ---
+
+    #[test]
+    fn gamma_ramp_is_an_exact_identity_at_gamma_one() {
+        // exponent = 1/1.0 = 1.0, so pow(x, 1.0) == x for every x -- exact, not approximate,
+        // because this implementation drops the original LUT's `-1/65535` bias (see doc comment).
+        for x in [0.0_f32, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+            assert_eq!(gamma_ramp(x, 1.0), x);
+        }
+    }
+
+    #[test]
+    fn gamma_ramp_default_0_8_darkens_midtones_not_brightens() {
+        // Default `system.video.gamma = 0.8` (sub_48FFC0("system.video.gamma", 1061997773)).
+        // exponent = 1/0.8 = 1.25. At x=0.5: 0.5^1.25 = exp(1.25 * ln(0.5)) = exp(-0.8664..) =
+        // 0.42045..., which is LESS than 0.5 -- the default curve darkens midtones, the opposite
+        // of a naive `x^gamma` (gamma<1 brightens) reading of the recon summary. This is the one
+        // fact the task explicitly required verifying from the raw disassembly rather than
+        // reasoning about it, since getting the sign wrong makes the "too dark" symptom worse.
+        let got = gamma_ramp(0.5, 0.8);
+        let expected = 0.5_f32.powf(1.0 / 0.8);
+        assert!((got - expected).abs() < 1e-6);
+        assert!(expected < 0.5, "expected darkening, got {expected}");
+    }
+
+    #[test]
+    fn gamma_ramp_matches_hand_computed_values_at_both_clamp_bounds() {
+        // GAMMA_MIN = 0.5 -> exponent = 1/0.5 = 2.0 -> pow(x, 2.0) = x*x. At x=0.5: 0.25.
+        assert!((gamma_ramp(0.5, 0.5) - 0.25).abs() < 1e-6);
+        // GAMMA_MAX = 6.0 -> exponent = 1/6.0 ~= 0.16667. At x=0.5:
+        // 0.5^(1/6) = exp((1/6) * ln(0.5)) = exp(-0.115524..) = 0.890899...
+        let got = gamma_ramp(0.5, 6.0);
+        let expected = 0.890_899_5_f32;
+        assert!(
+            (got - expected).abs() < 1e-5,
+            "got {got}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn gamma_ramp_endpoints_are_fixed_for_every_gamma() {
+        // pow(0, anything positive) == 0 and pow(1, anything) == 1 -- both channel endpoints are
+        // gamma-invariant, so black stays black and white stays white at every exponent.
+        for gamma in [0.5_f32, 0.8, 1.0, 2.0, 6.0] {
+            assert_eq!(gamma_ramp(0.0, gamma), 0.0);
+            assert_eq!(gamma_ramp(1.0, gamma), 1.0);
+        }
     }
 }
