@@ -7,6 +7,7 @@
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
 use super::shader::{BlendFactor, BlendMode, CullMode, MaterialState};
+use super::winding::{vote_front_face_polarity, FrontFacePolarity};
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -137,6 +138,12 @@ pub struct PreparedStage {
     /// [`StageSource::Lightmap`] in the shipped corpus (`$lightmap` and `tcGen reflection` never
     /// co-occur in one stage, `SHADER-CORPUS-CENSUS.md` §4/§5) or with `clamp`.
     pub reflection: bool,
+    /// `nomipmap` (M2.7 item 2): upload a single mip level for [`Self::source`]'s texture instead
+    /// of a chain. Meaningless for a [`StageSource::Lightmap`] stage (the atlas is always a single
+    /// level, no material drives it). When two stages of a level disagree on this for the SAME
+    /// underlying texture (a shipped corpus rarity, if it occurs at all), `GpuLevel::create`
+    /// resolves it by "any consumer says `nomipmap`" -- see its own texture-upload code.
+    pub no_mipmap: bool,
 }
 
 /// One resolved multipass stage input to [`PreparedLevel::from_multistage_pieces`]. Texture
@@ -152,6 +159,8 @@ pub struct StageInput<S: AsRef<str>> {
     pub clamp: bool,
     /// `tcGen reflection` (design doc §5, Task 6): see [`PreparedStage::reflection`].
     pub reflection: bool,
+    /// `nomipmap` (M2.7 item 2): see [`PreparedStage::no_mipmap`].
+    pub no_mipmap: bool,
 }
 
 /// The texture half of a [`StageInput`].
@@ -205,6 +214,19 @@ pub struct PreparedDraw {
     /// `$lightmap` stage is drawn as its own ordinary blended pass instead). [`GpuLevel`] uses this
     /// to pick which compiled shader a draw's stage(s) render with.
     pub folds_lightmap: bool,
+    /// This draw's own [`FrontFacePolarity`] (M2.7 item 1), majority-voted once here over the
+    /// piece's own LOCAL-space triangles (`prepare_geometry`, before `model` is applied -- same
+    /// space `SHADER-RENDER-STATE.md`'s winding measurement used). Meaningful only for
+    /// [`Floor::Unassigned`] draws; [`effective_cull`]/[`effective_front_face`] ignore it for
+    /// [`Floor::Numbered`]/[`Floor::Sky`], which have their own settled/don't-care conventions.
+    /// Computed once per piece at prepare time (not per frame); recomputed once per placement
+    /// instance of a shared-mesh asset rather than cached across placements -- a deliberate
+    /// simplification, since every placement of the same shared-mesh asset carries byte-identical
+    /// LOCAL-space geometry (`scene.rs`'s `project_placed_objects` only ever rewrites `piece.world`,
+    /// never `positions`/`normals`/`indices`), so the vote is idempotent across placements and the
+    /// whole shipped corpus (134774 object triangles) is cheap enough to vote over at prepare time
+    /// without a cross-placement cache.
+    pub polarity: FrontFacePolarity,
 }
 
 /// GPU-independent level data, safe to prepare before a device exists.
@@ -462,6 +484,7 @@ impl PreparedLevel {
                     depth_equal: input.depth_equal,
                     clamp: input.clamp,
                     reflection: input.reflection,
+                    no_mipmap: input.no_mipmap,
                 });
             }
             // Design doc §2: every stage after the first has ZWRITEENABLE forced off, overriding
@@ -491,6 +514,7 @@ impl PreparedLevel {
                 floor,
                 stages,
                 folds_lightmap: false,
+                polarity: geometry.polarity,
             });
         }
         let prepared = Self {
@@ -672,6 +696,7 @@ struct PreparedGeometry {
     indices: Vec<u16>,
     model: [f32; 16],
     centroid: [f32; 3],
+    polarity: FrontFacePolarity,
 }
 
 fn prepare_draw(
@@ -707,8 +732,10 @@ fn prepare_draw(
             // stage (`ShaderStage::base_material`/`base_score` both reject one outright), so the
             // legacy single-stage path's one stage is never a reflection stage.
             reflection: false,
+            no_mipmap: state.no_mipmap,
         }],
         folds_lightmap: true,
+        polarity: geometry.polarity,
     })
 }
 
@@ -729,6 +756,13 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
+    // M2.7 item 1: voted once here, in the piece's own LOCAL space (positions/normals BEFORE
+    // `model` is applied) -- exactly the space `SHADER-RENDER-STATE.md`'s winding measurement
+    // used. Meaningless for `general/basis` geometry (`Floor::Numbered`, whose own convention is
+    // already settled and left untouched), but computed uniformly for every piece since this
+    // function does not see the caller's `floor` tag -- `effective_cull`/`effective_front_face`
+    // are what actually gate its use to `Floor::Unassigned`.
+    let polarity = vote_front_face_polarity(&piece.positions, &piece.normals, &piece.indices);
     // Local-space centroid (mean vertex position), before `model` is applied. A piece with no
     // vertices has none to average, so it falls back to the origin -- and unlike a non-empty piece
     // with a bad index, this does NOT get rejected below: zero indices trivially satisfies both the
@@ -820,19 +854,33 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
         indices: piece.indices,
         model,
         centroid,
+        polarity,
     })
 }
 
 fn validate_texture(key: &str, texture: &DecodedTexture) -> Result<(), GpuError> {
-    let expected = usize::try_from(u64::from(texture.width) * u64::from(texture.height))
+    validate_rgba_dims(key, texture.width, texture.height, texture.rgba.len())?;
+    // M2.7 item 2: a shipped DDS mip chain's extra levels get the same dimension/byte-length
+    // check as level 0 -- `Assets::texture_rgba` already validates these at decode time, but
+    // `DecodedTexture` is a public type any caller can construct directly, so this is re-checked
+    // here too (the same defense-in-depth this function already gave level 0).
+    for (index, mip) in texture.shipped_mips.iter().enumerate() {
+        let mip_key = format!("{key} (shipped mip {})", index + 1);
+        validate_rgba_dims(&mip_key, mip.width, mip.height, mip.rgba.len())?;
+    }
+    Ok(())
+}
+
+fn validate_rgba_dims(key: &str, width: u32, height: u32, rgba_len: usize) -> Result<(), GpuError> {
+    let expected = usize::try_from(u64::from(width) * u64::from(height))
         .ok()
         .and_then(|pixels| pixels.checked_mul(4));
-    if texture.width == 0 || texture.height == 0 || expected != Some(texture.rgba.len()) {
+    if width == 0 || height == 0 || expected != Some(rgba_len) {
         return Err(GpuError::InvalidTexture {
             key: key.to_owned(),
-            width: texture.width,
-            height: texture.height,
-            rgba_len: texture.rgba.len(),
+            width,
+            height,
+            rgba_len,
         });
     }
     Ok(())
@@ -1149,12 +1197,15 @@ enum ShaderKind {
 /// (design doc §3); `trans`/`nonsolid`/`clamp` never reach the pipeline (`clamp` selects a bind
 /// group instead, design doc §4). Folds [`BlendMode::ModulateOpaqueFallback`] into
 /// [`PipelineBlend::Opaque`] since the legacy single-stage path draws it opaque (design doc §2's
-/// deliberate exception).
+/// deliberate exception). `front_face` (M2.7 item 1) varies per draw's [`FrontFacePolarity`] for
+/// [`Floor::Unassigned`] draws -- unlike every other field here, it is not fixed for the whole
+/// render pass anymore; see [`effective_front_face`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PipelineKey {
     shader: ShaderKind,
     blend: PipelineBlend,
     cull: CullMode,
+    front_face: wgpu::FrontFace,
     depth_write: bool,
     depth_equal: bool,
 }
@@ -1219,6 +1270,7 @@ fn pipeline_key_for_stage(
     folds_lightmap: bool,
     lightmap_present: bool,
     cull: CullMode,
+    front_face: wgpu::FrontFace,
     floor: Floor,
 ) -> PipelineKey {
     PipelineKey {
@@ -1230,6 +1282,7 @@ fn pipeline_key_for_stage(
         ),
         blend: pipeline_blend(stage.blend),
         cull,
+        front_face,
         depth_write: stage.depth_write && floor != Floor::Sky,
         depth_equal: stage.depth_equal,
     }
@@ -1237,23 +1290,75 @@ fn pipeline_key_for_stage(
 
 /// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement (M2.2 A1) covers only
 /// `general/basis` triangles -- [`Floor::Numbered`] draws -- and settles `front_face: Cw` there,
-/// decisively (98.46% one-sided). The same measurement re-run over placed-object geometry
-/// ([`Floor::Unassigned`]: static object instances and shared-mesh placements, per [`Floor`]'s own
-/// doc comment) comes out 80.4% / 19.4%, short of the plan's 90/10 gate. Grouping those triangles by
-/// the sign of their placement's model-matrix determinant (mirrored vs. not, see the recon doc's
-/// "Object geometry" section for the measurement) does not rescue it either: mirrored placements are
-/// a negligible sliver of all object triangles, and the *unmirrored* group alone still reproduces
-/// almost the same 82/18 split -- so there is no single winding, per-mirror or otherwise, this port
-/// can honestly apply to object geometry yet. Forcing `Cw` there would render roughly 1 in 5 object
-/// triangles (crates, furniture, foliage) inside-out. The honest, conservative choice: honor a
-/// material's `cull back`/`cull front` only on the geometry the measurement actually covers, and
-/// leave every [`Floor::Unassigned`] draw two-sided regardless of what its material says, until a
-/// later milestone re-measures winding per-mesh instead of per-corpus.
-fn effective_cull(cull: CullMode, floor: Floor) -> CullMode {
+/// decisively (98.46% one-sided). M2.2/M2.6 re-ran the same measurement over placed-object
+/// geometry ([`Floor::Unassigned`]) in aggregate and got 80.4% / 19.4%, short of the plan's 90/10
+/// gate, and forced `CullMode::None` there unconditionally rather than risk rendering 1 in 5
+/// object triangles inside-out under one global `front_face`.
+///
+/// The recon doc's "Object-mesh winding — second measurement round" (M2.7) found that aggregate
+/// figure is not per-triangle noise: it is bimodal **per shared-mesh asset** (99.82% of connected
+/// components have zero internal winding conflicts across their own shared edges), so a per-piece
+/// majority vote is safe where a single global choice was not -- see [`super::winding`]. This
+/// resolves `cull` per draw using that vote ([`PreparedDraw::polarity`], computed once at prepare
+/// time by [`prepare_geometry`]): a majority-polarity [`Floor::Unassigned`] piece now honors its
+/// material's `cull` exactly like `general/basis` does; a [`FrontFacePolarity::Ambiguous`] piece
+/// (the recon doc's ~6.10% mixed bucket -- plausibly intentionally double-sided glass/foliage/decal
+/// geometry) still forces `CullMode::None`, unchanged from M2.2/M2.6. [`Floor::Sky`] is also always
+/// two-sided (its own doc comment): the camera-following cube's winding was never measured and
+/// does not need culling to look right.
+fn effective_cull(cull: CullMode, floor: Floor, polarity: FrontFacePolarity) -> CullMode {
     match floor {
         Floor::Numbered(_) => cull,
-        Floor::Unassigned | Floor::Sky => CullMode::None,
+        Floor::Sky => CullMode::None,
+        Floor::Unassigned => match polarity {
+            FrontFacePolarity::Ambiguous => CullMode::None,
+            FrontFacePolarity::MatchesBasis | FrontFacePolarity::Reversed => cull,
+        },
     }
+}
+
+/// The [`wgpu::FrontFace`] that pairs with [`effective_cull`]'s decision for the same draw.
+/// `general/basis` (`Floor::Numbered`) and [`Floor::Sky`] keep the single `Cw` convention
+/// `SHADER-RENDER-STATE.md`'s "Winding convention" section settled (Sky is always two-sided, so
+/// its front face is a don't-care, fixed at `Cw` only to avoid an extra, meaningless pipeline
+/// permutation). A [`Floor::Unassigned`] piece uses its own [`FrontFacePolarity`]: `MatchesBasis`
+/// means this piece's stored winding agrees with the basis convention (`Cw` is its front face
+/// too); `Reversed` means it consistently disagrees, so `Ccw` is its front face instead --
+/// [`super::winding`]'s own doc comment notes this port cannot tell whether the ~14% "Reversed"
+/// minority's winding or its normals were the original authoring mistake, but it does not need to:
+/// a per-asset polarity flag is enough to choose which of `Cw`/`Ccw` this asset's `cull back`
+/// should mean. `Ambiguous` is paired with `CullMode::None` by [`effective_cull`], so its front
+/// face is a don't-care too -- fixed at `Cw` for the same reason as Sky.
+fn effective_front_face(floor: Floor, polarity: FrontFacePolarity) -> wgpu::FrontFace {
+    match floor {
+        Floor::Numbered(_) | Floor::Sky => wgpu::FrontFace::Cw,
+        Floor::Unassigned => match polarity {
+            FrontFacePolarity::Reversed => wgpu::FrontFace::Ccw,
+            FrontFacePolarity::MatchesBasis | FrontFacePolarity::Ambiguous => wgpu::FrontFace::Cw,
+        },
+    }
+}
+
+/// Per-texture `nomipmap` resolution (M2.7 item 2): `true` at index `i` when ANY stage of ANY
+/// draw that samples `prepared.textures[i]` carries [`PreparedStage::no_mipmap`]. See
+/// [`GpuLevel::create`]'s own call site for why "any consumer says `nomipmap`" is the merge rule.
+/// Indexes defensively (`Vec::get_mut`) rather than assuming every stage's texture index is in
+/// range -- true today ([`PreparedLevel::validate`] already enforces it before this runs), but
+/// this crate stays panic-free on data paths regardless.
+fn texture_no_mipmap_flags(draws: &[PreparedDraw], texture_count: usize) -> Vec<bool> {
+    let mut flags = vec![false; texture_count];
+    for draw in draws {
+        for stage in &draw.stages {
+            if let StageSource::Texture(index) = stage.source {
+                if stage.no_mipmap {
+                    if let Some(flag) = flags.get_mut(index) {
+                        *flag = true;
+                    }
+                }
+            }
+        }
+    }
+    flags
 }
 
 /// Task B6: the transparent (back-to-front) bucket is a real alpha blend on ANY of the draw's
@@ -1291,12 +1396,15 @@ pub struct GpuStats {
     /// Counts whole-cache invalidations (surface format changes), not individual pipelines --
     /// mirrors the pre-M2.2 single-slot semantics this stat had before the cache existed.
     pub pipeline_generation: u64,
-    /// Distinct `(shader, blend, cull, depth_write, depth_compare)` main-pass permutations
-    /// currently built for this level (Task B5). Recon `SHADER-RENDER-STATE.md` predicts well
-    /// under a dozen for the pre-M2.5 single-stage model; M2.5 multipass grows this modestly since
-    /// each stage of a general draw is its own permutation. Does not include the one small
-    /// present/blit pipeline (design doc's blending-space decision), which is keyed only by
-    /// `frame.format` and is not a per-material permutation.
+    /// Distinct `(shader, blend, cull, front_face, depth_write, depth_compare)` main-pass
+    /// permutations currently built for this level (Task B5). Recon `SHADER-RENDER-STATE.md`
+    /// predicts well under a dozen for the pre-M2.5 single-stage model; M2.5 multipass grows this
+    /// modestly since each stage of a general draw is its own permutation, and M2.7 item 1 grows it
+    /// again by up to 2x for levels with both `FrontFacePolarity::MatchesBasis` and `::Reversed`
+    /// placed-object materials (a real map need not hit that worst case -- see the M2.7 report for
+    /// the measured corpus count). Does not include the one small present/blit pipeline (design
+    /// doc's blending-space decision), which is keyed only by `frame.format` and is not a
+    /// per-material permutation.
     pub live_pipelines: u64,
 }
 
@@ -1369,13 +1477,15 @@ impl GpuLevel {
             .draws
             .iter()
             .flat_map(|draw| {
-                let cull = effective_cull(draw.state.cull, draw.floor);
+                let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
+                let front_face = effective_front_face(draw.floor, draw.polarity);
                 draw.stages.iter().map(move |stage| {
                     pipeline_key_for_stage(
                         stage,
                         draw.folds_lightmap,
                         lightmapped,
                         cull,
+                        front_face,
                         draw.floor,
                     )
                 })
@@ -1390,14 +1500,20 @@ impl GpuLevel {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+        // M2.7 item 2: trilinear (linear mag/min, linear between mip levels) -- unlike the
+        // pre-M2.7 point-sampled default, this now actually matters once a base texture can carry
+        // more than one mip level. Nothing here gates on whether THIS PARTICULAR level's textures
+        // ended up with more than one level; a single-level texture (`nomipmap`, or a base with no
+        // mips at all) samples its one level identically whether the descriptor says
+        // `mipmap_filter: Linear` or not, so one sampler pair covers both cases.
         let sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level repeat sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         // Design doc §4: the same texture, addressed with the clamp-to-edge sampler instead of
@@ -1407,9 +1523,9 @@ impl GpuLevel {
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         // The atlas is one packed sheet of per-surface patches, so it must clamp rather than
@@ -1437,14 +1553,25 @@ impl GpuLevel {
             view,
             sampler: &lightmap_sampler,
         });
+        // M2.7 item 2: per-texture `nomipmap` resolution, merged across every stage of every draw
+        // that samples it. "Any consumer says `nomipmap`" wins over "some other consumer of the
+        // same texture doesn't": generating a mip chain the original wouldn't have built is a
+        // bigger deviation than declining to generate one an ordinary user of the same texture
+        // would have been happy to receive anyway. In practice this merge almost never has more
+        // than one voter -- `SHADER-CORPUS-CENSUS.md` counts only 40 `nomipmap` occurrences across
+        // the whole 3603-definition corpus.
+        let no_mipmap_by_texture =
+            texture_no_mipmap_flags(&prepared.draws, prepared.textures.len());
         let textures = prepared
             .textures
             .iter()
-            .map(|texture| {
+            .enumerate()
+            .map(|(index, texture)| {
                 create_texture(
                     frame.device,
                     frame.queue,
                     texture,
+                    no_mipmap_by_texture[index],
                     &sampler,
                     &clamp_sampler,
                     &layouts.texture,
@@ -1849,11 +1976,52 @@ struct LightmapBinding<'a> {
     sampler: &'a wgpu::Sampler,
 }
 
+/// One additional mip level ready to upload: dimensions plus tightly-packed RGBA8 bytes,
+/// regardless of whether it came from a shipped DDS chain or this port's own generated one (M2.7
+/// item 2 -- [`mip_upload_levels`] is what makes the two sources look identical from here on).
+struct MipUploadLevel {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+/// Resolves level 0's mip chain (M2.7 item 2): `nomipmap` uploads a single level; otherwise
+/// prefers `decoded`'s own shipped DDS mip levels over a generated chain where they exist ("prefer
+/// the shipped mips over generated ones where they exist" -- that is what the original loaded);
+/// only generates a chain by hand when there is nothing shipped to use instead. Returns the levels
+/// AFTER level 0 -- `decoded.rgba`/`width`/`height` remain level 0 itself, uploaded separately by
+/// the caller.
+fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Vec<MipUploadLevel> {
+    if no_mipmap {
+        return Vec::new();
+    }
+    if !decoded.shipped_mips.is_empty() {
+        return decoded
+            .shipped_mips
+            .iter()
+            .map(|mip| MipUploadLevel {
+                width: mip.width,
+                height: mip.height,
+                rgba: mip.rgba.clone(),
+            })
+            .collect();
+    }
+    super::mipmap::generate_mip_chain(decoded.width, decoded.height, &decoded.rgba)
+        .into_iter()
+        .map(|mip| MipUploadLevel {
+            width: mip.width,
+            height: mip.height,
+            rgba: mip.rgba,
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn create_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     decoded: &DecodedTexture,
+    no_mipmap: bool,
     sampler: &wgpu::Sampler,
     clamp_sampler: &wgpu::Sampler,
     layout: &wgpu::BindGroupLayout,
@@ -1861,6 +2029,16 @@ fn create_texture(
     lightmap: Option<&LightmapBinding<'_>>,
 ) -> Result<GpuTexture, GpuError> {
     validate_texture_for_limits("GPU texture", decoded, limits)?;
+    let extra_levels = mip_upload_levels(decoded, no_mipmap);
+    let mip_level_count = 1u32
+        .checked_add(u32::try_from(extra_levels.len()).map_err(|_| {
+            GpuError::ArithmeticOverflow {
+                resource: "mip level count",
+            }
+        })?)
+        .ok_or(GpuError::ArithmeticOverflow {
+            resource: "mip level count",
+        })?;
     let bytes_per_row = rgba8_bytes_per_row(decoded.width)?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level RGBA8 texture"),
@@ -1869,12 +2047,15 @@ fn create_texture(
             height: decoded.height,
             depth_or_array_layers: 1,
         },
-        mip_level_count: 1,
+        mip_level_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         // Gamma-encoded 8-bit bytes, kept raw all the way to the (also non-sRGB) intermediate
         // render target -- the blending-space decision this milestone made: the original is a
-        // fixed-function device blending 8-bit gamma-encoded framebuffer bytes directly.
+        // fixed-function device blending 8-bit gamma-encoded framebuffer bytes directly. Every
+        // additional mip level (M2.7 item 2) is uploaded the same way: raw gamma-encoded bytes,
+        // never linearized -- `super::mipmap`'s own doc comment explains why generated levels are
+        // averaged in gamma space, and a shipped DDS level is whatever the file already had.
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
@@ -1898,6 +2079,37 @@ fn create_texture(
             depth_or_array_layers: 1,
         },
     );
+    for (index, level) in extra_levels.iter().enumerate() {
+        // `index + 1` never approaches `u32::MAX` in practice (bounded by `mip_level_count`
+        // above, itself bounded by `MAX_MIP_LEVELS`/a generated chain's `log2` depth), but this
+        // keeps the crate's panic-free-on-data-paths posture instead of an unchecked cast.
+        let mip_level = u32::try_from(index + 1).map_err(|_| GpuError::ArithmeticOverflow {
+            resource: "mip level index",
+        })?;
+        let level_bytes_per_row = rgba8_bytes_per_row(level.width)?;
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &texture,
+                mip_level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &level.rgba,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(level_bytes_per_row),
+                rows_per_image: Some(level.height),
+            },
+            wgpu::Extent3d {
+                width: level.width,
+                height: level.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    // The default view descriptor covers every uploaded mip level (`base_mip_level: 0`,
+    // `mip_level_count: None` = "all remaining"), so the trilinear samplers above can actually
+    // sample across them.
     let view = texture.create_view(&Default::default());
     let build_bind_group = |label: &str, base_sampler: &wgpu::Sampler| {
         let mut entries = vec![
@@ -1999,7 +2211,8 @@ fn create_draw(
         contents: bytemuck::cast_slice(&draw.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
-    let cull = effective_cull(draw.state.cull, draw.floor);
+    let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
+    let front_face = effective_front_face(draw.floor, draw.polarity);
     let mut stages = Vec::with_capacity(draw.stages.len());
     for stage in &draw.stages {
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2050,6 +2263,7 @@ fn create_draw(
                 draw.folds_lightmap,
                 lightmapped,
                 cull,
+                front_face,
                 draw.floor,
             ),
             uniform,
@@ -2191,13 +2405,14 @@ fn build_pipelines(
     pipelines
 }
 
-/// One `(shader, blend, cull, depth_write, depth_compare)` permutation of the level's main pass
-/// (Task B5/M2.5 §1-§3), always targeting the constant [`LEVEL_COLOR_FORMAT`]. Recon
-/// `SHADER-RENDER-STATE.md`'s corpus measurement settles `front_face: Cw` and the two-sided
-/// (`cull_mode: None`) default; `key.cull`/`key.blend` only diverge from that default for an
-/// explicit `cull back` or a real alpha blend on the geometry the measurement covers. `key.cull`
-/// arrives here already resolved by [`effective_cull`], which forces `CullMode::None` for
-/// [`Floor::Unassigned`] draws regardless of their material -- see its doc comment for why.
+/// One `(shader, blend, cull, front_face, depth_write, depth_compare)` permutation of the level's
+/// main pass (Task B5/M2.5 §1-§3, M2.7 item 1), always targeting the constant
+/// [`LEVEL_COLOR_FORMAT`]. Recon `SHADER-RENDER-STATE.md`'s corpus measurement settles
+/// `front_face: Cw` and the two-sided (`cull_mode: None`) default for `general/basis`; `key.cull`
+/// and `key.front_face` arrive here already resolved per draw by [`effective_cull`]/
+/// [`effective_front_face`] -- see their doc comments for how a `Floor::Unassigned` draw's own
+/// [`FrontFacePolarity`] picks `key.front_face`, and how an ambiguous one still lands on
+/// `CullMode::None` regardless of its material.
 fn create_pipeline_variant(
     device: &wgpu::Device,
     shaders: &Shaders<'_>,
@@ -2276,16 +2491,18 @@ fn create_pipeline_variant(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             // Settled by corpus measurement, not lore: `SHADER-RENDER-STATE.md`'s "Winding
-            // convention" section -- but that measurement covers only `general/basis` triangles
-            // (98.46% one-sided there). A `general/basis` triangle viewed from its own stored-normal
+            // convention" section -- a `general/basis` triangle viewed from its own stored-normal
             // outward side is clockwise on screen in this port's actual camera/projection pipeline
-            // 99.998% of the time, so `Cw` is front-facing for that geometry. It is applied to every
-            // draw's pipeline uniformly (there is only one `front_face` per render pass), but
-            // `effective_cull` keeps it from doing anything to placed-object (`Floor::Unassigned`)
-            // draws -- their material's `cull` is forced off before it ever reaches `key.cull` here,
-            // since the same measurement re-run on that geometry misses the plan's 90/10 gate (see
-            // `effective_cull`'s doc comment).
-            front_face: wgpu::FrontFace::Cw,
+            // 99.998% of the time, so `Cw` is front-facing for that geometry, and
+            // `effective_front_face` always resolves `general/basis` (`Floor::Numbered`) draws to
+            // exactly that. Since M2.7 item 1 this is no longer fixed for the whole render pass:
+            // a placed-object (`Floor::Unassigned`) draw's `key.front_face` instead comes from its
+            // own per-asset `FrontFacePolarity` vote (`effective_front_face`'s doc comment) -- the
+            // recon doc's "Object-mesh winding — second measurement round" found the aggregate
+            // 80.4%/19.4% split from `SHADER-RENDER-STATE.md`'s single-pass re-run is actually
+            // bimodal per shared-mesh asset, so a per-draw choice is safe where one global value
+            // was not.
+            front_face: key.front_face,
             cull_mode,
             ..Default::default()
         },

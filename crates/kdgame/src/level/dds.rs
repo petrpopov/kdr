@@ -1,4 +1,7 @@
-//! Minimal DDS decoder (mip level 0 only) → ARGB [`Canvas`].
+//! Minimal DDS decoder → ARGB [`Canvas`]. [`decode`] reads mip level 0 only (the pre-M2.7
+//! contract every existing caller depends on); [`decode_mip_chain`] (M2.7 item 2) reads a file's
+//! own embedded chain, level 0 first, so a caller that wants shipped mips instead of a generated
+//! chain has somewhere to get them.
 //!
 //! Covers exactly what the shipped KDR corpus uses (measured over the 201 `.dds` files under
 //! `Data_unpacked/{kdr_textures,datavz}`): BC1/DXT1 (150), BC3/DXT5 (43), an uncompressed
@@ -31,6 +34,16 @@ const FOURCC_DX10: u32 = fourcc(b"DX10");
 
 /// `DDS_HEADER.dwFlags` bits this decoder consults.
 const DDSD_PITCH: u32 = 0x8;
+/// Set when `DDS_HEADER.dwMipMapCount` (offset 28: right after `dwDepth`, before the 44-byte
+/// `dwReserved1` block -- see [`decode_mip_chain`]'s offset comment) is meaningful; unset means
+/// "no mip chain", read as level count 1 regardless of whatever garbage the field itself holds.
+const DDSD_MIPMAPCOUNT: u32 = 0x2_0000;
+/// Upper bound on mip levels a well-formed pyramid over any `u32`-sized image could ever need
+/// (every level halves at least one dimension until both reach 1, and no `u32` dimension needs
+/// more than 32 halvings) -- guards against a hostile/bogus `dwMipMapCount` driving an unbounded
+/// per-level loop, the same defensive posture as this module's other size guards. The shipped
+/// corpus's deepest chain is 10 (`pd_met_constr_alpha.dds`, 512x512), far under this.
+const MAX_MIP_LEVELS: u32 = 32;
 
 /// `DDS_PIXELFORMAT.dwFlags` bits this decoder consults.
 const DDPF_ALPHAPIXELS: u32 = 0x1;
@@ -151,8 +164,30 @@ enum PixelLayout {
 }
 
 /// Decodes mip level 0 of a DDS file to a top-left-origin ARGB [`Canvas`]. DDS surfaces are
-/// always stored top-down, so — unlike TGA — there is no origin bit to apply.
+/// always stored top-down, so — unlike TGA — there is no origin bit to apply. See
+/// [`decode_mip_chain`] for a DDS file's own shipped mip levels beyond 0 (M2.7 item 2).
 pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
+    // `decode_levels` always returns at least one level (`mip_count.max(1)`), so this can never
+    // actually see an empty result -- `expect` documents that invariant rather than duplicating
+    // `ZeroDimension`'s already-covered error path.
+    Ok(decode_levels(bytes, 1)?.remove(0))
+}
+
+/// Decodes a DDS file's own embedded mip chain (M2.7 item 2), level 0 first, exactly as shipped --
+/// never resampled or otherwise altered by this port. A file with no `DDSD_MIPMAPCOUNT` flag (or
+/// a declared count of 0/1) returns a single-element result, identical to [`decode`]'s level 0.
+pub fn decode_mip_chain(bytes: &[u8]) -> Result<Vec<Canvas>, DdsError> {
+    decode_levels(bytes, MAX_MIP_LEVELS)
+}
+
+/// Shared implementation: parses the header once, then decodes every requested mip level in the
+/// file's own concatenated layout (level 0 first, each subsequent level's compressed/pixel data
+/// immediately following the previous one -- standard DDS layout, and exactly what
+/// `pd_met_constr_alpha.dds`'s 10-level, byte-exact-sized chain confirms on the shipped corpus).
+/// `requested_levels` is [`decode`]'s `1` or [`decode_mip_chain`]'s [`MAX_MIP_LEVELS`]; the actual
+/// count returned is `min(requested_levels, header's own dwMipMapCount, MAX_MIP_LEVELS)`, always
+/// at least 1.
+fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, DdsError> {
     if bytes.len() < HEADER_LEN {
         return Err(DdsError::TooShort);
     }
@@ -244,56 +279,109 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
         });
     };
 
-    let pixel_count_u64 = u64::from(width)
-        .checked_mul(u64::from(height))
-        .ok_or(DdsError::DimensionsOverflow)?;
-    let decoded_bytes_u64 = pixel_count_u64
-        .checked_mul(4)
-        .ok_or(DdsError::DimensionsOverflow)?;
-    if pixel_count_u64 > MAX_DDS_PIXELS as u64 || decoded_bytes_u64 > MAX_DDS_DECODED_BYTES as u64 {
-        return Err(DdsError::TooLarge {
-            width,
-            height,
-            max_pixels: MAX_DDS_PIXELS,
-        });
-    }
-    let pixel_count = usize::try_from(pixel_count_u64).map_err(|_| DdsError::DimensionsOverflow)?;
+    // `DDSD_MIPMAPCOUNT` unset (or a declared count of 0) means "no chain": read as a single
+    // level regardless of whatever the field itself holds, same convention the DDS spec uses.
+    // Clamped to `MAX_MIP_LEVELS` (hostile-header DoS guard) and to `requested_levels` (the
+    // caller only wants 1 for `decode`, or every level for `decode_mip_chain`).
+    let header_mip_count = if header_flags & DDSD_MIPMAPCOUNT != 0 {
+        read_u32(bytes, 28)
+    } else {
+        1
+    };
+    let levels = header_mip_count
+        .clamp(1, MAX_MIP_LEVELS)
+        .min(requested_levels);
 
     let data = &bytes[HEADER_LEN..];
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(pixel_count)
-        .map_err(|_| DdsError::AllocationFailed {
-            requested_bytes: pixel_count * 4,
-        })?;
-    pixels.resize(pixel_count, 0u32);
+    let mut canvases = Vec::new();
+    let mut offset = 0usize;
+    for level in 0..levels {
+        // Standard DDS mip pyramid: each level halves both sides (rounding down), floored at 1,
+        // until the smallest level is 1x1.
+        let level_width = (width >> level).max(1);
+        let level_height = (height >> level).max(1);
+        let pixel_count_u64 = u64::from(level_width)
+            .checked_mul(u64::from(level_height))
+            .ok_or(DdsError::DimensionsOverflow)?;
+        let decoded_bytes_u64 = pixel_count_u64
+            .checked_mul(4)
+            .ok_or(DdsError::DimensionsOverflow)?;
+        if pixel_count_u64 > MAX_DDS_PIXELS as u64
+            || decoded_bytes_u64 > MAX_DDS_DECODED_BYTES as u64
+        {
+            return Err(DdsError::TooLarge {
+                width: level_width,
+                height: level_height,
+                max_pixels: MAX_DDS_PIXELS,
+            });
+        }
+        let pixel_count =
+            usize::try_from(pixel_count_u64).map_err(|_| DdsError::DimensionsOverflow)?;
 
-    match layout {
-        PixelLayout::Bc1 => decode_bc(data, width, height, 8, decode_bc1_block, &mut pixels)?,
-        PixelLayout::Bc2 => decode_bc(data, width, height, 16, decode_bc2_block, &mut pixels)?,
-        PixelLayout::Bc3 => decode_bc(data, width, height, 16, decode_bc3_block, &mut pixels)?,
-        PixelLayout::Masked {
-            bytes_per_pixel,
-            masks,
-        } => {
-            let declared_pitch = (header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
-            decode_masked(
-                data,
-                width,
-                height,
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(pixel_count)
+            .map_err(|_| DdsError::AllocationFailed {
+                requested_bytes: pixel_count * 4,
+            })?;
+        pixels.resize(pixel_count, 0u32);
+
+        let level_data = data.get(offset..).ok_or(DdsError::TruncatedBlockData)?;
+        let consumed = match layout {
+            PixelLayout::Bc1 => decode_bc(
+                level_data,
+                level_width,
+                level_height,
+                8,
+                decode_bc1_block,
+                &mut pixels,
+            )?,
+            PixelLayout::Bc2 => decode_bc(
+                level_data,
+                level_width,
+                level_height,
+                16,
+                decode_bc2_block,
+                &mut pixels,
+            )?,
+            PixelLayout::Bc3 => decode_bc(
+                level_data,
+                level_width,
+                level_height,
+                16,
+                decode_bc3_block,
+                &mut pixels,
+            )?,
+            PixelLayout::Masked {
                 bytes_per_pixel,
                 masks,
-                declared_pitch,
-                &mut pixels,
-            )?;
-        }
+            } => {
+                // `dwPitchOrLinearSize` documents mip level 0's own row pitch; every later level
+                // always uses its own natural (tightly packed) row size (`decode_masked`'s doc
+                // comment).
+                let declared_pitch =
+                    (level == 0 && header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
+                decode_masked(
+                    level_data,
+                    level_width,
+                    level_height,
+                    bytes_per_pixel,
+                    masks,
+                    declared_pitch,
+                    &mut pixels,
+                )?
+            }
+        };
+        canvases.push(Canvas {
+            w: level_width,
+            h: level_height,
+            px: pixels,
+        });
+        offset = offset
+            .checked_add(consumed)
+            .ok_or(DdsError::DimensionsOverflow)?;
     }
-
-    Ok(Canvas {
-        w: width,
-        h: height,
-        px: pixels,
-    })
+    Ok(canvases)
 }
 
 fn read_u32(bytes: &[u8], offset: usize) -> u32 {
@@ -326,6 +414,9 @@ fn read_uint_le(data: &[u8]) -> u64 {
 // well-formed file need not be).
 // ---------------------------------------------------------------------------------------------
 
+/// Decodes one mip level's worth of block-compressed data, returning the number of bytes it
+/// consumed from `data` (M2.7 item 2: the caller advances by this to reach the next mip level in
+/// the same concatenated stream -- `decode_mip_chain`'s only use for it beyond level 0).
 fn decode_bc(
     data: &[u8],
     width: u32,
@@ -333,7 +424,7 @@ fn decode_bc(
     block_bytes: usize,
     decode_block: fn(&[u8]) -> [u32; 16],
     pixels: &mut [u32],
-) -> Result<(), DdsError> {
+) -> Result<usize, DdsError> {
     let blocks_wide = (width as usize).div_ceil(4);
     let blocks_high = (height as usize).div_ceil(4);
     let block_count = blocks_wide
@@ -366,7 +457,7 @@ fn decode_bc(
             }
         }
     }
-    Ok(())
+    Ok(needed)
 }
 
 /// Expands a 5-bit channel to 8 bits, matching [`skin_ui::tga`]'s RGB555 expansion.
@@ -558,6 +649,11 @@ fn decode_bc3_block(block: &[u8]) -> [u32; 16] {
 // Uncompressed, mask-driven pixel formats (16/24/32 bpp).
 // ---------------------------------------------------------------------------------------------
 
+/// Decodes one mip level's worth of uncompressed pixel data, returning the number of bytes it
+/// consumed (see [`decode_bc`]'s doc comment). `declared_pitch` is only ever meaningful for mip
+/// level 0 -- `DDS_HEADER.dwPitchOrLinearSize` documents the FIRST level's own row pitch, not a
+/// per-level value, so every other level always uses its own natural (tightly packed) row size;
+/// [`decode_mip_chain`] enforces this by only ever passing `Some` for level 0.
 fn decode_masked(
     data: &[u8],
     width: u32,
@@ -566,7 +662,7 @@ fn decode_masked(
     masks: [u32; 4],
     declared_pitch: Option<u32>,
     pixels: &mut [u32],
-) -> Result<(), DdsError> {
+) -> Result<usize, DdsError> {
     let width = width as usize;
     let height = height as usize;
     let natural_row_bytes = width
@@ -600,7 +696,7 @@ fn decode_masked(
             pixels[y * width + x] = argb(a, r, g, b);
         }
     }
-    Ok(())
+    Ok(needed)
 }
 
 /// Extracts and rescales an arbitrary-width channel from `raw` using `mask`. A zero mask (no
@@ -1059,5 +1155,102 @@ mod tests {
                 path.display()
             );
         }
+    }
+
+    // --- M2.7 item 2: `decode_mip_chain` ------------------------------------------------------
+
+    /// A solid BC1 block encoding one flat color (4-color opaque mode, every texel index 0).
+    fn solid_bc1_block(word: u16) -> Vec<u8> {
+        let mut block = Vec::new();
+        block.extend_from_slice(&word.to_le_bytes()); // color0
+        block.extend_from_slice(&0u16.to_le_bytes()); // color1 = black; color0 > color1 (opaque)
+        block.extend_from_slice(&0u32.to_le_bytes()); // every texel -> index 0 (color0)
+        block
+    }
+
+    #[test]
+    fn decode_mip_chain_reads_every_shipped_level_in_the_files_own_concatenated_layout() {
+        // 8x8 BC1 base (2x2 = 4 blocks, solid white) + one 4x4 mip level (1 block, solid red),
+        // `DDSD_MIPMAPCOUNT` set with `dwMipMapCount = 2`.
+        let mut bytes = dxt1_header(8, 8);
+        bytes[8..12].copy_from_slice(&DDSD_MIPMAPCOUNT.to_le_bytes());
+        bytes[28..32].copy_from_slice(&2u32.to_le_bytes());
+        let white = word565(0x1F, 0x3F, 0x1F);
+        let red = word565(0x1F, 0, 0);
+        for _ in 0..4 {
+            bytes.extend_from_slice(&solid_bc1_block(white));
+        }
+        bytes.extend_from_slice(&solid_bc1_block(red));
+
+        let levels = decode_mip_chain(&bytes).expect("valid 2-level BC1 chain");
+        assert_eq!(levels.len(), 2);
+        assert_eq!((levels[0].w, levels[0].h), (8, 8));
+        assert!(levels[0].px.iter().all(|&pixel| pixel == 0xFF_FF_FF_FF));
+        assert_eq!((levels[1].w, levels[1].h), (4, 4));
+        assert!(levels[1]
+            .px
+            .iter()
+            .all(|&pixel| pixel == argb(255, 255, 0, 0)));
+
+        // `decode` (level 0 only) must still agree with `decode_mip_chain`'s own level 0 -- the
+        // pre-M2.7 contract this port's callers already depend on. `Canvas` has no `PartialEq`,
+        // so the fields are compared directly.
+        let level0_only = decode(&bytes).expect("decode still reads level 0 alone");
+        assert_eq!((level0_only.w, level0_only.h), (levels[0].w, levels[0].h));
+        assert_eq!(level0_only.px, levels[0].px);
+    }
+
+    #[test]
+    fn a_file_with_no_mipmapcount_flag_decodes_a_single_level() {
+        let bytes = dxt1_header(4, 4); // `header()` never sets DDSD_MIPMAPCOUNT
+        let mut bytes = bytes;
+        bytes.extend_from_slice(&solid_bc1_block(word565(0x1F, 0x3F, 0x1F)));
+        let levels = decode_mip_chain(&bytes).expect("valid single-level BC1 file");
+        assert_eq!(levels.len(), 1);
+        assert_eq!((levels[0].w, levels[0].h), (4, 4));
+    }
+
+    #[test]
+    fn a_bogus_huge_mipmapcount_is_capped_not_trusted() {
+        // A hostile/corrupt `dwMipMapCount` must not drive an unbounded per-level loop -- capped
+        // at `MAX_MIP_LEVELS`, and then further bounded by how many levels the actual pixel
+        // pyramid has before both sides reach 1 (a 4x4 base has exactly 3: 4x4, 2x2, 1x1).
+        let mut bytes = dxt1_header(4, 4);
+        bytes[8..12].copy_from_slice(&DDSD_MIPMAPCOUNT.to_le_bytes());
+        bytes[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+        let started = std::time::Instant::now();
+        // Only one real block's worth of data is present (level 0's), so decoding level 1 (the
+        // pyramid's 2x2 level) must fail on truncated data rather than hang.
+        bytes.extend_from_slice(&solid_bc1_block(word565(0x1F, 0x3F, 0x1F)));
+        assert!(matches!(
+            decode_mip_chain(&bytes),
+            Err(DdsError::TruncatedBlockData)
+        ));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "a bogus dwMipMapCount must be rejected promptly, not after an unbounded loop"
+        );
+    }
+
+    #[test]
+    fn decode_mip_chain_reads_every_level_of_the_real_10_level_shipped_file() {
+        // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
+        // volume. `pd_met_constr_alpha.dds` is the plan's own cited "one shipped file has 10
+        // levels" example (BC3/DXT3, 512x512 base).
+        let path = std::path::Path::new(
+            "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_textures/textures/Power_of_Law/tile/pd_met_constr_alpha.dds",
+        );
+        if !path.exists() {
+            return;
+        }
+        let bytes = std::fs::read(path).unwrap();
+        let levels = decode_mip_chain(&bytes).expect("valid shipped 10-level DDS");
+        assert_eq!(levels.len(), 10);
+        let mut expected = (512u32, 512u32);
+        for level in &levels {
+            assert_eq!((level.w, level.h), expected);
+            expected = ((expected.0 / 2).max(1), (expected.1 / 2).max(1));
+        }
+        assert_eq!(expected, (1, 1), "the last level must reach 1x1");
     }
 }

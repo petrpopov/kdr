@@ -50,6 +50,13 @@ pub struct Directive {
 pub struct BaseMaterial {
     pub texture: String,
     pub uv_scale: [f32; 2],
+    /// `nomipmap` (M2.7 item 2): upload a single mip level for this texture instead of a full
+    /// chain, honored by `gpu.rs`'s texture upload.
+    pub no_mipmap: bool,
+    /// `nopicmip` (M2.7 item 2): a texture-detail-reduction setting recorded here because it is
+    /// read from the same stage directive, but this port has no equivalent knob -- parsed and
+    /// deliberately inert, never consulted by `gpu.rs`.
+    pub no_picmip: bool,
 }
 
 /// What a [`RenderStage`] samples: a named texture, or the level's baked lightmap atlas (design
@@ -92,6 +99,10 @@ pub struct RenderStage {
     /// with [`TcGen::Reflection`] in the shipped corpus (`SHADER-CORPUS-CENSUS.md` §4).
     pub clamp: bool,
     pub tcgen: TcGen,
+    /// `nomipmap` (M2.7 item 2): see [`BaseMaterial::no_mipmap`].
+    pub no_mipmap: bool,
+    /// `nopicmip` (M2.7 item 2): see [`BaseMaterial::no_picmip`] -- parsed, deliberately inert.
+    pub no_picmip: bool,
 }
 
 /// A material's full ordered list of renderable stages (design doc §1). Stages with no texture
@@ -222,6 +233,14 @@ pub struct MaterialState {
     /// `surfaceparam nonsolid`, material level. A trace flag, not a render flag (design doc §7) —
     /// recorded here only because it is read from the same material-level directives.
     pub nonsolid: bool,
+    /// `nomipmap` on the selected base stage (M2.7 item 2): upload a single mip level for this
+    /// texture instead of a full chain. See [`BaseMaterial::no_mipmap`] -- this mirrors it for the
+    /// legacy single-stage/folded path, which resolves a texture from `MaterialState` rather than
+    /// a [`RenderStage`].
+    pub no_mipmap: bool,
+    /// `nopicmip` on the selected base stage (M2.7 item 2): parsed, deliberately inert. See
+    /// [`BaseMaterial::no_picmip`].
+    pub no_picmip: bool,
     /// Which of the fields above fell back to a conservative default because the source directive
     /// was present but this milestone could not classify its argument(s) — as opposed to falling
     /// back because the directive was simply absent, or because it was the genuine engine default
@@ -266,6 +285,8 @@ impl Default for MaterialState {
             lightmapped: true,
             trans: false,
             nonsolid: false,
+            no_mipmap: false,
+            no_picmip: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     }
@@ -397,6 +418,17 @@ impl ShaderDef {
             },
         );
         let (cull, cull_unmodeled) = self.cull();
+        // M2.7 item 2: read directly off the selected stage rather than threading through
+        // `StageState` -- `no_mipmap`/`no_picmip` don't interact with blend/alpha/depth
+        // resolution, so there is nothing else for a dedicated tuple slot to carry.
+        let (no_mipmap, no_picmip) =
+            self.selected_base_stage()
+                .map_or((false, false), |(stage, _)| {
+                    (
+                        stage.has_bare_directive("nomipmap"),
+                        stage.has_bare_directive("nopicmip"),
+                    )
+                });
         MaterialState {
             blend,
             cull,
@@ -406,6 +438,8 @@ impl ShaderDef {
             lightmapped: !self.has_surfaceparam("nolightmap"),
             trans: self.has_surfaceparam("trans"),
             nonsolid: self.has_surfaceparam("nonsolid"),
+            no_mipmap,
+            no_picmip,
             unmodeled: UnmodeledDirectives {
                 cull: cull_unmodeled,
                 ..stage_unmodeled
@@ -485,6 +519,8 @@ impl ShaderStage {
         Some(BaseMaterial {
             texture: texture.clone(),
             uv_scale,
+            no_mipmap: self.has_bare_directive("nomipmap"),
+            no_picmip: self.has_bare_directive("nopicmip"),
         })
     }
 
@@ -542,6 +578,8 @@ impl ShaderStage {
             } else {
                 TcGen::None
             },
+            no_mipmap: self.has_bare_directive("nomipmap"),
+            no_picmip: self.has_bare_directive("nopicmip"),
         })
     }
 
@@ -579,6 +617,19 @@ impl ShaderStage {
         } else {
             Some(1)
         }
+    }
+
+    /// Whether this stage carries a zero-argument directive named `name` (`nomipmap`/`nopicmip`,
+    /// M2.7 item 2 -- both shipped as bare keywords, no arguments, per
+    /// `SHADER-CORPUS-CENSUS.md`'s §"per-stage directives" and the shipped `.shader` corpus
+    /// itself). Tolerates a stray trailing argument on an otherwise-recognized keyword rather than
+    /// rejecting the whole stage over it -- the shipped corpus never has one, but the parser
+    /// preserves whatever arguments were written verbatim (this module's own doc comment), so a
+    /// malformed/modded file with one should still count.
+    fn has_bare_directive(&self, name: &str) -> bool {
+        self.directives
+            .iter()
+            .any(|directive| is_word(&directive.name, name))
     }
 
     fn has_lightmap(&self) -> bool {

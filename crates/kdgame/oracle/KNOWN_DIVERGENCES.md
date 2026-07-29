@@ -445,6 +445,88 @@ the cube failed to close. Fixed; findings below.
   comparison (none exists for this level-file-independent, engine-synthesized object) -- a positive,
   self-consistency result, per this section's own "reconstruction, not recovered" labeling above.
 
+## M2.7 items 1-2 (per-asset front face + mipmaps/filtering) — completed, with these findings
+
+- **Per-asset front face (item 1).** `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second
+  measurement round" found the earlier 80.4%/19.4% aggregate object-triangle split is bimodal per
+  shared-mesh asset, not per-triangle noise. `level/winding.rs`'s `vote_front_face_polarity` now
+  majority-votes a `FrontFacePolarity` (`MatchesBasis`/`Reversed`/`Ambiguous`) once per
+  [`RenderPiece`], at prepare time, using the SAME method the recon measurement used (`cross(v1-v0,
+  v2-v0)` dotted against the unnormalized mean of the triangle's stored normals). The **90%
+  majority threshold is not a round number chosen for this task** — it is the exact per-component
+  cutoff `SHADER-RENDER-STATE.md`'s Test 2b already used to produce the cited 79.84%/14.06%/6.10%
+  split; a different cutoff would silently repartition the corpus and no longer match those
+  figures. `gpu.rs`'s `effective_cull`/`effective_front_face` now honor a majority-polarity
+  `Floor::Unassigned` draw's material `cull` (pairing `MatchesBasis` with `Cw`, `Reversed` with
+  `Ccw`); an `Ambiguous` draw still forces `CullMode::None`, unchanged from M2.2/M2.6.
+  `general/basis` (`Floor::Numbered`) keeps its own settled convention untouched.
+  - **Not resolved, and not needed to be:** whether the ~14% "Reversed" minority's own *winding* or
+    its *normals* is the authoring mistake. A per-asset polarity flag only needs the
+    winding-vs-screen relationship (Fact 2's Cw/Ccw mapping), not which explanation is "true."
+  - **Measured on the real corpus (per placed-object draw/piece, not per unique shared-mesh
+    asset — see below for why the two numbers differ):** 5786 `Floor::Unassigned` draws across all
+    32 maps (4148 `MatchesBasis`, 583 `Reversed`, 1055 `Ambiguous`); 126236 placed-object triangles
+    (85661/4841/35734, i.e. 71.69% now honor `cull back`, 28.31% stay two-sided). This differs
+    substantially from the recon doc's per-unique-asset ~94%/~6% split: this measurement is
+    triangle-*instance*-weighted (a frequently-placed ambiguous asset, e.g. glass/foliage/decal
+    cards, counts once per placement, not once per distinct mesh), and the recon's per-unique-asset
+    figure and this placement-weighted figure are both correct measurements of different things.
+    Not independently re-verified WHY ambiguous assets are placed disproportionately often; a
+    plausible but unconfirmed hypothesis (common double-sided decor like glass/foliage repeats a
+    lot per level) is not stated as fact here.
+  - **Visual verification:** the fix removes a large solid-color band that filled roughly the
+    middle third of the frame in all three `KDR_CAPTURE_DIR` reference maps (`h_house`, `cityhall`,
+    `china_town`) before this change — a large `Floor::Unassigned` asset whose wrong (back) side was
+    being drawn toward the camera under the old blanket `CullMode::None`. Real geometry (previously
+    hidden behind it) is visible in the fixed captures instead.
+  - **Real GPU pixel-readback regression test:** `gpu_smoke.rs`'s
+    `per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided`
+    proves both halves — a majority-polarity `Floor::Unassigned` draw now renders from its own front
+    (outward-normal) side and is culled from behind (previously visible from both sides); a
+    genuinely mixed-winding draw (two translated, oppositely-wound copies of the same triangle,
+    built to guarantee an even 1-vs-1 polarity split regardless of which absolute winding this
+    camera pose treats as clockwise) still renders both halves two-sided.
+  - **Pipeline-permutation growth (measured, not predicted):** `front_face` joined `PipelineKey`
+    (previously fixed `Cw` for the whole render pass). Real per-map `live_pipelines` on the 32-map
+    corpus: 2–32 (`hall_temp`/`suburbia_night` lowest, `police_dept` highest), sum 577 across 31 of
+    32 maps (`stone_park` failed to build under the census script's own conservative 2048px device
+    texture-dimension limit — a measurement-harness limitation, not a product bug; the real
+    application requests higher limits). The three `KDR_CAPTURE_DIR` reference maps:
+    `h_house`=17, `cityhall`=24, `china_town`=28.
+
+- **Mipmaps and filtering (item 2).** `nomipmap` (a bare per-stage keyword, 40 shipped occurrences)
+  uploads a single mip level, via a new `no_mipmap` field threaded through
+  `BaseMaterial`/`RenderStage`/`MaterialState`/`PreparedStage`/`StageInput` from the same selected
+  stage `base_material`/`material_state`/`stage_list` already read blend/alpha/depth from.
+  `nopicmip` (39 occurrences) is parsed onto the same types (`no_picmip`) but deliberately never
+  consulted anywhere — this port has no texture-detail-reduction knob to honor it with.
+  - **Gamma-space downsampling, not linear (documented choice, not a recon fact).** `level/mipmap.rs`'s
+    hand-written box-filter downsampler averages already gamma-encoded RGBA8 bytes directly,
+    without linearizing first — consistent with M2.5's blending-space decision that this port's
+    whole level-texture path stays non-sRGB/gamma-encoded end to end (the original is a
+    fixed-function D3D7 device with no linear-light stage anywhere). The downsampler uses a
+    proportional-partition box filter (not a fixed 2x2 window), so a non-power-of-two source
+    dimension still has every texel read exactly once, not silently dropped.
+  - **Shipped DDS mips preferred over generated ones.** `dds.rs`'s `decode_mip_chain` reads a DDS
+    file's own embedded chain (level 0 first); `Assets::texture_rgba` attaches levels beyond 0 to
+    `DecodedTexture::shipped_mips`; `gpu.rs`'s texture upload (`mip_upload_levels`) uses those
+    instead of generating a chain by hand whenever they exist, `nomipmap` permitting. Verified
+    against the real shipped 10-level file the plan itself cites
+    (`textures/Power_of_Law/tile/pd_met_constr_alpha.dds`, BC3/DXT3, 512x512): all 10 levels decode
+    byte-exact-sized (512→256→…→1, matching the file's own declared per-level block-compressed
+    sizes with zero slack). **Measured on the real 32-map corpus, none of the shipped multi-level
+    DDS files happen to be referenced by any of the 32 shipped levels' materials** — of 1040
+    distinct textures across the corpus, 1030 take a generated chain and 10 are `nomipmap`
+    (single level); 0 took a shipped chain. The two files in the whole T7 corpus known to carry a
+    real multi-level chain (`pd_met_constr_alpha.dds`, `whw_body.DDS`, both 10 levels) exist and
+    decode correctly (proven by the `dds.rs`/`level_assets.rs` unit tests), they are simply not
+    used by any of these 32 levels' shaders — an honest corpus fact, not a code gap.
+  - **Trilinear filtering** (`mag_filter`/`min_filter`/`mipmap_filter` all `Linear`) replaces the
+    pre-M2.7 point-sampled default for both base-texture samplers (repeat and clamp); the lightmap
+    atlas sampler is unaffected (still Linear mag/min, Nearest mipmap — it is always a single
+    level). This is a deliberate simplification of the original's actual per-material filtering
+    mode, which was not recovered from the binary.
+
 ## M2 static-level renderer boundaries
 - **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the
   implementation, its two documented assumptions, and the visual check performed.
@@ -452,9 +534,9 @@ the cube failed to close. Fixed; findings below.
   shipped maps get one, `suburbia_night` (no `levels.txt` row) does not.
 - **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
   texture-coordinate operation is static `tcMod scale`. **Destination: M2.6.**
-- **No mipmap/filtering, batching/culling optimization, or pixel-fidelity gate.** The current
-  texture upload and draw preparation prioritise observable geometry over original raster fidelity.
-  **Destination: M2.7.**
+- **Per-asset front face and mipmaps/filtering are done (M2.7 items 1-2, see the section above).
+  Batching/culling optimization and the pixel-fidelity gate remain open.** **Destination: M2.7
+  items 3-4.**
 - **Objects/entities, skeletons, and animation are inactive.** Their archive sections are retained
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**

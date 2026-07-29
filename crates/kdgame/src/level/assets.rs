@@ -86,25 +86,42 @@ pub struct DecodedTexture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// This texture's own shipped mip levels beyond level 0, in order, decoded verbatim from the
+    /// source DDS file's embedded chain -- NEVER resampled by this port (M2.7 item 2: "prefer the
+    /// shipped mips over generated ones where they exist"). Always empty for a TGA-sourced
+    /// texture, the checkerboard fallback, or a DDS file that ships only one level;
+    /// `gpu.rs`'s texture upload generates its own chain by hand only when this is empty (and the
+    /// material does not say `nomipmap`).
+    pub shipped_mips: Vec<MipLevel>,
+}
+
+/// One shipped DDS mip level beyond a [`DecodedTexture`]'s own level 0. See
+/// [`DecodedTexture::shipped_mips`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MipLevel {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 impl DecodedTexture {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self, AssetError> {
-        let expected = usize::try_from(u64::from(width) * u64::from(height))
-            .ok()
-            .and_then(|pixels| pixels.checked_mul(4));
-        if expected != Some(rgba.len()) {
-            return Err(AssetError::InvalidTexture {
-                width,
-                height,
-                rgba_len: rgba.len(),
-            });
-        }
+        validate_rgba_dimensions(width, height, rgba.len())?;
         Ok(Self {
             width,
             height,
             rgba,
+            shipped_mips: Vec::new(),
         })
+    }
+
+    /// Attaches this texture's own shipped DDS mip levels (M2.7 item 2), replacing whatever was
+    /// there before (there never is anything before this is called -- every constructor starts
+    /// with an empty [`Self::shipped_mips`]).
+    #[must_use]
+    pub fn with_shipped_mips(mut self, shipped_mips: Vec<MipLevel>) -> Self {
+        self.shipped_mips = shipped_mips;
+        self
     }
 
     /// The material-layer fallback: 2×2 magenta/black alternating RGBA8 pixels.
@@ -115,17 +132,42 @@ impl DecodedTexture {
             rgba: vec![
                 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255,
             ],
+            shipped_mips: Vec::new(),
         }
     }
 
     fn from_canvas(canvas: Canvas) -> Result<Self, AssetError> {
-        let mut rgba = Vec::with_capacity(canvas.px.len().saturating_mul(4));
-        for pixel in canvas.px {
-            let [b, g, r, a] = pixel.to_le_bytes();
-            rgba.extend_from_slice(&[r, g, b, a]);
-        }
-        Self::new(canvas.w, canvas.h, rgba)
+        Self::new(canvas.w, canvas.h, canvas_to_rgba(&canvas))
     }
+}
+
+/// Checked RGBA8 byte-length validation shared by [`DecodedTexture::new`] and [`MipLevel`]
+/// construction (`Assets::texture_rgba`'s DDS mip-chain path).
+fn validate_rgba_dimensions(width: u32, height: u32, rgba_len: usize) -> Result<(), AssetError> {
+    let expected = usize::try_from(u64::from(width) * u64::from(height))
+        .ok()
+        .and_then(|pixels| pixels.checked_mul(4));
+    if expected != Some(rgba_len) {
+        return Err(AssetError::InvalidTexture {
+            width,
+            height,
+            rgba_len,
+        });
+    }
+    Ok(())
+}
+
+/// The engine's `0xAARRGGBB` [`Canvas`] pixels, repacked to tightly-packed top-left-row-order
+/// RGBA8 bytes -- the same conversion [`DecodedTexture::from_canvas`] always applied, factored out
+/// so a DDS file's shipped mip levels (M2.7 item 2) can reuse it without going through a whole
+/// second [`DecodedTexture`].
+fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity(canvas.px.len().saturating_mul(4));
+    for &pixel in &canvas.px {
+        let [b, g, r, a] = pixel.to_le_bytes();
+        rgba.extend_from_slice(&[r, g, b, a]);
+    }
+    rgba
 }
 
 impl Assets {
@@ -199,13 +241,33 @@ impl Assets {
         // unrelated format resolved by the fallback (e.g. an unsupported `.jpg`/`.bmp`/`.pcx`
         // sibling) fails cleanly here with a typed `TgaError`, since its header will not pass
         // TGA validation — never a panic or silently-decoded garbage.
-        let canvas = if decode_logical.ends_with(".dds") {
-            dds::decode(&bytes).map_err(|source| AssetError::DecodeDds { logical, source })?
+        if decode_logical.ends_with(".dds") {
+            // M2.7 item 2: reads the file's OWN embedded mip chain (level 0 first) rather than
+            // just level 0 -- "prefer the shipped mips over generated ones where they exist".
+            // `dds::decode_mip_chain` always returns at least one level, so `mip_levels` never
+            // panics on an empty result.
+            let mut mip_levels = dds::decode_mip_chain(&bytes)
+                .map_err(|source| AssetError::DecodeDds { logical, source })?;
+            let base = mip_levels.remove(0);
+            let texture = DecodedTexture::from_canvas(base)?;
+            let shipped_mips = mip_levels
+                .into_iter()
+                .map(|canvas| -> Result<MipLevel, AssetError> {
+                    let rgba = canvas_to_rgba(&canvas);
+                    validate_rgba_dimensions(canvas.w, canvas.h, rgba.len())?;
+                    Ok(MipLevel {
+                        width: canvas.w,
+                        height: canvas.h,
+                        rgba,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(texture.with_shipped_mips(shipped_mips))
         } else {
-            skin_ui::tga::decode(&bytes)
-                .map_err(|source| AssetError::DecodeTexture { logical, source })?
-        };
-        DecodedTexture::from_canvas(canvas)
+            let canvas = skin_ui::tga::decode(&bytes)
+                .map_err(|source| AssetError::DecodeTexture { logical, source })?;
+            DecodedTexture::from_canvas(canvas)
+        }
     }
 
     fn read_logical(&self, logical: &str) -> Result<Vec<u8>, AssetError> {

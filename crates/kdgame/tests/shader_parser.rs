@@ -34,6 +34,8 @@ fn tokenizes_comments_crlf_quoted_values_and_mixed_case_keywords() {
         Some(BaseMaterial {
             texture: "textures/a b.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
 }
@@ -135,6 +137,8 @@ fn chooses_real_shaped_base_stages_and_rejects_reflection_first_stage() {
         Some(BaseMaterial {
             texture: "textures/surface/betonc.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
     assert_eq!(
@@ -269,6 +273,8 @@ fn absent_directives_produce_the_conservative_default_state() {
             lightmapped: true,
             trans: false,
             nonsolid: false,
+            no_mipmap: false,
+            no_picmip: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
@@ -293,6 +299,8 @@ fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
             lightmapped: true,
             trans: true,
             nonsolid: false,
+            no_mipmap: false,
+            no_picmip: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
@@ -559,6 +567,8 @@ fn material_state_is_extracted_from_the_same_stage_base_material_selects() {
         Some(BaseMaterial {
             texture: "textures/opaque-first.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
     let state = definition.material_state();
@@ -588,6 +598,8 @@ fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order(
                 depth_equal: false,
                 clamp: false,
                 tcgen: TcGen::None,
+                no_mipmap: false,
+                no_picmip: false,
             },
             RenderStage {
                 texture: StageTexture::Lightmap,
@@ -604,6 +616,8 @@ fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order(
                 depth_equal: false,
                 clamp: false,
                 tcgen: TcGen::None,
+                no_mipmap: false,
+                no_picmip: false,
             },
         ]
     );
@@ -728,4 +742,54 @@ fn folds_to_lightmap_pair_is_false_for_a_single_stage_or_empty_material() {
         .unwrap()
         .stage_list()
         .folds_to_lightmap_pair());
+}
+
+// --- M2.7 item 2: `nomipmap`/`nopicmip` are bare per-stage directives (40/39 occurrences,
+// `SHADER-CORPUS-CENSUS.md` §"per-stage directives"). `nomipmap` is honored by `gpu.rs`'s texture
+// upload; `nopicmip` is recorded here (both `BaseMaterial`/`RenderStage` carry the field) but
+// deliberately never consulted anywhere else -- this port has no texture-detail-reduction knob. ---
+
+#[test]
+fn nomipmap_and_nopicmip_are_recognized_on_the_selected_base_stage() {
+    let with_both = parse("tip {\n {\n  map textures/tip.tga\n  nomipmap\n  nopicmip\n }\n}\n");
+    let material = with_both
+        .definition("tip")
+        .unwrap()
+        .base_material()
+        .unwrap();
+    assert!(material.no_mipmap);
+    assert!(material.no_picmip);
+
+    let neither = parse("plain {\n {\n  map textures/plain.tga\n }\n}\n");
+    let material = neither
+        .definition("plain")
+        .unwrap()
+        .base_material()
+        .unwrap();
+    assert!(!material.no_mipmap);
+    assert!(!material.no_picmip);
+
+    // Case-insensitive, like every other directive keyword in this grammar.
+    let mixed_case = parse("units {\n {\n  map textures/units.tga\n  NoMipMap\n }\n}\n");
+    assert!(
+        mixed_case
+            .definition("units")
+            .unwrap()
+            .base_material()
+            .unwrap()
+            .no_mipmap
+    );
+}
+
+#[test]
+fn nomipmap_and_nopicmip_are_recognized_per_stage_in_the_multipass_stage_list() {
+    let file = parse(
+        "layered {\n {\n  map textures/base.tga\n  nomipmap\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n  nopicmip\n }\n}\n",
+    );
+    let stages = file.definition("layered").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].no_mipmap);
+    assert!(!stages[0].no_picmip);
+    assert!(!stages[1].no_mipmap);
+    assert!(stages[1].no_picmip);
 }

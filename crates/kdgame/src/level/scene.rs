@@ -661,6 +661,7 @@ where
                     // `ShaderKind::Reflection`); never `true` together with `clamp` in the shipped
                     // corpus (`SHADER-CORPUS-CENSUS.md` §4).
                     reflection: stage.tcgen == TcGen::Reflection,
+                    no_mipmap: stage.no_mipmap,
                 });
             }
             PiecePlan::Multistage { stage_inputs }
