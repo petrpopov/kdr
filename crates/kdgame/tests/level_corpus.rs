@@ -437,9 +437,41 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     }
 
     let missing_textures = assets.drain_missing_texture_diagnostics();
+    // The whole-run total: `GameScene` only ever *peeks* this record per level (see
+    // `texture_fallback_diagnostics` in shell/assets.rs), so nothing is lost across the 32 maps
+    // sharing this one `Assets`; draining here is this test's one-shot final read of it.
+    let texture_fallbacks = assets.drain_texture_fallback_diagnostics();
     println!(
-        "level_corpus maps=32 missing_textures={} paths={:?}",
+        "level_corpus maps=32 missing_textures={} paths={:?} texture_fallbacks={} pairs={:?}",
         missing_textures.len(),
-        missing_textures
+        missing_textures,
+        texture_fallbacks.len(),
+        texture_fallbacks,
     );
+    assert_eq!(
+        texture_fallbacks.len(),
+        20,
+        "unexpected texture-extension fallback count across the shipped corpus"
+    );
+    for (logical, resolved) in &texture_fallbacks {
+        assert!(
+            logical.ends_with(".tga"),
+            "{logical}: expected every shipped fallback to originate from a .tga reference"
+        );
+        assert!(
+            resolved.ends_with(".dds"),
+            "{logical}: expected every shipped fallback to resolve to a .dds sibling"
+        );
+        let (logical_dir_and_stem, _) = logical
+            .rsplit_once('.')
+            .expect("fallback logical path has an extension");
+        let (resolved_dir_and_stem, _) = resolved
+            .rsplit_once('.')
+            .expect("fallback resolved path has an extension");
+        assert_eq!(
+            logical_dir_and_stem, resolved_dir_and_stem,
+            "{logical} -> {resolved}: expected the same directory and stem, only the \
+             extension differing"
+        );
+    }
 }

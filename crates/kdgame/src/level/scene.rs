@@ -265,6 +265,12 @@ impl GameScene {
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
+        // Non-destructive: a session shares one `Assets` across every level it visits, so
+        // clearing this on every load would hide it from a later whole-run consumer (the level
+        // corpus test drains it once, for the grand total across every map).
+        for (logical, resolved) in assets.texture_fallback_diagnostics() {
+            eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
+        }
         eprintln!(
             "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
             document.static_meshes.len(),

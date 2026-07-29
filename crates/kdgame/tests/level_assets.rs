@@ -153,6 +153,32 @@ fn texture_extension_fallback_resolves_a_dds_sibling_and_is_diagnosed() {
 }
 
 #[test]
+fn texture_fallback_diagnostics_peek_is_non_destructive() {
+    // `GameScene` reports this record per level load without emptying it (see
+    // `texture_fallback_diagnostics` in shell/assets.rs), so a whole-run consumer such as the
+    // level corpus test still sees every fallback across every level it loads.
+    let fixture = Fixture::new();
+    fixture.write(
+        "Data_unpacked/kdr_textures",
+        "Art/Graffity_1.dds",
+        &dds_1x1_a8r8g8b8(0x11, 0x22, 0x33, 0x80),
+    );
+    let assets = Assets::new(fixture.base.clone());
+    assets.texture_rgba("Art/Graffity_1.tga").unwrap();
+
+    let expected = vec![(
+        "art/graffity_1.tga".to_owned(),
+        "art/graffity_1.dds".to_owned(),
+    )];
+    assert_eq!(assets.texture_fallback_diagnostics(), expected);
+    // A second peek must see the same record: unlike `drain_texture_fallback_diagnostics`,
+    // peeking must not consume it.
+    assert_eq!(assets.texture_fallback_diagnostics(), expected);
+    assert_eq!(assets.drain_texture_fallback_diagnostics(), expected);
+    assert!(assets.texture_fallback_diagnostics().is_empty());
+}
+
+#[test]
 fn texture_extension_fallback_does_not_fire_when_the_exact_path_exists() {
     let fixture = Fixture::new();
     fixture.write("Data_unpacked/kdr_textures", "Art/Both.tga", &tga_1x1_red());

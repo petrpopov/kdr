@@ -124,13 +124,26 @@ impl Assets {
     }
 
     /// Takes recorded (logical, resolved-fallback-path) pairs in stable lexicographic order,
-    /// so a texture-extension fallback firing is auditable rather than silent.
+    /// so a texture-extension fallback firing is auditable rather than silent. Destructive:
+    /// prefer this for a one-shot, whole-session/whole-corpus total (e.g. a test asserting the
+    /// grand total across every level it loads).
     pub fn drain_texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
         let mut diagnostics = match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics,
             Err(poisoned) => poisoned.into_inner(),
         };
         std::mem::take(&mut *diagnostics).into_iter().collect()
+    }
+
+    /// Non-destructive snapshot of the same (logical, resolved-fallback-path) pairs, in the
+    /// same stable order. A single game session visits many levels sharing one `Assets`, so a
+    /// per-level reporting site (see `GameScene::load_from_bytes_with_trace`) must not clear the
+    /// record before a later, whole-run consumer (e.g. a corpus test) gets a chance to read it.
+    pub fn texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
+        match self.texture_fallback_diagnostics.lock() {
+            Ok(diagnostics) => diagnostics.clone().into_iter().collect(),
+            Err(poisoned) => poisoned.into_inner().clone().into_iter().collect(),
+        }
     }
 
     pub(crate) fn note_missing_texture(&self, logical: String) {

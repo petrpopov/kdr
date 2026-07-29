@@ -8,6 +8,14 @@
 //!
 //! Cube maps, volume textures, and the DX10 extended header are rejected with a typed error —
 //! none are present in the shipped corpus, so guessing their layout would be unverifiable.
+//!
+//! The uncompressed mask-driven path honours `DDS_HEADER.dwPitchOrLinearSize` when
+//! `DDSD_PITCH` is set (falling back to the natural `width * bytes_per_pixel` row size
+//! otherwise, or when the declared pitch is too small to hold one row), so a well-formed file
+//! with a padded/aligned row pitch decodes correctly, not just the tightly packed layout the
+//! shipped corpus happens to use. Channel masks must be a single contiguous run of bits — a
+//! legal-but-unobserved non-contiguous mask is rejected with a typed error rather than silently
+//! misdecoded.
 use skin_ui::raster::Canvas;
 use std::fmt;
 
@@ -20,6 +28,9 @@ const FOURCC_DXT1: u32 = fourcc(b"DXT1");
 const FOURCC_DXT3: u32 = fourcc(b"DXT3");
 const FOURCC_DXT5: u32 = fourcc(b"DXT5");
 const FOURCC_DX10: u32 = fourcc(b"DX10");
+
+/// `DDS_HEADER.dwFlags` bits this decoder consults.
+const DDSD_PITCH: u32 = 0x8;
 
 /// `DDS_PIXELFORMAT.dwFlags` bits this decoder consults.
 const DDPF_ALPHAPIXELS: u32 = 0x1;
@@ -51,6 +62,13 @@ pub enum DdsError {
     UnsupportedPixelFormat {
         flags: u32,
         fourcc: u32,
+    },
+    ZeroDimension {
+        width: u32,
+        height: u32,
+    },
+    NonContiguousMask {
+        mask: u32,
     },
     DimensionsOverflow,
     TooLarge {
@@ -85,6 +103,16 @@ impl fmt::Display for DdsError {
             Self::UnsupportedPixelFormat { flags, fourcc } => write!(
                 formatter,
                 "unsupported DDS pixel format (flags {flags:#x}, fourCC {fourcc:#010x})"
+            ),
+            Self::ZeroDimension { width, height } => {
+                write!(
+                    formatter,
+                    "DDS dimensions {width}x{height} include a zero side"
+                )
+            }
+            Self::NonContiguousMask { mask } => write!(
+                formatter,
+                "DDS channel mask {mask:#010x} is not a contiguous run of bits"
             ),
             Self::DimensionsOverflow => {
                 formatter.write_str("DDS dimensions overflow host address space")
@@ -137,8 +165,17 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
             declared: header_size,
         });
     }
+    let header_flags = read_u32(bytes, 8);
     let height = read_u32(bytes, 12);
     let width = read_u32(bytes, 16);
+    let pitch_or_linear_size = read_u32(bytes, 20);
+    // A zero side turns `width * height` (the only quantity `TooLarge` below gates on) into 0
+    // regardless of how large the other side is, so an all-ones `height` alongside `width == 0`
+    // would otherwise sail through the size check and then drive an unbounded per-row/per-pixel
+    // loop in `decode_masked`/`decode_bc`. Reject both zero sides up front instead.
+    if width == 0 || height == 0 {
+        return Err(DdsError::ZeroDimension { width, height });
+    }
 
     // DDS_PIXELFORMAT starts right after DDS_HEADER's dwReserved1[11] block: 4 (magic) +
     // 8 (dwSize/dwFlags) + 4*2 (height/width) + 4*3 (pitch/depth/mipmaps) + 44 (reserved) = 76.
@@ -190,9 +227,15 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
         } else {
             0
         };
+        let masks = [pf_r_mask, pf_g_mask, pf_b_mask, a_mask];
+        for mask in masks {
+            if mask != 0 && !mask_is_contiguous(mask) {
+                return Err(DdsError::NonContiguousMask { mask });
+            }
+        }
         PixelLayout::Masked {
             bytes_per_pixel,
-            masks: [pf_r_mask, pf_g_mask, pf_b_mask, a_mask],
+            masks,
         }
     } else {
         return Err(DdsError::UnsupportedPixelFormat {
@@ -233,7 +276,16 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
             bytes_per_pixel,
             masks,
         } => {
-            decode_masked(data, width, height, bytes_per_pixel, masks, &mut pixels)?;
+            let declared_pitch = (header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
+            decode_masked(
+                data,
+                width,
+                height,
+                bytes_per_pixel,
+                masks,
+                declared_pitch,
+                &mut pixels,
+            )?;
         }
     }
 
@@ -512,13 +564,23 @@ fn decode_masked(
     height: u32,
     bytes_per_pixel: usize,
     masks: [u32; 4],
+    declared_pitch: Option<u32>,
     pixels: &mut [u32],
 ) -> Result<(), DdsError> {
     let width = width as usize;
     let height = height as usize;
-    let row_bytes = width
+    let natural_row_bytes = width
         .checked_mul(bytes_per_pixel)
         .ok_or(DdsError::DimensionsOverflow)?;
+    // Honour `DDS_HEADER.dwPitchOrLinearSize` when `DDSD_PITCH` says it is meaningful, e.g. a
+    // 24bpp row padded to a 4-byte boundary. A declared pitch narrower than one tightly packed
+    // row cannot hold a full row (and would make the per-pixel slice below run past the row), so
+    // that case is treated as a malformed header field and ignored in favor of the natural size,
+    // exactly as if `DDSD_PITCH` had not been set.
+    let row_bytes = match declared_pitch {
+        Some(pitch) if pitch as usize >= natural_row_bytes => pitch as usize,
+        _ => natural_row_bytes,
+    };
     let needed = row_bytes
         .checked_mul(height)
         .ok_or(DdsError::DimensionsOverflow)?;
@@ -544,6 +606,12 @@ fn decode_masked(
 /// Extracts and rescales an arbitrary-width channel from `raw` using `mask`. A zero mask (no
 /// channel present, e.g. no alpha plane) returns `default`. Bit widths above 8 keep only the
 /// most-significant 8 bits; the shipped corpus never exceeds 8 bits per channel.
+///
+/// Precondition: a non-zero `mask` must be a single contiguous run of set bits (`shift` is
+/// derived from `trailing_zeros()` and the field width from `count_ones()`, which only agree
+/// with the mask's actual layout when the bits are contiguous). [`decode`] enforces this by
+/// rejecting a non-contiguous mask with [`DdsError::NonContiguousMask`] before this function
+/// is ever called, so it does not re-validate here.
 fn extract_channel(raw: u32, mask: u32, default: u8) -> u8 {
     if mask == 0 {
         return default;
@@ -557,6 +625,18 @@ fn extract_channel(raw: u32, mask: u32, default: u8) -> u8 {
         let max = (1u32 << bits) - 1;
         ((value * 255) / max) as u8
     }
+}
+
+/// True when a non-zero `mask`'s set bits form a single contiguous run (a valid bitfield mask),
+/// e.g. `0x0000FF00`. Rejects a legal-but-non-contiguous mask like `0x0000FF0F`, which
+/// [`extract_channel`]'s `trailing_zeros`/`count_ones`-derived shift and width would otherwise
+/// silently misinterpret. Callers must not pass `mask == 0` (shifting a 32-bit value by its
+/// 32 trailing zeros overflows); `mask == 0` ("no channel") is handled separately by every
+/// caller.
+fn mask_is_contiguous(mask: u32) -> bool {
+    debug_assert_ne!(mask, 0);
+    let shifted = mask >> mask.trailing_zeros();
+    shifted & shifted.wrapping_add(1) == 0
 }
 
 #[cfg(test)]
@@ -654,6 +734,108 @@ mod tests {
     fn rejects_oversized_dimensions_before_allocating() {
         let bytes = dxt1_header(u16::MAX as u32 * 64, u16::MAX as u32 * 64);
         assert!(matches!(decode(&bytes), Err(DdsError::TooLarge { .. })));
+    }
+
+    /// Regression for the zero-dimension DoS: `width = 0, height = u32::MAX` makes the
+    /// `width * height` product `TooLarge` gates on come out as 0, so it used to sail through
+    /// that check and then loop `height` (4294967295) times in `decode_masked`, measured at
+    /// 1.087s on a 128-byte input. `decode` must reject it outright, and quickly.
+    #[test]
+    fn rejects_zero_width_promptly() {
+        let masks = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
+        let bytes = header(0, u32::MAX, DDPF_RGB | DDPF_ALPHAPIXELS, 0, 32, masks);
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            decode(&bytes),
+            Err(DdsError::ZeroDimension {
+                width: 0,
+                height: u32::MAX
+            })
+        ));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "zero-width DDS must be rejected promptly, not after an unbounded loop"
+        );
+    }
+
+    #[test]
+    fn rejects_zero_height_promptly() {
+        let bytes = dxt1_header(u32::MAX, 0);
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            decode(&bytes),
+            Err(DdsError::ZeroDimension {
+                width: u32::MAX,
+                height: 0
+            })
+        ));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "zero-height DDS must be rejected promptly, not after an unbounded loop"
+        );
+    }
+
+    /// Regression: `dwPitchOrLinearSize` was silently ignored, so a well-formed file with a
+    /// padded row pitch (e.g. 24bpp at an odd width, aligned to 4 bytes) decoded the second row
+    /// from the wrong offset. Uses a 3x2 24bpp image whose natural row is 9 bytes, padded to a
+    /// declared pitch of 12.
+    #[test]
+    fn honors_declared_row_pitch_for_padded_rows() {
+        let masks = [0xFF_0000, 0x00FF00, 0x0000FF, 0];
+        let mut bytes = header(3, 2, DDPF_RGB, 0, 24, masks);
+        bytes[8..12].copy_from_slice(&DDSD_PITCH.to_le_bytes());
+        bytes[20..24].copy_from_slice(&12u32.to_le_bytes());
+        // Row 0: 3 BGR pixels (9 bytes) + 3 bytes of padding to reach the declared 12-byte pitch.
+        bytes.extend_from_slice(&[
+            0x01, 0x02, 0x03, // pixel (0,0): B,G,R
+            0x04, 0x05, 0x06, // pixel (1,0)
+            0x07, 0x08, 0x09, // pixel (2,0)
+            0xAA, 0xAA, 0xAA, // padding — must be skipped, not read as pixel data
+        ]);
+        // Row 1: another 3 BGR pixels, starting at byte offset 12 (the declared pitch), not 9
+        // (the natural row size), plus the same trailing padding (the surface size is
+        // `pitch * height`, including after the last row).
+        bytes.extend_from_slice(&[
+            0x10, 0x20, 0x30, // pixel (0,1)
+            0x40, 0x50, 0x60, // pixel (1,1)
+            0x70, 0x80, 0x90, // pixel (2,1)
+            0xAA, 0xAA, 0xAA, // padding
+        ]);
+        let canvas = decode(&bytes).expect("valid padded-pitch uncompressed DDS");
+        assert_eq!((canvas.w, canvas.h), (3, 2));
+        assert_eq!(canvas.get(0, 0), argb(255, 0x03, 0x02, 0x01));
+        assert_eq!(canvas.get(1, 0), argb(255, 0x06, 0x05, 0x04));
+        assert_eq!(canvas.get(2, 0), argb(255, 0x09, 0x08, 0x07));
+        assert_eq!(canvas.get(0, 1), argb(255, 0x30, 0x20, 0x10));
+        assert_eq!(canvas.get(1, 1), argb(255, 0x60, 0x50, 0x40));
+        assert_eq!(canvas.get(2, 1), argb(255, 0x90, 0x80, 0x70));
+    }
+
+    /// A declared pitch narrower than the natural row size cannot hold one full row (and would
+    /// make the per-pixel slicing in `decode_masked` run past the row), so it must be treated as
+    /// a malformed header field and ignored in favor of the natural `width * bytes_per_pixel`
+    /// row size, not honored verbatim.
+    #[test]
+    fn ignores_a_declared_pitch_narrower_than_one_row() {
+        let masks = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
+        let mut bytes = header(1, 1, DDPF_RGB | DDPF_ALPHAPIXELS, 0, 32, masks);
+        bytes[8..12].copy_from_slice(&DDSD_PITCH.to_le_bytes());
+        bytes[20..24].copy_from_slice(&1u32.to_le_bytes()); // one byte: narrower than 4bpp * 1px
+        bytes.extend_from_slice(&[0x33, 0x22, 0x11, 0x80]);
+        let canvas = decode(&bytes).expect("undersized declared pitch must not be honored");
+        assert_eq!(canvas.get(0, 0), argb(0x80, 0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn rejects_non_contiguous_channel_mask() {
+        // 0x0000FF0F: bits 0-3 and 8-15 set, with bits 4-7 unset in between -- a legal u32 but
+        // not a contiguous bitfield.
+        let masks = [0x0000_FF0F, 0, 0, 0];
+        let bytes = header(1, 1, DDPF_RGB, 0, 16, masks);
+        assert!(matches!(
+            decode(&bytes),
+            Err(DdsError::NonContiguousMask { mask: 0x0000_FF0F })
+        ));
     }
 
     #[test]
