@@ -1,5 +1,5 @@
 use kdgame::level::shader::{
-    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, ShaderFile,
+    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, ShaderFile, UnmodeledDirectives,
 };
 
 fn parse(source: &str) -> ShaderFile {
@@ -268,6 +268,7 @@ fn absent_directives_produce_the_conservative_default_state() {
             lightmapped: true,
             trans: false,
             nonsolid: false,
+            unmodeled: UnmodeledDirectives::default(),
         }
     );
 }
@@ -291,6 +292,7 @@ fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
             lightmapped: true,
             trans: true,
             nonsolid: false,
+            unmodeled: UnmodeledDirectives::default(),
         }
     );
 }
@@ -389,15 +391,31 @@ fn blendfunc_argument_spellings_classify_as_the_census_documents() {
 fn unrecognized_or_unimplemented_blendfunc_shorthands_fall_back_to_opaque() {
     // `filter`/`modulate2x` are grammar-level shorthands with zero occurrences in the shipped
     // corpus (recon `SHADER-RENDER-STATE.md` §1); a made-up expansion would be exactly the kind of
-    // fabrication this milestone avoids, so both fall back to the conservative default.
+    // fabrication this milestone avoids, so both fall back to the conservative default. All three
+    // are still a `blendfunc` directive this milestone failed to classify, so `unmodeled.blend`
+    // must distinguish them from a genuine `one zero` / absent directive (review finding).
     for stage_body in [
         "blendFunc filter",
         "blendFunc modulate2x",
         "blendFunc bogus bogus",
+        "blendFunc one",
+        "blendFunc one two three",
     ] {
         let state = material_state_for_stage(stage_body);
         assert_eq!(state.blend, BlendMode::Opaque, "{stage_body}");
+        assert!(state.unmodeled.blend, "{stage_body}");
     }
+}
+
+#[test]
+fn a_genuine_one_zero_or_absent_blendfunc_is_not_flagged_as_unmodeled() {
+    let absent = material_state_for_stage("");
+    assert_eq!(absent.blend, BlendMode::Opaque);
+    assert!(!absent.unmodeled.blend);
+
+    let explicit = material_state_for_stage("blendFunc ONE ZERO");
+    assert_eq!(explicit.blend, BlendMode::Opaque);
+    assert!(!explicit.unmodeled.blend);
 }
 
 #[test]
@@ -429,20 +447,36 @@ fn alphafunc_gt0_and_ge128_decode_to_the_documented_thresholds() {
 #[test]
 fn alphafunc_lt128_and_unknown_spellings_are_not_modeled() {
     // `lt128` exists in the shipped grammar's token table but at zero occurrences in the corpus,
-    // and its "keep if less than" sense does not fit the single greater-than threshold model.
+    // and its "keep if less than" sense does not fit the single greater-than threshold model. Both
+    // are a present-but-unclassified directive, so `unmodeled.alpha_test` must be set (review
+    // finding) — unlike a genuinely absent `alphaFunc`.
     for stage_body in ["alphaFunc lt128", "alphaFunc bogus"] {
         let state = material_state_for_stage(stage_body);
         assert_eq!(state.alpha_test, None, "{stage_body}");
+        assert!(state.unmodeled.alpha_test, "{stage_body}");
     }
+
+    let absent = material_state_for_stage("");
+    assert_eq!(absent.alpha_test, None);
+    assert!(!absent.unmodeled.alpha_test);
 }
 
 #[test]
 fn depthfunc_equal_sets_depth_equal_and_other_depthfunc_values_do_not() {
     let equal = material_state_for_stage("depthFunc equal");
     assert!(equal.depth_equal);
+    assert!(!equal.unmodeled.depth_compare);
 
+    // `always` (the shipped `TipLayer` case, review finding) is a present-but-unclassified
+    // directive: `depth_equal` stays conservatively `false`, but `unmodeled.depth_compare` must be
+    // set so it is distinguishable from a genuinely absent `depthfunc`.
     let always = material_state_for_stage("depthFunc always");
     assert!(!always.depth_equal);
+    assert!(always.unmodeled.depth_compare);
+
+    let absent = material_state_for_stage("");
+    assert!(!absent.depth_equal);
+    assert!(!absent.unmodeled.depth_compare);
 }
 
 #[test]
@@ -452,12 +486,30 @@ fn material_level_cull_and_surfaceparam_spellings_decode_as_observed() {
         .unwrap()
         .material_state();
     assert_eq!(back.cull, CullMode::Back);
+    assert!(!back.unmodeled.cull);
 
     let none = parse("mat {\n cull none\n {\n  map textures/a.tga\n }\n}\n")
         .definition("mat")
         .unwrap()
         .material_state();
     assert_eq!(none.cull, CullMode::None);
+    assert!(!none.unmodeled.cull);
+
+    let absent = parse("mat {\n {\n  map textures/a.tga\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(absent.cull, CullMode::None);
+    assert!(!absent.unmodeled.cull);
+
+    // Present but unrecognized (review finding): still resolves to the device default
+    // `CullMode::None`, but `unmodeled.cull` distinguishes it from the two cases above.
+    let unrecognized = parse("mat {\n cull bogus\n {\n  map textures/a.tga\n }\n}\n")
+        .definition("mat")
+        .unwrap()
+        .material_state();
+    assert_eq!(unrecognized.cull, CullMode::None);
+    assert!(unrecognized.unmodeled.cull);
 
     let flags = parse(
         "mat {\n surfaceParam nolightmap\n surfaceParam trans\n surfaceParam nonsolid\n {\n  map textures/a.tga\n }\n}\n",

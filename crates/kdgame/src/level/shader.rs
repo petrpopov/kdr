@@ -131,6 +131,32 @@ pub struct MaterialState {
     /// `surfaceparam nonsolid`, material level. A trace flag, not a render flag (design doc §7) —
     /// recorded here only because it is read from the same material-level directives.
     pub nonsolid: bool,
+    /// Which of the fields above fell back to a conservative default because the source directive
+    /// was present but this milestone could not classify its argument(s) — as opposed to falling
+    /// back because the directive was simply absent, or because it was the genuine engine default
+    /// spelling (e.g. explicit `blendfunc one zero`, explicit `cull none`). Lets a reader of the
+    /// corpus histogram tell "genuinely opaque/untested/two-sided" from "we did not understand
+    /// this shipped directive" (review finding: several of these collapsed into the same bucket as
+    /// the true default, silently).
+    pub unmodeled: UnmodeledDirectives,
+}
+
+/// Tracks, per [`MaterialState`] field, whether a directive was present but syntactically
+/// unrecognized (unknown argument, wrong argument count, …) and therefore replaced by that
+/// field's conservative default rather than a value this milestone actually understood. All
+/// `false` for a definition/stage that used only recognized spellings, or omitted the directive
+/// entirely.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct UnmodeledDirectives {
+    /// `blendfunc` present with an unrecognized factor pair, an unmodeled shorthand
+    /// (`filter`/`modulate2x`), or any argument count other than 1 or 2.
+    pub blend: bool,
+    /// `cull` present with an argument other than `back`/`front`/`none`, or with none at all.
+    pub cull: bool,
+    /// `alphaFunc` present with an argument other than `gt0`/`ge128` (e.g. `lt128`).
+    pub alpha_test: bool,
+    /// `depthfunc` present with an argument other than `equal` (e.g. `always`).
+    pub depth_compare: bool,
 }
 
 impl Default for MaterialState {
@@ -149,6 +175,7 @@ impl Default for MaterialState {
             lightmapped: true,
             trans: false,
             nonsolid: false,
+            unmodeled: UnmodeledDirectives::default(),
         }
     }
 }
@@ -238,20 +265,44 @@ impl ShaderDef {
     /// alpha test, depth-write on.
     #[must_use]
     pub fn material_state(&self) -> MaterialState {
-        let (blend, alpha_test, depth_write, depth_equal) = self
-            .selected_base_stage()
-            .map_or((BlendMode::Opaque, None, true, false), |(stage, _)| {
-                stage.state()
-            });
+        let stage_state = self.selected_base_stage().map(|(stage, _)| stage.state());
+        let (blend, alpha_test, depth_write, depth_equal, stage_unmodeled) = stage_state.map_or(
+            (
+                BlendMode::Opaque,
+                None,
+                true,
+                false,
+                UnmodeledDirectives::default(),
+            ),
+            |state| {
+                (
+                    state.blend,
+                    state.alpha_test,
+                    state.depth_write,
+                    state.depth_equal,
+                    UnmodeledDirectives {
+                        blend: state.blend_unmodeled,
+                        cull: false,
+                        alpha_test: state.alpha_test_unmodeled,
+                        depth_compare: state.depth_compare_unmodeled,
+                    },
+                )
+            },
+        );
+        let (cull, cull_unmodeled) = self.cull();
         MaterialState {
             blend,
-            cull: self.cull(),
+            cull,
             alpha_test,
             depth_write,
             depth_equal,
             lightmapped: !self.has_surfaceparam("nolightmap"),
             trans: self.has_surfaceparam("trans"),
             nonsolid: self.has_surfaceparam("nonsolid"),
+            unmodeled: UnmodeledDirectives {
+                cull: cull_unmodeled,
+                ..stage_unmodeled
+            },
         }
     }
 
@@ -275,19 +326,19 @@ impl ShaderDef {
 
     /// Material-level `cull`; the shipped corpus has only `back`/`none` arguments, `front` is
     /// modeled for completeness (recon `SHADER-RENDER-STATE.md` §1's token table). An unrecognized
-    /// argument is treated the same as `none`/absent: the device's own default (§3).
-    fn cull(&self) -> CullMode {
+    /// argument (or a `cull` directive with none at all) still resolves to the device's own default
+    /// [`CullMode::None`] (§3), same as an absent directive, but is reported via the returned `bool`
+    /// so the corpus census can tell the two apart.
+    fn cull(&self) -> (CullMode, bool) {
         self.directives
             .iter()
             .find(|directive| is_word(&directive.name, "cull"))
-            .and_then(|directive| directive.arguments.first())
-            .map_or(CullMode::None, |argument| {
-                if is_word(argument, "back") {
-                    CullMode::Back
-                } else if is_word(argument, "front") {
-                    CullMode::Front
-                } else {
-                    CullMode::None
+            .map_or((CullMode::None, false), |directive| {
+                match directive.arguments.first() {
+                    Some(argument) if is_word(argument, "back") => (CullMode::Back, false),
+                    Some(argument) if is_word(argument, "front") => (CullMode::Front, false),
+                    Some(argument) if is_word(argument, "none") => (CullMode::None, false),
+                    _ => (CullMode::None, true),
                 }
             })
     }
@@ -386,18 +437,22 @@ impl ShaderStage {
         })
     }
 
-    /// `(blend, alpha_test, depth_write, depth_equal)` for [`MaterialState`], all read from this
-    /// stage's own directives (design doc §1/§2/§3/§5).
-    fn state(&self) -> (BlendMode, Option<f32>, bool, bool) {
-        let blend = self.blend_mode();
-        let alpha_test = self.alpha_test();
-        let depth_equal = self.directives.iter().any(|directive| {
-            is_word(&directive.name, "depthfunc")
-                && directive
-                    .arguments
-                    .first()
-                    .is_some_and(|argument| is_word(argument, "equal"))
-        });
+    /// Everything [`ShaderDef::material_state`] reads from the selected base stage's own
+    /// directives (design doc §1/§2/§3/§5), plus which of them fell back to a default because the
+    /// directive was present but unrecognized rather than absent.
+    fn state(&self) -> StageState {
+        let (blend, blend_unmodeled) = self.blend_mode();
+        let (alpha_test, alpha_test_unmodeled) = self.alpha_test();
+        let (depth_equal, depth_compare_unmodeled) = self
+            .directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "depthfunc"))
+            .map_or((false, false), |directive| {
+                match directive.arguments.first() {
+                    Some(argument) if is_word(argument, "equal") => (true, false),
+                    _ => (false, true),
+                }
+            });
         let explicit_depth_write = self
             .directives
             .iter()
@@ -410,59 +465,90 @@ impl ShaderStage {
                 blend,
                 BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. }
             );
-        (blend, alpha_test, depth_write, depth_equal)
+        StageState {
+            blend,
+            blend_unmodeled,
+            alpha_test,
+            alpha_test_unmodeled,
+            depth_write,
+            depth_equal,
+            depth_compare_unmodeled,
+        }
     }
 
-    /// Faithful `blendfunc` factor mapping plus the two observed shorthands (design doc §2).
-    /// `filter`/`modulate2x` are grammar-level shorthands (recon `SHADER-RENDER-STATE.md` §1) with
-    /// zero occurrences in the shipped corpus; not modeled, falls through to [`BlendMode::Opaque`]
-    /// like any other unrecognized spelling rather than guessing their expansion.
-    fn blend_mode(&self) -> BlendMode {
+    /// Faithful `blendfunc` factor mapping plus the two observed shorthands (design doc §2), plus
+    /// whether a `blendfunc` directive was present but not classified. `filter`/`modulate2x` are
+    /// grammar-level shorthands (recon `SHADER-RENDER-STATE.md` §1) with zero occurrences in the
+    /// shipped corpus; not modeled, falls through to [`BlendMode::Opaque`] like any other
+    /// unrecognized spelling or argument count rather than guessing their expansion — but unlike a
+    /// genuinely absent directive or a literal `one zero`, this is reported as unmodeled.
+    fn blend_mode(&self) -> (BlendMode, bool) {
         let Some(directive) = self
             .directives
             .iter()
             .find(|directive| is_word(&directive.name, "blendfunc"))
         else {
-            return BlendMode::Opaque;
+            return (BlendMode::Opaque, false);
         };
         match directive.arguments.as_slice() {
-            [shorthand] if is_word(shorthand, "blend") => BlendMode::Blend {
-                source: BlendFactor::SrcAlpha,
-                destination: BlendFactor::InvSrcAlpha,
-            },
-            [shorthand] if is_word(shorthand, "add") => BlendMode::Blend {
-                source: BlendFactor::One,
-                destination: BlendFactor::One,
-            },
+            [shorthand] if is_word(shorthand, "blend") => (
+                BlendMode::Blend {
+                    source: BlendFactor::SrcAlpha,
+                    destination: BlendFactor::InvSrcAlpha,
+                },
+                false,
+            ),
+            [shorthand] if is_word(shorthand, "add") => (
+                BlendMode::Blend {
+                    source: BlendFactor::One,
+                    destination: BlendFactor::One,
+                },
+                false,
+            ),
             [source, destination] => {
                 match (parse_blend_factor(source), parse_blend_factor(destination)) {
-                    (Some(source), Some(destination)) => classify_blend(source, destination),
-                    _ => BlendMode::Opaque,
+                    (Some(source), Some(destination)) => {
+                        (classify_blend(source, destination), false)
+                    }
+                    _ => (BlendMode::Opaque, true),
                 }
             }
-            _ => BlendMode::Opaque,
+            _ => (BlendMode::Opaque, true),
         }
     }
 
-    /// `alphaFunc` -> discard threshold (design doc §3). Only the two spellings observed in the
-    /// shipped corpus are modeled; see [`MaterialState::alpha_test`].
-    fn alpha_test(&self) -> Option<f32> {
-        let directive = self
+    /// `alphaFunc` -> discard threshold (design doc §3), plus whether an `alphaFunc` directive was
+    /// present but not one of the two spellings observed in the shipped corpus; see
+    /// [`MaterialState::alpha_test`].
+    fn alpha_test(&self) -> (Option<f32>, bool) {
+        let Some(directive) = self
             .directives
             .iter()
-            .find(|directive| is_word(&directive.name, "alphafunc"))?;
-        let argument = directive.arguments.first()?;
-        if is_word(argument, "gt0") {
-            Some(0.0)
-        } else if is_word(argument, "ge128") {
-            Some(127.5 / 255.0)
-        } else {
+            .find(|directive| is_word(&directive.name, "alphafunc"))
+        else {
+            return (None, false);
+        };
+        match directive.arguments.first() {
+            Some(argument) if is_word(argument, "gt0") => (Some(0.0), false),
+            Some(argument) if is_word(argument, "ge128") => (Some(127.5 / 255.0), false),
             // `lt128` (grammar-level, recon §1) is never used in the shipped corpus, and its
             // "keep if LESS than" sense does not fit the single-threshold "discard when alpha <=
-            // alpha_test" model this milestone uses; not modeled rather than guessed.
-            None
+            // alpha_test" model this milestone uses; not modeled rather than guessed, but flagged.
+            _ => (None, true),
         }
     }
+}
+
+/// Everything [`ShaderStage::state`] reads off a stage, plus one unmodeled flag per field that can
+/// silently default (see [`UnmodeledDirectives`]).
+struct StageState {
+    blend: BlendMode,
+    blend_unmodeled: bool,
+    alpha_test: Option<f32>,
+    alpha_test_unmodeled: bool,
+    depth_write: bool,
+    depth_equal: bool,
+    depth_compare_unmodeled: bool,
 }
 
 fn parse_blend_factor(word: &str) -> Option<BlendFactor> {

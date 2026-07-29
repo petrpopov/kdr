@@ -2,6 +2,27 @@
 //! in the source tree.
 
 use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile};
+
+/// Pinned per-bucket expectations for
+/// [`extracts_material_state_for_every_definition_in_all_45_shipped_shader_files`], re-measured
+/// against the port's own parser (not a documented table copied on trust — see
+/// `docs/superpowers/plans/2026-07-28-kdgame-m2.2-draw-state.md`'s "Measured keyword universe"
+/// section for the crude-text-scan table this supersedes). A future change that collapses these
+/// buckets (e.g. every blend becoming `Opaque`, or `nolightmap` losing its 421 materials) must fail
+/// this test loudly instead of only changing printed output.
+const EXPECTED_BLEND_HISTOGRAM: &[(&str, usize)] = &[
+    ("blend(InvDstColor,One)", 3),
+    ("blend(InvSrcAlpha,SrcAlpha)", 7),
+    ("blend(One,One)", 180),
+    ("blend(SrcAlpha,InvSrcAlpha)", 280),
+    ("blend(SrcAlpha,One)", 20),
+    ("modulate_opaque_fallback(DstColor,One)", 1),
+    ("modulate_opaque_fallback(DstColor,SrcAlpha)", 1),
+    ("opaque", 3111),
+];
+const EXPECTED_CULL_HISTOGRAM: &[(&str, usize)] = &[("Back", 1349), ("None", 2254)];
+const EXPECTED_ALPHA_TEST_HISTOGRAM: &[(&str, usize)] =
+    &[("ge128", 33), ("gt0", 114), ("none", 3456)];
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -273,6 +294,10 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     let mut trans = 0usize;
     let mut nonsolid = 0usize;
     let mut modulate_opaque_fallback = 0usize;
+    let mut unmodeled_blend = 0usize;
+    let mut unmodeled_cull = 0usize;
+    let mut unmodeled_alpha_test = 0usize;
+    let mut unmodeled_depth_compare = 0usize;
     let mut definitions = 0usize;
     let mut fatal = BTreeSet::new();
 
@@ -321,6 +346,20 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
             if state.nonsolid {
                 nonsolid += 1;
             }
+            // Fix (review, MEDIUM): a directive this milestone could not classify must be
+            // distinguishable from a genuine default, both here and in `MaterialState` itself.
+            if state.unmodeled.blend {
+                unmodeled_blend += 1;
+            }
+            if state.unmodeled.cull {
+                unmodeled_cull += 1;
+            }
+            if state.unmodeled.alpha_test {
+                unmodeled_alpha_test += 1;
+            }
+            if state.unmodeled.depth_compare {
+                unmodeled_depth_compare += 1;
+            }
         }
     }
 
@@ -343,6 +382,53 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     println!(
         "material_state_summary definitions={definitions} depth_write_on={depth_write_on} depth_write_off={depth_write_off} depth_equal={depth_equal} nolightmap={nolightmap} trans={trans} nonsolid={nonsolid} modulate_opaque_fallback={modulate_opaque_fallback}"
     );
+    println!(
+        "material_state_unmodeled blend={unmodeled_blend} cull={unmodeled_cull} alpha_test={unmodeled_alpha_test} depth_compare={unmodeled_depth_compare}"
+    );
+
+    // Pinned census (fix for review MEDIUM/LOW finding): a regression that collapses every blend
+    // to `Opaque`, or silently loses the `nolightmap`/`trans`/`nonsolid` surfaceparam counts, must
+    // fail this assertion, not just change what gets printed.
+    let expected_blend: BTreeMap<String, usize> = EXPECTED_BLEND_HISTOGRAM
+        .iter()
+        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
+        .collect();
+    assert_eq!(
+        blend_histogram, expected_blend,
+        "material_state blend histogram diverged from the pinned corpus measurement"
+    );
+    let expected_cull: BTreeMap<String, usize> = EXPECTED_CULL_HISTOGRAM
+        .iter()
+        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
+        .collect();
+    assert_eq!(
+        cull_histogram, expected_cull,
+        "material_state cull histogram diverged from the pinned corpus measurement"
+    );
+    let expected_alpha_test: BTreeMap<String, usize> = EXPECTED_ALPHA_TEST_HISTOGRAM
+        .iter()
+        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
+        .collect();
+    assert_eq!(
+        alpha_test_histogram, expected_alpha_test,
+        "material_state alpha_test histogram diverged from the pinned corpus measurement"
+    );
+    assert_eq!(definitions, 3603, "shipped corpus definition count changed");
+    assert_eq!(depth_write_on, 3216);
+    assert_eq!(depth_write_off, 387);
+    assert_eq!(depth_equal, 0);
+    assert_eq!(nolightmap, 421);
+    assert_eq!(trans, 88);
+    assert_eq!(nonsolid, 31);
+    assert_eq!(modulate_opaque_fallback, 2);
+    // Zero shipped occurrences of an unmodeled `blendfunc`/`cull`/`alphaFunc` argument today; only
+    // the `TipLayer` selected stage's `depthfunc always` (`Shaders.sys/tip.shader`) is unmodeled.
+    // If any of the first three go nonzero, a newly-added or newly-noticed shipped directive needs
+    // a real decision, not a silent opaque/none/no-test fallback.
+    assert_eq!(unmodeled_blend, 0);
+    assert_eq!(unmodeled_cull, 0);
+    assert_eq!(unmodeled_alpha_test, 0);
+    assert_eq!(unmodeled_depth_compare, 1);
 }
 
 fn blend_bucket(blend: &BlendMode) -> String {

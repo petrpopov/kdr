@@ -118,11 +118,21 @@ back-to-front by camera distance. Measured live on the three captured maps: 4 pe
   **on** for an opaque (`one zero` / absent / modulate-fallback) selected stage and **off** for any
   other blend, with an explicit `depthwrite` directive always forcing it on. 387 of 3603 shipped
   materials (10.7%) have `depth_write=false` under this assumption.
-- **`blendfunc add` shorthand is an unverified analogy, not a recon fact.** Only `blendfunc blend`
-  was confirmed against a hardcoded fixed-function call site (`sub_48D910`/`sub_4F4880`, §2); `add`
-  ⇒ `(one, one)` is assumed by Quake3-family convention and affects exactly **1** shipped material
-  (`tuchi`, `spaceport.shader`/`spaceport_temp.shader`). `filter`/`modulate2x` have zero shipped
-  occurrences and are not modeled at all (fall through to opaque like any unrecognized spelling).
+- **`blendfunc add` shorthand is an unverified analogy, not a recon fact — and it is far more
+  consequential than first measured.** Only `blendfunc blend` was confirmed against a hardcoded
+  fixed-function call site (`sub_48D910`/`sub_4F4880`, §2); `add` ⇒ `(one, one)` is assumed by
+  Quake3-family convention. A 2026-07-28 shell-script census claimed this affects exactly **1**
+  shipped material (`tuchi`). **That was wrong: a parser-based re-measurement found 47** — 1 in
+  `prison.shader` (`PFxWireShad`) and **46 in `Shaders.sys/effects.shader`**, covering essentially
+  the entire tracer/muzzle-flash/hit-spark/glow vocabulary (`fire_fly`, `smoke_flash`, `halo`,
+  `halo1`, `selection`/`selection_1`, `flash_flame`/`flash_gasjet`/`flash_wave`/`flash_cross1`/
+  `flash_cross2`, 22 `tracer_*` definitions, 9 `hit_*` definitions). **`tuchi` is not among them at
+  all.** This turns an assumption that was framed as "affects one material" into one that will
+  govern the visual look of every tracer and muzzle flash once M2.6 renders effects — the risk was
+  understated by 47×, not merely miscounted. `filter`/`modulate2x` have zero shipped occurrences.
+  All three (`filter`/`modulate2x`/any other unmodeled `blendfunc` spelling) still fall through to
+  opaque, but as of the fix-up below this is now recorded on `MaterialState.unmodeled.blend` rather
+  than being indistinguishable from a genuine `one zero`.
 - **Transparent back-to-front sort order is the port's own choice, not a recovered fact.** No
   translucent-surface sort/comparator was found anywhere in the exe (§7) — draw-order code was
   searched for and not located, so the original may not sort at all, may rely on a fixed material
@@ -135,13 +145,31 @@ back-to-front by camera distance. Measured live on the three captured maps: 4 pe
   not draw); blending that stage against the bare background would be strictly wrong, so it renders
   **opaque** instead and is counted (`BlendMode::ModulateOpaqueFallback`) rather than hidden. True
   multipass drawing is deferred to M2.5.
-- **`zbias` is a recon-confirmed engine keyword (`D3DRENDERSTATE_ZBIAS=47`, recon §8) that never
-  appears in any of the 45 shipped `.shader` files.** Recorded for completeness; out of scope for
-  the port until shipped data actually uses it.
+- **`zbias` is a recon-confirmed engine keyword (`D3DRENDERSTATE_ZBIAS=47`, recon §8) — and, contrary
+  to what was previously written here, it does appear in shipped data.** The original text claimed
+  it "never appears in any of the 45 shipped `.shader` files"; a parser-based re-measurement found
+  **38 occurrences**, all `zbias -1`, all in `Shaders.sys/effects.shader` (the same tracer/muzzle-
+  flash/hit-spark family the `add`-shorthand correction above lists, e.g. `blood_spot`). Still out
+  of scope for M2.2 (no `MaterialState` field consumes it), but M2.5/M2.6 will need a real decision
+  about it, not the false assumption that it is hypothetical.
 - **`nonsolid`** (31 of 3603 materials) is recorded on `MaterialState` and read by nothing yet — a
   trace/collision flag, not a render flag (recon §6 could not establish its original consumer
   either). Left unwired rather than guessed at; revisit if `trace.rs` gains material identity at
   the point it tests a face.
+- **Unrecognized directives are now a counted diagnostic, not a silent default (2026-07-29 review
+  fix).** An unrecognized `blendfunc` factor pair/shorthand/argument count, `cull <unknown>`,
+  `alphaFunc` other than `gt0`/`ge128`, or `depthfunc` other than `equal` used to collapse into
+  exactly the same `MaterialState` value as the field's genuine default — indistinguishable in both
+  the struct and the corpus histogram. `MaterialState` now carries `unmodeled: UnmodeledDirectives`
+  (`{ blend, cull, alpha_test, depth_compare }`), set at extraction time, so a reader can tell
+  "genuinely opaque/two-sided/untested" from "we did not understand this shipped directive". Over
+  the real corpus: `blend`/`cull`/`alpha_test` are all `0` (nothing shipped exercises them yet);
+  `depth_compare` is `1` — `Shaders.sys/tip.shader`'s `TipLayer` has `depthfunc always` on its one
+  and only (therefore selected) stage, which previously silently got the `depth_equal=false`
+  default with no way to tell it apart from a material that simply omits `depthfunc`. The corpus
+  census test (`tests/shader_corpus.rs`) now pins every histogram bucket and summary count with
+  `assert_eq!` instead of only printing them, so a regression (e.g. every blend collapsing to
+  `Opaque`) fails the test rather than only changing console output.
 
 ## M2.4 per-floor visibility — completed, with these findings
 
