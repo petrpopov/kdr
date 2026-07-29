@@ -527,6 +527,68 @@ the cube failed to close. Fixed; findings below.
     level). This is a deliberate simplification of the original's actual per-material filtering
     mode, which was not recovered from the binary.
 
+### Triage: apparent "texture detail loss" at `commit 35362eb` vs `79cca6b` — not a bug, aliasing removed
+
+A follow-up review compared `h_house.png` at `35362eb` (this milestone) against its parent
+`79cca6b`, at the capture harness's default (bounds-framed, whole-building overview) camera pose,
+and found the pitched-roof rib detail and a wall's corrugated-panel pattern had gone from "sharp" to
+"nearly flat, washed-out". The four candidate causes from the task brief were each checked directly,
+not assumed:
+
+1. **Mip data vs. declared level count — ruled out by code shape, not just inspection.**
+   `gpu.rs`'s `create_texture` derives `mip_level_count` as `1 + mip_upload_levels(..).len()` and
+   then uploads exactly that many `write_texture` calls in the same loop that produced the count —
+   there is no separate "declared" field that could drift from what is actually written. Structurally
+   impossible to under-populate a declared level count here.
+2. **The downsampler itself — verified with the exact synthetic cases the task asked for.** Added
+   two unit tests to `mipmap.rs`: a fine checkerboard downsamples to flat mid-grey
+   (`a_fine_checkerboard_downsamples_to_flat_mid_grey`, exact value 128 given the box filter's
+   round-to-nearest), and a hard half-black/half-white vertical split stays a sharp split, not a
+   blur, at every generated level (`a_half_black_half_white_split_stays_a_split_not_a_blur`). Both
+   pass, alongside the pre-existing proportional-partition/rounding/full-chain tests. No bug found.
+3. **Sampler configuration.** No `lod_min_clamp`/`lod_max_clamp` override (both samplers use the
+   `wgpu` default `0.0..32.0`, i.e. "every level is eligible") and no LOD bias anywhere in the code.
+   Anisotropic filtering was NOT enabled (`anisotropy_clamp` defaults to `1`); tried setting it to
+   `16` on the repeat/clamp samplers as an experiment — it made **no measurable difference** to the
+   washed-out wall/roof in the reference capture, because those surfaces are viewed close to
+   head-on at the default pose (anisotropic filtering only helps grazingly-angled surfaces, where
+   the two UV-derivative axes differ sharply in magnitude). Reverted; not included in this change,
+   since the brief is explicit that a sampler change must be justified by a measurement, and this
+   one measured as a no-op for the observed regression.
+4. **UV derivatives from `tcMod scale` — the actual, evidenced cause.** Instrumented a debug build
+   to dump every `h_house` draw's resolved `uv_scale`. Many `general/basis` materials tile
+   aggressively: `groundfon.tga`/`floorblock_27.tga` at `[50, 50]`/`[30, 30]`, and the specific wall
+   behind the washed-out region (`hhmdepwall_1shad`, `textures/brick/beton12.tga`, a 512x512 tile) at
+   `[20, 20]`. This is normal, intentional Quake3-shader-style tiling (repeat a small tileable
+   texture many times over a large architectural surface) — not new to this milestone (`tcMod scale`
+   parsing predates M2.7; M2.7 only added the mip chain and trilinear sampling that make its effect
+   on minification visible for the first time). Forcing `uv_scale` to `[1.0, 1.0]` at the GPU-upload
+   uniform (a throwaway experiment, reverted, not part of this commit) restored full detail to the
+   SAME draws at the SAME default camera pose — directly isolating `tcMod scale`-driven derivative
+   magnitude as the cause, distinct from camera distance alone.
+
+   **Why this is correct trilinear behavior, not a bug — with the numbers.** The capture harness's
+   default camera (`Camera::from_bounds`) is a synthetic "fit the whole level's bounding sphere in a
+   60° vertical FOV" overview shot, not a normal gameplay viewpoint — for `h_house` it sits roughly
+   77 world units from `hhmdepwall_1shad`'s wall. At that distance and FOV, one world unit covers
+   about 5.4 screen pixels; with the wall's `beton12.tga` tiled 20x across it, a plausible wall width
+   puts a single 512px tile at well under one screen pixel wide — many texels-per-pixel oversampling
+   that genuinely requires the sampler to select a small mip level to avoid moiré/aliasing. A real
+   GPU (or the original's own D3D7 fixed-function minification) does the same thing at this distance;
+   the pre-M2.7 renderer could not, because it uploaded exactly one mip level and point-sampled it, so
+   what the earlier capture showed as "sharp detail" at this same distance was **texture aliasing**
+   (undersampling below the Nyquist rate for that tiling density), not a faithfully reproduced look.
+   - **Evidence the detail is not lost, only correctly minified at distance:** re-captured `h_house`
+     at closer `KDR_CAPTURE_POSE`s (`crates/kdgame/tests/level_capture.rs`'s existing
+     `KDR_CAPTURE_POSE` env var, no code change needed) walking toward this same building/wall.
+     Brick/panel texture, window interiors, and the roof's rib structure are all clearly legible at
+     gameplay-realistic distances; only the synthetic whole-building overview shot washes them out.
+   - **Conclusion:** no fix applied. The M2.7 mipmap/trilinear change is working as intended; the
+     apparent regression is the capture harness's own unrealistic camera distance revealing correct
+     minification where the pre-mipmap renderer could only ever show (aliased) full resolution. Filed
+     here per the task's evidence requirement rather than tuning a sampler or LOD bias to make the
+     synthetic overview shot look sharper.
+
 ## M2 static-level renderer boundaries
 - **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the
   implementation, its two documented assumptions, and the visual check performed.

@@ -195,4 +195,61 @@ mod tests {
         }
         assert_eq!(expected, (1, 1));
     }
+
+    /// M2.7 quality-regression triage (see `oracle/KNOWN_DIVERGENCES.md`): a fine 1-texel
+    /// checkerboard must downsample to a flat mid-grey, not drift toward either extreme -- this is
+    /// the textbook box-filter correctness check every mip generator must pass, and it is exactly
+    /// the pattern a buggy 2x2 window (e.g. one that samples the same corner twice) would get
+    /// wrong.
+    #[test]
+    fn a_fine_checkerboard_downsamples_to_flat_mid_grey() {
+        let size = 8u32;
+        let mut rgba = vec![0u8; (size * size * 4) as usize];
+        for y in 0..size {
+            for x in 0..size {
+                let white = (x + y).is_multiple_of(2);
+                let value = if white { 255 } else { 0 };
+                let index = (((y * size) + x) * 4) as usize;
+                rgba[index..index + 4].copy_from_slice(&[value, value, value, 255]);
+            }
+        }
+        let (width, height, out) = downsample_rgba8(size, size, &rgba);
+        assert_eq!((width, height), (4, 4));
+        // Every 2x2 source block this covers holds exactly two black (0) and two white (255)
+        // texels: sum 510, and `downsample_rgba8` rounds to nearest (`(sum + count/2) / count`),
+        // so 510/4 rounds up to 128 -- not merely "close to" mid-grey, but this exact value.
+        for pixel in out.chunks_exact(4) {
+            assert_eq!(pixel, [128, 128, 128, 255]);
+        }
+    }
+
+    /// A hard half-black/half-white vertical split must downsample to the SAME sharp split, not
+    /// blur into a uniform grey band -- this is what would happen if the box filter's coverage
+    /// window silently spanned more than the one output texel it was computing (e.g. an
+    /// off-by-one `source_range` reading across the whole row instead of just its own share).
+    #[test]
+    fn a_half_black_half_white_split_stays_a_split_not_a_blur() {
+        let (width, height) = (8u32, 4u32);
+        let mut rgba = vec![0u8; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let value = if x < width / 2 { 0 } else { 255 };
+                let index = (((y * width) + x) * 4) as usize;
+                rgba[index..index + 4].copy_from_slice(&[value, value, value, 255]);
+            }
+        }
+        let (out_width, out_height, out) = downsample_rgba8(width, height, &rgba);
+        assert_eq!((out_width, out_height), (4, 2));
+        for row in 0..out_height {
+            for col in 0..out_width {
+                let index = (((row * out_width) + col) * 4) as usize;
+                let expected = if col < out_width / 2 { 0 } else { 255 };
+                assert_eq!(
+                    &out[index..index + 4],
+                    [expected, expected, expected, 255],
+                    "col {col} row {row} must stay on its own side of the split"
+                );
+            }
+        }
+    }
 }
