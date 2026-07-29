@@ -18,12 +18,26 @@ use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
 use wgpu::util::DeviceExt;
 
+/// Dark navy background clear. Before this milestone the main pass wrote directly into an
+/// `Rgba8UnormSrgb` target, so `wgpu::LoadOp::Clear`'s components were interpreted as LINEAR and
+/// hardware-encoded to gamma on store; `7/11/19` there stored gamma bytes of roughly `46/59/77`
+/// (`x -> 1.055*x^(1/2.4)-0.055` applied to `7/255` etc.). The main pass now writes directly into
+/// gamma-encoded bytes ([`LEVEL_COLOR_FORMAT`] is non-sRGB, design doc's blending-space decision),
+/// so the clear value IS the stored byte -- these are that same previously-implicit gamma byte
+/// triple, spelled out explicitly, so the visible background does not shift as an unplanned side
+/// effect of the format change.
 const CLEAR_COLOR: wgpu::Color = wgpu::Color {
-    r: 7.0 / 255.0,
-    g: 11.0 / 255.0,
-    b: 19.0 / 255.0,
+    r: 46.0 / 255.0,
+    g: 59.0 / 255.0,
+    b: 77.0 / 255.0,
     a: 1.0,
 };
+
+/// The level's own fixed intermediate render-target format (design doc's blending-space decision):
+/// non-sRGB, gamma-encoded colour throughout, matching the original's 8-bit D3D7 fixed-function
+/// blending. Every main-pass pipeline targets this constant regardless of the caller's real surface
+/// format (`frame.format`); [`GpuLevel::render`] resolves the difference with a final blit.
+const LEVEL_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// Interleaved geometry accepted by the opaque base-texture pipeline.
 #[repr(C)]
@@ -69,18 +83,78 @@ pub enum FloorVisibility {
     GroundOnly,
 }
 
-/// CPU-only draw packet. `texture` indexes [`PreparedLevel::textures`].
+/// What one [`PreparedStage`] samples: a named texture (indexes [`PreparedLevel::textures`]), or
+/// the level's shared baked lightmap atlas (design doc §3 -- `$lightmap` is an ordinary stage, not
+/// a bespoke pipeline). Every texture's GPU bind group carries the atlas view/sampler regardless
+/// of which base texture it is, so a [`Self::Lightmap`] stage can reuse any valid texture index for
+/// its bind group (`GpuLevel` picks the draw's own primary texture).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageSource {
+    Texture(usize),
+    Lightmap,
+}
+
+/// One resolved, drawable stage of a [`PreparedDraw`] (M2.5 design doc §1-§4): everything
+/// [`GpuLevel`] needs to key its per-stage pipeline and derive its per-stage uniform. Mirrors
+/// [`crate::level::shader::RenderStage`] with its texture reference resolved to [`StageSource`]
+/// and, for every stage after the first, `depth_write` already forced off (design doc §2's
+/// multi-stage rule -- baked in at prepare time since it only needs this stage's position in the
+/// list, which is fixed once, not a per-frame GPU decision).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreparedStage {
+    pub source: StageSource,
+    pub blend: BlendMode,
+    pub uv_scale: [f32; 2],
+    pub alpha_test: Option<f32>,
+    pub depth_write: bool,
+    pub depth_equal: bool,
+    /// `clampmap` (clamp-to-edge) rather than `map` (repeat); design doc §4. Meaningless (and
+    /// always `false`) for a [`StageSource::Lightmap`] stage, which always uses the atlas's own
+    /// dedicated clamp sampler.
+    pub clamp: bool,
+}
+
+/// One resolved multipass stage input to [`PreparedLevel::from_multistage_pieces`]. Texture
+/// resolution (turning a [`StageTexture::Map`] name into a real [`DecodedTexture`]) is the
+/// caller's job, same as [`PreparedLevel::from_pieces`] already requires for its one stage.
+pub struct StageInput<S: AsRef<str>> {
+    pub texture: StageTextureInput<S>,
+    pub blend: BlendMode,
+    pub uv_scale: [f32; 2],
+    pub alpha_test: Option<f32>,
+    pub depth_write: bool,
+    pub depth_equal: bool,
+    pub clamp: bool,
+}
+
+/// The texture half of a [`StageInput`].
+pub enum StageTextureInput<S: AsRef<str>> {
+    Map { key: S, texture: DecodedTexture },
+    Lightmap,
+}
+
+/// CPU-only draw packet: one material's worth of shared geometry, drawn once per
+/// [`Self::stages`] entry (M2.5 multipass, design doc §2 -- "Do not duplicate geometry").
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedDraw {
     pub name: String,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u16>,
+    /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s texture when that stage samples a
+    /// named texture, otherwise an arbitrary valid index (see [`Self::stages`]'s doc comment for
+    /// when that can happen). Kept for callers that only ever produced one stage (every
+    /// [`PreparedLevel::from_pieces`] caller, pre-M2.5) and for [`GpuError`]/diagnostic reporting;
+    /// [`GpuLevel::render`] itself draws from [`Self::stages`], not this field.
     pub texture: usize,
     /// Engine row-matrix transformed numerically into glam's column-matrix array.
     pub model: [f32; 16],
+    /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s own `uv_scale`.
     pub uv_scale: [f32; 2],
-    /// The selected material's blend/cull/alpha-test/depth/surface-flag state (M2.2), consumed by
-    /// [`GpuLevel`] to key its pipeline cache and derive per-draw uniforms.
+    /// The material-level state (M2.2): `cull`/`surfaceparam` flags, consumed by [`GpuLevel`] for
+    /// every stage of this draw (design doc §1 -- `MaterialState` is not duplicated per stage).
+    /// Its `blend`/`alpha_test`/`depth_*` fields mirror [`Self::stages`]`[0]` for a single-stage
+    /// material (the M2/M2.2 selected-stage result); a multi-stage draw's actual per-stage
+    /// blend/alpha/depth state lives in [`Self::stages`], not here.
     pub state: MaterialState,
     /// Mean of the piece's local-space (pre-`model`) vertex positions, computed once here.
     /// [`GpuLevel::render`] transforms it by `model` every frame to sort the transparent bucket
@@ -89,6 +163,21 @@ pub struct PreparedDraw {
     /// Which floor this draw belongs to (M2.4), consumed by [`GpuLevel::render`] to filter draws
     /// by [`FloorVisibility`].
     pub floor: Floor,
+    /// Every stage this draw executes, in source order, over the SAME [`Self::vertices`]/
+    /// [`Self::indices`] (M2.5 design doc §1-§4). Always has at least one entry:
+    /// [`PreparedLevel::from_pieces`] synthesizes a single entry from its one
+    /// `(texture, uv_scale, MaterialState)` input;
+    /// [`PreparedLevel::from_multistage_pieces`] builds the full list from a
+    /// [`crate::level::shader::ShaderDef::stage_list`] result.
+    pub stages: Vec<PreparedStage>,
+    /// Whether [`Self::stages`] (always exactly one entry when this is `true`) is M2.1's folded
+    /// base+lightmap fast path (design doc §3): `true` for every [`PreparedLevel::from_pieces`]
+    /// draw (the untouched M2/M2.2 legacy single-stage model, which already renders through
+    /// `lightmap.wgsl`'s two-stage multitexture fold whenever the level has an atlas), `false` for
+    /// every [`PreparedLevel::from_multistage_pieces`] draw (the general per-stage path, where a
+    /// `$lightmap` stage is drawn as its own ordinary blended pass instead). [`GpuLevel`] uses this
+    /// to pick which compiled shader a draw's stage(s) render with.
+    pub folds_lightmap: bool,
 }
 
 /// GPU-independent level data, safe to prepare before a device exists.
@@ -144,6 +233,11 @@ pub enum GpuError {
         draw: String,
         texture: usize,
         textures: usize,
+    },
+    /// A [`PreparedDraw`]'s stage list resolved to zero renderable stages -- design doc §2 requires
+    /// at least one, since a draw with none has nothing for [`GpuLevel::render`] to do.
+    NoTextureStage {
+        piece: String,
     },
     ResourceMismatch,
     /// A draw's cache key has no entry in [`GpuLevel::pipelines`] at render time. The invariant
@@ -209,6 +303,9 @@ impl fmt::Display for GpuError {
                 f,
                 "draw {draw:?} references texture {texture}, only {textures} available"
             ),
+            Self::NoTextureStage { piece } => {
+                write!(f, "piece {piece:?} resolved no renderable stage")
+            }
             Self::ResourceMismatch => write!(
                 f,
                 "prepared level differs from the GPU resources created for it"
@@ -233,6 +330,9 @@ impl std::error::Error for GpuError {}
 
 impl PreparedLevel {
     /// Converts renderer-neutral pieces to packets and deduplicates textures by normalized key.
+    /// Single-stage convenience: every draw gets exactly one [`PreparedStage`], built from the one
+    /// `(texture, uv_scale, MaterialState)` given per piece -- the M2/M2.2 selected-stage model.
+    /// Callers with a full multipass stage list want [`Self::from_multistage_pieces`] instead.
     pub fn from_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
         I: IntoIterator<
@@ -276,13 +376,161 @@ impl PreparedLevel {
         Ok(prepared)
     }
 
-    /// Attach the level's baked lightmap atlas, selecting the multiply pipeline.
+    /// Builds full multipass draw packets (M2.5 design doc §1-§4): one [`PreparedDraw`] per
+    /// piece, each carrying every stage a [`crate::level::shader::ShaderDef::stage_list`] resolved
+    /// (already texture-resolved by the caller, same contract as [`Self::from_pieces`]). `state`
+    /// supplies the material-level `cull`/`surfaceparam` fields
+    /// ([`MaterialState::cull`]/`trans`/`nonsolid`) shared by every stage; its own
+    /// `blend`/`alpha_test`/`depth_*` fields are not consulted here -- a multi-stage draw's real
+    /// per-stage state comes from `stage_inputs` instead. Every stage after the first has its
+    /// `depth_write` forced off regardless of its own resolution (design doc §2).
+    ///
+    /// # Errors
+    /// [`GpuError::NoTextureStage`] if a piece's stage list contains no
+    /// [`StageTextureInput::Map`] entry at all (every real caller guarantees at least one; the
+    /// shipped corpus's two materials whose stage 0 is `$lightmap` still have a later `map` stage
+    /// -- `SHADER-CORPUS-CENSUS.md` §2).
+    pub fn from_multistage_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
+    where
+        I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S>>, Floor)>,
+        S: AsRef<str>,
+    {
+        let mut textures = Vec::new();
+        let mut texture_keys = Vec::new();
+        let mut texture_indices = BTreeMap::<String, usize>::new();
+        let mut draws = Vec::new();
+        for (piece, state, stage_inputs, floor) in pieces {
+            let piece_name = piece.name.clone();
+            let geometry = prepare_geometry(piece)?;
+            let mut stages = Vec::with_capacity(stage_inputs.len());
+            for input in stage_inputs {
+                if !input.uv_scale.iter().all(|value| value.is_finite()) {
+                    return Err(GpuError::NonFiniteUvScale {
+                        piece: piece_name.clone(),
+                    });
+                }
+                let source = match input.texture {
+                    StageTextureInput::Map { key, texture } => {
+                        let key = normalize_logical(key.as_ref());
+                        validate_texture(&key, &texture)?;
+                        let index = if let Some(index) = texture_indices.get(&key) {
+                            *index
+                        } else {
+                            let index = textures.len();
+                            texture_indices.insert(key.clone(), index);
+                            texture_keys.push(key);
+                            textures.push(texture);
+                            index
+                        };
+                        StageSource::Texture(index)
+                    }
+                    StageTextureInput::Lightmap => StageSource::Lightmap,
+                };
+                stages.push(PreparedStage {
+                    source,
+                    blend: input.blend,
+                    uv_scale: input.uv_scale,
+                    alpha_test: input.alpha_test,
+                    depth_write: input.depth_write,
+                    depth_equal: input.depth_equal,
+                    clamp: input.clamp,
+                });
+            }
+            // Design doc §2: every stage after the first has ZWRITEENABLE forced off, overriding
+            // whatever its own `depthwrite`/blend resolution said.
+            for stage in stages.iter_mut().skip(1) {
+                stage.depth_write = false;
+            }
+            let Some(legacy_texture) = stages.iter().find_map(|stage| match stage.source {
+                StageSource::Texture(index) => Some(index),
+                StageSource::Lightmap => None,
+            }) else {
+                return Err(GpuError::NoTextureStage { piece: piece_name });
+            };
+            let legacy_uv_scale = stages
+                .iter()
+                .find(|stage| matches!(stage.source, StageSource::Texture(_)))
+                .map_or([1.0, 1.0], |stage| stage.uv_scale);
+            draws.push(PreparedDraw {
+                name: geometry.name,
+                vertices: geometry.vertices,
+                indices: geometry.indices,
+                texture: legacy_texture,
+                model: geometry.model,
+                uv_scale: legacy_uv_scale,
+                state,
+                centroid: geometry.centroid,
+                floor,
+                stages,
+                folds_lightmap: false,
+            });
+        }
+        let prepared = Self {
+            draws: Arc::from(draws),
+            textures: Arc::from(textures),
+            bounds,
+            texture_keys: Arc::from(texture_keys),
+            lightmap: None,
+        };
+        prepared.validate()?;
+        Ok(prepared)
+    }
+
+    /// Attach the level's baked lightmap atlas, so a stage carrying [`StageSource::Lightmap`] (or,
+    /// pre-M2.5, the whole level's now-retired `lightmapped` toggle) has something real to sample.
     ///
     /// # Errors
     /// [`GpuError::InvalidTexture`] if the atlas buffer and its dimensions disagree.
     pub fn with_lightmap(mut self, atlas: DecodedTexture) -> Result<Self, GpuError> {
         validate_texture("__kdr_lightmap__", &atlas)?;
         self.lightmap = Some(Arc::new(atlas));
+        Ok(self)
+    }
+
+    /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
+    /// textures by their already-normalized key and remapping every texture reference in `other`'s
+    /// draws into the combined index space. Level assembly uses this to combine materials that take
+    /// M2.1's folded single-stage fast path ([`Self::from_pieces`]) with materials that need the
+    /// M2.5 general multipass path ([`Self::from_multistage_pieces`]) into one renderable level
+    /// (design doc §3). `self`'s own `lightmap`/`bounds` win; `other`'s are expected to match (both
+    /// halves of one level share the same atlas and world bounds) but are not asserted equal here --
+    /// callers that build both halves from the same level data naturally satisfy this.
+    ///
+    /// # Errors
+    /// Whatever [`Self::validate`] returns for the combined result.
+    pub fn merge(mut self, other: Self) -> Result<Self, GpuError> {
+        let mut textures: Vec<DecodedTexture> = self.textures.to_vec();
+        let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
+        let mut index_of: BTreeMap<String, usize> = texture_keys
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, key)| (key, index))
+            .collect();
+        let mut remap = Vec::with_capacity(other.textures.len());
+        for (key, texture) in other.texture_keys.iter().zip(other.textures.iter()) {
+            let index = *index_of.entry(key.clone()).or_insert_with(|| {
+                let index = textures.len();
+                texture_keys.push(key.clone());
+                textures.push(texture.clone());
+                index
+            });
+            remap.push(index);
+        }
+        let mut draws: Vec<PreparedDraw> = self.draws.to_vec();
+        for mut draw in other.draws.iter().cloned() {
+            draw.texture = remap[draw.texture];
+            for stage in &mut draw.stages {
+                if let StageSource::Texture(index) = &mut stage.source {
+                    *index = remap[*index];
+                }
+            }
+            draws.push(draw);
+        }
+        self.draws = Arc::from(draws);
+        self.textures = Arc::from(textures);
+        self.texture_keys = Arc::from(texture_keys);
+        self.validate()?;
         Ok(self)
     }
 
@@ -360,9 +608,41 @@ impl PreparedLevel {
                     vertices: draw.vertices.len(),
                 });
             }
+            if draw.stages.is_empty() {
+                return Err(GpuError::NoTextureStage {
+                    piece: draw.name.clone(),
+                });
+            }
+            for stage in &draw.stages {
+                if let StageSource::Texture(index) = stage.source {
+                    if index >= self.textures.len() {
+                        return Err(GpuError::TextureReference {
+                            draw: draw.name.clone(),
+                            texture: index,
+                            textures: self.textures.len(),
+                        });
+                    }
+                }
+                if !stage.uv_scale.iter().all(|value| value.is_finite()) {
+                    return Err(GpuError::NonFiniteUvScale {
+                        piece: draw.name.clone(),
+                    });
+                }
+            }
         }
         Ok(())
     }
+}
+
+/// Geometry-only half of draw preparation, shared by [`PreparedLevel::from_pieces`] (via
+/// [`prepare_draw`]) and [`PreparedLevel::from_multistage_pieces`]: everything that does not
+/// depend on which stage(s) a material resolves to.
+struct PreparedGeometry {
+    name: String,
+    vertices: Vec<GpuVertex>,
+    indices: Vec<u16>,
+    model: [f32; 16],
+    centroid: [f32; 3],
 }
 
 fn prepare_draw(
@@ -372,6 +652,34 @@ fn prepare_draw(
     state: MaterialState,
     floor: Floor,
 ) -> Result<PreparedDraw, GpuError> {
+    if !uv_scale.iter().all(|value| value.is_finite()) {
+        return Err(GpuError::NonFiniteUvScale { piece: piece.name });
+    }
+    let geometry = prepare_geometry(piece)?;
+    Ok(PreparedDraw {
+        name: geometry.name,
+        vertices: geometry.vertices,
+        indices: geometry.indices,
+        texture,
+        model: geometry.model,
+        uv_scale,
+        state,
+        centroid: geometry.centroid,
+        floor,
+        stages: vec![PreparedStage {
+            source: StageSource::Texture(texture),
+            blend: state.blend,
+            uv_scale,
+            alpha_test: state.alpha_test,
+            depth_write: state.depth_write,
+            depth_equal: state.depth_equal,
+            clamp: false,
+        }],
+        folds_lightmap: true,
+    })
+}
+
+fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
     if !piece.indices.len().is_multiple_of(3) {
         return Err(GpuError::InvalidIndexCount {
             piece: piece.name,
@@ -383,9 +691,6 @@ fn prepare_draw(
             piece: piece.name,
             count: piece.indices.len(),
         });
-    }
-    if !uv_scale.iter().all(|value| value.is_finite()) {
-        return Err(GpuError::NonFiniteUvScale { piece: piece.name });
     }
     let model = engine_matrix3_to_glam(piece.world).to_cols_array();
     if !model.iter().all(|value| value.is_finite()) {
@@ -464,16 +769,12 @@ fn prepare_draw(
             vertices: vertices.len(),
         });
     }
-    Ok(PreparedDraw {
+    Ok(PreparedGeometry {
         name: piece.name,
         vertices,
         indices: piece.indices,
-        texture,
         model,
-        uv_scale,
-        state,
         centroid,
-        floor,
     })
 }
 
@@ -708,45 +1009,93 @@ struct DrawUniform {
     lightmap_enable: f32,
 }
 
+/// One resolved GPU-ready stage of a [`GpuDraw`], mirroring [`PreparedStage`] with its own
+/// pipeline, texture reference, and per-stage uniform bind group (M2.5 design doc §2 -- "one draw
+/// per stage").
+struct GpuStageDraw {
+    /// Index into [`GpuLevel::textures`]. For a [`StageSource::Lightmap`] stage this is an
+    /// arbitrary valid texture of the SAME draw (its bind group carries the atlas regardless of
+    /// which base texture it is, per [`StageSource`]'s doc comment) -- concretely, the owning
+    /// [`PreparedDraw`]'s own [`PreparedDraw::texture`].
+    texture: usize,
+    /// Which of that texture's two bind-group variants to use (design doc §4): `true` picks the
+    /// clamp-to-edge sampler, `false` the repeat sampler. Meaningless for a
+    /// [`StageSource::Lightmap`] stage (the atlas always uses its own dedicated clamp sampler
+    /// regardless of this flag).
+    clamp: bool,
+    /// Precomputed once (Task B5/M2.5 §2); looked up in [`GpuLevel::pipelines`] every frame
+    /// instead of recomputed.
+    pipeline_key: PipelineKey,
+    _uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
 struct GpuDraw {
     vertex: wgpu::Buffer,
     index: wgpu::Buffer,
     indices: u32,
-    _uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-    texture: usize,
-    /// Precomputed once from the draw's [`MaterialState`] (Task B5); looked up in
-    /// [`GpuLevel::pipelines`] every frame instead of recomputed.
-    pipeline_key: PipelineKey,
+    /// Every stage this draw executes, in order, over the same vertex/index buffers (design doc
+    /// §2). Always at least one entry.
+    stages: Vec<GpuStageDraw>,
     /// Whether this draw belongs in the back-to-front transparent pass rather than the
-    /// material-grouped opaque pass (Task B6): a real alpha blend, or `surfaceparam trans`.
+    /// material-grouped opaque pass (Task B6): a real alpha blend on ANY stage, or an explicit
+    /// `surfaceparam trans`.
     transparent: bool,
     /// Which floor this draw belongs to (M2.4), filtered against [`FloorVisibility`] every frame.
     floor: Floor,
 }
+/// A decoded texture's two GPU bind-group variants (design doc §4): identical texture view and
+/// (when the level has an atlas) identical atlas view/sampler, differing only in which sampler is
+/// bound for the base texture itself -- repeat (`map`) or clamp-to-edge (`clampmap`). Building both
+/// up front avoids a pipeline permutation for what design doc §4 calls "a per-stage sampler
+/// selection, not a pipeline permutation."
 struct GpuTexture {
     _texture: wgpu::Texture,
-    bind_group: wgpu::BindGroup,
+    wrap_bind_group: wgpu::BindGroup,
+    clamp_bind_group: wgpu::BindGroup,
 }
 struct Depth {
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
 }
+/// The level's own fixed-format intermediate render target (design doc's blending-space decision):
+/// every per-material/per-stage draw renders here, in [`LEVEL_COLOR_FORMAT`], regardless of what
+/// format the caller's real surface (`frame.format`) uses. [`GpuLevel::render`] resolves this into
+/// `frame.color` with a final full-screen blit, byte-preserving even when `frame.format` is sRGB
+/// (see `present_blit.wgsl`).
+struct ColorTarget {
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
 
-/// The subset of [`MaterialState`] that actually changes the `wgpu::RenderPipeline` (Task B5).
-/// `alpha_test` is a per-draw uniform, not a pipeline permutation (design doc §3); `trans` and
-/// `nonsolid` never reach the GPU. Folds [`BlendMode::ModulateOpaqueFallback`] into
-/// [`PipelineBlend::Opaque`] since M2.2 draws it opaque (design doc §2's deliberate exception).
+/// Which compiled shader module a [`PipelineKey`] selects (M2.5 design doc §1-§3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ShaderKind {
+    /// Single-texture pass-through (`base_texture.wgsl`): the untouched M2/M2.2 no-lightmap draw,
+    /// and every ordinary named-texture stage of a general M2.5 multipass draw.
+    Texture,
+    /// M2.1's folded base+lightmap 2x-overbright multiply (`lightmap.wgsl`) -- the legacy
+    /// single-stage draw path ([`PreparedDraw::folds_lightmap`]) when the level has an atlas
+    /// (design doc §3's fast path).
+    FoldedLightmap,
+    /// An ordinary `$lightmap` stage of a general M2.5 multipass draw (`stage_lightmap.wgsl`):
+    /// samples the atlas via `lm_uv`, blended normally against the framebuffer -- NOT the fold.
+    StageLightmap,
+}
+
+/// The subset of per-stage state that actually changes the `wgpu::RenderPipeline` (Task B5,
+/// extended for M2.5 multipass). `alpha_test` is a per-stage uniform, not a pipeline permutation
+/// (design doc §3); `trans`/`nonsolid`/`clamp` never reach the pipeline (`clamp` selects a bind
+/// group instead, design doc §4). Folds [`BlendMode::ModulateOpaqueFallback`] into
+/// [`PipelineBlend::Opaque`] since the legacy single-stage path draws it opaque (design doc §2's
+/// deliberate exception).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PipelineKey {
+    shader: ShaderKind,
     blend: PipelineBlend,
     cull: CullMode,
     depth_write: bool,
     depth_equal: bool,
-    /// The level-wide lightmap-atlas toggle that already selected between `base_texture.wgsl` and
-    /// `lightmap.wgsl` pre-M2.2 (`Layouts::new`'s `lightmapped` flag); constant for one [`GpuLevel`]
-    /// but kept in the key per the design doc so the cache stays correct if that ever changes.
-    lightmapped: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -771,13 +1120,41 @@ fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
     }
 }
 
-fn pipeline_key_for(state: &MaterialState, floor: Floor, lightmapped: bool) -> PipelineKey {
+/// Which compiled shader a stage renders with (design doc §3): [`PreparedDraw::folds_lightmap`]
+/// draws use the level-wide fold/no-fold choice unchanged from M2.1/M2.2 (independent of
+/// [`StageSource`], since the legacy path's one stage always carries [`StageSource::Texture`]);
+/// every other stage picks by its own [`StageSource`].
+fn shader_kind_for(
+    folds_lightmap: bool,
+    lightmap_present: bool,
+    source: StageSource,
+) -> ShaderKind {
+    if folds_lightmap {
+        if lightmap_present {
+            ShaderKind::FoldedLightmap
+        } else {
+            ShaderKind::Texture
+        }
+    } else {
+        match source {
+            StageSource::Texture(_) => ShaderKind::Texture,
+            StageSource::Lightmap => ShaderKind::StageLightmap,
+        }
+    }
+}
+
+fn pipeline_key_for_stage(
+    stage: &PreparedStage,
+    folds_lightmap: bool,
+    lightmap_present: bool,
+    cull: CullMode,
+) -> PipelineKey {
     PipelineKey {
-        blend: pipeline_blend(state.blend),
-        cull: effective_cull(state.cull, floor),
-        depth_write: state.depth_write,
-        depth_equal: state.depth_equal,
-        lightmapped,
+        shader: shader_kind_for(folds_lightmap, lightmap_present, stage.source),
+        blend: pipeline_blend(stage.blend),
+        cull,
+        depth_write: stage.depth_write,
+        depth_equal: stage.depth_equal,
     }
 }
 
@@ -802,11 +1179,17 @@ fn effective_cull(cull: CullMode, floor: Floor) -> CullMode {
     }
 }
 
-/// Task B6: the transparent (back-to-front) bucket is a real alpha blend or an explicit
-/// `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] renders opaque this milestone and
-/// stays in the material-grouped opaque bucket.
-fn is_transparent(state: &MaterialState) -> bool {
-    matches!(state.blend, BlendMode::Blend { .. }) || state.trans
+/// Task B6: the transparent (back-to-front) bucket is a real alpha blend on ANY of the draw's
+/// stages, or an explicit `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] renders opaque
+/// this milestone and does not by itself move a draw into the transparent bucket. A multi-stage
+/// draw whose first stage is opaque but a LATER stage blends (e.g. the dominant folded-adjacent
+/// pattern, base + lightmap) still needs back-to-front placement: it draws its own opaque base as
+/// part of the same draw, immediately followed by its blended stage(s).
+fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage]) -> bool {
+    state.trans
+        || stages
+            .iter()
+            .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
 }
 
 fn wgpu_blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
@@ -831,21 +1214,32 @@ pub struct GpuStats {
     /// Counts whole-cache invalidations (surface format changes), not individual pipelines --
     /// mirrors the pre-M2.2 single-slot semantics this stat had before the cache existed.
     pub pipeline_generation: u64,
-    /// Distinct `(blend, cull, depth_write, depth_compare, lightmapped)` permutations currently
-    /// built for this level (Task B5). Recon `SHADER-RENDER-STATE.md` predicts well under a dozen.
+    /// Distinct `(shader, blend, cull, depth_write, depth_compare)` main-pass permutations
+    /// currently built for this level (Task B5). Recon `SHADER-RENDER-STATE.md` predicts well
+    /// under a dozen for the pre-M2.5 single-stage model; M2.5 multipass grows this modestly since
+    /// each stage of a general draw is its own permutation. Does not include the one small
+    /// present/blit pipeline (design doc's blending-space decision), which is keyed only by
+    /// `frame.format` and is not a per-material permutation.
     pub live_pipelines: u64,
 }
 
 /// Device-owned resources for one immutable [`PreparedLevel`].
 pub struct GpuLevel {
+    /// The caller's real surface format, tracked only to know when the present/blit pipeline
+    /// (design doc's blending-space decision) needs rebuilding. The main per-material/per-stage
+    /// pipelines target the constant [`LEVEL_COLOR_FORMAT`] and never depend on this.
     format: wgpu::TextureFormat,
     depth_size: (u32, u32),
     depth: Depth,
-    /// One compiled module for the level's whole lifetime; every pipeline permutation reuses it.
-    shader: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
-    /// Keyed by the per-draw render state (Task B5); rebuilt wholesale on a format change exactly
-    /// like the pre-M2.2 single-slot cache did.
+    /// The level's own intermediate render target, always [`LEVEL_COLOR_FORMAT`] regardless of
+    /// `format`. Resized alongside `depth`.
+    color: ColorTarget,
+    color_sampler: wgpu::Sampler,
+    /// Keyed by per-stage render state (Task B5/M2.5 §2). Built once at `create()` time and never
+    /// rebuilt afterward: every key's target format ([`LEVEL_COLOR_FORMAT`]) and depth format
+    /// (`Depth32Float`) are both constants, independent of the caller's surface format. The
+    /// compiled shader modules and pipeline layout that produced these pipelines are therefore not
+    /// kept around as fields -- each `wgpu::RenderPipeline` retains what it needs internally.
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     /// Whether the level has a lightmap atlas; recreating on a format change must preserve it.
     lightmapped: bool,
@@ -858,6 +1252,14 @@ pub struct GpuLevel {
     /// [`FloorVisibility::GroundOnly`] keeps: precomputed once here rather than every frame,
     /// because the draw set (and therefore the floor tags) never changes for a live [`GpuLevel`].
     ground_floor: Option<u32>,
+    /// The final full-screen resolve from [`Self::color`] into the caller's real `frame.color`
+    /// (design doc's blending-space decision). Rebuilt only when `format` changes.
+    blit_shader: wgpu::ShaderModule,
+    blit_bind_group_layout: wgpu::BindGroupLayout,
+    blit_pipeline_layout: wgpu::PipelineLayout,
+    blit_pipeline: wgpu::RenderPipeline,
+    blit_uniform: wgpu::Buffer,
+    blit_bind_group: wgpu::BindGroup,
     stats: GpuStats,
     prepared_draws: Arc<[PreparedDraw]>,
     prepared_textures: Arc<[DecodedTexture]>,
@@ -871,26 +1273,53 @@ impl GpuLevel {
         validate_gpu_requirements(prepared, frame.width, frame.height, &limits)?;
         let lightmapped = prepared.lightmap.is_some();
         let layouts = Layouts::new(frame.device, lightmapped);
-        let shader = create_shader_module(frame.device, lightmapped);
+        let texture_shader = create_shader_module(frame.device, "base_texture.wgsl");
+        let folded_lightmap_shader =
+            lightmapped.then(|| create_shader_module(frame.device, "lightmap.wgsl"));
+        let stage_lightmap_shader =
+            lightmapped.then(|| create_shader_module(frame.device, "stage_lightmap.wgsl"));
         let pipeline_layout = create_pipeline_layout(frame.device, &layouts);
+        let shaders = Shaders {
+            texture: &texture_shader,
+            folded_lightmap: folded_lightmap_shader.as_ref(),
+            stage_lightmap: stage_lightmap_shader.as_ref(),
+        };
         let keys: Vec<PipelineKey> = prepared
             .draws
             .iter()
-            .map(|draw| pipeline_key_for(&draw.state, draw.floor, lightmapped))
+            .flat_map(|draw| {
+                let cull = effective_cull(draw.state.cull, draw.floor);
+                draw.stages.iter().map(move |stage| {
+                    pipeline_key_for_stage(stage, draw.folds_lightmap, lightmapped, cull)
+                })
+            })
             .collect();
-        let pipelines = build_pipelines(
-            frame.device,
-            frame.format,
-            &shader,
-            &pipeline_layout,
-            keys.iter().copied(),
-        );
+        let pipelines = build_pipelines(frame.device, &pipeline_layout, &shaders, keys);
         let depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
+        let color = create_color_target(frame.device, frame.width, frame.height, &limits)?;
+        let color_sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level present sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
         let sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level repeat sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        // Design doc §4: the same texture, addressed with the clamp-to-edge sampler instead of
+        // repeat, for `clampmap` stages -- a bind-group choice, not a pipeline permutation.
+        let clamp_sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level clamp sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
             mipmap_filter: wgpu::FilterMode::Nearest,
@@ -930,6 +1359,7 @@ impl GpuLevel {
                     frame.queue,
                     texture,
                     &sampler,
+                    &clamp_sampler,
                     &layouts.texture,
                     &limits,
                     lightmap_binding.as_ref(),
@@ -965,12 +1395,57 @@ impl GpuLevel {
                 Floor::Unassigned => None,
             })
             .min();
+        let blit_shader = frame
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("level present blit"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("present_blit.wgsl").into()),
+            });
+        let blit_bind_group_layout =
+            frame
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("level present blit layout"),
+                    entries: &[
+                        texture_entry(0),
+                        sampler_entry(1),
+                        uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+                    ],
+                });
+        let blit_pipeline_layout =
+            frame
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("level present blit"),
+                    bind_group_layouts: &[&blit_bind_group_layout],
+                    push_constant_ranges: &[],
+                });
+        let blit_pipeline = create_blit_pipeline(
+            frame.device,
+            frame.format,
+            &blit_shader,
+            &blit_pipeline_layout,
+        );
+        let blit_uniform = frame
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("level present blit uniform"),
+                contents: bytemuck::bytes_of(&BlitUniform::zeroed()),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let blit_bind_group = create_blit_bind_group(
+            frame.device,
+            &color.view,
+            &color_sampler,
+            &blit_uniform,
+            &blit_bind_group_layout,
+        );
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
             depth,
-            shader,
-            pipeline_layout,
+            color,
+            color_sampler,
             pipelines,
             lightmapped,
             _lightmap: lightmap_texture,
@@ -979,6 +1454,12 @@ impl GpuLevel {
             draws,
             textures,
             ground_floor,
+            blit_shader,
+            blit_bind_group_layout,
+            blit_pipeline_layout,
+            blit_pipeline,
+            blit_uniform,
+            blit_bind_group,
             prepared_draws: Arc::clone(&prepared.draws),
             prepared_textures: Arc::clone(&prepared.textures),
             prepared_texture_keys: Arc::clone(&prepared.texture_keys),
@@ -1014,25 +1495,29 @@ impl GpuLevel {
         }
         if self.depth_size != (frame.width, frame.height) {
             self.depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
+            self.color = create_color_target(frame.device, frame.width, frame.height, &limits)?;
+            self.blit_bind_group = create_blit_bind_group(
+                frame.device,
+                &self.color.view,
+                &self.color_sampler,
+                &self.blit_uniform,
+                &self.blit_bind_group_layout,
+            );
             self.depth_size = (frame.width, frame.height);
             self.stats.depth_generation = self.stats.depth_generation.saturating_add(1);
         }
         if self.format != frame.format {
-            // Every pipeline permutation is keyed off the surface format, so a format change
-            // invalidates the whole cache at once, exactly like the pre-M2.2 single-slot cache did.
-            // The cached layouts/shader/pipeline_layout are reused, so every existing bind group
-            // stays compatible.
-            let keys: Vec<PipelineKey> = self.draws.iter().map(|draw| draw.pipeline_key).collect();
-            self.pipelines = build_pipelines(
+            // Only the tiny present/blit pipeline depends on the caller's real surface format; the
+            // main per-material/per-stage pipelines target the constant `LEVEL_COLOR_FORMAT` and
+            // never need rebuilding here (design doc's blending-space decision).
+            self.blit_pipeline = create_blit_pipeline(
                 frame.device,
                 frame.format,
-                &self.shader,
-                &self.pipeline_layout,
-                keys.into_iter(),
+                &self.blit_shader,
+                &self.blit_pipeline_layout,
             );
             self.format = frame.format;
             self.stats.pipeline_generation = self.stats.pipeline_generation.saturating_add(1);
-            self.stats.live_pipelines = self.pipelines.len() as u64;
         }
         let aspect = frame.width as f32 / frame.height as f32;
         frame.queue.write_buffer(
@@ -1042,51 +1527,95 @@ impl GpuLevel {
                 view_projection: camera.view_projection_matrix(aspect).to_cols_array(),
             }),
         );
-        let mut pass = frame
-            .encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("level base-texture pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame.color,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(CLEAR_COLOR),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth.view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+        // Byte-preserving resolve (design doc's blending-space decision): `frame.format.is_srgb()`
+        // means the hardware auto-encodes on store, so the blit must pre-decode
+        // (`gamma_to_linear`) whatever it samples from the already gamma-encoded intermediate
+        // target, restoring the exact bytes; a non-sRGB `frame.format` needs no correction.
+        frame.queue.write_buffer(
+            &self.blit_uniform,
+            0,
+            bytemuck::bytes_of(&BlitUniform {
+                apply_gamma_to_linear: if frame.format.is_srgb() { 1.0 } else { 0.0 },
+                _padding: [0.0; 3],
+            }),
+        );
+        {
+            let mut pass = frame
+                .encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("level main pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.color.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(CLEAR_COLOR),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth.view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
                     }),
-                    stencil_ops: None,
-                }),
-                occlusion_query_set: None,
-                timestamp_writes: None,
-            });
-        pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        // Task B6: opaque draws first in the existing material-grouped order, then the
-        // transparent bucket sorted back-to-front by distance from the camera to the draw's
-        // world-space centroid, recomputed every frame since the camera moves. M2.4 filters both
-        // buckets by `floors` first.
-        for index in self.draw_order(prepared, camera, floors) {
-            let draw = &self.draws[index];
-            // Invariant: a pipeline was built for every draw's key at create/format-change time
-            // (`build_pipelines` is always fed `self.draws.iter().map(|draw| draw.pipeline_key)` or
-            // its `PreparedLevel`-derived equivalent). Holds today; returned as a [`GpuError`]
-            // rather than a panic/`expect` because this crate stays panic-free on data paths.
-            let Some(pipeline) = self.pipelines.get(&draw.pipeline_key) else {
-                return Err(GpuError::MissingPipeline {
-                    draw: prepared.draws[index].name.clone(),
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
                 });
-            };
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(1, &self.textures[draw.texture].bind_group, &[]);
-            pass.set_bind_group(2, &draw.bind_group, &[]);
-            pass.set_vertex_buffer(0, draw.vertex.slice(..));
-            pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..draw.indices, 0, 0..1);
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            // Task B6: opaque draws first in the existing material-grouped order, then the
+            // transparent bucket sorted back-to-front by distance from the camera to the draw's
+            // world-space centroid, recomputed every frame since the camera moves. M2.4 filters
+            // both buckets by `floors` first.
+            for index in self.draw_order(prepared, camera, floors) {
+                let draw = &self.draws[index];
+                pass.set_vertex_buffer(0, draw.vertex.slice(..));
+                pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
+                // Design doc §2: one draw call per stage, in order, over the same buffers.
+                for stage in &draw.stages {
+                    // Invariant: a pipeline was built for every stage's key at create time (`keys`
+                    // in `create` is exactly `self.draws.iter().flat_map(|draw| draw.stages...)`).
+                    // Holds today; returned as a `GpuError` rather than a panic/`expect` because
+                    // this crate stays panic-free on data paths.
+                    let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
+                        return Err(GpuError::MissingPipeline {
+                            draw: prepared.draws[index].name.clone(),
+                        });
+                    };
+                    pass.set_pipeline(pipeline);
+                    let texture = &self.textures[stage.texture];
+                    let texture_bind_group = if stage.clamp {
+                        &texture.clamp_bind_group
+                    } else {
+                        &texture.wrap_bind_group
+                    };
+                    pass.set_bind_group(1, texture_bind_group, &[]);
+                    pass.set_bind_group(2, &stage.bind_group, &[]);
+                    pass.draw_indexed(0..draw.indices, 0, 0..1);
+                }
+            }
+        }
+        {
+            let mut pass = frame
+                .encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("level present blit"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: frame.color,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(CLEAR_COLOR),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                });
+            pass.set_pipeline(&self.blit_pipeline);
+            pass.set_bind_group(0, &self.blit_bind_group, &[]);
+            pass.draw(0..3, 0..1);
         }
         Ok(())
     }
@@ -1216,11 +1745,13 @@ struct LightmapBinding<'a> {
     sampler: &'a wgpu::Sampler,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     decoded: &DecodedTexture,
     sampler: &wgpu::Sampler,
+    clamp_sampler: &wgpu::Sampler,
     layout: &wgpu::BindGroupLayout,
     limits: &wgpu::Limits,
     lightmap: Option<&LightmapBinding<'_>>,
@@ -1237,7 +1768,10 @@ fn create_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        // Gamma-encoded 8-bit bytes, kept raw all the way to the (also non-sRGB) intermediate
+        // render target -- the blending-space decision this milestone made: the original is a
+        // fixed-function device blending 8-bit gamma-encoded framebuffer bytes directly.
+        format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -1261,34 +1795,39 @@ fn create_texture(
         },
     );
     let view = texture.create_view(&Default::default());
-    let mut entries = vec![
-        wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        },
-        wgpu::BindGroupEntry {
-            binding: 1,
-            resource: wgpu::BindingResource::Sampler(sampler),
-        },
-    ];
-    if let Some(lightmap) = lightmap {
-        entries.push(wgpu::BindGroupEntry {
-            binding: 2,
-            resource: wgpu::BindingResource::TextureView(lightmap.view),
-        });
-        entries.push(wgpu::BindGroupEntry {
-            binding: 3,
-            resource: wgpu::BindingResource::Sampler(lightmap.sampler),
-        });
-    }
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("level texture"),
-        layout,
-        entries: &entries,
-    });
+    let build_bind_group = |label: &str, base_sampler: &wgpu::Sampler| {
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(base_sampler),
+            },
+        ];
+        if let Some(lightmap) = lightmap {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(lightmap.view),
+            });
+            entries.push(wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(lightmap.sampler),
+            });
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout,
+            entries: &entries,
+        })
+    };
+    let wrap_bind_group = build_bind_group("level texture (wrap)", sampler);
+    let clamp_bind_group = build_bind_group("level texture (clamp)", clamp_sampler);
     Ok(GpuTexture {
         _texture: texture,
-        bind_group,
+        wrap_bind_group,
+        clamp_bind_group,
     })
 }
 /// Upload a decoded texture with no bind group of its own; the atlas is referenced by every
@@ -1311,7 +1850,8 @@ fn create_plain_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        // Same blending-space decision as the base texture above: raw gamma-encoded bytes.
+        format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -1355,37 +1895,59 @@ fn create_draw(
         contents: bytemuck::cast_slice(&draw.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
-    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("level draw transform"),
-        contents: bytemuck::bytes_of(&DrawUniform {
-            model: draw.model,
-            uv_scale: draw.uv_scale,
-            // Design doc §3: no alphaFunc, or an unmodeled spelling, disables the discard.
-            alpha_ref: draw.state.alpha_test.unwrap_or(-1.0),
-            // Design doc §4: `nolightmap` feeds the neutral gamma-space value instead of adding a
-            // second pipeline permutation. Ignored by the non-lightmapped pipeline's shader.
-            lightmap_enable: if draw.state.lightmapped { 1.0 } else { 0.0 },
-        }),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("level draw transform"),
-        layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: uniform.as_entire_binding(),
-        }],
-    });
+    let cull = effective_cull(draw.state.cull, draw.floor);
+    let mut stages = Vec::with_capacity(draw.stages.len());
+    for stage in &draw.stages {
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("level stage transform"),
+            contents: bytemuck::bytes_of(&DrawUniform {
+                model: draw.model,
+                uv_scale: stage.uv_scale,
+                // Design doc §3: no alphaFunc, or an unmodeled spelling, disables the discard.
+                alpha_ref: stage.alpha_test.unwrap_or(-1.0),
+                // Design doc §4: `nolightmap` feeds the neutral gamma-space value instead of
+                // adding a second pipeline permutation -- only meaningful for the folded pipeline;
+                // every other shader ignores this field. `draw.folds_lightmap` is true for exactly
+                // the single [`PreparedStage`] a legacy draw carries.
+                lightmap_enable: if !draw.folds_lightmap || draw.state.lightmapped {
+                    1.0
+                } else {
+                    0.0
+                },
+            }),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("level stage transform"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        let texture = match stage.source {
+            StageSource::Texture(index) => index,
+            // Design doc §3: an ordinary `$lightmap` stage of a general multipass draw has no
+            // named texture of its own -- its bind group only needs the atlas (bindings 2/3),
+            // present in every texture's bind group for a lightmapped level, so any valid texture
+            // index works. Reuse the draw's own primary texture rather than picking arbitrarily.
+            StageSource::Lightmap => draw.texture,
+        };
+        stages.push(GpuStageDraw {
+            texture,
+            clamp: stage.clamp,
+            pipeline_key: pipeline_key_for_stage(stage, draw.folds_lightmap, lightmapped, cull),
+            _uniform: uniform,
+            bind_group,
+        });
+    }
     Ok(GpuDraw {
         vertex,
         index,
         indices: draw.indices.len() as u32,
-        _uniform: uniform,
-        bind_group,
-        texture: draw.texture,
-        pipeline_key: pipeline_key_for(&draw.state, draw.floor, lightmapped),
-        transparent: is_transparent(&draw.state),
+        transparent: draw_is_transparent(&draw.state, &draw.stages),
         floor: draw.floor,
+        stages,
     })
 }
 fn create_depth(
@@ -1424,14 +1986,56 @@ fn create_depth(
         view,
     })
 }
-fn create_shader_module(device: &wgpu::Device, lightmapped: bool) -> wgpu::ShaderModule {
+
+/// The level's own intermediate render target (design doc's blending-space decision): always
+/// [`LEVEL_COLOR_FORMAT`], resized alongside [`create_depth`].
+fn create_color_target(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    limits: &wgpu::Limits,
+) -> Result<ColorTarget, GpuError> {
+    require_limit(
+        "level color target width",
+        u64::from(width),
+        u64::from(limits.max_texture_dimension_2d),
+    )?;
+    require_limit(
+        "level color target height",
+        u64::from(height),
+        u64::from(limits.max_texture_dimension_2d),
+    )?;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("level color target"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: LEVEL_COLOR_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    Ok(ColorTarget {
+        _texture: texture,
+        view,
+    })
+}
+
+fn create_shader_module(device: &wgpu::Device, file_name: &str) -> wgpu::ShaderModule {
+    let source = match file_name {
+        "base_texture.wgsl" => include_str!("base_texture.wgsl"),
+        "lightmap.wgsl" => include_str!("lightmap.wgsl"),
+        "stage_lightmap.wgsl" => include_str!("stage_lightmap.wgsl"),
+        other => unreachable!("no such level shader module: {other}"),
+    };
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("level base texture"),
-        source: wgpu::ShaderSource::Wgsl(if lightmapped {
-            include_str!("lightmap.wgsl").into()
-        } else {
-            include_str!("base_texture.wgsl").into()
-        }),
+        label: Some(file_name),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     })
 }
 
@@ -1443,37 +2047,56 @@ fn create_pipeline_layout(device: &wgpu::Device, layouts: &Layouts) -> wgpu::Pip
     })
 }
 
-/// Builds one pipeline per distinct key in `keys`, deduplicating (Task B5). Called both at
-/// [`GpuLevel::create`] and again, wholesale, whenever the surface format changes.
+/// The compiled modules a [`PipelineKey::shader`] can select (M2.5 §1-§3).
+struct Shaders<'a> {
+    texture: &'a wgpu::ShaderModule,
+    folded_lightmap: Option<&'a wgpu::ShaderModule>,
+    stage_lightmap: Option<&'a wgpu::ShaderModule>,
+}
+
+/// Builds one pipeline per distinct key in `keys`, deduplicating (Task B5). Called once at
+/// [`GpuLevel::create`] -- unlike pre-M2.5, main pipelines never need rebuilding afterward, since
+/// their target format ([`LEVEL_COLOR_FORMAT`]) is constant (design doc's blending-space decision).
 fn build_pipelines(
     device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    keys: impl Iterator<Item = PipelineKey>,
+    shaders: &Shaders<'_>,
+    keys: impl IntoIterator<Item = PipelineKey>,
 ) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
     let mut pipelines = HashMap::new();
     for key in keys {
-        pipelines.entry(key).or_insert_with(|| {
-            create_pipeline_variant(device, format, shader, pipeline_layout, key)
-        });
+        pipelines
+            .entry(key)
+            .or_insert_with(|| create_pipeline_variant(device, shaders, pipeline_layout, key));
     }
     pipelines
 }
 
-/// One `(blend, cull, depth_write, depth_compare)` permutation of the level base-texture pipeline
-/// (Task B5). Recon `SHADER-RENDER-STATE.md`'s corpus measurement settles `front_face: Cw` and the
-/// two-sided (`cull_mode: None`) default; `key.cull`/`key.blend` only diverge from that default for
-/// an explicit `cull back` or a real alpha blend on the geometry the measurement covers. `key.cull`
+/// One `(shader, blend, cull, depth_write, depth_compare)` permutation of the level's main pass
+/// (Task B5/M2.5 §1-§3), always targeting the constant [`LEVEL_COLOR_FORMAT`]. Recon
+/// `SHADER-RENDER-STATE.md`'s corpus measurement settles `front_face: Cw` and the two-sided
+/// (`cull_mode: None`) default; `key.cull`/`key.blend` only diverge from that default for an
+/// explicit `cull back` or a real alpha blend on the geometry the measurement covers. `key.cull`
 /// arrives here already resolved by [`effective_cull`], which forces `CullMode::None` for
 /// [`Floor::Unassigned`] draws regardless of their material -- see its doc comment for why.
 fn create_pipeline_variant(
     device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    shader: &wgpu::ShaderModule,
+    shaders: &Shaders<'_>,
     pipeline_layout: &wgpu::PipelineLayout,
     key: PipelineKey,
 ) -> wgpu::RenderPipeline {
+    let shader = match key.shader {
+        ShaderKind::Texture => shaders.texture,
+        // `Layouts::new`/`shader_kind_for` guarantee these are only ever requested when the level
+        // has an atlas, i.e. exactly when `GpuLevel::create` compiles them -- `expect` documents an
+        // invariant, not a recoverable data-path condition.
+        ShaderKind::FoldedLightmap => shaders
+            .folded_lightmap
+            .expect("folded-lightmap pipeline requested without a lightmapped level"),
+        ShaderKind::StageLightmap => shaders
+            .stage_lightmap
+            .expect("stage-lightmap pipeline requested without a lightmapped level"),
+    };
     let blend = match key.blend {
         PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
         PipelineBlend::Blend {
@@ -1496,13 +2119,19 @@ fn create_pipeline_variant(
         CullMode::Back => Some(wgpu::Face::Back),
         CullMode::Front => Some(wgpu::Face::Front),
     };
+    // Design doc §2: `LessEqual`, not `Less`. Multiple stages of one draw share identical
+    // fragment depth (same triangle, same interpolated value); every stage after the first has
+    // `ZWRITEENABLE` forced off but still depth-TESTS, so a plain `Less` compare would make it
+    // impossible for any later stage to ever pass against the depth stage 0 just wrote. This is a
+    // documented assumption (the D3D7 device default `D3DCMP_LESSEQUAL` is consistent but not
+    // recon-confirmed for this engine) -- see `oracle/KNOWN_DIVERGENCES.md`.
     let depth_compare = if key.depth_equal {
         wgpu::CompareFunction::Equal
     } else {
-        wgpu::CompareFunction::Less
+        wgpu::CompareFunction::LessEqual
     };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("level base texture"),
+        label: Some("level main pass"),
         layout: Some(pipeline_layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -1518,7 +2147,7 @@ fn create_pipeline_variant(
             module: shader,
             entry_point: "fs_main",
             targets: &[Some(wgpu::ColorTargetState {
-                format,
+                format: LEVEL_COLOR_FORMAT,
                 blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -1550,5 +2179,75 @@ fn create_pipeline_variant(
         multisample: Default::default(),
         multiview: None,
         cache: None,
+    })
+}
+
+/// The present/blit pass's own uniform (design doc's blending-space decision): whether the caller's
+/// real `frame.format` is sRGB, and therefore needs the byte-preserving `gamma_to_linear`
+/// pre-correction `present_blit.wgsl` applies before the hardware's automatic sRGB encode-on-store.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BlitUniform {
+    apply_gamma_to_linear: f32,
+    _padding: [f32; 3],
+}
+
+fn create_blit_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("level present blit"),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: "vs_main",
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: "fs_main",
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
+fn create_blit_bind_group(
+    device: &wgpu::Device,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    uniform: &wgpu::Buffer,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("level present blit"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: uniform.as_entire_binding(),
+            },
+        ],
     })
 }

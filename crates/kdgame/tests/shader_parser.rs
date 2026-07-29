@@ -1,5 +1,6 @@
 use kdgame::level::shader::{
-    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, ShaderFile, UnmodeledDirectives,
+    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, ShaderFile,
+    StageTexture, TcGen, UnmodeledDirectives,
 };
 
 fn parse(source: &str) -> ShaderFile {
@@ -564,4 +565,165 @@ fn material_state_is_extracted_from_the_same_stage_base_material_selects() {
     assert_eq!(state.blend, BlendMode::Opaque);
     // The later `opaque-later` stage's alphaFunc must NOT leak into the selected stage's state.
     assert_eq!(state.alpha_test, None);
+}
+
+// --- M2.5 Chunk 1: StageList extraction (design doc §1) ---
+
+#[test]
+fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order() {
+    // Census pattern #1 (freq=1878 of 2937 multi-stage definitions, SHADER-CORPUS-CENSUS.md §3).
+    let file = parse(
+        "fon {\n {\n  map textures/brick/plyta2.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("fon").unwrap().stage_list().stages;
+    assert_eq!(
+        stages,
+        vec![
+            RenderStage {
+                texture: StageTexture::Map("textures/brick/plyta2.tga".into()),
+                blend: BlendMode::Opaque,
+                uv_scale: [1.0, 1.0],
+                alpha_test: None,
+                depth_write: true,
+                depth_equal: false,
+                clamp: false,
+                tcgen: TcGen::None,
+            },
+            RenderStage {
+                texture: StageTexture::Lightmap,
+                blend: BlendMode::Blend {
+                    source: BlendFactor::DstColor,
+                    destination: BlendFactor::SrcColor,
+                },
+                uv_scale: [1.0, 1.0],
+                alpha_test: None,
+                // Design doc §5: no explicit `depthwrite`, and this stage's own blend is not
+                // opaque, so this stage's OWN resolution is off — independent of the "stage>0
+                // forced off" rule the renderer applies on top (this type does not know its index).
+                depth_write: false,
+                depth_equal: false,
+                clamp: false,
+                tcgen: TcGen::None,
+            },
+        ]
+    );
+}
+
+#[test]
+fn stage_list_marks_clampmap_stages_and_reflection_tcgen_independently() {
+    // Census §4: `clampmap` and `tcgen reflection` never co-occur in one stage in the shipped
+    // corpus, but the two fields are independent -- assert that directly rather than assuming it.
+    let file = parse(
+        "mixed {\n {\n  clampmap textures/glass.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n}\n",
+    );
+    let stages = file.definition("mixed").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].clamp);
+    assert_eq!(stages[0].tcgen, TcGen::None);
+    assert!(!stages[1].clamp);
+    assert_eq!(stages[1].tcgen, TcGen::Reflection);
+}
+
+#[test]
+fn stage_list_skips_a_stage_with_no_texture_directive_but_keeps_the_others() {
+    let file =
+        parse("sparse {\n {\n  blendFunc ONE ZERO\n }\n {\n  map textures/only.tga\n }\n}\n");
+    let stages = file.definition("sparse").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 1);
+    assert_eq!(
+        stages[0].texture,
+        StageTexture::Map("textures/only.tga".into())
+    );
+}
+
+#[test]
+fn stage_list_applies_tcmod_scale_only_to_the_stage_that_carries_it() {
+    let file = parse(
+        "scaled {\n {\n  map textures/a.tga\n  tcMod scale 2 3\n }\n {\n  map $lightmap\n }\n}\n",
+    );
+    let stages = file.definition("scaled").unwrap().stage_list().stages;
+    assert_eq!(stages[0].uv_scale, [2.0, 3.0]);
+    assert_eq!(stages[1].uv_scale, [1.0, 1.0]);
+}
+
+#[test]
+fn stage_list_is_empty_for_a_definition_with_no_renderable_stage() {
+    let file = parse("empty {\n {\n  blendFunc ONE ZERO\n }\n}\n");
+    assert!(file
+        .definition("empty")
+        .unwrap()
+        .stage_list()
+        .stages
+        .is_empty());
+}
+
+// --- M2.5 Chunk 1: the folded-fast-path predicate (design doc §3) ---
+
+#[test]
+fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
+    // Census pattern #1 (freq=1878/2937), the exact shape M2.1's `lightmap.wgsl` already draws.
+    let file = parse(
+        "fon {\n {\n  map textures/brick/plyta2.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(file
+        .definition("fon")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_true_after_dropping_a_reflection_stage_in_between() {
+    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap. M2.5 Chunk 1 does not
+    // draw the reflection layer at all, so what remains is exactly the folded pair.
+    let file = parse(
+        "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("refl").unwrap().stage_list();
+    assert_eq!(stages.without_reflection_stages().len(), 2);
+    assert!(stages.folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_for_a_three_stage_modulate_before_the_lightmap() {
+    // Census pattern #3 (freq=123/2937): base -> modulate -> lightmap, no reflection stage to
+    // drop. Three real stages must draw, so this is NOT the fold.
+    let file = parse(
+        "mod3 {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/b.tga\n  blendFunc DST_COLOR INV_SRC_COLOR\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("mod3")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_the_base_stage_uses_clampmap() {
+    // The folded pipeline has no per-stage sampler selection (design doc §4); a `clampmap` base
+    // stage must fall through to the general multipass path instead.
+    let file = parse(
+        "clamped {\n {\n  clampmap textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("clamped")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_for_a_single_stage_or_empty_material() {
+    let single = parse("one {\n {\n  map textures/a.tga\n }\n}\n");
+    assert!(!single
+        .definition("one")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+    let none = parse("zero {\n {\n  blendFunc ONE ZERO\n }\n}\n");
+    assert!(!none
+        .definition("zero")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
 }

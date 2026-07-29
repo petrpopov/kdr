@@ -21,8 +21,15 @@ const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpac
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// The renderer's clear color, as it lands in an 8-bit sRGB target.
-const CLEAR: [u8; 3] = [7, 11, 19];
+/// The renderer's clear color, as it lands in this capture's 8-bit sRGB target.
+///
+/// M2.5 moved the main pass to a non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`)
+/// holding raw gamma-encoded bytes, `(46, 59, 77)` (`gpu.rs`'s `CLEAR_COLOR`, chosen to reproduce
+/// what this same constant used to store here before that change -- see its own doc comment for
+/// the derivation). The final blit corrects for this sRGB destination's automatic encode-on-store
+/// by pre-applying `gamma_to_linear`, and `encode_srgb(gamma_to_linear(x)) == x` (the sRGB transfer
+/// function's own round-trip identity), so the byte landing here is that same `(46, 59, 77)`.
+const CLEAR: [u8; 3] = [46, 59, 77];
 
 fn game_dir() -> PathBuf {
     std::env::var_os("KDR_GAME_DIR")
@@ -70,30 +77,51 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
-/// Task B6: a draw belongs in the back-to-front transparent bucket when it is a real alpha blend
-/// or carries `surfaceparam trans`; everything else (including the modulate-family opaque
-/// fallback) renders in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private
-/// `is_transparent` so this test can report the split without exposing that helper.
-fn is_transparent_draw(draw: &kdgame::level::gpu::PreparedDraw) -> bool {
-    matches!(draw.state.blend, BlendMode::Blend { .. }) || draw.state.trans
-}
-
-/// Mirrors `gpu.rs`'s private `PipelineKey` (minus the level-wide `lightmapped` axis, constant
-/// within one capture): the actual `(blend, cull, depth_write, depth_equal)` permutation this
-/// draw's pipeline is keyed on (Task B5). Folds `ModulateOpaqueFallback` into `Opaque` since M2.2
-/// draws it opaque.
-fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String {
-    let blend = match draw.state.blend {
+fn blend_label(blend: BlendMode) -> String {
+    match blend {
         BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => "opaque".to_owned(),
         BlendMode::Blend {
             source,
             destination,
         } => format!("blend({source:?},{destination:?})"),
-    };
-    format!(
-        "blend={blend} cull={:?} depth_write={} depth_equal={}",
-        draw.state.cull, draw.state.depth_write, draw.state.depth_equal
-    )
+    }
+}
+
+/// Task B6: a draw belongs in the back-to-front transparent bucket when ANY of its stages is a
+/// real alpha blend (M2.5: a multi-stage draw's later stage can blend even when its first stage is
+/// opaque, e.g. the dominant folded-adjacent base+lightmap pattern), or it carries
+/// `surfaceparam trans`; everything else (including the modulate-family opaque fallback) renders
+/// in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private `draw_is_transparent` so this
+/// test can report the split without exposing that helper.
+fn is_transparent_draw(draw: &kdgame::level::gpu::PreparedDraw) -> bool {
+    draw.state.trans
+        || draw
+            .stages
+            .iter()
+            .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
+}
+
+/// Mirrors `gpu.rs`'s private per-stage `PipelineKey` (minus the level-wide `lightmapped`/`shader`
+/// axes, constant within one capture): the draw's stage-count and, per stage, the
+/// `(blend, depth_write, depth_equal)` permutation, plus the shared material-level `cull`
+/// (design doc §1 -- `MaterialState` is not duplicated per stage). M2.5 Chunk 1 grows this from one
+/// label per draw to `draw.stages.len()` sub-labels for a general multipass draw (design doc §2 --
+/// "one draw per stage").
+fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String {
+    let stages = draw
+        .stages
+        .iter()
+        .map(|stage| {
+            format!(
+                "blend={} depth_write={} depth_equal={}",
+                blend_label(stage.blend),
+                stage.depth_write,
+                stage.depth_equal
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" -> ");
+    format!("cull={:?} stages=[{stages}]", draw.state.cull)
 }
 
 /// Render one level and return the RGBA pixels (row-major, top-left origin) plus the resulting

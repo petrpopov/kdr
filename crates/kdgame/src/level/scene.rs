@@ -4,8 +4,10 @@ use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
-use super::gpu::{Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel};
-use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile};
+use super::gpu::{
+    Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel, StageInput, StageTextureInput,
+};
+use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile, StageTexture};
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
@@ -134,6 +136,10 @@ struct StaticAssembly {
     material_count: usize,
     fallback_count: usize,
     triangle_count: usize,
+    /// How many pieces took M2.1's folded single-stage fast path vs. the M2.5 general multipass
+    /// path (design doc §3), for the load summary -- not a diagnostic, since neither is a fault.
+    folded_count: usize,
+    general_multipass_count: usize,
 }
 
 impl GameScene {
@@ -272,7 +278,7 @@ impl GameScene {
             eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -280,6 +286,8 @@ impl GameScene {
             assembly.material_count,
             assembly.prepared.textures.len(),
             assembly.fallback_count,
+            assembly.folded_count,
+            assembly.general_multipass_count,
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
@@ -507,6 +515,26 @@ fn load_level_shader_or_fallback(
     }
 }
 
+/// Splits a piece between M2.1's folded single-stage fast path and M2.5's general multipass path
+/// (design doc §3): a material whose [`StageList`](super::shader::StageList), after dropping any
+/// `tcGen reflection` stage (Chunk 1 does not yet draw that layer, `oracle/KNOWN_DIVERGENCES.md`),
+/// is exactly the folded base+lightmap pair, or resolves to at most one stage, keeps rendering
+/// through the untouched legacy path -- [`ShaderDef::base_material`]/[`ShaderDef::material_state`]
+/// already produce the right result for both cases (including the 19 divergent reflection-
+/// placeholder-then-real-texture materials the census found, which are always 1-remaining-stage
+/// after the drop). Everything else goes through [`PreparedLevel::from_multistage_pieces`].
+enum PiecePlan {
+    Legacy {
+        texture_key: String,
+        texture: DecodedTexture,
+        uv_scale: [f32; 2],
+    },
+    Multistage {
+        stage_inputs: Vec<StageInput<String>>,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
 fn assemble_static_level<I>(
     assets: &Assets,
     render_pieces: I,
@@ -517,25 +545,36 @@ fn assemble_static_level<I>(
 where
     I: IntoIterator<Item = (RenderPiece, Floor)>,
 {
-    let mut pieces = Vec::new();
+    let mut legacy_pieces = Vec::new();
+    let mut multistage_pieces = Vec::new();
     let mut diagnostics = BTreeSet::new();
     let mut material_count = 0_usize;
     let mut fallback_count = 0_usize;
     let mut triangle_count = 0_usize;
-    {
-        for (piece, floor) in render_pieces {
-            triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
-            let definition = piece
-                .material_name
-                .as_deref()
-                .and_then(|name| shader.definition(name));
+    let mut folded_count = 0_usize;
+    let mut general_multipass_count = 0_usize;
+    for (piece, floor) in render_pieces {
+        triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
+        let definition = piece
+            .material_name
+            .as_deref()
+            .and_then(|name| shader.definition(name));
+        // Extracted even when the material has no usable stage at all: a definition that only has
+        // lightmap-only/reflection-only stages still has real material-level `cull`/`surfaceparam`
+        // directives worth keeping, even though its texture falls back to the checkerboard below.
+        // A piece with no resolvable definition at all gets the conservative default.
+        let material_state =
+            definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+        let filtered_stages = definition.map_or_else(Vec::new, |definition| {
+            definition.stage_list().without_reflection_stages()
+        });
+        let folds =
+            definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
+        let plan = if folds || filtered_stages.len() <= 1 {
+            if folds {
+                folded_count = folded_count.saturating_add(1);
+            }
             let material = definition.and_then(ShaderDef::base_material);
-            // Extracted even when `base_material` is None: a definition that only has lightmap-
-            // only/reflection-only stages still has real material-level `cull`/`surfaceparam`
-            // directives worth keeping, even though its texture falls back to the checkerboard
-            // below. A piece with no resolvable definition at all gets the conservative default.
-            let material_state =
-                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
             let (texture_key, texture, uv_scale) = match material {
                 Some(material) => {
                     material_count = material_count.saturating_add(1);
@@ -563,11 +602,67 @@ where
                     )
                 }
             };
-            pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
+            PiecePlan::Legacy {
+                texture_key,
+                texture,
+                uv_scale,
+            }
+        } else {
+            general_multipass_count = general_multipass_count.saturating_add(1);
+            material_count = material_count.saturating_add(1);
+            let mut stage_inputs = Vec::with_capacity(filtered_stages.len());
+            for stage in filtered_stages {
+                let texture = match stage.texture {
+                    StageTexture::Map(name) => match assets.texture_rgba(&name) {
+                        Ok(texture) => StageTextureInput::Map { key: name, texture },
+                        Err(error) => {
+                            fallback_count = fallback_count.saturating_add(1);
+                            diagnostics.insert(format!("texture error: {error}"));
+                            StageTextureInput::Map {
+                                key: "__kdr_checkerboard__".to_owned(),
+                                texture: DecodedTexture::checkerboard(),
+                            }
+                        }
+                    },
+                    // No atlas at this level (disabled, or the map ships none): there is nothing
+                    // for this stage to sample, so it is dropped rather than kept as a dangling
+                    // reference -- the same structural reasoning M2.1 already applies to the
+                    // legacy path's `lightmapped` toggle.
+                    StageTexture::Lightmap if lightmap.is_none() => continue,
+                    StageTexture::Lightmap => StageTextureInput::Lightmap,
+                };
+                stage_inputs.push(StageInput {
+                    texture,
+                    blend: stage.blend,
+                    uv_scale: stage.uv_scale,
+                    alpha_test: stage.alpha_test,
+                    depth_write: stage.depth_write,
+                    depth_equal: stage.depth_equal,
+                    clamp: stage.clamp,
+                });
+            }
+            PiecePlan::Multistage { stage_inputs }
+        };
+        match plan {
+            PiecePlan::Legacy {
+                texture_key,
+                texture,
+                uv_scale,
+            } => {
+                legacy_pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
+            }
+            PiecePlan::Multistage { stage_inputs } => {
+                multistage_pieces.push((piece, material_state, stage_inputs, floor));
+            }
         }
     }
     let mut prepared =
-        PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+        PreparedLevel::from_pieces(legacy_pieces, bounds).map_err(GameLoadError::Prepare)?;
+    if !multistage_pieces.is_empty() {
+        let general = PreparedLevel::from_multistage_pieces(multistage_pieces, bounds)
+            .map_err(GameLoadError::Prepare)?;
+        prepared = prepared.merge(general).map_err(GameLoadError::Prepare)?;
+    }
     if let Some(atlas) = lightmap {
         prepared = prepared
             .with_lightmap(atlas)
@@ -579,6 +674,8 @@ where
         material_count,
         fallback_count,
         triangle_count,
+        folded_count,
+        general_multipass_count,
     })
 }
 

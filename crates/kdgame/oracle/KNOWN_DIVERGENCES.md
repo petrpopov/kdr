@@ -200,11 +200,80 @@ Corrects play-test row #2 above (was a misdiagnosis, not a missing-geometry bug)
   `MASCEV04` mesh repositories (one per floor, purpose untraced) and whether the original has any
   dynamic camera/player-floor-driven floor selection versus a static binary switch.
 
+## M2.5 Chunk 1 (gamma-space target + multipass core) — completed, with these findings
+
+Recon: `crates/kdgame/recon/MULTIPASS-AND-SKY.md`, `SHADER-CORPUS-CENSUS.md`,
+`SHADER-RENDER-STATE.md`. Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.5-multipass.md`.
+
+- **The level render path moved off sRGB entirely.** Textures and the level's atlas now upload as
+  `Rgba8Unorm` (not `Rgba8UnormSrgb`); the main per-material/per-stage pass renders into a fixed
+  non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`) so the hardware blender operates
+  directly on gamma-encoded bytes, matching the original's 8-bit D3D7 fixed-function device. A
+  final full-screen blit (`present_blit.wgsl`) resolves into the caller's real surface, applying
+  `gamma_to_linear` first when that surface is sRGB so its automatic encode-on-store reproduces the
+  same bytes (`encode(decode(x)) == x`). `lightmap.wgsl`'s gamma↔linear round trip (needed under the
+  old sRGB target to keep the fold's arithmetic in gamma space within one shader) is gone -- both
+  its inputs and its output are raw gamma bytes now, so the round trip was pure overhead once the
+  target itself stopped being sRGB.
+- **`StageList`/`RenderStage` extraction is corpus-pinned, not just unit-tested.**
+  `ShaderDef::stage_list()` re-measures the census's stage-count histogram (`0`:118, `1`:548,
+  `2`:2063, `3`:826, `4`:48 — 3603 total) and its dominant sequence patterns directly against the
+  real 45-file shipped corpus (`tests/shader_corpus.rs`), so a regression there fails a test instead
+  of only a document. The §3 cross-check (`surfaceparam nolightmap` must never carry a `$lightmap`
+  stage) was run for real: **0 violations across all 421 `nolightmap` definitions.**
+- **The folded fast path is real and measured, not assumed.** `StageList::folds_to_lightmap_pair`
+  (after dropping any `tcGen reflection` stage, since Chunk 1 does not draw that layer -- see
+  below) matches **2353 of 3603** shipped definitions; **558** need the general N-pass path; the
+  remaining **692** resolve to 0-or-1 stages and use the untouched M2/M2.2 selected-stage path
+  unchanged. Across the full 32-map corpus's 7359 prepared draws: **4979 folded, 1316 general
+  multipass, 1064 single-or-none.** The folded materials keep rendering through the exact,
+  unmodified `lightmap.wgsl` single-draw pipeline M2.1 shipped (only the gamma-space change above
+  touches it); only the general-path materials gained real per-stage draws.
+- **`tcGen reflection` is skipped, not rendered, this chunk.** Recon confirmed it needs a per-vertex
+  normal `GpuVertex` does not carry yet (Chunk 2 grows the vertex layout for this). Every stage
+  carrying it is dropped from the sequence before folding/general-path decisions
+  (`StageList::without_reflection_stages`), which has two consequences: (1) the 382-definition
+  reflection-then-lightmap pattern (census pattern #2) degenerates to exactly the folded base+
+  lightmap pair once the reflection stage is gone, so those materials silently take the fast path
+  too; (2) a handful of materials whose FIRST remaining stage is a real alpha blend (e.g.
+  `bar.shader::BSGlassShad`, stage 0 is the dropped reflection stage, stage 1 is `SRC_ALPHA
+  INV_SRC_ALPHA` glass) lose the `depthwrite` their now-removed stage 0 specified, so that glass
+  pane no longer seeds the depth buffer opaquely -- it blends translucently against whatever is
+  behind it instead. Visually plausible for glass, but not what the shader author wrote. Revisit
+  once Chunk 2 renders the reflection layer for real.
+- **Depth compare is `LessEqual`, not `Less` — a documented assumption, not a recon-confirmed
+  fact.** Design doc §2 requires this: every stage after the first has `ZWRITEENABLE` forced off but
+  still depth-TESTS against the SAME triangle's identical interpolated depth stage 0 just wrote, so
+  a strict `Less` would make it impossible for any later stage of one draw to ever pass. The D3D7
+  device default (`D3DRENDERSTATE_ZFUNC = D3DCMP_LESSEQUAL`) is consistent with this but was not
+  independently confirmed from the binary in this pass (`SHADER-RENDER-STATE.md` §5's own
+  UNRESOLVED item) -- flagged here per the plan's explicit instruction, and on the recon backlog.
+- **Two-sampler clamp/wrap selection, not a pipeline permutation.** Each decoded texture now builds
+  two GPU bind-group variants sharing one underlying texture (`gpu.rs`'s `GpuTexture::{wrap,
+  clamp}_bind_group`); a `clampmap` stage picks the clamp variant at draw time. The folded fast path
+  itself still has no clamp support (unchanged from M2.1) -- `folds_to_lightmap_pair` deliberately
+  excludes a `clampmap` base stage so it falls through to the general path instead, which does
+  support it.
+- **Reconfirmed: no material named `groundfon` exists anywhere in the shipped corpus**
+  (`SHADER-CORPUS-CENSUS.md` §11, zero definitions), so it was never the cause of the play-test's
+  "black mass" observation. What the black geometry in the captures actually is remains
+  unidentified -- not investigated this chunk. It is not a Chunk 1 regression: pixel-diffing the
+  `h_house`/`cityhall`/`china_town` before/after captures (plan task 5) found it visually
+  unchanged, present in both, at the same extent -- only 0.3-1.0% of pixels differ between the two
+  renders (the new reflection-less multiply/modulate layers, all far smaller and localized), and
+  the mass itself is not among them.
+- **`blendfunc add`/`filter`/`modulate2x` numeric expansion remains unverified** (recon Q5, three
+  independent attempts, all negative) -- unchanged from M2.2, still an analogy-based assumption.
+
 ## M2 static-level renderer boundaries
-- **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
-  choosing the one M2 base texture. **Destination: M2.5.**
+- **`tcGen reflection` is parsed and structurally recognized, but not drawn.** M2.5 Chunk 1 skips
+  any stage carrying it (see above); Chunk 2 grows the vertex layout with a normal and renders the
+  view-space reflection UV for real. **Destination: M2.5 Chunk 2.**
 - **No environment/sky shader rendering.** An environment shader can parse structurally but does
-  not become a sky draw. **Destination: M2.5.**
+  not become a sky draw. Recon (`MULTIPASS-AND-SKY.md` Q4) confirmed this is a scene-assembly gap,
+  not a missing renderer feature: skies are ordinary skybox geometry with ordinary materials
+  (`env/front|left|back|right|up|down`), never loaded/placed by the port. **Destination: M2.5
+  Chunk 2.**
 - **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
   texture-coordinate operation is static `tcMod scale`. **Destination: M2.6.**
 - **No mipmap/filtering, batching/culling optimization, or pixel-fidelity gate.** The current

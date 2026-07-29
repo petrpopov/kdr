@@ -52,6 +52,101 @@ pub struct BaseMaterial {
     pub uv_scale: [f32; 2],
 }
 
+/// What a [`RenderStage`] samples: a named texture, or the level's baked lightmap atlas (design
+/// doc §3 -- `$lightmap` is an ordinary stage, not a bespoke pipeline).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StageTexture {
+    Map(String),
+    Lightmap,
+}
+
+/// Per-stage `tcGen` argument (recon `SHADER-RENDER-STATE.md` §1: `reflection` is the only
+/// spelling that appears anywhere in the shipped corpus, per `SHADER-CORPUS-CENSUS.md` §5).
+/// [`TcGen::Reflection`] is extracted like any other stage field, but M2.5 Chunk 1 does not yet
+/// generate reflection UVs -- see the renderer's stage-execution filter, not this type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TcGen {
+    #[default]
+    None,
+    Reflection,
+}
+
+/// One ordered, renderable texture stage within a [`ShaderDef`] (design doc §1), everything the
+/// M2.5 multipass renderer draws it with. Carries state a single-stage material never needed:
+/// every stage's own `blendfunc`/alpha-test/depth fields (not just the one
+/// [`ShaderDef::base_material`] selects), whether it addresses `clampmap` (clamp) or `map`
+/// (repeat), and its `tcGen` argument.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderStage {
+    pub texture: StageTexture,
+    pub blend: BlendMode,
+    pub uv_scale: [f32; 2],
+    pub alpha_test: Option<f32>,
+    /// This stage's own `depthwrite` resolution (design doc §5's per-stage rule); the multipass
+    /// renderer additionally forces this off for every stage after the first, regardless of what
+    /// is recorded here (design doc §2 -- that rule needs the stage's position in the list, which
+    /// this type does not carry).
+    pub depth_write: bool,
+    pub depth_equal: bool,
+    /// `clampmap` (clamp-to-edge) rather than `map` (repeat); design doc §4. Never `true` together
+    /// with [`TcGen::Reflection`] in the shipped corpus (`SHADER-CORPUS-CENSUS.md` §4).
+    pub clamp: bool,
+    pub tcgen: TcGen,
+}
+
+/// A material's full ordered list of renderable stages (design doc §1). Stages with no texture
+/// directive at all (`map`/`clampmap`/`animmap`) are omitted -- there is nothing for the renderer
+/// to draw for them, the same rule [`ShaderDef::base_material`] already applies to its single
+/// selected stage.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StageList {
+    pub stages: Vec<RenderStage>,
+}
+
+impl StageList {
+    /// Stages after dropping every `tcGen reflection` layer. M2.5 Chunk 1 does not yet generate
+    /// reflection UVs (design doc §5/Chunk 2 -- that needs a per-vertex normal `GpuVertex` does not
+    /// carry yet), so the renderer draws this reduced sequence instead of the full one. Recorded as
+    /// a Chunk 1 divergence in `oracle/KNOWN_DIVERGENCES.md`, not silently applied.
+    #[must_use]
+    pub fn without_reflection_stages(&self) -> Vec<RenderStage> {
+        self.stages
+            .iter()
+            .filter(|stage| stage.tcgen != TcGen::Reflection)
+            .cloned()
+            .collect()
+    }
+
+    /// Whether this material is M2.1's folded fast path (design doc §3): after dropping any
+    /// `tcGen reflection` stage (see [`Self::without_reflection_stages`]), the sequence is exactly
+    /// an opaque, repeat-addressed `map` stage followed by a `$lightmap` stage blended
+    /// `dst_color src_color` -- the D3D7 two-stage `MODULATE2X` multitexture fold `sub_4B4980`
+    /// performs natively (recon `MULTIPASS-AND-SKY.md` Q1). M2.1's existing single-draw
+    /// `lightmap.wgsl` pipeline already IS that fold; a material matching this predicate keeps
+    /// rendering through it unchanged instead of two separate per-stage draws. Requiring
+    /// `!clamp` on the base stage is a deliberate restriction: the folded pipeline has no
+    /// per-stage sampler selection (design doc §4), so a `clampmap` base stage falls through to
+    /// the general multipass path instead, where clamp addressing is honored.
+    #[must_use]
+    pub fn folds_to_lightmap_pair(&self) -> bool {
+        let filtered = self.without_reflection_stages();
+        let [first, second] = filtered.as_slice() else {
+            return false;
+        };
+        matches!(first.texture, StageTexture::Map(_))
+            && matches!(first.blend, BlendMode::Opaque)
+            && !first.clamp
+            && matches!(second.texture, StageTexture::Lightmap)
+            && matches!(
+                second.blend,
+                BlendMode::Blend {
+                    source: BlendFactor::DstColor,
+                    destination: BlendFactor::SrcColor,
+                }
+            )
+    }
+}
+
 /// One D3D7-native alpha-blend factor, named after the shipped `.shader` keyword spellings
 /// rather than any particular graphics API's enum. Recon: `SHADER-RENDER-STATE.md` §2 — the
 /// engine uses stock, unremapped `D3DBLEND` numbering, and this dialect's grammar has no
@@ -258,6 +353,22 @@ impl ShaderDef {
         self.selected_base_stage().map(|(_, material)| material)
     }
 
+    /// Every renderable stage, in source order (design doc §1). The M2.5 multipass renderer draws
+    /// one draw per entry, over the same geometry, instead of the single stage
+    /// [`Self::base_material`]/[`Self::material_state`] select. A definition with no renderable
+    /// stage at all (no `map`/`clampmap`/`animmap` in any stage block) produces an empty list; the
+    /// caller falls back to [`Self::base_material`]'s conservative single-stage/no-stage handling.
+    #[must_use]
+    pub fn stage_list(&self) -> StageList {
+        StageList {
+            stages: self
+                .stages
+                .iter()
+                .filter_map(ShaderStage::render_stage)
+                .collect(),
+        }
+    }
+
     /// The full per-draw render state: material-level `cull`/`surfaceparam` directives, plus the
     /// blend/alpha-test/depth fields of the same stage [`Self::base_material`] selects. A
     /// definition with no usable base stage at all (e.g. lightmap-only or reflection-only, see
@@ -369,14 +480,7 @@ impl ShaderStage {
                 .filter(|texture| !is_word(texture, "$lightmap"))
         })?;
 
-        let mut uv_scale = [1.0_f32, 1.0_f32];
-        for directive in &self.directives {
-            let Some([x, y]) = scale_values(directive) else {
-                continue;
-            };
-            uv_scale[0] *= x;
-            uv_scale[1] *= y;
-        }
+        let uv_scale = self.accumulated_uv_scale();
         // Parsing rejects scale directives whose accumulated value would be
         // non-finite, so this is a defensive assertion of that invariant.
         if !uv_scale.iter().all(|value| value.is_finite()) {
@@ -386,6 +490,79 @@ impl ShaderStage {
             texture: texture.clone(),
             uv_scale,
         })
+    }
+
+    /// Every renderable stage carries a texture (`map`/`clampmap`, or the `$lightmap` marker), a
+    /// `blendfunc`/alpha-test/depth state independent of any other stage's, whether it addresses
+    /// `clampmap` (clamp) rather than `map` (repeat), and its `tcGen` argument (design doc §1). A
+    /// stage with neither `map` nor `clampmap` at all (e.g. an empty `{ }` block) has nothing to
+    /// draw and is skipped, mirroring [`Self::base_material`]'s own requirement.
+    fn render_stage(&self) -> Option<RenderStage> {
+        let (texture_directive, clamp) = self.directives.iter().find_map(|directive| {
+            if is_word(&directive.name, "map") {
+                Some((directive, false))
+            } else if is_word(&directive.name, "clampmap") {
+                Some((directive, true))
+            } else {
+                None
+            }
+        })?;
+        let argument = texture_directive.arguments.first()?;
+        let texture = if is_word(argument, "$lightmap") {
+            StageTexture::Lightmap
+        } else {
+            StageTexture::Map(argument.clone())
+        };
+        let uv_scale = self.accumulated_uv_scale();
+        if !uv_scale.iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        // Deliberately NOT `Self::blend_mode`/`Self::state`: those apply the M2.2 single-selected-
+        // stage `ModulateOpaqueFallback` approximation ("no earlier opaque stage was drawn, so
+        // render this dst_color stage opaque instead"), which does not apply here -- the multipass
+        // stage list draws every earlier stage for real, so a `dst_color` stage here is a genuine
+        // blend against what stage 0 already wrote, not a stand-in for it.
+        let blend = self.literal_blend_mode();
+        let (alpha_test, _) = self.alpha_test();
+        let (depth_equal, _) = self.depthfunc_equal();
+        let explicit_depth_write = self
+            .directives
+            .iter()
+            .any(|directive| is_word(&directive.name, "depthwrite"));
+        // This stage's own depthwrite resolution (design doc §5); the renderer additionally forces
+        // this off for every stage after the first (design doc §2), which needs this stage's
+        // position in the list and so is applied by the caller, not here.
+        let depth_write = explicit_depth_write || matches!(blend, BlendMode::Opaque);
+        Some(RenderStage {
+            texture,
+            blend,
+            uv_scale,
+            alpha_test,
+            depth_write,
+            depth_equal,
+            clamp,
+            tcgen: if self.has_reflection_tcgen() {
+                TcGen::Reflection
+            } else {
+                TcGen::None
+            },
+        })
+    }
+
+    /// The product of every `tcMod scale` directive in this stage, `[1.0, 1.0]` if none. Shared by
+    /// [`Self::base_material`] and [`Self::render_stage`]; parsing already rejects a non-finite
+    /// accumulated product (`Parser::validate_scale_product`), so callers only need to re-check it
+    /// defensively.
+    fn accumulated_uv_scale(&self) -> [f32; 2] {
+        let mut uv_scale = [1.0_f32, 1.0_f32];
+        for directive in &self.directives {
+            let Some([x, y]) = scale_values(directive) else {
+                continue;
+            };
+            uv_scale[0] *= x;
+            uv_scale[1] *= y;
+        }
+        uv_scale
     }
 
     fn base_score(&self) -> Option<u8> {
@@ -443,16 +620,7 @@ impl ShaderStage {
     fn state(&self) -> StageState {
         let (blend, blend_unmodeled) = self.blend_mode();
         let (alpha_test, alpha_test_unmodeled) = self.alpha_test();
-        let (depth_equal, depth_compare_unmodeled) = self
-            .directives
-            .iter()
-            .find(|directive| is_word(&directive.name, "depthfunc"))
-            .map_or((false, false), |directive| {
-                match directive.arguments.first() {
-                    Some(argument) if is_word(argument, "equal") => (true, false),
-                    _ => (false, true),
-                }
-            });
+        let (depth_equal, depth_compare_unmodeled) = self.depthfunc_equal();
         let explicit_depth_write = self
             .directives
             .iter()
@@ -473,6 +641,55 @@ impl ShaderStage {
             depth_write,
             depth_equal,
             depth_compare_unmodeled,
+        }
+    }
+
+    /// `depthfunc equal` -> `true` (design doc §5), plus whether a `depthfunc` directive was
+    /// present with an argument other than `equal` (e.g. the shipped `TipLayer`'s `always`).
+    fn depthfunc_equal(&self) -> (bool, bool) {
+        self.directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "depthfunc"))
+            .map_or((false, false), |directive| {
+                match directive.arguments.first() {
+                    Some(argument) if is_word(argument, "equal") => (true, false),
+                    _ => (false, true),
+                }
+            })
+    }
+
+    /// Literal `blendfunc` factor classification for one stage in a [`StageList`] (design doc §2):
+    /// `one zero` (or an absent/unrecognized `blendfunc`) is opaque, everything else is a faithful
+    /// two-factor [`BlendMode::Blend`] -- unlike [`Self::blend_mode`]/[`classify_blend`], a
+    /// `dst_color` source is never downgraded to [`BlendMode::ModulateOpaqueFallback`] here (see
+    /// [`Self::render_stage`]'s doc comment for why that approximation does not apply per-stage).
+    fn literal_blend_mode(&self) -> BlendMode {
+        let Some(directive) = self
+            .directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "blendfunc"))
+        else {
+            return BlendMode::Opaque;
+        };
+        let factors = match directive.arguments.as_slice() {
+            [shorthand] if is_word(shorthand, "blend") => {
+                Some((BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
+            }
+            [shorthand] if is_word(shorthand, "add") => Some((BlendFactor::One, BlendFactor::One)),
+            [source, destination] => {
+                match (parse_blend_factor(source), parse_blend_factor(destination)) {
+                    (Some(source), Some(destination)) => Some((source, destination)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match factors {
+            Some((BlendFactor::One, BlendFactor::Zero)) | None => BlendMode::Opaque,
+            Some((source, destination)) => BlendMode::Blend {
+                source,
+                destination,
+            },
         }
     }
 

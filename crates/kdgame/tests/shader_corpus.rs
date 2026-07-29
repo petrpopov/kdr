@@ -1,7 +1,7 @@
 //! Runtime-only gate for the shipped shader corpus; no proprietary data is kept
 //! in the source tree.
 
-use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile};
+use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
 
 /// Pinned per-bucket expectations for
 /// [`extracts_material_state_for_every_definition_in_all_45_shipped_shader_files`], re-measured
@@ -431,6 +431,231 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     assert_eq!(unmodeled_depth_compare, 1);
 }
 
+// --- M2.5 Chunk 1 task 2: StageList extraction, corpus-pinned (design doc §1/§2) ---
+//
+// `SHADER-CORPUS-CENSUS.md` §1/§3 measured these numbers with a disposable, since-deleted
+// example binary built directly on `ShaderDef`'s private stage-selection internals. This test
+// re-measures the same corpus through the real, permanent `ShaderDef::stage_list` API the M2.5
+// renderer actually calls, so a regression there fails a test instead of only changing a
+// document nobody re-runs. The signature deliberately differs from the census's raw
+// blendfunc-argument text: it groups by [`BlendMode`] (the same classification the M2.5 renderer
+// itself sees -- case-insensitive, and shorthand-expanded, e.g. `blendfunc blend` joins the same
+// bucket as a literal `src_alpha inv_src_alpha`). That is coarser than the census's case-sensitive
+// raw text, so the two top-N tables are close but not identical -- see the numbers below, which
+// were produced by actually running this test against the mounted corpus, not copied from the
+// census document.
+const EXPECTED_STAGE_COUNT_HISTOGRAM: &[(usize, usize)] =
+    &[(0, 118), (1, 548), (2, 2063), (3, 826), (4, 48)];
+const EXPECTED_LIGHTMAP_STAGE_INDEX_HISTOGRAM: &[(usize, usize)] =
+    &[(0, 2), (1, 1982), (2, 759), (3, 33)];
+/// Top stage-sequence patterns by frequency, by [`BlendMode`]-level signature (see
+/// `stage_pattern_signature`), measured directly against the real corpus through
+/// `ShaderDef::stage_list`. `blend(SrcAlpha,InvSrcAlpha)(map) -> ...(lightmap)` reads 79 here
+/// against the census's raw-text "58": `blendfunc blend` shorthand stages (case-sensitive-distinct
+/// in the census's raw text) classify to the same [`BlendMode`] as a literal `src_alpha
+/// inv_src_alpha` and join this bucket.
+const EXPECTED_TOP_PATTERNS: &[(&str, usize)] = &[
+    ("opaque(map) -> blend(DstColor,SrcColor)(lightmap)", 1879),
+    (
+        "opaque(map) -> blend(SrcAlpha,InvSrcAlpha)(map,tcgen=reflection) -> blend(DstColor,SrcColor)(lightmap)",
+        382,
+    ),
+    (
+        "opaque(map) -> blend(DstColor,InvSrcColor)(map) -> blend(DstColor,SrcColor)(lightmap)",
+        123,
+    ),
+    (
+        "blend(SrcAlpha,InvSrcAlpha)(map) -> blend(DstColor,SrcColor)(lightmap)",
+        79,
+    ),
+    (
+        "opaque(map) -> blend(DstColor,One)(map,tcgen=reflection) -> blend(DstColor,SrcColor)(lightmap)",
+        56,
+    ),
+    (
+        "opaque(map) -> blend(DstColor,SrcColor)(map) -> blend(DstColor,SrcColor)(lightmap)",
+        53,
+    ),
+];
+
+/// One stage's signature: `<blend-bucket>(map|lightmap[,tcgen=reflection])`.
+fn stage_signature(stage: &kdgame::level::shader::RenderStage) -> String {
+    let has_map = matches!(stage.texture, StageTexture::Map(_));
+    let kind = if has_map { "map" } else { "lightmap" };
+    let tcgen = match stage.tcgen {
+        TcGen::None => String::new(),
+        TcGen::Reflection => ",tcgen=reflection".to_owned(),
+    };
+    format!("{}({kind}{tcgen})", blend_bucket(&stage.blend))
+}
+
+/// The ordered stage-sequence pattern for one multi-stage definition (design doc §1's "Distinct
+/// stage-sequence patterns"), built from the real [`kdgame::level::shader::StageList`] the M2.5
+/// renderer executes.
+fn stage_pattern_signature(stages: &[kdgame::level::shader::RenderStage]) -> String {
+    stages
+        .iter()
+        .map(stage_signature)
+        .collect::<Vec<_>>()
+        .join(" -> ")
+}
+
+#[test]
+fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!(
+            "skip: canonical KDR shader corpus unavailable (game={})",
+            base.display()
+        );
+        return;
+    }
+    let corpus = shipped_shader_files(&base);
+    assert_eq!(corpus.physical.len(), 45);
+
+    let mut stage_count_histogram: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut lightmap_stage_index_histogram: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut lightmap_stage_occurrences = 0usize;
+    let mut lightmap_bearing_definitions = 0usize;
+    let mut multi_stage_definitions = 0usize;
+    let mut pattern_histogram: BTreeMap<String, usize> = BTreeMap::new();
+    let mut definitions = 0usize;
+    let mut fatal = BTreeSet::new();
+
+    for source in corpus.physical.values() {
+        let bytes = fs::read(&source.path)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.canonical_label));
+        let shader = match ShaderFile::parse_bytes(&bytes) {
+            Ok(shader) => shader,
+            Err(error) => {
+                fatal.insert(format!(
+                    "{}:{}:{}:{}",
+                    source.canonical_label, error.line, error.column, error.message
+                ));
+                continue;
+            }
+        };
+        for definition in &shader.definitions {
+            definitions += 1;
+            let stages = definition.stage_list().stages;
+            *stage_count_histogram.entry(stages.len()).or_default() += 1;
+            let mut has_lightmap_stage = false;
+            for (index, stage) in stages.iter().enumerate() {
+                if matches!(stage.texture, StageTexture::Lightmap) {
+                    has_lightmap_stage = true;
+                    lightmap_stage_occurrences += 1;
+                    *lightmap_stage_index_histogram.entry(index).or_default() += 1;
+                }
+            }
+            if has_lightmap_stage {
+                lightmap_bearing_definitions += 1;
+            }
+            if stages.len() >= 2 {
+                multi_stage_definitions += 1;
+                *pattern_histogram
+                    .entry(stage_pattern_signature(&stages))
+                    .or_default() += 1;
+            }
+        }
+    }
+    assert!(
+        fatal.is_empty(),
+        "fatal shader structural parse errors:\n{}",
+        fatal.iter().cloned().collect::<Vec<_>>().join("\n")
+    );
+
+    println!(
+        "stage_list_summary definitions={definitions} multi_stage={multi_stage_definitions} \
+         lightmap_bearing_definitions={lightmap_bearing_definitions} \
+         lightmap_stage_occurrences={lightmap_stage_occurrences} distinct_patterns={}",
+        pattern_histogram.len()
+    );
+    for (count, definitions) in &stage_count_histogram {
+        println!("stage_count_histogram stages={count} definitions={definitions}");
+    }
+    for (index, occurrences) in &lightmap_stage_index_histogram {
+        println!("lightmap_stage_index index={index} occurrences={occurrences}");
+    }
+    let mut ranked: Vec<(&String, &usize)> = pattern_histogram.iter().collect();
+    ranked.sort_by(|left, right| right.1.cmp(left.1).then(left.0.cmp(right.0)));
+    for (pattern, count) in ranked.iter().take(20) {
+        println!("stage_pattern freq={count} {pattern}");
+    }
+
+    let expected_stage_counts: BTreeMap<usize, usize> =
+        EXPECTED_STAGE_COUNT_HISTOGRAM.iter().copied().collect();
+    assert_eq!(
+        stage_count_histogram, expected_stage_counts,
+        "stage-count-per-definition histogram diverged from the pinned corpus measurement"
+    );
+    let expected_lightmap_index: BTreeMap<usize, usize> = EXPECTED_LIGHTMAP_STAGE_INDEX_HISTOGRAM
+        .iter()
+        .copied()
+        .collect();
+    assert_eq!(
+        lightmap_stage_index_histogram, expected_lightmap_index,
+        "lightmap-stage-index histogram diverged from the pinned corpus measurement"
+    );
+    assert_eq!(definitions, 3603);
+    assert_eq!(lightmap_bearing_definitions, 2769);
+    assert_eq!(lightmap_stage_occurrences, 2776);
+    assert_eq!(multi_stage_definitions, 2937);
+    for (pattern, expected_count) in EXPECTED_TOP_PATTERNS {
+        assert_eq!(
+            pattern_histogram.get(*pattern).copied().unwrap_or(0),
+            *expected_count,
+            "stage pattern {pattern:?} diverged from the pinned corpus measurement"
+        );
+    }
+}
+
+// --- M2.5 Chunk 1: how many definitions take the folded fast path vs. the general N-pass path
+// (`ShaderDef::stage_list().folds_to_lightmap_pair`, design doc §3) ---
+#[test]
+fn folded_fast_path_covers_the_dominant_pattern_and_its_reflection_variant() {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!(
+            "skip: canonical KDR shader corpus unavailable (game={})",
+            base.display()
+        );
+        return;
+    }
+    let corpus = shipped_shader_files(&base);
+    assert_eq!(corpus.physical.len(), 45);
+
+    let mut definitions = 0usize;
+    let mut folded = 0usize;
+    let mut general_multipass = 0usize; // stage_list().len() >= 2 (post reflection-drop) and unfolded
+    let mut single_or_none = 0usize; // stage_list().len() <= 1: the untouched M2/M2.2 legacy path
+
+    for source in corpus.physical.values() {
+        let bytes = fs::read(&source.path)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.canonical_label));
+        let shader = ShaderFile::parse_bytes(&bytes)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.canonical_label));
+        for definition in &shader.definitions {
+            definitions += 1;
+            let stage_list = definition.stage_list();
+            if stage_list.folds_to_lightmap_pair() {
+                folded += 1;
+            } else if stage_list.without_reflection_stages().len() >= 2 {
+                general_multipass += 1;
+            } else {
+                single_or_none += 1;
+            }
+        }
+    }
+    println!(
+        "folded_vs_general definitions={definitions} folded={folded} \
+         general_multipass={general_multipass} single_or_none={single_or_none}"
+    );
+    assert_eq!(definitions, 3603);
+    assert_eq!(folded, 2353);
+    assert_eq!(general_multipass, 558);
+    assert_eq!(single_or_none, 692);
+}
+
 fn blend_bucket(blend: &BlendMode) -> String {
     match blend {
         BlendMode::Opaque => "opaque".to_owned(),
@@ -452,4 +677,61 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
         Some(value) if (value - 127.5 / 255.0).abs() < 1e-6 => "ge128".to_owned(),
         Some(value) => format!("other({value})"),
     }
+}
+
+// --- M2.5 Chunk 1 design doc §3 cross-check: `surfaceparam nolightmap` must never carry a
+// `$lightmap` stage. This is the load-bearing assumption behind splitting the renderer into "the
+// folded fast path (M2.1) draws every lightmapped material" and "a `nolightmap` material never
+// needs a lightmap stage at all" -- if the corpus ever contradicted it, the split in `gpu.rs`/
+// `scene.rs` would silently drop a real lightmap layer for a `nolightmap`-tagged material. Per the
+// task instructions: if this ever finds a violation, it must fail loudly, not proceed quietly.
+#[test]
+fn no_nolightmap_material_carries_a_lightmap_stage() {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!(
+            "skip: canonical KDR shader corpus unavailable (game={})",
+            base.display()
+        );
+        return;
+    }
+    let corpus = shipped_shader_files(&base);
+    assert_eq!(corpus.physical.len(), 45);
+
+    let mut checked = 0usize;
+    let mut nolightmap_definitions = 0usize;
+    let mut violations = Vec::new();
+    for source in corpus.physical.values() {
+        let bytes = fs::read(&source.path)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.canonical_label));
+        let shader = ShaderFile::parse_bytes(&bytes)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.canonical_label));
+        for definition in &shader.definitions {
+            checked += 1;
+            if definition.material_state().lightmapped {
+                continue;
+            }
+            nolightmap_definitions += 1;
+            let carries_lightmap = definition
+                .stage_list()
+                .stages
+                .iter()
+                .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
+            if carries_lightmap {
+                violations.push(format!("{}::{}", source.canonical_label, definition.name));
+            }
+        }
+    }
+    println!(
+        "nolightmap_cross_check checked={checked} nolightmap_definitions={nolightmap_definitions} \
+         violations={}",
+        violations.len()
+    );
+    assert!(
+        violations.is_empty(),
+        "STOP: {} `surfaceparam nolightmap` definition(s) also carry a `$lightmap` stage -- the \
+         folded/general split's load-bearing assumption is false for this corpus: {:?}",
+        violations.len(),
+        violations
+    );
 }
