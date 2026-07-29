@@ -1,6 +1,6 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-29. **M2.2 (draw state), M2.3 (DDS) and M2.4 (per-floor visibility) are COMPLETE and MERGED to `main`.** They landed as one branch (`feat/kdgame-m2.2-m2.4`, 7 commits `1819c1f..ce2a364`) with a single end-of-batch review whose three HIGH findings were fixed before the merge. Full gate green with T7 mounted: fmt / clippy `-D warnings` / whole-workspace `cargo test` = **468 passed, 2 ignored, 66 suites**, plus the 32-map corpus at `missing_textures=0`. **Next code task = M2.5.** Start from "Next session — start here" below._
+_Updated: 2026-07-29. **MILESTONE 2 IS COMPLETE. M2.1–M2.7 are all done and merged to `main`.** The final batch (M2.5 multipass/reflection/sky, M2.6 animation/colour, M2.7 quality) landed as `feat/kdgame-m2.5-m2.7`, 10 commits `bb197db..50ccf63`, with one end-of-batch review whose findings were all fixed before the merge. Full gate green with T7 mounted: fmt / clippy `-D warnings` / whole-workspace `cargo test` = **549 passed, 2 ignored, 66 suites**, plus the 32-map corpus at `missing_textures=0`. **Next code task = M3 (objects/entities, SKN2/animation).** Start from "Next session — start here" below._
 
 ## Next session — start here
 
@@ -17,9 +17,9 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                      # 66 suites
 
-# run a level        (F cycles floor visibility: all floors <-> ground floor only)
+# run a level   (F cycles floor visibility: all floors <-> ground floor only)
 KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
-  cargo run -p kdr-game --release -- -nointro -nofilms -windowed -level h_house
+  cargo run -p kdr-game --bin kdr --release -- -nointro -nofilms -windowed -level h_house
 
 # offscreen capture (writes PNGs; no window)
 KDR_CAPTURE_DIR=/tmp/kdr_capture \
@@ -29,47 +29,139 @@ KDR_CAPTURE_POSE="25.1,20.0,55.0,0,-65" KDR_CAPTURE_FLOORS=ground \
   KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test ...
 ```
 
-### M2.5 — multipass, reflection, `clampmap`, stage ordering, sky/backdrop (next task)
+⚠️ **`cargo test --workspace` fails while the game is running.**
+`shell::instance::tests::rejects_a_second_guard_while_the_first_is_alive` acquires the *real*
+single-instance lock at a fixed path (`temp_dir()/kdr_poweroflaw.lock`, `shell/instance.rs:11`), so a
+live `kdr` process makes it fail. That is environmental, not a regression — but the test should be
+scoped to a temp path instead of the production one. **Small, worth fixing early next session.**
 
-This is also where the **black shell** goes. The dominant black areas in every capture are the fully
-opaque `groundfon` boundary material plus the absent sky/environment backdrop — play-test items #1
-and #6. M2.4 proved they are NOT missing roofs, so do not re-diagnose them as such.
+### M3 — objects, entities, SKN2/animation (next milestone)
 
-Two corrections from the M2.2 measurement pass that land squarely on this milestone:
-* **`blendfunc add` affects 47 shipped definitions, not 1** — 46 of them in
-  `Shaders.sys/effects.shader` (every tracer, muzzle flash, hit spark, `halo`, `fire_fly`).
-  `add ⇒ (one, one)` is still an UNVERIFIED Quake-family analogy, so it is an assumption governing
-  the entire effects vocabulary. Verify it before M2.6 renders effects.
-* **`zbias` is NOT absent from shipped data** — it appears 38 times, all in `effects.shader`, always
-  as `zbias -1`. The engine drives `D3DRENDERSTATE_ZBIAS=47` from it (recon Q8). No `MaterialState`
-  field consumes it yet.
+The M2 renderer draws static levels only. M3 owns the long-tail runtime objects and entities, the
+`SKN2 → MASCEV04` skin/skeleton conversion, and animation. That conversion is also what finally
+**unblocks `vis_mesh`'s deferred differential oracle**
+(`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`): feed the converter's MASCEV04 bytes to both the
+original `vis_mesh.dll` under wine (the load-spike already proved that transport) and our
+`Mesh::from_masce`, then diff `traceRay`/`traceRayWithGroup`.
+Format note preserved at `crates/vis_mesh/recon/SKN2-FORMAT.md`.
 
-### Later M2 (unchanged)
+### Open follow-ups carried out of M2 — read before starting M3
 
-* **M2.6** — animated UV, waves, `rgbGen`, `alphaGen`, emissive. (The rotating "Китайский квартал"
-  sign belongs here.)
-* **M2.7** — mipmaps/filtering/batching/culling, and the pixel-fidelity visual gate that would
-  finally verify absolute brightness against the original. **Every capture is still very dark and
-  absolute brightness has never been checked against the original** — that is this milestone's job,
-  and it is the single biggest open fidelity question in M2.
+1. **The pixel-fidelity gate is DEFERRED, and absolute brightness is still unverified.** This is the
+   single biggest open fidelity question in the whole renderer. Every capture looks very dark, and
+   the gamma-space blend, the 2× overbright neutral point and the reflection component convention
+   are all pinned by internal reasoning only — never by comparison with the original.
+   **Why it is blocked, with new evidence:** `kdgame.exe` *and* the stock ВЗ:ПИ 1.64 `polmis.exe`
+   crash **identically** under Parallels — `0xc0000005` at fault offset `0x001231ea`, same PE
+   timestamp `0x55901c15` — so this is stock-engine behaviour, **not** the KDR password patch. The
+   fault was traced locally (idalib, no VM) to `sub_5231E0`, a small STL-container helper faulting on
+   its first dereference: the shape of an uninitialised/null container read. No `report.html` or logs
+   appeared. Two follow-ups were not run (an `HKLM` install-probe registry key; a scheduled-task
+   interactive session-1 launch to rule out a session-0 confound) — those are the concrete next
+   steps. Full write-up: `crates/kdgame/oracle/DEFERRED-PIXEL-GATE.md`.
+   **Nothing synthetic was substituted. Do not fabricate a reference.**
+2. **`rgbGen vertex` / `alphaGen vertex` are not wired — the `+24` vertex field is NOT a colour.**
+   Recon called it a strong structural match for the `D3DCOLOR` diffuse those directives read, so it
+   was measured across all 32 maps (452757 basis vertices): **zero** are `0xFFFFFFFF`, the byte a
+   `D3DCOLOR` alpha would occupy is only ever `0x00`–`0x03`, there are just 58 distinct values, and
+   99.8% of faces carry the identical value at all three corners. That is a flat per-face scalar, not
+   per-vertex colour. The hypothesis is rejected; the directives render as identity and are recorded
+   UNRESOLVED. Object meshes carry no equivalent channel at all.
+3. **`blendfunc add ⇒ (one, one)` is still UNVERIFIED** after three independent recon attempts. It
+   governs 47 shipped definitions, 46 of them the whole `effects.shader` tracer/muzzle-flash/hit
+   vocabulary. Settle it before effects rendering matters.
+4. **The frame-budget gate is now opt-in.** `heaviest_map_render_time_is_far_under_frame_budget` was
+   wall-clock dependent, so its assertion is gated behind `KDR_ASSERT_FRAME_BUDGET`; it always
+   measures and prints, but by default nothing fails. Net effect: **the O(n²) protection is off
+   unless that variable is set.** Measured baseline: 12410 draw calls across 32 maps, 854 at the
+   worst map (`final`), mean frame ≈2.7–3.1 ms.
+5. **Mirrored placements are culled from the wrong side.** The per-asset front face votes in local
+   space and never consults `sign(det(model))`; 16 of ~126236 placed-object triangles sit under a
+   negative-determinant matrix. Harmless under the old blanket two-sidedness, live now that M2.7
+   culls. Recorded in `KNOWN_DIVERGENCES.md`, no code written.
+6. **Two roof recon questions remain UNRESOLVED**: the original's draw-time consumer of flag bit 4,
+   and the `"roof"` HUD widget's click handler. All 28 `PoLGameLevel` and all 43 `GameScreen` vtable
+   slots were checked and none read either. Next lead: the `GameScreenController` RTTI class. Not
+   blocking — the port's own toggle works.
+7. **`Shaders.sys/tip.shader`'s `TipLayer` uses `depthfunc always`**, which the port does not model;
+   it is counted as an `unmodeled` directive rather than silently defaulting.
+8. **`suburbia_night` / `hall_temp` / `lift_temp` still render mostly untextured, and that is
+   correct.** Recon settled it: there is **no implicit texture fallback** — `sub_496EC0` looks up a
+   fallback shader named `"noshader"` and throws `CasusImprovisus` if that is missing too. It never
+   loads a texture by material name, and `"noshader"` is not in the shipped corpus. The original
+   would have thrown on these levels. Keep the checkerboard; do not "fix" this.
 
-### Open follow-ups carried out of the M2.2–M2.4 batch
+## What landed in M2.5 / M2.6 / M2.7 (2026-07-29)
 
-1. **`cull back` is deliberately ignored for placed-object geometry.** The winding convention was
-   settled for `general/basis` (98.46% one-sided over 331150 triangles; NDC shoelace agrees
-   99.998%) — but object meshes measure only 80.4%/19.4%, which fails the plan's own 90/10 gate.
-   The mirrored-transform hypothesis was tested and **rejected** (only 16 of ~126k triangles sit
-   under a negative-determinant model matrix). So `effective_cull` forces two-sided for
-   `Floor::Unassigned` draws: 1844 of the 2427 `cull back` draws in the corpus are currently NOT
-   culled. Visually safe (it is the pre-M2.2 behaviour) but a real fidelity gap.
-   **Next step:** re-measure object winding by a method that does not trust smoothed per-vertex
-   normals — signed volume over closed meshes, or the NDC shoelace test used for basis.
-2. **Two recon questions on roofs remain UNRESOLVED** after two rounds: the original's draw-time
-   consumer of flag bit 4, and the `"roof"` HUD widget's click handler. All 28 `PoLGameLevel` and
-   all 43 `GameScreen` vtable slots were checked and none read either. Next lead:
-   the `GameScreenController` RTTI class. Not blocking — the port's toggle works.
-3. **`Shaders.sys/tip.shader`'s `TipLayer` uses `depthfunc always`,** which the port does not model;
-   it is now counted as an `unmodeled` directive rather than silently defaulting.
+Plans: `docs/superpowers/plans/2026-07-29-kdgame-m2.{5,6,7}-*.md`.
+Recon: `crates/kdgame/recon/{MULTIPASS-AND-SKY,ANIMATION-AND-COLOR,SHADER-CORPUS-CENSUS}.md`.
+
+**M2.5 — multipass, reflection, `clampmap`, sky.**
+* **The original really is N-pass** (`sub_4B3AB0`/`sub_4B3B10`/`sub_4B3900` → `sub_4B36B0`, one draw
+  per stage) — *except* for the dominant case: `sub_4B4980`, gated by a hardcoded flag, **folds** an
+  eligible base+lightmap pair into a single two-stage multitexture draw with `MODULATE2X`. That is
+  exactly M2.1's existing lightmap shader, which independently confirms `base × light × 2`. The port
+  keeps that folded fast path and adds the general N-pass path around it. Corpus routing today:
+  3836 folded / 2617 general multipass / 1092 single-or-none, of 7545 prepared draws.
+* **The whole level render path moved to a non-sRGB, gamma-encoded target.** Multipass moves the
+  multiply into the hardware blender, which on an sRGB target works in *linear* space — and M2.1 had
+  already proved that renders levels near-black. The original is a D3D7 fixed-function device
+  blending 8-bit gamma bytes, so the port now matches it byte for byte.
+* **`tcGen reflection`** (589 occurrences) is recon-pinned to
+  `D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR` + `D3DTTFF_COUNT3` — a camera-space reflection vector,
+  no matrix, no CPU UVs. `GpuVertex` grew a normal to support it.
+* **The sky was a scene-assembly gap, not a renderer gap.** There is no sky subsystem and no `T_SKY`
+  token: the `PoLGameLevel` constructor (`sub_41BE60`/`sub_41C090`) unconditionally builds a
+  `LongShot` member (`sub_4133C0`) that string-constructs six `env/down|up|right|left|front|back`
+  faces, gated by a `game.environment` config check. **The geometry was never in `.mllev`**, which is
+  why the port drew nothing. 31 of 32 maps now get a skybox (`suburbia_night` has no `levels.txt`
+  row). Its extent/centring/depth behaviour is **reconstructed, not recovered** — labelled as such.
+* **The black mass is shipped, deliberate content**, not a defect and not `groundfon` as a material:
+  `*blackshad` materials (9 in `h_house`, 7 in `china_town`) using `textures/surface/groundfon.tga`,
+  a genuine 4×4 all-zero-byte TGA, `blendFunc ONE ZERO`, `surfaceParam nolightmap`. The earlier
+  "opaque `groundfon` boundary material" description was wrong — the census found no material by
+  that name at all.
+
+**M2.6 — animation and colour.** All formulas transcribed exactly as decompiled, deliberately *not*
+normalised toward Quake 3: the wave evaluator `sub_4B4340` uses `P = 1/freq`, `raw = freq·time +
+phase`, and its `triangle` shape is **asymmetric**, ramping between `+1.5` and `−0.5`. `rgbGen wave`
+resolves to a uniform greyscale tint written to `D3DRENDERSTATE_AMBIENT` with `LIGHTING = 1` — not
+vertex colour, not `TEXTUREFACTOR`. `tcMod scroll`/`rotate` are a real D3D texture matrix
+(`rotate: angle = speed·time·π/180`, `scroll: offset = speed·time`); `tcMod scale` has no dynamic
+case and stays baked into the UVs. The clock is a pinnable seconds value so every test stays
+deterministic. Corpus: 236 colour-animated and 265 UV-animated draws.
+
+**M2.7 — quality.** Per-asset front faces finish the object-culling debt from M2.2: polarity is voted
+per asset (the earlier 80/20 aggregate turned out to be a **bimodal per-asset** split, 79.84% one way
+/ 14.06% the other / 6.10% genuinely mixed — the smoothing-artefact hypothesis was tested and
+rejected), and 71.69% of object triangles now honour `cull back` while ambiguous assets stay
+two-sided. Mipmaps + trilinear filtering, generated in gamma space, preferring shipped DDS chains
+(present in the decoder and unit-tested, but **no shipped level actually references a multi-level
+DDS**). Batching/culling was **measured and deliberately not implemented** — 854 draws at the worst
+map and ≈3 ms frames left nothing worth optimising.
+
+An apparent "texture detail loss" after mipmaps was investigated and **triaged as correct**: shipped
+materials tile heavily via baked `tcMod scale`, so at the default framing one texel covers less than
+a pixel and a coarse mip is the right answer — the previous sharpness was aliasing. Confirmed by
+close-range captures showing full detail.
+
+### Review findings fixed before the merge
+
+* **`clampmap` was silently dropped for every single-stage material** — which is every one of the 48
+  shipped skybox faces, so the entire sky sampled with REPEAT and blended the opposite edge into all
+  four sides of every face. Same class of bug as the fold dropping stages, in a new place. Fixed and
+  verified by a seam-targeted capture diff (46 pixels differing in exactly one column at a vertical
+  seam, 344 in one row at a horizontal one).
+* A malformed DDS `dwMipMapCount` **panicked the process** at texture creation; now bounded to
+  wgpu's `max_mips` with a diagnostic, and `validate_texture` now rejects mip chains that do not
+  halve.
+* The fold predicate did not exclude `tcGen`, so the reflection-drop bug was prevented only by a data
+  coincidence — now structural.
+* The skybox vanished with no diagnostic on `suburbia_night`.
+* Four tests could not fail (a tautology left by the gamma migration, a mip test that never read back
+  what its name claimed, a skybox test that re-implemented the production logic inline, and a
+  wall-clock assertion), plus two stale doc claims — including `LessEqual`, which this batch's own
+  recon promoted from assumption to recon-confirmed fact (`sub_4B2E00`).
 
 ## What landed in M2.2 / M2.3 / M2.4 (2026-07-29)
 
@@ -264,9 +356,9 @@ not fabricate one. Retry only when the original reaches the loader.
 2. **M2.2:** alpha/blend/depth/cull/`trans`/`nonsolid` — **COMPLETE** (`z-bias` deferred to M2.5/M2.6).
 3. **M2.3:** DDS decoder + texture-resolution fallback — **COMPLETE**.
 4. **M2.4:** per-floor visibility ("roofs") — **COMPLETE**.
-5. **M2.5:** multipass, reflection, `clampmap`, stage ordering, and sky. ⬅ **next**
-6. **M2.6:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
-7. **M2.7:** mipmaps/filtering/batching/culling and a pixel visual gate.
+5. **M2.5:** multipass, reflection, `clampmap`, stage ordering, and sky — **COMPLETE**.
+6. **M2.6:** animated UV, waves, `rgbGen`, `alphaGen` — **COMPLETE**.
+7. **M2.7:** mipmaps/filtering/batching/culling — **COMPLETE**; the pixel visual gate is DEFERRED.
 
 **M3+ (not M2):** long-tail runtime objects/entities, SKN2/animation, ACT/grid/combat, and the other
 runtime gameplay systems.
