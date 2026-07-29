@@ -276,6 +276,7 @@ fn absent_directives_produce_the_conservative_default_state() {
             nonsolid: false,
             no_mipmap: false,
             no_picmip: false,
+            clamp: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
@@ -302,9 +303,29 @@ fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
             nonsolid: false,
             no_mipmap: false,
             no_picmip: false,
+            clamp: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
+}
+
+#[test]
+fn material_state_marks_clamp_true_for_a_single_stage_clampmap_material() {
+    // Review finding: `MaterialState` had no `clamp` field at all, so a single-stage `clampmap`
+    // material (every shipped skybox face is exactly this shape, `level/skybox.rs`) never reached
+    // `StageList::folds_to_lightmap_pair`'s own two-stage-only `clampmap` exclusion, took the
+    // legacy path, and `gpu.rs`'s `prepare_draw` hard-coded `clamp: false` -- silently
+    // repeat-addressing it. This must now come through as `true`.
+    let state = material_state_for_stage("");
+    // `material_state_for_stage` itself uses a plain `map`, so assert the baseline is `false`
+    // before checking the `clampmap` case below -- otherwise a helper bug could hide a regression.
+    assert!(!state.clamp);
+
+    let clamped = parse("clamped {\n {\n  clampmap textures/a.tga\n }\n}\n")
+        .definition("clamped")
+        .unwrap()
+        .material_state();
+    assert!(clamped.clamp);
 }
 
 #[test]
@@ -735,6 +756,24 @@ fn folds_to_lightmap_pair_is_false_when_the_base_stage_uses_clampmap() {
         .unwrap()
         .stage_list()
         .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_the_base_stage_carries_tcgen_reflection() {
+    // Review finding: `folds_to_lightmap_pair` checked `texture`/`blend`/`clamp`/
+    // `has_dynamic_state()` but never `tcgen` -- the doc comment's justification for that omission
+    // was a fact about the shipped corpus (a real reflection-then-lightmap material always has a
+    // THIRD stage in between, so it never looks like this exact two-stage shape), not a fact this
+    // predicate enforced. Zero shipped occurrences of this exact two-stage shape, but nothing
+    // structurally prevented it: had it existed, folding would silently drop the reflection layer
+    // the same way M2.5 Chunk 1 originally did for the three-stage case.
+    let file = parse(
+        "hypothetical {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("hypothetical").unwrap().stage_list();
+    assert_eq!(stages.stages.len(), 2);
+    assert_eq!(stages.stages[0].tcgen, TcGen::Reflection);
+    assert!(!stages.folds_to_lightmap_pair());
 }
 
 #[test]

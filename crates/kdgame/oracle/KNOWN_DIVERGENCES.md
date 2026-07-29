@@ -250,10 +250,21 @@ Recon: `crates/kdgame/recon/MULTIPASS-AND-SKY.md`, `SHADER-CORPUS-CENSUS.md`,
   UNRESOLVED item) -- flagged here per the plan's explicit instruction, and on the recon backlog.
 - **Two-sampler clamp/wrap selection, not a pipeline permutation.** Each decoded texture now builds
   two GPU bind-group variants sharing one underlying texture (`gpu.rs`'s `GpuTexture::{wrap,
-  clamp}_bind_group`); a `clampmap` stage picks the clamp variant at draw time. The folded fast path
-  itself still has no clamp support (unchanged from M2.1) -- `folds_to_lightmap_pair` deliberately
-  excludes a `clampmap` base stage so it falls through to the general path instead, which does
-  support it.
+  clamp}_bind_group`); a `clampmap` stage picks the clamp variant at draw time. `folds_to_lightmap_pair`
+  deliberately excludes a `clampmap` base stage from the folded TWO-stage pipeline (which has no
+  per-stage sampler selection) so it falls through to the general path instead, which supports it.
+  **CORRECTED (post-M2.7 review): this bullet originally overstated that as the whole story for
+  `clampmap` -- it does not cover the single-stage case at all.** A single-stage `clampmap`
+  material (every shipped skybox face, `level/skybox.rs`'s `env/*` materials -- 48 of them across
+  31 maps) never reaches `folds_to_lightmap_pair` in the first place (that predicate only ever
+  matches a two-stage sequence); it takes the LEGACY single-stage path
+  (`ShaderDef::base_material`/`material_state`, `gpu.rs`'s `prepare_draw`) instead, and
+  `MaterialState` had no `clamp` field at all there -- `prepare_draw` hard-coded `clamp: false`,
+  silently repeat-addressing every skybox face. Fixed by adding `MaterialState::clamp` (populated
+  from the selected stage, same source `RenderStage::clamp` reads) and threading it into
+  `prepare_draw`'s `PreparedStage` instead of the hard-coded `false`; see
+  `tests/shader_parser.rs`'s `material_state_marks_clamp_true_for_a_single_stage_clampmap_material`
+  and `scene.rs`'s `a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_path`.
 - **Reconfirmed: no material named `groundfon` exists anywhere in the shipped corpus**
   (`SHADER-CORPUS-CENSUS.md` §11, zero definitions), so it was never the cause of the play-test's
   "black mass" observation. What the black geometry in the captures actually is remains

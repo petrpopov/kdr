@@ -317,6 +317,20 @@ pub enum GpuError {
         height: u32,
         rgba_len: usize,
     },
+    /// A [`DecodedTexture::shipped_mips`] entry's dimensions do not form the standard "halve, floor
+    /// at 1" mip pyramid its position in the chain requires (review finding: `validate_texture`
+    /// previously only checked each mip's byte length against ITS OWN claimed dimensions, never
+    /// that those dimensions were consistent with level 0's -- so a hand-built [`DecodedTexture`]
+    /// (a public type with public fields) carrying e.g. a 3x3 mip under a 4x4 base would panic
+    /// inside `wgpu::Queue::write_texture` instead of being rejected here).
+    InvalidMipChain {
+        key: String,
+        level: usize,
+        width: u32,
+        height: u32,
+        expected_width: u32,
+        expected_height: u32,
+    },
     TextureReference {
         draw: String,
         texture: usize,
@@ -382,6 +396,18 @@ impl fmt::Display for GpuError {
             } => write!(
                 f,
                 "texture {key:?} has invalid RGBA8 dimensions {width}x{height} ({rgba_len} bytes)"
+            ),
+            Self::InvalidMipChain {
+                key,
+                level,
+                width,
+                height,
+                expected_width,
+                expected_height,
+            } => write!(
+                f,
+                "texture {key:?} shipped mip {level} is {width}x{height}, expected \
+                 {expected_width}x{expected_height} for a standard mip pyramid"
             ),
             Self::TextureReference {
                 draw,
@@ -770,7 +796,13 @@ fn prepare_draw(
             alpha_test: state.alpha_test,
             depth_write: state.depth_write,
             depth_equal: state.depth_equal,
-            clamp: false,
+            // Review finding: this was hard-coded `false` (repeat), silently dropping
+            // `clampmap` for every legacy-path material -- including every single-stage
+            // `clampmap` material (e.g. all 48 shipped skybox faces, `level/skybox.rs`), none of
+            // which reach `StageList::folds_to_lightmap_pair`'s own `clampmap` exclusion at all
+            // (that predicate only ever runs on a two-stage sequence). `MaterialState::clamp` now
+            // carries the selected stage's own resolution through.
+            clamp: state.clamp,
             // `ShaderDef::base_material`/`selected_base_stage` never selects a `tcGen reflection`
             // stage (`ShaderStage::base_material`/`base_score` both reject one outright), so the
             // legacy single-stage path's one stage is never a reflection stage.
@@ -917,6 +949,25 @@ fn validate_texture(key: &str, texture: &DecodedTexture) -> Result<(), GpuError>
     for (index, mip) in texture.shipped_mips.iter().enumerate() {
         let mip_key = format!("{key} (shipped mip {})", index + 1);
         validate_rgba_dims(&mip_key, mip.width, mip.height, mip.rgba.len())?;
+        // Review finding: the check above only ever compared a mip against ITS OWN claimed
+        // dimensions, never against level 0's -- a hand-built `DecodedTexture` (public fields, any
+        // caller can construct one directly) carrying a mip that does not fit the standard
+        // "halve, floor at 1" pyramid would pass this function and then panic inside
+        // `wgpu::Queue::write_texture`, which expects exactly this shape. `shipped_mips[index]` is
+        // mip level `index + 1` (level 0 is `texture.width`/`texture.height` themselves).
+        let shift = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let expected_width = texture.width.checked_shr(shift).unwrap_or(0).max(1);
+        let expected_height = texture.height.checked_shr(shift).unwrap_or(0).max(1);
+        if mip.width != expected_width || mip.height != expected_height {
+            return Err(GpuError::InvalidMipChain {
+                key: key.to_owned(),
+                level: index + 1,
+                width: mip.width,
+                height: mip.height,
+                expected_width,
+                expected_height,
+            });
+        }
     }
     Ok(())
 }
@@ -1741,6 +1792,7 @@ impl GpuLevel {
                 create_texture(
                     frame.device,
                     frame.queue,
+                    &prepared.texture_keys[index],
                     texture,
                     no_mipmap_by_texture[index],
                     &sampler,
@@ -2328,10 +2380,58 @@ fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Vec<MipUpload
         .collect()
 }
 
+/// Bounds a texture's total mip level count (1 base level + `extra_levels`) to what wgpu will
+/// actually accept for a `width`x`height` base level: `floor(log2(max(width, height))) + 1`, the
+/// point at which repeated halving reaches 1x1 and there is nothing smaller left to mip into
+/// (matches `wgpu::TextureDescriptor::mip_level_count`'s own validation).
+///
+/// Review finding: nothing bounded `1 + extra_levels.len()` against this before -- a malformed or
+/// hostile shipped DDS `dwMipMapCount` (e.g. `15` declared over a 512x512 base, whose valid chain
+/// is only 10 levels; `dds.rs` clamps the declared count to `[1, 32]`, not to what these
+/// dimensions actually support) could request more levels than wgpu allows. wgpu then returns
+/// `CreateTextureError::InvalidMipLevelCount` to its uncaptured-error handler, and since the
+/// production render path (`GameScene::render` -> `GpuLevel::create`) never pushes an error scope
+/// around texture creation, that **panics the process** on untrusted shipped data -- which this
+/// crate is documented not to do. Returns the bounded count and, when it had to truncate, a
+/// diagnostic describing what was requested vs used (this crate's "diagnostics rather than silent
+/// fallbacks/panics" convention).
+fn bounded_mip_level_count(
+    width: u32,
+    height: u32,
+    extra_levels: usize,
+) -> Result<(u32, Option<String>), GpuError> {
+    let requested = 1u32
+        .checked_add(
+            u32::try_from(extra_levels).map_err(|_| GpuError::ArithmeticOverflow {
+                resource: "mip level count",
+            })?,
+        )
+        .ok_or(GpuError::ArithmeticOverflow {
+            resource: "mip level count",
+        })?;
+    // `max_dim.max(1)` keeps this well-defined for the (already-rejected-elsewhere) zero-dimension
+    // case rather than computing `leading_zeros()` of `0`, which would otherwise claim 32 valid
+    // levels for a texture that has none.
+    let max_dim = width.max(height).max(1);
+    let max_allowed = u32::BITS - max_dim.leading_zeros();
+    if requested > max_allowed {
+        Ok((
+            max_allowed,
+            Some(format!(
+                "{width}x{height} texture requests {requested} mip levels but only \
+                 {max_allowed} are valid for these dimensions; truncating"
+            )),
+        ))
+    } else {
+        Ok((requested, None))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn create_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    key: &str,
     decoded: &DecodedTexture,
     no_mipmap: bool,
     sampler: &wgpu::Sampler,
@@ -2341,16 +2441,15 @@ fn create_texture(
     lightmap: Option<&LightmapBinding<'_>>,
 ) -> Result<GpuTexture, GpuError> {
     validate_texture_for_limits("GPU texture", decoded, limits)?;
-    let extra_levels = mip_upload_levels(decoded, no_mipmap);
-    let mip_level_count = 1u32
-        .checked_add(u32::try_from(extra_levels.len()).map_err(|_| {
-            GpuError::ArithmeticOverflow {
-                resource: "mip level count",
-            }
-        })?)
-        .ok_or(GpuError::ArithmeticOverflow {
-            resource: "mip level count",
-        })?;
+    let mut extra_levels = mip_upload_levels(decoded, no_mipmap);
+    let (mip_level_count, truncation_diagnostic) =
+        bounded_mip_level_count(decoded.width, decoded.height, extra_levels.len())?;
+    if let Some(message) = truncation_diagnostic {
+        eprintln!("kdr gpu texture {key:?}: {message}");
+    }
+    // `mip_level_count` only ever DECREASES `1 + extra_levels.len()` above (never increases it),
+    // so `mip_level_count - 1` never exceeds `extra_levels.len()`.
+    extra_levels.truncate((mip_level_count - 1) as usize);
     let bytes_per_row = rgba8_bytes_per_row(decoded.width)?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level RGBA8 texture"),
@@ -2910,4 +3009,97 @@ fn create_blit_bind_group(
             },
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::assets::MipLevel;
+
+    // --- Review finding: `mip_level_count` had no bound against what wgpu accepts for a given
+    // texture's own dimensions (`bounded_mip_level_count`'s own doc comment). These are pure,
+    // GPU-device-independent checks of that bound; `tests/gpu_smoke.rs`'s
+    // `a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on` exercises
+    // the same fix end to end through a real `wgpu::Device`. ---
+
+    #[test]
+    fn bounded_mip_level_count_passes_through_a_request_within_range() {
+        // A 512x512 base's own full chain is exactly 10 levels (512, 256, ..., 1): 9 extra levels
+        // requested, 9 extra levels used, no diagnostic.
+        let (count, diagnostic) = bounded_mip_level_count(512, 512, 9).unwrap();
+        assert_eq!(count, 10);
+        assert!(diagnostic.is_none());
+    }
+
+    #[test]
+    fn bounded_mip_level_count_truncates_an_over_declared_dds_style_chain() {
+        // The finding's own failing case: a 512x512 base whose shipped chain over-declares to 15
+        // total levels (14 extra) -- only 10 are valid for these dimensions.
+        let (count, diagnostic) = bounded_mip_level_count(512, 512, 14).unwrap();
+        assert_eq!(count, 10);
+        assert!(diagnostic.is_some());
+    }
+
+    #[test]
+    fn bounded_mip_level_count_uses_the_larger_dimension_and_a_single_level_at_1x1() {
+        // Non-square: bounded by the LARGER side, since wgpu requires shrinking on the larger axis
+        // to eventually reach the point both sides hit 1.
+        let (count, _) = bounded_mip_level_count(4, 1024, 20).unwrap();
+        assert_eq!(count, 11);
+        // A 1x1 base has exactly one valid level; any requested extra level is truncated away.
+        let (count, diagnostic) = bounded_mip_level_count(1, 1, 3).unwrap();
+        assert_eq!(count, 1);
+        assert!(diagnostic.is_some());
+    }
+
+    #[test]
+    fn validate_texture_rejects_a_shipped_mip_that_does_not_halve_from_level_zero() {
+        let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+            .unwrap()
+            .with_shipped_mips(vec![MipLevel {
+                width: 3,
+                height: 3,
+                rgba: vec![100u8; 3 * 3 * 4],
+            }]);
+        let error = validate_texture("bad-mip", &texture).unwrap_err();
+        assert!(matches!(
+            error,
+            GpuError::InvalidMipChain {
+                level: 1,
+                width: 3,
+                height: 3,
+                expected_width: 2,
+                expected_height: 2,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn validate_texture_accepts_shipped_mips_that_repeat_1x1_past_the_natural_chain_depth() {
+        // The exact shape an over-declared DDS `dwMipMapCount` produces (dds.rs floors every
+        // dimension at 1 rather than stopping the chain): this is legitimate per-mip data and must
+        // NOT be rejected by `validate_texture` -- only `bounded_mip_level_count` (a separate,
+        // narrower fix) truncates how many of these actually get uploaded.
+        let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+            .unwrap()
+            .with_shipped_mips(vec![
+                MipLevel {
+                    width: 2,
+                    height: 2,
+                    rgba: vec![150u8; 2 * 2 * 4],
+                },
+                MipLevel {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![100u8; 4],
+                },
+                MipLevel {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![100u8; 4],
+                },
+            ]);
+        assert!(validate_texture("repeating-1x1", &texture).is_ok());
+    }
 }

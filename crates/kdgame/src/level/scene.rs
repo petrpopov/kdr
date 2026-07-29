@@ -756,7 +756,18 @@ fn load_skybox(
             return None;
         }
     };
-    let environment = skybox::environment_shader_name(&levels_txt, level_name)?;
+    // Review finding: `environment_shader_name`'s `None` covers TWO of this function's own four
+    // tolerated reasons (no `levels.txt` row for this level, e.g. `suburbia_night`; a blank/`none`
+    // `Longshot` cell), and this `?` used to drop both without recording anything -- silently
+    // contradicting this function's own doc comment, which promises every tolerated reason is
+    // recorded. `environment_shader_name` deliberately does not distinguish the two (see its own
+    // doc comment), so this is one diagnostic covering both, not two.
+    let Some(environment) = skybox::environment_shader_name(&levels_txt, level_name) else {
+        diagnostics.insert(format!(
+            "no skybox: level {level_name:?} has no configured Longshot skybox in levels.txt"
+        ));
+        return None;
+    };
     let shader = match skybox::load_environment_shader(assets, &environment) {
         Ok(shader) => shader,
         Err(error) => {
@@ -1120,6 +1131,82 @@ mod tests {
         assert_eq!(
             assembly.diagnostics,
             BTreeSet::from(["no usable base material \"missing/material\"".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_path() {
+        // Review finding: every shipped skybox face is exactly this shape -- one stage, `clampmap`,
+        // no `$lightmap` stage -- so `stage_list().folds_to_lightmap_pair()` is `false` (that
+        // predicate only ever runs on a two-stage sequence) AND `stages.len() <= 1`, which routes
+        // it through `PiecePlan::Legacy`/`prepare_draw`. Before the fix, `MaterialState` had no
+        // `clamp` field at all and `prepare_draw` hard-coded `clamp: false`, so this always came
+        // out `false` regardless of the `clampmap` directive -- REPEAT addressing for what should
+        // be clamp-to-edge.
+        let assets = Assets::new(std::env::temp_dir().join("kdr-clampmap-legacy-path"));
+        let shader = ShaderFile::parse("env/wall {\n {\n  clampmap textures/sky.tga\n }\n}\n")
+            .expect("fixture shader parses");
+        let piece = RenderPiece {
+            name: "env/wall".to_owned(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv: Vec::new(),
+            indices: vec![0, 1, 2],
+            material_name: Some("env/wall".to_owned()),
+            world: identity(),
+        };
+        let assembly = assemble_static_level(
+            &assets,
+            vec![(piece, Floor::Sky)],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            &shader,
+            None,
+        )
+        .expect("single-stage clampmap material still assembles");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        // `folds_lightmap: true` confirms this draw took the legacy path (not the general
+        // multipass path), which is exactly the routing this finding is about.
+        assert!(assembly.prepared.draws[0].folds_lightmap);
+        assert!(assembly.prepared.draws[0].stages[0].clamp);
+    }
+
+    #[test]
+    fn load_skybox_records_a_diagnostic_when_the_level_has_no_levels_txt_row() {
+        // Review finding: `environment_shader_name`'s `None` (this function's own doc comment
+        // lists it as one of four TOLERATED reasons there is no skybox) used to be propagated with
+        // a bare `?`, recording nothing -- contradicting this function's own doc comment, which
+        // promises every tolerated reason is recorded in `diagnostics`. Concretely this is
+        // `suburbia_night`, the one shipped map with no `levels.txt` row at all.
+        let base = std::env::temp_dir().join("kdr-skybox-no-levels-txt-row");
+        let scripts_dir = base.join("Data_unpacked/kdr_scripts/Scripts");
+        std::fs::create_dir_all(&scripts_dir).expect("create fixture scripts dir");
+        std::fs::write(
+            scripts_dir.join("levels.txt"),
+            "level\tepisode\tLongshot\nh_house\t0\tshaders.sys/environment_new/down_city\n",
+        )
+        .expect("write fixture levels.txt");
+        let assets = Assets::new(base);
+        let mut diagnostics = BTreeSet::new();
+
+        let sky = load_skybox(
+            &assets,
+            "suburbia_night",
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+            &mut diagnostics,
+        );
+
+        assert!(sky.is_none());
+        assert_eq!(diagnostics.len(), 1);
+        let message = diagnostics.iter().next().unwrap();
+        assert!(
+            message.starts_with("no skybox:"),
+            "expected a recorded diagnostic, got {diagnostics:?}"
         );
     }
 }

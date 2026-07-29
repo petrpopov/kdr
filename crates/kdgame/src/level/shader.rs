@@ -234,6 +234,16 @@ impl StageList {
     /// has nowhere to put a wave/tcMod/zbias evaluation, so a base+lightmap pair where either
     /// stage carries one falls through to the general path too, where it draws (and animates) for
     /// real instead of being silently approximated by the fold.
+    ///
+    /// Also excludes either stage carrying [`TcGen::Reflection`] (review finding): the folded
+    /// pipeline is a fixed two-texture `MODULATE2X` and has no reflection UV derivation to fall
+    /// back on either, the same structural reason `clamp` is excluded above. This used to be true
+    /// only as a fact about the shipped corpus ("a material carrying a reflection stage no longer
+    /// has exactly two stages", since a real base+reflection+lightmap material is three stages) --
+    /// not a fact this predicate itself enforced. Making it explicit means a hypothetical two-stage
+    /// `[map + tcGen reflection] -> [$lightmap dst_color src_color]` material (zero shipped
+    /// occurrences, but nothing before this stopped it from folding) can no longer fold into a
+    /// pipeline that would silently drop its reflection layer.
     #[must_use]
     pub fn folds_to_lightmap_pair(&self) -> bool {
         let [first, second] = self.stages.as_slice() else {
@@ -242,6 +252,7 @@ impl StageList {
         matches!(first.texture, StageTexture::Map(_))
             && matches!(first.blend, BlendMode::Opaque)
             && !first.clamp
+            && first.tcgen == TcGen::None
             && !first.has_dynamic_state()
             && matches!(second.texture, StageTexture::Lightmap)
             && matches!(
@@ -251,6 +262,7 @@ impl StageList {
                     destination: BlendFactor::SrcColor,
                 }
             )
+            && second.tcgen == TcGen::None
             && !second.has_dynamic_state()
     }
 }
@@ -342,6 +354,14 @@ pub struct MaterialState {
     /// `nopicmip` on the selected base stage (M2.7 item 2): parsed, deliberately inert. See
     /// [`BaseMaterial::no_picmip`].
     pub no_picmip: bool,
+    /// `clampmap` (clamp-to-edge) rather than `map` (repeat) on the selected base stage. Mirrors
+    /// [`RenderStage::clamp`] for the legacy single-stage/folded path (review finding: this field
+    /// did not exist before, so `gpu.rs`'s `prepare_draw` had nowhere to put it and hard-coded
+    /// repeat addressing for every material routed through the legacy path -- including every
+    /// single-stage `clampmap` material, e.g. all 48 shipped skybox faces, none of which fold to
+    /// the two-stage lightmap pair and so never reached [`StageList::folds_to_lightmap_pair`]'s
+    /// own `clampmap` exclusion at all).
+    pub clamp: bool,
     /// Which of the fields above fell back to a conservative default because the source directive
     /// was present but this milestone could not classify its argument(s) — as opposed to falling
     /// back because the directive was simply absent, or because it was the genuine engine default
@@ -388,6 +408,7 @@ impl Default for MaterialState {
             nonsolid: false,
             no_mipmap: false,
             no_picmip: false,
+            clamp: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     }
@@ -495,29 +516,32 @@ impl ShaderDef {
     #[must_use]
     pub fn material_state(&self) -> MaterialState {
         let stage_state = self.selected_base_stage().map(|(stage, _)| stage.state());
-        let (blend, alpha_test, depth_write, depth_equal, stage_unmodeled) = stage_state.map_or(
-            (
-                BlendMode::Opaque,
-                None,
-                true,
-                false,
-                UnmodeledDirectives::default(),
-            ),
-            |state| {
+        let (blend, alpha_test, depth_write, depth_equal, clamp, stage_unmodeled) = stage_state
+            .map_or(
                 (
-                    state.blend,
-                    state.alpha_test,
-                    state.depth_write,
-                    state.depth_equal,
-                    UnmodeledDirectives {
-                        blend: state.blend_unmodeled,
-                        cull: false,
-                        alpha_test: state.alpha_test_unmodeled,
-                        depth_compare: state.depth_compare_unmodeled,
-                    },
-                )
-            },
-        );
+                    BlendMode::Opaque,
+                    None,
+                    true,
+                    false,
+                    false,
+                    UnmodeledDirectives::default(),
+                ),
+                |state| {
+                    (
+                        state.blend,
+                        state.alpha_test,
+                        state.depth_write,
+                        state.depth_equal,
+                        state.clamp,
+                        UnmodeledDirectives {
+                            blend: state.blend_unmodeled,
+                            cull: false,
+                            alpha_test: state.alpha_test_unmodeled,
+                            depth_compare: state.depth_compare_unmodeled,
+                        },
+                    )
+                },
+            );
         let (cull, cull_unmodeled) = self.cull();
         // M2.7 item 2: read directly off the selected stage rather than threading through
         // `StageState` -- `no_mipmap`/`no_picmip` don't interact with blend/alpha/depth
@@ -541,6 +565,7 @@ impl ShaderDef {
             nonsolid: self.has_surfaceparam("nonsolid"),
             no_mipmap,
             no_picmip,
+            clamp,
             unmodeled: UnmodeledDirectives {
                 cull: cull_unmodeled,
                 ..stage_unmodeled
@@ -860,7 +885,27 @@ impl ShaderStage {
             depth_write,
             depth_equal,
             depth_compare_unmodeled,
+            clamp: self.is_clampmap(),
         }
+    }
+
+    /// Whether this stage's own texture directive is `clampmap` (clamp-to-edge) rather than `map`
+    /// (repeat) -- the same per-stage detection [`Self::render_stage`] uses, extracted here so
+    /// [`Self::state`] can carry it into [`MaterialState::clamp`] for the legacy single-stage path
+    /// (review finding: that path previously had no field to carry this at all).
+    fn is_clampmap(&self) -> bool {
+        self.directives
+            .iter()
+            .find_map(|directive| {
+                if is_word(&directive.name, "map") {
+                    Some(false)
+                } else if is_word(&directive.name, "clampmap") {
+                    Some(true)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(false)
     }
 
     /// `depthfunc equal` -> `true` (design doc §5), plus whether a `depthfunc` directive was
@@ -985,6 +1030,7 @@ struct StageState {
     depth_write: bool,
     depth_equal: bool,
     depth_compare_unmodeled: bool,
+    clamp: bool,
 }
 
 /// Shared `rgbGen`/`alphaGen` argument parser (M2.6, recon Q1/Q2): both directives resolve to the

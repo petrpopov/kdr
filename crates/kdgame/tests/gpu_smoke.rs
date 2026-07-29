@@ -29,6 +29,7 @@ fn opaque_state() -> MaterialState {
         nonsolid: false,
         no_mipmap: false,
         no_picmip: false,
+        clamp: false,
         unmodeled: UnmodeledDirectives::default(),
     }
 }
@@ -109,6 +110,64 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
         .iter()
         .all(|value| value.is_finite()));
     assert_eq!(prepared.bounds, Obb3::aabb([0.0; 3], [1.0; 3]));
+}
+
+#[test]
+fn legacy_single_stage_path_threads_material_state_clamp_into_the_prepared_stage() {
+    // Review finding: `prepare_draw` (the legacy single-stage/folded path every skybox face and
+    // every other single-stage material goes through) used to hard-code `clamp: false` on its one
+    // `PreparedStage` regardless of what `MaterialState` said -- because `MaterialState` had no
+    // `clamp` field to say anything with. Assert the real wiring end to end, both ways, so a
+    // regression on either the `false` OR the `true` side is caught.
+    let texture = DecodedTexture::checkerboard();
+    let piece = |name: &str| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]), Point2([1.0, 0.0]), Point2([0.5, 1.0])],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(name.to_owned()),
+        world: identity(),
+    };
+
+    let wrapped_state = opaque_state();
+    assert!(!wrapped_state.clamp);
+    let wrapped = PreparedLevel::from_pieces(
+        [(
+            piece("env/wrap"),
+            "env/wrap",
+            texture.clone(),
+            [1.0, 1.0],
+            wrapped_state,
+            Floor::Sky,
+        )],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap();
+    assert!(!wrapped.draws[0].stages[0].clamp);
+
+    let clamped_state = MaterialState {
+        clamp: true,
+        ..opaque_state()
+    };
+    let clamped = PreparedLevel::from_pieces(
+        [(
+            piece("env/clamp"),
+            "env/clamp",
+            texture,
+            [1.0, 1.0],
+            clamped_state,
+            Floor::Sky,
+        )],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap();
+    assert!(clamped.draws[0].stages[0].clamp);
 }
 
 #[test]
@@ -1075,6 +1134,85 @@ fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_val
     assert!(
         pollster::block_on(device.pop_error_scope()).is_none(),
         "wgpu validation error uploading a shipped mip chain"
+    );
+}
+
+#[test]
+fn a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on() {
+    // Review finding: a malformed/hostile shipped DDS `dwMipMapCount` can request more mip levels
+    // than a texture's own dimensions support (`dds.rs` clamps the declared count to `[1, 32]`,
+    // not to what the dimensions actually need) -- e.g. a 512x512 DXT1 declaring `dwMipMapCount =
+    // 15`, whose valid chain is only 10 levels (levels 11-15 all decode as 1x1, so the
+    // truncated-block-data check never fires on the ~40 trailing bytes such a file needs).
+    // Reproduced here at a fast, deterministic scale: a 4x4 base only supports 3 levels (4x4, 2x2,
+    // 1x1), but this texture's `shipped_mips` carries FOUR extra entries -- the same "keep
+    // repeating 1x1 once the pyramid bottoms out" shape a real over-declared DDS produces. Before
+    // the fix, `create_texture` passed `mip_level_count: 5` straight to
+    // `wgpu::Device::create_texture`, which wgpu rejects; this test deliberately does NOT push an
+    // error scope, matching the real `GameScene::render` -> `GpuLevel::create` production path, so
+    // an unbounded count here previously reached wgpu's default uncaptured-error handler and
+    // PANICKED THE PROCESS on this untrusted shipped-data path.
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+        .unwrap()
+        .with_shipped_mips(vec![
+            MipLevel {
+                width: 2,
+                height: 2,
+                rgba: vec![150u8; 2 * 2 * 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+        ]);
+    let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
+    let camera = test_camera(&bounds);
+    let prepared = PreparedLevel::from_pieces(
+        [(
+            single_quad_piece("oversized-mip-chain"),
+            "oversized-mip-chain",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned,
+        )],
+        bounds,
+    )
+    .unwrap();
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let image = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert!(
+        image.iter().any(|pixel| *pixel != image[0]),
+        "the quad must still render (with a truncated mip chain), not panic"
     );
 }
 
