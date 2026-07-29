@@ -62,8 +62,8 @@ pub enum StageTexture {
 
 /// Per-stage `tcGen` argument (recon `SHADER-RENDER-STATE.md` §1: `reflection` is the only
 /// spelling that appears anywhere in the shipped corpus, per `SHADER-CORPUS-CENSUS.md` §5).
-/// [`TcGen::Reflection`] is extracted like any other stage field, but M2.5 Chunk 1 does not yet
-/// generate reflection UVs -- see the renderer's stage-execution filter, not this type.
+/// [`TcGen::Reflection`] is extracted like any other stage field; M2.5 Chunk 2 renders it as a
+/// view-space reflection UV (recon `MULTIPASS-AND-SKY.md` Q2) -- see `gpu.rs`'s `ShaderKind::Reflection`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TcGen {
     #[default]
@@ -104,21 +104,7 @@ pub struct StageList {
 }
 
 impl StageList {
-    /// Stages after dropping every `tcGen reflection` layer. M2.5 Chunk 1 does not yet generate
-    /// reflection UVs (design doc §5/Chunk 2 -- that needs a per-vertex normal `GpuVertex` does not
-    /// carry yet), so the renderer draws this reduced sequence instead of the full one. Recorded as
-    /// a Chunk 1 divergence in `oracle/KNOWN_DIVERGENCES.md`, not silently applied.
-    #[must_use]
-    pub fn without_reflection_stages(&self) -> Vec<RenderStage> {
-        self.stages
-            .iter()
-            .filter(|stage| stage.tcgen != TcGen::Reflection)
-            .cloned()
-            .collect()
-    }
-
-    /// Whether this material is M2.1's folded fast path (design doc §3): after dropping any
-    /// `tcGen reflection` stage (see [`Self::without_reflection_stages`]), the sequence is exactly
+    /// Whether this material is M2.1's folded fast path (design doc §3): the sequence is EXACTLY
     /// an opaque, repeat-addressed `map` stage followed by a `$lightmap` stage blended
     /// `dst_color src_color` -- the D3D7 two-stage `MODULATE2X` multitexture fold `sub_4B4980`
     /// performs natively (recon `MULTIPASS-AND-SKY.md` Q1). M2.1's existing single-draw
@@ -127,10 +113,20 @@ impl StageList {
     /// `!clamp` on the base stage is a deliberate restriction: the folded pipeline has no
     /// per-stage sampler selection (design doc §4), so a `clampmap` base stage falls through to
     /// the general multipass path instead, where clamp addressing is honored.
+    ///
+    /// M2.5 Chunk 1 dropped any `tcGen reflection` stage before this check, which let the
+    /// census's 382-definition reflection-then-lightmap pattern (and its smaller siblings, e.g.
+    /// the `DST_COLOR ONE`-reflection variant) collapse to this same two-stage shape and take the
+    /// fold -- silently skipping the reflection layer instead of drawing it. Chunk 2 renders that
+    /// layer for real (`gpu.rs`'s `ShaderKind::Reflection`), so a genuine 3-stage
+    /// base+reflection+lightmap material must NOT fold anymore: folding it would still skip the
+    /// reflection draw. Operating on the raw, unfiltered stage list is the fix -- a material
+    /// carrying a reflection stage anywhere no longer has exactly two stages, so it falls through
+    /// to the general per-stage path below, where every stage (including the reflection one)
+    /// actually draws. See `oracle/KNOWN_DIVERGENCES.md`'s M2.5 Chunk 1 entry, corrected here.
     #[must_use]
     pub fn folds_to_lightmap_pair(&self) -> bool {
-        let filtered = self.without_reflection_stages();
-        let [first, second] = filtered.as_slice() else {
+        let [first, second] = self.stages.as_slice() else {
             return false;
         };
         matches!(first.texture, StageTexture::Map(_))

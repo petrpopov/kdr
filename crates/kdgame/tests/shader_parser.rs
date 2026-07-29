@@ -673,15 +673,17 @@ fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
 }
 
 #[test]
-fn folds_to_lightmap_pair_is_true_after_dropping_a_reflection_stage_in_between() {
-    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap. M2.5 Chunk 1 does not
-    // draw the reflection layer at all, so what remains is exactly the folded pair.
+fn folds_to_lightmap_pair_is_false_for_a_reflection_stage_in_between() {
+    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap. M2.5 Chunk 1 dropped the
+    // reflection stage before this check, which let this collapse to the folded pair and silently
+    // skipped drawing it. Chunk 2 renders the reflection stage for real (`gpu.rs`'s
+    // `ShaderKind::Reflection`), so this must NOT fold anymore: folding would still skip it.
     let file = parse(
         "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
     let stages = file.definition("refl").unwrap().stage_list();
-    assert_eq!(stages.without_reflection_stages().len(), 2);
-    assert!(stages.folds_to_lightmap_pair());
+    assert_eq!(stages.stages.len(), 3);
+    assert!(!stages.folds_to_lightmap_pair());
 }
 
 #[test]

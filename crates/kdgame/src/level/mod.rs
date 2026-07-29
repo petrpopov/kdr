@@ -9,4 +9,5 @@ pub mod gpu;
 pub mod lightmap;
 pub mod scene;
 pub mod shader;
+pub mod skybox;
 pub mod trace;

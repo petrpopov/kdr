@@ -97,6 +97,8 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
             position: [-0.8, 0.0, -0.4],
             uv: [0.0, 0.0],
             lm_uv: [0.0, 0.0],
+            // The fixture piece carries no normals; `prepare_geometry`'s defensive fallback.
+            normal: [0.0, 0.0, 1.0],
         }
     );
     assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 1.0]);
@@ -967,9 +969,10 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
-    // Room for the 3-vertex fixture (3 * size_of::<GpuVertex>() = 84 bytes) but not for the
-    // oversized cases below.
-    limits.max_buffer_size = 96;
+    // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes, since M2.5 Task 6 added its own
+    // view matrix alongside view-projection) and the 3-vertex fixture's vertex buffer
+    // (3 * size_of::<GpuVertex>() = 120 bytes), but not for the oversized cases below.
+    limits.max_buffer_size = 144;
     let mut oversized_vertex = prepared.clone();
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
@@ -978,11 +981,13 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
                 position: [0.0; 3],
                 uv: [0.0; 2],
                 lm_uv: [0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
             },
             GpuVertex {
                 position: [0.0; 3],
                 uv: [0.0; 2],
                 lm_uv: [0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
             },
         ]);
     assert!(matches!(
@@ -993,7 +998,9 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     let mut oversized_index = prepared.clone();
-    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 60];
+    // 90 * size_of::<u16>() = 180 bytes, over the 144-byte limit above (60 indices, the old
+    // value, no longer exceeds it now that the limit itself grew for `CameraUniform`).
+    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 90];
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
@@ -1001,12 +1008,17 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
             ..
         })
     ));
+    // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, and
+    // `CameraUniform` (128 bytes, since M2.5 Task 6) is now the larger of the two, so any binding
+    // size small enough to reject `draw uniform` (80 bytes) also rejects `camera uniform` first --
+    // this now exercises the same `validate_uniform_buffer_limit` call via the uniform that
+    // actually trips it.
     limits = wgpu::Limits::downlevel_defaults();
     limits.max_uniform_buffer_binding_size = 79;
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
-            resource: "draw uniform",
+            resource: "camera uniform",
             ..
         })
     ));

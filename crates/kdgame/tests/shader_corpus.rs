@@ -609,10 +609,17 @@ fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
     }
 }
 
-// --- M2.5 Chunk 1: how many definitions take the folded fast path vs. the general N-pass path
+// --- M2.5: how many definitions take the folded fast path vs. the general N-pass path
 // (`ShaderDef::stage_list().folds_to_lightmap_pair`, design doc §3) ---
+//
+// Chunk 1 measured this after dropping any `tcGen reflection` stage first, since it did not draw
+// that layer -- which let the 382-definition reflection-then-lightmap pattern (and its smaller
+// siblings) collapse to the folded shape and silently skip the reflection draw. Chunk 2 renders
+// that layer for real (`gpu.rs`'s `ShaderKind::Reflection`), so `folds_to_lightmap_pair` now
+// operates on the raw, unfiltered stage list -- a material carrying a reflection stage anywhere no
+// longer has exactly two stages, so it falls out of the fold and into the general path below.
 #[test]
-fn folded_fast_path_covers_the_dominant_pattern_and_its_reflection_variant() {
+fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_materials() {
     let base = game_dir();
     if !base.is_dir() {
         eprintln!(
@@ -626,8 +633,8 @@ fn folded_fast_path_covers_the_dominant_pattern_and_its_reflection_variant() {
 
     let mut definitions = 0usize;
     let mut folded = 0usize;
-    let mut general_multipass = 0usize; // stage_list().len() >= 2 (post reflection-drop) and unfolded
-    let mut single_or_none = 0usize; // stage_list().len() <= 1: the untouched M2/M2.2 legacy path
+    let mut general_multipass = 0usize; // stage_list().stages.len() >= 2 and unfolded
+    let mut single_or_none = 0usize; // stage_list().stages.len() <= 1: the untouched M2/M2.2 legacy path
 
     for source in corpus.physical.values() {
         let bytes = fs::read(&source.path)
@@ -639,7 +646,7 @@ fn folded_fast_path_covers_the_dominant_pattern_and_its_reflection_variant() {
             let stage_list = definition.stage_list();
             if stage_list.folds_to_lightmap_pair() {
                 folded += 1;
-            } else if stage_list.without_reflection_stages().len() >= 2 {
+            } else if stage_list.stages.len() >= 2 {
                 general_multipass += 1;
             } else {
                 single_or_none += 1;
@@ -651,9 +658,21 @@ fn folded_fast_path_covers_the_dominant_pattern_and_its_reflection_variant() {
          general_multipass={general_multipass} single_or_none={single_or_none}"
     );
     assert_eq!(definitions, 3603);
-    assert_eq!(folded, 2353);
-    assert_eq!(general_multipass, 558);
-    assert_eq!(single_or_none, 692);
+    // Measured directly against the mounted corpus (not derived from the plan's hand count):
+    // `folded` drops from Chunk 1's 2353 to 1879 -- almost exactly census pattern #1 alone
+    // (1878/1879 by this test's `BlendMode`-level classification, see `EXPECTED_TOP_PATTERNS`
+    // above) -- because every reflection-bearing pattern that used to collapse into the fold
+    // (patterns #2/#5/#13/#14 and their smaller siblings) now has 3+ real stages and falls out of
+    // it. `general_multipass` grows by the same 474 definitions (558 -> 1058, including the
+    // 382-definition base+reflection+lightmap pattern, which now draws its reflection layer for
+    // real) plus pattern #17's 10 base+reflection-with-no-lightmap materials, which used to
+    // degenerate to a single remaining stage (`single_or_none`) once their reflection stage was
+    // dropped and now keep both of their real stages. `single_or_none` shrinks correspondingly
+    // (692 -> 666, losing exactly those materials whose ONLY non-reflection stage previously made
+    // them look single-stage).
+    assert_eq!(folded, 1879);
+    assert_eq!(general_multipass, 1058);
+    assert_eq!(single_or_none, 666);
 }
 
 fn blend_bucket(blend: &BlendMode) -> String {

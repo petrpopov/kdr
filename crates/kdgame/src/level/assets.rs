@@ -148,6 +148,21 @@ impl Assets {
         Ok(String::from_utf8_lossy(&self.level_shader_bytes(name)?).into_owned())
     }
 
+    /// `Scripts/levels.txt` bytes, lossily decoded (M2.5 Task 7/design doc §6): the port only
+    /// reads its `level`/`Longshot` columns (ASCII), which every shipped row spells identically
+    /// regardless of the file's CP1251 `LevelName` column.
+    pub fn levels_table_text(&self) -> Result<String, AssetError> {
+        let bytes = self.read_logical("scripts/levels.txt")?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Loads shader bytes by a full logical path (already including `.shader`), used for the
+    /// skybox/environment shader `Scripts/levels.txt` names by path rather than by level name --
+    /// unlike [`Self::level_shader_bytes`], which is keyed to `Shaders/<level>.shader`.
+    pub fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
+        self.read_logical(logical)
+    }
+
     /// Reads and validates the single logical level name in `Scripts/startlevel.txt`.
     pub fn start_level(&self) -> Result<String, AssetError> {
         let logical = "scripts/startlevel.txt";

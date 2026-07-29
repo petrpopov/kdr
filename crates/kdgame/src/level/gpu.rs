@@ -47,6 +47,13 @@ pub struct GpuVertex {
     pub uv: [f32; 2],
     /// The lightmap UV set. Zeroed when the source piece carries none.
     pub lm_uv: [f32; 2],
+    /// Object-space vertex normal (M2.5 Task 6/§5), consumed only by `reflection.wgsl`'s
+    /// `tcGen reflection` UV derivation -- every other pipeline ignores this attribute. Both
+    /// `general/basis` (`basis.rs`'s `BasisVertex::normal`) and every shipped `MASCEV04` mesh piece
+    /// carry one for 100% of their vertices (measured against the full 32-map corpus: 5750/5750
+    /// shared-mesh pieces, 1574/1574 static-mesh pieces, no length mismatches), so the `[0, 0, 1]`
+    /// fallback below is defensive rather than something the shipped corpus ever exercises.
+    pub normal: [f32; 3],
 }
 
 /// Which floor a draw's geometry belongs to (M2.4).
@@ -112,6 +119,11 @@ pub struct PreparedStage {
     /// always `false`) for a [`StageSource::Lightmap`] stage, which always uses the atlas's own
     /// dedicated clamp sampler.
     pub clamp: bool,
+    /// `tcGen reflection` (design doc §5, Task 6): this stage samples a view-space reflection UV
+    /// (`reflection.wgsl`) instead of its stored vertex UV. Never `true` together with
+    /// [`StageSource::Lightmap`] in the shipped corpus (`$lightmap` and `tcGen reflection` never
+    /// co-occur in one stage, `SHADER-CORPUS-CENSUS.md` §4/§5) or with `clamp`.
+    pub reflection: bool,
 }
 
 /// One resolved multipass stage input to [`PreparedLevel::from_multistage_pieces`]. Texture
@@ -125,6 +137,8 @@ pub struct StageInput<S: AsRef<str>> {
     pub depth_write: bool,
     pub depth_equal: bool,
     pub clamp: bool,
+    /// `tcGen reflection` (design doc §5, Task 6): see [`PreparedStage::reflection`].
+    pub reflection: bool,
 }
 
 /// The texture half of a [`StageInput`].
@@ -434,6 +448,7 @@ impl PreparedLevel {
                     depth_write: input.depth_write,
                     depth_equal: input.depth_equal,
                     clamp: input.clamp,
+                    reflection: input.reflection,
                 });
             }
             // Design doc §2: every stage after the first has ZWRITEENABLE forced off, overriding
@@ -588,6 +603,7 @@ impl PreparedLevel {
                     .iter()
                     .chain(value.uv.iter())
                     .chain(value.lm_uv.iter())
+                    .chain(value.normal.iter())
                     .all(|value| value.is_finite())
                 {
                     return Err(GpuError::NonFiniteVertex {
@@ -674,6 +690,10 @@ fn prepare_draw(
             depth_write: state.depth_write,
             depth_equal: state.depth_equal,
             clamp: false,
+            // `ShaderDef::base_material`/`selected_base_stage` never selects a `tcGen reflection`
+            // stage (`ShaderStage::base_material`/`base_score` both reject one outright), so the
+            // legacy single-stage path's one stage is never a reflection stage.
+            reflection: false,
         }],
         folds_lightmap: true,
     })
@@ -740,10 +760,21 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
             .get(vertex)
             .map(|uv| uv.0)
             .unwrap_or([0.0, 0.0]);
+        // Missing/short Normal3 channels fall back to a fixed up-facing normal (M2.5 Task 6/§5)
+        // rather than a zero vector, which would make `reflection.wgsl`'s `normalize` produce NaN.
+        // Both `general/basis` and every shipped `MASCEV04` mesh piece carry one for every vertex
+        // in the whole 32-map corpus (see `GpuVertex::normal`'s doc comment for the measurement),
+        // so this fallback is defensive, not something shipped data exercises.
+        let normal = piece
+            .normals
+            .get(vertex)
+            .map(|normal| normal.0)
+            .unwrap_or([0.0, 0.0, 1.0]);
         if !position
             .iter()
             .chain(uv.iter())
             .chain(lm_uv.iter())
+            .chain(normal.iter())
             .all(|value| value.is_finite())
         {
             return Err(GpuError::NonFiniteVertex {
@@ -755,6 +786,7 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
             position,
             uv,
             lm_uv,
+            normal,
         });
     }
     if let Some(index) = piece
@@ -834,7 +866,7 @@ pub fn validate_gpu_requirements(
     require_minimum(
         "vertex attributes",
         u64::from(limits.max_vertex_attributes),
-        3,
+        4,
     )?;
     require_minimum(
         "vertex buffer array stride",
@@ -994,6 +1026,12 @@ fn validate_draw_for_limits(draw: &PreparedDraw, limits: &wgpu::Limits) -> Resul
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CameraUniform {
     view_projection: [f32; 16],
+    /// The camera's own view matrix, without the projection (Task 6/§5): `reflection.wgsl` needs
+    /// view space separately from clip space to derive its `tcGen reflection` UV, and this is
+    /// where it reads it from. Every other level shader ignores the extra 64 bytes -- each WGSL
+    /// module only declares the `CameraUniform` fields it actually reads (`base_texture.wgsl`,
+    /// `lightmap.wgsl`, and `stage_lightmap.wgsl` all still declare just `view_projection`).
+    view: [f32; 16],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -1081,6 +1119,13 @@ enum ShaderKind {
     /// An ordinary `$lightmap` stage of a general M2.5 multipass draw (`stage_lightmap.wgsl`):
     /// samples the atlas via `lm_uv`, blended normally against the framebuffer -- NOT the fold.
     StageLightmap,
+    /// A `tcGen reflection` stage of a general M2.5 multipass draw (`reflection.wgsl`, design doc
+    /// §5, Task 6): the vertex shader derives its own UV from the view-space reflection vector
+    /// instead of the vertex's stored UV, then samples an ordinary named texture. Takes priority
+    /// over [`Self::Texture`]/[`Self::StageLightmap`] for a stage carrying
+    /// [`PreparedStage::reflection`] -- the shipped corpus never combines it with
+    /// [`StageSource::Lightmap`] in one stage (`SHADER-CORPUS-CENSUS.md` §4/§5).
+    Reflection,
 }
 
 /// The subset of per-stage state that actually changes the `wgpu::RenderPipeline` (Task B5,
@@ -1122,12 +1167,15 @@ fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
 
 /// Which compiled shader a stage renders with (design doc §3): [`PreparedDraw::folds_lightmap`]
 /// draws use the level-wide fold/no-fold choice unchanged from M2.1/M2.2 (independent of
-/// [`StageSource`], since the legacy path's one stage always carries [`StageSource::Texture`]);
-/// every other stage picks by its own [`StageSource`].
+/// [`StageSource`], since the legacy path's one stage always carries [`StageSource::Texture`] and
+/// is never a reflection stage -- `prepare_draw` always sets `reflection: false`); every other
+/// stage picks [`ShaderKind::Reflection`] when it carries `tcGen reflection` (Task 6/§5), otherwise
+/// by its own [`StageSource`].
 fn shader_kind_for(
     folds_lightmap: bool,
     lightmap_present: bool,
     source: StageSource,
+    reflection: bool,
 ) -> ShaderKind {
     if folds_lightmap {
         if lightmap_present {
@@ -1135,6 +1183,8 @@ fn shader_kind_for(
         } else {
             ShaderKind::Texture
         }
+    } else if reflection {
+        ShaderKind::Reflection
     } else {
         match source {
             StageSource::Texture(_) => ShaderKind::Texture,
@@ -1150,7 +1200,12 @@ fn pipeline_key_for_stage(
     cull: CullMode,
 ) -> PipelineKey {
     PipelineKey {
-        shader: shader_kind_for(folds_lightmap, lightmap_present, stage.source),
+        shader: shader_kind_for(
+            folds_lightmap,
+            lightmap_present,
+            stage.source,
+            stage.reflection,
+        ),
         blend: pipeline_blend(stage.blend),
         cull,
         depth_write: stage.depth_write,
@@ -1278,11 +1333,15 @@ impl GpuLevel {
             lightmapped.then(|| create_shader_module(frame.device, "lightmap.wgsl"));
         let stage_lightmap_shader =
             lightmapped.then(|| create_shader_module(frame.device, "stage_lightmap.wgsl"));
+        // Compiled unconditionally: a `tcGen reflection` material is not gated on the level having
+        // a lightmap atlas (Task 6/§5).
+        let reflection_shader = create_shader_module(frame.device, "reflection.wgsl");
         let pipeline_layout = create_pipeline_layout(frame.device, &layouts);
         let shaders = Shaders {
             texture: &texture_shader,
             folded_lightmap: folded_lightmap_shader.as_ref(),
             stage_lightmap: stage_lightmap_shader.as_ref(),
+            reflection: &reflection_shader,
         };
         let keys: Vec<PipelineKey> = prepared
             .draws
@@ -1525,6 +1584,7 @@ impl GpuLevel {
             0,
             bytemuck::bytes_of(&CameraUniform {
                 view_projection: camera.view_projection_matrix(aspect).to_cols_array(),
+                view: camera.view_matrix().to_cols_array(),
             }),
         );
         // Byte-preserving resolve (design doc's blending-space decision): `frame.format.is_srgb()`
@@ -2031,6 +2091,7 @@ fn create_shader_module(device: &wgpu::Device, file_name: &str) -> wgpu::ShaderM
         "base_texture.wgsl" => include_str!("base_texture.wgsl"),
         "lightmap.wgsl" => include_str!("lightmap.wgsl"),
         "stage_lightmap.wgsl" => include_str!("stage_lightmap.wgsl"),
+        "reflection.wgsl" => include_str!("reflection.wgsl"),
         other => unreachable!("no such level shader module: {other}"),
     };
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2047,11 +2108,14 @@ fn create_pipeline_layout(device: &wgpu::Device, layouts: &Layouts) -> wgpu::Pip
     })
 }
 
-/// The compiled modules a [`PipelineKey::shader`] can select (M2.5 §1-§3).
+/// The compiled modules a [`PipelineKey::shader`] can select (M2.5 §1-§3, §5).
 struct Shaders<'a> {
     texture: &'a wgpu::ShaderModule,
     folded_lightmap: Option<&'a wgpu::ShaderModule>,
     stage_lightmap: Option<&'a wgpu::ShaderModule>,
+    /// Compiled unconditionally (unlike the two above): a `tcGen reflection` material is not
+    /// gated on the level having a lightmap atlas.
+    reflection: &'a wgpu::ShaderModule,
 }
 
 /// Builds one pipeline per distinct key in `keys`, deduplicating (Task B5). Called once at
@@ -2096,6 +2160,7 @@ fn create_pipeline_variant(
         ShaderKind::StageLightmap => shaders
             .stage_lightmap
             .expect("stage-lightmap pipeline requested without a lightmapped level"),
+        ShaderKind::Reflection => shaders.reflection,
     };
     let blend = match key.blend {
         PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
@@ -2139,7 +2204,7 @@ fn create_pipeline_variant(
             buffers: &[wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2],
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3],
             }],
             compilation_options: Default::default(),
         },

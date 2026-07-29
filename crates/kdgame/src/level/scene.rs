@@ -7,7 +7,8 @@ use super::document::{LevelDocument, LevelError};
 use super::gpu::{
     Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel, StageInput, StageTextureInput,
 };
-use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile, StageTexture};
+use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen};
+use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
@@ -255,6 +256,22 @@ impl GameScene {
             }
         };
         let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader, lightmap)?;
+        // M2.5 Task 7 (design doc §6): skybox loading and placement. Recon
+        // `MULTIPASS-AND-SKY.md` Q4 -- ordinary six-face geometry, referenced per level by
+        // `Scripts/levels.txt`'s `Longshot` column. Every way that reference can be absent or
+        // unusable is tolerated (`load_skybox` never returns an error): this only ever adds a
+        // diagnostic, never fails the level.
+        if let Some(sky) = load_skybox(&assets, level_name, bounds, &mut diagnostics) {
+            assembly.prepared = assembly
+                .prepared
+                .merge(sky.prepared)
+                .map_err(GameLoadError::Prepare)?;
+            assembly.material_count += sky.material_count;
+            assembly.fallback_count += sky.fallback_count;
+            assembly.triangle_count += sky.triangle_count;
+            assembly.folded_count += sky.folded_count;
+            assembly.general_multipass_count += sky.general_multipass_count;
+        }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -516,13 +533,15 @@ fn load_level_shader_or_fallback(
 }
 
 /// Splits a piece between M2.1's folded single-stage fast path and M2.5's general multipass path
-/// (design doc §3): a material whose [`StageList`](super::shader::StageList), after dropping any
-/// `tcGen reflection` stage (Chunk 1 does not yet draw that layer, `oracle/KNOWN_DIVERGENCES.md`),
-/// is exactly the folded base+lightmap pair, or resolves to at most one stage, keeps rendering
-/// through the untouched legacy path -- [`ShaderDef::base_material`]/[`ShaderDef::material_state`]
-/// already produce the right result for both cases (including the 19 divergent reflection-
-/// placeholder-then-real-texture materials the census found, which are always 1-remaining-stage
-/// after the drop). Everything else goes through [`PreparedLevel::from_multistage_pieces`].
+/// (design doc §3): a material whose [`StageList`](super::shader::StageList) is exactly the folded
+/// base+lightmap pair, or resolves to at most one stage, keeps rendering through the untouched
+/// legacy path -- [`ShaderDef::base_material`]/[`ShaderDef::material_state`] already produce the
+/// right result for both cases (including the 19 divergent reflection-placeholder-then-real-texture
+/// materials the census found, whose selected single stage is never the reflection placeholder
+/// itself -- `ShaderStage::base_material` excludes any stage carrying `tcGen reflection`).
+/// Everything else, INCLUDING every material that carries a `tcGen reflection` stage anywhere
+/// (Chunk 2: `folds_to_lightmap_pair` no longer drops it first, `oracle/KNOWN_DIVERGENCES.md`),
+/// goes through [`PreparedLevel::from_multistage_pieces`], which draws every stage for real.
 enum PiecePlan {
     Legacy {
         texture_key: String,
@@ -565,12 +584,10 @@ where
         // A piece with no resolvable definition at all gets the conservative default.
         let material_state =
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-        let filtered_stages = definition.map_or_else(Vec::new, |definition| {
-            definition.stage_list().without_reflection_stages()
-        });
+        let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
         let folds =
             definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
-        let plan = if folds || filtered_stages.len() <= 1 {
+        let plan = if folds || stages.len() <= 1 {
             if folds {
                 folded_count = folded_count.saturating_add(1);
             }
@@ -610,8 +627,8 @@ where
         } else {
             general_multipass_count = general_multipass_count.saturating_add(1);
             material_count = material_count.saturating_add(1);
-            let mut stage_inputs = Vec::with_capacity(filtered_stages.len());
-            for stage in filtered_stages {
+            let mut stage_inputs = Vec::with_capacity(stages.len());
+            for stage in stages {
                 let texture = match stage.texture {
                     StageTexture::Map(name) => match assets.texture_rgba(&name) {
                         Ok(texture) => StageTextureInput::Map { key: name, texture },
@@ -639,6 +656,11 @@ where
                     depth_write: stage.depth_write,
                     depth_equal: stage.depth_equal,
                     clamp: stage.clamp,
+                    // Task 6 (§5): a stage carrying `tcGen reflection` renders a view-space
+                    // reflection UV instead of its stored vertex UV (`gpu.rs`'s
+                    // `ShaderKind::Reflection`); never `true` together with `clamp` in the shipped
+                    // corpus (`SHADER-CORPUS-CENSUS.md` §4).
+                    reflection: stage.tcgen == TcGen::Reflection,
                 });
             }
             PiecePlan::Multistage { stage_inputs }
@@ -677,6 +699,52 @@ where
         folded_count,
         general_multipass_count,
     })
+}
+
+/// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
+/// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for
+/// this level, a blank/`none` `Longshot` cell, or a referenced `.shader`/prepare failure -- each of
+/// those is recorded in `diagnostics` (the caller's usual per-level diagnostic set) instead of
+/// failing the level load. `bounds` is the level's own framing bounds, unaffected by the skybox
+/// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
+/// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
+/// level, not the much larger sky cube.
+fn load_skybox(
+    assets: &Assets,
+    level_name: &str,
+    bounds: Obb3,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<StaticAssembly> {
+    let levels_txt = match assets.levels_table_text() {
+        Ok(text) => text,
+        Err(error) => {
+            diagnostics.insert(format!("no skybox: {error}"));
+            return None;
+        }
+    };
+    let environment = skybox::environment_shader_name(&levels_txt, level_name)?;
+    let shader = match skybox::load_environment_shader(assets, &environment) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!("skybox {environment:?}: {error}"));
+            return None;
+        }
+    };
+    // Sized off the SAME framing this level's own camera uses (`Camera::far_plane`), so the box
+    // comfortably contains the level without being clipped by the far plane -- a rendering choice,
+    // not a recon fact: the original presumably keeps its skybox centered on the camera every
+    // frame (true "at infinity"), which this port does not yet do (`oracle/KNOWN_DIVERGENCES.md`).
+    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.6).max(1.0);
+    let pieces = skybox::skybox_pieces(bounds.center, half_extent)
+        .into_iter()
+        .map(|piece| (piece, Floor::Unassigned));
+    match assemble_static_level(assets, pieces, bounds, &shader, None) {
+        Ok(assembly) => Some(assembly),
+        Err(error) => {
+            diagnostics.insert(format!("skybox {environment:?}: prepare failed: {error}"));
+            None
+        }
+    }
 }
 
 impl GpuScene for GameScene {
