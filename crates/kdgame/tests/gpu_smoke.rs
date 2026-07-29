@@ -1,10 +1,10 @@
-use kdgame::level::assets::DecodedTexture;
+use kdgame::level::assets::{DecodedTexture, MipLevel};
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{Floor, FloorVisibility, GpuLevel, GpuVertex, PreparedLevel};
 use kdgame::level::shader::{BlendMode, CullMode, MaterialState, UnmodeledDirectives};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
-use vis::algebra::{Matrix3, Point2, Point3};
+use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
 
@@ -27,6 +27,9 @@ fn opaque_state() -> MaterialState {
         lightmapped: true,
         trans: false,
         nonsolid: false,
+        no_mipmap: false,
+        no_picmip: false,
+        clamp: false,
         unmodeled: UnmodeledDirectives::default(),
     }
 }
@@ -97,6 +100,8 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
             position: [-0.8, 0.0, -0.4],
             uv: [0.0, 0.0],
             lm_uv: [0.0, 0.0],
+            // The fixture piece carries no normals; `prepare_geometry`'s defensive fallback.
+            normal: [0.0, 0.0, 1.0],
         }
     );
     assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 1.0]);
@@ -105,6 +110,64 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
         .iter()
         .all(|value| value.is_finite()));
     assert_eq!(prepared.bounds, Obb3::aabb([0.0; 3], [1.0; 3]));
+}
+
+#[test]
+fn legacy_single_stage_path_threads_material_state_clamp_into_the_prepared_stage() {
+    // Review finding: `prepare_draw` (the legacy single-stage/folded path every skybox face and
+    // every other single-stage material goes through) used to hard-code `clamp: false` on its one
+    // `PreparedStage` regardless of what `MaterialState` said -- because `MaterialState` had no
+    // `clamp` field to say anything with. Assert the real wiring end to end, both ways, so a
+    // regression on either the `false` OR the `true` side is caught.
+    let texture = DecodedTexture::checkerboard();
+    let piece = |name: &str| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]), Point2([1.0, 0.0]), Point2([0.5, 1.0])],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(name.to_owned()),
+        world: identity(),
+    };
+
+    let wrapped_state = opaque_state();
+    assert!(!wrapped_state.clamp);
+    let wrapped = PreparedLevel::from_pieces(
+        [(
+            piece("env/wrap"),
+            "env/wrap",
+            texture.clone(),
+            [1.0, 1.0],
+            wrapped_state,
+            Floor::Sky,
+        )],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap();
+    assert!(!wrapped.draws[0].stages[0].clamp);
+
+    let clamped_state = MaterialState {
+        clamp: true,
+        ..opaque_state()
+    };
+    let clamped = PreparedLevel::from_pieces(
+        [(
+            piece("env/clamp"),
+            "env/clamp",
+            texture,
+            [1.0, 1.0],
+            clamped_state,
+            Floor::Sky,
+        )],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap();
+    assert!(clamped.draws[0].stages[0].clamp);
 }
 
 #[test]
@@ -211,7 +274,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
         (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
         &mut gpu,
     );
-    assert!(first.iter().any(|pixel| *pixel != [7, 11, 19, 255]));
+    assert!(first.iter().any(|pixel| *pixel != [46, 59, 77, 255]));
     assert!(first.iter().any(|pixel| pixel[0] > 200 && pixel[1] < 80));
     let initial = gpu.stats();
     let second = render(
@@ -365,7 +428,8 @@ fn render_with_floors(
             width,
             height,
         };
-        gpu.render(&mut frame, prepared, camera, floors).unwrap();
+        gpu.render(&mut frame, prepared, camera, floors, 0.0)
+            .unwrap();
     }
     let bytes_per_row = 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -773,6 +837,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
         width: 0,
         height: 0,
         rgba: vec![],
+        shipped_mips: vec![],
     };
     assert!(PreparedLevel::from_pieces(
         [(
@@ -818,22 +883,30 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         material_name: Some("four-corner".into()),
         world: identity(),
     };
-    let texture = DecodedTexture::new(
-        2,
-        2,
-        vec![
-            255, 0, 0, 255, 0, 255, 0, 255, // decoded top: red, green
-            0, 0, 255, 255, 255, 255, 0, 255, // decoded bottom: blue, yellow
-        ],
-    )
-    .unwrap();
+    // An 8x8 texture of four SOLID 4x4 quadrants, not a 2x2 four-texel one: M2.7 item 2 turned on
+    // real trilinear (bilinear + mip) filtering, so a UV sampled right at the boundary between
+    // two single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact
+    // color -- linear filtering blends it with its neighbor everywhere except an
+    // infinitesimal point, which rasterization will not hit exactly. Each sampled UV below
+    // (0.25/0.75) instead lands in the MIDDLE of a same-colored 4x4 block, several texels away
+    // from any seam, so ordinary bilinear blending between identical neighboring texels still
+    // returns the exact, unblended color.
+    let texture = solid_quadrant_texture();
+    // `nomipmap` (M2.7 item 2): this test is about UV/V orientation through the pipeline, not
+    // mip filtering, so it opts the fixture texture out of the mip chain entirely -- belt and
+    // braces alongside the larger solid-block texture above, since this test's fixed camera
+    // distance/quad size was never chosen to pin down a specific mip level.
+    let state = MaterialState {
+        no_mipmap: true,
+        ..opaque_state()
+    };
     let prepared = PreparedLevel::from_pieces(
         [(
             piece,
             "fixture/four-corner.tga",
             texture,
             [1.0, 1.0],
-            opaque_state(),
+            state,
             Floor::Unassigned,
         )],
         Obb3::aabb([0.0, 4.0, 0.0], [1.0, 0.1, 1.0]),
@@ -887,6 +960,259 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
     assert!(
         pollster::block_on(device.pop_error_scope()).is_none(),
         "wgpu validation error"
+    );
+}
+
+/// An 8x8 RGBA8 texture of four solid 4x4 quadrants (top-left red, top-right green, bottom-left
+/// blue, bottom-right yellow) -- see
+/// `four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline`'s own comment for why
+/// this replaced a 2x2 four-single-texel texture once trilinear filtering became real.
+fn solid_quadrant_texture() -> DecodedTexture {
+    const SIZE: usize = 8;
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let color: [u8; 4] = match (x < SIZE / 2, y < SIZE / 2) {
+                (true, true) => [255, 0, 0, 255],
+                (false, true) => [0, 255, 0, 255],
+                (true, false) => [0, 0, 255, 255],
+                (false, false) => [255, 255, 0, 255],
+            };
+            let index = (y * SIZE + x) * 4;
+            rgba[index..index + 4].copy_from_slice(&color);
+        }
+    }
+    DecodedTexture::new(SIZE as u32, SIZE as u32, rgba).unwrap()
+}
+
+// --- M2.7 item 2: mipmaps and filtering. `create_texture`'s real wgpu upload path (mip level
+// count, per-level `bytes_per_row`/extents) is what these exercise -- the downsampler's own
+// arithmetic is unit-tested without a GPU in `level::mipmap`'s tests, and the shipped-mip-chain
+// decode is unit-tested in `level::dds`'s tests (including the real 10-level shipped file). ---
+
+fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
+    RenderPiece {
+        name: "mip-quad".into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]), Point2([1.0, 0.0]), Point2([0.5, 1.0])],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(texture_key.into()),
+        world: identity(),
+    }
+}
+
+/// A non-power-of-two 5x3 gradient: exercises `mipmap::downsample_rgba8`'s proportional-partition
+/// path (odd on both axes at different points of the chain, `5 -> 2 -> 1` and `3 -> 1`) for real,
+/// through the actual GPU upload, not just the pure-Rust unit tests in `level::mipmap`.
+fn odd_dimension_gradient_texture() -> DecodedTexture {
+    const WIDTH: usize = 5;
+    const HEIGHT: usize = 3;
+    let mut rgba = vec![0u8; WIDTH * HEIGHT * 4];
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let index = (y * WIDTH + x) * 4;
+            rgba[index..index + 4].copy_from_slice(&[(x * 40) as u8, (y * 60) as u8, 128, 255]);
+        }
+    }
+    DecodedTexture::new(WIDTH as u32, HEIGHT as u32, rgba).unwrap()
+}
+
+#[test]
+fn generated_and_single_level_textures_both_render_without_wgpu_validation_errors() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
+    let camera = test_camera(&bounds);
+    for no_mipmap in [false, true] {
+        let state = MaterialState {
+            no_mipmap,
+            ..opaque_state()
+        };
+        let prepared = PreparedLevel::from_pieces(
+            [(
+                single_quad_piece("mip-test"),
+                "mip-test",
+                odd_dimension_gradient_texture(),
+                [1.0, 1.0],
+                state,
+                Floor::Unassigned,
+            )],
+            bounds,
+        )
+        .unwrap();
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut gpu = create_gpu(
+            &device,
+            &queue,
+            &prepared,
+            64,
+            64,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let image = render(
+            &device,
+            &queue,
+            &prepared,
+            &camera,
+            (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+            &mut gpu,
+        );
+        assert!(
+            image.iter().any(|pixel| *pixel != image[0]),
+            "no_mipmap={no_mipmap}: the quad must actually render, not just clear to background"
+        );
+        assert!(
+            pollster::block_on(device.pop_error_scope()).is_none(),
+            "wgpu validation error uploading a mip chain (no_mipmap={no_mipmap})"
+        );
+    }
+}
+
+#[test]
+fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_validation_errors() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    // 4x4 base + a shipped 2x2 and 1x1 level (M2.7 item 2's "prefer the shipped mips over
+    // generated ones where they exist"): `create_texture`/`mip_upload_levels` must upload THESE
+    // three levels, not a hand-generated chain, when `shipped_mips` is non-empty.
+    let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+        .unwrap()
+        .with_shipped_mips(vec![
+            MipLevel {
+                width: 2,
+                height: 2,
+                rgba: vec![100u8; 2 * 2 * 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![50u8; 4],
+            },
+        ]);
+    let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
+    let camera = test_camera(&bounds);
+    let prepared = PreparedLevel::from_pieces(
+        [(
+            single_quad_piece("shipped-mip-test"),
+            "shipped-mip-test",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned,
+        )],
+        bounds,
+    )
+    .unwrap();
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let image = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert!(image.iter().any(|pixel| *pixel != image[0]));
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error uploading a shipped mip chain"
+    );
+}
+
+#[test]
+fn a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on() {
+    // Review finding: a malformed/hostile shipped DDS `dwMipMapCount` can request more mip levels
+    // than a texture's own dimensions support (`dds.rs` clamps the declared count to `[1, 32]`,
+    // not to what the dimensions actually need) -- e.g. a 512x512 DXT1 declaring `dwMipMapCount =
+    // 15`, whose valid chain is only 10 levels (levels 11-15 all decode as 1x1, so the
+    // truncated-block-data check never fires on the ~40 trailing bytes such a file needs).
+    // Reproduced here at a fast, deterministic scale: a 4x4 base only supports 3 levels (4x4, 2x2,
+    // 1x1), but this texture's `shipped_mips` carries FOUR extra entries -- the same "keep
+    // repeating 1x1 once the pyramid bottoms out" shape a real over-declared DDS produces. Before
+    // the fix, `create_texture` passed `mip_level_count: 5` straight to
+    // `wgpu::Device::create_texture`, which wgpu rejects; this test deliberately does NOT push an
+    // error scope, matching the real `GameScene::render` -> `GpuLevel::create` production path, so
+    // an unbounded count here previously reached wgpu's default uncaptured-error handler and
+    // PANICKED THE PROCESS on this untrusted shipped-data path.
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+        .unwrap()
+        .with_shipped_mips(vec![
+            MipLevel {
+                width: 2,
+                height: 2,
+                rgba: vec![150u8; 2 * 2 * 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![100u8; 4],
+            },
+        ]);
+    let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
+    let camera = test_camera(&bounds);
+    let prepared = PreparedLevel::from_pieces(
+        [(
+            single_quad_piece("oversized-mip-chain"),
+            "oversized-mip-chain",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned,
+        )],
+        bounds,
+    )
+    .unwrap();
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let image = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+        &mut gpu,
+    );
+    assert!(
+        image.iter().any(|pixel| *pixel != image[0]),
+        "the quad must still render (with a truncated mip chain), not panic"
     );
 }
 
@@ -967,9 +1293,11 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
-    // Room for the 3-vertex fixture (3 * size_of::<GpuVertex>() = 84 bytes) but not for the
-    // oversized cases below.
-    limits.max_buffer_size = 96;
+    // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes, since M2.5 Task 6 added its own
+    // view matrix alongside view-projection), `DrawUniform` (40 * 4 = 160 bytes, since M2.6 added
+    // `tex_transform`/`color_multiplier`), and the 3-vertex fixture's vertex buffer
+    // (3 * size_of::<GpuVertex>() = 120 bytes), but not for the oversized cases below.
+    limits.max_buffer_size = 176;
     let mut oversized_vertex = prepared.clone();
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
@@ -978,11 +1306,13 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
                 position: [0.0; 3],
                 uv: [0.0; 2],
                 lm_uv: [0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
             },
             GpuVertex {
                 position: [0.0; 3],
                 uv: [0.0; 2],
                 lm_uv: [0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
             },
         ]);
     assert!(matches!(
@@ -993,7 +1323,8 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     let mut oversized_index = prepared.clone();
-    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 60];
+    // 90 * size_of::<u16>() = 180 bytes, over the 176-byte limit above.
+    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 90];
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
@@ -1001,12 +1332,16 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
             ..
         })
     ));
+    // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, unconditionally --
+    // a binding size of 79 rejects `CameraUniform` (128 bytes, since M2.5 Task 6) regardless of
+    // `DrawUniform`'s own size (160 bytes since M2.6, now actually the larger of the two), since
+    // the camera check runs first and returns immediately.
     limits = wgpu::Limits::downlevel_defaults();
     limits.max_uniform_buffer_binding_size = 79;
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
-            resource: "draw uniform",
+            resource: "camera uniform",
             ..
         })
     ));
@@ -1074,7 +1409,7 @@ fn assert_resource_mismatch(
         height: 64,
     };
     assert!(matches!(
-        gpu.render(&mut frame, prepared, camera, FloorVisibility::All),
+        gpu.render(&mut frame, prepared, camera, FloorVisibility::All, 0.0),
         Err(kdgame::level::gpu::GpuError::ResourceMismatch)
     ));
 }
@@ -1350,30 +1685,18 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     );
 }
 
-// --- Cull-winding review fix: `effective_cull` scopes `cull back`/`cull front` to `general/basis`
-// (`Floor::Numbered`) geometry, the only stream `SHADER-RENDER-STATE.md`'s winding-convention
-// measurement actually covers, and forces placed-object (`Floor::Unassigned`) draws two-sided
-// regardless of their material's `cull` value. ---
+// --- M2.7 item 1: `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front`
+// per placed-object ([`Floor::Unassigned`]) draw, using that draw's own majority-vote
+// `FrontFacePolarity` (`level/winding.rs`, `SHADER-RENDER-STATE.md`'s "Object-mesh winding —
+// second measurement round"), instead of the M2.2/M2.6 blanket `CullMode::None`. `general/basis`
+// (`Floor::Numbered`) keeps its own settled, polarity-independent convention unchanged. ---
 
 #[test]
-fn effective_cull_keeps_placed_object_geometry_two_sided_while_basis_still_culls() {
+fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
+) {
     let Some((device, queue)) = test_device() else {
         skip_no_adapter();
         return;
-    };
-    let triangle = |indices: [u16; 3]| RenderPiece {
-        name: "winding".into(),
-        positions: vec![
-            Point3([-0.8, 0.0, -0.4]),
-            Point3([0.8, 0.0, -0.4]),
-            Point3([0.0, 0.0, 0.8]),
-        ],
-        normals: vec![],
-        tex_coords: vec![Point2([0.0, 0.0]); 3],
-        lightmap_uv: Vec::new(),
-        indices: indices.to_vec(),
-        material_name: Some("winding".into()),
-        world: identity(),
     };
     let white = DecodedTexture::new(1, 1, vec![255, 255, 255, 255]).unwrap();
     let cull_back_state = MaterialState {
@@ -1381,20 +1704,30 @@ fn effective_cull_keeps_placed_object_geometry_two_sided_while_basis_still_culls
         ..opaque_state()
     };
     let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
-    let camera = test_camera(&bounds);
-    let center_pixel = 32 * 64 + 32;
-    // Pixel (0, 0) never lands inside the fixture triangle at any camera pose this test uses, so
-    // it is always the render pass's clear/background color -- read per-image rather than assumed
-    // as a hardcoded constant, since the exact clear byte value is a render-target/backend detail
-    // this fix does not touch.
-    let background_pixel = 0;
+    // Looks toward `+Y` from `(0, -3, 0)`: this is the "front" pose every other test in this file
+    // calls `test_camera` -- it sees a flat XZ-plane triangle's `-Y`-outward-normal side.
+    let front_camera = test_camera(&bounds);
+    // The SAME triangle's opposite side: `(0, 3, 0)` looking toward `-Y` (`yaw = PI` negates
+    // `forward()`'s `sin_yaw`/`cos_yaw`, per `camera.rs`'s `forward()`), i.e. viewed from behind
+    // relative to a `-Y`-outward stored normal.
+    let back_camera = Camera::from_pose(
+        &bounds,
+        CameraPose {
+            position: glam::Vec3::new(0.0, 3.0, 0.0),
+            yaw_radians: std::f32::consts::PI,
+            pitch_radians: 0.0,
+        },
+    );
+    // A real, camera-facing stored normal -- unlike `prepare_geometry`'s `[0, 0, 1]` fallback,
+    // which is orthogonal to every triangle this test builds (all flat in the XZ plane) and would
+    // make `vote_front_face_polarity`'s dot exactly zero for every winding, a coincidence of the
+    // fallback rather than a meaningful vote.
+    let outward_normal = Vector3([0.0, -1.0, 0.0]);
 
-    // Returns whether the triangle actually rendered at `center_pixel` (its color differs from the
-    // image's own background), for this `indices` winding order and `floor` tag.
-    let visible = |indices: [u16; 3], floor: Floor| -> bool {
+    let render_piece = |piece: RenderPiece, floor: Floor, camera: &Camera| -> Vec<[u8; 4]> {
         let prepared = PreparedLevel::from_pieces(
             [(
-                triangle(indices),
+                piece,
                 "winding.tga",
                 white.clone(),
                 [1.0, 1.0],
@@ -1412,47 +1745,131 @@ fn effective_cull_keeps_placed_object_geometry_two_sided_while_basis_still_culls
             64,
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
-        let image = render(
+        render(
             &device,
             &queue,
             &prepared,
-            &camera,
+            camera,
             (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
             &mut gpu,
-        );
-        image[center_pixel] != image[background_pixel]
+        )
+    };
+    // Pixel (0, 0) never lands inside any triangle this test builds, so it is always the render
+    // pass's own clear/background color -- read per-image rather than hardcoded, since the exact
+    // clear byte value is a render-target/backend detail this test does not care about.
+    let background_pixel = |image: &[[u8; 4]]| image[0];
+    let center_pixel = 32 * 64 + 32;
+    let visible = |piece: RenderPiece, floor: Floor, camera: &Camera| -> bool {
+        let image = render_piece(piece, floor, camera);
+        image[center_pixel] != background_pixel(&image)
+    };
+    // True when some pixel whose column falls in `columns` differs from the image's own
+    // background -- used for the two-triangle "ambiguous" piece below, whose two triangles occupy
+    // different (left/right) halves of the frame rather than a single shared center pixel.
+    let any_differs_in_columns = |image: &[[u8; 4]], columns: std::ops::Range<usize>| -> bool {
+        let background = background_pixel(image);
+        (0..64).any(|row| {
+            columns
+                .clone()
+                .any(|column| image[row * 64 + column] != background)
+        })
     };
 
-    // Step 1: empirically determine which index order is front-facing under `cull back` on
-    // `Floor::Numbered` (the geometry the measurement covers), rather than assuming CW/CCW -- this
-    // keeps the test correct even if the camera or winding convention changes later.
-    let forward_visible = visible([0, 1, 2], Floor::Numbered(1));
-    let reversed_visible = visible([0, 2, 1], Floor::Numbered(1));
+    let single_triangle = |indices: [u16; 3]| RenderPiece {
+        name: "single-winding".into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![outward_normal; 3],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: indices.to_vec(),
+        material_name: Some("winding".into()),
+        world: identity(),
+    };
+
+    // --- Half 1: a majority-polarity asset (one triangle -- its vote is trivially 100% one
+    // polarity, never ambiguous) now honors `cull back` under `Floor::Unassigned` too, instead of
+    // the old blanket `CullMode::None`. Note this is NOT tested by flipping the SAME triangle's
+    // winding and comparing the two independently: `effective_front_face` deliberately picks
+    // `Cw`/`Ccw` PER ASSET so that piece's own (self-consistent) winding renders correctly --
+    // flipping one lone triangle's winding produces a SECOND, independently-consistent asset
+    // whose vote and paired front face are just as internally self-consistent as the first, so
+    // both would (correctly) still render. The actual `cull back` effect is a SINGLE fixed
+    // asset viewed from two different camera angles: its own front (outward-normal) side must
+    // render, and its back must not -- exactly the M2.2/M2.6 gap this item closes, since the old
+    // code rendered both.
+    let object_piece = single_triangle([0, 2, 1]);
+    assert!(
+        visible(object_piece.clone(), Floor::Unassigned, &front_camera),
+        "a majority-polarity Floor::Unassigned draw must render from its own front \
+         (outward-normal) side"
+    );
+    assert!(
+        !visible(object_piece, Floor::Unassigned, &back_camera),
+        "a majority-polarity Floor::Unassigned draw must now cull its back side under \
+         `cull back`, instead of the pre-M2.7 blanket CullMode::None (which rendered both sides)"
+    );
+    // Regression: `general/basis` (`Floor::Numbered`) keeps culling exactly as before --
+    // `effective_cull`/`effective_front_face` never consult a draw's polarity for it, so
+    // (unlike the object case above) flipping a lone triangle's raw winding under the SAME fixed
+    // camera and the SAME fixed `Cw` convention must still flip which one renders.
+    let basis_forward = visible(
+        single_triangle([0, 1, 2]),
+        Floor::Numbered(1),
+        &front_camera,
+    );
+    let basis_reversed = visible(
+        single_triangle([0, 2, 1]),
+        Floor::Numbered(1),
+        &front_camera,
+    );
     assert_ne!(
-        forward_visible, reversed_visible,
-        "exactly one winding must be front-facing under `cull back`"
+        basis_forward, basis_reversed,
+        "general/basis winding-convention culling must be unaffected by M2.7 item 1"
     );
-    let (front, back) = if forward_visible {
-        ([0u16, 1, 2], [0u16, 2, 1])
-    } else {
-        ([0u16, 2, 1], [0u16, 1, 2])
+
+    // --- Half 2: a genuinely mixed-winding asset (the recon doc's ~6.10% "Ambiguous" bucket)
+    // stays two-sided. Two triangles, translated copies of the very same shape (so both are
+    // equally camera-facing in real 3D space, occupying the left and right halves of the frame
+    // respectively) sharing the SAME stored outward normal but built with a transposed (opposite)
+    // relative vertex order -- a transposition of two vertices always flips the sign of
+    // `cross(v1-v0, v2-v0)`, so with an identical mean normal on both, their
+    // `vote_front_face_polarity` dot signs are GUARANTEED opposite: an even 1-vs-1 split, below
+    // the 90% majority threshold either way, regardless of which absolute winding this camera
+    // pose happens to treat as clockwise.
+    let mixed_piece = RenderPiece {
+        name: "mixed-winding".into(),
+        positions: vec![
+            // Left triangle.
+            Point3([-0.9, 0.0, -0.4]),
+            Point3([-0.1, 0.0, -0.4]),
+            Point3([-0.5, 0.0, 0.8]),
+            // Right triangle: the SAME shape, translated -- equally camera-facing.
+            Point3([0.1, 0.0, -0.4]),
+            Point3([0.9, 0.0, -0.4]),
+            Point3([0.5, 0.0, 0.8]),
+        ],
+        normals: vec![outward_normal; 6],
+        tex_coords: vec![Point2([0.0, 0.0]); 6],
+        lightmap_uv: Vec::new(),
+        // Left triangle: (0, 2, 1). Right triangle: (0, 1, 2) relative to ITS OWN three vertices
+        // -- the transposed order, guaranteeing the opposite dot sign from the left triangle.
+        indices: vec![0, 2, 1, 3, 4, 5],
+        material_name: Some("winding".into()),
+        world: identity(),
     };
-
-    // Regression: `general/basis` (`Floor::Numbered`) keeps honoring `cull back` exactly as before.
+    let image = render_piece(mixed_piece, Floor::Unassigned, &front_camera);
     assert!(
-        visible(front, Floor::Numbered(1)),
-        "front-facing basis geometry must still render under `cull back`"
+        any_differs_in_columns(&image, 0..32),
+        "an ambiguous-polarity asset's left triangle must still render two-sided"
     );
     assert!(
-        !visible(back, Floor::Numbered(1)),
-        "back-facing basis geometry must still be culled"
-    );
-
-    // The fix under test: the SAME back-facing winding, tagged `Floor::Unassigned` (placed-object
-    // geometry `SHADER-RENDER-STATE.md`'s corpus measurement never covered), must render anyway.
-    assert!(
-        visible(back, Floor::Unassigned),
-        "placed-object (Floor::Unassigned) geometry must stay two-sided even when its material \
-         says `cull back`"
+        any_differs_in_columns(&image, 32..64),
+        "an ambiguous-polarity asset's right triangle must still render two-sided -- if the tie \
+         had been broken toward either polarity instead of staying CullMode::None, exactly one \
+         of these two (opposite-wound) triangles would be culled instead of both rendering"
     );
 }

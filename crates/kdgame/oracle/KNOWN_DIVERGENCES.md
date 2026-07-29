@@ -61,12 +61,12 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 
 | # | Observation | Verdict | Where |
 |---|---|---|---|
-| 1 | Large black areas on building walls | **Misdiagnosis, see #2.** Not caused by missing roofs (the port always drew them); routed to the actual `groundfon`/no-backdrop cause | **M2.5** |
+| 1 | Large black areas on building walls | **Misdiagnosis, RESOLVED, see M2.5 Chunk 2.** Not caused by missing roofs (the port always drew them), and not a `groundfon` material (no such name exists). It is real, shipped, deliberately opaque/unlit `*blackshad` geometry (`groundfon.tga`, a genuine 4x4 all-black texture) — faithful data, not a port defect; visible because the free-fly camera reaches angles the original's own camera apparently never did | done, M2.5 Chunk 2 |
 | 2 | Roofs are never drawn | **Misdiagnosis, FIXED.** Roofs were never missing — recon + a visual capture confirmed `general/basis` already carries and renders both floors. The `+12` face field is the floor index (`{1, 2}`), and what was actually missing was the ability to *hide* the upper floor, the original `roof` HUD toggle's function. Added a `FloorVisibility` runtime toggle instead | done, M2.4 |
 | 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.3** |
 | 4 | Billboard mirrored and upside down | **FIXED** — file V origin is top-left, the port was flipping it | done, `16163a7` |
 | 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.6** |
-| 6 | No background/backdrop around the map | Sky/environment shader is not executed | **M2.5** |
+| 6 | No background/backdrop around the map | **FIXED** — skybox loading/placement closed the scene-assembly gap; 31 of 32 shipped maps now get one | done, M2.5 Chunk 2 |
 | 7 | `level_capture` "did not start anything" | Not a defect — it is an offscreen test that writes PNGs, not a window | docs |
 | 8 | Resizing the window aborted the process | **FIXED** — surface exceeded the downlevel 2048 texture limit | done, `450723e` |
 | 9 | Mouse could not be released | **FIXED** — Escape now frees the pointer before leaving the level | done, `9f9a76d` |
@@ -200,16 +200,553 @@ Corrects play-test row #2 above (was a misdiagnosis, not a missing-geometry bug)
   `MASCEV04` mesh repositories (one per floor, purpose untraced) and whether the original has any
   dynamic camera/player-floor-driven floor selection versus a static binary switch.
 
+## M2.5 Chunk 1 (gamma-space target + multipass core) — completed, with these findings
+
+Recon: `crates/kdgame/recon/MULTIPASS-AND-SKY.md`, `SHADER-CORPUS-CENSUS.md`,
+`SHADER-RENDER-STATE.md`. Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.5-multipass.md`.
+
+- **The level render path moved off sRGB entirely.** Textures and the level's atlas now upload as
+  `Rgba8Unorm` (not `Rgba8UnormSrgb`); the main per-material/per-stage pass renders into a fixed
+  non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`) so the hardware blender operates
+  directly on gamma-encoded bytes, matching the original's 8-bit D3D7 fixed-function device. A
+  final full-screen blit (`present_blit.wgsl`) resolves into the caller's real surface, applying
+  `gamma_to_linear` first when that surface is sRGB so its automatic encode-on-store reproduces the
+  same bytes (`encode(decode(x)) == x`). `lightmap.wgsl`'s gamma↔linear round trip (needed under the
+  old sRGB target to keep the fold's arithmetic in gamma space within one shader) is gone -- both
+  its inputs and its output are raw gamma bytes now, so the round trip was pure overhead once the
+  target itself stopped being sRGB.
+- **`StageList`/`RenderStage` extraction is corpus-pinned, not just unit-tested.**
+  `ShaderDef::stage_list()` re-measures the census's stage-count histogram (`0`:118, `1`:548,
+  `2`:2063, `3`:826, `4`:48 — 3603 total) and its dominant sequence patterns directly against the
+  real 45-file shipped corpus (`tests/shader_corpus.rs`), so a regression there fails a test instead
+  of only a document. The §3 cross-check (`surfaceparam nolightmap` must never carry a `$lightmap`
+  stage) was run for real: **0 violations across all 421 `nolightmap` definitions.**
+- **The folded fast path is real and measured, not assumed.** `StageList::folds_to_lightmap_pair`
+  (after dropping any `tcGen reflection` stage, since Chunk 1 does not draw that layer -- see
+  below) matches **2353 of 3603** shipped definitions; **558** need the general N-pass path; the
+  remaining **692** resolve to 0-or-1 stages and use the untouched M2/M2.2 selected-stage path
+  unchanged. **The following per-draw count supersedes this Chunk 1 snapshot:** a fresh current
+  32-map corpus run after Chunk 2, M2.6, and `0b89a57` prepares **7545 draws: 3836 folded, 2617
+  general multipass, and 1092 legacy single-or-none**. (The old 7359/4979/1316/1064 count was only
+  valid before those routing changes.) The folded materials keep rendering through the exact,
+  unmodified `lightmap.wgsl` single-draw pipeline M2.1 shipped (only the gamma-space change above
+  touches it); only the general-path materials gained real per-stage draws.
+- **`tcGen reflection` was skipped, not rendered, this chunk -- SUPERSEDED, see the M2.5 Chunk 2
+  section below.** Recon confirmed it needs a per-vertex normal `GpuVertex` did not carry yet.
+  Every stage carrying it was dropped from the sequence before folding/general-path decisions
+  (`StageList::without_reflection_stages`, retired in Chunk 2), which had two consequences: (1) the
+  382-definition reflection-then-lightmap pattern (census pattern #2) degenerated to exactly the
+  folded base+lightmap pair once the reflection stage was gone, so those materials silently took
+  the fast path too; (2) a handful of materials whose FIRST remaining stage was a real alpha blend
+  (e.g. `bar.shader::BSGlassShad`, stage 0 was the dropped reflection stage, stage 1 is `SRC_ALPHA
+  INV_SRC_ALPHA` glass) lost the `depthwrite` their now-removed stage 0 specified, so that glass
+  pane no longer seeded the depth buffer opaquely -- it blended translucently against whatever was
+  behind it instead. Chunk 2 renders the reflection layer for real and stopped dropping it, which
+  fixes both consequences (see below for the re-measured fold/general/single counts).
+- **Depth compare is `LessEqual`, not `Less` — RECON-CONFIRMED (superseded the "documented
+  assumption" this bullet originally recorded).** Design doc §2 requires this: every stage after the
+  first has `ZWRITEENABLE` forced off but still depth-TESTS against the SAME triangle's identical
+  interpolated depth stage 0 just wrote, so a strict `Less` would make it impossible for any later
+  stage of one draw to ever pass. `recon/ANIMATION-AND-COLOR.md` Q5 later confirmed this directly
+  from the shader compiler's own back end (`sub_4B2E00` @ `0x4b2e00`): the per-stage
+  `D3DRENDERSTATE_ZFUNC` field takes `ZFUNC = 4 = D3DCMP_LESSEQUAL` on the `v22 == 0` branch --
+  depthFunc unspecified, the overwhelmingly common case in the corpus -- so `LessEqual` is the
+  engine's own default-when-unspecified value, not merely a D3D7-device-default analogy.
+- **Two-sampler clamp/wrap selection, not a pipeline permutation.** Each decoded texture now builds
+  two GPU bind-group variants sharing one underlying texture (`gpu.rs`'s `GpuTexture::{wrap,
+  clamp}_bind_group`); a `clampmap` stage picks the clamp variant at draw time. `folds_to_lightmap_pair`
+  deliberately excludes a `clampmap` base stage from the folded TWO-stage pipeline (which has no
+  per-stage sampler selection) so it falls through to the general path instead, which supports it.
+  **CORRECTED (post-M2.7 review): this bullet originally overstated that as the whole story for
+  `clampmap` -- it does not cover the single-stage case at all.** A single-stage `clampmap`
+  material (every shipped skybox face, `level/skybox.rs`'s `env/*` materials -- 48 of them across
+  31 maps) never reaches `folds_to_lightmap_pair` in the first place (that predicate only ever
+  matches a two-stage sequence); it takes the LEGACY single-stage path
+  (`ShaderDef::base_material`/`material_state`, `gpu.rs`'s `prepare_draw`) instead, and
+  `MaterialState` had no `clamp` field at all there -- `prepare_draw` hard-coded `clamp: false`,
+  silently repeat-addressing every skybox face. Fixed by adding `MaterialState::clamp` (populated
+  from the selected stage, same source `RenderStage::clamp` reads) and threading it into
+  `prepare_draw`'s `PreparedStage` instead of the hard-coded `false`; see
+  `tests/shader_parser.rs`'s `material_state_marks_clamp_true_for_a_single_stage_clampmap_material`
+  and `scene.rs`'s `a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_path`.
+- **Reconfirmed: no material named `groundfon` exists anywhere in the shipped corpus**
+  (`SHADER-CORPUS-CENSUS.md` §11, zero definitions), so it was never the cause of the play-test's
+  "black mass" observation. What the black geometry in the captures actually is remains
+  unidentified -- not investigated this chunk. It is not a Chunk 1 regression: pixel-diffing the
+  `h_house`/`cityhall`/`china_town` before/after captures (plan task 5) found it visually
+  unchanged, present in both, at the same extent -- only 0.3-1.0% of pixels differ between the two
+  renders (the new reflection-less multiply/modulate layers, all far smaller and localized), and
+  the mass itself is not among them.
+- **`blendfunc add`/`filter`/`modulate2x` numeric expansion remains unverified** (recon Q5, three
+  independent attempts, all negative) -- unchanged from M2.2, still an analogy-based assumption.
+
+## M2.5 Chunk 2 (`tcGen reflection` + skybox) -- completed, with these findings
+
+Recon: `MULTIPASS-AND-SKY.md` Q2/Q4. Plan:
+`docs/superpowers/plans/2026-07-29-kdgame-m2.5-multipass.md` tasks 6-7.
+
+- **`tcGen reflection` now renders.** `GpuVertex` grew a `normal: [f32; 3]` field (measured against
+  the whole 32-map corpus: both `general/basis` and every shipped `MASCEV04` mesh piece carry one
+  for 100% of their vertices -- 5750/5750 shared-mesh pieces, 1574/1574 static-mesh pieces, zero
+  length mismatches -- so the `[0, 0, 1]` fallback is defensive, not something shipped data
+  exercises). A new `reflection.wgsl` pipeline (`gpu.rs`'s `ShaderKind::Reflection`) reflects the
+  view-space incident vector (the view-space vertex position itself, since the eye sits at the
+  view-space origin) about the view-space normal and samples with the result's `xy` as the UV,
+  unscaled -- the direct WGSL transcription of recon's `D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR` +
+  `D3DTTFF_COUNT3` finding. `CameraUniform` grew a `view: [f32; 16]` field alongside
+  `view_projection` so the shader has view space to work in.
+  - **Documented assumption, not a recon fact:** the normal transform uses the plain 3x3
+    rotation/scale part of `view * model`, not its inverse-transpose. Exact for every rigid
+    placement (rotation + translation + uniform scale); a non-uniform-scale placement would
+    distort the reflected direction. Fixed-function T&L performs this transform in hardware, and no
+    recon evidence pins its exact convention.
+  - **Documented assumption, not a recon fact:** which two of the three D3D-generated components a
+    2D texture stage samples (assumed `u = R.x`, `v = R.y`) and their sign convention.
+  - **Visual check performed:** captured `h_house` from outside its `HHB2Window_1Shad` facade
+    (`textures/f_x/reflection_1.tga` reflection stage blended `DST_COLOR SRC_COLOR` over an opaque
+    `textures/windows/glassbp.tga` base) at two camera yaws (-90° and -70°, `KDR_CAPTURE_POSE`).
+    Both captures show a diagonal specular highlight band sweeping across the brick facade that
+    shifts position and shape between the two angles -- exactly the view-dependent signature a
+    static decal or lightmap bake cannot produce, and consistent with a genuine per-fragment
+    reflection. Not a pixel-exact oracle comparison (none exists), but a positive, specifically
+    view-angle-dependent result.
+- **`folds_to_lightmap_pair` no longer drops `tcGen reflection` stages first.** Chunk 1's version
+  dropped any reflection stage before checking the fold, which let the census's 382-definition
+  reflection-then-lightmap pattern (and several smaller siblings) collapse to the folded shape and
+  silently skip drawing the reflection layer entirely. Chunk 2 renders that layer for real, so a
+  genuine 3-stage base+reflection+lightmap material must NOT fold -- it now operates on the raw,
+  unfiltered stage list. Re-measured against the mounted corpus: **folded drops from 2353 to 1879**
+  (almost exactly census pattern #1 alone), **general_multipass grows from 558 to 1058** (the
+  382-definition reflection pattern plus its siblings, now drawing all their stages), and
+  **single_or_none shrinks from 692 to 666** (the ~10 materials whose only non-reflection stage
+  used to look like the whole definition once the reflection stage was dropped). `StageList`'s
+  `without_reflection_stages` method is retired; nothing needs it anymore.
+- **Skybox loading and placement closes the M2 scene-assembly gap.** New `level/skybox.rs`:
+  `Scripts/levels.txt`'s `Longshot` column names each level's skybox `.shader` file; a new
+  `GameScene::load_from_bytes_with_trace` step resolves it, parses the six `env/front|left|back|
+  right|up|down` materials, builds a six-quad cube centered on the level's own bounds (half-extent
+  `far_plane * 0.6`, sized off the SAME framing the level's camera uses), and merges it into the
+  level through the exact same `assemble_static_level` path as ordinary geometry (`Floor::
+  Unassigned`, so it never hides behind the per-floor toggle) -- no new renderer mechanism needed.
+  - **31 of the 32 shipped maps get a real, fully-textured skybox.** Measured directly:
+    `suburbia_night` is the only one with no row in `levels.txt` at all (tolerated -- no skybox, no
+    error). Every other row's `Longshot` reference resolves to a real `.shader` file defining all
+    six materials, and all 48 texture references (8 distinct environment files × 6 faces) resolve
+    to real shipped `.tga` files -- zero missing. The loader tolerates every failure mode
+    individually (unreadable `levels.txt`, no row, a blank/`none` cell, an unparsable `.shader`
+    file, or an `assemble_static_level` failure): each logs a diagnostic and the level still loads
+    without a skybox, never a hard failure.
+  - **Deliberate correction, not a recon fact: every skybox material is force-marked
+    `surfaceParam nolightmap` before assembly**, unless it already says so. Every shipped skybox
+    material has exactly one stage (an opaque `clampmap`, no `$lightmap` stage), so the original
+    never applies any ambient-lightmap multiply to it. But `MaterialState::lightmapped` (M2.1/M2.2)
+    defaults to "on" for any single-stage material lacking an explicit `nolightmap`, on the
+    assumption (true of every ordinary shipped level material measured) that authors always pair
+    the two. Skybox `.shader` files are the first data this port loads that violates that pairing;
+    without the correction, every skybox face on a lightmapped level would sample the level's
+    lightmap atlas at UV (0,0) (the sky piece's lightmap-UV fallback, since it carries none) and
+    multiply that arbitrary atlas texel into the sky texture.
+  - **Captures confirm the fix visually.** `h_house`/`cityhall`/`china_town` (all three resolve to
+    `shaders.sys/environment_new/down_city`, a "looking down at a lit city at night" skybox: dark
+    `up` face, a warm lit cityscape on `front`/`left`/`back`/`right`/`down`) now show that
+    background filling the frame instead of the flat navy clear color. Coverage in the offscreen
+    capture jumped accordingly (e.g. `china_town` 0.155 -> 0.986) since the sky now fills nearly the
+    entire view instead of the small window the level geometry itself occupied.
+  - **"The skybox does not follow the camera" and "which world axis is front/left/etc." --
+    SUPERSEDED, see the M2.5 Chunk 2 follow-up section below.** The static, bounds-centered cube
+    this chunk shipped is what the manual play-test's screenshots (`h_house.png`/`china_town.png`)
+    caught as a near-field "room" with scrambled/mirrored faces and a gap between them; both are
+    fixed there.
+- **The "large black mass" from the 2026-07-28 play-test is real, shipped, deliberately opaque and
+  unlit geometry -- not a `groundfon` material (reconfirmed: no such name exists) and not a port
+  defect.** Identified directly: `h_house` alone has 9 materials named `*blackshad`
+  (`hhb1blackshad`, `hhb2blackshad`, `hhmblackshad`, `msblackshad`, `ms_black_2shad`,
+  `hhmblack_2shad`, `hhb2black_2shad`, `boardblackshad`, `hhblblackshad`; 13 `(material, floor)`
+  draws total), `china_town` has 7 (`cb1blackshad`, `cb2blackshad`, `cb3blackshad`,
+  `baseblackshad`, `metroblackshad`, `machtblackshad`, `gateblackshad`; 10 draws), all with a
+  single stage -- `map textures/surface/groundfon.tga`, `blendFunc ONE ZERO` (opaque),
+  `surfaceParam nolightmap` -- and `groundfon.tga` decodes to a genuine, deliberately-authored
+  4x4-pixel, all-zero-byte 24-bit TGA (66 bytes on disk, verified byte-for-byte), not a decode
+  failure or missing-texture fallback (h_house/china_town both load with `fallback=0`). Some of
+  these spans are large: `china_town`'s `baseblackshad` alone covers `x=[0, 80] y=[0, 80] z=[-1.5,
+  5]`, essentially the level's entire footprint at its lowest elevation. This is faithful,
+  intentionally-authored level geometry (an opaque black backdrop/base slab, exactly what its own
+  shader says to draw), not something the port invented or mis-rendered. It becomes visible to the
+  player because this port's free-fly inspection camera (already a documented divergence, see
+  below) can view it from angles/distances the original's own restricted camera apparently never
+  reached -- not because the renderer draws something the original wouldn't. `oracle/
+  KNOWN_DIVERGENCES.md`'s prior "opaque `groundfon` boundary material" description is corrected by
+  this entry: real material names, real single-stage/no-lightmap state, real (if small on a 4x4
+  texture) shipped texture data.
+
+## M2.5 Chunk 2 follow-up (M2.7): skybox camera-centering + orientation fix
+
+The manual play-test's screenshots (`/tmp/kdr_m25c2/h_house.png`, `china_town.png`) showed the
+Chunk 2 skybox reading as a near-field "room": strong per-face perspective, some faces
+rotated/mirrored relative to their neighbours, and a horizontal band of the raw clear color where
+the cube failed to close. Fixed; findings below.
+
+- **Bounded recon settled the "level-file section vs. engine-generated" question the original Q4
+  left open: the six faces are engine-generated, not level-file data.** `kdgame.exe`'s
+  `PoLGameLevel` constructor (both overloads, `sub_41BE60`/`sub_41C090`) unconditionally embeds one
+  `LongShot` member (`sub_4133C0`, RTTI class name confirmed via `??_R0?AVLongShot@@@8` and its
+  vtable `??_7LongShot@@6B@`), whose own constructor literally builds six `SimpleTexturedObject`
+  instances named `env/down`, `env/up`, `env/right`, `env/left`, `env/front`, `env/back` --
+  string-constructed in the decompiled constructor, not read from any `.mllev` section (`sub_4133C0`
+  ends by checking a `game.environment` config key, which enables/disables the whole set of 6
+  rather than reading them from data). So the port's earlier flat background was correctly diagnosed
+  as a scene-assembly gap (the level constructor's own equivalent of `LongShot` never existed), but
+  the six faces were never something a level file *could* have supplied in the first place.
+  **What bounded recon could NOT establish, and is therefore still a reconstruction, not a recovered
+  fact:** `LongShot`'s own vtable has exactly one virtual (the destructor) -- there is no per-frame
+  "update"/"render" method of its own to decompile. Its shared `SimpleTexturedObject`/`TexObject`
+  vtable is referenced from 24+ unrelated call sites across the binary (a generic textured-object
+  primitive used for far more than skies), so isolating whichever generic per-frame game code
+  repositions these six objects relative to the camera was outside this pass's ~12-decompile budget.
+  The camera-centering, exact extent, and depth-write behavior below are this port's own
+  self-consistent reconstruction of the "classic distant skybox" convention (recentered every frame,
+  never occludes anything by depth), not a recovered original render path.
+- **The cube is now re-centered on the camera every frame (`gpu.rs`'s new `Floor::Sky`), fixing the
+  "room, not distant environment" symptom.** `level/skybox.rs`'s six quads are built once around the
+  world origin; a `Floor::Sky` draw's `PreparedDraw::model` (otherwise baked once at level-prepare
+  time, like every other draw) is instead rewritten to `translate(camera.position())` by
+  `GpuLevel::render` every single frame, before the main pass. This makes the cube's apparent
+  size/distance invariant to camera translation (only rotation changes what's on screen) -- verified
+  directly: `china_town` renders byte-identical sky content at `(40,40,25,0,0)` and `(40,40,80,0,0)`
+  (translating the camera 55 units straight up changes nothing about the sky face filling the
+  screen), the correct signature of a parallax-free "at infinity" background.
+- **Far-plane clipping, worked through explicitly (this bug's root cause for the blue band):** a
+  camera sitting at the exact center of a cube sees its farthest visible point -- a CORNER, not a
+  face center -- at distance `half_extent * sqrt(3)`, not `half_extent`. The half-extent this fix
+  first tried (`far_plane * 0.9`) satisfied the face-center distance but let every corner/edge region
+  of the cube exceed `far_plane()` and clip, punching the exact gap the play-test's screenshot showed
+  (confirmed by sampling: the visible band's pixels were exactly `(46, 59, 77)`, this crate's own
+  `CLEAR_COLOR`, byte-for-byte). Fixed by sizing off the corner distance instead:
+  `half_extent = far_plane() * 0.9 / sqrt(3)` (`scene.rs`'s `load_skybox`). Verified empirically
+  post-fix: an offscreen capture's `coverage` statistic (fraction of pixels not near `CLEAR_COLOR`)
+  reads `1.000` at every one of four cardinal yaws (0/90/180/270) and at pitch ±89° -- no clear-color
+  leak from any viewing direction.
+- **Depth: `Floor::Sky` never writes depth (`gpu.rs`'s `pipeline_key_for_stage`), regardless of what
+  its `.shader` resolved.** A camera-centered cube's own clip-space depth is meaningless for
+  occluding anything else, and the opaque bucket does not sort its draws (`GpuLevel::draw_order`),
+  so leaving depth-write on would make correct occlusion depend on accidental draw order. With it
+  off, real level geometry always shows through the sky correctly regardless of order -- verified
+  directly: pointed straight down (pitch -89°) from above `china_town`'s rooftops, the capture shows
+  the level's own floor geometry, not the sky's `down` face, exactly as expected since the level
+  geometry is much closer to the camera than `half_extent`.
+- **Face orientation was scrambled because every face used the SAME `(u_axis, v_axis)` pick keyed
+  only by its main axis, independent of sign** -- mirroring every negative-sign face against its
+  positive-sign counterpart and giving the `up`/`down` faces an arbitrary, inconsistent basis.
+  Replaced with a derived per-face `(right, up)` basis (`skybox.rs`'s `Face`): for the four side
+  faces, `right = view × WORLD_UP`, `up = right × view` -- exactly `camera.rs`'s own
+  `Camera::right()`/"camera up" formulas applied to a virtual camera looking along that face's
+  outward normal. For `up`/`down`, where that formula degenerates (`view` parallel to `WORLD_UP`),
+  the basis is the LIMIT of the same formula approaching either pole along the `yaw = 0` meridian
+  from inside the valid pitch range (both poles converge to `right = +X`, matching `camera.rs`'s own
+  `right()` in the same limit). This guarantees all four side faces share one `up` (`+Z`, world up),
+  so the horizon is level and continuous with no face rotated relative to its neighbours, and
+  verified algebraically (and by unit test) that adjacent faces meet at their shared cube edge at
+  the exact same physical point for the same edge parameter, with no mirroring across the seam.
+  **Still a reconstruction, not a recon fact:** nothing pins which world axis the original authoring
+  tool meant by "front" vs. "left" etc., or which way each face's source image was meant to be
+  oriented -- this is the best internally self-consistent convention available, not a recovered one.
+- **Visual verification (offscreen captures, `KDR_CAPTURE_POSE`).** The default (bounds-framing)
+  camera pose for `h_house`/`china_town`/`cityhall` now shows a continuous dark-ground-to-lit-city
+  backdrop with no blue gap and figures/signage the right way up (previously upside-down/mirrored).
+  Four cardinal-yaw captures at a fixed position (`40,40,80,{0,90,180,270},0`) each show a level
+  horizon and a coherent, differently-themed face per direction, with `coverage=1.000` (no
+  clear-color leak) in every one. Pitch ±89° captures show a plain distant sky gradient looking up
+  and the level's own occluding rooftop geometry looking straight down. Not a pixel-exact oracle
+  comparison (none exists for this level-file-independent, engine-synthesized object) -- a positive,
+  self-consistency result, per this section's own "reconstruction, not recovered" labeling above.
+
+## M2.7 items 1-2 (per-asset front face + mipmaps/filtering) — completed, with these findings
+
+- **Per-asset front face (item 1).** `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second
+  measurement round" found the earlier 80.4%/19.4% aggregate object-triangle split is bimodal per
+  shared-mesh asset, not per-triangle noise. `level/winding.rs`'s `vote_front_face_polarity` now
+  majority-votes a `FrontFacePolarity` (`MatchesBasis`/`Reversed`/`Ambiguous`) once per
+  [`RenderPiece`], at prepare time, using the SAME method the recon measurement used (`cross(v1-v0,
+  v2-v0)` dotted against the unnormalized mean of the triangle's stored normals). The **90%
+  majority threshold is not a round number chosen for this task** — it is the exact per-component
+  cutoff `SHADER-RENDER-STATE.md`'s Test 2b already used to produce the cited 79.84%/14.06%/6.10%
+  split; a different cutoff would silently repartition the corpus and no longer match those
+  figures. `gpu.rs`'s `effective_cull`/`effective_front_face` now honor a majority-polarity
+  `Floor::Unassigned` draw's material `cull` (pairing `MatchesBasis` with `Cw`, `Reversed` with
+  `Ccw`); an `Ambiguous` draw still forces `CullMode::None`, unchanged from M2.2/M2.6.
+  `general/basis` (`Floor::Numbered`) keeps its own settled convention untouched.
+  - **Not resolved, and not needed to be:** whether the ~14% "Reversed" minority's own *winding* or
+    its *normals* is the authoring mistake. A per-asset polarity flag only needs the
+    winding-vs-screen relationship (Fact 2's Cw/Ccw mapping), not which explanation is "true."
+  - **Known mirrored-placement divergence:** the per-asset vote is made in local space and
+    `effective_front_face` does not incorporate `sign(det(model))`. A mirrored placement therefore
+    reverses its on-screen winding, so a `MatchesBasis` asset can be culled from the wrong side.
+    `SHADER-RENDER-STATE.md` measured only 16 mirrored triangles out of 126236 placed-object
+    triangles, and its unresolved item 2 still asks whether the original flips cull for such
+    transforms. M2.7 now culls these draws, so this is a real but negligible-fidelity risk; no
+    speculative fix is applied until recon resolves the original behavior.
+  - **Measured on the real corpus (per placed-object draw/piece, not per unique shared-mesh
+    asset — see below for why the two numbers differ):** 5786 `Floor::Unassigned` draws across all
+    32 maps (4148 `MatchesBasis`, 583 `Reversed`, 1055 `Ambiguous`); 126236 placed-object triangles
+    (85661/4841/35734, i.e. 71.69% now honor `cull back`, 28.31% stay two-sided). This differs
+    substantially from the recon doc's per-unique-asset ~94%/~6% split: this measurement is
+    triangle-*instance*-weighted (a frequently-placed ambiguous asset, e.g. glass/foliage/decal
+    cards, counts once per placement, not once per distinct mesh), and the recon's per-unique-asset
+    figure and this placement-weighted figure are both correct measurements of different things.
+    Not independently re-verified WHY ambiguous assets are placed disproportionately often; a
+    plausible but unconfirmed hypothesis (common double-sided decor like glass/foliage repeats a
+    lot per level) is not stated as fact here.
+  - **Visual verification:** the fix removes a large solid-color band that filled roughly the
+    middle third of the frame in all three `KDR_CAPTURE_DIR` reference maps (`h_house`, `cityhall`,
+    `china_town`) before this change — a large `Floor::Unassigned` asset whose wrong (back) side was
+    being drawn toward the camera under the old blanket `CullMode::None`. Real geometry (previously
+    hidden behind it) is visible in the fixed captures instead.
+  - **Real GPU pixel-readback regression test:** `gpu_smoke.rs`'s
+    `per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided`
+    proves both halves — a majority-polarity `Floor::Unassigned` draw now renders from its own front
+    (outward-normal) side and is culled from behind (previously visible from both sides); a
+    genuinely mixed-winding draw (two translated, oppositely-wound copies of the same triangle,
+    built to guarantee an even 1-vs-1 polarity split regardless of which absolute winding this
+    camera pose treats as clockwise) still renders both halves two-sided.
+  - **Pipeline-permutation growth (measured, not predicted):** `front_face` joined `PipelineKey`
+    (previously fixed `Cw` for the whole render pass). Real per-map `live_pipelines` on the 32-map
+    corpus: 2–32 (`hall_temp`/`suburbia_night` lowest, `police_dept` highest), sum 577 across 31 of
+    32 maps (`stone_park` failed to build under the census script's own conservative 2048px device
+    texture-dimension limit — a measurement-harness limitation, not a product bug; the real
+    application requests higher limits). The three `KDR_CAPTURE_DIR` reference maps:
+    `h_house`=17, `cityhall`=24, `china_town`=28.
+
+- **Mipmaps and filtering (item 2).** `nomipmap` (a bare per-stage keyword, 40 shipped occurrences)
+  uploads a single mip level, via a new `no_mipmap` field threaded through
+  `BaseMaterial`/`RenderStage`/`MaterialState`/`PreparedStage`/`StageInput` from the same selected
+  stage `base_material`/`material_state`/`stage_list` already read blend/alpha/depth from.
+  `nopicmip` (39 occurrences) is parsed onto the same types (`no_picmip`) but deliberately never
+  consulted anywhere — this port has no texture-detail-reduction knob to honor it with.
+  - **Gamma-space downsampling, not linear (documented choice, not a recon fact).** `level/mipmap.rs`'s
+    hand-written box-filter downsampler averages already gamma-encoded RGBA8 bytes directly,
+    without linearizing first — consistent with M2.5's blending-space decision that this port's
+    whole level-texture path stays non-sRGB/gamma-encoded end to end (the original is a
+    fixed-function D3D7 device with no linear-light stage anywhere). The downsampler uses a
+    proportional-partition box filter (not a fixed 2x2 window), so a non-power-of-two source
+    dimension still has every texel read exactly once, not silently dropped.
+  - **Shipped DDS mips preferred over generated ones.** `dds.rs`'s `decode_mip_chain` reads a DDS
+    file's own embedded chain (level 0 first); `Assets::texture_rgba` attaches levels beyond 0 to
+    `DecodedTexture::shipped_mips`; `gpu.rs`'s texture upload (`mip_upload_levels`) uses those
+    instead of generating a chain by hand whenever they exist, `nomipmap` permitting. Verified
+    against the real shipped 10-level file the plan itself cites
+    (`textures/Power_of_Law/tile/pd_met_constr_alpha.dds`, BC3/DXT3, 512x512): all 10 levels decode
+    byte-exact-sized (512→256→…→1, matching the file's own declared per-level block-compressed
+    sizes with zero slack). **Measured on the real 32-map corpus, none of the shipped multi-level
+    DDS files happen to be referenced by any of the 32 shipped levels' materials** — of 1040
+    distinct textures across the corpus, 1030 take a generated chain and 10 are `nomipmap`
+    (single level); 0 took a shipped chain. The two files in the whole T7 corpus known to carry a
+    real multi-level chain (`pd_met_constr_alpha.dds`, `whw_body.DDS`, both 10 levels) exist and
+    decode correctly (proven by the `dds.rs`/`level_assets.rs` unit tests), they are simply not
+    used by any of these 32 levels' shaders — an honest corpus fact, not a code gap.
+  - **Trilinear filtering** (`mag_filter`/`min_filter`/`mipmap_filter` all `Linear`) replaces the
+    pre-M2.7 point-sampled default for both base-texture samplers (repeat and clamp); the lightmap
+    atlas sampler is unaffected (still Linear mag/min, Nearest mipmap — it is always a single
+    level). This is a deliberate simplification of the original's actual per-material filtering
+    mode, which was not recovered from the binary.
+
+### Triage: apparent "texture detail loss" at `commit 35362eb` vs `79cca6b` — not a bug, aliasing removed
+
+A follow-up review compared `h_house.png` at `35362eb` (this milestone) against its parent
+`79cca6b`, at the capture harness's default (bounds-framed, whole-building overview) camera pose,
+and found the pitched-roof rib detail and a wall's corrugated-panel pattern had gone from "sharp" to
+"nearly flat, washed-out". The four candidate causes from the task brief were each checked directly,
+not assumed:
+
+1. **Mip data vs. declared level count — ruled out by code shape, not just inspection.**
+   `gpu.rs`'s `create_texture` derives `mip_level_count` as `1 + mip_upload_levels(..).len()` and
+   then uploads exactly that many `write_texture` calls in the same loop that produced the count —
+   there is no separate "declared" field that could drift from what is actually written. Structurally
+   impossible to under-populate a declared level count here.
+2. **The downsampler itself — verified with the exact synthetic cases the task asked for.** Added
+   two unit tests to `mipmap.rs`: a fine checkerboard downsamples to flat mid-grey
+   (`a_fine_checkerboard_downsamples_to_flat_mid_grey`, exact value 128 given the box filter's
+   round-to-nearest), and a hard half-black/half-white vertical split stays a sharp split, not a
+   blur, at every generated level (`a_half_black_half_white_split_stays_a_split_not_a_blur`). Both
+   pass, alongside the pre-existing proportional-partition/rounding/full-chain tests. No bug found.
+3. **Sampler configuration.** No `lod_min_clamp`/`lod_max_clamp` override (both samplers use the
+   `wgpu` default `0.0..32.0`, i.e. "every level is eligible") and no LOD bias anywhere in the code.
+   Anisotropic filtering was NOT enabled (`anisotropy_clamp` defaults to `1`); tried setting it to
+   `16` on the repeat/clamp samplers as an experiment — it made **no measurable difference** to the
+   washed-out wall/roof in the reference capture, because those surfaces are viewed close to
+   head-on at the default pose (anisotropic filtering only helps grazingly-angled surfaces, where
+   the two UV-derivative axes differ sharply in magnitude). Reverted; not included in this change,
+   since the brief is explicit that a sampler change must be justified by a measurement, and this
+   one measured as a no-op for the observed regression.
+4. **UV derivatives from `tcMod scale` — the actual, evidenced cause.** Instrumented a debug build
+   to dump every `h_house` draw's resolved `uv_scale`. Many `general/basis` materials tile
+   aggressively: `groundfon.tga`/`floorblock_27.tga` at `[50, 50]`/`[30, 30]`, and the specific wall
+   behind the washed-out region (`hhmdepwall_1shad`, `textures/brick/beton12.tga`, a 512x512 tile) at
+   `[20, 20]`. This is normal, intentional Quake3-shader-style tiling (repeat a small tileable
+   texture many times over a large architectural surface) — not new to this milestone (`tcMod scale`
+   parsing predates M2.7; M2.7 only added the mip chain and trilinear sampling that make its effect
+   on minification visible for the first time). Forcing `uv_scale` to `[1.0, 1.0]` at the GPU-upload
+   uniform (a throwaway experiment, reverted, not part of this commit) restored full detail to the
+   SAME draws at the SAME default camera pose — directly isolating `tcMod scale`-driven derivative
+   magnitude as the cause, distinct from camera distance alone.
+
+   **Why this is correct trilinear behavior, not a bug — with the numbers.** The capture harness's
+   default camera (`Camera::from_bounds`) is a synthetic "fit the whole level's bounding sphere in a
+   60° vertical FOV" overview shot, not a normal gameplay viewpoint — for `h_house` it sits roughly
+   77 world units from `hhmdepwall_1shad`'s wall. At that distance and FOV, one world unit covers
+   about 5.4 screen pixels; with the wall's `beton12.tga` tiled 20x across it, a plausible wall width
+   puts a single 512px tile at well under one screen pixel wide — many texels-per-pixel oversampling
+   that genuinely requires the sampler to select a small mip level to avoid moiré/aliasing. A real
+   GPU (or the original's own D3D7 fixed-function minification) does the same thing at this distance;
+   the pre-M2.7 renderer could not, because it uploaded exactly one mip level and point-sampled it, so
+   what the earlier capture showed as "sharp detail" at this same distance was **texture aliasing**
+   (undersampling below the Nyquist rate for that tiling density), not a faithfully reproduced look.
+   - **Evidence the detail is not lost, only correctly minified at distance:** re-captured `h_house`
+     at closer `KDR_CAPTURE_POSE`s (`crates/kdgame/tests/level_capture.rs`'s existing
+     `KDR_CAPTURE_POSE` env var, no code change needed) walking toward this same building/wall.
+     Brick/panel texture, window interiors, and the roof's rib structure are all clearly legible at
+     gameplay-realistic distances; only the synthetic whole-building overview shot washes them out.
+   - **Conclusion:** no fix applied. The M2.7 mipmap/trilinear change is working as intended; the
+     apparent regression is the capture harness's own unrealistic camera distance revealing correct
+     minification where the pre-mipmap renderer could only ever show (aliased) full resolution. Filed
+     here per the task's evidence requirement rather than tuning a sampler or LOD bias to make the
+     synthetic overview shot look sharper.
+
+## M2.6 (animated UVs, wave colour, vertex colour, z-bias) — completed, with these findings
+
+Recon: `crates/kdgame/recon/ANIMATION-AND-COLOR.md`. Every formula below is transcribed verbatim
+from the decompile (`sub_4B4340`/`sub_4B41E0`/`sub_4B3C80`), not adapted toward a Quake3-family
+convention -- see `level/wave.rs`'s own doc comment for the specific "do not fix this" callouts
+(`triangle`'s `+1.5..-0.5` range, `raw = freq*time + phase` with `P = 1/freq`).
+
+- **The `+24` `general/basis` vertex field is NOT wired to a colour -- measured, not assumed.**
+  Recon flagged it a "strong structural match" for the `D3DCOLOR` diffuse `rgbGen vertex`/
+  `alphaGen vertex` read, but explicitly did not trace it end-to-end. Measured across the whole
+  32-map corpus (452757 `general/basis` vertices): **zero** are `0xFFFFFFFF` (opaque white, the
+  expected default for untouched geometry if this were a real per-vertex diffuse); the byte at the
+  disk position a `D3DCOLOR`'s alpha channel would occupy is **never `0xFF`** and only ever `0x00`,
+  `0x01`, `0x02`, or `0x03` (four tiny values, not a translucency spectrum); only **58 distinct
+  values** exist across all 452757 vertices; and **99.8% of the 331150 basis faces have all three
+  corners byte-identical** (a genuine per-vertex Gouraud colour would essentially never be this
+  uniform across a face). This is a **negative result**: the field's distribution looks like a
+  flat per-face/per-surface-patch scalar (plausibly a lightmap-patch index or similar authoring
+  metadata), not a per-vertex diffuse colour. Per the plan's explicit instruction, `rgbGen vertex`/
+  `alphaGen vertex` therefore render identically to no `rgbGen`/`alphaGen` at all (the texture's own
+  colour/alpha, unmultiplied) -- **UNRESOLVED, not wired to a guess.** Object-mesh geometry
+  (`vis_mesh::RawPiece`/`RenderPiece`, the shipped `MASCEV04` repositories) carries **no equivalent
+  channel at all** -- confirmed by code inspection, not just by omission: neither type has any
+  colour/diffuse field anywhere in their definitions, only `positions`/`normals`/`tex_coords`/
+  `lightmap_uv`/`indices`.
+- **`rgbGen`/`alphaGen wave` → a per-draw CPU-evaluated colour multiplier**, matching recon's
+  finding that the original writes a fresh `D3DRENDERSTATE_AMBIENT` value every draw call rather
+  than touching a vertex buffer. `level/wave.rs::evaluate` reproduces `sub_4B4340` exactly (five
+  hand-computed unit tests per shape, derived from the formulas in its own doc comment, not from
+  running the code); `gpu.rs::evaluate_stage_animation` then applies recon's own byte quantization
+  (`clamp_round(value * 255, 0, 255)`) before packing it into `DrawUniform::color_multiplier`,
+  which every level fragment shader (`base_texture.wgsl`/`stage_lightmap.wgsl`/`reflection.wgsl`;
+  NOT the M2.1 folded `lightmap.wgsl` fast path, see below) multiplies onto the sampled texel
+  before the existing `alpha_ref` discard test -- reproducing the fixed-function pipeline's own
+  `ALPHAOP`-then-`ALPHATESTENABLE` order.
+- **`tcMod rotate`/`scroll` → a real per-frame texture-transform matrix**, composed on the CPU once
+  per draw per frame (`gpu.rs::tex_transform_matrix`) and applied AFTER the existing static
+  `uv_scale` multiply, exactly as recon describes ("the dynamic scroll/rotate matrix applied on top
+  of those already-scaled UVs"). **Composition order verified against the real corpus, not assumed:**
+  a parser-based re-measurement found 29 of 3603 shipped stages combine `rotate` and `scroll` on one
+  stage, and the shipped source order is NOT always rotate-then-scroll (22 are rotate-then-scroll,
+  7 are scroll-then-rotate, e.g. `Shaders/club_out.shader`'s `COClub_CrystalShad`) -- so
+  `tex_transform_matrix` composes strictly in each stage's own source order via left-multiply
+  (`acc = step * acc`), reproducing the engine's own per-entry "compose onto the accumulator" chain
+  (`sub_4B3C80`) rather than hard-coding a rotate-priority assumption.
+- **`zbias` joins the pipeline cache key as a depth-bias state -- a documented port decision, not a
+  recovered fact.** Recon confirms the compiler copies the shader's literal `int` verbatim with no
+  remap (every one of the 38 shipped occurrences, all in `Shaders.sys/effects.shader`, is exactly
+  `-1`), and that D3D7 documents `ZBIAS` as `0..16` -- a literal `-1` is out of spec, and its real
+  behavior was whatever the specific 2003-era driver did with it, which recon explicitly could not
+  recover from the exe's own code. `gpu.rs::depth_bias_for` reads `zbias`'s presence as "pull this
+  stage's depth slightly toward the viewer" (the only reading that makes visual sense for the
+  tracer/muzzle-flash/hit-spark decals that use it) and scales the constant bias proportionally to
+  the literal value. **This is the explicit choice the plan required recording**: the original
+  delegated this value's actual on-screen meaning to a graphics driver this port has no access to.
+  **Measured on the real 32-map static-level corpus: zero prepared draws ever carry a `zbias`** --
+  all 38 shipped occurrences live in `Shaders.sys/effects.shader`, which (per
+  `MULTIPASS-AND-SKY.md` Q4's `units.shader` finding) is not reachable through
+  `Assets::level_shader_bytes` at all; it is presumably consumed by runtime weapon/effect spawning
+  code, which is out of this milestone's (and this whole static-level renderer's) scope. The
+  mechanism is unit-tested (`shader_parser.rs`'s `zbias_literal_is_copied_verbatim`) but has no live
+  pixel verification on shipped data for this reason -- an honest corpus fact, not a code gap.
+- **A single-stage material carrying ANY M2.6 dynamic state now routes through the general
+  multipass path instead of the M2.1 legacy fast path -- a necessary, deliberate consequence, not
+  an oversight.** `MaterialState` (the legacy path's per-draw state) has no field for `rgbGen`/
+  `alphaGen`/dynamic `tcMod`/`zbias` at all; `scene.rs`'s material-plan split (mirroring the same
+  reasoning M2.5 Chunk 2 already applied to `tcGen reflection`) now routes any stage with
+  [`RenderStage::has_dynamic_state`] through the general path even when it is the material's ONLY
+  stage. **Concrete example, verified against the real corpus:** `china_town.shader`'s
+  `NS_Dragon_signShad` (`textures/f_x/logo_tradedragon.tga`, one stage, `tcMod rotate 50`,
+  `blendFunc DST_COLOR ONE`) previously rendered through the legacy path's `ModulateOpaqueFallback`
+  approximation (opaque, since it has no earlier stage to blend against) and did not rotate at all;
+  it now renders through the general path as a genuine `dst_color one` blend against whatever
+  opaque geometry (e.g. the wall it is mounted on) already drew earlier in the same pass, AND
+  rotates. This is a strictly more faithful result for this shape of material (a decal glowing atop
+  already-drawn opaque geometry, drawn in the back-to-front transparent bucket) -- but it is a
+  real, deliberate behavior change from M2.2/M2.5's approximation, recorded here as such.
+- **Determinism: a new explicit level clock, not a global default.** `GpuLevel::render` takes a
+  `clock_seconds: f32` parameter; `GameScene` owns and advances its own copy in `tick` (mirroring
+  the original's own `dword_70D960 += elapsed seconds` accumulator) and exposes
+  `set_clock_seconds`/`clock_seconds` so a capture/test can pin it to an exact, reproducible value.
+  `level_capture.rs`'s `animated_materials_actually_change_between_two_pinned_clock_values` renders
+  `china_town` at `clock=0.0` and `clock=5.0` and asserts a nonzero pixel diff (measured: 573 of
+  307200 pixels changed, bounding box `(182,183)-(427,332)`) -- every other existing capture/corpus
+  test continues to pin `0.0` explicitly, so none of them became non-deterministic by this change.
+
+## M2.7 items 3-4 (batching/culling measurement + the pixel-fidelity gate)
+
+Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.7-quality.md`.
+
+- **Item 3 (batching/culling): measured, found not to matter at this scale, and nothing was
+  added.** A new GPU-device-independent `gpu.rs::frame_submission_stats` mirrors `GpuLevel::render`
+  /`draw_order`'s exact bucketing, back-to-front sort, and per-stage `PipelineKey`/texture
+  resolution over a `PreparedLevel` alone (no `wgpu::Device`), so it runs in the CPU-only
+  `level_corpus.rs` gate across all 32 shipped maps at each map's own default camera. Measured:
+  **12410 total `draw_indexed` calls across the whole 32-map corpus, 854 at the heaviest single map
+  (`final`)** -- both draw-call counts and per-material state changes were already near their
+  theoretical ceiling for this data (`pipeline_switches=628`/`texture_switches=729` out of 854 draw
+  calls at `final`, i.e. the opaque bucket is already close to "every draw switches state" because
+  it is grouped by material insertion order, not sorted by pipeline). A real GPU timing measurement
+  (`level_capture.rs::heaviest_map_render_time_is_far_under_frame_budget`, 20 samples after 3
+  warmup iterations, `final`'s 854 draw calls, each sample including full CPU encode + GPU execute
+  via a blocking `device.poll(Wait)`, Apple Metal adapter) measured **mean 2.696ms, min 2.135ms, max
+  3.540ms per frame** -- roughly a sixth of a 60fps (16.6ms) frame budget, on the corpus's own
+  worst-case map, with per-frame blocking waits a real windowed loop would not even pay. Per the
+  plan's own explicit instruction ("if the numbers show it does not matter at this scale, say so
+  and stop"): **no frustum culling, no draw sorting/batching by pipeline or texture, and no other
+  machinery was added.** The existing correctness properties (transparent bucket stays sorted
+  back-to-front, the skybox stays camera-centered and unculled, per-floor visibility and per-asset
+  front face) are all unchanged, since `draw_order`/`render` themselves were not touched -- only a
+  read-only measurement function was added alongside them.
+- **Item 4 (the pixel-fidelity gate): still blocked, one bounded attempt made, honestly deferred.**
+  See `oracle/DEFERRED-PIXEL-GATE.md` for the full writeup (mirrors `crates/vis_mesh/oracle/
+  DEFERRED-ORACLE.md`'s convention). Summary: both `kdgame.exe` (KDR) and the stock ВЗ:ПИ 1.64
+  `polmis.exe` were tried under Parallels; **both crash identically** (same `0xc0000005` access
+  violation, same fault offset `0x001231ea`, same `2015-06-28` PE time stamp) when launched
+  non-interactively, which is new evidence that the crash is shared stock-engine behavior and not
+  something KDR's password patch introduced -- but the identical crash also means **no reference
+  frame was obtained, and the gate remains deferred, not fabricated.** An interactive (session-1)
+  confirmation attempt was blocked by this session's own permission system (the standard
+  scheduled-task technique for that was treated as an unauthorized persistence mechanism); this is
+  recorded as the concrete next step rather than worked around.
+
 ## M2 static-level renderer boundaries
-- **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
-  choosing the one M2 base texture. **Destination: M2.5.**
-- **No environment/sky shader rendering.** An environment shader can parse structurally but does
-  not become a sky draw. **Destination: M2.5.**
-- **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
-  texture-coordinate operation is static `tcMod scale`. **Destination: M2.6.**
-- **No mipmap/filtering, batching/culling optimization, or pixel-fidelity gate.** The current
-  texture upload and draw preparation prioritise observable geometry over original raster fidelity.
-  **Destination: M2.7.**
+- **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the
+  implementation, its two documented assumptions, and the visual check performed.
+- **Skybox geometry loads and renders (M2.5 Chunk 2).** See the Chunk 2 section above; 31 of 32
+  shipped maps get one, `suburbia_night` (no `levels.txt` row) does not.
+- **Animated UVs, wave colour, and z-bias are done (M2.6, see the section above).** `rgbGen`/
+  `alphaGen vertex` remain UNRESOLVED (rendered as identity) pending end-to-end confirmation of the
+  `general/basis` `+24` field. **Destination for the unresolved vertex-colour question: whenever a
+  `CreateVertexBuffer`/FVF call site is located, per `ANIMATION-AND-COLOR.md` Q2's concrete next
+  step.**
+- **Per-asset front face and mipmaps/filtering are done (M2.7 items 1-2, see the section above).
+  Batching/culling was measured and deliberately left alone (M2.7 item 3 -- see the section above);
+  the pixel-fidelity gate remains deferred (M2.7 item 4, `oracle/DEFERRED-PIXEL-GATE.md`).**
 - **Objects/entities, skeletons, and animation are inactive.** Their archive sections are retained
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**
@@ -221,10 +758,15 @@ Corrects play-test row #2 above (was a misdiagnosis, not a missing-geometry bug)
   lights still complete immediately in the M2 stage trace. **Destination: M7.**
 - **No save/load gameplay, HUD/pause, world audio, or remaining game screens/cinematics.** Sound
   archive sections are structurally retained but not played. **Destination: M8.**
-- **Checkerboard fallback inventory:** 7 draw packets in `gigamarket`, 4 in `hall_temp`, 85 in
-  `lift_temp`, and 247 in `suburbia_night` use the diagnostic checkerboard because their selected
-  material has no usable active base stage. This is visible rather than silently dropped.
-  **Destination: M2.5/M2.6/M2.7** (complete stage semantics and fidelity policy).
+- **Checkerboard fallback inventory (re-measured, M2.5 Chunk 2):** 8 draw packets in `gigamarket`,
+  36 in `hall_temp`, 130 in `lift_temp`, and 284 in `suburbia_night` use the diagnostic
+  checkerboard because their selected material has no usable active base stage. These counts drift
+  release to release as the piece/draw grouping changes (M2.4's per-floor split, M2.5's
+  multipass/skybox routing all move it) -- re-measure rather than trust a prior number. The
+  skybox's own six per-map faces (M2.5 Chunk 2) never contribute to this count on the shipped
+  corpus (all 48 texture references it needs resolve), so this is still purely the pre-existing
+  stub/empty-`.shader` gap those three maps have, not a new one. This is visible rather than
+  silently dropped. **Destination: M2.6/M2.7** (complete stage semantics and fidelity policy).
 
 ## Shipped-data findings
 

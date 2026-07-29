@@ -262,3 +262,78 @@ fn dds_1x1_a8r8g8b8(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
     dds.extend_from_slice(&[b, g, r, a]);
     dds
 }
+
+/// A 2x2 uncompressed `A8R8G8B8` DDS with `DDSD_MIPMAPCOUNT` set and one 1x1 mip level beyond the
+/// base -- M2.7 item 2's "prefer the shipped mips over generated ones" fixture.
+fn dds_2x2_a8r8g8b8_with_one_mip(base: (u8, u8, u8, u8), mip: (u8, u8, u8, u8)) -> Vec<u8> {
+    let mut dds = vec![0u8; 128];
+    dds[0..4].copy_from_slice(b"DDS ");
+    dds[4..8].copy_from_slice(&124u32.to_le_bytes());
+    dds[8..12].copy_from_slice(&0x2_0000u32.to_le_bytes()); // DDSD_MIPMAPCOUNT
+    dds[12..16].copy_from_slice(&2u32.to_le_bytes()); // height
+    dds[16..20].copy_from_slice(&2u32.to_le_bytes()); // width
+    dds[28..32].copy_from_slice(&2u32.to_le_bytes()); // dwMipMapCount
+    dds[76..80].copy_from_slice(&32u32.to_le_bytes()); // DDS_PIXELFORMAT.dwSize
+    dds[80..84].copy_from_slice(&0x41u32.to_le_bytes()); // DDPF_ALPHAPIXELS | DDPF_RGB
+    dds[88..92].copy_from_slice(&32u32.to_le_bytes()); // dwRGBBitCount
+    dds[92..96].copy_from_slice(&0x00FF_0000u32.to_le_bytes()); // R mask
+    dds[96..100].copy_from_slice(&0x0000_FF00u32.to_le_bytes()); // G mask
+    dds[100..104].copy_from_slice(&0x0000_00FFu32.to_le_bytes()); // B mask
+    dds[104..108].copy_from_slice(&0xFF00_0000u32.to_le_bytes()); // A mask
+    let (r, g, b, a) = base;
+    for _ in 0..4 {
+        dds.extend_from_slice(&[b, g, r, a]);
+    }
+    let (r, g, b, a) = mip;
+    dds.extend_from_slice(&[b, g, r, a]);
+    dds
+}
+
+#[test]
+fn dds_texture_carries_its_own_shipped_mip_chain() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "Data_unpacked/kdr_textures",
+        "Art/Mip.dds",
+        &dds_2x2_a8r8g8b8_with_one_mip((0x11, 0x22, 0x33, 0xFF), (0x44, 0x55, 0x66, 0xFF)),
+    );
+    let assets = Assets::new(fixture.base.clone());
+    let texture = assets.texture_rgba("Art/Mip.dds").unwrap();
+    assert_eq!((texture.width, texture.height), (2, 2));
+    assert_eq!(&texture.rgba[0..4], &[0x11, 0x22, 0x33, 0xFF]);
+    assert_eq!(texture.shipped_mips.len(), 1);
+    assert_eq!(
+        (
+            texture.shipped_mips[0].width,
+            texture.shipped_mips[0].height
+        ),
+        (1, 1)
+    );
+    assert_eq!(texture.shipped_mips[0].rgba, [0x44, 0x55, 0x66, 0xFF]);
+}
+
+#[test]
+fn dds_texture_without_mipmapcount_flag_has_no_shipped_mips() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "Data_unpacked/kdr_textures",
+        "Art/Single.dds",
+        &dds_1x1_a8r8g8b8(1, 2, 3, 4),
+    );
+    let assets = Assets::new(fixture.base.clone());
+    let texture = assets.texture_rgba("Art/Single.dds").unwrap();
+    assert!(texture.shipped_mips.is_empty());
+}
+
+#[test]
+fn tga_texture_never_has_shipped_mips() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "Data_unpacked/kdr_textures",
+        "Pictures/Plain.tga",
+        &tga_1x1_red(),
+    );
+    let assets = Assets::new(fixture.base.clone());
+    let texture = assets.texture_rgba("Pictures/Plain.tga").unwrap();
+    assert!(texture.shipped_mips.is_empty());
+}

@@ -10,6 +10,13 @@ struct DrawUniform {
     // Unused by this non-lightmapped pipeline; present so the Rust `DrawUniform` layout matches
     // `lightmap.wgsl`'s.
     lightmap_enable: f32,
+    // M2.6: dynamic `tcMod rotate`/`scroll`, composed on the CPU once per draw per frame
+    // (`gpu.rs`'s `tex_transform_matrix`); the identity matrix for a stage with no dynamic tcMod.
+    tex_transform: mat4x4<f32>,
+    // M2.6: `rgbGen`/`alphaGen wave`'s per-draw grayscale-plus-alpha tint (recon
+    // `ANIMATION-AND-COLOR.md` Q1); `vec4(1.0)` (a no-op multiply) for a stage with no wave
+    // `rgbGen`/`alphaGen`.
+    color_multiplier: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -34,13 +41,19 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     // Column-vector glam form: the model acts first, then the camera projection.
     output.position = camera.view_projection * draw.model * vec4<f32>(input.position, 1.0);
-    output.uv = input.uv * draw.uv_scale;
+    // M2.6 (recon Q3): the dynamic tcMod matrix applies ON TOP OF the already-scaled UV.
+    let scaled_uv = input.uv * draw.uv_scale;
+    output.uv = (draw.tex_transform * vec4<f32>(scaled_uv, 0.0, 1.0)).xy;
     return output;
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let sampled = textureSample(base_texture, base_sampler, input.uv);
+    var sampled = textureSample(base_texture, base_sampler, input.uv);
+    // M2.6 (recon Q1): AMBIENT-tint equivalent -- multiplies in AFTER the sample, so the alpha
+    // test below sees the final (post-`alphaGen wave`) alpha, matching the fixed-function
+    // pipeline's own ALPHAOP-then-ALPHATESTENABLE order.
+    sampled = sampled * draw.color_multiplier;
     if (sampled.a <= draw.alpha_ref) {
         discard;
     }

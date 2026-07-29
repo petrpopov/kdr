@@ -516,3 +516,167 @@ honestly derive for it yet. `gpu.rs`'s `effective_cull` forces `CullMode::None` 
 milestone re-measures winding per shared-mesh asset (not per whole corpus) — the aggregate number
 here says nothing about whether any *individual* mesh is one-sided; it is only known to be
 inconsistent in bulk.
+
+## Object-mesh winding — second measurement round
+
+Follow-up to the section above, testing the leading hypothesis that the 80.4%/19.4% object split is
+a **measurement artefact of smoothed/averaged vertex normals** (unreliable "front" reference for
+curved/hard-edged props), rather than a genuine data property. Method: do not trust the stored
+normals at all for the primary tests; use pure mesh topology instead. Measured with a throwaway
+`crates/kdgame/examples/object_mesh_winding_v2.rs` (built, run over all 32 maps, then deleted per
+the task rules — nothing here survives except this section's numbers).
+
+**Corpus and unit of measurement.** Iterated `document.shared_meshes` directly (the per-map object
+asset *library* `object_placements` instances from — see `crates/kdgame/src/level/scene.rs`'s
+`project_placed_objects`), not `object_placements` — i.e. every distinct object asset counted once,
+regardless of how many times it's placed. Across all 32 maps: 3098 shared meshes, 5750 raw pieces,
+134774 triangles. This total is not a new number: it exactly reproduces §"Object geometry, same
+method, LOCAL space" above (134774 triangles, 108335 negative / 26157-vs-26159 positive / ~280
+degenerate, off by ≤2 from rounding in normal-normalization edge cases) — confirming this round's
+instrumentation is measuring the same corpus the same way before adding the three new tests. (The
+126236-triangle number in the mirrored-placement hypothesis test above is a *different*, placement-
+weighted count — 2956 placements × their shared mesh's pieces — not a discrepancy.)
+
+Triangles are grouped into **connected components** per raw piece (union-find over the piece's own
+`Vec<Point3>`/`Vec<u16>` triangle list — a piece can bundle several disjoint islands, e.g. a stack of
+separate crate meshes sharing one vertex/index buffer), giving 39415 components total. All three
+tests below work in the piece's own **local space** (no placement or rest-pose world transform
+applied) — appropriate here since none of them compare across different assets' coordinate systems,
+only within one asset's own local geometry.
+
+**Test 1 — signed volume per connected component (closed-mesh only).** `volume = Σ dot(v0, cross(v1,
+v2)) / 6` over each component's triangles; only meaningful for a topologically closed component
+(every edge shared by exactly 2 triangles, no boundary edges, no edge shared by more than 2 —
+checked directly, not assumed):
+
+| bucket | count | share of components |
+|---|---|---|
+| closed | 65 | 0.16% |
+| open (has a boundary edge) | 39268 | 99.62% |
+| non-manifold (an edge shared by >2 triangles) | 82 | 0.21% |
+
+| of the 65 closed components | count | share of closed |
+|---|---|---|
+| positive volume | 8 | 12.31% |
+| negative volume | 45 | 69.23% |
+| degenerate (\|volume\| < 1e-9) | 12 | 18.46% |
+
+**This test is inconclusive by sample size, not by result** — object-mesh pieces in this corpus are
+overwhelmingly *open* surfaces (single- or double-sided panels, cards, open-backed props), so a
+closed-solid volume test simply doesn't apply to 99.6% of the data. What little closed data exists
+leans the same "negative" direction as the aggregate (69%/12%, ignoring the 18% near-zero-volume
+degenerates, which are themselves suspicious — likely thin/coincidentally-closed shells, not real
+solids) — consistent with, but far too small a sample to independently confirm, the other tests.
+
+**Test 2 — per-component internal winding self-consistency.** For every undirected edge shared by
+exactly 2 triangles within a component, do the two triangles traverse it in *opposite* directions
+(the standard manifold-orientation agreement) or the *same* direction (an internal conflict)?
+
+| bucket | count | share |
+|---|---|---|
+| components | 39415 | 100% |
+| fully self-consistent (0 conflicting shared edges) | 39346 | 99.82% |
+| some internal conflicts | 69 | 0.18% |
+| — | | |
+| shared edges (aggregate) | 87693 | 100% |
+| conflicting edges (aggregate) | 174 | 0.1984% |
+
+**A mesh's own triangles overwhelmingly agree with each other** — internal winding-conflict data is
+essentially noise-level (0.18% of components, 0.20% of shared edges). Whatever is causing the
+80.4%/19.4% split in §"Object geometry" above, it is *not* random per-triangle authoring noise inside
+individual assets — each asset has a single, well-defined winding orientation almost everywhere.
+
+**Test 2b — per-component polarity of the triangle-normal-dot verdict** (not part of the original
+plan, added because Test 2 implied the aggregate 80/20 split should be structured, not scattered —
+this checks that directly): for each component, what fraction of its own (non-degenerate) triangles
+land on the "negative" vs "positive" side of the §"Object geometry" per-triangle test?
+
+| bucket | count | share |
+|---|---|---|
+| components with a normal-dot verdict | 39360 | 100% |
+| majority negative (≥90% of the component's own triangles) | 31424 | 79.84% |
+| majority positive (≥90%) | 5534 | 14.06% |
+| mixed (neither ≥90%) | 2402 | 6.10% |
+
+**The 80.4%/19.4% aggregate triangle split is bimodal at the asset level, not scattered at the
+triangle level**: combined with Test 2's 99.82% internal self-consistency, this says each asset
+overwhelmingly picks one side or the other and stays there — ~80% of distinct object assets
+consistently agree with their own stored normals, ~14% consistently *disagree* with their own stored
+normals (self-consistently, as a whole asset), and only ~6% are genuinely ambiguous (plausibly
+double-sided glass/foliage/decal cards where "front" is not a meaningful concept). This is the
+signature of an asset-level winding-vs-normal mismatch (roughly 1 in 6-7 distinct assets), not of
+noisy or unreliable per-triangle data.
+
+**Test 3 — flat-normal test, bucketed by a smoothing proxy.** Per triangle, compute the minimum
+pairwise dot product among its three (independently normalized) stored vertex normals — a
+low value means the three vertex normals disagree strongly with each other, i.e. this triangle sits
+in a heavily-smoothed/curved region; a value near 1.0 means near-flat/hard-edge-consistent normals,
+the case the smoothing-artefact hypothesis predicts should look like the 98.46%-one-sided basis-
+geometry result:
+
+| smoothing-proxy bucket (min pairwise dot) | triangles | negative | positive | degenerate |
+|---|---|---|---|---|
+| ≥0.999 (flat / hard-edge-consistent) | 57815 | 81.91% | 17.80% | 0.29% |
+| [0.99, 0.999) | 4466 | 86.70% | 12.76% | 0.54% |
+| [0.9, 0.99) | 22993 | 81.72% | 18.28% | 0.00% |
+| [0.5, 0.9) | 32969 | 78.84% | 21.12% | 0.04% |
+| <0.5 (strong smoothing) | 16531 | 74.56% | 24.99% | 0.45% |
+
+**Hypothesis rejected.** If the 19.4% figure were a smoothing artefact, the flattest bucket
+(min pairwise dot ≥0.999 — vertex normals that agree with each other almost perfectly, i.e.
+effectively unsmoothed) should read close to the 98.46% one-sided basis-geometry result. It doesn't:
+81.91%/17.80%, statistically indistinguishable from the aggregate 80.4%/19.4% and from every other
+bucket including the most heavily smoothed one (74.56%/24.99%). There is a mild *monotonic* trend
+(agreement drops slightly as smoothing increases), but it's far too small (81.91% → 74.56% across the
+whole smoothing range) to explain a result that would need to go from ~98% to ~50% for the artefact
+hypothesis to hold. **The smoothed-normals hypothesis from this task's brief is rejected outright** —
+the object corpus's disagreement with its own stored normals is a genuine, structured data property,
+not a measurement artefact of curvature/averaging.
+
+**Combined conclusion.** All three independent methods agree with each other and reject the leading
+hypothesis:
+- Signed volume: too few closed meshes to independently confirm, but what little there is leans the
+  same direction as everything else (not contradictory).
+- Self-consistency: each asset's own winding is internally coherent (99.82%) — this is *not* noisy or
+  randomly-wound data.
+- Polarity: the aggregate 80/20 triangle split is actually a ~80/14/6 split *of assets* — most assets
+  agree with their own normals, a real minority (~14%, plus the 6% ambiguous) consistently don't.
+- Smoothing bucket: the disagreement rate is flat across smoothing amount, ruling out curvature as
+  the cause.
+
+So the earlier round's "authoring inconsistency in the shared-mesh library" framing was correct in
+spirit but imprecise: it is not per-triangle inconsistency, it is a **per-asset** split — roughly 1 in
+6-7 distinct placed-object assets is wound (or normaled — this measurement cannot yet distinguish
+which of the two is "wrong") oppositely from the rest of the library, self-consistently so within
+that asset.
+
+**Recommendation.**
+
+- **Do not enable a single global `cull back`/`FrontFace` for all `Floor::Unassigned` draws.** A
+  uniform choice of `FrontFace::Cw` (matching basis geometry) would be right for the ~80% majority
+  but would cull away the *entire visible side* of the ~14% minority (self-consistently wound/normaled
+  the other way) — not a partial-fidelity gap but objects going invisible or inside-out, a worse
+  regression than today's uncontrolled `CullMode::None`. The reverse choice (`FrontFace::Ccw`) simply
+  inverts which group breaks. **Keep `effective_cull` forcing `CullMode::None` for `Floor::Unassigned`
+  draws — the current, safe M2.2 behavior stands.**
+- **This is no longer "genuinely unknown," though — it is now a well-characterized, addressable
+  problem with a concrete next step.** Because Test 2 shows each asset's winding is internally
+  coherent (99.82%) and Test 2b shows the disagreement is a clean per-asset bimodal split (not
+  triangle-level noise), a **per-asset (per shared-mesh, or per connected-component/piece) front-face
+  decision is measurable and would be safe**, unlike a single global one: compute this same
+  majority-vote polarity once per unique `document.shared_meshes` entry (cached, not per-frame), use
+  it to pick `FrontFace::Cw` or `FrontFace::Ccw` for that asset's `cull back`/`cull front` draws, and
+  leave `CullMode::None` only for the ~6% "mixed" components (plausibly intentionally double-sided
+  geometry — glass, foliage cards, decals — where "front" isn't a meaningful concept and forcing a
+  side would be wrong regardless of which one). That would let roughly 94% of object triangles honor
+  their material's `cull` directive faithfully, versus 0% today. This requires a per-draw (or
+  per-piece) `FrontFace` override plumbed through `gpu.rs`'s draw preparation, which does not exist
+  yet — an implementation task for whoever picks this up next, not something this measurement-only
+  pass should build.
+- Whether the ~14% minority's own *winding* or its own *normals* is the "wrong" one still cannot be
+  determined from data alone (both explanations are indistinguishable from inside this corpus without
+  an external ground truth); it does not need to be resolved to implement the per-asset fix above,
+  since the fix only needs the *winding-vs-screen relationship*, which Fact 2 in §"Winding convention"
+  already established for the CW/CCW mapping in this port's camera pipeline — a per-asset polarity
+  flag is enough to choose which of `Cw`/`Ccw` a given asset's `cull back` should mean, without caring
+  which of position-order or normal-direction was the original authoring mistake.

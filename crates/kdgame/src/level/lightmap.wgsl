@@ -1,4 +1,6 @@
-// Base texture x baked lightmap, the engine's 2x overbright multiply.
+// Base texture x baked lightmap, the engine's 2x overbright multiply -- M2.1's folded fast path
+// (design doc §3): the D3D7 two-stage `MODULATE2X` multitexture fold (`sub_4B4980`) collapses this
+// exact base+lightmap pair into ONE draw, which is what this single shader reproduces.
 //
 // The shipped shaders pair an opaque base stage (`blendFunc ONE ZERO`) with a `map $lightmap`
 // stage at `blendFunc DST_COLOR SRC_COLOR`. That resolves to base*light + light*base = 2*(base*light)
@@ -10,9 +12,11 @@
 // NEUTRAL (0.5 * 2 = 1.0), which only holds in gamma space. Multiplying the linearized samples
 // instead turns mid-grey into roughly 0.33 and crushes every level into near-black.
 //
-// wgpu hands this shader linearized values because both maps are sRGB textures, so it converts
-// them back to gamma, does the engine's arithmetic, and converts the result back to linear for the
-// sRGB render target to re-encode.
+// Both textures upload as plain `Rgba8Unorm` (not sRGB) and the level's main pass renders into a
+// non-sRGB intermediate target (design doc's blending-space decision, `gpu.rs`'s
+// `LEVEL_COLOR_FORMAT`), so every sample here is already the raw gamma-encoded byte value and every
+// store is too -- no gamma<->linear round trip is needed at all (M2.1 needed one only because it
+// ran on then-sRGB textures/target; M2.5 moved the whole level render path off sRGB instead).
 //
 // File UVs already use a top-left origin, matching both the decoded texture's row order and the GPU
 // convention (see `gpu.rs`'s module doc comment for the corpus measurement behind that), so this
@@ -62,20 +66,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return output;
 }
 
-fn linear_to_gamma(c: vec3<f32>) -> vec3<f32> {
-    let cutoff = c < vec3<f32>(0.0031308);
-    let low = c * 12.92;
-    let high = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
-    return select(high, low, cutoff);
-}
-
-fn gamma_to_linear(c: vec3<f32>) -> vec3<f32> {
-    let cutoff = c < vec3<f32>(0.04045);
-    let low = c / 12.92;
-    let high = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
-    return select(high, low, cutoff);
-}
-
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, base_sampler, input.uv);
@@ -83,11 +73,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     let sampled_light = textureSample(lightmap_texture, lightmap_sampler, input.lm_uv);
-    // Mixed in GAMMA space: 0.5 there is exactly the neutral overbright value, which is what makes
-    // a `nolightmap` material (draw.lightmap_enable == 0.0) reproduce `base` exactly below.
-    let gamma_light = mix(vec3<f32>(0.5), linear_to_gamma(sampled_light.rgb), draw.lightmap_enable);
-    let blended = linear_to_gamma(base.rgb) * gamma_light * 2.0;
+    // Mixed in GAMMA space (both textures are raw gamma bytes already): 0.5 there is exactly the
+    // neutral overbright value, which is what makes a `nolightmap` material
+    // (draw.lightmap_enable == 0.0) reproduce `base` exactly below.
+    let light = mix(vec3<f32>(0.5), sampled_light.rgb, draw.lightmap_enable);
+    let blended = base.rgb * light * 2.0;
     // Clamping is implicit in the 8-bit render target, but be explicit so the value is defined.
     let clamped = clamp(blended, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(gamma_to_linear(clamped), base.a);
+    return vec4<f32>(clamped, base.a);
 }

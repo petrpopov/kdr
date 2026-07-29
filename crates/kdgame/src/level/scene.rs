@@ -4,8 +4,13 @@ use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
-use super::gpu::{Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel};
-use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile};
+use super::gpu::{
+    Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel, StageInput, StageTextureInput,
+};
+use super::shader::{
+    MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
+};
+use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
@@ -126,6 +131,11 @@ pub struct GameScene {
     load_trace: LevelTrace,
     /// M2.4: which floors render, cycled by `KeyF`. Defaults to every floor visible.
     floor_visibility: FloorVisibility,
+    /// M2.6: the level's own animation clock, in seconds (recon `ANIMATION-AND-COLOR.md`'s
+    /// `dword_70D960` -- a monotonically increasing wall-clock accumulator). Advanced by real
+    /// elapsed time in `tick`; [`Self::set_clock_seconds`] lets a test/capture pin it to an exact
+    /// value instead, so animation stays deterministic wherever determinism is required.
+    clock_seconds: f32,
 }
 
 struct StaticAssembly {
@@ -134,6 +144,10 @@ struct StaticAssembly {
     material_count: usize,
     fallback_count: usize,
     triangle_count: usize,
+    /// How many pieces took M2.1's folded single-stage fast path vs. the M2.5 general multipass
+    /// path (design doc §3), for the load summary -- not a diagnostic, since neither is a fault.
+    folded_count: usize,
+    general_multipass_count: usize,
 }
 
 impl GameScene {
@@ -249,6 +263,22 @@ impl GameScene {
             }
         };
         let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader, lightmap)?;
+        // M2.5 Task 7 (design doc §6): skybox loading and placement. Recon
+        // `MULTIPASS-AND-SKY.md` Q4 -- ordinary six-face geometry, referenced per level by
+        // `Scripts/levels.txt`'s `Longshot` column. Every way that reference can be absent or
+        // unusable is tolerated (`load_skybox` never returns an error): this only ever adds a
+        // diagnostic, never fails the level.
+        if let Some(sky) = load_skybox(&assets, level_name, bounds, &mut diagnostics) {
+            assembly.prepared = assembly
+                .prepared
+                .merge(sky.prepared)
+                .map_err(GameLoadError::Prepare)?;
+            assembly.material_count += sky.material_count;
+            assembly.fallback_count += sky.fallback_count;
+            assembly.triangle_count += sky.triangle_count;
+            assembly.folded_count += sky.folded_count;
+            assembly.general_multipass_count += sky.general_multipass_count;
+        }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -272,7 +302,7 @@ impl GameScene {
             eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -280,6 +310,8 @@ impl GameScene {
             assembly.material_count,
             assembly.prepared.textures.len(),
             assembly.fallback_count,
+            assembly.folded_count,
+            assembly.general_multipass_count,
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
@@ -294,7 +326,22 @@ impl GameScene {
             gpu_error: None,
             load_trace: load_trace.clone(),
             floor_visibility: FloorVisibility::default(),
+            clock_seconds: 0.0,
         })
+    }
+
+    /// The current level animation clock, in seconds (M2.6). See [`Self::set_clock_seconds`].
+    #[must_use]
+    pub fn clock_seconds(&self) -> f32 {
+        self.clock_seconds
+    }
+
+    /// Pins the level animation clock to an exact value (M2.6), overriding whatever real elapsed
+    /// time `tick` would otherwise have advanced it by. This is the explicit API the plan requires
+    /// determinism through: a capture/test that needs two different, reproducible animation states
+    /// calls this before rendering, rather than relying on real wall-clock time or a global default.
+    pub fn set_clock_seconds(&mut self, seconds: f32) {
+        self.clock_seconds = seconds;
     }
 
     #[must_use]
@@ -507,6 +554,28 @@ fn load_level_shader_or_fallback(
     }
 }
 
+/// Splits a piece between M2.1's folded single-stage fast path and M2.5's general multipass path
+/// (design doc §3): a material whose [`StageList`](super::shader::StageList) is exactly the folded
+/// base+lightmap pair, or resolves to at most one stage, keeps rendering through the untouched
+/// legacy path -- [`ShaderDef::base_material`]/[`ShaderDef::material_state`] already produce the
+/// right result for both cases (including the 19 divergent reflection-placeholder-then-real-texture
+/// materials the census found, whose selected single stage is never the reflection placeholder
+/// itself -- `ShaderStage::base_material` excludes any stage carrying `tcGen reflection`).
+/// Everything else, INCLUDING every material that carries a `tcGen reflection` stage anywhere
+/// (Chunk 2: `folds_to_lightmap_pair` no longer drops it first, `oracle/KNOWN_DIVERGENCES.md`),
+/// goes through [`PreparedLevel::from_multistage_pieces`], which draws every stage for real.
+enum PiecePlan {
+    Legacy {
+        texture_key: String,
+        texture: DecodedTexture,
+        uv_scale: [f32; 2],
+    },
+    Multistage {
+        stage_inputs: Vec<StageInput<String>>,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
 fn assemble_static_level<I>(
     assets: &Assets,
     render_pieces: I,
@@ -517,25 +586,41 @@ fn assemble_static_level<I>(
 where
     I: IntoIterator<Item = (RenderPiece, Floor)>,
 {
-    let mut pieces = Vec::new();
+    let mut legacy_pieces = Vec::new();
+    let mut multistage_pieces = Vec::new();
     let mut diagnostics = BTreeSet::new();
     let mut material_count = 0_usize;
     let mut fallback_count = 0_usize;
     let mut triangle_count = 0_usize;
-    {
-        for (piece, floor) in render_pieces {
-            triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
-            let definition = piece
-                .material_name
-                .as_deref()
-                .and_then(|name| shader.definition(name));
+    let mut folded_count = 0_usize;
+    let mut general_multipass_count = 0_usize;
+    for (piece, floor) in render_pieces {
+        triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
+        let definition = piece
+            .material_name
+            .as_deref()
+            .and_then(|name| shader.definition(name));
+        // Extracted even when the material has no usable stage at all: a definition that only has
+        // lightmap-only/reflection-only stages still has real material-level `cull`/`surfaceparam`
+        // directives worth keeping, even though its texture falls back to the checkerboard below.
+        // A piece with no resolvable definition at all gets the conservative default.
+        let material_state =
+            definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+        let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+        let folds =
+            definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
+        // M2.6: a stage carrying ANY dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic
+        // `tcMod`, `zbias`) forces the general multipass path even when it is the material's ONLY
+        // stage -- the legacy path's `MaterialState` has nowhere to carry that state at all (the
+        // same reasoning M2.5 Chunk 2 already applied to `tcGen reflection`). This is what lets a
+        // single-stage animated material like `china_town.shader`'s `NS_Dragon_signShad` (a
+        // `tcMod rotate`-only rotating sign, one stage) actually animate; see the M2.6 report.
+        let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
+        let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
+            if folds {
+                folded_count = folded_count.saturating_add(1);
+            }
             let material = definition.and_then(ShaderDef::base_material);
-            // Extracted even when `base_material` is None: a definition that only has lightmap-
-            // only/reflection-only stages still has real material-level `cull`/`surfaceparam`
-            // directives worth keeping, even though its texture falls back to the checkerboard
-            // below. A piece with no resolvable definition at all gets the conservative default.
-            let material_state =
-                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
             let (texture_key, texture, uv_scale) = match material {
                 Some(material) => {
                     material_count = material_count.saturating_add(1);
@@ -563,11 +648,77 @@ where
                     )
                 }
             };
-            pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
+            PiecePlan::Legacy {
+                texture_key,
+                texture,
+                uv_scale,
+            }
+        } else {
+            general_multipass_count = general_multipass_count.saturating_add(1);
+            material_count = material_count.saturating_add(1);
+            let mut stage_inputs = Vec::with_capacity(stages.len());
+            for stage in stages {
+                let texture = match stage.texture {
+                    StageTexture::Map(name) => match assets.texture_rgba(&name) {
+                        Ok(texture) => StageTextureInput::Map { key: name, texture },
+                        Err(error) => {
+                            fallback_count = fallback_count.saturating_add(1);
+                            diagnostics.insert(format!("texture error: {error}"));
+                            StageTextureInput::Map {
+                                key: "__kdr_checkerboard__".to_owned(),
+                                texture: DecodedTexture::checkerboard(),
+                            }
+                        }
+                    },
+                    // No atlas at this level (disabled, or the map ships none): there is nothing
+                    // for this stage to sample, so it is dropped rather than kept as a dangling
+                    // reference -- the same structural reasoning M2.1 already applies to the
+                    // legacy path's `lightmapped` toggle.
+                    StageTexture::Lightmap if lightmap.is_none() => continue,
+                    StageTexture::Lightmap => StageTextureInput::Lightmap,
+                };
+                stage_inputs.push(StageInput {
+                    texture,
+                    blend: stage.blend,
+                    uv_scale: stage.uv_scale,
+                    alpha_test: stage.alpha_test,
+                    depth_write: stage.depth_write,
+                    depth_equal: stage.depth_equal,
+                    clamp: stage.clamp,
+                    // Task 6 (§5): a stage carrying `tcGen reflection` renders a view-space
+                    // reflection UV instead of its stored vertex UV (`gpu.rs`'s
+                    // `ShaderKind::Reflection`); never `true` together with `clamp` in the shipped
+                    // corpus (`SHADER-CORPUS-CENSUS.md` §4).
+                    reflection: stage.tcgen == TcGen::Reflection,
+                    no_mipmap: stage.no_mipmap,
+                    rgb_gen: stage.rgb_gen,
+                    alpha_gen: stage.alpha_gen,
+                    tcmod: stage.tcmod,
+                    zbias: stage.zbias,
+                });
+            }
+            PiecePlan::Multistage { stage_inputs }
+        };
+        match plan {
+            PiecePlan::Legacy {
+                texture_key,
+                texture,
+                uv_scale,
+            } => {
+                legacy_pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
+            }
+            PiecePlan::Multistage { stage_inputs } => {
+                multistage_pieces.push((piece, material_state, stage_inputs, floor));
+            }
         }
     }
     let mut prepared =
-        PreparedLevel::from_pieces(pieces, bounds).map_err(GameLoadError::Prepare)?;
+        PreparedLevel::from_pieces(legacy_pieces, bounds).map_err(GameLoadError::Prepare)?;
+    if !multistage_pieces.is_empty() {
+        let general = PreparedLevel::from_multistage_pieces(multistage_pieces, bounds)
+            .map_err(GameLoadError::Prepare)?;
+        prepared = prepared.merge(general).map_err(GameLoadError::Prepare)?;
+    }
     if let Some(atlas) = lightmap {
         prepared = prepared
             .with_lightmap(atlas)
@@ -579,7 +730,78 @@ where
         material_count,
         fallback_count,
         triangle_count,
+        folded_count,
+        general_multipass_count,
     })
+}
+
+/// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
+/// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for
+/// this level, a blank/`none` `Longshot` cell, or a referenced `.shader`/prepare failure -- each of
+/// those is recorded in `diagnostics` (the caller's usual per-level diagnostic set) instead of
+/// failing the level load. `bounds` is the level's own framing bounds, unaffected by the skybox
+/// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
+/// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
+/// level, not the much larger sky cube.
+fn load_skybox(
+    assets: &Assets,
+    level_name: &str,
+    bounds: Obb3,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<StaticAssembly> {
+    let levels_txt = match assets.levels_table_text() {
+        Ok(text) => text,
+        Err(error) => {
+            diagnostics.insert(format!("no skybox: {error}"));
+            return None;
+        }
+    };
+    // Review finding: `environment_shader_name`'s `None` covers TWO of this function's own four
+    // tolerated reasons (no `levels.txt` row for this level, e.g. `suburbia_night`; a blank/`none`
+    // `Longshot` cell), and this `?` used to drop both without recording anything -- silently
+    // contradicting this function's own doc comment, which promises every tolerated reason is
+    // recorded. `environment_shader_name` deliberately does not distinguish the two (see its own
+    // doc comment), so this is one diagnostic covering both, not two.
+    let Some(environment) = skybox::environment_shader_name(&levels_txt, level_name) else {
+        diagnostics.insert(format!(
+            "no skybox: level {level_name:?} has no configured Longshot skybox in levels.txt"
+        ));
+        return None;
+    };
+    let shader = match skybox::load_environment_shader(assets, &environment) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!("skybox {environment:?}: {error}"));
+            return None;
+        }
+    };
+    // Built once around the ORIGIN, not `bounds.center`: `Floor::Sky` (`gpu.rs`) re-centers this
+    // cube on the camera's current position every frame, so its local geometry only needs to be
+    // "big enough to read as distant, small enough to stay inside the far plane" -- it is never
+    // baked to a fixed world position. `Camera::from_bounds(&bounds).far_plane()` depends only on
+    // `bounds` (`camera.rs`'s `bounds_radius`), not on any particular pose, so this stays valid for
+    // every camera pose later used to view this same level.
+    //
+    // The far-plane bound is on a cube CORNER, not its face center: a camera exactly at the cube's
+    // center sees its farthest point (a corner) at distance `half_extent * sqrt(3)`, not
+    // `half_extent` -- using `half_extent` alone (this module's first version of this fix) let
+    // every corner/edge region of the cube exceed `far_plane()` and clip, showing the clear color
+    // through a visible gap between faces exactly where the play-test's "horizontal band" was.
+    // `0.9` leaves an additional safety margin against the clip plane rather than sitting exactly
+    // on it (a rendering choice, not a recon fact -- bounded recon established the six faces are
+    // engine-synthesized, not level-file data, but could not pin down the original's own
+    // extent/centering/depth behavior; see `oracle/KNOWN_DIVERGENCES.md`).
+    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.9 / 3.0_f32.sqrt()).max(1.0);
+    let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
+        .into_iter()
+        .map(|piece| (piece, Floor::Sky));
+    match assemble_static_level(assets, pieces, bounds, &shader, None) {
+        Ok(assembly) => Some(assembly),
+        Err(error) => {
+            diagnostics.insert(format!("skybox {environment:?}: prepare failed: {error}"));
+            None
+        }
+    }
 }
 
 impl GpuScene for GameScene {
@@ -592,6 +814,11 @@ impl GpuScene for GameScene {
             ));
         }
         self.camera.update(self.pressed.input(), dt.as_secs_f32());
+        // M2.6: real elapsed time advances the level clock every tick, mirroring the original's
+        // own per-frame `dword_70D960 += elapsed seconds` accumulator (recon
+        // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
+        // tests/captures.
+        self.clock_seconds += dt.as_secs_f32();
         SceneCmd::Redraw
     }
 
@@ -680,9 +907,13 @@ impl GpuScene for GameScene {
             }
         }
         if let Some(gpu) = &mut self.gpu {
-            if let Err(error) =
-                gpu.render(frame, &self.prepared, &self.camera, self.floor_visibility)
-            {
+            if let Err(error) = gpu.render(
+                frame,
+                &self.prepared,
+                &self.camera,
+                self.floor_visibility,
+                self.clock_seconds,
+            ) {
                 self.gpu_failure(error, frame);
             }
         }
@@ -900,6 +1131,82 @@ mod tests {
         assert_eq!(
             assembly.diagnostics,
             BTreeSet::from(["no usable base material \"missing/material\"".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_path() {
+        // Review finding: every shipped skybox face is exactly this shape -- one stage, `clampmap`,
+        // no `$lightmap` stage -- so `stage_list().folds_to_lightmap_pair()` is `false` (that
+        // predicate only ever runs on a two-stage sequence) AND `stages.len() <= 1`, which routes
+        // it through `PiecePlan::Legacy`/`prepare_draw`. Before the fix, `MaterialState` had no
+        // `clamp` field at all and `prepare_draw` hard-coded `clamp: false`, so this always came
+        // out `false` regardless of the `clampmap` directive -- REPEAT addressing for what should
+        // be clamp-to-edge.
+        let assets = Assets::new(std::env::temp_dir().join("kdr-clampmap-legacy-path"));
+        let shader = ShaderFile::parse("env/wall {\n {\n  clampmap textures/sky.tga\n }\n}\n")
+            .expect("fixture shader parses");
+        let piece = RenderPiece {
+            name: "env/wall".to_owned(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv: Vec::new(),
+            indices: vec![0, 1, 2],
+            material_name: Some("env/wall".to_owned()),
+            world: identity(),
+        };
+        let assembly = assemble_static_level(
+            &assets,
+            vec![(piece, Floor::Sky)],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            &shader,
+            None,
+        )
+        .expect("single-stage clampmap material still assembles");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        // `folds_lightmap: true` confirms this draw took the legacy path (not the general
+        // multipass path), which is exactly the routing this finding is about.
+        assert!(assembly.prepared.draws[0].folds_lightmap);
+        assert!(assembly.prepared.draws[0].stages[0].clamp);
+    }
+
+    #[test]
+    fn load_skybox_records_a_diagnostic_when_the_level_has_no_levels_txt_row() {
+        // Review finding: `environment_shader_name`'s `None` (this function's own doc comment
+        // lists it as one of four TOLERATED reasons there is no skybox) used to be propagated with
+        // a bare `?`, recording nothing -- contradicting this function's own doc comment, which
+        // promises every tolerated reason is recorded in `diagnostics`. Concretely this is
+        // `suburbia_night`, the one shipped map with no `levels.txt` row at all.
+        let base = std::env::temp_dir().join("kdr-skybox-no-levels-txt-row");
+        let scripts_dir = base.join("Data_unpacked/kdr_scripts/Scripts");
+        std::fs::create_dir_all(&scripts_dir).expect("create fixture scripts dir");
+        std::fs::write(
+            scripts_dir.join("levels.txt"),
+            "level\tepisode\tLongshot\nh_house\t0\tshaders.sys/environment_new/down_city\n",
+        )
+        .expect("write fixture levels.txt");
+        let assets = Assets::new(base);
+        let mut diagnostics = BTreeSet::new();
+
+        let sky = load_skybox(
+            &assets,
+            "suburbia_night",
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+            &mut diagnostics,
+        );
+
+        assert!(sky.is_none());
+        assert_eq!(diagnostics.len(), 1);
+        let message = diagnostics.iter().next().unwrap();
+        assert!(
+            message.starts_with("no skybox:"),
+            "expected a recorded diagnostic, got {diagnostics:?}"
         );
     }
 }

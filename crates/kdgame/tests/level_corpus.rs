@@ -2,8 +2,9 @@
 //! discovered at runtime and is never copied into this repository.
 
 use kdgame::level::document::LevelDocument;
-use kdgame::level::gpu::Floor;
+use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
+use kdgame::level::shader::{AlphaGen, RgbGen};
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 use std::fs;
@@ -67,6 +68,19 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         "canonical KDR corpus must contain 32 .mllev maps"
     );
     let assets = Rc::new(Assets::new(base));
+    // M2.6 whole-corpus totals: how many prepared DRAWS (not stages) carry a wave-animated
+    // colour, a dynamic UV transform, or a zbias, across all 32 maps.
+    let mut total_color_animated_draws = 0usize;
+    let mut total_uv_animated_draws = 0usize;
+    let mut total_zbias_draws = 0usize;
+    // M2.7 item 3: measurement-first batching/culling numbers (draw calls, pipeline switches,
+    // bind-group/texture switches) at each map's own default (bounds-framing) camera, summed and
+    // maxed across the whole corpus. See the M2.7 report for what this was used to decide.
+    let mut total_draw_calls = 0usize;
+    let mut total_pipeline_switches = 0usize;
+    let mut total_texture_switches = 0usize;
+    let mut max_draw_calls = 0usize;
+    let mut max_draw_calls_map = String::new();
 
     for path in files {
         let level = path
@@ -375,6 +389,26 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
 
+        // M2.7 item 3: measurement-first batching/culling numbers, at this level's own default
+        // camera (the same bounds-framing pose `level_capture.rs` uses when no `KDR_CAPTURE_POSE`
+        // is set), GPU-device-independent (`frame_submission_stats` mirrors `GpuLevel::render`'s
+        // own draw order/pipeline-key/texture resolution without needing a `wgpu::Device`).
+        let submission = frame_submission_stats(prepared, scene.camera(), FloorVisibility::All);
+        total_draw_calls += submission.draw_calls;
+        total_pipeline_switches += submission.pipeline_switches;
+        total_texture_switches += submission.texture_switches;
+        if submission.draw_calls > max_draw_calls {
+            max_draw_calls = submission.draw_calls;
+            max_draw_calls_map = level.to_owned();
+        }
+        println!(
+            "map={level} visible_draws={} draw_calls={} pipeline_switches={} texture_switches={}",
+            submission.visible_draws,
+            submission.draw_calls,
+            submission.pipeline_switches,
+            submission.texture_switches,
+        );
+
         // M2.4: per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
         // a material used on both floors becomes two draws; count that too so a regression that
         // silently folds floors back together (or splits everything unconditionally) shows up as
@@ -382,6 +416,10 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         let mut floor1_draws = 0usize;
         let mut floor2_draws = 0usize;
         let mut unassigned_draws = 0usize;
+        // M2.5 Chunk 2 fix: the level's skybox cube (`Floor::Sky`) is neither a numbered floor nor
+        // ordinary `Unassigned` placed-object geometry -- counted separately so a regression that
+        // silently drops or duplicates the skybox draws shows up here too.
+        let mut sky_draws = 0usize;
         let mut floor1_names: BTreeSet<&str> = BTreeSet::new();
         let mut floor2_names: BTreeSet<&str> = BTreeSet::new();
         for draw in prepared.draws.iter() {
@@ -398,12 +436,13 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                     panic!("{level}: prepared draw tagged floor {other} outside the {{1, 2}} range")
                 }
                 Floor::Unassigned => unassigned_draws += 1,
+                Floor::Sky => sky_draws += 1,
             }
         }
         assert_eq!(
-            floor1_draws + floor2_draws + unassigned_draws,
+            floor1_draws + floor2_draws + unassigned_draws + sky_draws,
             prepared.draws.len(),
-            "{level}: every prepared draw must be floor 1, floor 2, or Unassigned"
+            "{level}: every prepared draw must be floor 1, floor 2, Unassigned, or Sky"
         );
         assert!(
             floor1_draws > 0,
@@ -413,8 +452,35 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         println!(
             "map={level} basis_floor1_faces={floor1_faces} basis_floor2_faces={floor2_faces} \
              floor1_draws={floor1_draws} floor2_draws={floor2_draws} \
-             unassigned_draws={unassigned_draws} \
+             unassigned_draws={unassigned_draws} sky_draws={sky_draws} \
              materials_spanning_both_floors={materials_spanning_both_floors}",
+        );
+
+        // M2.6: how many prepared draws (not stages) carry a wave-animated colour, a dynamic UV
+        // transform, or a zbias -- a draw counts once if ANY of its stages carries that state.
+        let mut color_animated_draws = 0usize;
+        let mut uv_animated_draws = 0usize;
+        let mut zbias_draws = 0usize;
+        for draw in prepared.draws.iter() {
+            if draw.stages.iter().any(|stage| {
+                matches!(stage.rgb_gen, RgbGen::Wave(_))
+                    || matches!(stage.alpha_gen, AlphaGen::Wave(_))
+            }) {
+                color_animated_draws += 1;
+            }
+            if draw.stages.iter().any(|stage| !stage.tcmod.is_empty()) {
+                uv_animated_draws += 1;
+            }
+            if draw.stages.iter().any(|stage| stage.zbias.is_some()) {
+                zbias_draws += 1;
+            }
+        }
+        total_color_animated_draws += color_animated_draws;
+        total_uv_animated_draws += uv_animated_draws;
+        total_zbias_draws += zbias_draws;
+        println!(
+            "map={level} color_animated_draws={color_animated_draws} \
+             uv_animated_draws={uv_animated_draws} zbias_draws={zbias_draws}",
         );
         println!(
             "map={level} bytes={} shared_repos={} static_repos={} placed_objects={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
@@ -435,6 +501,17 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         drop(scene);
         drop(document);
     }
+
+    println!(
+        "level_corpus maps=32 total_color_animated_draws={total_color_animated_draws} \
+         total_uv_animated_draws={total_uv_animated_draws} total_zbias_draws={total_zbias_draws}",
+    );
+    println!(
+        "level_corpus maps=32 total_draw_calls={total_draw_calls} \
+         total_pipeline_switches={total_pipeline_switches} \
+         total_texture_switches={total_texture_switches} \
+         max_draw_calls={max_draw_calls} max_draw_calls_map={max_draw_calls_map}",
+    );
 
     let missing_textures = assets.drain_missing_texture_diagnostics();
     // The whole-run total: `GameScene` only ever *peeks* this record per level (see

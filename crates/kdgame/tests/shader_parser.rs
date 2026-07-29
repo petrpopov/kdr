@@ -1,6 +1,8 @@
 use kdgame::level::shader::{
-    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, ShaderFile, UnmodeledDirectives,
+    AlphaGen, BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, RgbGen,
+    ShaderFile, StageTexture, TcGen, TcModEntry, UnmodeledDirectives, WaveSpec,
 };
+use kdgame::level::wave::{WaveFunc, WaveParams};
 
 fn parse(source: &str) -> ShaderFile {
     ShaderFile::parse(source).expect("shader fixture must parse")
@@ -33,6 +35,8 @@ fn tokenizes_comments_crlf_quoted_values_and_mixed_case_keywords() {
         Some(BaseMaterial {
             texture: "textures/a b.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
 }
@@ -134,6 +138,8 @@ fn chooses_real_shaped_base_stages_and_rejects_reflection_first_stage() {
         Some(BaseMaterial {
             texture: "textures/surface/betonc.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
     assert_eq!(
@@ -268,6 +274,9 @@ fn absent_directives_produce_the_conservative_default_state() {
             lightmapped: true,
             trans: false,
             nonsolid: false,
+            no_mipmap: false,
+            no_picmip: false,
+            clamp: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
@@ -292,9 +301,31 @@ fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
             lightmapped: true,
             trans: true,
             nonsolid: false,
+            no_mipmap: false,
+            no_picmip: false,
+            clamp: false,
             unmodeled: UnmodeledDirectives::default(),
         }
     );
+}
+
+#[test]
+fn material_state_marks_clamp_true_for_a_single_stage_clampmap_material() {
+    // Review finding: `MaterialState` had no `clamp` field at all, so a single-stage `clampmap`
+    // material (every shipped skybox face is exactly this shape, `level/skybox.rs`) never reached
+    // `StageList::folds_to_lightmap_pair`'s own two-stage-only `clampmap` exclusion, took the
+    // legacy path, and `gpu.rs`'s `prepare_draw` hard-coded `clamp: false` -- silently
+    // repeat-addressing it. This must now come through as `true`.
+    let state = material_state_for_stage("");
+    // `material_state_for_stage` itself uses a plain `map`, so assert the baseline is `false`
+    // before checking the `clampmap` case below -- otherwise a helper bug could hide a regression.
+    assert!(!state.clamp);
+
+    let clamped = parse("clamped {\n {\n  clampmap textures/a.tga\n }\n}\n")
+        .definition("clamped")
+        .unwrap()
+        .material_state();
+    assert!(clamped.clamp);
 }
 
 #[test]
@@ -558,10 +589,423 @@ fn material_state_is_extracted_from_the_same_stage_base_material_selects() {
         Some(BaseMaterial {
             texture: "textures/opaque-first.tga".into(),
             uv_scale: [1.0, 1.0],
+            no_mipmap: false,
+            no_picmip: false,
         })
     );
     let state = definition.material_state();
     assert_eq!(state.blend, BlendMode::Opaque);
     // The later `opaque-later` stage's alphaFunc must NOT leak into the selected stage's state.
     assert_eq!(state.alpha_test, None);
+}
+
+// --- M2.5 Chunk 1: StageList extraction (design doc §1) ---
+
+#[test]
+fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order() {
+    // Census pattern #1 (freq=1878 of 2937 multi-stage definitions, SHADER-CORPUS-CENSUS.md §3).
+    let file = parse(
+        "fon {\n {\n  map textures/brick/plyta2.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("fon").unwrap().stage_list().stages;
+    assert_eq!(
+        stages,
+        vec![
+            RenderStage {
+                texture: StageTexture::Map("textures/brick/plyta2.tga".into()),
+                blend: BlendMode::Opaque,
+                uv_scale: [1.0, 1.0],
+                alpha_test: None,
+                depth_write: true,
+                depth_equal: false,
+                clamp: false,
+                tcgen: TcGen::None,
+                no_mipmap: false,
+                no_picmip: false,
+                rgb_gen: RgbGen::None,
+                alpha_gen: AlphaGen::None,
+                tcmod: Vec::new(),
+                zbias: None,
+            },
+            RenderStage {
+                texture: StageTexture::Lightmap,
+                blend: BlendMode::Blend {
+                    source: BlendFactor::DstColor,
+                    destination: BlendFactor::SrcColor,
+                },
+                uv_scale: [1.0, 1.0],
+                alpha_test: None,
+                // Design doc §5: no explicit `depthwrite`, and this stage's own blend is not
+                // opaque, so this stage's OWN resolution is off — independent of the "stage>0
+                // forced off" rule the renderer applies on top (this type does not know its index).
+                depth_write: false,
+                depth_equal: false,
+                clamp: false,
+                tcgen: TcGen::None,
+                no_mipmap: false,
+                no_picmip: false,
+                rgb_gen: RgbGen::None,
+                alpha_gen: AlphaGen::None,
+                tcmod: Vec::new(),
+                zbias: None,
+            },
+        ]
+    );
+}
+
+#[test]
+fn stage_list_marks_clampmap_stages_and_reflection_tcgen_independently() {
+    // Census §4: `clampmap` and `tcgen reflection` never co-occur in one stage in the shipped
+    // corpus, but the two fields are independent -- assert that directly rather than assuming it.
+    let file = parse(
+        "mixed {\n {\n  clampmap textures/glass.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n}\n",
+    );
+    let stages = file.definition("mixed").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].clamp);
+    assert_eq!(stages[0].tcgen, TcGen::None);
+    assert!(!stages[1].clamp);
+    assert_eq!(stages[1].tcgen, TcGen::Reflection);
+}
+
+#[test]
+fn stage_list_skips_a_stage_with_no_texture_directive_but_keeps_the_others() {
+    let file =
+        parse("sparse {\n {\n  blendFunc ONE ZERO\n }\n {\n  map textures/only.tga\n }\n}\n");
+    let stages = file.definition("sparse").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 1);
+    assert_eq!(
+        stages[0].texture,
+        StageTexture::Map("textures/only.tga".into())
+    );
+}
+
+#[test]
+fn stage_list_applies_tcmod_scale_only_to_the_stage_that_carries_it() {
+    let file = parse(
+        "scaled {\n {\n  map textures/a.tga\n  tcMod scale 2 3\n }\n {\n  map $lightmap\n }\n}\n",
+    );
+    let stages = file.definition("scaled").unwrap().stage_list().stages;
+    assert_eq!(stages[0].uv_scale, [2.0, 3.0]);
+    assert_eq!(stages[1].uv_scale, [1.0, 1.0]);
+}
+
+#[test]
+fn stage_list_is_empty_for_a_definition_with_no_renderable_stage() {
+    let file = parse("empty {\n {\n  blendFunc ONE ZERO\n }\n}\n");
+    assert!(file
+        .definition("empty")
+        .unwrap()
+        .stage_list()
+        .stages
+        .is_empty());
+}
+
+// --- M2.5 Chunk 1: the folded-fast-path predicate (design doc §3) ---
+
+#[test]
+fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
+    // Census pattern #1 (freq=1878/2937), the exact shape M2.1's `lightmap.wgsl` already draws.
+    let file = parse(
+        "fon {\n {\n  map textures/brick/plyta2.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(file
+        .definition("fon")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_for_a_reflection_stage_in_between() {
+    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap. M2.5 Chunk 1 dropped the
+    // reflection stage before this check, which let this collapse to the folded pair and silently
+    // skipped drawing it. Chunk 2 renders the reflection stage for real (`gpu.rs`'s
+    // `ShaderKind::Reflection`), so this must NOT fold anymore: folding would still skip it.
+    let file = parse(
+        "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("refl").unwrap().stage_list();
+    assert_eq!(stages.stages.len(), 3);
+    assert!(!stages.folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_for_a_three_stage_modulate_before_the_lightmap() {
+    // Census pattern #3 (freq=123/2937): base -> modulate -> lightmap, no reflection stage to
+    // drop. Three real stages must draw, so this is NOT the fold.
+    let file = parse(
+        "mod3 {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/b.tga\n  blendFunc DST_COLOR INV_SRC_COLOR\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("mod3")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_the_base_stage_uses_clampmap() {
+    // The folded pipeline has no per-stage sampler selection (design doc §4); a `clampmap` base
+    // stage must fall through to the general multipass path instead.
+    let file = parse(
+        "clamped {\n {\n  clampmap textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("clamped")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_the_base_stage_carries_tcgen_reflection() {
+    // Review finding: `folds_to_lightmap_pair` checked `texture`/`blend`/`clamp`/
+    // `has_dynamic_state()` but never `tcgen` -- the doc comment's justification for that omission
+    // was a fact about the shipped corpus (a real reflection-then-lightmap material always has a
+    // THIRD stage in between, so it never looks like this exact two-stage shape), not a fact this
+    // predicate enforced. Zero shipped occurrences of this exact two-stage shape, but nothing
+    // structurally prevented it: had it existed, folding would silently drop the reflection layer
+    // the same way M2.5 Chunk 1 originally did for the three-stage case.
+    let file = parse(
+        "hypothetical {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let stages = file.definition("hypothetical").unwrap().stage_list();
+    assert_eq!(stages.stages.len(), 2);
+    assert_eq!(stages.stages[0].tcgen, TcGen::Reflection);
+    assert!(!stages.folds_to_lightmap_pair());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_for_a_single_stage_or_empty_material() {
+    let single = parse("one {\n {\n  map textures/a.tga\n }\n}\n");
+    assert!(!single
+        .definition("one")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+    let none = parse("zero {\n {\n  blendFunc ONE ZERO\n }\n}\n");
+    assert!(!none
+        .definition("zero")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
+}
+
+// --- M2.7 item 2: `nomipmap`/`nopicmip` are bare per-stage directives (40/39 occurrences,
+// `SHADER-CORPUS-CENSUS.md` §"per-stage directives"). `nomipmap` is honored by `gpu.rs`'s texture
+// upload; `nopicmip` is recorded here (both `BaseMaterial`/`RenderStage` carry the field) but
+// deliberately never consulted anywhere else -- this port has no texture-detail-reduction knob. ---
+
+#[test]
+fn nomipmap_and_nopicmip_are_recognized_on_the_selected_base_stage() {
+    let with_both = parse("tip {\n {\n  map textures/tip.tga\n  nomipmap\n  nopicmip\n }\n}\n");
+    let material = with_both
+        .definition("tip")
+        .unwrap()
+        .base_material()
+        .unwrap();
+    assert!(material.no_mipmap);
+    assert!(material.no_picmip);
+
+    let neither = parse("plain {\n {\n  map textures/plain.tga\n }\n}\n");
+    let material = neither
+        .definition("plain")
+        .unwrap()
+        .base_material()
+        .unwrap();
+    assert!(!material.no_mipmap);
+    assert!(!material.no_picmip);
+
+    // Case-insensitive, like every other directive keyword in this grammar.
+    let mixed_case = parse("units {\n {\n  map textures/units.tga\n  NoMipMap\n }\n}\n");
+    assert!(
+        mixed_case
+            .definition("units")
+            .unwrap()
+            .base_material()
+            .unwrap()
+            .no_mipmap
+    );
+}
+
+#[test]
+fn nomipmap_and_nopicmip_are_recognized_per_stage_in_the_multipass_stage_list() {
+    let file = parse(
+        "layered {\n {\n  map textures/base.tga\n  nomipmap\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n  nopicmip\n }\n}\n",
+    );
+    let stages = file.definition("layered").unwrap().stage_list().stages;
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].no_mipmap);
+    assert!(!stages[0].no_picmip);
+    assert!(!stages[1].no_mipmap);
+    assert!(stages[1].no_picmip);
+}
+
+// --- M2.6: rgbGen/alphaGen wave+vertex, dynamic tcMod, zbias (recon `ANIMATION-AND-COLOR.md`) ---
+
+#[test]
+fn rgbgen_wave_parses_the_five_arguments_in_the_shipped_order() {
+    // `wave <func> <base> <amp> <phase> <freq>` -- shipped order confirmed by
+    // `SHADER-CORPUS-CENSUS.md` §8 and recon Q1's `sub_4B4340(func, &{base,amp,phase,freq}, time)`.
+    let file = parse(
+        "glow {\n {\n  map textures/glow.tga\n  rgbGen wave triangle 0.1 0.5 0.2 0.3\n }\n}\n",
+    );
+    let stages = file.definition("glow").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].rgb_gen,
+        RgbGen::Wave(WaveSpec {
+            func: WaveFunc::Triangle,
+            params: WaveParams {
+                base: 0.1,
+                amp: 0.5,
+                phase: 0.2,
+                freq: 0.3,
+            },
+        })
+    );
+}
+
+#[test]
+fn rgbgen_and_alphagen_vertex_are_recognized_independently() {
+    let file =
+        parse("vc {\n {\n  map textures/vc.tga\n  rgbGen vertex\n  alphaGen vertex\n }\n}\n");
+    let stages = file.definition("vc").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::Vertex);
+    assert_eq!(stages[0].alpha_gen, AlphaGen::Vertex);
+}
+
+#[test]
+fn alphagen_wave_is_parsed_even_though_the_shipped_corpus_never_uses_it() {
+    // SHADER-CORPUS-CENSUS.md §8: every shipped `alphaGen` is `vertex`; `wave` has zero
+    // occurrences but the grammar/mechanism is identical to `rgbGen wave` (recon Q1/Q2), so it
+    // must still parse if it ever appears in modded data.
+    let file =
+        parse("fade {\n {\n  map textures/fade.tga\n  alphaGen wave square 0 1 0 1\n }\n}\n");
+    let stages = file.definition("fade").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].alpha_gen,
+        AlphaGen::Wave(WaveSpec {
+            func: WaveFunc::Square,
+            params: WaveParams {
+                base: 0.0,
+                amp: 1.0,
+                phase: 0.0,
+                freq: 1.0,
+            },
+        })
+    );
+}
+
+#[test]
+fn unrecognized_rgbgen_argument_falls_back_to_none_like_an_absent_directive() {
+    // `identity`/`entity`/`lightingDiffuse` have grammar tokens but zero shipped occurrences
+    // (SHADER-CORPUS-CENSUS.md §8) -- not modeled, falls back the same way an absent directive or
+    // a malformed `wave` (wrong argument count) would.
+    let file = parse("plain {\n {\n  map textures/plain.tga\n  rgbGen identity\n }\n}\n");
+    let stages = file.definition("plain").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::None);
+
+    let malformed = parse("bad {\n {\n  map textures/bad.tga\n  rgbGen wave triangle 0 1\n }\n}\n");
+    let stages = malformed.definition("bad").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::None);
+}
+
+#[test]
+fn dynamic_tcmod_rotate_and_scroll_are_extracted_in_source_order() {
+    let file = parse(
+        "sign {\n {\n  map textures/sign.tga\n  tcMod rotate 50\n  tcMod scroll 0 -0.5\n }\n}\n",
+    );
+    let stages = file.definition("sign").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].tcmod,
+        vec![
+            TcModEntry::Rotate {
+                degrees_per_second: 50.0
+            },
+            TcModEntry::Scroll {
+                speed_uv: [0.0, -0.5]
+            },
+        ]
+    );
+}
+
+#[test]
+fn dynamic_tcmod_preserves_source_order_even_when_scroll_precedes_rotate() {
+    // Real shipped data does this (e.g. `club_out.shader`'s `COClub_CrystalShad`): the port must
+    // not assume a fixed rotate-then-scroll priority.
+    let file = parse(
+        "crystal {\n {\n  map textures/crystal.tga\n  tcMod scroll 0.01 0.005\n  tcMod rotate 0.1\n }\n}\n",
+    );
+    let stages = file.definition("crystal").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].tcmod,
+        vec![
+            TcModEntry::Scroll {
+                speed_uv: [0.01, 0.005]
+            },
+            TcModEntry::Rotate {
+                degrees_per_second: 0.1
+            },
+        ]
+    );
+}
+
+#[test]
+fn tcmod_scale_is_excluded_from_the_dynamic_tcmod_list() {
+    // `scale` has no dynamic case in the original (recon Q3) -- it stays folded into `uv_scale`,
+    // not duplicated into `tcmod`.
+    let file = parse(
+        "scaled {\n {\n  map textures/scaled.tga\n  tcMod scale 2.0 2.0\n  tcMod rotate 5\n }\n}\n",
+    );
+    let stages = file.definition("scaled").unwrap().stage_list().stages;
+    assert_eq!(stages[0].uv_scale, [2.0, 2.0]);
+    assert_eq!(
+        stages[0].tcmod,
+        vec![TcModEntry::Rotate {
+            degrees_per_second: 5.0
+        }]
+    );
+}
+
+#[test]
+fn zbias_literal_is_copied_verbatim() {
+    // Every shipped occurrence is exactly `-1` (SHADER-CORPUS-CENSUS.md; recon Q4: no compiler
+    // remap at all).
+    let file = parse("spot {\n {\n  map textures/spot.tga\n  zbias -1\n }\n}\n");
+    let stages = file.definition("spot").unwrap().stage_list().stages;
+    assert_eq!(stages[0].zbias, Some(-1));
+
+    let none = parse("plain {\n {\n  map textures/plain.tga\n }\n}\n");
+    let stages = none.definition("plain").unwrap().stage_list().stages;
+    assert_eq!(stages[0].zbias, None);
+}
+
+#[test]
+fn has_dynamic_state_is_true_for_any_of_the_four_m26_directives_and_false_otherwise() {
+    let file = parse(
+        "plain {\n {\n  map textures/plain.tga\n }\n}\n\
+         waved {\n {\n  map textures/waved.tga\n  rgbGen wave triangle 0 1 0 1\n }\n}\n\
+         moved {\n {\n  map textures/moved.tga\n  tcMod scroll 1 0\n }\n}\n\
+         biased {\n {\n  map textures/biased.tga\n  zbias -1\n }\n}\n",
+    );
+    assert!(!file.definition("plain").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("waved").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("moved").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("biased").unwrap().stage_list().stages[0].has_dynamic_state());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_a_stage_carries_dynamic_state() {
+    // A base+lightmap pair where the base stage animates must fall through to the general
+    // multipass path -- the folded fast path's single `PreparedStage` has nowhere to put the
+    // per-frame evaluation (M2.6, see `StageList::folds_to_lightmap_pair`'s doc comment).
+    let file = parse(
+        "animated_fold {\n {\n  map textures/a.tga\n  rgbGen wave triangle 0 1 0 1\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("animated_fold")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
 }

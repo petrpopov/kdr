@@ -7,7 +7,9 @@
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{FloorVisibility, GpuLevel, GpuStats, PreparedLevel};
+use kdgame::level::gpu::{
+    frame_submission_stats, FloorVisibility, GpuLevel, GpuStats, PreparedLevel,
+};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
 use kdgame::shell::Assets;
@@ -15,14 +17,22 @@ use skin_ui::scene::GpuFrame;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// The renderer's clear color, as it lands in an 8-bit sRGB target.
-const CLEAR: [u8; 3] = [7, 11, 19];
+/// The renderer's clear color, as it lands in this capture's 8-bit sRGB target.
+///
+/// M2.5 moved the main pass to a non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`)
+/// holding raw gamma-encoded bytes, `(46, 59, 77)` (`gpu.rs`'s `CLEAR_COLOR`, chosen to reproduce
+/// what this same constant used to store here before that change -- see its own doc comment for
+/// the derivation). The final blit corrects for this sRGB destination's automatic encode-on-store
+/// by pre-applying `gamma_to_linear`, and `encode_srgb(gamma_to_linear(x)) == x` (the sRGB transfer
+/// function's own round-trip identity), so the byte landing here is that same `(46, 59, 77)`.
+const CLEAR: [u8; 3] = [46, 59, 77];
 
 fn game_dir() -> PathBuf {
     std::env::var_os("KDR_GAME_DIR")
@@ -70,40 +80,65 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
-/// Task B6: a draw belongs in the back-to-front transparent bucket when it is a real alpha blend
-/// or carries `surfaceparam trans`; everything else (including the modulate-family opaque
-/// fallback) renders in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private
-/// `is_transparent` so this test can report the split without exposing that helper.
-fn is_transparent_draw(draw: &kdgame::level::gpu::PreparedDraw) -> bool {
-    matches!(draw.state.blend, BlendMode::Blend { .. }) || draw.state.trans
-}
-
-/// Mirrors `gpu.rs`'s private `PipelineKey` (minus the level-wide `lightmapped` axis, constant
-/// within one capture): the actual `(blend, cull, depth_write, depth_equal)` permutation this
-/// draw's pipeline is keyed on (Task B5). Folds `ModulateOpaqueFallback` into `Opaque` since M2.2
-/// draws it opaque.
-fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String {
-    let blend = match draw.state.blend {
+fn blend_label(blend: BlendMode) -> String {
+    match blend {
         BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => "opaque".to_owned(),
         BlendMode::Blend {
             source,
             destination,
         } => format!("blend({source:?},{destination:?})"),
-    };
-    format!(
-        "blend={blend} cull={:?} depth_write={} depth_equal={}",
-        draw.state.cull, draw.state.depth_write, draw.state.depth_equal
-    )
+    }
+}
+
+/// Task B6: a draw belongs in the back-to-front transparent bucket when ANY of its stages is a
+/// real alpha blend (M2.5: a multi-stage draw's later stage can blend even when its first stage is
+/// opaque, e.g. the dominant folded-adjacent base+lightmap pattern), or it carries
+/// `surfaceparam trans`; everything else (including the modulate-family opaque fallback) renders
+/// in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private `draw_is_transparent` so this
+/// test can report the split without exposing that helper.
+fn is_transparent_draw(draw: &kdgame::level::gpu::PreparedDraw) -> bool {
+    draw.state.trans
+        || draw
+            .stages
+            .iter()
+            .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
+}
+
+/// Mirrors `gpu.rs`'s private per-stage `PipelineKey` (minus the level-wide `lightmapped`/`shader`
+/// axes, constant within one capture): the draw's stage-count and, per stage, the
+/// `(blend, depth_write, depth_equal)` permutation, plus the shared material-level `cull`
+/// (design doc §1 -- `MaterialState` is not duplicated per stage). M2.5 Chunk 1 grows this from one
+/// label per draw to `draw.stages.len()` sub-labels for a general multipass draw (design doc §2 --
+/// "one draw per stage").
+fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String {
+    let stages = draw
+        .stages
+        .iter()
+        .map(|stage| {
+            format!(
+                "blend={} depth_write={} depth_equal={}",
+                blend_label(stage.blend),
+                stage.depth_write,
+                stage.depth_equal
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" -> ");
+    format!("cull={:?} stages=[{stages}]", draw.state.cull)
 }
 
 /// Render one level and return the RGBA pixels (row-major, top-left origin) plus the resulting
-/// [`GpuStats`], which reports the live pipeline-permutation count (Task B5).
+/// [`GpuStats`], which reports the live pipeline-permutation count (Task B5). `clock_seconds`
+/// pins M2.6's level animation clock to an exact, reproducible value -- this is the explicit API
+/// that keeps every existing (non-animation) capture deterministic while still letting the M2.6
+/// tests below capture the same level at two different clock values.
 fn render_level(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     prepared: &PreparedLevel,
     camera: &Camera,
     floors: FloorVisibility,
+    clock_seconds: f32,
 ) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
@@ -144,7 +179,7 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera, floors)
+        gpu.render(&mut frame, prepared, camera, floors, clock_seconds)
             .expect("render");
     }
 
@@ -255,7 +290,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
             None => scene.camera().clone(),
         };
-        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors);
+        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors, 0.0);
         let transparent_draws = prepared
             .draws
             .iter()
@@ -318,6 +353,245 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             distinct.len() > 500,
             "{level}: only {} distinct colors -- textures are not reaching the surfaces",
             distinct.len()
+        );
+    }
+}
+
+/// M2.6 determinism gate: the SAME prepared level, rendered twice with only
+/// [`GameScene::set_clock_seconds`] differing, must produce a different image -- proof that
+/// animated materials (`tcMod rotate`/`scroll`, `rgbGen`/`alphaGen wave`) actually change over
+/// time, not just that the plumbing compiles. `china_town` is the level the manual play-test
+/// specifically asked about (the rotating neon sign); its `.shader` also ships several other
+/// `tcMod rotate`+`scroll` combinations and `rgbGen wave` layers
+/// (`crates/kdgame/recon/ANIMATION-AND-COLOR.md`), so a full-frame diff is expected to be
+/// nonzero regardless of exactly which material the default camera pose happens to frame.
+#[test]
+fn animated_materials_actually_change_between_two_pinned_clock_values() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
+    if let Some(dir) = &capture_dir {
+        fs::create_dir_all(dir).expect("create capture dir");
+    }
+
+    let assets = Rc::new(Assets::new(base));
+    let level = "china_town";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    // Two explicit, reproducible clock values -- NOT real wall-clock time (that would make this
+    // test nondeterministic, exactly what the plan's determinism requirement forbids). `5.0`
+    // seconds is well past a full period of the dominant shipped `tcMod rotate`/`scroll` speeds
+    // and most `wave` periods (`SHADER-CORPUS-CENSUS.md` §8/§7's parameter ranges).
+    let clock_a = 0.0_f32;
+    let clock_b = 5.0_f32;
+    let (pixels_a, _) = render_level(
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        FloorVisibility::All,
+        clock_a,
+    );
+    let (pixels_b, _) = render_level(
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        FloorVisibility::All,
+        clock_b,
+    );
+
+    if let Some(dir) = &capture_dir {
+        write_png(&dir.join(format!("{level}_clock_{clock_a}.png")), &pixels_a);
+        write_png(&dir.join(format!("{level}_clock_{clock_b}.png")), &pixels_b);
+    }
+
+    let mut changed_pixels = 0usize;
+    let mut min_x = WIDTH;
+    let mut max_x = 0u32;
+    let mut min_y = HEIGHT;
+    let mut max_y = 0u32;
+    for (index, (a, b)) in pixels_a
+        .chunks_exact(4)
+        .zip(pixels_b.chunks_exact(4))
+        .enumerate()
+    {
+        if a != b {
+            changed_pixels += 1;
+            let index = index as u32;
+            let x = index % WIDTH;
+            let y = index / WIDTH;
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    }
+    println!(
+        "capture level={level} clock_a={clock_a} clock_b={clock_b} changed_pixels={changed_pixels} \
+         changed_bbox=({min_x},{min_y})-({max_x},{max_y})"
+    );
+    assert!(
+        changed_pixels > 0,
+        "{level}: rendering at clock={clock_a} and clock={clock_b} produced byte-identical \
+         images -- expected at least one animated material (tcMod rotate/scroll, rgbGen/alphaGen \
+         wave) to visibly differ"
+    );
+}
+
+/// M2.7 item 3 (batching/culling) measurement: how long `GpuLevel::render` actually takes on real
+/// hardware, on the heaviest map in the 32-map corpus by draw-call count
+/// (`level_corpus.rs`'s `max_draw_calls_map`, measured separately as `final`, 854 `draw_indexed`
+/// calls at its own default camera). One `GpuLevel` is created once, then `render` is called
+/// repeatedly on fresh encoders and the queue is drained (`device.poll(Wait)`) after each submit,
+/// so each sample's wall time is CPU command recording plus actual GPU execution of that one
+/// frame -- not just encoding. No PNG readback is included (a real windowed frame does not read
+/// back either), so this is a closer proxy to real frame cost than `render_level`'s capture path.
+/// This does not assert a tight budget (frame cost is hardware-dependent and this is a measurement,
+/// not a portable gate) -- only that it stays far below any plausible frame budget, so a genuine
+/// regression (e.g. an accidental O(n^2) submission bug) would still fail loudly.
+///
+/// Review finding: even a generous 0.5s bound is still a wall-clock assertion, and this crate's own
+/// determinism rule for tests means it can flake on a loaded or emulated host regardless of how
+/// generous the bound is. `frame_submission_stats` (CPU-only, no `wgpu::Device`) gives a deterministic
+/// alternative for draw-call/pipeline/texture-switch *counts*, but those counts are a property of the
+/// level data and the (unchanged) batching logic, not of how much CPU work `render` actually performs
+/// per draw -- they would stay identical across a regression that made per-draw submission cost
+/// itself quadratic, which is exactly the class of bug this test exists to catch. So: keep the timing
+/// assertion (it is the only thing that actually measures that), but make it opt-in, the same way
+/// this crate already gates its other heavyweight checks behind an env var (`KDR_GAME_DIR`,
+/// `KDR_MAPS`, etc.) rather than running unconditionally in every default `cargo test`. The
+/// measurement itself (and its printed numbers) still runs and is still useful whenever the corpus is
+/// mounted; only the pass/fail assertion on wall-clock time requires explicitly opting in.
+#[test]
+fn heaviest_map_render_time_is_far_under_frame_budget() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+
+    let level = "final";
+    let assets = Rc::new(Assets::new(base));
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame-time-color"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+
+    let mut create_encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut create_encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    queue.submit([create_encoder.finish()]);
+    device.poll(wgpu::Maintain::Wait);
+
+    const WARMUP: usize = 3;
+    const SAMPLES: usize = 20;
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for iteration in 0..(WARMUP + SAMPLES) {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let start = Instant::now();
+        {
+            let mut frame = GpuFrame {
+                device: &device,
+                queue: &queue,
+                encoder: &mut encoder,
+                color: &view,
+                format: FORMAT,
+                width: WIDTH,
+                height: HEIGHT,
+            };
+            gpu.render(&mut frame, prepared, &camera, FloorVisibility::All, 0.0)
+                .expect("render");
+        }
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::Maintain::Wait);
+        let elapsed = start.elapsed();
+        if iteration >= WARMUP {
+            samples.push(elapsed);
+        }
+    }
+
+    let total: std::time::Duration = samples.iter().sum();
+    let mean = total / samples.len() as u32;
+    let min = samples.iter().min().copied().unwrap_or_default();
+    let max = samples.iter().max().copied().unwrap_or_default();
+    let stats = gpu.stats();
+    let submission = frame_submission_stats(prepared, &camera, FloorVisibility::All);
+    println!(
+        "frame_time level={level} prepared_draws={} draw_calls={} pipeline_switches={} \
+         texture_switches={} live_pipelines={} samples={} mean_ms={:.3} min_ms={:.3} max_ms={:.3}",
+        prepared.draws.len(),
+        submission.draw_calls,
+        submission.pipeline_switches,
+        submission.texture_switches,
+        stats.live_pipelines,
+        samples.len(),
+        mean.as_secs_f64() * 1000.0,
+        min.as_secs_f64() * 1000.0,
+        max.as_secs_f64() * 1000.0,
+    );
+    // A generous sanity bound, not a tuned performance budget (measurement-first, per the plan):
+    // catches a gross regression (e.g. a submission-cost blowup) without asserting a portable
+    // frame-time target on unknown CI hardware. The observed numbers belong in the M2.7 report,
+    // not in this assertion.
+    //
+    // Opt-in (see this test's doc comment): the measurement above always runs and prints whenever
+    // the corpus is mounted, but the wall-clock assertion itself only fires when explicitly
+    // requested, so a loaded or emulated host running the default test suite cannot flake on it.
+    if std::env::var_os("KDR_ASSERT_FRAME_BUDGET").is_some() {
+        assert!(
+            mean.as_secs_f64() < 0.5,
+            "{level}: mean render() time {:.3}ms is unexpectedly high for {} draw calls",
+            mean.as_secs_f64() * 1000.0,
+            submission.draw_calls
+        );
+    } else {
+        eprintln!(
+            "skip: frame-budget assertion not enforced (set KDR_ASSERT_FRAME_BUDGET to enforce)"
         );
     }
 }

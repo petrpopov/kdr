@@ -23,7 +23,11 @@ The trace must have one `level_enter`, all eight known stage callbacks exactly o
 x86 Frida 17.16.4 server, remote spawn, exact module lookup, and hook initialization, but the
 original reaches a pre-load `Power Of Law: Missions Exception` window and emits zero callbacks from
 both the shared game and a temporary `C:\\KDR` copy. See `reference/README.md` for the exact local
-paths and current pre-load-exception blocker.
+paths and current pre-load-exception blocker, and `DEFERRED-PIXEL-GATE.md` for the M2.7 bounded
+re-attempt (2026-07-29): both `kdgame.exe` and the stock ВЗ:ПИ 1.64 `polmis.exe` now reproduce the
+SAME crash signature (`0xc0000005` at the same offset, same PE time stamp) under a non-interactive
+Parallels launch -- new evidence the crash is shared stock-engine behavior, not a KDR-specific
+regression, but still no reference frame.
 
 ## M1 menu image gate
 
