@@ -60,6 +60,12 @@ save restoration belongs to M8.
 the mouse, `W`/`A`/`S`/`D` to move, `E`/`Q` up/down, mouse to look, wheel to change speed, `R` to
 reset the pose. `Escape` releases the mouse; press it again to return to the main menu.
 
+**Floors (M2.4):** `F` cycles per-floor visibility between every floor (default) and the ground
+floor only, hiding the upper floor's geometry -- this is the port's equivalent of the original's
+`roof` HUD toggle, minus its zoom-gated reveal (deliberately not reproduced; the port shows or hides
+the upper floor at any zoom). `general/basis` faces are tagged `1` (ground) or `2` (upper floor) at
+byte `+12`; placed objects carry no such tag and always render regardless of this toggle.
+
 **Lightmaps** are on by default. `system.video.lightmaps 0` in `$KDR_GAME_DIR/system.cfg` turns them
 off, which falls back to the M2 base-texture-only pipeline — the quickest way to see the difference
 side by side. Note that no `system.cfg` ships with the game, so absent the file the defaults apply.
@@ -69,6 +75,7 @@ To render levels offscreen to PNGs instead of driving the window:
 ```bash
 KDR_CAPTURE_DIR=/tmp/kdr_capture \
   cargo test -p kdgame --test level_capture --release -- --nocapture
+# add KDR_CAPTURE_FLOORS=ground to capture with the upper floor hidden (M2.4)
 ```
 
 ## Architecture

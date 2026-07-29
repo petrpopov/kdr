@@ -42,7 +42,12 @@ pub struct BasisVertex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasisFace {
     pub indices: [u32; 3],
-    /// The small enum at `+12`; observed range is `0..=2` across the whole corpus.
+    /// The face's floor index (M2.4 recon, `crates/kdgame/recon/ROOFS-AND-FLOORS.md`). Real range
+    /// is `{1, 2}` across the whole shipped corpus (never `0`): every map's `root/general/floors`
+    /// container has exactly two named children, `floor1`/`floor2`, and this field is how
+    /// `general/basis` faces are tagged to one of them -- `2` sits a storey above `1` on every
+    /// map. The original's `sub_41DB40` (called at `ld_loadlevelend`) reads it directly:
+    /// `if (face[+12] > 1) flags |= 4`, marking the upper-floor subset the "roof" HUD toggle hides.
     pub flags: u32,
     /// Index into [`BasisGeometry::names`]. `max` equals `names.len() - 1` on every shipped map.
     pub material: u32,

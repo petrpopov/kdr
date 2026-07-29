@@ -7,8 +7,9 @@
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{GpuLevel, PreparedLevel};
+use kdgame::level::gpu::{FloorVisibility, GpuLevel, GpuStats, PreparedLevel};
 use kdgame::level::scene::GameScene;
+use kdgame::level::shader::BlendMode;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 use std::fs;
@@ -33,6 +34,15 @@ fn maps_dir() -> PathBuf {
     std::env::var_os("KDR_MAPS")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
+}
+
+/// `KDR_CAPTURE_FLOORS=ground` selects the M2.4 "roof off" ground-floor-only view; anything else
+/// (including unset) captures every floor, matching the level scene's own default.
+fn capture_floor_visibility() -> FloorVisibility {
+    match std::env::var("KDR_CAPTURE_FLOORS").as_deref() {
+        Ok("ground") => FloorVisibility::GroundOnly,
+        _ => FloorVisibility::All,
+    }
 }
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -60,13 +70,41 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
-/// Render one level and return the RGBA pixels, row-major, top-left origin.
+/// Task B6: a draw belongs in the back-to-front transparent bucket when it is a real alpha blend
+/// or carries `surfaceparam trans`; everything else (including the modulate-family opaque
+/// fallback) renders in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private
+/// `is_transparent` so this test can report the split without exposing that helper.
+fn is_transparent_draw(draw: &kdgame::level::gpu::PreparedDraw) -> bool {
+    matches!(draw.state.blend, BlendMode::Blend { .. }) || draw.state.trans
+}
+
+/// Mirrors `gpu.rs`'s private `PipelineKey` (minus the level-wide `lightmapped` axis, constant
+/// within one capture): the actual `(blend, cull, depth_write, depth_equal)` permutation this
+/// draw's pipeline is keyed on (Task B5). Folds `ModulateOpaqueFallback` into `Opaque` since M2.2
+/// draws it opaque.
+fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String {
+    let blend = match draw.state.blend {
+        BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => "opaque".to_owned(),
+        BlendMode::Blend {
+            source,
+            destination,
+        } => format!("blend({source:?},{destination:?})"),
+    };
+    format!(
+        "blend={blend} cull={:?} depth_write={} depth_equal={}",
+        draw.state.cull, draw.state.depth_write, draw.state.depth_equal
+    )
+}
+
+/// Render one level and return the RGBA pixels (row-major, top-left origin) plus the resulting
+/// [`GpuStats`], which reports the live pipeline-permutation count (Task B5).
 fn render_level(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     prepared: &PreparedLevel,
     camera: &Camera,
-) -> Vec<u8> {
+    floors: FloorVisibility,
+) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
         size: wgpu::Extent3d {
@@ -106,7 +144,8 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera).expect("render");
+        gpu.render(&mut frame, prepared, camera, floors)
+            .expect("render");
     }
 
     // Readback needs a 256-byte-aligned row stride.
@@ -151,7 +190,7 @@ fn render_level(
     }
     drop(mapped);
     buffer.unmap();
-    pixels
+    (pixels, gpu.stats())
 }
 
 fn write_png(path: &PathBuf, pixels: &[u8]) {
@@ -195,6 +234,13 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
     }
+    // M2.4: KDR_CAPTURE_FLOORS=ground hides the upper floor, matching the level scene's own `F`
+    // key toggle -- the before/after evidence for the per-floor visibility work.
+    let floors = capture_floor_visibility();
+    let floors_suffix = match floors {
+        FloorVisibility::All => "",
+        FloorVisibility::GroundOnly => "_ground",
+    };
 
     let assets = Rc::new(Assets::new(base));
     // Three contrasting maps. suburbia_night/hall_temp/lift_temp are deliberately excluded: they
@@ -209,7 +255,13 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
             None => scene.camera().clone(),
         };
-        let pixels = render_level(&device, &queue, prepared, &camera);
+        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors);
+        let transparent_draws = prepared
+            .draws
+            .iter()
+            .filter(|draw| is_transparent_draw(draw))
+            .count();
+        let opaque_draws = prepared.draws.len() - transparent_draws;
 
         let total = (WIDTH * HEIGHT) as usize;
         let mut covered = 0usize;
@@ -235,14 +287,25 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             luminance_sum as f64 / (covered as f64 * 3.0)
         };
         println!(
-            "capture level={level} draws={} textures={} coverage={coverage:.3} distinct_colors={} mean_luminance={mean_luminance:.1}",
+            "capture level={level} floors={floors:?} draws={} textures={} coverage={coverage:.3} distinct_colors={} mean_luminance={mean_luminance:.1} opaque_draws={opaque_draws} transparent_draws={transparent_draws} live_pipelines={}",
             prepared.draws.len(),
             prepared.textures.len(),
             distinct.len(),
+            stats.live_pipelines,
         );
+        let mut permutations: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for draw in prepared.draws.iter() {
+            *permutations
+                .entry(pipeline_permutation_label(draw))
+                .or_default() += 1;
+        }
+        for (permutation, count) in &permutations {
+            println!("capture level={level} pipeline_permutation {permutation} draws={count}");
+        }
 
         if let Some(dir) = &capture_dir {
-            write_png(&dir.join(format!("{level}.png")), &pixels);
+            write_png(&dir.join(format!("{level}{floors_suffix}.png")), &pixels);
         }
 
         // The default camera frames the level bounds, so geometry must fill a real part of the

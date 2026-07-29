@@ -4,8 +4,8 @@ use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
-use super::gpu::{GpuError, GpuLevel, PreparedLevel};
-use super::shader::{ShaderError, ShaderFile};
+use super::gpu::{Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel};
+use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile};
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::shell::scenes::MenuScene;
@@ -124,6 +124,8 @@ pub struct GameScene {
     gpu: Option<GpuLevel>,
     gpu_error: Option<String>,
     load_trace: LevelTrace,
+    /// M2.4: which floors render, cycled by `KeyF`. Defaults to every floor visible.
+    floor_visibility: FloorVisibility,
 }
 
 struct StaticAssembly {
@@ -194,7 +196,15 @@ impl GameScene {
                     obb_union(&bounds, &render.bounds)
                 });
                 let mut pieces = project_basis_geometry(basis)?;
-                pieces.extend(objects.into_iter().flat_map(|render| render.pieces));
+                // Placed objects carry no `general/basis` floor tag at all, so they get an explicit
+                // `Unassigned` floor (M2.4) rather than a silent default -- they stay visible no
+                // matter which floor(s) the level scene's toggle selects.
+                pieces.extend(
+                    objects
+                        .into_iter()
+                        .flat_map(|render| render.pieces)
+                        .map(|piece| (piece, Floor::Unassigned)),
+                );
                 ("general/basis", pieces, bounds)
             }
             None => {
@@ -202,9 +212,13 @@ impl GameScene {
                 let bounds = renders.iter().fold(Obb3::empty(), |bounds, render| {
                     obb_union(&bounds, &render.bounds)
                 });
+                // This fallback path carries no floor classification of its own (see
+                // `project_basis_geometry`'s doc comment); its geometry is `Unassigned` too, so it
+                // stays visible under every `FloorVisibility` setting.
                 let pieces = renders
                     .into_iter()
                     .flat_map(|render| render.pieces)
+                    .map(|piece| (piece, Floor::Unassigned))
                     .collect();
                 ("transient/floors", pieces, bounds)
             }
@@ -251,6 +265,12 @@ impl GameScene {
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: {diagnostic}");
         }
+        // Non-destructive: a session shares one `Assets` across every level it visits, so
+        // clearing this on every load would hide it from a later whole-run consumer (the level
+        // corpus test drains it once, for the grand total across every map).
+        for (logical, resolved) in assets.texture_fallback_diagnostics() {
+            eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
+        }
         eprintln!(
             "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={}",
             document.static_meshes.len(),
@@ -273,6 +293,7 @@ impl GameScene {
             gpu: None,
             gpu_error: None,
             load_trace: load_trace.clone(),
+            floor_visibility: FloorVisibility::default(),
         })
     }
 
@@ -356,16 +377,22 @@ fn project_placed_objects(document: &LevelDocument) -> Vec<RenderMesh> {
     renders
 }
 
-/// Projects the level's `general/basis` geometry into renderer-neutral pieces, one per material.
+/// Projects the level's `general/basis` geometry into renderer-neutral pieces, one per
+/// `(material, floor)` pair, paired with the floor each piece belongs to.
 ///
 /// This is the stream the original renders from (load step 7, `sub_418890`), and unlike the
 /// `MASCEV04` floor repositories it carries a second (lightmap) UV set. Positions are already in
 /// world space, so every piece's transform is the identity.
 ///
-/// Faces are grouped by their name-table material because the renderer binds one base texture per
-/// draw. Indices are remapped per group, which also keeps each group's vertex count inside `u16`:
-/// the largest shipped map has 33500 basis vertices in total.
-fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, GameLoadError> {
+/// Faces are grouped by name-table material AND floor (M2.4): the renderer binds one base texture
+/// per draw, and splitting by floor is what lets [`FloorVisibility`] hide the upper floor without
+/// hiding materials the ground floor also uses. A material used on both floors becomes two draws
+/// instead of one -- see the corpus measurement in `level_corpus.rs` for how often that happens.
+/// Indices are remapped per group, which also keeps each group's vertex count inside `u16`: the
+/// largest shipped map has 33500 basis vertices in total.
+fn project_basis_geometry(
+    basis: &BasisGeometry,
+) -> Result<Vec<(RenderPiece, Floor)>, GameLoadError> {
     // Every draw carries u16 indices, so a group's remapped vertex table must fit in u16. Checking
     // the level total once makes that true for every group. The largest shipped map has 33500.
     if basis.vertices.len() > usize::from(u16::MAX) {
@@ -374,10 +401,10 @@ fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, Gam
         });
     }
 
-    let mut faces_by_material: BTreeMap<u32, Vec<&BasisFace>> = BTreeMap::new();
+    let mut faces_by_key: BTreeMap<(u32, Floor), Vec<&BasisFace>> = BTreeMap::new();
     for face in &basis.faces {
-        faces_by_material
-            .entry(face.material)
+        faces_by_key
+            .entry((face.material, Floor::Numbered(face.flags)))
             .or_default()
             .push(face);
     }
@@ -386,9 +413,9 @@ fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, Gam
     // to the group rather than to the level's whole vertex table.
     let mut local_of_global = vec![u16::MAX; basis.vertices.len()];
     let mut touched: Vec<u32> = Vec::new();
-    let mut pieces = Vec::with_capacity(faces_by_material.len());
+    let mut pieces = Vec::with_capacity(faces_by_key.len());
 
-    for (material, faces) in faces_by_material {
+    for ((material, floor), faces) in faces_by_key {
         let mut indices: Vec<u16> = Vec::with_capacity(faces.len() * 3);
         let mut global_of_local: Vec<u32> = Vec::new();
         for face in faces {
@@ -420,7 +447,7 @@ fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, Gam
             lightmap_uv.push(Point2(vertex.lightmap_uv));
         }
         let material_name = basis.names.get(material as usize).cloned();
-        pieces.push(RenderPiece {
+        let piece = RenderPiece {
             name: material_name
                 .clone()
                 .unwrap_or_else(|| format!("basis_material_{material}")),
@@ -431,7 +458,8 @@ fn project_basis_geometry(basis: &BasisGeometry) -> Result<Vec<RenderPiece>, Gam
             indices,
             material_name,
             world: BASIS_WORLD,
-        });
+        };
+        pieces.push((piece, floor));
     }
     Ok(pieces)
 }
@@ -487,7 +515,7 @@ fn assemble_static_level<I>(
     lightmap: Option<DecodedTexture>,
 ) -> Result<StaticAssembly, GameLoadError>
 where
-    I: IntoIterator<Item = RenderPiece>,
+    I: IntoIterator<Item = (RenderPiece, Floor)>,
 {
     let mut pieces = Vec::new();
     let mut diagnostics = BTreeSet::new();
@@ -495,13 +523,19 @@ where
     let mut fallback_count = 0_usize;
     let mut triangle_count = 0_usize;
     {
-        for piece in render_pieces {
+        for (piece, floor) in render_pieces {
             triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
-            let material = piece
+            let definition = piece
                 .material_name
                 .as_deref()
-                .and_then(|name| shader.definition(name))
-                .and_then(|definition| definition.base_material());
+                .and_then(|name| shader.definition(name));
+            let material = definition.and_then(ShaderDef::base_material);
+            // Extracted even when `base_material` is None: a definition that only has lightmap-
+            // only/reflection-only stages still has real material-level `cull`/`surfaceparam`
+            // directives worth keeping, even though its texture falls back to the checkerboard
+            // below. A piece with no resolvable definition at all gets the conservative default.
+            let material_state =
+                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
             let (texture_key, texture, uv_scale) = match material {
                 Some(material) => {
                     material_count = material_count.saturating_add(1);
@@ -529,7 +563,7 @@ where
                     )
                 }
             };
-            pieces.push((piece, texture_key, texture, uv_scale));
+            pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
         }
     }
     let mut prepared =
@@ -572,6 +606,15 @@ impl GpuScene for GameScene {
                 self.pressed.set(code, pressed);
                 if pressed && code == KeyCode::KeyR {
                     self.camera.reset();
+                }
+                if pressed && code == KeyCode::KeyF {
+                    // M2.4: cycles the original's "roof" toggle. Unlike the original, this is not
+                    // gated by camera zoom -- the port shows or hides the upper floor at any
+                    // distance (product decision in the M2.4 plan).
+                    self.floor_visibility = match self.floor_visibility {
+                        FloorVisibility::All => FloorVisibility::GroundOnly,
+                        FloorVisibility::GroundOnly => FloorVisibility::All,
+                    };
                 }
                 if pressed && code == KeyCode::Escape {
                     // Escape releases the mouse first and only leaves the level once it is already
@@ -637,7 +680,9 @@ impl GpuScene for GameScene {
             }
         }
         if let Some(gpu) = &mut self.gpu {
-            if let Err(error) = gpu.render(frame, &self.prepared, &self.camera) {
+            if let Err(error) =
+                gpu.render(frame, &self.prepared, &self.camera, self.floor_visibility)
+            {
                 self.gpu_failure(error, frame);
             }
         }
@@ -839,7 +884,7 @@ mod tests {
         };
         let assembly = assemble_static_level(
             &assets,
-            vec![piece],
+            vec![(piece, Floor::Unassigned)],
             Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
             &ShaderFile::default(),
             None,

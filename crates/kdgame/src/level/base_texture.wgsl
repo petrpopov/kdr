@@ -5,7 +5,11 @@ struct CameraUniform {
 struct DrawUniform {
     model: mat4x4<f32>,
     uv_scale: vec2<f32>,
-    _padding: vec2<f32>,
+    // Fragment discards when `alpha <= alpha_ref`; `-1.0` disables the test (M2.2 design doc §3).
+    alpha_ref: f32,
+    // Unused by this non-lightmapped pipeline; present so the Rust `DrawUniform` layout matches
+    // `lightmap.wgsl`'s.
+    lightmap_enable: f32,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -36,5 +40,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(base_texture, base_sampler, input.uv);
+    let sampled = textureSample(base_texture, base_sampler, input.uv);
+    if (sampled.a <= draw.alpha_ref) {
+        discard;
+    }
+    return sampled;
 }

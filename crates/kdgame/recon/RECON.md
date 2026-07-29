@@ -20,11 +20,16 @@ tools/pe_recon.py`).
   third-party we replace — `antlr` (→ Rust parser), `binkw32` (→ offline transcode, see spec),
   `ijl10` (Intel JPEG — **no JPEG assets exist**, drop/stub); OS — `DDRAW`, `DINPUT`, `GDI32`,
   `USER32`, `KERNEL32`, `ADVAPI32`, `SHELL32`, `SHLWAPI`, `ole32`, `MSVCR110`.
-- **Graphics is a software rasterizer inside the exe:** from `DDRAW` only `DirectDrawCreateEx` +
-  `DirectDrawEnumerateExA` are imported → the game rasterizes frames itself (`VShader`, `VRegion`,
-  `VirtualTexture`, `Camera` classes) and blits to a DirectDraw surface. Cross-platform: present the
-  frame via our existing **wgpu** path (`skin_ui`). The CPU-rasterizer-vs-GPU-reimpl fork is a
-  later (renderer-milestone) decision.
+- **Graphics is a real Direct3D7 fixed-function device, not a software rasterizer** — corrected by
+  `recon/SHADER-RENDER-STATE.md` (M2.2): the exe `QueryInterface`s the DirectDraw7 object for
+  `IID_IDirect3D7` (verified byte-for-byte at `unk_69ADD0`), calls `IDirect3D7::CreateDevice`, and
+  drives the resulting `IDirect3DDevice7` (`VShader`, `VRegion`, `VirtualTexture`, `Camera` classes
+  are the material/scene layer on top of it) through `SetRenderState`/`SetTextureStageState`/
+  `SetTransform`, confirmed against the real D3D7 vtable slot offsets. `DDRAW`-only imports simply
+  reflects that D3D7 is obtained via COM off the DirectDraw7 object rather than a separate D3D DLL
+  import (normal for this API generation), not that rasterization is hand-rolled. Cross-platform:
+  present the frame via our existing **wgpu** path (`skin_ui`), reproducing the fixed-function
+  render state (blend/cull/depth/alpha-test) rather than the D3D7 call sequence itself.
 - **Input:** only `DirectInputCreateEx` → winit.
 - **Scripts:** full **ANTLR 2.7 C++ runtime** linked (`CharScanner`/`LLkParser`/`TreeParser`/AST)
   → kdgame runs `.act` game-logic scripts through it. Replace with a Rust parser (later milestone).

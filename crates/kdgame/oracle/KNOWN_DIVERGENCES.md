@@ -61,8 +61,8 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 
 | # | Observation | Verdict | Where |
 |---|---|---|---|
-| 1 | Large black areas on building walls | Interior seen through missing roofs — same cause as #2 | see #2 |
-| 2 | Roofs are never drawn | **Open, needs recon.** The original could toggle roof display per floor | **M2.4** |
+| 1 | Large black areas on building walls | **Misdiagnosis, see #2.** Not caused by missing roofs (the port always drew them); routed to the actual `groundfon`/no-backdrop cause | **M2.5** |
+| 2 | Roofs are never drawn | **Misdiagnosis, FIXED.** Roofs were never missing — recon + a visual capture confirmed `general/basis` already carries and renders both floors. The `+12` face field is the floor index (`{1, 2}`), and what was actually missing was the ability to *hide* the upper floor, the original `roof` HUD toggle's function. Added a `FloorVisibility` runtime toggle instead | done, M2.4 |
 | 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.3** |
 | 4 | Billboard mirrored and upside down | **FIXED** — file V origin is top-left, the port was flipping it | done, `16163a7` |
 | 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.6** |
@@ -71,19 +71,21 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 | 8 | Resizing the window aborted the process | **FIXED** — surface exceeded the downlevel 2048 texture limit | done, `450723e` |
 | 9 | Mouse could not be released | **FIXED** — Escape now frees the pointer before leaving the level | done, `9f9a76d` |
 
-### #2 roofs — what is actually known
+### #2 roofs — corrected diagnosis (superseded the entry below; see M2.4 section)
 
-Not yet diagnosed; do not assume. `general/basis` faces carry a small enum at
-byte `+12` whose observed range is `0..=2` across the entire corpus, which is
-the most likely per-face classification (the original exposed a roof on/off
-toggle, so some such flag must exist). The port currently draws every face
-regardless, so if roof geometry were present it would already be visible — that
-it is not suggests roofs live in a section the port does not yet read, or are
-gated by state the port ignores. Resolve with recon before writing code.
+The play-test's premise was wrong. `general/basis`'s `+12` face field is not "a small enum,
+observed range `0..=2`" — it is the **floor index**, real range `{1, 2}` (never `0`) across all 32
+shipped maps, and the port was already rendering both floors before this milestone (confirmed by an
+offscreen capture of `h_house` showing its pitched roof). There is no missing geometry and no
+missing loader. What was actually missing is the *ability to hide* the upper floor — the original's
+`roof` HUD toggle. See "M2.4 per-floor visibility" below for what shipped and what recon still
+could not pin down (the original's own draw-time consumer of the floor flag and its `roof` widget's
+click handler — both unresolved, but non-blocking since the port implements its own toggle rather
+than reproducing the original's exact mechanism).
 
-**Product decision (user, 2026-07-28):** the original could only show roofs when
-the camera could zoom out far enough, and that restriction is NOT to be
-reproduced. The port should zoom freely and be able to display roofs.
+**Product decision (user, 2026-07-28), unchanged by the correction:** the original could only show
+roofs when the camera zoomed out far enough, and that restriction is deliberately NOT reproduced —
+the port zooms freely and shows every floor by default.
 
 ### #3 DDS textures
 
@@ -95,9 +97,110 @@ and a few differ only by a suffix or subdirectory (`Graffity_1s.tga`,
 against 19 `.dds` — so this is a small bounded tail, not a format migration.
 Needs a DDS decoder plus a resolution fallback.
 
+## M2.2 per-material draw state — completed, with these findings
+
+The original is a **real Direct3D7 fixed-function device**, not a software rasterizer (recon
+`SHADER-RENDER-STATE.md`; this also corrects `recon/RECON.md` §1, fixed alongside this milestone).
+`MaterialState` (blend/cull/alpha-test/depth/surfaceparam flags) is now extracted per material and
+consumed by a pipeline cache keyed on `(blend, cull, depth_write, depth_compare, lightmapped)`
+(`gpu.rs`); opaque draws render first in material-grouped order, then the transparent bucket sorted
+back-to-front by camera distance. Measured live on the three captured maps: 4 permutations
+(h_house), 6 (cityhall), 8 (china_town) — well under the dozen the corpus histogram predicted.
+
+- **Winding convention settled by corpus measurement, not lore.** `wgpu::FrontFace::Cw` is the
+  front-facing winding for this renderer (98.46% of 331150 basis triangles across all 32 maps wind
+  clockwise viewed from their own stored outward normal; confirmed by an empirical NDC projection
+  check through the port's actual camera, 99.998% of 253253 evaluated triangles). See
+  `SHADER-RENDER-STATE.md`'s "Winding convention" section for the full measurement.
+- **Unspecified `depthWrite` default is an assumption, not a recovered fact.** The engine's true
+  default for a material that omits `depthWrite` entirely was not found in recon (§5,
+  `sub_4B36B0`'s stage-0 field `this+74` is never observed being initialized). The port assumes
+  **on** for an opaque (`one zero` / absent / modulate-fallback) selected stage and **off** for any
+  other blend, with an explicit `depthwrite` directive always forcing it on. 387 of 3603 shipped
+  materials (10.7%) have `depth_write=false` under this assumption.
+- **`blendfunc add` shorthand is an unverified analogy, not a recon fact — and it is far more
+  consequential than first measured.** Only `blendfunc blend` was confirmed against a hardcoded
+  fixed-function call site (`sub_48D910`/`sub_4F4880`, §2); `add` ⇒ `(one, one)` is assumed by
+  Quake3-family convention. A 2026-07-28 shell-script census claimed this affects exactly **1**
+  shipped material (`tuchi`). **That was wrong: a parser-based re-measurement found 47** — 1 in
+  `prison.shader` (`PFxWireShad`) and **46 in `Shaders.sys/effects.shader`**, covering essentially
+  the entire tracer/muzzle-flash/hit-spark/glow vocabulary (`fire_fly`, `smoke_flash`, `halo`,
+  `halo1`, `selection`/`selection_1`, `flash_flame`/`flash_gasjet`/`flash_wave`/`flash_cross1`/
+  `flash_cross2`, 22 `tracer_*` definitions, 9 `hit_*` definitions). **`tuchi` is not among them at
+  all.** This turns an assumption that was framed as "affects one material" into one that will
+  govern the visual look of every tracer and muzzle flash once M2.6 renders effects — the risk was
+  understated by 47×, not merely miscounted. `filter`/`modulate2x` have zero shipped occurrences.
+  All three (`filter`/`modulate2x`/any other unmodeled `blendfunc` spelling) still fall through to
+  opaque, but as of the fix-up below this is now recorded on `MaterialState.unmodeled.blend` rather
+  than being indistinguishable from a genuine `one zero`.
+- **Transparent back-to-front sort order is the port's own choice, not a recovered fact.** No
+  translucent-surface sort/comparator was found anywhere in the exe (§7) — draw-order code was
+  searched for and not located, so the original may not sort at all, may rely on a fixed material
+  order, or may do something else entirely. Back-to-front by camera-to-centroid distance is simply
+  the only ordering that is correct for the alpha-blend modes present, so the port does that and
+  documents it as a port decision rather than a faithfulness claim.
+- **Modulate-family (`dst_color …`) blend is a deliberate opaque-rendering fallback, not faithful
+  multipass.** 2 of 3603 shipped materials select a `dst_color` source stage because they have no
+  `one zero` stage to draw instead (a multipass material whose earlier stages this milestone does
+  not draw); blending that stage against the bare background would be strictly wrong, so it renders
+  **opaque** instead and is counted (`BlendMode::ModulateOpaqueFallback`) rather than hidden. True
+  multipass drawing is deferred to M2.5.
+- **`zbias` is a recon-confirmed engine keyword (`D3DRENDERSTATE_ZBIAS=47`, recon §8) — and, contrary
+  to what was previously written here, it does appear in shipped data.** The original text claimed
+  it "never appears in any of the 45 shipped `.shader` files"; a parser-based re-measurement found
+  **38 occurrences**, all `zbias -1`, all in `Shaders.sys/effects.shader` (the same tracer/muzzle-
+  flash/hit-spark family the `add`-shorthand correction above lists, e.g. `blood_spot`). Still out
+  of scope for M2.2 (no `MaterialState` field consumes it), but M2.5/M2.6 will need a real decision
+  about it, not the false assumption that it is hypothetical.
+- **`nonsolid`** (31 of 3603 materials) is recorded on `MaterialState` and read by nothing yet — a
+  trace/collision flag, not a render flag (recon §6 could not establish its original consumer
+  either). Left unwired rather than guessed at; revisit if `trace.rs` gains material identity at
+  the point it tests a face.
+- **Unrecognized directives are now a counted diagnostic, not a silent default (2026-07-29 review
+  fix).** An unrecognized `blendfunc` factor pair/shorthand/argument count, `cull <unknown>`,
+  `alphaFunc` other than `gt0`/`ge128`, or `depthfunc` other than `equal` used to collapse into
+  exactly the same `MaterialState` value as the field's genuine default — indistinguishable in both
+  the struct and the corpus histogram. `MaterialState` now carries `unmodeled: UnmodeledDirectives`
+  (`{ blend, cull, alpha_test, depth_compare }`), set at extraction time, so a reader can tell
+  "genuinely opaque/two-sided/untested" from "we did not understand this shipped directive". Over
+  the real corpus: `blend`/`cull`/`alpha_test` are all `0` (nothing shipped exercises them yet);
+  `depth_compare` is `1` — `Shaders.sys/tip.shader`'s `TipLayer` has `depthfunc always` on its one
+  and only (therefore selected) stage, which previously silently got the `depth_equal=false`
+  default with no way to tell it apart from a material that simply omits `depthfunc`. The corpus
+  census test (`tests/shader_corpus.rs`) now pins every histogram bucket and summary count with
+  `assert_eq!` instead of only printing them, so a regression (e.g. every blend collapsing to
+  `Opaque`) fails the test rather than only changing console output.
+
+## M2.4 per-floor visibility — completed, with these findings
+
+Corrects play-test row #2 above (was a misdiagnosis, not a missing-geometry bug). Recon:
+`crates/kdgame/recon/ROOFS-AND-FLOORS.md`.
+
+- **The `+12` face field is the floor index, not an unrelated small enum.** Real range `{1, 2}`
+  across all 32 shipped maps (never `0`); `2` sits a story above `1` on every map, matching each
+  map's `root/general/floors` container having exactly two named children, `floor1`/`floor2`. The
+  original's `sub_41DB40` (`ld_loadlevelend`) reads it directly: `if (face[+12] > 1) flags |= 4`.
+- **Draws are now bucketed by `(material, floor)` instead of material alone**
+  (`project_basis_geometry`, `scene.rs`). Across the 32-map corpus this raises the draw count from
+  what a material-only split would produce by 152 draws (7359 vs. 7207, +2.1%): 152 `(map,
+  material)` pairs use the same material on both floors, so a material being used on the roof is
+  not enough on its own to make it a "roof-only" material -- some ordinary materials are reused
+  across stories. 6 of 32 maps (`command`, `final`, `prison`, `reactor`, `service`, `sewer`) have
+  zero spanning materials (every material is floor-exclusive there); `factory` has the most at 19.
+  Placed static objects and shared-mesh instances carry no `general/basis` floor tag at all; they
+  get an explicit `Floor::Unassigned` rather than a silent default floor, and always render.
+- **Runtime toggle, not the original's mechanism.** A `FloorVisibility` (`All` / `GroundOnly`) on
+  `GpuLevel::render`, cycled by `KeyF` in the level scene, defaulting to `All`. This does not
+  reproduce the original's `roof` HUD widget or its zoom-gated reveal (product decision, unchanged)
+  — recon could not pin down either the original's draw-time consumer of the `+12`-derived flag bit
+  or the `GameScreen`/`GameScreenController` click handler for the `roof` widget after two rounds
+  (`ROOFS-AND-FLOORS.md` "Open items for follow-up" 1 and 4); both remain open recon questions but
+  do not block the port, which implements the visible behavior (hide/show the upper floor) directly.
+- **Still unresolved, not needed for this milestone:** the per-floor `transient/floors/floorN/basis`
+  `MASCEV04` mesh repositories (one per floor, purpose untraced) and whether the original has any
+  dynamic camera/player-floor-driven floor selection versus a static binary switch.
+
 ## M2 static-level renderer boundaries
-- **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
-  `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
 - **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
   choosing the one M2 base texture. **Destination: M2.5.**
 - **No environment/sky shader rendering.** An environment shader can parse structurally but does
@@ -111,7 +214,7 @@ Needs a DDS decoder plus a resolution fallback.
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**
   **Destination: M4.**
-- **Free developer camera replaces the original tactical camera.** WASD/QE/mouse/wheel/R are M2
+- **Free developer camera replaces the original tactical camera.** WASD/QE/mouse/wheel/R/F are M2
   inspection controls, not a faithful camera. **Destination: M5.**
 - **No shooting, weapons, damage, equipment, or inventory.** **Destination: M6.**
 - **Runtime effects, dynamic lights, AI/spawners, and mission phases are inactive.** Effects and

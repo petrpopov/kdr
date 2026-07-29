@@ -2,8 +2,10 @@
 //! discovered at runtime and is never copied into this repository.
 
 use kdgame::level::document::LevelDocument;
+use kdgame::level::gpu::Floor;
 use kdgame::level::scene::GameScene;
 use kdgame::shell::Assets;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -137,6 +139,26 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                 basis.names.len()
             );
         }
+        // M2.4: the `+12` field is the face's floor index. Real range across the whole shipped
+        // corpus is `{1, 2}` (see `crates/kdgame/recon/ROOFS-AND-FLOORS.md`); a value outside that
+        // would mean the "small enum" recon call is wrong and needs revisiting, not silently
+        // accepted.
+        let mut floor1_faces = 0usize;
+        let mut floor2_faces = 0usize;
+        for face in &basis.faces {
+            match face.flags {
+                1 => floor1_faces += 1,
+                2 => floor2_faces += 1,
+                other => panic!(
+                    "{level}: basis face floor index {other} outside the shipped {{1, 2}} range"
+                ),
+            }
+        }
+        assert_eq!(
+            floor1_faces + floor2_faces,
+            basis.faces.len(),
+            "{level}: every basis face must be tagged floor 1 or floor 2"
+        );
         let mut lightmap_uv_in_unit_range = true;
         for vertex in &basis.vertices {
             assert!(
@@ -352,6 +374,48 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .iter()
             .map(|draw| draw.indices.len() / 3)
             .sum();
+
+        // M2.4: per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
+        // a material used on both floors becomes two draws; count that too so a regression that
+        // silently folds floors back together (or splits everything unconditionally) shows up as
+        // a changed number here, not just a visual difference.
+        let mut floor1_draws = 0usize;
+        let mut floor2_draws = 0usize;
+        let mut unassigned_draws = 0usize;
+        let mut floor1_names: BTreeSet<&str> = BTreeSet::new();
+        let mut floor2_names: BTreeSet<&str> = BTreeSet::new();
+        for draw in prepared.draws.iter() {
+            match draw.floor {
+                Floor::Numbered(1) => {
+                    floor1_draws += 1;
+                    floor1_names.insert(draw.name.as_str());
+                }
+                Floor::Numbered(2) => {
+                    floor2_draws += 1;
+                    floor2_names.insert(draw.name.as_str());
+                }
+                Floor::Numbered(other) => {
+                    panic!("{level}: prepared draw tagged floor {other} outside the {{1, 2}} range")
+                }
+                Floor::Unassigned => unassigned_draws += 1,
+            }
+        }
+        assert_eq!(
+            floor1_draws + floor2_draws + unassigned_draws,
+            prepared.draws.len(),
+            "{level}: every prepared draw must be floor 1, floor 2, or Unassigned"
+        );
+        assert!(
+            floor1_draws > 0,
+            "{level}: expected at least one floor-1 (ground) draw"
+        );
+        let materials_spanning_both_floors = floor1_names.intersection(&floor2_names).count();
+        println!(
+            "map={level} basis_floor1_faces={floor1_faces} basis_floor2_faces={floor2_faces} \
+             floor1_draws={floor1_draws} floor2_draws={floor2_draws} \
+             unassigned_draws={unassigned_draws} \
+             materials_spanning_both_floors={materials_spanning_both_floors}",
+        );
         println!(
             "map={level} bytes={} shared_repos={} static_repos={} placed_objects={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
             bytes.len(),
@@ -373,9 +437,41 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     }
 
     let missing_textures = assets.drain_missing_texture_diagnostics();
+    // The whole-run total: `GameScene` only ever *peeks* this record per level (see
+    // `texture_fallback_diagnostics` in shell/assets.rs), so nothing is lost across the 32 maps
+    // sharing this one `Assets`; draining here is this test's one-shot final read of it.
+    let texture_fallbacks = assets.drain_texture_fallback_diagnostics();
     println!(
-        "level_corpus maps=32 missing_textures={} paths={:?}",
+        "level_corpus maps=32 missing_textures={} paths={:?} texture_fallbacks={} pairs={:?}",
         missing_textures.len(),
-        missing_textures
+        missing_textures,
+        texture_fallbacks.len(),
+        texture_fallbacks,
     );
+    assert_eq!(
+        texture_fallbacks.len(),
+        20,
+        "unexpected texture-extension fallback count across the shipped corpus"
+    );
+    for (logical, resolved) in &texture_fallbacks {
+        assert!(
+            logical.ends_with(".tga"),
+            "{logical}: expected every shipped fallback to originate from a .tga reference"
+        );
+        assert!(
+            resolved.ends_with(".dds"),
+            "{logical}: expected every shipped fallback to resolve to a .dds sibling"
+        );
+        let (logical_dir_and_stem, _) = logical
+            .rsplit_once('.')
+            .expect("fallback logical path has an extension");
+        let (resolved_dir_and_stem, _) = resolved
+            .rsplit_once('.')
+            .expect("fallback resolved path has an extension");
+        assert_eq!(
+            logical_dir_and_stem, resolved_dir_and_stem,
+            "{logical} -> {resolved}: expected the same directory and stem, only the \
+             extension differing"
+        );
+    }
 }
