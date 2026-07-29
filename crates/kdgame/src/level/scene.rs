@@ -7,7 +7,9 @@ use super::document::{LevelDocument, LevelError};
 use super::gpu::{
     Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel, StageInput, StageTextureInput,
 };
-use super::shader::{MaterialState, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen};
+use super::shader::{
+    MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
+};
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
@@ -129,6 +131,11 @@ pub struct GameScene {
     load_trace: LevelTrace,
     /// M2.4: which floors render, cycled by `KeyF`. Defaults to every floor visible.
     floor_visibility: FloorVisibility,
+    /// M2.6: the level's own animation clock, in seconds (recon `ANIMATION-AND-COLOR.md`'s
+    /// `dword_70D960` -- a monotonically increasing wall-clock accumulator). Advanced by real
+    /// elapsed time in `tick`; [`Self::set_clock_seconds`] lets a test/capture pin it to an exact
+    /// value instead, so animation stays deterministic wherever determinism is required.
+    clock_seconds: f32,
 }
 
 struct StaticAssembly {
@@ -319,7 +326,22 @@ impl GameScene {
             gpu_error: None,
             load_trace: load_trace.clone(),
             floor_visibility: FloorVisibility::default(),
+            clock_seconds: 0.0,
         })
+    }
+
+    /// The current level animation clock, in seconds (M2.6). See [`Self::set_clock_seconds`].
+    #[must_use]
+    pub fn clock_seconds(&self) -> f32 {
+        self.clock_seconds
+    }
+
+    /// Pins the level animation clock to an exact value (M2.6), overriding whatever real elapsed
+    /// time `tick` would otherwise have advanced it by. This is the explicit API the plan requires
+    /// determinism through: a capture/test that needs two different, reproducible animation states
+    /// calls this before rendering, rather than relying on real wall-clock time or a global default.
+    pub fn set_clock_seconds(&mut self, seconds: f32) {
+        self.clock_seconds = seconds;
     }
 
     #[must_use]
@@ -587,7 +609,14 @@ where
         let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
         let folds =
             definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
-        let plan = if folds || stages.len() <= 1 {
+        // M2.6: a stage carrying ANY dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic
+        // `tcMod`, `zbias`) forces the general multipass path even when it is the material's ONLY
+        // stage -- the legacy path's `MaterialState` has nowhere to carry that state at all (the
+        // same reasoning M2.5 Chunk 2 already applied to `tcGen reflection`). This is what lets a
+        // single-stage animated material like `china_town.shader`'s `NS_Dragon_signShad` (a
+        // `tcMod rotate`-only rotating sign, one stage) actually animate; see the M2.6 report.
+        let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
+        let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
             if folds {
                 folded_count = folded_count.saturating_add(1);
             }
@@ -662,6 +691,10 @@ where
                     // corpus (`SHADER-CORPUS-CENSUS.md` §4).
                     reflection: stage.tcgen == TcGen::Reflection,
                     no_mipmap: stage.no_mipmap,
+                    rgb_gen: stage.rgb_gen,
+                    alpha_gen: stage.alpha_gen,
+                    tcmod: stage.tcmod,
+                    zbias: stage.zbias,
                 });
             }
             PiecePlan::Multistage { stage_inputs }
@@ -770,6 +803,11 @@ impl GpuScene for GameScene {
             ));
         }
         self.camera.update(self.pressed.input(), dt.as_secs_f32());
+        // M2.6: real elapsed time advances the level clock every tick, mirroring the original's
+        // own per-frame `dword_70D960 += elapsed seconds` accumulator (recon
+        // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
+        // tests/captures.
+        self.clock_seconds += dt.as_secs_f32();
         SceneCmd::Redraw
     }
 
@@ -858,9 +896,13 @@ impl GpuScene for GameScene {
             }
         }
         if let Some(gpu) = &mut self.gpu {
-            if let Err(error) =
-                gpu.render(frame, &self.prepared, &self.camera, self.floor_visibility)
-            {
+            if let Err(error) = gpu.render(
+                frame,
+                &self.prepared,
+                &self.camera,
+                self.floor_visibility,
+                self.clock_seconds,
+            ) {
                 self.gpu_failure(error, frame);
             }
         }

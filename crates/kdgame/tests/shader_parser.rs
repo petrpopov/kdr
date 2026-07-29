@@ -1,7 +1,8 @@
 use kdgame::level::shader::{
-    BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, ShaderFile,
-    StageTexture, TcGen, UnmodeledDirectives,
+    AlphaGen, BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, RgbGen,
+    ShaderFile, StageTexture, TcGen, TcModEntry, UnmodeledDirectives, WaveSpec,
 };
+use kdgame::level::wave::{WaveFunc, WaveParams};
 
 fn parse(source: &str) -> ShaderFile {
     ShaderFile::parse(source).expect("shader fixture must parse")
@@ -600,6 +601,10 @@ fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order(
                 tcgen: TcGen::None,
                 no_mipmap: false,
                 no_picmip: false,
+                rgb_gen: RgbGen::None,
+                alpha_gen: AlphaGen::None,
+                tcmod: Vec::new(),
+                zbias: None,
             },
             RenderStage {
                 texture: StageTexture::Lightmap,
@@ -618,6 +623,10 @@ fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order(
                 tcgen: TcGen::None,
                 no_mipmap: false,
                 no_picmip: false,
+                rgb_gen: RgbGen::None,
+                alpha_gen: AlphaGen::None,
+                tcmod: Vec::new(),
+                zbias: None,
             },
         ]
     );
@@ -792,4 +801,172 @@ fn nomipmap_and_nopicmip_are_recognized_per_stage_in_the_multipass_stage_list() 
     assert!(!stages[0].no_picmip);
     assert!(!stages[1].no_mipmap);
     assert!(stages[1].no_picmip);
+}
+
+// --- M2.6: rgbGen/alphaGen wave+vertex, dynamic tcMod, zbias (recon `ANIMATION-AND-COLOR.md`) ---
+
+#[test]
+fn rgbgen_wave_parses_the_five_arguments_in_the_shipped_order() {
+    // `wave <func> <base> <amp> <phase> <freq>` -- shipped order confirmed by
+    // `SHADER-CORPUS-CENSUS.md` §8 and recon Q1's `sub_4B4340(func, &{base,amp,phase,freq}, time)`.
+    let file = parse(
+        "glow {\n {\n  map textures/glow.tga\n  rgbGen wave triangle 0.1 0.5 0.2 0.3\n }\n}\n",
+    );
+    let stages = file.definition("glow").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].rgb_gen,
+        RgbGen::Wave(WaveSpec {
+            func: WaveFunc::Triangle,
+            params: WaveParams {
+                base: 0.1,
+                amp: 0.5,
+                phase: 0.2,
+                freq: 0.3,
+            },
+        })
+    );
+}
+
+#[test]
+fn rgbgen_and_alphagen_vertex_are_recognized_independently() {
+    let file =
+        parse("vc {\n {\n  map textures/vc.tga\n  rgbGen vertex\n  alphaGen vertex\n }\n}\n");
+    let stages = file.definition("vc").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::Vertex);
+    assert_eq!(stages[0].alpha_gen, AlphaGen::Vertex);
+}
+
+#[test]
+fn alphagen_wave_is_parsed_even_though_the_shipped_corpus_never_uses_it() {
+    // SHADER-CORPUS-CENSUS.md §8: every shipped `alphaGen` is `vertex`; `wave` has zero
+    // occurrences but the grammar/mechanism is identical to `rgbGen wave` (recon Q1/Q2), so it
+    // must still parse if it ever appears in modded data.
+    let file =
+        parse("fade {\n {\n  map textures/fade.tga\n  alphaGen wave square 0 1 0 1\n }\n}\n");
+    let stages = file.definition("fade").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].alpha_gen,
+        AlphaGen::Wave(WaveSpec {
+            func: WaveFunc::Square,
+            params: WaveParams {
+                base: 0.0,
+                amp: 1.0,
+                phase: 0.0,
+                freq: 1.0,
+            },
+        })
+    );
+}
+
+#[test]
+fn unrecognized_rgbgen_argument_falls_back_to_none_like_an_absent_directive() {
+    // `identity`/`entity`/`lightingDiffuse` have grammar tokens but zero shipped occurrences
+    // (SHADER-CORPUS-CENSUS.md §8) -- not modeled, falls back the same way an absent directive or
+    // a malformed `wave` (wrong argument count) would.
+    let file = parse("plain {\n {\n  map textures/plain.tga\n  rgbGen identity\n }\n}\n");
+    let stages = file.definition("plain").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::None);
+
+    let malformed = parse("bad {\n {\n  map textures/bad.tga\n  rgbGen wave triangle 0 1\n }\n}\n");
+    let stages = malformed.definition("bad").unwrap().stage_list().stages;
+    assert_eq!(stages[0].rgb_gen, RgbGen::None);
+}
+
+#[test]
+fn dynamic_tcmod_rotate_and_scroll_are_extracted_in_source_order() {
+    let file = parse(
+        "sign {\n {\n  map textures/sign.tga\n  tcMod rotate 50\n  tcMod scroll 0 -0.5\n }\n}\n",
+    );
+    let stages = file.definition("sign").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].tcmod,
+        vec![
+            TcModEntry::Rotate {
+                degrees_per_second: 50.0
+            },
+            TcModEntry::Scroll {
+                speed_uv: [0.0, -0.5]
+            },
+        ]
+    );
+}
+
+#[test]
+fn dynamic_tcmod_preserves_source_order_even_when_scroll_precedes_rotate() {
+    // Real shipped data does this (e.g. `club_out.shader`'s `COClub_CrystalShad`): the port must
+    // not assume a fixed rotate-then-scroll priority.
+    let file = parse(
+        "crystal {\n {\n  map textures/crystal.tga\n  tcMod scroll 0.01 0.005\n  tcMod rotate 0.1\n }\n}\n",
+    );
+    let stages = file.definition("crystal").unwrap().stage_list().stages;
+    assert_eq!(
+        stages[0].tcmod,
+        vec![
+            TcModEntry::Scroll {
+                speed_uv: [0.01, 0.005]
+            },
+            TcModEntry::Rotate {
+                degrees_per_second: 0.1
+            },
+        ]
+    );
+}
+
+#[test]
+fn tcmod_scale_is_excluded_from_the_dynamic_tcmod_list() {
+    // `scale` has no dynamic case in the original (recon Q3) -- it stays folded into `uv_scale`,
+    // not duplicated into `tcmod`.
+    let file = parse(
+        "scaled {\n {\n  map textures/scaled.tga\n  tcMod scale 2.0 2.0\n  tcMod rotate 5\n }\n}\n",
+    );
+    let stages = file.definition("scaled").unwrap().stage_list().stages;
+    assert_eq!(stages[0].uv_scale, [2.0, 2.0]);
+    assert_eq!(
+        stages[0].tcmod,
+        vec![TcModEntry::Rotate {
+            degrees_per_second: 5.0
+        }]
+    );
+}
+
+#[test]
+fn zbias_literal_is_copied_verbatim() {
+    // Every shipped occurrence is exactly `-1` (SHADER-CORPUS-CENSUS.md; recon Q4: no compiler
+    // remap at all).
+    let file = parse("spot {\n {\n  map textures/spot.tga\n  zbias -1\n }\n}\n");
+    let stages = file.definition("spot").unwrap().stage_list().stages;
+    assert_eq!(stages[0].zbias, Some(-1));
+
+    let none = parse("plain {\n {\n  map textures/plain.tga\n }\n}\n");
+    let stages = none.definition("plain").unwrap().stage_list().stages;
+    assert_eq!(stages[0].zbias, None);
+}
+
+#[test]
+fn has_dynamic_state_is_true_for_any_of_the_four_m26_directives_and_false_otherwise() {
+    let file = parse(
+        "plain {\n {\n  map textures/plain.tga\n }\n}\n\
+         waved {\n {\n  map textures/waved.tga\n  rgbGen wave triangle 0 1 0 1\n }\n}\n\
+         moved {\n {\n  map textures/moved.tga\n  tcMod scroll 1 0\n }\n}\n\
+         biased {\n {\n  map textures/biased.tga\n  zbias -1\n }\n}\n",
+    );
+    assert!(!file.definition("plain").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("waved").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("moved").unwrap().stage_list().stages[0].has_dynamic_state());
+    assert!(file.definition("biased").unwrap().stage_list().stages[0].has_dynamic_state());
+}
+
+#[test]
+fn folds_to_lightmap_pair_is_false_when_a_stage_carries_dynamic_state() {
+    // A base+lightmap pair where the base stage animates must fall through to the general
+    // multipass path -- the folded fast path's single `PreparedStage` has nowhere to put the
+    // per-frame evaluation (M2.6, see `StageList::folds_to_lightmap_pair`'s doc comment).
+    let file = parse(
+        "animated_fold {\n {\n  map textures/a.tga\n  rgbGen wave triangle 0 1 0 1\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    assert!(!file
+        .definition("animated_fold")
+        .unwrap()
+        .stage_list()
+        .folds_to_lightmap_pair());
 }

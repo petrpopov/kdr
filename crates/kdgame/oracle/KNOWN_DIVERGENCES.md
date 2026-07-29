@@ -589,13 +589,102 @@ not assumed:
      here per the task's evidence requirement rather than tuning a sampler or LOD bias to make the
      synthetic overview shot look sharper.
 
+## M2.6 (animated UVs, wave colour, vertex colour, z-bias) — completed, with these findings
+
+Recon: `crates/kdgame/recon/ANIMATION-AND-COLOR.md`. Every formula below is transcribed verbatim
+from the decompile (`sub_4B4340`/`sub_4B41E0`/`sub_4B3C80`), not adapted toward a Quake3-family
+convention -- see `level/wave.rs`'s own doc comment for the specific "do not fix this" callouts
+(`triangle`'s `+1.5..-0.5` range, `raw = freq*time + phase` with `P = 1/freq`).
+
+- **The `+24` `general/basis` vertex field is NOT wired to a colour -- measured, not assumed.**
+  Recon flagged it a "strong structural match" for the `D3DCOLOR` diffuse `rgbGen vertex`/
+  `alphaGen vertex` read, but explicitly did not trace it end-to-end. Measured across the whole
+  32-map corpus (452757 `general/basis` vertices): **zero** are `0xFFFFFFFF` (opaque white, the
+  expected default for untouched geometry if this were a real per-vertex diffuse); the byte at the
+  disk position a `D3DCOLOR`'s alpha channel would occupy is **never `0xFF`** and only ever `0x00`,
+  `0x01`, `0x02`, or `0x03` (four tiny values, not a translucency spectrum); only **58 distinct
+  values** exist across all 452757 vertices; and **99.8% of the 331150 basis faces have all three
+  corners byte-identical** (a genuine per-vertex Gouraud colour would essentially never be this
+  uniform across a face). This is a **negative result**: the field's distribution looks like a
+  flat per-face/per-surface-patch scalar (plausibly a lightmap-patch index or similar authoring
+  metadata), not a per-vertex diffuse colour. Per the plan's explicit instruction, `rgbGen vertex`/
+  `alphaGen vertex` therefore render identically to no `rgbGen`/`alphaGen` at all (the texture's own
+  colour/alpha, unmultiplied) -- **UNRESOLVED, not wired to a guess.** Object-mesh geometry
+  (`vis_mesh::RawPiece`/`RenderPiece`, the shipped `MASCEV04` repositories) carries **no equivalent
+  channel at all** -- confirmed by code inspection, not just by omission: neither type has any
+  colour/diffuse field anywhere in their definitions, only `positions`/`normals`/`tex_coords`/
+  `lightmap_uv`/`indices`.
+- **`rgbGen`/`alphaGen wave` → a per-draw CPU-evaluated colour multiplier**, matching recon's
+  finding that the original writes a fresh `D3DRENDERSTATE_AMBIENT` value every draw call rather
+  than touching a vertex buffer. `level/wave.rs::evaluate` reproduces `sub_4B4340` exactly (five
+  hand-computed unit tests per shape, derived from the formulas in its own doc comment, not from
+  running the code); `gpu.rs::evaluate_stage_animation` then applies recon's own byte quantization
+  (`clamp_round(value * 255, 0, 255)`) before packing it into `DrawUniform::color_multiplier`,
+  which every level fragment shader (`base_texture.wgsl`/`stage_lightmap.wgsl`/`reflection.wgsl`;
+  NOT the M2.1 folded `lightmap.wgsl` fast path, see below) multiplies onto the sampled texel
+  before the existing `alpha_ref` discard test -- reproducing the fixed-function pipeline's own
+  `ALPHAOP`-then-`ALPHATESTENABLE` order.
+- **`tcMod rotate`/`scroll` → a real per-frame texture-transform matrix**, composed on the CPU once
+  per draw per frame (`gpu.rs::tex_transform_matrix`) and applied AFTER the existing static
+  `uv_scale` multiply, exactly as recon describes ("the dynamic scroll/rotate matrix applied on top
+  of those already-scaled UVs"). **Composition order verified against the real corpus, not assumed:**
+  a parser-based re-measurement found 29 of 3603 shipped stages combine `rotate` and `scroll` on one
+  stage, and the shipped source order is NOT always rotate-then-scroll (22 are rotate-then-scroll,
+  7 are scroll-then-rotate, e.g. `Shaders/club_out.shader`'s `COClub_CrystalShad`) -- so
+  `tex_transform_matrix` composes strictly in each stage's own source order via left-multiply
+  (`acc = step * acc`), reproducing the engine's own per-entry "compose onto the accumulator" chain
+  (`sub_4B3C80`) rather than hard-coding a rotate-priority assumption.
+- **`zbias` joins the pipeline cache key as a depth-bias state -- a documented port decision, not a
+  recovered fact.** Recon confirms the compiler copies the shader's literal `int` verbatim with no
+  remap (every one of the 38 shipped occurrences, all in `Shaders.sys/effects.shader`, is exactly
+  `-1`), and that D3D7 documents `ZBIAS` as `0..16` -- a literal `-1` is out of spec, and its real
+  behavior was whatever the specific 2003-era driver did with it, which recon explicitly could not
+  recover from the exe's own code. `gpu.rs::depth_bias_for` reads `zbias`'s presence as "pull this
+  stage's depth slightly toward the viewer" (the only reading that makes visual sense for the
+  tracer/muzzle-flash/hit-spark decals that use it) and scales the constant bias proportionally to
+  the literal value. **This is the explicit choice the plan required recording**: the original
+  delegated this value's actual on-screen meaning to a graphics driver this port has no access to.
+  **Measured on the real 32-map static-level corpus: zero prepared draws ever carry a `zbias`** --
+  all 38 shipped occurrences live in `Shaders.sys/effects.shader`, which (per
+  `MULTIPASS-AND-SKY.md` Q4's `units.shader` finding) is not reachable through
+  `Assets::level_shader_bytes` at all; it is presumably consumed by runtime weapon/effect spawning
+  code, which is out of this milestone's (and this whole static-level renderer's) scope. The
+  mechanism is unit-tested (`shader_parser.rs`'s `zbias_literal_is_copied_verbatim`) but has no live
+  pixel verification on shipped data for this reason -- an honest corpus fact, not a code gap.
+- **A single-stage material carrying ANY M2.6 dynamic state now routes through the general
+  multipass path instead of the M2.1 legacy fast path -- a necessary, deliberate consequence, not
+  an oversight.** `MaterialState` (the legacy path's per-draw state) has no field for `rgbGen`/
+  `alphaGen`/dynamic `tcMod`/`zbias` at all; `scene.rs`'s material-plan split (mirroring the same
+  reasoning M2.5 Chunk 2 already applied to `tcGen reflection`) now routes any stage with
+  [`RenderStage::has_dynamic_state`] through the general path even when it is the material's ONLY
+  stage. **Concrete example, verified against the real corpus:** `china_town.shader`'s
+  `NS_Dragon_signShad` (`textures/f_x/logo_tradedragon.tga`, one stage, `tcMod rotate 50`,
+  `blendFunc DST_COLOR ONE`) previously rendered through the legacy path's `ModulateOpaqueFallback`
+  approximation (opaque, since it has no earlier stage to blend against) and did not rotate at all;
+  it now renders through the general path as a genuine `dst_color one` blend against whatever
+  opaque geometry (e.g. the wall it is mounted on) already drew earlier in the same pass, AND
+  rotates. This is a strictly more faithful result for this shape of material (a decal glowing atop
+  already-drawn opaque geometry, drawn in the back-to-front transparent bucket) -- but it is a
+  real, deliberate behavior change from M2.2/M2.5's approximation, recorded here as such.
+- **Determinism: a new explicit level clock, not a global default.** `GpuLevel::render` takes a
+  `clock_seconds: f32` parameter; `GameScene` owns and advances its own copy in `tick` (mirroring
+  the original's own `dword_70D960 += elapsed seconds` accumulator) and exposes
+  `set_clock_seconds`/`clock_seconds` so a capture/test can pin it to an exact, reproducible value.
+  `level_capture.rs`'s `animated_materials_actually_change_between_two_pinned_clock_values` renders
+  `china_town` at `clock=0.0` and `clock=5.0` and asserts a nonzero pixel diff (measured: 573 of
+  307200 pixels changed, bounding box `(182,183)-(427,332)`) -- every other existing capture/corpus
+  test continues to pin `0.0` explicitly, so none of them became non-deterministic by this change.
+
 ## M2 static-level renderer boundaries
 - **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the
   implementation, its two documented assumptions, and the visual check performed.
 - **Skybox geometry loads and renders (M2.5 Chunk 2).** See the Chunk 2 section above; 31 of 32
   shipped maps get one, `suburbia_night` (no `levels.txt` row) does not.
-- **No animated UVs, waves, `rgbGen`, `alphaGen`, or glow/emissive evaluation.** The only active
-  texture-coordinate operation is static `tcMod scale`. **Destination: M2.6.**
+- **Animated UVs, wave colour, and z-bias are done (M2.6, see the section above).** `rgbGen`/
+  `alphaGen vertex` remain UNRESOLVED (rendered as identity) pending end-to-end confirmation of the
+  `general/basis` `+24` field. **Destination for the unresolved vertex-colour question: whenever a
+  `CreateVertexBuffer`/FVF call site is located, per `ANIMATION-AND-COLOR.md` Q2's concrete next
+  step.**
 - **Per-asset front face and mipmaps/filtering are done (M2.7 items 1-2, see the section above).
   Batching/culling optimization and the pixel-fidelity gate remain open.** **Destination: M2.7
   items 3-4.**

@@ -6,7 +6,10 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
-use super::shader::{BlendFactor, BlendMode, CullMode, MaterialState};
+use super::shader::{
+    AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
+};
+use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
@@ -144,6 +147,34 @@ pub struct PreparedStage {
     /// underlying texture (a shipped corpus rarity, if it occurs at all), `GpuLevel::create`
     /// resolves it by "any consumer says `nomipmap`" -- see its own texture-upload code.
     pub no_mipmap: bool,
+    /// `rgbGen` (M2.6, recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] is evaluated on the
+    /// CPU once per draw per frame ([`GpuLevel::render`]) into [`DrawUniform::color_multiplier`];
+    /// [`RgbGen::Vertex`] renders identically to [`RgbGen::None`] (the `+24` `general/basis` field
+    /// measurement did not support wiring it to a real per-vertex color -- see
+    /// `oracle/KNOWN_DIVERGENCES.md`).
+    pub rgb_gen: RgbGen,
+    /// `alphaGen` (M2.6). See [`Self::rgb_gen`]'s doc comment.
+    pub alpha_gen: AlphaGen,
+    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (M2.6, recon Q3). Composed into a
+    /// texture transform matrix on the CPU once per draw per frame; empty (the identity transform)
+    /// for a stage with no dynamic `tcMod` at all -- most stages.
+    pub tcmod: Vec<TcModEntry>,
+    /// `zbias`'s literal value, copied verbatim (M2.6, recon Q4). Joins [`PipelineKey`] as a depth-
+    /// bias pipeline state; see [`depth_bias_for`] for the port's documented mapping decision.
+    pub zbias: Option<i32>,
+}
+
+impl PreparedStage {
+    /// Whether this stage's [`DrawUniform`] needs recomputing every frame from the current game
+    /// clock (M2.6): a wave-driven `rgbGen`/`alphaGen`, or any dynamic `tcMod`. [`RgbGen::Vertex`]/
+    /// [`AlphaGen::Vertex`] and `zbias` do NOT require a per-frame uniform rewrite (vertex color is
+    /// static per-vertex GPU data were it wired up, and `zbias` is a pipeline-time depth-bias
+    /// state, not a per-draw uniform).
+    fn has_per_frame_animation(&self) -> bool {
+        matches!(self.rgb_gen, RgbGen::Wave(_))
+            || matches!(self.alpha_gen, AlphaGen::Wave(_))
+            || !self.tcmod.is_empty()
+    }
 }
 
 /// One resolved multipass stage input to [`PreparedLevel::from_multistage_pieces`]. Texture
@@ -161,6 +192,14 @@ pub struct StageInput<S: AsRef<str>> {
     pub reflection: bool,
     /// `nomipmap` (M2.7 item 2): see [`PreparedStage::no_mipmap`].
     pub no_mipmap: bool,
+    /// `rgbGen` (M2.6): see [`PreparedStage::rgb_gen`].
+    pub rgb_gen: RgbGen,
+    /// `alphaGen` (M2.6): see [`PreparedStage::alpha_gen`].
+    pub alpha_gen: AlphaGen,
+    /// Dynamic `tcMod` entries (M2.6): see [`PreparedStage::tcmod`].
+    pub tcmod: Vec<TcModEntry>,
+    /// `zbias` (M2.6): see [`PreparedStage::zbias`].
+    pub zbias: Option<i32>,
 }
 
 /// The texture half of a [`StageInput`].
@@ -485,6 +524,10 @@ impl PreparedLevel {
                     clamp: input.clamp,
                     reflection: input.reflection,
                     no_mipmap: input.no_mipmap,
+                    rgb_gen: input.rgb_gen,
+                    alpha_gen: input.alpha_gen,
+                    tcmod: input.tcmod,
+                    zbias: input.zbias,
                 });
             }
             // Design doc §2: every stage after the first has ZWRITEENABLE forced off, overriding
@@ -733,6 +776,13 @@ fn prepare_draw(
             // legacy single-stage path's one stage is never a reflection stage.
             reflection: false,
             no_mipmap: state.no_mipmap,
+            // M2.6: `scene.rs`'s material-plan split only ever routes a stage with no dynamic
+            // state ([`super::shader::RenderStage::has_dynamic_state`]) through this legacy path,
+            // so these are always the "no animation" defaults here.
+            rgb_gen: RgbGen::None,
+            alpha_gen: AlphaGen::None,
+            tcmod: Vec::new(),
+            zbias: None,
         }],
         folds_lightmap: true,
         polarity: geometry.polarity,
@@ -1106,7 +1156,27 @@ struct DrawUniform {
     /// reproduces as exactly `base` (design doc §4 -- a `nolightmap` material without a second
     /// pipeline permutation). Ignored by the non-lightmapped pipeline.
     lightmap_enable: f32,
+    /// M2.6 dynamic `tcMod rotate`/`scroll`, composed into one matrix (recon Q3) and applied to
+    /// the already-`uv_scale`-scaled UV; the identity matrix for a stage with no dynamic `tcMod`.
+    /// Embedded as a full `mat4x4` (matching `model`'s own representation) rather than a WGSL
+    /// `mat3x3` purely to avoid that type's std140 column-padding subtleties -- the shader only
+    /// ever reads `.xy` back out of a `vec4(uv, 0.0, 1.0)` transform. Appended AFTER
+    /// `lightmap_enable` (not inserted earlier) so `lightmap.wgsl`'s pre-M2.6 `DrawUniform`
+    /// declaration -- which only reads the first four fields -- keeps compiling unchanged against
+    /// the same buffer.
+    tex_transform: [f32; 16],
+    /// M2.6 `rgbGen`/`alphaGen wave`'s per-draw grayscale-plus-alpha tint (recon Q1), multiplied
+    /// onto the sampled texel in the fragment shader; `[1.0, 1.0, 1.0, 1.0]` (a no-op multiply,
+    /// equivalent to the original's `COLOROP/ALPHAOP = SELECTARG1`) for a stage with no wave
+    /// `rgbGen`/`alphaGen`.
+    color_multiplier: [f32; 4],
 }
+
+/// The identity 4x4, used both for `DrawUniform::model` fallbacks elsewhere in this module and as
+/// [`DrawUniform::tex_transform`]'s default for a non-animated stage.
+const IDENTITY_MAT4: [f32; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// One resolved GPU-ready stage of a [`GpuDraw`], mirroring [`PreparedStage`] with its own
 /// pipeline, texture reference, and per-stage uniform bind group (M2.5 design doc §2 -- "one draw
@@ -1199,7 +1269,11 @@ enum ShaderKind {
 /// [`PipelineBlend::Opaque`] since the legacy single-stage path draws it opaque (design doc §2's
 /// deliberate exception). `front_face` (M2.7 item 1) varies per draw's [`FrontFacePolarity`] for
 /// [`Floor::Unassigned`] draws -- unlike every other field here, it is not fixed for the whole
-/// render pass anymore; see [`effective_front_face`].
+/// render pass anymore; see [`effective_front_face`]. `zbias` (M2.6) joins the key here rather
+/// than as a per-draw uniform, since [`wgpu::DepthStencilState::bias`] is itself a pipeline-time
+/// property in wgpu, matching the original's own `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` --
+/// see [`depth_bias_for`] for the port's documented mapping decision (recon Q4: the original
+/// delegates the actual out-of-spec `-1` value's meaning to the D3D7 driver).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PipelineKey {
     shader: ShaderKind,
@@ -1208,6 +1282,7 @@ struct PipelineKey {
     front_face: wgpu::FrontFace,
     depth_write: bool,
     depth_equal: bool,
+    zbias: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1285,7 +1360,103 @@ fn pipeline_key_for_stage(
         front_face,
         depth_write: stage.depth_write && floor != Floor::Sky,
         depth_equal: stage.depth_equal,
+        zbias: stage.zbias,
     }
+}
+
+/// `zbias`'s D3D7 `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` mapped onto wgpu's depth-bias state
+/// (M2.6, recon Q4). **Documented port decision, not a recovered fact**: the original copies the
+/// shader's literal `int` verbatim with no compiler-side remap (every shipped occurrence is
+/// exactly `-1`), and D3D7 documents `ZBIAS` as `0..16` -- a literal `-1` is out of spec, and its
+/// real behavior was whatever the specific 2003-era driver did with it, which recon explicitly
+/// could not recover from `kdgame.exe`'s own code (a driver/runtime question, not an engine-code
+/// one). This port reads `zbias`'s presence as "pull this stage's depth slightly toward the
+/// viewer" -- the only reading that makes visual sense for the decal/effect materials that use it
+/// (all 38 shipped occurrences are stage-0 tracer/muzzle-flash/hit-spark decals in
+/// `Shaders.sys/effects.shader`) -- and scales the constant bias by the literal value so a
+/// different literal (never shipped, but parseable) still produces a proportionally different
+/// bias rather than an arbitrary fixed one. See `oracle/KNOWN_DIVERGENCES.md` for this decision
+/// recorded as an explicit choice.
+fn depth_bias_for(zbias: Option<i32>) -> wgpu::DepthBiasState {
+    match zbias {
+        Some(value) => wgpu::DepthBiasState {
+            constant: value.saturating_mul(2),
+            slope_scale: 0.0,
+            clamp: 0.0,
+        },
+        None => wgpu::DepthBiasState::default(),
+    }
+}
+
+/// M2.6 per-frame evaluation for one [`PreparedStage`] with
+/// [`PreparedStage::has_per_frame_animation`] `true`: the CPU-evaluated `tex_transform`/
+/// `color_multiplier` pair `GpuLevel::render` writes into that stage's [`DrawUniform`] every
+/// frame. Evaluating on the CPU once per draw per frame mirrors the original exactly -- one
+/// `SetRenderState`/`SetTransform` call per stage per draw (recon Q1/Q3), not a per-vertex or
+/// per-fragment GPU computation.
+fn evaluate_stage_animation(stage: &PreparedStage, clock_seconds: f32) -> ([f32; 16], [f32; 4]) {
+    let mut color_multiplier = [1.0_f32, 1.0, 1.0, 1.0];
+    if let RgbGen::Wave(spec) = stage.rgb_gen {
+        // Recon Q1 (`sub_4B41E0`): "packed as a GRAYSCALE RGB (R=G=B=byte)".
+        let grey = quantize_wave_byte(wave::evaluate(spec.func, spec.params, clock_seconds));
+        color_multiplier[0] = grey;
+        color_multiplier[1] = grey;
+        color_multiplier[2] = grey;
+    }
+    if let AlphaGen::Wave(spec) = stage.alpha_gen {
+        color_multiplier[3] =
+            quantize_wave_byte(wave::evaluate(spec.func, spec.params, clock_seconds));
+    }
+    (
+        tex_transform_matrix(&stage.tcmod, clock_seconds),
+        color_multiplier,
+    )
+}
+
+/// `clamp_round(value * 255.0, 0, 255)`, reproduced as a `[0.0, 1.0]` fraction of 255 (recon Q1's
+/// `sub_4B41E0` byte quantization) so the CPU-evaluated multiplier matches the original's
+/// byte-precision `D3DCOLOR`, rather than passing the raw unclamped wave value straight through.
+fn quantize_wave_byte(value: f32) -> f32 {
+    f32::from((value * 255.0).round().clamp(0.0, 255.0) as u8) / 255.0
+}
+
+/// Composes this stage's dynamic `tcMod rotate`/`scroll` chain into one texture-transform matrix,
+/// evaluated at `clock_seconds` (M2.6, recon Q3). Applied to the UV AFTER the static
+/// [`PreparedStage::uv_scale`] multiply (recon Q3: "the dynamic scroll/rotate matrix applied on
+/// top of those already-scaled UVs every frame") -- see `base_texture.wgsl`/`stage_lightmap.wgsl`
+/// for where the two combine.
+///
+/// Composition order: each entry is composed onto the accumulator via LEFT-multiply, in the
+/// stage's own source order (`acc = step * acc`), reproducing the engine's own per-entry
+/// "compose onto the accumulator" chain (recon Q3's `sub_4B3C80`) rather than assuming a fixed
+/// rotate-then-scroll priority. Verified against the real shipped corpus (not just the two
+/// recon examples): 29 stages combine `rotate` and `scroll` on one stage, and the source order is
+/// NOT always rotate-then-scroll (e.g. `Shaders/club_out.shader`'s `COClub_CrystalShad` writes
+/// `scroll` before `rotate`) -- so this function must not special-case either directive's
+/// priority, only its own source position.
+fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> [f32; 16] {
+    let mut acc = Mat4::IDENTITY;
+    for entry in tcmod {
+        let step = match *entry {
+            TcModEntry::Rotate { degrees_per_second } => {
+                // angle = speed * time * pi/180 (recon Q3), rotated around the UV center (0.5,0.5).
+                let angle = degrees_per_second * clock_seconds * std::f32::consts::PI / 180.0;
+                Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0))
+                    * Mat4::from_rotation_z(angle)
+                    * Mat4::from_translation(Vec3::new(-0.5, -0.5, 0.0))
+            }
+            TcModEntry::Scroll { speed_uv } => {
+                // offset = speed * time (recon Q3), written into the translation row directly.
+                Mat4::from_translation(Vec3::new(
+                    speed_uv[0] * clock_seconds,
+                    speed_uv[1] * clock_seconds,
+                    0.0,
+                ))
+            }
+        };
+        acc = step * acc;
+    }
+    acc.to_cols_array()
 }
 
 /// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement (M2.2 A1) covers only
@@ -1688,12 +1859,18 @@ impl GpuLevel {
         })
     }
 
+    /// `clock_seconds` is the port's own level clock (M2.6, recon `ANIMATION-AND-COLOR.md`'s
+    /// `dword_70D960`): a monotonically increasing seconds value, threaded in explicitly by the
+    /// caller rather than read from a hidden global default -- this is what lets a capture/test
+    /// pin animation to an exact, reproducible value (`level_capture.rs`'s two-pinned-clock
+    /// captures) while `GameScene` advances its own copy once per real frame in `tick`.
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
         prepared: &PreparedLevel,
         camera: &Camera,
         floors: FloorVisibility,
+        clock_seconds: f32,
     ) -> Result<(), GpuError> {
         let limits = frame.device.limits();
         // Per-frame identity is collision-free and O(1): immutable Arc snapshots must be the same
@@ -1742,20 +1919,56 @@ impl GpuLevel {
                 view: camera.view_matrix().to_cols_array(),
             }),
         );
-        // Re-centers every `Floor::Sky` draw's model on the CURRENT camera position, every frame
-        // (`Floor::Sky`'s own doc comment): the cube's own local geometry is built once around the
-        // origin (`level/skybox.rs`), so translating it here is the whole "distant, always
-        // surrounds the camera" effect -- every other draw's uniform was written once at `create`
-        // and is intentionally left alone.
+        // Per-frame uniform rewrite: covers TWO independent reasons a stage's `DrawUniform` cannot
+        // stay fixed from `create` time --
+        //  1. `Floor::Sky` (`Floor::Sky`'s own doc comment): re-centered on the CURRENT camera
+        //     position every frame, since the cube's local geometry is built once around the
+        //     origin (`level/skybox.rs`).
+        //  2. M2.6: a stage with [`PreparedStage::has_per_frame_animation`] (a wave-driven
+        //     `rgbGen`/`alphaGen`, or dynamic `tcMod`) needs its `tex_transform`/`color_multiplier`
+        //     re-evaluated from `clock_seconds` every frame.
+        // A stage can be both at once (recon `MULTIPASS-AND-SKY.md` Q4's skybox cloud-glow layers
+        // use `rgbGen wave`), so this is ONE merged loop rather than two separate ones that could
+        // race to overwrite each other's write with a stale value -- every other stage's uniform
+        // was written once at `create` and is intentionally left alone.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
-        for draw in &self.draws {
-            if draw.floor != Floor::Sky {
-                continue;
-            }
-            for stage in &draw.stages {
-                frame
-                    .queue
-                    .write_buffer(&stage.uniform, 0, bytemuck::bytes_of(&sky_model));
+        for (draw_index, draw) in self.draws.iter().enumerate() {
+            let prepared_draw = &prepared.draws[draw_index];
+            let is_sky = draw.floor == Floor::Sky;
+            for (stage_index, stage) in draw.stages.iter().enumerate() {
+                let prepared_stage = &prepared_draw.stages[stage_index];
+                let animated = prepared_stage.has_per_frame_animation();
+                if !is_sky && !animated {
+                    continue;
+                }
+                let model = if is_sky {
+                    sky_model
+                } else {
+                    prepared_draw.model
+                };
+                let (tex_transform, color_multiplier) = if animated {
+                    evaluate_stage_animation(prepared_stage, clock_seconds)
+                } else {
+                    (IDENTITY_MAT4, [1.0, 1.0, 1.0, 1.0])
+                };
+                frame.queue.write_buffer(
+                    &stage.uniform,
+                    0,
+                    bytemuck::bytes_of(&DrawUniform {
+                        model,
+                        uv_scale: prepared_stage.uv_scale,
+                        alpha_ref: prepared_stage.alpha_test.unwrap_or(-1.0),
+                        lightmap_enable: if !prepared_draw.folds_lightmap
+                            || prepared_draw.state.lightmapped
+                        {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        tex_transform,
+                        color_multiplier,
+                    }),
+                );
             }
         }
         // Byte-preserving resolve (design doc's blending-space decision): `frame.format.is_srgb()`
@@ -2231,12 +2444,21 @@ fn create_draw(
                 } else {
                     0.0
                 },
+                // M2.6: the create-time value for BOTH of these is always the non-animated
+                // default -- `GpuLevel::render` recomputes and rewrites them every frame for a
+                // [`Floor::Sky`] draw or a stage with [`PreparedStage::has_per_frame_animation`]
+                // BEFORE the first real draw call of any given frame, so what is written here is
+                // never actually sampled for those stages; it only stays live, as-is, for the
+                // (overwhelmingly common) stages that are neither.
+                tex_transform: IDENTITY_MAT4,
+                color_multiplier: [1.0, 1.0, 1.0, 1.0],
             }),
-            // `COPY_DST` (unused before this fix) lets `GpuLevel::render` rewrite a
-            // [`Floor::Sky`] draw's `model` field every frame so its cube stays centered on the
-            // current camera position instead of the position baked in at prepare time -- see
-            // `Floor::Sky`'s own doc comment. Every other draw's uniform is written once, here, and
-            // never again, so this costs those draws nothing.
+            // `COPY_DST` (unused before M2.5's `Floor::Sky` fix) lets `GpuLevel::render` rewrite
+            // this uniform every frame -- for a [`Floor::Sky`] draw's `model` field so its cube
+            // stays centered on the current camera position, and (M2.6) for any stage's
+            // `tex_transform`/`color_multiplier` if it carries dynamic `rgbGen`/`alphaGen`/`tcMod`
+            // state. Every other draw's uniform is written once, here, and never again, so this
+            // costs those draws nothing.
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2511,7 +2733,9 @@ fn create_pipeline_variant(
             depth_write_enabled: key.depth_write,
             depth_compare,
             stencil: Default::default(),
-            bias: Default::default(),
+            // M2.6: `zbias` (recon Q4) -- see `depth_bias_for`'s own doc comment for the mapping
+            // decision.
+            bias: depth_bias_for(key.zbias),
         }),
         multisample: Default::default(),
         multiview: None,

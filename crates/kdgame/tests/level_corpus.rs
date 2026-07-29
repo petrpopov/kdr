@@ -4,6 +4,7 @@
 use kdgame::level::document::LevelDocument;
 use kdgame::level::gpu::Floor;
 use kdgame::level::scene::GameScene;
+use kdgame::level::shader::{AlphaGen, RgbGen};
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 use std::fs;
@@ -67,6 +68,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         "canonical KDR corpus must contain 32 .mllev maps"
     );
     let assets = Rc::new(Assets::new(base));
+    // M2.6 whole-corpus totals: how many prepared DRAWS (not stages) carry a wave-animated
+    // colour, a dynamic UV transform, or a zbias, across all 32 maps.
+    let mut total_color_animated_draws = 0usize;
+    let mut total_uv_animated_draws = 0usize;
+    let mut total_zbias_draws = 0usize;
 
     for path in files {
         let level = path
@@ -421,6 +427,33 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
              unassigned_draws={unassigned_draws} sky_draws={sky_draws} \
              materials_spanning_both_floors={materials_spanning_both_floors}",
         );
+
+        // M2.6: how many prepared draws (not stages) carry a wave-animated colour, a dynamic UV
+        // transform, or a zbias -- a draw counts once if ANY of its stages carries that state.
+        let mut color_animated_draws = 0usize;
+        let mut uv_animated_draws = 0usize;
+        let mut zbias_draws = 0usize;
+        for draw in prepared.draws.iter() {
+            if draw.stages.iter().any(|stage| {
+                matches!(stage.rgb_gen, RgbGen::Wave(_))
+                    || matches!(stage.alpha_gen, AlphaGen::Wave(_))
+            }) {
+                color_animated_draws += 1;
+            }
+            if draw.stages.iter().any(|stage| !stage.tcmod.is_empty()) {
+                uv_animated_draws += 1;
+            }
+            if draw.stages.iter().any(|stage| stage.zbias.is_some()) {
+                zbias_draws += 1;
+            }
+        }
+        total_color_animated_draws += color_animated_draws;
+        total_uv_animated_draws += uv_animated_draws;
+        total_zbias_draws += zbias_draws;
+        println!(
+            "map={level} color_animated_draws={color_animated_draws} \
+             uv_animated_draws={uv_animated_draws} zbias_draws={zbias_draws}",
+        );
         println!(
             "map={level} bytes={} shared_repos={} static_repos={} placed_objects={} pieces={} triangles={} draws={} textures={} fallback_draws={fallback_draws} bounds_center={:?} bounds_half={:?}",
             bytes.len(),
@@ -440,6 +473,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         drop(scene);
         drop(document);
     }
+
+    println!(
+        "level_corpus maps=32 total_color_animated_draws={total_color_animated_draws} \
+         total_uv_animated_draws={total_uv_animated_draws} total_zbias_draws={total_zbias_draws}",
+    );
 
     let missing_textures = assets.drain_missing_texture_diagnostics();
     // The whole-run total: `GameScene` only ever *peeks* this record per level (see

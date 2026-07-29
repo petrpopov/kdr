@@ -3,6 +3,7 @@
 //! The parser intentionally preserves directives it does not yet interpret.  This
 //! lets later renderer milestones add semantics without re-tokenizing game data.
 
+use super::wave::{WaveFunc, WaveParams};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -78,6 +79,67 @@ pub enum TcGen {
     Reflection,
 }
 
+/// `rgbGen`/`alphaGen wave <func> <base> <amp> <phase> <freq>`'s trailing four numeric parameters,
+/// bundled with the shape (recon `ANIMATION-AND-COLOR.md` Q1). Evaluated by
+/// [`crate::level::wave::evaluate`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaveSpec {
+    pub func: WaveFunc,
+    pub params: WaveParams,
+}
+
+/// `rgbGen`'s argument (recon Q1/Q2): the shipped corpus only ever uses `wave`/`vertex`
+/// (`SHADER-CORPUS-CENSUS.md` §8); `identity`/`entity`/`lightingDiffuse` have grammar tokens but
+/// zero shipped occurrences and are not modeled -- an unrecognized argument (or none at all)
+/// resolves to [`Self::None`], the same "texture's own color, unmultiplied" behavior as every
+/// pre-M2.6 stage already had.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RgbGen {
+    /// No directive, or an unrecognized argument: `COLOROP=SELECTARG1` in the original (recon
+    /// Q1's `sub_4B4CF0`) -- the texture's own sampled color, unmultiplied.
+    #[default]
+    None,
+    /// Mode 2: a uniform per-draw grayscale tint recomputed from the game clock every frame
+    /// (recon Q1). NOT a per-vertex color.
+    Wave(WaveSpec),
+    /// Mode 4: the vertex's own stored color (recon Q2). See `ANIMATION-AND-COLOR.md`'s Q2 for
+    /// why this milestone does NOT wire a `general/basis` channel to it (measured, not assumed --
+    /// `oracle/KNOWN_DIVERGENCES.md`); this renders identically to [`Self::None`] until/unless a
+    /// vertex color channel is added.
+    Vertex,
+}
+
+/// `alphaGen`'s argument. Structurally identical to [`RgbGen`] (recon Q1/Q2: both directives
+/// share one code path and one blob-field shape) but kept as its own type because a stage can
+/// combine any `rgbGen` with any `alphaGen` independently, and the shipped corpus's `alphaGen` is
+/// *always* `vertex` -- never `wave` (`SHADER-CORPUS-CENSUS.md` §8).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AlphaGen {
+    /// No directive, or an unrecognized argument: `ALPHAOP=SELECTARG1` -- the texture's own sampled
+    /// alpha, unmultiplied.
+    #[default]
+    None,
+    /// A uniform per-draw alpha tint from the same wave evaluator as [`RgbGen::Wave`]. Zero
+    /// shipped occurrences (parsed for completeness/future data, per the plan's "parse them,
+    /// evaluate them, count them as unmodeled if they appear").
+    Wave(WaveSpec),
+    /// The vertex's own stored alpha (recon Q2). See [`RgbGen::Vertex`]'s doc comment.
+    Vertex,
+}
+
+/// One dynamic `tcMod` entry this milestone models (recon Q3). `tcMod scale` has NO dynamic case
+/// in the original at all -- it is baked into [`RenderStage::uv_scale`]/[`BaseMaterial::uv_scale`]
+/// at load time, unchanged since M2.1, and is deliberately NOT represented here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TcModEntry {
+    /// `tcMod rotate <speed>`: degrees per second, integrated by the elapsed game-clock time and
+    /// converted to radians at evaluation time (`angle = speed * time * pi/180`), rotated around
+    /// the UV center `(0.5, 0.5)` (recon Q3).
+    Rotate { degrees_per_second: f32 },
+    /// `tcMod scroll <u> <v>`: UV units per second (`offset = speed * time`, recon Q3).
+    Scroll { speed_uv: [f32; 2] },
+}
+
 /// One ordered, renderable texture stage within a [`ShaderDef`] (design doc §1), everything the
 /// M2.5 multipass renderer draws it with. Carries state a single-stage material never needed:
 /// every stage's own `blendfunc`/alpha-test/depth fields (not just the one
@@ -103,6 +165,37 @@ pub struct RenderStage {
     pub no_mipmap: bool,
     /// `nopicmip` (M2.7 item 2): see [`BaseMaterial::no_picmip`] -- parsed, deliberately inert.
     pub no_picmip: bool,
+    /// `rgbGen` (M2.6, recon Q1/Q2).
+    pub rgb_gen: RgbGen,
+    /// `alphaGen` (M2.6, recon Q1/Q2).
+    pub alpha_gen: AlphaGen,
+    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (M2.6, recon Q3). Composed onto an
+    /// identity accumulator via left-multiply in this same order -- i.e. reproducing the engine's
+    /// own per-entry "compose onto the accumulator" chain (`sub_4B3C80`) -- by
+    /// [`crate::level::gpu`]'s per-frame evaluation. Empty when the stage has no dynamic `tcMod`
+    /// at all (the overwhelmingly common case: only 29 of 3603 shipped stages combine `rotate` and
+    /// `scroll`, and the shipped combos are NOT always `rotate`-then-`scroll` in source order --
+    /// verified against the real corpus, see the M2.6 report).
+    pub tcmod: Vec<TcModEntry>,
+    /// `zbias`'s literal integer argument, copied verbatim with no remap (recon Q4): every one of
+    /// the 38 shipped occurrences is `-1`. `None` when the stage has no `zbias` directive.
+    pub zbias: Option<i32>,
+}
+
+impl RenderStage {
+    /// Whether this stage carries ANY directive [`MaterialState`]'s legacy single-stage model
+    /// cannot represent at all (M2.6): a `rgbGen`/`alphaGen` other than the pre-M2.6 implicit
+    /// "texture's own color" default, a dynamic `tcMod`, or a `zbias`. `scene.rs`'s material-plan
+    /// split routes a stage carrying any of these through the general multipass path even when it
+    /// is the material's only stage, since the legacy fast path has nowhere to put this state --
+    /// the same reasoning M2.5 Chunk 2 already applied to `tcGen reflection`.
+    #[must_use]
+    pub fn has_dynamic_state(&self) -> bool {
+        !matches!(self.rgb_gen, RgbGen::None)
+            || !matches!(self.alpha_gen, AlphaGen::None)
+            || !self.tcmod.is_empty()
+            || self.zbias.is_some()
+    }
 }
 
 /// A material's full ordered list of renderable stages (design doc §1). Stages with no texture
@@ -135,6 +228,12 @@ impl StageList {
     /// carrying a reflection stage anywhere no longer has exactly two stages, so it falls through
     /// to the general per-stage path below, where every stage (including the reflection one)
     /// actually draws. See `oracle/KNOWN_DIVERGENCES.md`'s M2.5 Chunk 1 entry, corrected here.
+    ///
+    /// M2.6 extends the same reasoning to any stage carrying dynamic state
+    /// ([`RenderStage::has_dynamic_state`]): the folded fast path's single [`super::gpu::PreparedStage`]
+    /// has nowhere to put a wave/tcMod/zbias evaluation, so a base+lightmap pair where either
+    /// stage carries one falls through to the general path too, where it draws (and animates) for
+    /// real instead of being silently approximated by the fold.
     #[must_use]
     pub fn folds_to_lightmap_pair(&self) -> bool {
         let [first, second] = self.stages.as_slice() else {
@@ -143,6 +242,7 @@ impl StageList {
         matches!(first.texture, StageTexture::Map(_))
             && matches!(first.blend, BlendMode::Opaque)
             && !first.clamp
+            && !first.has_dynamic_state()
             && matches!(second.texture, StageTexture::Lightmap)
             && matches!(
                 second.blend,
@@ -151,6 +251,7 @@ impl StageList {
                     destination: BlendFactor::SrcColor,
                 }
             )
+            && !second.has_dynamic_state()
     }
 }
 
@@ -580,7 +681,78 @@ impl ShaderStage {
             },
             no_mipmap: self.has_bare_directive("nomipmap"),
             no_picmip: self.has_bare_directive("nopicmip"),
+            rgb_gen: self.rgb_gen(),
+            alpha_gen: self.alpha_gen(),
+            tcmod: self.dynamic_tcmod(),
+            zbias: self.zbias(),
         })
+    }
+
+    /// `rgbGen`'s argument (M2.6, recon Q1/Q2). An unrecognized argument (e.g. the zero-occurrence
+    /// `identity`/`entity`/`lightingDiffuse`, or a malformed `wave` missing one of its four numeric
+    /// parameters) falls back to [`RgbGen::None`], same as an absent directive.
+    fn rgb_gen(&self) -> RgbGen {
+        gen_directive(
+            &self.directives,
+            "rgbgen",
+            RgbGen::None,
+            RgbGen::Wave,
+            RgbGen::Vertex,
+        )
+    }
+
+    /// `alphaGen`'s argument (M2.6, recon Q1/Q2). Structurally identical to [`Self::rgb_gen`]; see
+    /// [`AlphaGen`]'s doc comment for why it is still its own type.
+    fn alpha_gen(&self) -> AlphaGen {
+        gen_directive(
+            &self.directives,
+            "alphagen",
+            AlphaGen::None,
+            AlphaGen::Wave,
+            AlphaGen::Vertex,
+        )
+    }
+
+    /// Every `tcMod rotate`/`scroll` directive in this stage, in source order (M2.6, recon Q3).
+    /// `tcMod scale` is excluded (handled separately by [`Self::accumulated_uv_scale`]); a
+    /// malformed entry (wrong argument count, non-finite value) is skipped rather than rejecting
+    /// the whole stage, matching this parser's general "preserve what we can, on a directive we
+    /// choose not to model faithfully" posture.
+    fn dynamic_tcmod(&self) -> Vec<TcModEntry> {
+        let mut entries = Vec::new();
+        for directive in &self.directives {
+            if !is_word(&directive.name, "tcmod") {
+                continue;
+            }
+            match directive.arguments.as_slice() {
+                [kind, speed] if is_word(kind, "rotate") => {
+                    if let Ok(degrees_per_second) = speed.parse::<f32>() {
+                        if degrees_per_second.is_finite() {
+                            entries.push(TcModEntry::Rotate { degrees_per_second });
+                        }
+                    }
+                }
+                [kind, u, v] if is_word(kind, "scroll") => {
+                    if let (Ok(u), Ok(v)) = (u.parse::<f32>(), v.parse::<f32>()) {
+                        if u.is_finite() && v.is_finite() {
+                            entries.push(TcModEntry::Scroll { speed_uv: [u, v] });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        entries
+    }
+
+    /// `zbias`'s literal integer argument, copied verbatim (M2.6, recon Q4). `None` when absent or
+    /// unparsable.
+    fn zbias(&self) -> Option<i32> {
+        self.directives
+            .iter()
+            .find(|directive| is_word(&directive.name, "zbias"))
+            .and_then(|directive| directive.arguments.first())
+            .and_then(|argument| argument.parse::<i32>().ok())
     }
 
     /// The product of every `tcMod scale` directive in this stage, `[1.0, 1.0]` if none. Shared by
@@ -813,6 +985,53 @@ struct StageState {
     depth_write: bool,
     depth_equal: bool,
     depth_compare_unmodeled: bool,
+}
+
+/// Shared `rgbGen`/`alphaGen` argument parser (M2.6, recon Q1/Q2): both directives resolve to the
+/// same three shapes (`none`/`wave <func> <base> <amp> <phase> <freq>`/`vertex`), differing only
+/// in which concrete enum they produce. `wave`'s five arguments (the function name plus four
+/// numeric parameters) must all parse and be finite, or the whole directive falls back to `none`.
+fn gen_directive<T: Copy>(
+    directives: &[Directive],
+    name: &str,
+    none: T,
+    wave: fn(WaveSpec) -> T,
+    vertex: T,
+) -> T {
+    let Some(directive) = directives
+        .iter()
+        .find(|directive| is_word(&directive.name, name))
+    else {
+        return none;
+    };
+    match directive.arguments.as_slice() {
+        [kind] if is_word(kind, "vertex") => vertex,
+        [kind, func, base, amp, phase, freq] if is_word(kind, "wave") => {
+            let parsed = WaveFunc::parse(func).zip(
+                base.parse::<f32>()
+                    .ok()
+                    .zip(amp.parse::<f32>().ok())
+                    .zip(phase.parse::<f32>().ok().zip(freq.parse::<f32>().ok())),
+            );
+            match parsed {
+                Some((func, ((base, amp), (phase, freq))))
+                    if [base, amp, phase, freq].into_iter().all(f32::is_finite) =>
+                {
+                    wave(WaveSpec {
+                        func,
+                        params: WaveParams {
+                            base,
+                            amp,
+                            phase,
+                            freq,
+                        },
+                    })
+                }
+                _ => none,
+            }
+        }
+        _ => none,
+    }
 }
 
 fn parse_blend_factor(word: &str) -> Option<BlendFactor> {

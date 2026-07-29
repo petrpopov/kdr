@@ -40,6 +40,12 @@ struct DrawUniform {
     alpha_ref: f32,
     // Unused by this shader; present for the same layout-parity reason as `uv_scale`.
     lightmap_enable: f32,
+    // M2.6: see `base_texture.wgsl`'s identical field. Applied to the device-generated reflection
+    // UV rather than a stored vertex UV -- the shipped corpus does not combine `tcGen reflection`
+    // with a dynamic `tcMod`/wave `rgbGen`/`alphaGen`, so this is the identity/no-op default in
+    // every material observed, kept here only for uniform-layout parity and future-proofing.
+    tex_transform: mat4x4<f32>,
+    color_multiplier: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -81,13 +87,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     // The eye is the view-space origin, so `position_view` IS the eye-to-vertex vector already.
     let incident = safe_normalize(position_view);
     let reflected = reflect(incident, normal_view);
-    output.uv = reflected.xy;
+    output.uv = (draw.tex_transform * vec4<f32>(reflected.xy, 0.0, 1.0)).xy;
     return output;
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let sampled = textureSample(base_texture, base_sampler, input.uv);
+    var sampled = textureSample(base_texture, base_sampler, input.uv);
+    sampled = sampled * draw.color_multiplier;
     if (sampled.a <= draw.alpha_ref) {
         discard;
     }

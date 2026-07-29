@@ -670,8 +670,17 @@ fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_
     // dropped and now keep both of their real stages. `single_or_none` shrinks correspondingly
     // (692 -> 666, losing exactly those materials whose ONLY non-reflection stage previously made
     // them look single-stage).
-    assert_eq!(folded, 1879);
-    assert_eq!(general_multipass, 1058);
+    //
+    // M2.6 extends `folds_to_lightmap_pair` to also exclude a pair where either stage carries
+    // dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic `tcMod`, `zbias`) -- the folded
+    // fast path has nowhere to put a per-frame evaluation. Measured: 11 definitions that used to
+    // fold now have dynamic state on one of their two stages (e.g. a `rgbGen wave`/`tcMod
+    // rotate`-carrying base or lightmap stage), so `folded` drops again, 1879 -> 1868, and
+    // `general_multipass` grows by the same 11, 1058 -> 1069; `single_or_none` is unaffected (a
+    // single-stage animated material is a SEPARATE `scene.rs` routing decision, not something this
+    // corpus-wide `stage_list().stages.len()` classification observes).
+    assert_eq!(folded, 1868);
+    assert_eq!(general_multipass, 1069);
     assert_eq!(single_or_none, 666);
 }
 

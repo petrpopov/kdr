@@ -125,13 +125,17 @@ fn pipeline_permutation_label(draw: &kdgame::level::gpu::PreparedDraw) -> String
 }
 
 /// Render one level and return the RGBA pixels (row-major, top-left origin) plus the resulting
-/// [`GpuStats`], which reports the live pipeline-permutation count (Task B5).
+/// [`GpuStats`], which reports the live pipeline-permutation count (Task B5). `clock_seconds`
+/// pins M2.6's level animation clock to an exact, reproducible value -- this is the explicit API
+/// that keeps every existing (non-animation) capture deterministic while still letting the M2.6
+/// tests below capture the same level at two different clock values.
 fn render_level(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     prepared: &PreparedLevel,
     camera: &Camera,
     floors: FloorVisibility,
+    clock_seconds: f32,
 ) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
@@ -172,7 +176,7 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera, floors)
+        gpu.render(&mut frame, prepared, camera, floors, clock_seconds)
             .expect("render");
     }
 
@@ -283,7 +287,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
             None => scene.camera().clone(),
         };
-        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors);
+        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors, 0.0);
         let transparent_draws = prepared
             .draws
             .iter()
@@ -348,4 +352,98 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             distinct.len()
         );
     }
+}
+
+/// M2.6 determinism gate: the SAME prepared level, rendered twice with only
+/// [`GameScene::set_clock_seconds`] differing, must produce a different image -- proof that
+/// animated materials (`tcMod rotate`/`scroll`, `rgbGen`/`alphaGen wave`) actually change over
+/// time, not just that the plumbing compiles. `china_town` is the level the manual play-test
+/// specifically asked about (the rotating neon sign); its `.shader` also ships several other
+/// `tcMod rotate`+`scroll` combinations and `rgbGen wave` layers
+/// (`crates/kdgame/recon/ANIMATION-AND-COLOR.md`), so a full-frame diff is expected to be
+/// nonzero regardless of exactly which material the default camera pose happens to frame.
+#[test]
+fn animated_materials_actually_change_between_two_pinned_clock_values() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
+    if let Some(dir) = &capture_dir {
+        fs::create_dir_all(dir).expect("create capture dir");
+    }
+
+    let assets = Rc::new(Assets::new(base));
+    let level = "china_town";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    // Two explicit, reproducible clock values -- NOT real wall-clock time (that would make this
+    // test nondeterministic, exactly what the plan's determinism requirement forbids). `5.0`
+    // seconds is well past a full period of the dominant shipped `tcMod rotate`/`scroll` speeds
+    // and most `wave` periods (`SHADER-CORPUS-CENSUS.md` §8/§7's parameter ranges).
+    let clock_a = 0.0_f32;
+    let clock_b = 5.0_f32;
+    let (pixels_a, _) = render_level(
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        FloorVisibility::All,
+        clock_a,
+    );
+    let (pixels_b, _) = render_level(
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        FloorVisibility::All,
+        clock_b,
+    );
+
+    if let Some(dir) = &capture_dir {
+        write_png(&dir.join(format!("{level}_clock_{clock_a}.png")), &pixels_a);
+        write_png(&dir.join(format!("{level}_clock_{clock_b}.png")), &pixels_b);
+    }
+
+    let mut changed_pixels = 0usize;
+    let mut min_x = WIDTH;
+    let mut max_x = 0u32;
+    let mut min_y = HEIGHT;
+    let mut max_y = 0u32;
+    for (index, (a, b)) in pixels_a
+        .chunks_exact(4)
+        .zip(pixels_b.chunks_exact(4))
+        .enumerate()
+    {
+        if a != b {
+            changed_pixels += 1;
+            let index = index as u32;
+            let x = index % WIDTH;
+            let y = index / WIDTH;
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    }
+    println!(
+        "capture level={level} clock_a={clock_a} clock_b={clock_b} changed_pixels={changed_pixels} \
+         changed_bbox=({min_x},{min_y})-({max_x},{max_y})"
+    );
+    assert!(
+        changed_pixels > 0,
+        "{level}: rendering at clock={clock_a} and clock={clock_b} produced byte-identical \
+         images -- expected at least one animated material (tcMod rotate/scroll, rgbGen/alphaGen \
+         wave) to visibly differ"
+    );
 }

@@ -369,7 +369,8 @@ fn render_with_floors(
             width,
             height,
         };
-        gpu.render(&mut frame, prepared, camera, floors).unwrap();
+        gpu.render(&mut frame, prepared, camera, floors, 0.0)
+            .unwrap();
     }
     let bytes_per_row = 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1155,9 +1156,10 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
     // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes, since M2.5 Task 6 added its own
-    // view matrix alongside view-projection) and the 3-vertex fixture's vertex buffer
+    // view matrix alongside view-projection), `DrawUniform` (40 * 4 = 160 bytes, since M2.6 added
+    // `tex_transform`/`color_multiplier`), and the 3-vertex fixture's vertex buffer
     // (3 * size_of::<GpuVertex>() = 120 bytes), but not for the oversized cases below.
-    limits.max_buffer_size = 144;
+    limits.max_buffer_size = 176;
     let mut oversized_vertex = prepared.clone();
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
@@ -1183,8 +1185,7 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     let mut oversized_index = prepared.clone();
-    // 90 * size_of::<u16>() = 180 bytes, over the 144-byte limit above (60 indices, the old
-    // value, no longer exceeds it now that the limit itself grew for `CameraUniform`).
+    // 90 * size_of::<u16>() = 180 bytes, over the 176-byte limit above.
     Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 90];
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
@@ -1193,11 +1194,10 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
             ..
         })
     ));
-    // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, and
-    // `CameraUniform` (128 bytes, since M2.5 Task 6) is now the larger of the two, so any binding
-    // size small enough to reject `draw uniform` (80 bytes) also rejects `camera uniform` first --
-    // this now exercises the same `validate_uniform_buffer_limit` call via the uniform that
-    // actually trips it.
+    // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, unconditionally --
+    // a binding size of 79 rejects `CameraUniform` (128 bytes, since M2.5 Task 6) regardless of
+    // `DrawUniform`'s own size (160 bytes since M2.6, now actually the larger of the two), since
+    // the camera check runs first and returns immediately.
     limits = wgpu::Limits::downlevel_defaults();
     limits.max_uniform_buffer_binding_size = 79;
     assert!(matches!(
@@ -1271,7 +1271,7 @@ fn assert_resource_mismatch(
         height: 64,
     };
     assert!(matches!(
-        gpu.render(&mut frame, prepared, camera, FloorVisibility::All),
+        gpu.render(&mut frame, prepared, camera, FloorVisibility::All, 0.0),
         Err(kdgame::level::gpu::GpuError::ResourceMismatch)
     ));
 }
