@@ -225,8 +225,10 @@ Recon: `crates/kdgame/recon/MULTIPASS-AND-SKY.md`, `SHADER-CORPUS-CENSUS.md`,
   (after dropping any `tcGen reflection` stage, since Chunk 1 does not draw that layer -- see
   below) matches **2353 of 3603** shipped definitions; **558** need the general N-pass path; the
   remaining **692** resolve to 0-or-1 stages and use the untouched M2/M2.2 selected-stage path
-  unchanged. Across the full 32-map corpus's 7359 prepared draws: **4979 folded, 1316 general
-  multipass, 1064 single-or-none.** The folded materials keep rendering through the exact,
+  unchanged. **The following per-draw count supersedes this Chunk 1 snapshot:** a fresh current
+  32-map corpus run after Chunk 2, M2.6, and `0b89a57` prepares **7545 draws: 3836 folded, 2617
+  general multipass, and 1092 legacy single-or-none**. (The old 7359/4979/1316/1064 count was only
+  valid before those routing changes.) The folded materials keep rendering through the exact,
   unmodified `lightmap.wgsl` single-draw pipeline M2.1 shipped (only the gamma-space change above
   touches it); only the general-path materials gained real per-stage draws.
 - **`tcGen reflection` was skipped, not rendered, this chunk -- SUPERSEDED, see the M2.5 Chunk 2
@@ -241,13 +243,15 @@ Recon: `crates/kdgame/recon/MULTIPASS-AND-SKY.md`, `SHADER-CORPUS-CENSUS.md`,
   pane no longer seeded the depth buffer opaquely -- it blended translucently against whatever was
   behind it instead. Chunk 2 renders the reflection layer for real and stopped dropping it, which
   fixes both consequences (see below for the re-measured fold/general/single counts).
-- **Depth compare is `LessEqual`, not `Less` — a documented assumption, not a recon-confirmed
-  fact.** Design doc §2 requires this: every stage after the first has `ZWRITEENABLE` forced off but
-  still depth-TESTS against the SAME triangle's identical interpolated depth stage 0 just wrote, so
-  a strict `Less` would make it impossible for any later stage of one draw to ever pass. The D3D7
-  device default (`D3DRENDERSTATE_ZFUNC = D3DCMP_LESSEQUAL`) is consistent with this but was not
-  independently confirmed from the binary in this pass (`SHADER-RENDER-STATE.md` §5's own
-  UNRESOLVED item) -- flagged here per the plan's explicit instruction, and on the recon backlog.
+- **Depth compare is `LessEqual`, not `Less` — RECON-CONFIRMED (superseded the "documented
+  assumption" this bullet originally recorded).** Design doc §2 requires this: every stage after the
+  first has `ZWRITEENABLE` forced off but still depth-TESTS against the SAME triangle's identical
+  interpolated depth stage 0 just wrote, so a strict `Less` would make it impossible for any later
+  stage of one draw to ever pass. `recon/ANIMATION-AND-COLOR.md` Q5 later confirmed this directly
+  from the shader compiler's own back end (`sub_4B2E00` @ `0x4b2e00`): the per-stage
+  `D3DRENDERSTATE_ZFUNC` field takes `ZFUNC = 4 = D3DCMP_LESSEQUAL` on the `v22 == 0` branch --
+  depthFunc unspecified, the overwhelmingly common case in the corpus -- so `LessEqual` is the
+  engine's own default-when-unspecified value, not merely a D3D7-device-default analogy.
 - **Two-sampler clamp/wrap selection, not a pipeline permutation.** Each decoded texture now builds
   two GPU bind-group variants sharing one underlying texture (`gpu.rs`'s `GpuTexture::{wrap,
   clamp}_bind_group`); a `clampmap` stage picks the clamp variant at draw time. `folds_to_lightmap_pair`
@@ -474,6 +478,13 @@ the cube failed to close. Fixed; findings below.
   - **Not resolved, and not needed to be:** whether the ~14% "Reversed" minority's own *winding* or
     its *normals* is the authoring mistake. A per-asset polarity flag only needs the
     winding-vs-screen relationship (Fact 2's Cw/Ccw mapping), not which explanation is "true."
+  - **Known mirrored-placement divergence:** the per-asset vote is made in local space and
+    `effective_front_face` does not incorporate `sign(det(model))`. A mirrored placement therefore
+    reverses its on-screen winding, so a `MatchesBasis` asset can be culled from the wrong side.
+    `SHADER-RENDER-STATE.md` measured only 16 mirrored triangles out of 126236 placed-object
+    triangles, and its unresolved item 2 still asks whether the original flips cull for such
+    transforms. M2.7 now culls these draws, so this is a real but negligible-fidelity risk; no
+    speculative fix is applied until recon resolves the original behavior.
   - **Measured on the real corpus (per placed-object draw/piece, not per unique shared-mesh
     asset — see below for why the two numbers differ):** 5786 `Floor::Unassigned` draws across all
     32 maps (4148 `MatchesBasis`, 583 `Reversed`, 1055 `Ambiguous`); 126236 placed-object triangles

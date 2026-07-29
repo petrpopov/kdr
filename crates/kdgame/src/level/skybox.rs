@@ -286,8 +286,42 @@ fn face_piece(center: [f32; 3], half_extent: f32, face: &Face) -> RenderPiece {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const LEVELS_TXT_FIXTURE: &str = "level\tepisode\tLongshot\nh_house\t0\tshaders.sys/environment_new/down_city\nsuburbia\t1\tnone\n";
+
+    static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    /// A throwaway `Assets` overlay root carrying exactly one real file: the shader text
+    /// [`load_environment_shader`] itself reads through `Assets::environment_shader_bytes`
+    /// (unlike the rest of this module's tests, this one must exercise the real asset-reading
+    /// path, not just the in-memory directive logic, per the review finding below).
+    struct ShaderFixture {
+        base: std::path::PathBuf,
+    }
+
+    impl ShaderFixture {
+        fn new(environment: &str, contents: &str) -> Self {
+            let base = std::env::temp_dir().join(format!(
+                "kdr-skybox-shader-fixture-{}-{}",
+                std::process::id(),
+                NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            let path = base
+                .join("Data_unpacked/kdr_textures")
+                .join(format!("{environment}.shader"));
+            std::fs::create_dir_all(path.parent().expect("fixture parent"))
+                .expect("fixture parent dirs");
+            std::fs::write(&path, contents).expect("fixture shader file");
+            Self { base }
+        }
+    }
+
+    impl Drop for ShaderFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
 
     #[test]
     fn resolves_the_longshot_column_by_header_name_case_insensitive_level_match() {
@@ -408,24 +442,19 @@ mod tests {
 
     #[test]
     fn load_environment_shader_adds_nolightmap_only_when_absent() {
-        let assets = Assets::new(std::env::temp_dir().join("kdr-skybox-fixture-does-not-exist"));
-        // No mounted corpus is required for this assertion: it only exercises the in-memory
-        // directive-injection logic via a hand-built `ShaderFile`, mirroring what
-        // `load_environment_shader` does to a real parse result.
-        let mut shader = ShaderFile::parse(
+        // Review finding: this test used to re-implement `load_environment_shader`'s
+        // directive-injection loop inline against a hand-built `ShaderFile`, so it could not fail
+        // if the real function regressed. Exercise the real function end to end instead, through a
+        // real `Assets` overlay carrying exactly the shader text it reads.
+        let environment = "shaders.sys/environment_new/fixture_test";
+        let fixture = ShaderFixture::new(
+            environment,
             "env/front { cull back { clampmap textures.sys/env/front.tga } }\n\
              already_flagged { surfaceParam nolightmap { clampmap textures.sys/env/x.tga } }\n",
-        )
-        .expect("fixture parses");
-        for definition in &mut shader.definitions {
-            let already_unlit = definition.directives.iter().any(is_nolightmap_directive);
-            if !already_unlit {
-                definition.directives.push(Directive {
-                    name: "surfaceParam".to_owned(),
-                    arguments: vec!["nolightmap".to_owned()],
-                });
-            }
-        }
+        );
+        let assets = Assets::new(fixture.base.clone());
+        let shader = load_environment_shader(&assets, environment).expect("fixture shader loads");
+
         let front = shader.definition("env/front").unwrap();
         assert_eq!(
             front
@@ -445,8 +474,5 @@ mod tests {
             1,
             "an existing nolightmap flag must not be duplicated"
         );
-        // Keep `assets` alive/used so the fixture's constructor cost is visible in the test name's
-        // intent (a real `load_environment_shader` call needs one); avoids an unused-variable warning.
-        let _ = assets.base.as_os_str();
     }
 }

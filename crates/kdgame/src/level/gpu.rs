@@ -618,8 +618,10 @@ impl PreparedLevel {
     /// callers that build both halves from the same level data naturally satisfy this.
     ///
     /// # Errors
-    /// Whatever [`Self::validate`] returns for the combined result.
+    /// Any [`Self::validate`] error from either input or the combined result.
     pub fn merge(mut self, other: Self) -> Result<Self, GpuError> {
+        self.validate()?;
+        other.validate()?;
         let mut textures: Vec<DecodedTexture> = self.textures.to_vec();
         let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
         let mut index_of: BTreeMap<String, usize> = texture_keys
@@ -2877,9 +2879,12 @@ fn create_pipeline_variant(
     // Design doc §2: `LessEqual`, not `Less`. Multiple stages of one draw share identical
     // fragment depth (same triangle, same interpolated value); every stage after the first has
     // `ZWRITEENABLE` forced off but still depth-TESTS, so a plain `Less` compare would make it
-    // impossible for any later stage to ever pass against the depth stage 0 just wrote. This is a
-    // documented assumption (the D3D7 device default `D3DCMP_LESSEQUAL` is consistent but not
-    // recon-confirmed for this engine) -- see `oracle/KNOWN_DIVERGENCES.md`.
+    // impossible for any later stage to ever pass against the depth stage 0 just wrote.
+    // Recon-confirmed, not merely a documented assumption: `recon/ANIMATION-AND-COLOR.md` Q5 reads
+    // the shader compiler's own back end (`sub_4B2E00` @ `0x4b2e00`) setting the per-stage
+    // `D3DRENDERSTATE_ZFUNC` field -- `v22 == 0` (depthFunc unspecified, the overwhelmingly common
+    // case) takes `ZFUNC = 4 = D3DCMP_LESSEQUAL` directly, confirming `LessEqual` is the engine's own
+    // default-when-unspecified value, not just a D3D7-device-default guess.
     let depth_compare = if key.depth_equal {
         wgpu::CompareFunction::Equal
     } else {
@@ -3015,6 +3020,7 @@ fn create_blit_bind_group(
 mod tests {
     use super::*;
     use crate::level::assets::MipLevel;
+    use vis::algebra::{Matrix3, Point2, Point3};
 
     // --- Review finding: `mip_level_count` had no bound against what wgpu accepts for a given
     // texture's own dimensions (`bounded_mip_level_count`'s own doc comment). These are pure,
@@ -3072,6 +3078,111 @@ mod tests {
                 expected_height: 2,
                 ..
             }
+        ));
+    }
+
+    // --- Review finding: `a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_
+    // without_validation_errors` (`tests/gpu_smoke.rs`) only asserted "something rendered" and
+    // "no wgpu validation error" -- both hold identically whether `mip_upload_levels` actually
+    // preferred the shipped chain or (regressed to) always generating one, since a generated chain
+    // from a uniform-colour base renders and validates just as cleanly. These are direct,
+    // GPU-device-independent checks of what `mip_upload_levels` returns in each of its three cases.
+    // ---
+
+    #[test]
+    fn mip_upload_levels_prefers_shipped_mips_over_generating_when_present() {
+        let shipped = vec![
+            MipLevel {
+                width: 2,
+                height: 2,
+                rgba: vec![100u8; 2 * 2 * 4],
+            },
+            MipLevel {
+                width: 1,
+                height: 1,
+                rgba: vec![50u8; 4],
+            },
+        ];
+        let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+            .unwrap()
+            .with_shipped_mips(shipped.clone());
+        let levels = mip_upload_levels(&texture, false);
+        assert_eq!(levels.len(), shipped.len());
+        for (level, expected) in levels.iter().zip(shipped.iter()) {
+            assert_eq!(level.width, expected.width);
+            assert_eq!(level.height, expected.height);
+            assert_eq!(level.rgba, expected.rgba);
+        }
+    }
+
+    #[test]
+    fn mip_upload_levels_is_empty_when_nomipmap_even_with_shipped_mips_present() {
+        let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
+            .unwrap()
+            .with_shipped_mips(vec![MipLevel {
+                width: 2,
+                height: 2,
+                rgba: vec![100u8; 2 * 2 * 4],
+            }]);
+        assert!(mip_upload_levels(&texture, true).is_empty());
+    }
+
+    #[test]
+    fn mip_upload_levels_generates_a_chain_when_nothing_is_shipped() {
+        // A uniform-colour base's box-filtered mean is that same colour again, so this also
+        // confirms this is a GENERATED level (not, say, an empty/placeholder one): a shipped level
+        // in the paired "prefers shipped" test above is a different value (100/50) precisely so the
+        // two cases cannot be confused by a reader comparing them.
+        let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4]).unwrap();
+        assert!(texture.shipped_mips.is_empty());
+        let levels = mip_upload_levels(&texture, false);
+        assert_eq!(levels.len(), 2); // 4x4 -> 2x2 -> 1x1
+        assert_eq!((levels[0].width, levels[0].height), (2, 2));
+        assert!(levels[0].rgba.iter().all(|byte| *byte == 200));
+        assert_eq!((levels[1].width, levels[1].height), (1, 1));
+        assert!(levels[1].rgba.iter().all(|byte| *byte == 200));
+    }
+
+    #[test]
+    fn merge_rejects_an_invalid_other_texture_reference_without_panicking() {
+        let piece = RenderPiece {
+            name: "merge-reference".into(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv: Vec::new(),
+            indices: vec![0, 1, 2],
+            material_name: None,
+            world: Matrix3([
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ]),
+        };
+        let valid = PreparedLevel::from_pieces(
+            [(
+                piece,
+                "merge-reference",
+                DecodedTexture::checkerboard(),
+                [1.0, 1.0],
+                MaterialState::default(),
+                Floor::Unassigned,
+            )],
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap();
+        let mut invalid_other = valid.clone();
+        std::sync::Arc::make_mut(&mut invalid_other.draws)[0].texture = 1;
+
+        assert!(matches!(
+            valid.merge(invalid_other),
+            Err(GpuError::TextureReference {
+                texture: 1,
+                textures: 1,
+                ..
+            })
         ));
     }
 

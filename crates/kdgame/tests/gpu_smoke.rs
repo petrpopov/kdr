@@ -274,7 +274,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
         (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
         &mut gpu,
     );
-    assert!(first.iter().any(|pixel| *pixel != [7, 11, 19, 255]));
+    assert!(first.iter().any(|pixel| *pixel != [46, 59, 77, 255]));
     assert!(first.iter().any(|pixel| pixel[0] > 200 && pixel[1] < 80));
     let initial = gpu.stats();
     let second = render(

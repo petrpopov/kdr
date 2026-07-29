@@ -26,8 +26,8 @@ struct DrawUniform {
     // Unused by this shader; present so the Rust `DrawUniform` layout matches every other level
     // shader's (`base_texture.wgsl`/`lightmap.wgsl`).
     lightmap_enable: f32,
-    // M2.6: see `base_texture.wgsl`'s identical field for the doc comment. Applies to `lm_uv`
-    // here rather than `uv`, since this stage samples the atlas through the second UV set.
+    // Present only to keep the Rust `DrawUniform` layout shared with every other level shader.
+    // `$lightmap` stages use their atlas UVs verbatim: no shipped one carries a `tcMod`.
     tex_transform: mat4x4<f32>,
     color_multiplier: vec4<f32>,
 };
@@ -56,8 +56,8 @@ struct VertexOutput {
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     output.position = camera.view_projection * draw.model * vec4<f32>(input.position, 1.0);
-    let scaled_uv = input.lm_uv * draw.uv_scale;
-    output.lm_uv = (draw.tex_transform * vec4<f32>(scaled_uv, 0.0, 1.0)).xy;
+    // Match the folded `lightmap.wgsl` path: atlas UVs are never material-scaled/transformed.
+    output.lm_uv = input.lm_uv;
     return output;
 }
 

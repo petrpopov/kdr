@@ -93,6 +93,7 @@ pub(crate) fn vote_front_face_polarity(
                 + normal_at(usize::from(triangle[1]))[2]
                 + normal_at(usize::from(triangle[2]))[2],
         ];
+        // Keep the recon's binary vote: an exact perpendicular dot joins the non-negative bucket.
         if dot(n, mean_normal) < 0.0 {
             negative += 1;
         } else {

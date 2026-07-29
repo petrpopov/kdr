@@ -462,6 +462,19 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
 /// This does not assert a tight budget (frame cost is hardware-dependent and this is a measurement,
 /// not a portable gate) -- only that it stays far below any plausible frame budget, so a genuine
 /// regression (e.g. an accidental O(n^2) submission bug) would still fail loudly.
+///
+/// Review finding: even a generous 0.5s bound is still a wall-clock assertion, and this crate's own
+/// determinism rule for tests means it can flake on a loaded or emulated host regardless of how
+/// generous the bound is. `frame_submission_stats` (CPU-only, no `wgpu::Device`) gives a deterministic
+/// alternative for draw-call/pipeline/texture-switch *counts*, but those counts are a property of the
+/// level data and the (unchanged) batching logic, not of how much CPU work `render` actually performs
+/// per draw -- they would stay identical across a regression that made per-draw submission cost
+/// itself quadratic, which is exactly the class of bug this test exists to catch. So: keep the timing
+/// assertion (it is the only thing that actually measures that), but make it opt-in, the same way
+/// this crate already gates its other heavyweight checks behind an env var (`KDR_GAME_DIR`,
+/// `KDR_MAPS`, etc.) rather than running unconditionally in every default `cargo test`. The
+/// measurement itself (and its printed numbers) still runs and is still useful whenever the corpus is
+/// mounted; only the pass/fail assertion on wall-clock time requires explicitly opting in.
 #[test]
 fn heaviest_map_render_time_is_far_under_frame_budget() {
     let base = game_dir();
@@ -565,10 +578,20 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
     // catches a gross regression (e.g. a submission-cost blowup) without asserting a portable
     // frame-time target on unknown CI hardware. The observed numbers belong in the M2.7 report,
     // not in this assertion.
-    assert!(
-        mean.as_secs_f64() < 0.5,
-        "{level}: mean render() time {:.3}ms is unexpectedly high for {} draw calls",
-        mean.as_secs_f64() * 1000.0,
-        submission.draw_calls
-    );
+    //
+    // Opt-in (see this test's doc comment): the measurement above always runs and prints whenever
+    // the corpus is mounted, but the wall-clock assertion itself only fires when explicitly
+    // requested, so a loaded or emulated host running the default test suite cannot flake on it.
+    if std::env::var_os("KDR_ASSERT_FRAME_BUDGET").is_some() {
+        assert!(
+            mean.as_secs_f64() < 0.5,
+            "{level}: mean render() time {:.3}ms is unexpectedly high for {} draw calls",
+            mean.as_secs_f64() * 1000.0,
+            submission.draw_calls
+        );
+    } else {
+        eprintln!(
+            "skip: frame-budget assertion not enforced (set KDR_ASSERT_FRAME_BUDGET to enforce)"
+        );
+    }
 }
