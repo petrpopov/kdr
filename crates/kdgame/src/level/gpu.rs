@@ -146,6 +146,13 @@ pub enum GpuError {
         textures: usize,
     },
     ResourceMismatch,
+    /// A draw's cache key has no entry in [`GpuLevel::pipelines`] at render time. The invariant
+    /// this guards ("a pipeline was built for every draw's key at create/format-change time") holds
+    /// for every path in this module today; this is a defensive error rather than a panic because
+    /// the crate is data-path panic-free.
+    MissingPipeline {
+        draw: String,
+    },
     ZeroTargetSize,
     ArithmeticOverflow {
         resource: &'static str,
@@ -205,6 +212,10 @@ impl fmt::Display for GpuError {
             Self::ResourceMismatch => write!(
                 f,
                 "prepared level differs from the GPU resources created for it"
+            ),
+            Self::MissingPipeline { draw } => write!(
+                f,
+                "draw {draw:?} has no cached pipeline for its render-state key"
             ),
             Self::ZeroTargetSize => write!(f, "cannot render into a zero-sized target"),
             Self::ArithmeticOverflow { resource } => {
@@ -380,9 +391,12 @@ fn prepare_draw(
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
-    // Local-space centroid (mean vertex position), before `model` is applied. An empty piece has
-    // no vertices to average and is rejected below by the index/finite checks regardless, so the
-    // origin fallback here never reaches a real draw.
+    // Local-space centroid (mean vertex position), before `model` is applied. A piece with no
+    // vertices has none to average, so it falls back to the origin -- and unlike a non-empty piece
+    // with a bad index, this does NOT get rejected below: zero indices trivially satisfies both the
+    // multiple-of-3 check and the index-in-range check (there is nothing to be out of range), so an
+    // empty piece reaches a real (degenerate, zero-index) draw with an origin centroid. Harmless in
+    // practice -- an empty piece draws nothing -- but the fallback is reachable, not just defensive.
     let centroid = if piece.positions.is_empty() {
         [0.0, 0.0, 0.0]
     } else {
@@ -757,13 +771,34 @@ fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
     }
 }
 
-fn pipeline_key_for(state: &MaterialState, lightmapped: bool) -> PipelineKey {
+fn pipeline_key_for(state: &MaterialState, floor: Floor, lightmapped: bool) -> PipelineKey {
     PipelineKey {
         blend: pipeline_blend(state.blend),
-        cull: state.cull,
+        cull: effective_cull(state.cull, floor),
         depth_write: state.depth_write,
         depth_equal: state.depth_equal,
         lightmapped,
+    }
+}
+
+/// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement (M2.2 A1) covers only
+/// `general/basis` triangles -- [`Floor::Numbered`] draws -- and settles `front_face: Cw` there,
+/// decisively (98.46% one-sided). The same measurement re-run over placed-object geometry
+/// ([`Floor::Unassigned`]: static object instances and shared-mesh placements, per [`Floor`]'s own
+/// doc comment) comes out 80.4% / 19.4%, short of the plan's 90/10 gate. Grouping those triangles by
+/// the sign of their placement's model-matrix determinant (mirrored vs. not, see the recon doc's
+/// "Object geometry" section for the measurement) does not rescue it either: mirrored placements are
+/// a negligible sliver of all object triangles, and the *unmirrored* group alone still reproduces
+/// almost the same 82/18 split -- so there is no single winding, per-mirror or otherwise, this port
+/// can honestly apply to object geometry yet. Forcing `Cw` there would render roughly 1 in 5 object
+/// triangles (crates, furniture, foliage) inside-out. The honest, conservative choice: honor a
+/// material's `cull back`/`cull front` only on the geometry the measurement actually covers, and
+/// leave every [`Floor::Unassigned`] draw two-sided regardless of what its material says, until a
+/// later milestone re-measures winding per-mesh instead of per-corpus.
+fn effective_cull(cull: CullMode, floor: Floor) -> CullMode {
+    match floor {
+        Floor::Numbered(_) => cull,
+        Floor::Unassigned => CullMode::None,
     }
 }
 
@@ -841,7 +876,7 @@ impl GpuLevel {
         let keys: Vec<PipelineKey> = prepared
             .draws
             .iter()
-            .map(|draw| pipeline_key_for(&draw.state, lightmapped))
+            .map(|draw| pipeline_key_for(&draw.state, draw.floor, lightmapped))
             .collect();
         let pipelines = build_pipelines(
             frame.device,
@@ -1037,10 +1072,15 @@ impl GpuLevel {
         // buckets by `floors` first.
         for index in self.draw_order(prepared, camera, floors) {
             let draw = &self.draws[index];
-            let pipeline = self
-                .pipelines
-                .get(&draw.pipeline_key)
-                .expect("a pipeline was built for every draw's key at create/format-change time");
+            // Invariant: a pipeline was built for every draw's key at create/format-change time
+            // (`build_pipelines` is always fed `self.draws.iter().map(|draw| draw.pipeline_key)` or
+            // its `PreparedLevel`-derived equivalent). Holds today; returned as a [`GpuError`]
+            // rather than a panic/`expect` because this crate stays panic-free on data paths.
+            let Some(pipeline) = self.pipelines.get(&draw.pipeline_key) else {
+                return Err(GpuError::MissingPipeline {
+                    draw: prepared.draws[index].name.clone(),
+                });
+            };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &self.textures[draw.texture].bind_group, &[]);
             pass.set_bind_group(2, &draw.bind_group, &[]);
@@ -1343,7 +1383,7 @@ fn create_draw(
         _uniform: uniform,
         bind_group,
         texture: draw.texture,
-        pipeline_key: pipeline_key_for(&draw.state, lightmapped),
+        pipeline_key: pipeline_key_for(&draw.state, draw.floor, lightmapped),
         transparent: is_transparent(&draw.state),
         floor: draw.floor,
     })
@@ -1424,7 +1464,9 @@ fn build_pipelines(
 /// One `(blend, cull, depth_write, depth_compare)` permutation of the level base-texture pipeline
 /// (Task B5). Recon `SHADER-RENDER-STATE.md`'s corpus measurement settles `front_face: Cw` and the
 /// two-sided (`cull_mode: None`) default; `key.cull`/`key.blend` only diverge from that default for
-/// an explicit `cull back` or a real alpha blend.
+/// an explicit `cull back` or a real alpha blend on the geometry the measurement covers. `key.cull`
+/// arrives here already resolved by [`effective_cull`], which forces `CullMode::None` for
+/// [`Floor::Unassigned`] draws regardless of their material -- see its doc comment for why.
 fn create_pipeline_variant(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -1485,9 +1527,15 @@ fn create_pipeline_variant(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             // Settled by corpus measurement, not lore: `SHADER-RENDER-STATE.md`'s "Winding
-            // convention" section. A triangle viewed from its own stored-normal outward side is
-            // clockwise on screen in this port's actual camera/projection pipeline 99.998% of the
-            // time, so `Cw` is front-facing here regardless of any given material's `cull` value.
+            // convention" section -- but that measurement covers only `general/basis` triangles
+            // (98.46% one-sided there). A `general/basis` triangle viewed from its own stored-normal
+            // outward side is clockwise on screen in this port's actual camera/projection pipeline
+            // 99.998% of the time, so `Cw` is front-facing for that geometry. It is applied to every
+            // draw's pipeline uniformly (there is only one `front_face` per render pass), but
+            // `effective_cull` keeps it from doing anything to placed-object (`Floor::Unassigned`)
+            // draws -- their material's `cull` is forced off before it ever reaches `key.cull` here,
+            // since the same measurement re-run on that geometry misses the plan's 90/10 gate (see
+            // `effective_cull`'s doc comment).
             front_face: wgpu::FrontFace::Cw,
             cull_mode,
             ..Default::default()

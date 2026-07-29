@@ -458,3 +458,61 @@ therefore the front-facing winding for this renderer: pair it with `cull_mode: S
 for an explicit `cull back` material, matching the intent of "cull the far/away side, keep the
 visible outward side." (GPU-side wiring is M2.2 part B, not this task; recorded here for whoever
 implements it.)
+
+**Scope correction (post-M2.2 review): the measurement above covers only `general/basis`
+triangles.** M2.2's GPU wiring (`gpu.rs`) shipped citing this section as settling the winding
+question for every culled draw. It does not — `general/basis` is exactly the geometry
+`project_basis_geometry` tags [`Floor::Numbered`]; placed static objects and shared-mesh instances
+(`project_placed_objects`, tagged [`Floor::Unassigned`]) are a separate stream this section never
+measured, and across all 32 maps they are the majority of culled draws (583 `Numbered` vs. 1844
+`Unassigned` draws whose material says `cull back`).
+
+**Object geometry, same method, LOCAL space** (`cross(v1-v0, v2-v0)` dotted against the
+unnormalized mean of the three stored vertex normals, `degenerate_epsilon = 1e-6`, over every
+placed-object triangle in all 32 maps):
+
+| bucket | count | share |
+|---|---|---|
+| triangles | 134774 | 100% |
+| negative dot | 108335 | 80.4% |
+| positive dot | 26157 | 19.4% |
+| degenerate | 282 | 0.2% |
+
+80.4% one-sided — short of the plan's 90/10 gate the basis measurement cleared at 98.46%. Roughly
+1 in 5 object triangles (crates, furniture, foliage cards) would be culled from the wrong side under
+a single global `front_face: Cw` if `cull back`/`cull front` were honored on this geometry too.
+
+**Hypothesis tested: mirrored placements (negative-determinant model matrix) explain the gap.**
+Some placements could carry a mirroring transform (e.g. a negative scale used to flip a prop), which
+legitimately reverses screen-space winding for just that instance — in which case the fix would be a
+per-draw front face derived from the sign of `det(placement.world * piece.world)`, the same model
+matrix `prepare_draw` stores per draw. Tested directly (throwaway
+`crates/kdgame/examples/object_winding_by_determinant.rs`, run over all 32 maps and deleted after):
+every placed-object triangle, grouped by the sign of its own draw's model-matrix determinant, same
+LOCAL-space winding measurement within each group:
+
+| group | triangles | negative | positive | degenerate |
+|---|---|---|---|---|
+| `det(model) > 0` (unmirrored) | 126220 | 103285 (81.83%) | 22759 (18.03%) | 176 |
+| `det(model) < 0` (mirrored) | 16 | 16 (100.00%) | 0 (0.00%) | 0 |
+
+(This re-run's total, 126236, differs from the 134774 above — both are honest counts, just not from
+the same code path: this probe rebuilds `RenderPiece`s directly from `LevelDocument`/`Mesh::
+render_mesh`/`mat_mul`, the earlier number came from the assembled scene. Neither changes the
+conclusion below — the ratio matches, 81.83%/18.03% vs. 80.4%/19.4%.)
+
+**Hypothesis rejected.** Mirrored placements are a negligible sliver (16 of ~126k triangles) — nowhere
+near enough to be *causing* the 19% figure — and the unmirrored group alone still reproduces almost
+the exact same skewed split (81.83%/18.03%) as the aggregate. So this is not "one bad sign flips a
+minority of triangles the wrong way"; the disagreement is spread through the ordinary, unmirrored
+object corpus itself (most likely: authoring inconsistency in the shared-mesh library across ~2956
+placements/5786 pieces, not a transform bug this port could correct by flipping a front face).
+
+**Decision:** do not apply `cull back`/`cull front` to placed-object ([`Floor::Unassigned`])
+geometry at all, mirrored or not — there is no single winding, or per-mirror winding, this port can
+honestly derive for it yet. `gpu.rs`'s `effective_cull` forces `CullMode::None` for every
+`Floor::Unassigned` draw regardless of what its material specifies, while `Floor::Numbered`
+(`general/basis`) draws keep honoring the material's `cull` as before. Revisit only after a future
+milestone re-measures winding per shared-mesh asset (not per whole corpus) — the aggregate number
+here says nothing about whether any *individual* mesh is one-sided; it is only known to be
+inconsistent in bulk.

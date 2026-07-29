@@ -1,7 +1,7 @@
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{Floor, FloorVisibility, GpuLevel, GpuVertex, PreparedLevel};
-use kdgame::level::shader::{BlendMode, CullMode, MaterialState};
+use kdgame::level::shader::{BlendMode, CullMode, MaterialState, UnmodeledDirectives};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
 use vis::algebra::{Matrix3, Point2, Point3};
@@ -27,6 +27,7 @@ fn opaque_state() -> MaterialState {
         lightmapped: true,
         trans: false,
         nonsolid: false,
+        unmodeled: UnmodeledDirectives::default(),
     }
 }
 
@@ -1346,5 +1347,112 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     assert!(
         lit_texel[2] > base[2],
         "a lightmap value above 128 must brighten"
+    );
+}
+
+// --- Cull-winding review fix: `effective_cull` scopes `cull back`/`cull front` to `general/basis`
+// (`Floor::Numbered`) geometry, the only stream `SHADER-RENDER-STATE.md`'s winding-convention
+// measurement actually covers, and forces placed-object (`Floor::Unassigned`) draws two-sided
+// regardless of their material's `cull` value. ---
+
+#[test]
+fn effective_cull_keeps_placed_object_geometry_two_sided_while_basis_still_culls() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let triangle = |indices: [u16; 3]| RenderPiece {
+        name: "winding".into(),
+        positions: vec![
+            Point3([-0.8, 0.0, -0.4]),
+            Point3([0.8, 0.0, -0.4]),
+            Point3([0.0, 0.0, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: indices.to_vec(),
+        material_name: Some("winding".into()),
+        world: identity(),
+    };
+    let white = DecodedTexture::new(1, 1, vec![255, 255, 255, 255]).unwrap();
+    let cull_back_state = MaterialState {
+        cull: CullMode::Back,
+        ..opaque_state()
+    };
+    let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
+    let camera = test_camera(&bounds);
+    let center_pixel = 32 * 64 + 32;
+    // Pixel (0, 0) never lands inside the fixture triangle at any camera pose this test uses, so
+    // it is always the render pass's clear/background color -- read per-image rather than assumed
+    // as a hardcoded constant, since the exact clear byte value is a render-target/backend detail
+    // this fix does not touch.
+    let background_pixel = 0;
+
+    // Returns whether the triangle actually rendered at `center_pixel` (its color differs from the
+    // image's own background), for this `indices` winding order and `floor` tag.
+    let visible = |indices: [u16; 3], floor: Floor| -> bool {
+        let prepared = PreparedLevel::from_pieces(
+            [(
+                triangle(indices),
+                "winding.tga",
+                white.clone(),
+                [1.0, 1.0],
+                cull_back_state,
+                floor,
+            )],
+            bounds,
+        )
+        .unwrap();
+        let mut gpu = create_gpu(
+            &device,
+            &queue,
+            &prepared,
+            64,
+            64,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let image = render(
+            &device,
+            &queue,
+            &prepared,
+            &camera,
+            (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+            &mut gpu,
+        );
+        image[center_pixel] != image[background_pixel]
+    };
+
+    // Step 1: empirically determine which index order is front-facing under `cull back` on
+    // `Floor::Numbered` (the geometry the measurement covers), rather than assuming CW/CCW -- this
+    // keeps the test correct even if the camera or winding convention changes later.
+    let forward_visible = visible([0, 1, 2], Floor::Numbered(1));
+    let reversed_visible = visible([0, 2, 1], Floor::Numbered(1));
+    assert_ne!(
+        forward_visible, reversed_visible,
+        "exactly one winding must be front-facing under `cull back`"
+    );
+    let (front, back) = if forward_visible {
+        ([0u16, 1, 2], [0u16, 2, 1])
+    } else {
+        ([0u16, 2, 1], [0u16, 1, 2])
+    };
+
+    // Regression: `general/basis` (`Floor::Numbered`) keeps honoring `cull back` exactly as before.
+    assert!(
+        visible(front, Floor::Numbered(1)),
+        "front-facing basis geometry must still render under `cull back`"
+    );
+    assert!(
+        !visible(back, Floor::Numbered(1)),
+        "back-facing basis geometry must still be culled"
+    );
+
+    // The fix under test: the SAME back-facing winding, tagged `Floor::Unassigned` (placed-object
+    // geometry `SHADER-RENDER-STATE.md`'s corpus measurement never covered), must render anyway.
+    assert!(
+        visible(back, Floor::Unassigned),
+        "placed-object (Floor::Unassigned) geometry must stay two-sided even when its material \
+         says `cull back`"
     );
 }

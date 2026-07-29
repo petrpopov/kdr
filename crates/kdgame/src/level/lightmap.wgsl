@@ -14,9 +14,10 @@
 // them back to gamma, does the engine's arithmetic, and converts the result back to linear for the
 // sRGB render target to re-encode.
 //
-// File UVs use the engine's bottom-left origin and are flipped to top-left once on the CPU while
-// building GpuVertex; this shader deliberately performs no flip. Only the base UV is scaled by the
-// material's uv_scale: the lightmap stage carries no tcMod/tcGen in any shipped shader.
+// File UVs already use a top-left origin, matching both the decoded texture's row order and the GPU
+// convention (see `gpu.rs`'s module doc comment for the corpus measurement behind that), so this
+// shader deliberately performs no flip. Only the base UV is scaled by the material's uv_scale: the
+// lightmap stage carries no tcMod/tcGen in any shipped shader.
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
