@@ -6,11 +6,12 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
-use super::shader::MaterialState;
+use super::shader::{BlendFactor, BlendMode, CullMode, MaterialState};
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
 use skin_ui::scene::GpuFrame;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use vis_mesh::geometry::Obb3;
@@ -44,10 +45,13 @@ pub struct PreparedDraw {
     /// Engine row-matrix transformed numerically into glam's column-matrix array.
     pub model: [f32; 16],
     pub uv_scale: [f32; 2],
-    /// The selected material's blend/cull/alpha-test/depth/surface-flag state (M2.2). Not yet
-    /// consumed by the single fixed pipeline this file builds; carried through so the M2.2 GPU
-    /// milestone can key a pipeline cache on it without another pass over `scene.rs`.
+    /// The selected material's blend/cull/alpha-test/depth/surface-flag state (M2.2), consumed by
+    /// [`GpuLevel`] to key its pipeline cache and derive per-draw uniforms.
     pub state: MaterialState,
+    /// Mean of the piece's local-space (pre-`model`) vertex positions, computed once here.
+    /// [`GpuLevel::render`] transforms it by `model` every frame to sort the transparent bucket
+    /// back-to-front against the current camera position (design doc §6/Task B6).
+    pub centroid: [f32; 3],
 }
 
 /// GPU-independent level data, safe to prepare before a device exists.
@@ -329,6 +333,21 @@ fn prepare_draw(
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
+    // Local-space centroid (mean vertex position), before `model` is applied. An empty piece has
+    // no vertices to average and is rejected below by the index/finite checks regardless, so the
+    // origin fallback here never reaches a real draw.
+    let centroid = if piece.positions.is_empty() {
+        [0.0, 0.0, 0.0]
+    } else {
+        let mut sum = [0.0_f32; 3];
+        for position in &piece.positions {
+            for (axis, value) in position.0.iter().enumerate() {
+                sum[axis] += *value;
+            }
+        }
+        let count = piece.positions.len() as f32;
+        [sum[0] / count, sum[1] / count, sum[2] / count]
+    };
     let mut vertices = Vec::with_capacity(piece.positions.len());
     for (vertex, position) in piece.positions.iter().enumerate() {
         let position = position.0;
@@ -392,6 +411,7 @@ fn prepare_draw(
         model,
         uv_scale,
         state,
+        centroid,
     })
 }
 
@@ -617,7 +637,13 @@ struct CameraUniform {
 struct DrawUniform {
     model: [f32; 16],
     uv_scale: [f32; 2],
-    padding: [f32; 2],
+    /// Fragment discards when `alpha <= alpha_ref`; `-1.0` disables the test (design doc §3).
+    alpha_ref: f32,
+    /// `1.0` multiplies in the sampled lightmap texel as before; `0.0` substitutes the neutral
+    /// gamma-space value `0.5` instead, which the lightmap shader's `base * light * 2` formula
+    /// reproduces as exactly `base` (design doc §4 -- a `nolightmap` material without a second
+    /// pipeline permutation). Ignored by the non-lightmapped pipeline.
+    lightmap_enable: f32,
 }
 
 struct GpuDraw {
@@ -627,6 +653,12 @@ struct GpuDraw {
     _uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     texture: usize,
+    /// Precomputed once from the draw's [`MaterialState`] (Task B5); looked up in
+    /// [`GpuLevel::pipelines`] every frame instead of recomputed.
+    pipeline_key: PipelineKey,
+    /// Whether this draw belongs in the back-to-front transparent pass rather than the
+    /// material-grouped opaque pass (Task B6): a real alpha blend, or `surfaceparam trans`.
+    transparent: bool,
 }
 struct GpuTexture {
     _texture: wgpu::Texture,
@@ -637,13 +669,86 @@ struct Depth {
     view: wgpu::TextureView,
 }
 
+/// The subset of [`MaterialState`] that actually changes the `wgpu::RenderPipeline` (Task B5).
+/// `alpha_test` is a per-draw uniform, not a pipeline permutation (design doc §3); `trans` and
+/// `nonsolid` never reach the GPU. Folds [`BlendMode::ModulateOpaqueFallback`] into
+/// [`PipelineBlend::Opaque`] since M2.2 draws it opaque (design doc §2's deliberate exception).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct PipelineKey {
+    blend: PipelineBlend,
+    cull: CullMode,
+    depth_write: bool,
+    depth_equal: bool,
+    /// The level-wide lightmap-atlas toggle that already selected between `base_texture.wgsl` and
+    /// `lightmap.wgsl` pre-M2.2 (`Layouts::new`'s `lightmapped` flag); constant for one [`GpuLevel`]
+    /// but kept in the key per the design doc so the cache stays correct if that ever changes.
+    lightmapped: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PipelineBlend {
+    Opaque,
+    Blend {
+        source: BlendFactor,
+        destination: BlendFactor,
+    },
+}
+
+fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
+    match mode {
+        BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => PipelineBlend::Opaque,
+        BlendMode::Blend {
+            source,
+            destination,
+        } => PipelineBlend::Blend {
+            source,
+            destination,
+        },
+    }
+}
+
+fn pipeline_key_for(state: &MaterialState, lightmapped: bool) -> PipelineKey {
+    PipelineKey {
+        blend: pipeline_blend(state.blend),
+        cull: state.cull,
+        depth_write: state.depth_write,
+        depth_equal: state.depth_equal,
+        lightmapped,
+    }
+}
+
+/// Task B6: the transparent (back-to-front) bucket is a real alpha blend or an explicit
+/// `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] renders opaque this milestone and
+/// stays in the material-grouped opaque bucket.
+fn is_transparent(state: &MaterialState) -> bool {
+    matches!(state.blend, BlendMode::Blend { .. }) || state.trans
+}
+
+fn wgpu_blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
+    match factor {
+        BlendFactor::One => wgpu::BlendFactor::One,
+        BlendFactor::Zero => wgpu::BlendFactor::Zero,
+        BlendFactor::SrcColor => wgpu::BlendFactor::Src,
+        BlendFactor::InvSrcColor => wgpu::BlendFactor::OneMinusSrc,
+        BlendFactor::SrcAlpha => wgpu::BlendFactor::SrcAlpha,
+        BlendFactor::InvSrcAlpha => wgpu::BlendFactor::OneMinusSrcAlpha,
+        BlendFactor::DstColor => wgpu::BlendFactor::Dst,
+        BlendFactor::InvDstColor => wgpu::BlendFactor::OneMinusDst,
+    }
+}
+
 /// Observable IDs used by the hermetic recreation smoke test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpuStats {
     pub buffers_generation: u64,
     pub textures_generation: u64,
     pub depth_generation: u64,
+    /// Counts whole-cache invalidations (surface format changes), not individual pipelines --
+    /// mirrors the pre-M2.2 single-slot semantics this stat had before the cache existed.
     pub pipeline_generation: u64,
+    /// Distinct `(blend, cull, depth_write, depth_compare, lightmapped)` permutations currently
+    /// built for this level (Task B5). Recon `SHADER-RENDER-STATE.md` predicts well under a dozen.
+    pub live_pipelines: u64,
 }
 
 /// Device-owned resources for one immutable [`PreparedLevel`].
@@ -651,11 +756,15 @@ pub struct GpuLevel {
     format: wgpu::TextureFormat,
     depth_size: (u32, u32),
     depth: Depth,
-    pipeline: wgpu::RenderPipeline,
-    /// Whether `pipeline` is the multiply variant; recreating on a format change must preserve it.
+    /// One compiled module for the level's whole lifetime; every pipeline permutation reuses it.
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    /// Keyed by the per-draw render state (Task B5); rebuilt wholesale on a format change exactly
+    /// like the pre-M2.2 single-slot cache did.
+    pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    /// Whether the level has a lightmap atlas; recreating on a format change must preserve it.
     lightmapped: bool,
     _lightmap: Option<wgpu::Texture>,
-    layouts: Layouts,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     draws: Vec<GpuDraw>,
@@ -673,7 +782,20 @@ impl GpuLevel {
         validate_gpu_requirements(prepared, frame.width, frame.height, &limits)?;
         let lightmapped = prepared.lightmap.is_some();
         let layouts = Layouts::new(frame.device, lightmapped);
-        let pipeline = create_pipeline(frame.device, frame.format, &layouts, lightmapped);
+        let shader = create_shader_module(frame.device, lightmapped);
+        let pipeline_layout = create_pipeline_layout(frame.device, &layouts);
+        let keys: Vec<PipelineKey> = prepared
+            .draws
+            .iter()
+            .map(|draw| pipeline_key_for(&draw.state, lightmapped))
+            .collect();
+        let pipelines = build_pipelines(
+            frame.device,
+            frame.format,
+            &shader,
+            &pipeline_layout,
+            keys.iter().copied(),
+        );
         let depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
         let sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level repeat sampler"),
@@ -743,16 +865,18 @@ impl GpuLevel {
         let draws = prepared
             .draws
             .iter()
-            .map(|draw| create_draw(frame.device, draw, &layouts.draw, &limits))
+            .map(|draw| create_draw(frame.device, draw, &layouts.draw, &limits, lightmapped))
             .collect::<Result<Vec<_>, _>>()?;
+        let live_pipelines = pipelines.len() as u64;
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
             depth,
-            pipeline,
+            shader,
+            pipeline_layout,
+            pipelines,
             lightmapped,
             _lightmap: lightmap_texture,
-            layouts,
             camera_buffer,
             camera_bind_group,
             draws,
@@ -766,6 +890,7 @@ impl GpuLevel {
                 textures_generation: 1,
                 depth_generation: 1,
                 pipeline_generation: 1,
+                live_pipelines,
             },
         })
     }
@@ -794,11 +919,21 @@ impl GpuLevel {
             self.stats.depth_generation = self.stats.depth_generation.saturating_add(1);
         }
         if self.format != frame.format {
-            self.pipeline =
-                create_pipeline(frame.device, frame.format, &self.layouts, self.lightmapped);
-            // The cached layouts are reused, so every existing bind group stays compatible.
+            // Every pipeline permutation is keyed off the surface format, so a format change
+            // invalidates the whole cache at once, exactly like the pre-M2.2 single-slot cache did.
+            // The cached layouts/shader/pipeline_layout are reused, so every existing bind group
+            // stays compatible.
+            let keys: Vec<PipelineKey> = self.draws.iter().map(|draw| draw.pipeline_key).collect();
+            self.pipelines = build_pipelines(
+                frame.device,
+                frame.format,
+                &self.shader,
+                &self.pipeline_layout,
+                keys.into_iter(),
+            );
             self.format = frame.format;
             self.stats.pipeline_generation = self.stats.pipeline_generation.saturating_add(1);
+            self.stats.live_pipelines = self.pipelines.len() as u64;
         }
         let aspect = frame.width as f32 / frame.height as f32;
         frame.queue.write_buffer(
@@ -831,9 +966,17 @@ impl GpuLevel {
                 occlusion_query_set: None,
                 timestamp_writes: None,
             });
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        for draw in &self.draws {
+        // Task B6: opaque draws first in the existing material-grouped order, then the
+        // transparent bucket sorted back-to-front by distance from the camera to the draw's
+        // world-space centroid, recomputed every frame since the camera moves.
+        for index in self.draw_order(prepared, camera) {
+            let draw = &self.draws[index];
+            let pipeline = self
+                .pipelines
+                .get(&draw.pipeline_key)
+                .expect("a pipeline was built for every draw's key at create/format-change time");
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &self.textures[draw.texture].bind_group, &[]);
             pass.set_bind_group(2, &draw.bind_group, &[]);
             pass.set_vertex_buffer(0, draw.vertex.slice(..));
@@ -845,6 +988,30 @@ impl GpuLevel {
     #[must_use]
     pub const fn stats(&self) -> GpuStats {
         self.stats
+    }
+
+    /// Opaque draw indices in their existing material-grouped order, followed by the transparent
+    /// bucket's indices sorted farthest-from-camera first (Task B6). `prepared.draws` is guaranteed
+    /// index-parallel to `self.draws` by the `Arc::ptr_eq` identity check earlier in `render`.
+    fn draw_order(&self, prepared: &PreparedLevel, camera: &Camera) -> Vec<usize> {
+        let mut opaque = Vec::with_capacity(self.draws.len());
+        let mut transparent: Vec<(usize, f32)> = Vec::new();
+        let camera_position = camera.position();
+        for (index, draw) in self.draws.iter().enumerate() {
+            if draw.transparent {
+                let model = Mat4::from_cols_array(&prepared.draws[index].model);
+                let centroid = Vec3::from_array(prepared.draws[index].centroid);
+                let world_centroid = model.transform_point3(centroid);
+                transparent.push((index, world_centroid.distance_squared(camera_position)));
+            } else {
+                opaque.push(index);
+            }
+        }
+        // Farthest first: every distance is a squared Euclidean norm of finite, validated
+        // coordinates, so it is never NaN and `total_cmp` is exact and total here.
+        transparent.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        opaque.extend(transparent.into_iter().map(|(index, _)| index));
+        opaque
     }
 }
 
@@ -870,9 +1037,10 @@ impl Layouts {
             label: Some("level texture layout"),
             entries: &texture_entries,
         });
+        // M2.2: the fragment shader now also reads `draw.alpha_ref`/`draw.lightmap_enable`.
         let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level draw layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         Self {
             camera,
@@ -1046,6 +1214,7 @@ fn create_draw(
     draw: &PreparedDraw,
     layout: &wgpu::BindGroupLayout,
     limits: &wgpu::Limits,
+    lightmapped: bool,
 ) -> Result<GpuDraw, GpuError> {
     validate_draw_for_limits(draw, limits)?;
     let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1063,7 +1232,11 @@ fn create_draw(
         contents: bytemuck::bytes_of(&DrawUniform {
             model: draw.model,
             uv_scale: draw.uv_scale,
-            padding: [0.0; 2],
+            // Design doc §3: no alphaFunc, or an unmodeled spelling, disables the discard.
+            alpha_ref: draw.state.alpha_test.unwrap_or(-1.0),
+            // Design doc §4: `nolightmap` feeds the neutral gamma-space value instead of adding a
+            // second pipeline permutation. Ignored by the non-lightmapped pipeline's shader.
+            lightmap_enable: if draw.state.lightmapped { 1.0 } else { 0.0 },
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
@@ -1082,6 +1255,8 @@ fn create_draw(
         _uniform: uniform,
         bind_group,
         texture: draw.texture,
+        pipeline_key: pipeline_key_for(&draw.state, lightmapped),
+        transparent: is_transparent(&draw.state),
     })
 }
 fn create_depth(
@@ -1120,30 +1295,86 @@ fn create_depth(
         view,
     })
 }
-fn create_pipeline(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    layouts: &Layouts,
-    lightmapped: bool,
-) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+fn create_shader_module(device: &wgpu::Device, lightmapped: bool) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("level base texture"),
         source: wgpu::ShaderSource::Wgsl(if lightmapped {
             include_str!("lightmap.wgsl").into()
         } else {
             include_str!("base_texture.wgsl").into()
         }),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    })
+}
+
+fn create_pipeline_layout(device: &wgpu::Device, layouts: &Layouts) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("level base texture"),
         bind_group_layouts: &[&layouts.camera, &layouts.texture, &layouts.draw],
         push_constant_ranges: &[],
-    });
+    })
+}
+
+/// Builds one pipeline per distinct key in `keys`, deduplicating (Task B5). Called both at
+/// [`GpuLevel::create`] and again, wholesale, whenever the surface format changes.
+fn build_pipelines(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+    keys: impl Iterator<Item = PipelineKey>,
+) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+    let mut pipelines = HashMap::new();
+    for key in keys {
+        pipelines.entry(key).or_insert_with(|| {
+            create_pipeline_variant(device, format, shader, pipeline_layout, key)
+        });
+    }
+    pipelines
+}
+
+/// One `(blend, cull, depth_write, depth_compare)` permutation of the level base-texture pipeline
+/// (Task B5). Recon `SHADER-RENDER-STATE.md`'s corpus measurement settles `front_face: Cw` and the
+/// two-sided (`cull_mode: None`) default; `key.cull`/`key.blend` only diverge from that default for
+/// an explicit `cull back` or a real alpha blend.
+fn create_pipeline_variant(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+    key: PipelineKey,
+) -> wgpu::RenderPipeline {
+    let blend = match key.blend {
+        PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
+        PipelineBlend::Blend {
+            source,
+            destination,
+        } => {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu_blend_factor(source),
+                dst_factor: wgpu_blend_factor(destination),
+                operation: wgpu::BlendOperation::Add,
+            };
+            Some(wgpu::BlendState {
+                color: component,
+                alpha: component,
+            })
+        }
+    };
+    let cull_mode = match key.cull {
+        CullMode::None => None,
+        CullMode::Back => Some(wgpu::Face::Back),
+        CullMode::Front => Some(wgpu::Face::Front),
+    };
+    let depth_compare = if key.depth_equal {
+        wgpu::CompareFunction::Equal
+    } else {
+        wgpu::CompareFunction::Less
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("level base texture"),
-        layout: Some(&layout),
+        layout: Some(pipeline_layout),
         vertex: wgpu::VertexState {
-            module: &shader,
+            module: shader,
             entry_point: "vs_main",
             buffers: &[wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVertex>() as u64,
@@ -1153,24 +1384,29 @@ fn create_pipeline(
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
+            module: shader,
             entry_point: "fs_main",
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::REPLACE),
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: Default::default(),
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
+            // Settled by corpus measurement, not lore: `SHADER-RENDER-STATE.md`'s "Winding
+            // convention" section. A triangle viewed from its own stored-normal outward side is
+            // clockwise on screen in this port's actual camera/projection pipeline 99.998% of the
+            // time, so `Cw` is front-facing here regardless of any given material's `cull` value.
+            front_face: wgpu::FrontFace::Cw,
+            cull_mode,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: key.depth_write,
+            depth_compare,
             stencil: Default::default(),
             bias: Default::default(),
         }),

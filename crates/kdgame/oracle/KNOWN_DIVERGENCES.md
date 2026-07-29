@@ -95,9 +95,53 @@ and a few differ only by a suffix or subdirectory (`Graffity_1s.tga`,
 against 19 `.dds` — so this is a small bounded tail, not a format migration.
 Needs a DDS decoder plus a resolution fallback.
 
+## M2.2 per-material draw state — completed, with these findings
+
+The original is a **real Direct3D7 fixed-function device**, not a software rasterizer (recon
+`SHADER-RENDER-STATE.md`; this also corrects `recon/RECON.md` §1, fixed alongside this milestone).
+`MaterialState` (blend/cull/alpha-test/depth/surfaceparam flags) is now extracted per material and
+consumed by a pipeline cache keyed on `(blend, cull, depth_write, depth_compare, lightmapped)`
+(`gpu.rs`); opaque draws render first in material-grouped order, then the transparent bucket sorted
+back-to-front by camera distance. Measured live on the three captured maps: 4 permutations
+(h_house), 6 (cityhall), 8 (china_town) — well under the dozen the corpus histogram predicted.
+
+- **Winding convention settled by corpus measurement, not lore.** `wgpu::FrontFace::Cw` is the
+  front-facing winding for this renderer (98.46% of 331150 basis triangles across all 32 maps wind
+  clockwise viewed from their own stored outward normal; confirmed by an empirical NDC projection
+  check through the port's actual camera, 99.998% of 253253 evaluated triangles). See
+  `SHADER-RENDER-STATE.md`'s "Winding convention" section for the full measurement.
+- **Unspecified `depthWrite` default is an assumption, not a recovered fact.** The engine's true
+  default for a material that omits `depthWrite` entirely was not found in recon (§5,
+  `sub_4B36B0`'s stage-0 field `this+74` is never observed being initialized). The port assumes
+  **on** for an opaque (`one zero` / absent / modulate-fallback) selected stage and **off** for any
+  other blend, with an explicit `depthwrite` directive always forcing it on. 387 of 3603 shipped
+  materials (10.7%) have `depth_write=false` under this assumption.
+- **`blendfunc add` shorthand is an unverified analogy, not a recon fact.** Only `blendfunc blend`
+  was confirmed against a hardcoded fixed-function call site (`sub_48D910`/`sub_4F4880`, §2); `add`
+  ⇒ `(one, one)` is assumed by Quake3-family convention and affects exactly **1** shipped material
+  (`tuchi`, `spaceport.shader`/`spaceport_temp.shader`). `filter`/`modulate2x` have zero shipped
+  occurrences and are not modeled at all (fall through to opaque like any unrecognized spelling).
+- **Transparent back-to-front sort order is the port's own choice, not a recovered fact.** No
+  translucent-surface sort/comparator was found anywhere in the exe (§7) — draw-order code was
+  searched for and not located, so the original may not sort at all, may rely on a fixed material
+  order, or may do something else entirely. Back-to-front by camera-to-centroid distance is simply
+  the only ordering that is correct for the alpha-blend modes present, so the port does that and
+  documents it as a port decision rather than a faithfulness claim.
+- **Modulate-family (`dst_color …`) blend is a deliberate opaque-rendering fallback, not faithful
+  multipass.** 2 of 3603 shipped materials select a `dst_color` source stage because they have no
+  `one zero` stage to draw instead (a multipass material whose earlier stages this milestone does
+  not draw); blending that stage against the bare background would be strictly wrong, so it renders
+  **opaque** instead and is counted (`BlendMode::ModulateOpaqueFallback`) rather than hidden. True
+  multipass drawing is deferred to M2.5.
+- **`zbias` is a recon-confirmed engine keyword (`D3DRENDERSTATE_ZBIAS=47`, recon §8) that never
+  appears in any of the 45 shipped `.shader` files.** Recorded for completeness; out of scope for
+  the port until shipped data actually uses it.
+- **`nonsolid`** (31 of 3603 materials) is recorded on `MaterialState` and read by nothing yet — a
+  trace/collision flag, not a render flag (recon §6 could not establish its original consumer
+  either). Left unwired rather than guessed at; revisit if `trace.rs` gains material identity at
+  the point it tests a face.
+
 ## M2 static-level renderer boundaries
-- **Opaque, two-sided depth-tested draw state.** Alpha/blend modes, material culling, z-bias,
-  `trans`, and `nonsolid` are not faithful yet. **Destination: M2.2.**
 - **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
   choosing the one M2 base texture. **Destination: M2.5.**
 - **No environment/sky shader rendering.** An environment shader can parse structurally but does

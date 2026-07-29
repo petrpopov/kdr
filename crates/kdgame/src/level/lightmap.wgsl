@@ -25,7 +25,12 @@ struct CameraUniform {
 struct DrawUniform {
     model: mat4x4<f32>,
     uv_scale: vec2<f32>,
-    _padding: vec2<f32>,
+    // Fragment discards when `alpha <= alpha_ref`; `-1.0` disables the test (M2.2 design doc §3).
+    alpha_ref: f32,
+    // `1.0` multiplies in the sampled lightmap texel as before; `0.0` substitutes the neutral
+    // GAMMA-space value 0.5 instead, which this shader's `base * light * 2` formula reproduces as
+    // exactly `base` -- a `nolightmap` material without a second pipeline permutation (§4).
+    lightmap_enable: f32,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -73,8 +78,14 @@ fn gamma_to_linear(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, base_sampler, input.uv);
-    let light = textureSample(lightmap_texture, lightmap_sampler, input.lm_uv);
-    let blended = linear_to_gamma(base.rgb) * linear_to_gamma(light.rgb) * 2.0;
+    if (base.a <= draw.alpha_ref) {
+        discard;
+    }
+    let sampled_light = textureSample(lightmap_texture, lightmap_sampler, input.lm_uv);
+    // Mixed in GAMMA space: 0.5 there is exactly the neutral overbright value, which is what makes
+    // a `nolightmap` material (draw.lightmap_enable == 0.0) reproduce `base` exactly below.
+    let gamma_light = mix(vec3<f32>(0.5), linear_to_gamma(sampled_light.rgb), draw.lightmap_enable);
+    let blended = linear_to_gamma(base.rgb) * gamma_light * 2.0;
     // Clamping is implicit in the 8-bit render target, but be explicit so the value is defined.
     let clamped = clamp(blended, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(gamma_to_linear(clamped), base.a);

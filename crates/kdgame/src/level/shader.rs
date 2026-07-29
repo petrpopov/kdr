@@ -57,7 +57,7 @@ pub struct BaseMaterial {
 /// engine uses stock, unremapped `D3DBLEND` numbering, and this dialect's grammar has no
 /// `dst_alpha`/`inv_dst_alpha` tokens at all (`T_DST_ALPHA` is absent from the token table), so
 /// those two are deliberately not modeled here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     One,
     Zero,
@@ -71,7 +71,7 @@ pub enum BlendFactor {
 
 /// The selected stage's blend state, faithfully carrying the observed two-factor pair through
 /// (design doc §2) except for one deliberate M2.2 exception.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendMode {
     /// No `blendfunc` directive, or the literal `one zero` pair: replace the framebuffer.
     #[default]
@@ -95,7 +95,7 @@ pub enum BlendMode {
 
 /// Material-level face culling, D3D7's own default (`D3DCULL_NONE`) unless a shader says
 /// otherwise (recon `SHADER-RENDER-STATE.md` §3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CullMode {
     #[default]
     None,
