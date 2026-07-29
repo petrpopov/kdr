@@ -35,6 +35,40 @@ pub struct GpuVertex {
     pub lm_uv: [f32; 2],
 }
 
+/// Which floor a draw's geometry belongs to (M2.4).
+///
+/// `general/basis` tags every face with a floor index in its `+12` field (see `basis.rs`'s
+/// `BasisFace::flags`; real range `{1, 2}` across all 32 shipped maps). Placed static objects and
+/// shared-mesh instances carry no such tag at all -- the original loads them from a separate
+/// per-floor `object` subtree it never reads a floor number back out of for drawing purposes --
+/// so they get `Unassigned` here rather than a silent default floor, and always render regardless
+/// of [`FloorVisibility`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Floor {
+    /// A `general/basis` face's raw `+12` value, verbatim. Not a closed `{1, 2}` enum: modded data
+    /// could ship a different value, and it still gets its own bucket and its own toggle-eligible
+    /// draw rather than being folded into an existing floor.
+    Numbered(u32),
+    /// No floor tag (placed objects, shared-mesh instances, and the `transient/floors` fallback
+    /// path taken when a level has no `general/basis` section at all).
+    Unassigned,
+}
+
+/// Runtime floor visibility (M2.4 scope item 2): which [`Floor::Numbered`] draws
+/// [`GpuLevel::render`] submits this frame. [`Floor::Unassigned`] draws always render. Cycled by a
+/// key binding in the level scene (`crates/kdgame/src/level/scene.rs`); the port does not
+/// reproduce the original's zoom-gated roof reveal (product decision,
+/// `docs/superpowers/plans/2026-07-28-kdgame-m2.4-floors-and-roofs.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FloorVisibility {
+    /// Every floor renders. Default.
+    #[default]
+    All,
+    /// Only the lowest-numbered floor tag present in the level renders, plus every
+    /// [`Floor::Unassigned`] draw -- the original's "roof off" ground-floor reveal.
+    GroundOnly,
+}
+
 /// CPU-only draw packet. `texture` indexes [`PreparedLevel::textures`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedDraw {
@@ -52,6 +86,9 @@ pub struct PreparedDraw {
     /// [`GpuLevel::render`] transforms it by `model` every frame to sort the transparent bucket
     /// back-to-front against the current camera position (design doc §6/Task B6).
     pub centroid: [f32; 3],
+    /// Which floor this draw belongs to (M2.4), consumed by [`GpuLevel::render`] to filter draws
+    /// by [`FloorVisibility`].
+    pub floor: Floor,
 }
 
 /// GPU-independent level data, safe to prepare before a device exists.
@@ -187,14 +224,23 @@ impl PreparedLevel {
     /// Converts renderer-neutral pieces to packets and deduplicates textures by normalized key.
     pub fn from_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
-        I: IntoIterator<Item = (RenderPiece, S, DecodedTexture, [f32; 2], MaterialState)>,
+        I: IntoIterator<
+            Item = (
+                RenderPiece,
+                S,
+                DecodedTexture,
+                [f32; 2],
+                MaterialState,
+                Floor,
+            ),
+        >,
         S: AsRef<str>,
     {
         let mut textures = Vec::new();
         let mut texture_keys = Vec::new();
         let mut texture_indices = BTreeMap::<String, usize>::new();
         let mut draws = Vec::new();
-        for (piece, key, texture, uv_scale, state) in pieces {
+        for (piece, key, texture, uv_scale, state, floor) in pieces {
             let key = normalize_logical(key.as_ref());
             validate_texture(&key, &texture)?;
             let texture_index = if let Some(index) = texture_indices.get(&key) {
@@ -206,7 +252,7 @@ impl PreparedLevel {
                 textures.push(texture);
                 index
             };
-            draws.push(prepare_draw(piece, texture_index, uv_scale, state)?);
+            draws.push(prepare_draw(piece, texture_index, uv_scale, state, floor)?);
         }
         let prepared = Self {
             draws: Arc::from(draws),
@@ -313,6 +359,7 @@ fn prepare_draw(
     texture: usize,
     uv_scale: [f32; 2],
     state: MaterialState,
+    floor: Floor,
 ) -> Result<PreparedDraw, GpuError> {
     if !piece.indices.len().is_multiple_of(3) {
         return Err(GpuError::InvalidIndexCount {
@@ -412,6 +459,7 @@ fn prepare_draw(
         uv_scale,
         state,
         centroid,
+        floor,
     })
 }
 
@@ -659,6 +707,8 @@ struct GpuDraw {
     /// Whether this draw belongs in the back-to-front transparent pass rather than the
     /// material-grouped opaque pass (Task B6): a real alpha blend, or `surfaceparam trans`.
     transparent: bool,
+    /// Which floor this draw belongs to (M2.4), filtered against [`FloorVisibility`] every frame.
+    floor: Floor,
 }
 struct GpuTexture {
     _texture: wgpu::Texture,
@@ -769,6 +819,10 @@ pub struct GpuLevel {
     camera_bind_group: wgpu::BindGroup,
     draws: Vec<GpuDraw>,
     textures: Vec<GpuTexture>,
+    /// The lowest [`Floor::Numbered`] value present in the level, if any (M2.4). This is what
+    /// [`FloorVisibility::GroundOnly`] keeps: precomputed once here rather than every frame,
+    /// because the draw set (and therefore the floor tags) never changes for a live [`GpuLevel`].
+    ground_floor: Option<u32>,
     stats: GpuStats,
     prepared_draws: Arc<[PreparedDraw]>,
     prepared_textures: Arc<[DecodedTexture]>,
@@ -868,6 +922,14 @@ impl GpuLevel {
             .map(|draw| create_draw(frame.device, draw, &layouts.draw, &limits, lightmapped))
             .collect::<Result<Vec<_>, _>>()?;
         let live_pipelines = pipelines.len() as u64;
+        let ground_floor = prepared
+            .draws
+            .iter()
+            .filter_map(|draw| match draw.floor {
+                Floor::Numbered(number) => Some(number),
+                Floor::Unassigned => None,
+            })
+            .min();
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -881,6 +943,7 @@ impl GpuLevel {
             camera_bind_group,
             draws,
             textures,
+            ground_floor,
             prepared_draws: Arc::clone(&prepared.draws),
             prepared_textures: Arc::clone(&prepared.textures),
             prepared_texture_keys: Arc::clone(&prepared.texture_keys),
@@ -900,6 +963,7 @@ impl GpuLevel {
         frame: &mut GpuFrame<'_>,
         prepared: &PreparedLevel,
         camera: &Camera,
+        floors: FloorVisibility,
     ) -> Result<(), GpuError> {
         let limits = frame.device.limits();
         // Per-frame identity is collision-free and O(1): immutable Arc snapshots must be the same
@@ -969,8 +1033,9 @@ impl GpuLevel {
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         // Task B6: opaque draws first in the existing material-grouped order, then the
         // transparent bucket sorted back-to-front by distance from the camera to the draw's
-        // world-space centroid, recomputed every frame since the camera moves.
-        for index in self.draw_order(prepared, camera) {
+        // world-space centroid, recomputed every frame since the camera moves. M2.4 filters both
+        // buckets by `floors` first.
+        for index in self.draw_order(prepared, camera, floors) {
             let draw = &self.draws[index];
             let pipeline = self
                 .pipelines
@@ -991,13 +1056,22 @@ impl GpuLevel {
     }
 
     /// Opaque draw indices in their existing material-grouped order, followed by the transparent
-    /// bucket's indices sorted farthest-from-camera first (Task B6). `prepared.draws` is guaranteed
-    /// index-parallel to `self.draws` by the `Arc::ptr_eq` identity check earlier in `render`.
-    fn draw_order(&self, prepared: &PreparedLevel, camera: &Camera) -> Vec<usize> {
+    /// bucket's indices sorted farthest-from-camera first (Task B6), after filtering both buckets
+    /// by `floors` (M2.4). `prepared.draws` is guaranteed index-parallel to `self.draws` by the
+    /// `Arc::ptr_eq` identity check earlier in `render`.
+    fn draw_order(
+        &self,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        floors: FloorVisibility,
+    ) -> Vec<usize> {
         let mut opaque = Vec::with_capacity(self.draws.len());
         let mut transparent: Vec<(usize, f32)> = Vec::new();
         let camera_position = camera.position();
         for (index, draw) in self.draws.iter().enumerate() {
+            if !self.floor_visible(draw.floor, floors) {
+                continue;
+            }
             if draw.transparent {
                 let model = Mat4::from_cols_array(&prepared.draws[index].model);
                 let centroid = Vec3::from_array(prepared.draws[index].centroid);
@@ -1012,6 +1086,20 @@ impl GpuLevel {
         transparent.sort_by(|(_, a), (_, b)| b.total_cmp(a));
         opaque.extend(transparent.into_iter().map(|(index, _)| index));
         opaque
+    }
+
+    /// [`Floor::Unassigned`] always renders. [`FloorVisibility::GroundOnly`] keeps only the
+    /// level's lowest [`Floor::Numbered`] value (`self.ground_floor`) -- the original's "roof off"
+    /// state -- and hides every other numbered floor. A level with no numbered floor at all (the
+    /// `transient/floors` fallback path) has `ground_floor == None`, so `GroundOnly` degrades to
+    /// showing nothing numbered rather than picking an arbitrary one.
+    fn floor_visible(&self, floor: Floor, floors: FloorVisibility) -> bool {
+        match (floors, floor) {
+            (FloorVisibility::All, _) | (_, Floor::Unassigned) => true,
+            (FloorVisibility::GroundOnly, Floor::Numbered(number)) => {
+                Some(number) == self.ground_floor
+            }
+        }
     }
 }
 
@@ -1257,6 +1345,7 @@ fn create_draw(
         texture: draw.texture,
         pipeline_key: pipeline_key_for(&draw.state, lightmapped),
         transparent: is_transparent(&draw.state),
+        floor: draw.floor,
     })
 }
 fn create_depth(

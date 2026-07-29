@@ -61,8 +61,8 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 
 | # | Observation | Verdict | Where |
 |---|---|---|---|
-| 1 | Large black areas on building walls | Interior seen through missing roofs — same cause as #2 | see #2 |
-| 2 | Roofs are never drawn | **Open, needs recon.** The original could toggle roof display per floor | **M2.4** |
+| 1 | Large black areas on building walls | **Misdiagnosis, see #2.** Not caused by missing roofs (the port always drew them); routed to the actual `groundfon`/no-backdrop cause | **M2.5** |
+| 2 | Roofs are never drawn | **Misdiagnosis, FIXED.** Roofs were never missing — recon + a visual capture confirmed `general/basis` already carries and renders both floors. The `+12` face field is the floor index (`{1, 2}`), and what was actually missing was the ability to *hide* the upper floor, the original `roof` HUD toggle's function. Added a `FloorVisibility` runtime toggle instead | done, M2.4 |
 | 3 | Magenta patches on billboards/floors | **Fixed diagnosis:** the files exist as `.dds`; the port has no DDS decoder | **M2.3** |
 | 4 | Billboard mirrored and upside down | **FIXED** — file V origin is top-left, the port was flipping it | done, `16163a7` |
 | 5 | "Китайский квартал" sign upside down; should also rotate | Upside-down part **FIXED** with #4; the animation is animated-UV work | **M2.6** |
@@ -71,19 +71,21 @@ Nine observations, triaged. "Fixed now" means it belonged to already-completed w
 | 8 | Resizing the window aborted the process | **FIXED** — surface exceeded the downlevel 2048 texture limit | done, `450723e` |
 | 9 | Mouse could not be released | **FIXED** — Escape now frees the pointer before leaving the level | done, `9f9a76d` |
 
-### #2 roofs — what is actually known
+### #2 roofs — corrected diagnosis (superseded the entry below; see M2.4 section)
 
-Not yet diagnosed; do not assume. `general/basis` faces carry a small enum at
-byte `+12` whose observed range is `0..=2` across the entire corpus, which is
-the most likely per-face classification (the original exposed a roof on/off
-toggle, so some such flag must exist). The port currently draws every face
-regardless, so if roof geometry were present it would already be visible — that
-it is not suggests roofs live in a section the port does not yet read, or are
-gated by state the port ignores. Resolve with recon before writing code.
+The play-test's premise was wrong. `general/basis`'s `+12` face field is not "a small enum,
+observed range `0..=2`" — it is the **floor index**, real range `{1, 2}` (never `0`) across all 32
+shipped maps, and the port was already rendering both floors before this milestone (confirmed by an
+offscreen capture of `h_house` showing its pitched roof). There is no missing geometry and no
+missing loader. What was actually missing is the *ability to hide* the upper floor — the original's
+`roof` HUD toggle. See "M2.4 per-floor visibility" below for what shipped and what recon still
+could not pin down (the original's own draw-time consumer of the floor flag and its `roof` widget's
+click handler — both unresolved, but non-blocking since the port implements its own toggle rather
+than reproducing the original's exact mechanism).
 
-**Product decision (user, 2026-07-28):** the original could only show roofs when
-the camera could zoom out far enough, and that restriction is NOT to be
-reproduced. The port should zoom freely and be able to display roofs.
+**Product decision (user, 2026-07-28), unchanged by the correction:** the original could only show
+roofs when the camera zoomed out far enough, and that restriction is deliberately NOT reproduced —
+the port zooms freely and shows every floor by default.
 
 ### #3 DDS textures
 
@@ -141,6 +143,35 @@ back-to-front by camera distance. Measured live on the three captured maps: 4 pe
   either). Left unwired rather than guessed at; revisit if `trace.rs` gains material identity at
   the point it tests a face.
 
+## M2.4 per-floor visibility — completed, with these findings
+
+Corrects play-test row #2 above (was a misdiagnosis, not a missing-geometry bug). Recon:
+`crates/kdgame/recon/ROOFS-AND-FLOORS.md`.
+
+- **The `+12` face field is the floor index, not an unrelated small enum.** Real range `{1, 2}`
+  across all 32 shipped maps (never `0`); `2` sits a story above `1` on every map, matching each
+  map's `root/general/floors` container having exactly two named children, `floor1`/`floor2`. The
+  original's `sub_41DB40` (`ld_loadlevelend`) reads it directly: `if (face[+12] > 1) flags |= 4`.
+- **Draws are now bucketed by `(material, floor)` instead of material alone**
+  (`project_basis_geometry`, `scene.rs`). Across the 32-map corpus this raises the draw count from
+  what a material-only split would produce by 152 draws (7359 vs. 7207, +2.1%): 152 `(map,
+  material)` pairs use the same material on both floors, so a material being used on the roof is
+  not enough on its own to make it a "roof-only" material -- some ordinary materials are reused
+  across stories. 6 of 32 maps (`command`, `final`, `prison`, `reactor`, `service`, `sewer`) have
+  zero spanning materials (every material is floor-exclusive there); `factory` has the most at 19.
+  Placed static objects and shared-mesh instances carry no `general/basis` floor tag at all; they
+  get an explicit `Floor::Unassigned` rather than a silent default floor, and always render.
+- **Runtime toggle, not the original's mechanism.** A `FloorVisibility` (`All` / `GroundOnly`) on
+  `GpuLevel::render`, cycled by `KeyF` in the level scene, defaulting to `All`. This does not
+  reproduce the original's `roof` HUD widget or its zoom-gated reveal (product decision, unchanged)
+  — recon could not pin down either the original's draw-time consumer of the `+12`-derived flag bit
+  or the `GameScreen`/`GameScreenController` click handler for the `roof` widget after two rounds
+  (`ROOFS-AND-FLOORS.md` "Open items for follow-up" 1 and 4); both remain open recon questions but
+  do not block the port, which implements the visible behavior (hide/show the upper floor) directly.
+- **Still unresolved, not needed for this milestone:** the per-floor `transient/floors/floorN/basis`
+  `MASCEV04` mesh repositories (one per floor, purpose untraced) and whether the original has any
+  dynamic camera/player-floor-driven floor selection versus a static binary switch.
+
 ## M2 static-level renderer boundaries
 - **No reflection, clampmap, or multipass stage execution.** `tcGen reflection` is excluded when
   choosing the one M2 base texture. **Destination: M2.5.**
@@ -155,7 +186,7 @@ back-to-front by camera distance. Measured live on the three captured maps: 4 pe
   structurally and their logical load stage remains in the trace. **Destination: M3.**
 - **ACT scripts, quests, triggers, entry/exit transitions, and `.grid` gameplay are inactive.**
   **Destination: M4.**
-- **Free developer camera replaces the original tactical camera.** WASD/QE/mouse/wheel/R are M2
+- **Free developer camera replaces the original tactical camera.** WASD/QE/mouse/wheel/R/F are M2
   inspection controls, not a faithful camera. **Destination: M5.**
 - **No shooting, weapons, damage, equipment, or inventory.** **Destination: M6.**
 - **Runtime effects, dynamic lights, AI/spawners, and mission phases are inactive.** Effects and

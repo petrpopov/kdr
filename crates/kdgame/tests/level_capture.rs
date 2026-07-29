@@ -7,7 +7,7 @@
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{GpuLevel, GpuStats, PreparedLevel};
+use kdgame::level::gpu::{FloorVisibility, GpuLevel, GpuStats, PreparedLevel};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
 use kdgame::shell::Assets;
@@ -34,6 +34,15 @@ fn maps_dir() -> PathBuf {
     std::env::var_os("KDR_MAPS")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
+}
+
+/// `KDR_CAPTURE_FLOORS=ground` selects the M2.4 "roof off" ground-floor-only view; anything else
+/// (including unset) captures every floor, matching the level scene's own default.
+fn capture_floor_visibility() -> FloorVisibility {
+    match std::env::var("KDR_CAPTURE_FLOORS").as_deref() {
+        Ok("ground") => FloorVisibility::GroundOnly,
+        _ => FloorVisibility::All,
+    }
 }
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -94,6 +103,7 @@ fn render_level(
     queue: &wgpu::Queue,
     prepared: &PreparedLevel,
     camera: &Camera,
+    floors: FloorVisibility,
 ) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
@@ -134,7 +144,8 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera).expect("render");
+        gpu.render(&mut frame, prepared, camera, floors)
+            .expect("render");
     }
 
     // Readback needs a 256-byte-aligned row stride.
@@ -223,6 +234,13 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
     }
+    // M2.4: KDR_CAPTURE_FLOORS=ground hides the upper floor, matching the level scene's own `F`
+    // key toggle -- the before/after evidence for the per-floor visibility work.
+    let floors = capture_floor_visibility();
+    let floors_suffix = match floors {
+        FloorVisibility::All => "",
+        FloorVisibility::GroundOnly => "_ground",
+    };
 
     let assets = Rc::new(Assets::new(base));
     // Three contrasting maps. suburbia_night/hall_temp/lift_temp are deliberately excluded: they
@@ -237,7 +255,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
             None => scene.camera().clone(),
         };
-        let (pixels, stats) = render_level(&device, &queue, prepared, &camera);
+        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors);
         let transparent_draws = prepared
             .draws
             .iter()
@@ -269,7 +287,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             luminance_sum as f64 / (covered as f64 * 3.0)
         };
         println!(
-            "capture level={level} draws={} textures={} coverage={coverage:.3} distinct_colors={} mean_luminance={mean_luminance:.1} opaque_draws={opaque_draws} transparent_draws={transparent_draws} live_pipelines={}",
+            "capture level={level} floors={floors:?} draws={} textures={} coverage={coverage:.3} distinct_colors={} mean_luminance={mean_luminance:.1} opaque_draws={opaque_draws} transparent_draws={transparent_draws} live_pipelines={}",
             prepared.draws.len(),
             prepared.textures.len(),
             distinct.len(),
@@ -287,7 +305,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         }
 
         if let Some(dir) = &capture_dir {
-            write_png(&dir.join(format!("{level}.png")), &pixels);
+            write_png(&dir.join(format!("{level}{floors_suffix}.png")), &pixels);
         }
 
         // The default camera frames the level bounds, so geometry must fill a real part of the

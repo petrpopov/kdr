@@ -743,7 +743,8 @@ impl BasisBuilder {
         self.names.push(name.into());
         self
     }
-    /// `i0,i1,i2`, then the small enum at +12 and the name-table index at +16.
+    /// `i0,i1,i2`, then the floor index at +12 (M2.4; real range `{1, 2}`) and the name-table
+    /// index at +16.
     fn face(mut self, indices: [u32; 3], flags: u32, material: u32) -> Self {
         self.faces
             .push([indices[0], indices[1], indices[2], flags, material]);

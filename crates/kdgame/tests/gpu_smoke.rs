@@ -1,6 +1,6 @@
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{GpuLevel, GpuVertex, PreparedLevel};
+use kdgame::level::gpu::{Floor, FloorVisibility, GpuLevel, GpuVertex, PreparedLevel};
 use kdgame::level::shader::{BlendMode, CullMode, MaterialState};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
@@ -62,6 +62,7 @@ fn fixture() -> PreparedLevel {
             texture,
             [2.0, 3.0],
             opaque_state(),
+            Floor::Unassigned,
         )],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
@@ -124,7 +125,8 @@ fn malformed_render_data_returns_structured_error_without_panicking() {
             "bad",
             texture.clone(),
             [1.0, 1.0],
-            opaque_state()
+            opaque_state(),
+            Floor::Unassigned
         )],
         Obb3::empty()
     )
@@ -132,7 +134,14 @@ fn malformed_render_data_returns_structured_error_without_panicking() {
     piece.indices = vec![0, 0, 0];
     piece.tex_coords = vec![Point2([f32::NAN, 0.0])];
     assert!(PreparedLevel::from_pieces(
-        [(piece, "bad", texture, [1.0, 1.0], opaque_state())],
+        [(
+            piece,
+            "bad",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned
+        )],
         Obb3::empty()
     )
     .is_err());
@@ -163,6 +172,7 @@ fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
             DecodedTexture::checkerboard(),
             [1.0, 1.0],
             opaque_state(),
+            Floor::Unassigned,
         )],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
@@ -321,6 +331,27 @@ fn render(
     target: (u32, u32, wgpu::TextureFormat),
     gpu: &mut GpuLevel,
 ) -> Vec<[u8; 4]> {
+    render_with_floors(
+        device,
+        queue,
+        prepared,
+        camera,
+        target,
+        gpu,
+        FloorVisibility::All,
+    )
+}
+
+/// Like `render`, but selects which floors draw (M2.4's per-frame filter in `GpuLevel::render`).
+fn render_with_floors(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    target: (u32, u32, wgpu::TextureFormat),
+    gpu: &mut GpuLevel,
+    floors: FloorVisibility,
+) -> Vec<[u8; 4]> {
     let (width, height, format) = target;
     let (color, view, mut encoder) = offscreen(device, width, height, format);
     {
@@ -333,7 +364,7 @@ fn render(
             width,
             height,
         };
-        gpu.render(&mut frame, prepared, camera).unwrap();
+        gpu.render(&mut frame, prepared, camera, floors).unwrap();
     }
     let bytes_per_row = 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -411,6 +442,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
                 green,
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
             (
                 piece("near", 4.0),
@@ -418,6 +450,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
                 red,
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
         ],
         Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
@@ -471,6 +504,209 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
     );
 }
 
+// --- M2.4: per-floor visibility ---
+
+#[test]
+fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_behind_it() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let piece = |name: &str, y: f32| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-0.8, y, -0.4]),
+            Point3([0.8, y, -0.4]),
+            Point3([0.0, y, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(name.into()),
+        world: identity(),
+    };
+    let blue = DecodedTexture::new(1, 1, vec![0, 0, 255, 255]).unwrap();
+    let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    // Floor 1 (ground, blue) is farther; floor 2 (upper, red) is one unit closer, so it normally
+    // wins the depth test -- mirroring the "far"/"near" fixture above, but tagged by floor rather
+    // than left `Unassigned`.
+    let prepared = PreparedLevel::from_pieces(
+        [
+            (
+                piece("floor1", 5.0),
+                "floor1.tga",
+                blue,
+                [1.0, 1.0],
+                opaque_state(),
+                Floor::Numbered(1),
+            ),
+            (
+                piece("floor2", 4.0),
+                "floor2.tga",
+                red,
+                [1.0, 1.0],
+                opaque_state(),
+                Floor::Numbered(2),
+            ),
+        ],
+        Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
+    )
+    .unwrap();
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let target = (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let all = render_with_floors(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::All,
+    );
+    assert_eq!(
+        all[32 * 64 + 32],
+        [255, 0, 0, 255],
+        "with every floor visible, the nearer floor2 draw wins the depth test as usual"
+    );
+    let ground_only = render_with_floors(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::GroundOnly,
+    );
+    assert_eq!(
+        ground_only[32 * 64 + 32],
+        [0, 0, 255, 255],
+        "hiding the upper floor must reveal the ground floor draw behind it, not just blend it"
+    );
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+#[test]
+fn ground_only_visibility_never_hides_unassigned_draws() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let piece = |name: &str, x: f32| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([x - 0.8, 4.0, -0.4]),
+            Point3([x + 0.8, 4.0, -0.4]),
+            Point3([x, 4.0, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(name.into()),
+        world: identity(),
+    };
+    let blue = DecodedTexture::new(1, 1, vec![0, 0, 255, 255]).unwrap();
+    let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    let green = DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap();
+    // Side by side in view, non-overlapping, so a plain full-image color search tells the three
+    // apart without depending on exact projected pixel coordinates. A real floor1 draw is present
+    // (unlike a floor2-only level) so `ground_floor` is unambiguously 1, not 2.
+    let prepared = PreparedLevel::from_pieces(
+        [
+            (
+                piece("floor1", -3.0),
+                "floor1.tga",
+                blue,
+                [1.0, 1.0],
+                opaque_state(),
+                Floor::Numbered(1),
+            ),
+            (
+                piece("floor2", 0.0),
+                "floor2.tga",
+                red,
+                [1.0, 1.0],
+                opaque_state(),
+                Floor::Numbered(2),
+            ),
+            (
+                piece("placed-object", 3.0),
+                "object.tga",
+                green,
+                [1.0, 1.0],
+                opaque_state(),
+                Floor::Unassigned,
+            ),
+        ],
+        Obb3::aabb([0.0, 4.5, 0.0], [4.0, 0.5, 1.0]),
+    )
+    .unwrap();
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut gpu = create_gpu(
+        &device,
+        &queue,
+        &prepared,
+        64,
+        64,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    let target = (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let all = render_with_floors(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::All,
+    );
+    assert!(
+        all.contains(&[0, 0, 255, 255])
+            && all.contains(&[255, 0, 0, 255])
+            && all.contains(&[0, 255, 0, 255]),
+        "sanity check: all three draws must be in view before toggling floors"
+    );
+    let ground_only = render_with_floors(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::GroundOnly,
+    );
+    assert!(
+        ground_only.iter().all(|pixel| *pixel != [255, 0, 0, 255]),
+        "the numbered floor2 draw must not render under GroundOnly"
+    );
+    assert!(
+        ground_only.contains(&[0, 0, 255, 255]),
+        "the numbered floor1 (ground) draw must still render under GroundOnly"
+    );
+    assert!(
+        ground_only.contains(&[0, 255, 0, 255]),
+        "an Unassigned draw must still render under GroundOnly"
+    );
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
 #[test]
 fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_texture() {
     let piece = |name: &str, world: Matrix3| RenderPiece {
@@ -492,6 +728,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
                 texture.clone(),
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
             (
                 piece("second", identity()),
@@ -499,6 +736,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
                 texture,
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
         ],
         Obb3::empty(),
@@ -524,7 +762,8 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
             "valid",
             DecodedTexture::checkerboard(),
             [1.0, 1.0],
-            opaque_state()
+            opaque_state(),
+            Floor::Unassigned
         )],
         Obb3::empty()
     )
@@ -540,7 +779,8 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
             "zero",
             zero,
             [1.0, 1.0],
-            opaque_state()
+            opaque_state(),
+            Floor::Unassigned
         )],
         Obb3::empty()
     )
@@ -593,6 +833,7 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
             texture,
             [1.0, 1.0],
             opaque_state(),
+            Floor::Unassigned,
         )],
         Obb3::aabb([0.0, 4.0, 0.0], [1.0, 0.1, 1.0]),
     )
@@ -798,6 +1039,7 @@ fn two_texture_fixture() -> PreparedLevel {
                 DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap(),
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
             (
                 piece("second"),
@@ -805,6 +1047,7 @@ fn two_texture_fixture() -> PreparedLevel {
                 DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap(),
                 [1.0, 1.0],
                 opaque_state(),
+                Floor::Unassigned,
             ),
         ],
         Obb3::aabb([0.0; 3], [1.0; 3]),
@@ -830,7 +1073,7 @@ fn assert_resource_mismatch(
         height: 64,
     };
     assert!(matches!(
-        gpu.render(&mut frame, prepared, camera),
+        gpu.render(&mut frame, prepared, camera, FloorVisibility::All),
         Err(kdgame::level::gpu::GpuError::ResourceMismatch)
     ));
 }
@@ -874,7 +1117,8 @@ fn prepared_level_rejects_nonfinite_bounds_before_gpu_creation() {
                     "bounds.tga",
                     DecodedTexture::checkerboard(),
                     [1.0, 1.0],
-                    opaque_state()
+                    opaque_state(),
+                    Floor::Unassigned
                 )],
                 bounds,
             )
@@ -939,7 +1183,14 @@ fn lightmapped_fixture(base: [u8; 4], light: [u8; 4]) -> PreparedLevel {
     let base = DecodedTexture::new(1, 1, base.to_vec()).unwrap();
     let light = DecodedTexture::new(1, 1, light.to_vec()).unwrap();
     PreparedLevel::from_pieces(
-        [(piece, "flat/base.tga", base, [1.0, 1.0], opaque_state())],
+        [(
+            piece,
+            "flat/base.tga",
+            base,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned,
+        )],
         Obb3::aabb([0.0; 3], [1.0; 3]),
     )
     .unwrap()
@@ -969,7 +1220,14 @@ fn prepare_interleaves_both_uv_sets() {
     };
     let texture = DecodedTexture::new(1, 1, vec![255; 4]).unwrap();
     let prepared = PreparedLevel::from_pieces(
-        [(piece, "m", texture, [1.0, 1.0], opaque_state())],
+        [(
+            piece,
+            "m",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned,
+        )],
         Obb3::empty(),
     )
     .unwrap();
