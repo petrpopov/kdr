@@ -730,14 +730,26 @@ fn load_skybox(
             return None;
         }
     };
-    // Sized off the SAME framing this level's own camera uses (`Camera::far_plane`), so the box
-    // comfortably contains the level without being clipped by the far plane -- a rendering choice,
-    // not a recon fact: the original presumably keeps its skybox centered on the camera every
-    // frame (true "at infinity"), which this port does not yet do (`oracle/KNOWN_DIVERGENCES.md`).
-    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.6).max(1.0);
-    let pieces = skybox::skybox_pieces(bounds.center, half_extent)
+    // Built once around the ORIGIN, not `bounds.center`: `Floor::Sky` (`gpu.rs`) re-centers this
+    // cube on the camera's current position every frame, so its local geometry only needs to be
+    // "big enough to read as distant, small enough to stay inside the far plane" -- it is never
+    // baked to a fixed world position. `Camera::from_bounds(&bounds).far_plane()` depends only on
+    // `bounds` (`camera.rs`'s `bounds_radius`), not on any particular pose, so this stays valid for
+    // every camera pose later used to view this same level.
+    //
+    // The far-plane bound is on a cube CORNER, not its face center: a camera exactly at the cube's
+    // center sees its farthest point (a corner) at distance `half_extent * sqrt(3)`, not
+    // `half_extent` -- using `half_extent` alone (this module's first version of this fix) let
+    // every corner/edge region of the cube exceed `far_plane()` and clip, showing the clear color
+    // through a visible gap between faces exactly where the play-test's "horizontal band" was.
+    // `0.9` leaves an additional safety margin against the clip plane rather than sitting exactly
+    // on it (a rendering choice, not a recon fact -- bounded recon established the six faces are
+    // engine-synthesized, not level-file data, but could not pin down the original's own
+    // extent/centering/depth behavior; see `oracle/KNOWN_DIVERGENCES.md`).
+    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.9 / 3.0_f32.sqrt()).max(1.0);
+    let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
         .into_iter()
-        .map(|piece| (piece, Floor::Unassigned));
+        .map(|piece| (piece, Floor::Sky));
     match assemble_static_level(assets, pieces, bounds, &shader, None) {
         Ok(assembly) => Some(assembly),
         Err(error) => {

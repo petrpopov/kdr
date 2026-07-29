@@ -1,10 +1,28 @@
-//! Skybox loading and placement (M2.5 Task 7, design doc §6).
+//! Skybox loading and placement (M2.5 Task 7, design doc §6; camera-centering/orientation fix
+//! M2.5 Chunk 2 follow-up / M2.7).
 //!
 //! Recon `MULTIPASS-AND-SKY.md` Q4: `kdgame.exe` has no sky subsystem at all -- no sky-specific
-//! code, no `T_SKY` grammar token. Skies are ordinary skybox geometry, six quads with materials
+//! code, no `T_SKY` grammar token. Skies are ordinary six-quad geometry with materials
 //! `env/front|left|back|right|up|down`, drawn through the exact same per-material pipeline as
-//! everything else. The port's flat background was therefore a scene-assembly gap (this crate
-//! never loaded or placed that geometry), not a missing renderer feature -- this module closes it.
+//! everything else. Q4 originally left OPEN how a level references this geometry at all (a
+//! level-file section this crate does not read, vs. something the engine builds itself); a bounded
+//! follow-up IDA pass for this fix settled it: `kdgame.exe`'s `PoLGameLevel` constructor (both
+//! overloads, `sub_41BE60`/`sub_41C090`) unconditionally embeds one `LongShot` member
+//! (`sub_4133C0`, RTTI-confirmed class name), which itself constructs exactly six `SimpleTexturedObject`
+//! instances named `env/down`, `env/up`, `env/right`, `env/left`, `env/front`, `env/back` --
+//! literal string construction in the decompiled constructor, not something read from any
+//! `.mllev` section. **So the six faces were never level-file data the port could have missed --
+//! they are an engine-synthesized, always-present per-level object, gated only by a
+//! `game.environment` config check (`sub_48F550`) in the same constructor.** This module's
+//! resolution of `Scripts/levels.txt`'s `Longshot` column onto a `.shader` file (below) is this
+//! port's own equivalent of that same wiring, using the level-data half the recon DID confirm.
+//! `LongShot`'s own vtable has exactly one virtual (the destructor) -- its face objects have no
+//! per-frame behavior of their own to recover; whatever positions/recenters them each frame is
+//! generic per-frame game code the bounded recon pass could not isolate (`SimpleTexturedObject`'s
+//! shared vtable alone has 24 unrelated call sites across the binary). **The camera-centering,
+//! exact extent, and depth-write behavior implemented below are therefore this port's own
+//! self-consistent reconstruction of the "classic distant skybox" convention, not a recovered
+//! original render path** -- see `oracle/KNOWN_DIVERGENCES.md`.
 //!
 //! `Scripts/levels.txt` has one `Longshot` column per level row naming the `.shader` file
 //! (relative to `kdr_textures/`, no extension) that defines that level's six faces, e.g.
@@ -28,30 +46,72 @@ const IDENTITY: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
 
-#[derive(Clone, Copy)]
-enum Axis {
-    X,
-    Y,
-    Z,
+/// One cube face: its shipped material-name suffix (`env/<suffix>`), the world direction it faces
+/// (`view`, the outward normal), and the (`right`, `up`) basis its image is authored in.
+///
+/// **DOCUMENTED RECONSTRUCTION, not a recon fact:** recon (`MULTIPASS-AND-SKY.md` Q4, this
+/// module's own doc comment) confirms the six material names and that they form a cube, but
+/// nothing pins which world axis the original authoring tool meant by "front"/"left"/etc., or
+/// which way each face's image is oriented. `view` is assigned by analogy to the port's own
+/// camera axes (`camera.rs`: `+Y` is forward at yaw zero, `+Z` is up). `right`/`up` are not
+/// arbitrary given that choice, though: they are exactly the (`Camera::right`, camera "up") basis
+/// `camera.rs` itself would compute for a virtual camera looking along `view` --
+/// `right = view × WORLD_UP`, `up = right × view` -- taken in the limit for the two faces (`up`,
+/// `down`) where `view` is parallel to `WORLD_UP` and that formula degenerates (approached along
+/// the `yaw = 0` meridian, both poles' limit is `right = +X`, matching camera.rs's own `right()`
+/// approaching either pole from inside its valid pitch range). Concretely this guarantees: all
+/// four side faces share the SAME `up` (`+Z`, world up), so the horizon is level and continuous
+/// across `front`/`right`/`back`/`left` with no face rotated relative to its neighbours; and each
+/// pair of adjacent faces meets at their shared cube edge with the SAME physical point at the same
+/// parameter value on both sides (no mirroring across seams) -- see `face_piece`'s corner mapping
+/// and this module's tests for the seam-continuity check. This is what fixes the previously
+/// scrambled/rotated/mirrored faces and the "room, not distant environment" framing (the
+/// unconditional `(u_axis, v_axis)` pick keyed only by the main axis, independent of `sign`, used
+/// to mirror every negative-sign face against its positive-sign counterpart).
+struct Face {
+    suffix: &'static str,
+    view: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
 }
 
-/// One cube face: its shipped material-name suffix (`env/<suffix>`) and which world axis/sign it
-/// occupies.
-///
-/// **DOCUMENTED ASSUMPTION, not a recon fact:** recon (`MULTIPASS-AND-SKY.md` Q4) confirms the six
-/// material names and that together they form a cube, but nothing pins which world axis the
-/// original authoring tool meant by "front"/"left"/etc. This assigns them by analogy to the port's
-/// own camera axes (`camera.rs`: `+Y` is forward at yaw zero, `+Z` is up) purely so the six faces
-/// land in a self-consistent orientation. This is immaterial to WHETHER the skybox renders (all
-/// six faces sit the same distance from the camera regardless of labeling), only to which shipped
-/// image ends up on which side.
-const FACES: [(&str, Axis, f32); 6] = [
-    ("front", Axis::Y, 1.0),
-    ("back", Axis::Y, -1.0),
-    ("right", Axis::X, 1.0),
-    ("left", Axis::X, -1.0),
-    ("up", Axis::Z, 1.0),
-    ("down", Axis::Z, -1.0),
+const FACES: [Face; 6] = [
+    Face {
+        suffix: "front",
+        view: [0.0, 1.0, 0.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    Face {
+        suffix: "back",
+        view: [0.0, -1.0, 0.0],
+        right: [-1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    Face {
+        suffix: "right",
+        view: [1.0, 0.0, 0.0],
+        right: [0.0, -1.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    Face {
+        suffix: "left",
+        view: [-1.0, 0.0, 0.0],
+        right: [0.0, 1.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    Face {
+        suffix: "up",
+        view: [0.0, 0.0, 1.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, -1.0, 0.0],
+    },
+    Face {
+        suffix: "down",
+        view: [0.0, 0.0, -1.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+    },
 ];
 
 /// A tolerated failure to load a resolved skybox reference (design doc §6): the caller logs this
@@ -171,60 +231,54 @@ fn is_nolightmap_directive(directive: &Directive) -> bool {
 
 /// Builds the six cube-face pieces of a skybox centered at `center` with half-extent
 /// `half_extent`, one [`RenderPiece`] per face, material-named `env/<suffix>` to match the shipped
-/// `.shader` convention. The caller is expected to place these at [`super::gpu::Floor::Unassigned`]
+/// `.shader` convention. The caller is expected to place these at [`super::gpu::Floor::Sky`]
 /// (design doc §6 -- a skybox is not tied to either building floor and must never hide behind the
-/// per-floor visibility toggle).
+/// per-floor visibility toggle; `Floor::Sky` additionally re-centers `center` on the camera every
+/// frame, so a caller building the level's permanent, camera-following skybox should pass
+/// `[0.0, 0.0, 0.0]` here and let the renderer translate it -- see `scene.rs`'s `load_skybox`).
 ///
 /// Every face's normal points inward (toward `center`): the camera is meant to sit inside the
-/// cube, and `Floor::Unassigned` geometry always renders two-sided regardless
+/// cube, and both `Floor::Unassigned` and `Floor::Sky` geometry always render two-sided regardless
 /// (`gpu.rs`'s `effective_cull`), so this choice is cosmetic/for-completeness, not
 /// visibility-critical.
 #[must_use]
 pub fn skybox_pieces(center: [f32; 3], half_extent: f32) -> Vec<RenderPiece> {
     FACES
         .iter()
-        .map(|&(suffix, axis, sign)| face_piece(center, half_extent, suffix, axis, sign))
+        .map(|face| face_piece(center, half_extent, face))
         .collect()
 }
 
-fn face_piece(
-    center: [f32; 3],
-    half_extent: f32,
-    suffix: &str,
-    axis: Axis,
-    sign: f32,
-) -> RenderPiece {
-    let (main_axis, u_axis, v_axis) = match axis {
-        Axis::X => (0usize, 1usize, 2usize),
-        Axis::Y => (1usize, 0usize, 2usize),
-        Axis::Z => (2usize, 0usize, 1usize),
-    };
-    let mut normal = [0.0_f32; 3];
-    normal[main_axis] = -sign;
-
+fn face_piece(center: [f32; 3], half_extent: f32, face: &Face) -> RenderPiece {
     let mut positions = Vec::with_capacity(4);
     let mut normals = Vec::with_capacity(4);
     let mut tex_coords = Vec::with_capacity(4);
-    // Corner order also fixes the UV mapping (0,0)-(1,0)-(1,1)-(0,1); an arbitrary but
-    // self-consistent choice -- synthetic geometry, not file data, so there is no "file V origin"
-    // convention to match (contrast `gpu.rs`'s module doc comment for `general/basis` geometry).
+    let normal = [-face.view[0], -face.view[1], -face.view[2]];
+    // Corner order fixes the UV mapping (0,0)-(1,0)-(1,1)-(0,1): `u` runs along `face.right`
+    // (0=left edge, 1=right edge) and `v` runs along `-face.up` (0=top edge, 1=bottom edge, since
+    // synthetic geometry has no "file V origin" to match -- contrast `gpu.rs`'s module doc comment
+    // for `general/basis` -- so top-to-bottom-with-increasing-V is this module's own choice, kept
+    // internally consistent across all six faces by `Face`'s shared derivation).
     for (u, v) in [(0.0_f32, 0.0_f32), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
-        let mut position = center;
-        position[main_axis] += sign * half_extent;
-        position[u_axis] += (u * 2.0 - 1.0) * half_extent;
-        position[v_axis] += (v * 2.0 - 1.0) * half_extent;
+        let s = u * 2.0 - 1.0;
+        let t = 1.0 - v * 2.0;
+        let mut position = [0.0_f32; 3];
+        for axis in 0..3 {
+            position[axis] = center[axis]
+                + half_extent * (face.view[axis] + s * face.right[axis] + t * face.up[axis]);
+        }
         positions.push(Point3(position));
         normals.push(Vector3(normal));
         tex_coords.push(Point2([u, v]));
     }
     RenderPiece {
-        name: format!("env/{suffix}"),
+        name: format!("env/{}", face.suffix),
         positions,
         normals,
         tex_coords,
         lightmap_uv: Vec::new(),
         indices: vec![0, 1, 2, 0, 2, 3],
-        material_name: Some(format!("env/{suffix}")),
+        material_name: Some(format!("env/{}", face.suffix)),
         world: IDENTITY,
     }
 }
@@ -290,6 +344,66 @@ mod tests {
                 "env/down"
             ])
         );
+    }
+
+    fn piece_by_suffix<'a>(pieces: &'a [RenderPiece], suffix: &str) -> &'a RenderPiece {
+        pieces
+            .iter()
+            .find(|piece| piece.name == format!("env/{suffix}"))
+            .unwrap_or_else(|| panic!("no env/{suffix} piece"))
+    }
+
+    /// The bug this fix targets: the port's four side faces (`front`/`back`/`left`/`right`) must
+    /// all share the SAME "up" reference (world `+Z`), so the horizon reads level and continuous
+    /// across every one of them -- not rotated or mirrored relative to its neighbours (the manual
+    /// play-test capture's "some faces are rotated or flipped" observation).
+    #[test]
+    fn all_four_side_faces_share_a_level_horizon() {
+        let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
+        for suffix in ["front", "back", "left", "right"] {
+            let piece = piece_by_suffix(&pieces, suffix);
+            // Corner order is (u,v) = (0,0),(1,0),(1,1),(0,1): indices 0/1 are the top edge
+            // (v=0), indices 2/3 are the bottom edge (v=1).
+            for &top in &[0, 1] {
+                assert_eq!(
+                    piece.positions[top].0[2], 5.0,
+                    "{suffix}: top-edge corner {top} is not at the shared horizon height"
+                );
+            }
+            for &bottom in &[2, 3] {
+                assert_eq!(
+                    piece.positions[bottom].0[2], -5.0,
+                    "{suffix}: bottom-edge corner {bottom} is not at the shared floor height"
+                );
+            }
+        }
+    }
+
+    /// Seam continuity between two side faces that share a physical cube edge: `front`'s right
+    /// edge (`u=1`) must land on the exact same world points as `right`'s left edge (`u=0`), at
+    /// matching `v`, with no mirroring (the play-test's "seams do not join" observation).
+    #[test]
+    fn front_and_right_faces_meet_at_a_shared_seam_without_mirroring() {
+        let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
+        let front = piece_by_suffix(&pieces, "front");
+        let right = piece_by_suffix(&pieces, "right");
+        // front corner 1 = (u=1,v=0); right corner 0 = (u=0,v=0) -- same shared point.
+        assert_eq!(front.positions[1].0, right.positions[0].0);
+        // front corner 2 = (u=1,v=1); right corner 3 = (u=0,v=1) -- same shared point.
+        assert_eq!(front.positions[2].0, right.positions[3].0);
+    }
+
+    /// Seam continuity across the top of the cube: `front`'s top edge (`v=0`) must land on the
+    /// exact same world points as `up`'s bottom edge (`v=1`), at matching `u`.
+    #[test]
+    fn front_and_up_faces_meet_at_a_shared_seam_without_mirroring() {
+        let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
+        let front = piece_by_suffix(&pieces, "front");
+        let up = piece_by_suffix(&pieces, "up");
+        // front corner 0 = (u=0,v=0); up corner 3 = (u=0,v=1) -- same shared point.
+        assert_eq!(front.positions[0].0, up.positions[3].0);
+        // front corner 1 = (u=1,v=0); up corner 2 = (u=1,v=1) -- same shared point.
+        assert_eq!(front.positions[1].0, up.positions[2].0);
     }
 
     #[test]

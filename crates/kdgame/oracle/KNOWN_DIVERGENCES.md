@@ -337,16 +337,11 @@ Recon: `MULTIPASS-AND-SKY.md` Q2/Q4. Plan:
     background filling the frame instead of the flat navy clear color. Coverage in the offscreen
     capture jumped accordingly (e.g. `china_town` 0.155 -> 0.986) since the sky now fills nearly the
     entire view instead of the small window the level geometry itself occupied.
-  - **Documented port decision, not a recon fact: the skybox does not follow the camera.** It is a
-    single static cube sized off the level's own framing bounds, not re-centered on the camera every
-    frame the way the original's (presumably) camera-relative "at infinity" skybox would be. The
-    free-fly M2 inspection camera can in principle leave this box; revisit alongside M5's real
-    camera.
-  - **Documented assumption, not a recon fact: which world axis is "front" vs. "left" etc.** Recon
-    confirms the six material names and that they form a cube, not which axis the original
-    authoring tool meant by each name. Assigned here by analogy to the port's own camera axes
-    (`+Y` forward, `+Z` up) -- immaterial to whether the skybox renders, only to which image lands
-    on which side.
+  - **"The skybox does not follow the camera" and "which world axis is front/left/etc." --
+    SUPERSEDED, see the M2.5 Chunk 2 follow-up section below.** The static, bounds-centered cube
+    this chunk shipped is what the manual play-test's screenshots (`h_house.png`/`china_town.png`)
+    caught as a near-field "room" with scrambled/mirrored faces and a gap between them; both are
+    fixed there.
 - **The "large black mass" from the 2026-07-28 play-test is real, shipped, deliberately opaque and
   unlit geometry -- not a `groundfon` material (reconfirmed: no such name exists) and not a port
   defect.** Identified directly: `h_house` alone has 9 materials named `*blackshad`
@@ -368,6 +363,87 @@ Recon: `MULTIPASS-AND-SKY.md` Q2/Q4. Plan:
   KNOWN_DIVERGENCES.md`'s prior "opaque `groundfon` boundary material" description is corrected by
   this entry: real material names, real single-stage/no-lightmap state, real (if small on a 4x4
   texture) shipped texture data.
+
+## M2.5 Chunk 2 follow-up (M2.7): skybox camera-centering + orientation fix
+
+The manual play-test's screenshots (`/tmp/kdr_m25c2/h_house.png`, `china_town.png`) showed the
+Chunk 2 skybox reading as a near-field "room": strong per-face perspective, some faces
+rotated/mirrored relative to their neighbours, and a horizontal band of the raw clear color where
+the cube failed to close. Fixed; findings below.
+
+- **Bounded recon settled the "level-file section vs. engine-generated" question the original Q4
+  left open: the six faces are engine-generated, not level-file data.** `kdgame.exe`'s
+  `PoLGameLevel` constructor (both overloads, `sub_41BE60`/`sub_41C090`) unconditionally embeds one
+  `LongShot` member (`sub_4133C0`, RTTI class name confirmed via `??_R0?AVLongShot@@@8` and its
+  vtable `??_7LongShot@@6B@`), whose own constructor literally builds six `SimpleTexturedObject`
+  instances named `env/down`, `env/up`, `env/right`, `env/left`, `env/front`, `env/back` --
+  string-constructed in the decompiled constructor, not read from any `.mllev` section (`sub_4133C0`
+  ends by checking a `game.environment` config key, which enables/disables the whole set of 6
+  rather than reading them from data). So the port's earlier flat background was correctly diagnosed
+  as a scene-assembly gap (the level constructor's own equivalent of `LongShot` never existed), but
+  the six faces were never something a level file *could* have supplied in the first place.
+  **What bounded recon could NOT establish, and is therefore still a reconstruction, not a recovered
+  fact:** `LongShot`'s own vtable has exactly one virtual (the destructor) -- there is no per-frame
+  "update"/"render" method of its own to decompile. Its shared `SimpleTexturedObject`/`TexObject`
+  vtable is referenced from 24+ unrelated call sites across the binary (a generic textured-object
+  primitive used for far more than skies), so isolating whichever generic per-frame game code
+  repositions these six objects relative to the camera was outside this pass's ~12-decompile budget.
+  The camera-centering, exact extent, and depth-write behavior below are this port's own
+  self-consistent reconstruction of the "classic distant skybox" convention (recentered every frame,
+  never occludes anything by depth), not a recovered original render path.
+- **The cube is now re-centered on the camera every frame (`gpu.rs`'s new `Floor::Sky`), fixing the
+  "room, not distant environment" symptom.** `level/skybox.rs`'s six quads are built once around the
+  world origin; a `Floor::Sky` draw's `PreparedDraw::model` (otherwise baked once at level-prepare
+  time, like every other draw) is instead rewritten to `translate(camera.position())` by
+  `GpuLevel::render` every single frame, before the main pass. This makes the cube's apparent
+  size/distance invariant to camera translation (only rotation changes what's on screen) -- verified
+  directly: `china_town` renders byte-identical sky content at `(40,40,25,0,0)` and `(40,40,80,0,0)`
+  (translating the camera 55 units straight up changes nothing about the sky face filling the
+  screen), the correct signature of a parallax-free "at infinity" background.
+- **Far-plane clipping, worked through explicitly (this bug's root cause for the blue band):** a
+  camera sitting at the exact center of a cube sees its farthest visible point -- a CORNER, not a
+  face center -- at distance `half_extent * sqrt(3)`, not `half_extent`. The half-extent this fix
+  first tried (`far_plane * 0.9`) satisfied the face-center distance but let every corner/edge region
+  of the cube exceed `far_plane()` and clip, punching the exact gap the play-test's screenshot showed
+  (confirmed by sampling: the visible band's pixels were exactly `(46, 59, 77)`, this crate's own
+  `CLEAR_COLOR`, byte-for-byte). Fixed by sizing off the corner distance instead:
+  `half_extent = far_plane() * 0.9 / sqrt(3)` (`scene.rs`'s `load_skybox`). Verified empirically
+  post-fix: an offscreen capture's `coverage` statistic (fraction of pixels not near `CLEAR_COLOR`)
+  reads `1.000` at every one of four cardinal yaws (0/90/180/270) and at pitch ±89° -- no clear-color
+  leak from any viewing direction.
+- **Depth: `Floor::Sky` never writes depth (`gpu.rs`'s `pipeline_key_for_stage`), regardless of what
+  its `.shader` resolved.** A camera-centered cube's own clip-space depth is meaningless for
+  occluding anything else, and the opaque bucket does not sort its draws (`GpuLevel::draw_order`),
+  so leaving depth-write on would make correct occlusion depend on accidental draw order. With it
+  off, real level geometry always shows through the sky correctly regardless of order -- verified
+  directly: pointed straight down (pitch -89°) from above `china_town`'s rooftops, the capture shows
+  the level's own floor geometry, not the sky's `down` face, exactly as expected since the level
+  geometry is much closer to the camera than `half_extent`.
+- **Face orientation was scrambled because every face used the SAME `(u_axis, v_axis)` pick keyed
+  only by its main axis, independent of sign** -- mirroring every negative-sign face against its
+  positive-sign counterpart and giving the `up`/`down` faces an arbitrary, inconsistent basis.
+  Replaced with a derived per-face `(right, up)` basis (`skybox.rs`'s `Face`): for the four side
+  faces, `right = view × WORLD_UP`, `up = right × view` -- exactly `camera.rs`'s own
+  `Camera::right()`/"camera up" formulas applied to a virtual camera looking along that face's
+  outward normal. For `up`/`down`, where that formula degenerates (`view` parallel to `WORLD_UP`),
+  the basis is the LIMIT of the same formula approaching either pole along the `yaw = 0` meridian
+  from inside the valid pitch range (both poles converge to `right = +X`, matching `camera.rs`'s own
+  `right()` in the same limit). This guarantees all four side faces share one `up` (`+Z`, world up),
+  so the horizon is level and continuous with no face rotated relative to its neighbours, and
+  verified algebraically (and by unit test) that adjacent faces meet at their shared cube edge at
+  the exact same physical point for the same edge parameter, with no mirroring across the seam.
+  **Still a reconstruction, not a recon fact:** nothing pins which world axis the original authoring
+  tool meant by "front" vs. "left" etc., or which way each face's source image was meant to be
+  oriented -- this is the best internally self-consistent convention available, not a recovered one.
+- **Visual verification (offscreen captures, `KDR_CAPTURE_POSE`).** The default (bounds-framing)
+  camera pose for `h_house`/`china_town`/`cityhall` now shows a continuous dark-ground-to-lit-city
+  backdrop with no blue gap and figures/signage the right way up (previously upside-down/mirrored).
+  Four cardinal-yaw captures at a fixed position (`40,40,80,{0,90,180,270},0`) each show a level
+  horizon and a coherent, differently-themed face per direction, with `coverage=1.000` (no
+  clear-color leak) in every one. Pitch ±89° captures show a plain distant sky gradient looking up
+  and the level's own occluding rooftop geometry looking straight down. Not a pixel-exact oracle
+  comparison (none exists for this level-file-independent, engine-synthesized object) -- a positive,
+  self-consistency result, per this section's own "reconstruction, not recovered" labeling above.
 
 ## M2 static-level renderer boundaries
 - **`tcGen reflection` renders (M2.5 Chunk 2).** See the Chunk 2 section above for the

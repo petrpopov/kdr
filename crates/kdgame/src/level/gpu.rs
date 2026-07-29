@@ -73,6 +73,19 @@ pub enum Floor {
     /// No floor tag (placed objects, shared-mesh instances, and the `transient/floors` fallback
     /// path taken when a level has no `general/basis` section at all).
     Unassigned,
+    /// The level's skybox cube (M2.5 Chunk 2/M2.7 fix, `level/skybox.rs`): like [`Self::Unassigned`]
+    /// it always renders and is never culled, but [`GpuLevel`] additionally re-centers it on the
+    /// CURRENT camera position every frame (instead of the [`PreparedDraw::model`] baked once at
+    /// prepare time) and never lets it write depth -- see [`GpuLevel::render`]'s per-frame model
+    /// rewrite and [`pipeline_key_for_stage`]. Recon (`recon/MULTIPASS-AND-SKY.md` Q4, extended
+    /// during this fix) confirms the six faces are not level-file data at all: `kdgame.exe`
+    /// unconditionally constructs a `LongShot` member (`env/front|back|left|right|up|down`) inside
+    /// every `PoLGameLevel`, so there was never a level-file section for the port to have missed --
+    /// this variant's own camera-following behavior is this port's reconstruction of the "classic"
+    /// distant-background convention, not a recovered original render path (bounded recon could not
+    /// pin down the original's exact centering/extent/depth behavior; see
+    /// `oracle/KNOWN_DIVERGENCES.md`).
+    Sky,
 }
 
 /// Runtime floor visibility (M2.4 scope item 2): which [`Floor::Numbered`] draws
@@ -1064,7 +1077,10 @@ struct GpuStageDraw {
     /// Precomputed once (Task B5/M2.5 §2); looked up in [`GpuLevel::pipelines`] every frame
     /// instead of recomputed.
     pipeline_key: PipelineKey,
-    _uniform: wgpu::Buffer,
+    /// Every draw's uniform is written once at creation and never again, EXCEPT a [`Floor::Sky`]
+    /// draw's: [`GpuLevel::render`] rewrites just its `model` field here every frame so the cube
+    /// stays centered on the current camera position (`Floor::Sky`'s own doc comment).
+    uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
 
@@ -1193,11 +1209,17 @@ fn shader_kind_for(
     }
 }
 
+/// [`Floor::Sky`] never writes depth regardless of what its `.shader` resolved (design note in
+/// `Floor::Sky`'s own doc comment): it is re-centered on the camera every frame, so its own
+/// clip-space depth is meaningless for occluding anything else, and forcing the write off means
+/// real level geometry always occludes it correctly no matter which order the opaque bucket
+/// happens to draw them in (`gpu.rs`'s `draw_order` does not sort the opaque bucket at all).
 fn pipeline_key_for_stage(
     stage: &PreparedStage,
     folds_lightmap: bool,
     lightmap_present: bool,
     cull: CullMode,
+    floor: Floor,
 ) -> PipelineKey {
     PipelineKey {
         shader: shader_kind_for(
@@ -1208,7 +1230,7 @@ fn pipeline_key_for_stage(
         ),
         blend: pipeline_blend(stage.blend),
         cull,
-        depth_write: stage.depth_write,
+        depth_write: stage.depth_write && floor != Floor::Sky,
         depth_equal: stage.depth_equal,
     }
 }
@@ -1230,7 +1252,7 @@ fn pipeline_key_for_stage(
 fn effective_cull(cull: CullMode, floor: Floor) -> CullMode {
     match floor {
         Floor::Numbered(_) => cull,
-        Floor::Unassigned => CullMode::None,
+        Floor::Unassigned | Floor::Sky => CullMode::None,
     }
 }
 
@@ -1349,7 +1371,13 @@ impl GpuLevel {
             .flat_map(|draw| {
                 let cull = effective_cull(draw.state.cull, draw.floor);
                 draw.stages.iter().map(move |stage| {
-                    pipeline_key_for_stage(stage, draw.folds_lightmap, lightmapped, cull)
+                    pipeline_key_for_stage(
+                        stage,
+                        draw.folds_lightmap,
+                        lightmapped,
+                        cull,
+                        draw.floor,
+                    )
                 })
             })
             .collect();
@@ -1451,7 +1479,7 @@ impl GpuLevel {
             .iter()
             .filter_map(|draw| match draw.floor {
                 Floor::Numbered(number) => Some(number),
-                Floor::Unassigned => None,
+                Floor::Unassigned | Floor::Sky => None,
             })
             .min();
         let blit_shader = frame
@@ -1587,6 +1615,22 @@ impl GpuLevel {
                 view: camera.view_matrix().to_cols_array(),
             }),
         );
+        // Re-centers every `Floor::Sky` draw's model on the CURRENT camera position, every frame
+        // (`Floor::Sky`'s own doc comment): the cube's own local geometry is built once around the
+        // origin (`level/skybox.rs`), so translating it here is the whole "distant, always
+        // surrounds the camera" effect -- every other draw's uniform was written once at `create`
+        // and is intentionally left alone.
+        let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
+        for draw in &self.draws {
+            if draw.floor != Floor::Sky {
+                continue;
+            }
+            for stage in &draw.stages {
+                frame
+                    .queue
+                    .write_buffer(&stage.uniform, 0, bytemuck::bytes_of(&sky_model));
+            }
+        }
         // Byte-preserving resolve (design doc's blending-space decision): `frame.format.is_srgb()`
         // means the hardware auto-encodes on store, so the blit must pre-decode
         // (`gamma_to_linear`) whatever it samples from the already gamma-encoded intermediate
@@ -1724,7 +1768,7 @@ impl GpuLevel {
     /// showing nothing numbered rather than picking an arbitrary one.
     fn floor_visible(&self, floor: Floor, floors: FloorVisibility) -> bool {
         match (floors, floor) {
-            (FloorVisibility::All, _) | (_, Floor::Unassigned) => true,
+            (FloorVisibility::All, _) | (_, Floor::Unassigned | Floor::Sky) => true,
             (FloorVisibility::GroundOnly, Floor::Numbered(number)) => {
                 Some(number) == self.ground_floor
             }
@@ -1975,7 +2019,12 @@ fn create_draw(
                     0.0
                 },
             }),
-            usage: wgpu::BufferUsages::UNIFORM,
+            // `COPY_DST` (unused before this fix) lets `GpuLevel::render` rewrite a
+            // [`Floor::Sky`] draw's `model` field every frame so its cube stays centered on the
+            // current camera position instead of the position baked in at prepare time -- see
+            // `Floor::Sky`'s own doc comment. Every other draw's uniform is written once, here, and
+            // never again, so this costs those draws nothing.
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("level stage transform"),
@@ -1996,8 +2045,14 @@ fn create_draw(
         stages.push(GpuStageDraw {
             texture,
             clamp: stage.clamp,
-            pipeline_key: pipeline_key_for_stage(stage, draw.folds_lightmap, lightmapped, cull),
-            _uniform: uniform,
+            pipeline_key: pipeline_key_for_stage(
+                stage,
+                draw.folds_lightmap,
+                lightmapped,
+                cull,
+                draw.floor,
+            ),
+            uniform,
             bind_group,
         });
     }

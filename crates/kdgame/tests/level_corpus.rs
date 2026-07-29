@@ -382,6 +382,10 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         let mut floor1_draws = 0usize;
         let mut floor2_draws = 0usize;
         let mut unassigned_draws = 0usize;
+        // M2.5 Chunk 2 fix: the level's skybox cube (`Floor::Sky`) is neither a numbered floor nor
+        // ordinary `Unassigned` placed-object geometry -- counted separately so a regression that
+        // silently drops or duplicates the skybox draws shows up here too.
+        let mut sky_draws = 0usize;
         let mut floor1_names: BTreeSet<&str> = BTreeSet::new();
         let mut floor2_names: BTreeSet<&str> = BTreeSet::new();
         for draw in prepared.draws.iter() {
@@ -398,12 +402,13 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                     panic!("{level}: prepared draw tagged floor {other} outside the {{1, 2}} range")
                 }
                 Floor::Unassigned => unassigned_draws += 1,
+                Floor::Sky => sky_draws += 1,
             }
         }
         assert_eq!(
-            floor1_draws + floor2_draws + unassigned_draws,
+            floor1_draws + floor2_draws + unassigned_draws + sky_draws,
             prepared.draws.len(),
-            "{level}: every prepared draw must be floor 1, floor 2, or Unassigned"
+            "{level}: every prepared draw must be floor 1, floor 2, Unassigned, or Sky"
         );
         assert!(
             floor1_draws > 0,
@@ -413,7 +418,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         println!(
             "map={level} basis_floor1_faces={floor1_faces} basis_floor2_faces={floor2_faces} \
              floor1_draws={floor1_draws} floor2_draws={floor2_draws} \
-             unassigned_draws={unassigned_draws} \
+             unassigned_draws={unassigned_draws} sky_draws={sky_draws} \
              materials_spanning_both_floors={materials_spanning_both_floors}",
         );
         println!(
