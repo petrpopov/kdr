@@ -1,12 +1,11 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-28. **M2.1 lightmaps is COMPLETE and MERGED to `main`** (merge `2bd2bc1`), followed by a manual play-test that found three defects in completed work — all fixed (`16163a7`, `450723e`, `9f9a76d`) — and six items routed to later milestones. Full verification green with T7 mounted (fmt / clippy `-D warnings` / whole-workspace `cargo test`, 66 suites, incl. the 32-map corpus and byte-exact engine oracles). **Next code task = M2.2 (draw state), then M2.3 (DDS), then M2.4 (roofs, recon-first).** Start from "Next session — start here" below; the plan is written, no re-planning needed._
+_Updated: 2026-07-29. **M2.2 (draw state), M2.3 (DDS) and M2.4 (per-floor visibility) are COMPLETE and MERGED to `main`.** They landed as one branch (`feat/kdgame-m2.2-m2.4`, 7 commits `1819c1f..ce2a364`) with a single end-of-batch review whose three HIGH findings were fixed before the merge. Full gate green with T7 mounted: fmt / clippy `-D warnings` / whole-workspace `cargo test` = **468 passed, 2 ignored, 66 suites**, plus the 32-map corpus at `missing_textures=0`. **Next code task = M2.5.** Start from "Next session — start here" below._
 
 ## Next session — start here
 
-Everything below is decided. Do the recon where a section says "recon-first"; otherwise go
-straight to implementation. The canonical per-module playbook is
-`docs/00-canonical-module-flow.md`; plans live in `docs/superpowers/plans/`.
+The canonical per-module playbook is `docs/00-canonical-module-flow.md`; plans live in
+`docs/superpowers/plans/`.
 
 **Before anything:** mount the T7 drive, and note that `KDR_GAME_DIR/system.cfg` does not ship —
 if a previous session left one behind it may still be disabling lightmaps
@@ -18,73 +17,121 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                      # 66 suites
 
-# run a level
+# run a level        (F cycles floor visibility: all floors <-> ground floor only)
 KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
   cargo run -p kdr-game --release -- -nointro -nofilms -windowed -level h_house
 
 # offscreen capture (writes PNGs; no window)
 KDR_CAPTURE_DIR=/tmp/kdr_capture \
   cargo test -p kdgame --test level_capture --release -- --nocapture
-# aim the camera at something specific:
-KDR_CAPTURE_POSE="12.07,36.14,3.14,90,0" KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test ...
+# aim the camera at something specific, and/or hide the upper floor:
+KDR_CAPTURE_POSE="25.1,20.0,55.0,0,-65" KDR_CAPTURE_FLOORS=ground \
+  KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test ...
 ```
 
-### M2.2 — draw state (next task, no recon blocker)
+### M2.5 — multipass, reflection, `clampmap`, stage ordering, sky/backdrop (next task)
 
-Alpha/blend modes, backface culling, z-bias, `trans`, `nonsolid`. The shader parser already
-produces per-stage blend data (`crates/kdgame/src/level/shader.rs`); the renderer currently forces
-one opaque, two-sided, depth-`Less` pipeline (`crates/kdgame/src/level/gpu.rs`).
+This is also where the **black shell** goes. The dominant black areas in every capture are the fully
+opaque `groundfon` boundary material plus the absent sky/environment backdrop — play-test items #1
+and #6. M2.4 proved they are NOT missing roofs, so do not re-diagnose them as such.
 
-Known payoff, observed in the play-test: billboards are currently legible **from behind** because
-nothing is culled. Expect alpha-tested foliage/fences and window glass to change too.
+Two corrections from the M2.2 measurement pass that land squarely on this milestone:
+* **`blendfunc add` affects 47 shipped definitions, not 1** — 46 of them in
+  `Shaders.sys/effects.shader` (every tracer, muzzle flash, hit spark, `halo`, `fire_fly`).
+  `add ⇒ (one, one)` is still an UNVERIFIED Quake-family analogy, so it is an assumption governing
+  the entire effects vocabulary. Verify it before M2.6 renders effects.
+* **`zbias` is NOT absent from shipped data** — it appears 38 times, all in `effects.shader`, always
+  as `zbias -1`. The engine drives `D3DRENDERSTATE_ZBIAS=47` from it (recon Q8). No `MaterialState`
+  field consumes it yet.
 
-Watch out: `PreparedDraw` has no per-draw state today — adding blend/cull means either a pipeline
-per state combination (cache them, keyed like the existing format cache) or sorting draws into
-opaque and transparent passes. Transparent geometry needs back-to-front ordering, which the current
-material-grouped draw list does not provide.
+### Later M2 (unchanged)
 
-### M2.3 — DDS decoder + texture-resolution fallback
-
-20 texture references across the 32-map corpus resolve to nothing and render as magenta
-checkerboard. **They are not missing data.** The shader asks for `textures/art/graffity_1.tga`
-while the disk holds `textures/Art/Graffity_1.dds`; a few others differ only by suffix or
-subdirectory (`Graffity_1s.tga`, `Signes/signs/Sign_Japan1.tga`).
-
-Scope is small and bounded: 2495 `.tga` against 19 `.dds` in the shipped corpus. Needs a DDS reader
-(check which FourCC/DXT variants actually ship before writing one) plus an extension/path fallback
-in `crates/kdgame/src/level/assets.rs`. `Assets::drain_missing_texture_diagnostics` already reports
-the exact failing paths — use it as the work list and as the completion gate (it should reach zero).
-
-### M2.4 — roofs / per-floor visibility — **RECON-FIRST**
-
-The port draws no roofs at all, so looking at a building shows its unlit interior as black
-(play-test items #1 and #2). **The cause is NOT diagnosed — do not assume.**
-
-What is known:
-* The original exposed a roof on/off toggle; with roofs off it showed only the ground floor with
-  the interior visible from above. So a per-face or per-floor classification must exist.
-* `general/basis` faces carry a small enum at byte `+12` whose observed range is `0..=2` across the
-  whole corpus — the most likely candidate, but unverified.
-* The port already draws **every** basis face unconditionally. If roof geometry were in that
-  stream it would already be visible. It is not, which points at a section the port does not read
-  (`root/general/floors/*`, the per-floor `transient/floors/*`, or the `unknown_41F5B0` /
-  `unknown_41F8A2` indirect consumers listed in `crates/kdgame/recon/LEVEL-FORMAT.md`).
-
-Recon entry points: the level-load order table in `LEVEL-FORMAT.md`, and the roof-toggle UI/config
-key in `kdgame.exe` (search the strings and `sub_4908A0`-style config getters the way
-`system.video.lightmaps` was found).
-
-**Product decision (user, 2026-07-28):** the original could only show roofs when the camera zoomed
-out far enough. That restriction is deliberately NOT reproduced — the port should zoom freely and
-display roofs.
-
-### Later M2 (unchanged scope, renumbered)
-
-* **M2.5** — multipass, reflection, `clampmap`, stage ordering, sky/environment backdrop.
 * **M2.6** — animated UV, waves, `rgbGen`, `alphaGen`, emissive. (The rotating "Китайский квартал"
   sign belongs here.)
 * **M2.7** — mipmaps/filtering/batching/culling, and the pixel-fidelity visual gate that would
-  finally verify absolute brightness against the original.
+  finally verify absolute brightness against the original. **Every capture is still very dark and
+  absolute brightness has never been checked against the original** — that is this milestone's job,
+  and it is the single biggest open fidelity question in M2.
+
+### Open follow-ups carried out of the M2.2–M2.4 batch
+
+1. **`cull back` is deliberately ignored for placed-object geometry.** The winding convention was
+   settled for `general/basis` (98.46% one-sided over 331150 triangles; NDC shoelace agrees
+   99.998%) — but object meshes measure only 80.4%/19.4%, which fails the plan's own 90/10 gate.
+   The mirrored-transform hypothesis was tested and **rejected** (only 16 of ~126k triangles sit
+   under a negative-determinant model matrix). So `effective_cull` forces two-sided for
+   `Floor::Unassigned` draws: 1844 of the 2427 `cull back` draws in the corpus are currently NOT
+   culled. Visually safe (it is the pre-M2.2 behaviour) but a real fidelity gap.
+   **Next step:** re-measure object winding by a method that does not trust smoothed per-vertex
+   normals — signed volume over closed meshes, or the NDC shoelace test used for basis.
+2. **Two recon questions on roofs remain UNRESOLVED** after two rounds: the original's draw-time
+   consumer of flag bit 4, and the `"roof"` HUD widget's click handler. All 28 `PoLGameLevel` and
+   all 43 `GameScreen` vtable slots were checked and none read either. Next lead:
+   the `GameScreenController` RTTI class. Not blocking — the port's toggle works.
+3. **`Shaders.sys/tip.shader`'s `TipLayer` uses `depthfunc always`,** which the port does not model;
+   it is now counted as an `unmodeled` directive rather than silently defaulting.
+
+## What landed in M2.2 / M2.3 / M2.4 (2026-07-29)
+
+Plans: `docs/superpowers/plans/2026-07-28-kdgame-m2.{2,3,4}-*.md`.
+Recon: `crates/kdgame/recon/SHADER-RENDER-STATE.md`, `crates/kdgame/recon/ROOFS-AND-FLOORS.md`.
+
+**M2.3 — DDS + texture resolution.** A hand-written decoder (`crates/kdgame/src/level/dds.rs`, no new
+dependency): BC1/BC2/BC3 plus uncompressed 16/24/32-bpp with channel masks, mip 0 only, CPU-decoded
+to RGBA8 so the port needs no `TEXTURE_COMPRESSION_BC` wgpu feature. The shipped corpus is 201 `.dds`
+— 150 DXT1, 43 DXT5, 7 uncompressed A8R8G8B8, 1 DXT3; no DX10/cube/volume headers anywhere. Plus an
+ordered path fallback in the assets layer. **All 20 previously-missing textures resolved by one rule**
+(same stem, alternate extension: the shader asks `.tga`, the disk ships `.dds`), and the corpus gate
+went from 20 to **0** missing. The 20 fallback hits are now reported and their shape asserted.
+
+**M2.2 — per-material draw state.** `MaterialState` (blend, cull, alpha test, depth write/compare,
+`nolightmap`, `trans`, `nonsolid`) is extracted from the selected stage plus the material-level
+directives, plumbed to `PreparedDraw`, and applied through a pipeline cache keyed on the state.
+Recording is split into an opaque pass and a transparent pass sorted back-to-front per frame.
+Alpha test and `nolightmap` are per-draw uniforms, not pipeline permutations (`light = 0.5` under
+the `base × light × 2` multiply reproduces `base` exactly). Live permutations on real levels: 4
+(h_house), 6 (cityhall), 8 (china_town).
+
+* **The renderer of the original is a real D3D7 fixed-function device**, not the software rasterizer
+  `recon/RECON.md` claimed. It `QueryInterface`s DDraw7 for `IID_IDirect3D7` and drives
+  `SetRenderState`/`SetTextureStageState`. Corrected in the recon docs.
+* **Device default culling is `D3DCULL_NONE`** — two-sided is the correct default, and only an
+  explicit `cull back` culls. The port's pre-M2.2 unconditional two-sidedness was right for silent
+  materials.
+* **Winding was settled by measurement, not by lore** (recon left the `cull back` → `D3DCULL_CW/CCW`
+  mapping UNRESOLVED): `FrontFace::Cw`. See open follow-up #1 for the object-geometry caveat.
+* The keyword census in the plan was **re-measured with the port's own parser** after a review found
+  the original crude text scan wrong in most rows (it ignored `/* */` comments and stage selection).
+  Unrecognised `blendfunc`/`cull`/`alphaFunc`/`depthfunc` spellings are now **counted as `unmodeled`**
+  instead of silently collapsing into a plausible default, and the corpus histogram is pinned by
+  assertion.
+
+**M2.4 — per-floor visibility (the "roofs" item). The original premise was wrong.**
+Play-test item #2 was filed as "roof geometry lives in a section the port does not read". It does
+not. The `general/basis` face field at `+12`, previously catalogued as "a small enum, range `0..=2`",
+is the **floor index**, real range `{1,2}` on all 32 maps; every map's `root/general/floors` has
+exactly `floor1` and `floor2`; the original tags them at load in `sub_41DB40` (`0x41DB40`) with
+`if (face[+12] > 1) flags |= 4`; and the toggle is a `GameScreen` HUD widget named `"roof"`
+(ctor `0x461C70`), not a config key. **The port was already drawing all of it** — confirmed by
+capture. What was missing was the ability to *hide* the upper floor. Draws are now bucketed by
+`(material, floor)`, placed objects get an explicit always-visible `Unassigned` floor, and `F`
+cycles visibility. Corpus: 280044 floor-1 faces / 51106 floor-2; 7359 draws (+152 over a
+material-only split, from materials used on both floors).
+
+**Product decision (user, 2026-07-28), honoured:** the original only revealed roofs when the camera
+zoomed far enough out; that restriction is deliberately NOT reproduced.
+
+### Review findings fixed before the merge
+
+A single end-of-batch review (rather than one per task) found three HIGH issues, all fixed:
+object-geometry culling (follow-up #1 above); a **zero-dimension DDS denial-of-service** that also
+escalated to a whole-level load failure (a `width = 0, height = 0xFFFFFFFF` header passed the
+`width * height` size gate, then looped 4.29 billion times — measured at 1.09 s on a 128-byte input);
+and **zero GPU-level test coverage for M2.2's render state** behind a comment that wrongly claimed
+the tests did not exercise it. Also fixed: `dwPitchOrLinearSize` was ignored, non-contiguous channel
+masks decoded to silent garbage, a panic on the render hot path, `#![forbid(unsafe_code)]` was
+missing from the crate root (it sat only in `src/core/mod.rs`, so `level/` and `shell/` were never
+covered), and several stale or false comments.
 
 ### Traps this codebase has already sprung — do not re-learn them
 
@@ -214,10 +261,10 @@ not fabricate one. Retry only when the original reaches the loader.
 > Renumbered 2026-07-28 when the play-test added DDS and roofs.
 
 1. **M2.1:** lightmaps / base×light — **COMPLETE**, merged `2bd2bc1`.
-2. **M2.2:** alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`.
-3. **M2.3:** DDS decoder + texture-resolution fallback. *(new)*
-4. **M2.4:** roofs / per-floor visibility — recon-first. *(new)*
-5. **M2.5:** multipass, reflection, `clampmap`, stage ordering, and sky.
+2. **M2.2:** alpha/blend/depth/cull/`trans`/`nonsolid` — **COMPLETE** (`z-bias` deferred to M2.5/M2.6).
+3. **M2.3:** DDS decoder + texture-resolution fallback — **COMPLETE**.
+4. **M2.4:** per-floor visibility ("roofs") — **COMPLETE**.
+5. **M2.5:** multipass, reflection, `clampmap`, stage ordering, and sky. ⬅ **next**
 6. **M2.6:** animated UV, waves, `rgbGen`, `alphaGen`, and emissive.
 7. **M2.7:** mipmaps/filtering/batching/culling and a pixel visual gate.
 
