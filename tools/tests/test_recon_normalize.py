@@ -334,5 +334,111 @@ class TestBuildTree(unittest.TestCase):
             self.assertEqual(n, 1)
 
 
+class TestVtableEmission(unittest.TestCase):
+    ROWS = [
+        ("GameScreen", "0x6857A4", 0, "0x461C70", "sub_461C70"),
+        ("GameScreen", "0x6857A4", 1, "0x461D00", "sub_461D00"),
+        ("GameScreen::MessageWindow", "0x685854", 0, "0x462000", "sub_462000"),
+    ]
+
+    def test_one_file_per_class(self):
+        with tempfile.TemporaryDirectory() as d:
+            n = rn.write_vtable_files(self.ROWS, d)
+            self.assertEqual(n, 2)
+            produced = sorted(os.listdir(d))
+            self.assertEqual(len(produced), 2)
+
+    def test_file_is_valid_c_with_a_pointer_per_slot(self):
+        with tempfile.TemporaryDirectory() as d:
+            rn.write_vtable_files(self.ROWS, d)
+            text = ""
+            for f in os.listdir(d):
+                if "MessageWindow" not in f and "GameScreen" in f:
+                    with open(os.path.join(d, f)) as fh:
+                        text = fh.read()
+            self.assertIn("void sub_461C70(void);", text)   # forward declaration
+            self.assertIn("sub_461C70,", text)              # slot 0 initialiser
+            self.assertIn("slot 0", text)                   # slot index is greppable
+            self.assertIn("0x6857A4", text)                 # vtable address
+            self.assertTrue(text.count("{") == text.count("}"))
+
+    def test_nested_class_name_is_sanitized_into_a_filename(self):
+        with tempfile.TemporaryDirectory() as d:
+            rn.write_vtable_files(self.ROWS, d)
+            names = os.listdir(d)
+            self.assertTrue(any("MessageWindow" in n for n in names))
+            self.assertTrue(all(":" not in n for n in names))
+
+    def test_a_function_filling_two_slots_is_declared_once(self):
+        # REAL case: GameScreen slots 29 and 30 both point at sub_630B80. A
+        # repeated forward declaration is legal C, but a repeated DEFINITION
+        # would not be -- and the indexer is what has to stay happy here.
+        rows = [
+            ("GameScreen", "0x6857A4", 29, "0x630B80", "sub_630B80"),
+            ("GameScreen", "0x6857A4", 30, "0x630B80", "sub_630B80"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            rn.write_vtable_files(rows, d)
+            with open(os.path.join(d, os.listdir(d)[0])) as fh:
+                text = fh.read()
+            self.assertEqual(text.count("void sub_630B80(void);"), 1)
+            self.assertEqual(text.count("sub_630B80,"), 2)  # both slots kept
+
+    def test_slots_are_emitted_in_index_order_even_if_the_rows_are_not(self):
+        # Slot ORDER is the whole point: "who implements slot N" is answered by
+        # counting initialisers, so a shuffled input must not shift the answer.
+        rows = [
+            ("C", "0x1000", 2, "0x30", "sub_30"),
+            ("C", "0x1000", 0, "0x10", "sub_10"),
+            ("C", "0x1000", 1, "0x20", "sub_20"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            rn.write_vtable_files(rows, d)
+            with open(os.path.join(d, os.listdir(d)[0])) as fh:
+                text = fh.read()
+            self.assertLess(text.index("slot 0"), text.index("slot 1"))
+            self.assertLess(text.index("slot 1"), text.index("slot 2"))
+
+    def test_slot_index_arrives_as_a_string_from_the_tsv(self):
+        # build_tree feeds rows straight out of vtables.tsv, where every field
+        # is text; sorting those as strings would put slot 10 before slot 2.
+        rows = [("C", "0x1000", str(i), f"0x{i:X}0", f"sub_{i}") for i in range(12)]
+        with tempfile.TemporaryDirectory() as d:
+            rn.write_vtable_files(rows, d)
+            with open(os.path.join(d, os.listdir(d)[0])) as fh:
+                text = fh.read()
+            self.assertLess(text.index("slot 2 "), text.index("slot 10 "))
+
+    def test_two_vtables_of_one_class_do_not_overwrite_each_other(self):
+        # MEASURED on kdgame: 92 class names own more than one vftable, because
+        # multiple inheritance emits one per base. Keying the filename on the
+        # name alone would drop 125 tables on the floor without a word.
+        rows = [
+            ("Widget", "0x1000", 0, "0x10", "sub_10"),
+            ("Widget", "0x2000", 0, "0x20", "sub_20"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            n = rn.write_vtable_files(rows, d)
+            self.assertEqual(n, 2)
+            self.assertEqual(len(os.listdir(d)), 2)
+            bodies = []
+            for f in os.listdir(d):
+                with open(os.path.join(d, f)) as fh:
+                    bodies.append(fh.read())
+            self.assertTrue(any("0x1000" in b for b in bodies))
+            self.assertTrue(any("0x2000" in b for b in bodies))
+
+    def test_build_tree_emits_vtables_when_the_corpus_has_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            corpus_dir = TestBuildTree._corpus(self, os.path.join(d, "kdgame"))
+            with open(os.path.join(corpus_dir, "vtables.tsv"), "w") as fh:
+                fh.write("GameScreen\t0x6857A4\t0\t0x461C70\tsub_461C70\n")
+            out = os.path.join(d, "out")
+            rn.build_tree(corpus_dir, out, notes_path=None)
+            produced = os.listdir(os.path.join(out, "_vtables"))
+            self.assertEqual(len(produced), 1)
+            self.assertIn("GameScreen", produced[0])
+
+
 if __name__ == "__main__":
     unittest.main()

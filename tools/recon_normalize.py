@@ -215,6 +215,63 @@ def render_failed_function(header, name, raw):
     )
 
 
+def write_vtable_files(rows, out_dir):
+    """Emit one C file per class from vtables.tsv rows.
+
+    Each vtable becomes a struct of function pointers. The point is NOT to
+    produce compilable code -- it is that the graph indexer resolves each
+    initialiser to the function it names, so "who implements slot N of
+    GameScreen" becomes an ordinary graph query. That question is what two
+    static recon rounds failed to answer.
+
+    rows: iterable of (class, vtable_ea, slot_index, func_ea, func_name).
+    The slot index is cast to int because build_tree feeds rows straight out of
+    the TSV, where it is text -- sorted as text, slot 10 would precede slot 2
+    and every slot number past 9 would be wrong.
+    """
+    by_class = {}
+    for cls, vt_ea, slot, fea, fname in rows:
+        by_class.setdefault((cls, vt_ea), []).append((int(slot), fea, fname))
+
+    os.makedirs(out_dir, exist_ok=True)
+    used = set()
+    for (cls, vt_ea), slots in sorted(by_class.items()):
+        slots.sort()
+        safe = "".join(c if c.isalnum() or c == "_" else "_" for c in cls)[:120]
+        # MEASURED on kdgame: 92 class names own more than one vftable (125
+        # extra tables), because multiple inheritance gives one table per base,
+        # and truncation/sanitisation can collide two different names as well.
+        # Without the address suffix those tables would overwrite each other and
+        # the secondary bases -- exactly the dispatch a direct-call graph misses
+        # hardest -- would silently not exist. The ARRAY keeps the plain name so
+        # a query can still ask for `vtable_GameScreen` without knowing an
+        # address; only the FILE is disambiguated.
+        stem = f"vtable_{safe}"
+        if stem in used:
+            stem = f"vtable_{safe}__{vt_ea}"
+        used.add(stem)
+        lines = [
+            f"// vtable of {cls} @ {vt_ea}  ({len(slots)} slots)",
+            "// Generated from vtables.tsv by tools/recon_vtables.py.",
+            "// Each entry is a virtual method: the call site reaches it through",
+            "// `call [reg + 4*slot]`, which no direct-call graph can see.",
+            "",
+        ]
+        seen = set()
+        for _, _, fname in slots:
+            if fname not in seen:
+                lines.append(f"void {fname}(void);")
+                seen.add(fname)
+        lines += ["", f"void *vtable_{safe}[] = {{"]
+        for slot, fea, fname in slots:
+            lines.append(f"    {fname},   // slot {slot} @ {fea}")
+        lines += ["};", ""]
+        with open(os.path.join(out_dir, f"{stem}.c"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
+    return len(by_class)
+
+
 def _bucket_for(ea):
     """Group functions into 64 KiB address buckets. Purely so that path_filter
     in the search tools can scope a query to a region of the binary, and so no
@@ -264,6 +321,20 @@ def build_tree(corpus_dir, out_dir, notes_path, limit=0):
                   encoding="utf-8") as fh:
             fh.write(text)
         written += 1
+
+    # Vtables are skipped on a --limit run: the slice holds an address range,
+    # while a vtable's slots point all over the binary, so the emitted files
+    # would reference functions the slice does not contain.
+    vtables_tsv = os.path.join(corpus.path, "vtables.tsv")
+    if os.path.isfile(vtables_tsv) and not limit:
+        rows = []
+        with open(vtables_tsv, encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 5:
+                    rows.append(tuple(parts[:5]))
+        n_cls = write_vtable_files(rows, os.path.join(out_dir, "_vtables"))
+        print(f"  + {n_cls} vtable files from {len(rows)} slots")
     return written
 
 
