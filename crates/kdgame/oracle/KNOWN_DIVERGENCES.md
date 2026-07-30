@@ -896,16 +896,33 @@ remain open and are recorded here.
 
 ### Open
 
-- **The 3D effects subsystem is not implemented at all.** `general/floors/*/effect` entries name an
-  effect from `Scripts/Effects/3DEffects.txt` and carry a 4x4 world matrix, e.g.
-  `Effect=halo_middle` -> `HaloEffect halo SmallSize=0.13 LargeSize=0.7 NearDist=4.0 FarDist=10.0
-  NearColorFactor=1.0 FarColorFactor=0.5`: a camera-facing additive sprite whose size and colour
-  scale with distance. `h_house` ships 22 `halo_middle` plus `halo_top`, `redlamp`, `small_flame`
-  and 2 `firefly`; `china_town` 15. Classes seen: `HaloEffect`, `SimpleHaloEffect`,
-  `BlinkingHaloEffect`. This is why lamp halos, neon cores and interior lights are missing, and it
-  is measurable: the original's top luminance percentile is warmer than the port's (`h_house`
-  red-over-blue 1.41 vs 1.27) precisely because those warm additive sprites occupy that percentile.
-  Everything below the top percentile now matches closely (mid-band 1.07 vs 1.14).
+- **Halo sprites are implemented; the rest of the 3D effects subsystem is not.** Of the corpus's
+  1033 `general/floors/*/effect` placements, the 584 halos (`HaloEffect` and `SimpleHaloEffect`)
+  now render — see `recon/HALO-EFFECTS.md` for the recovered formulas. The remaining 449 do not:
+  `light(...)` records (blob shadows, a separate subsystem), and the particle systems `firefly`,
+  `vapour_1`/`vapour_2`, `small_flame` and `heavy_smoke_1` — 11 placements across three maps, one
+  of which is the barrel fire in `h_house`'s interior. Every unresolved system is counted and
+  printed at level load rather than silently skipped.
+  **A correction to what this file previously claimed:** halos were expected to explain `h_house`'s
+  warmth gap (original red-over-blue 1.41 in the top percentile against the port's 1.27). They
+  cannot. The `color` property that tints a halo defaults to `255,255,255` (`sub_4385F0`) and
+  **not one of `h_house`'s 24 halo placements carries an explicit colour** — they are all white,
+  and white additive light pulls a ratio toward 1.0. Only 150 placements corpus-wide are coloured,
+  all on `spaceport`, `spaceport_temp`, `science`, `gigamarket`, `prison` and `stone_park`. The
+  warmth on `h_house` has another source; the un-implemented `small_flame` in its interior is the
+  obvious candidate.
+- **What the halo occlusion ray is traced against is a reconstruction.** The original traces
+  through `ShotTracer` (`sub_4993C0`) with flag mask 23 — bits 0, 1, 2 and 4 set, 3 and 5 clear —
+  and which category of geometry each bit selects was NOT resolved (those bits belong to the
+  shooting side of the engine, which this milestone does not touch). The port traces against the
+  level's opaque, non-`nonsolid`, non-sky geometry, on the reasoning that the additive lamp quads
+  a halo is mounted on must not occlude it. Measured consequence on `h_house` at its default
+  camera: 6 of 24 halos visible, traced against 17161 triangles.
+- **`BlinkingHaloEffect` is not implemented.** It exists in the binary (`sub_4E88A0`, a sine/pow
+  colour pulse whose exact argument Hex-Rays garbled) and in `3DEffects.txt` as `halo_blink` and
+  `spc_camera2`, but **no shipped map places it**, so reconstructing the pulse would be untestable
+  invention. A map that did place one is reported as an unresolved system, not drawn as a steady
+  halo.
 - **The skybox still frames differently from the original, and a yaw rotation does not explain it.**
   Two rotations have been applied (the disassembled face table, then a further 180 degrees settled
   against the original's render), and the panorama is much closer, but the original's city band sits

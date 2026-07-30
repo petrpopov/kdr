@@ -2,6 +2,7 @@
 //! discovered at runtime and is never copied into this repository.
 
 use kdgame::level::document::LevelDocument;
+use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::{AlphaGen, RgbGen};
@@ -731,4 +732,105 @@ fn cross_edge_discontinuity(
     }
     assert!(pairs > 100, "too few coplanar shared edges to measure");
     (jump[0] / mean[0].max(1e-6), jump[1] / mean[1].max(1e-6))
+}
+
+/// Every `general/floors/*/effect/*` record in the corpus is read, and every halo among them
+/// resolves against the shipped `3DEffects.txt`.
+///
+/// This is the gate that would have caught the object-placement bug this port already shipped
+/// once: a size rule that looked reasonable silently discarded 464 of 3420 records. Here the
+/// per-system counts are pinned, the deferred bucket must stay empty, and every resolved system
+/// must be one the port can actually draw.
+#[test]
+fn every_shipped_halo_placement_is_read_and_resolved() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Assets::new(base);
+    let table = EffectTable::parse(
+        &assets
+            .effects_table_text()
+            .expect("shipped Scripts/Effects/3DEffects.txt"),
+    );
+    assert!(
+        table.system_count() > 60,
+        "shipped effect table should define dozens of systems, got {}",
+        table.system_count()
+    );
+
+    let mut placements = 0usize;
+    let mut deferred = 0usize;
+    let mut coloured = 0usize;
+    let mut halo_counts: BTreeSet<(String, usize)> = BTreeSet::new();
+    let mut per_system: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut maps_with_halos = 0usize;
+
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 map filename");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let document = LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: structural parse failed: {error}"));
+
+        placements += document.effect_placements.len();
+        deferred += document.deferred_effect_placements.len();
+        let mut halos_here = 0usize;
+        for placement in &document.effect_placements {
+            assert!(
+                finite(&placement.world.0),
+                "{level}: {} has a non-finite matrix",
+                placement.path
+            );
+            if let Some(color) = placement.color {
+                coloured += 1;
+                assert!(
+                    color.iter().all(|c| (0.0..=1.0).contains(c)),
+                    "{level}: {} colour out of range: {color:?}",
+                    placement.path
+                );
+            }
+            if let Some(system) = table.halo_system(&placement.system) {
+                halos_here += 1;
+                *per_system.entry(placement.system.clone()).or_default() += 1;
+                assert_eq!(
+                    system.material, "halo",
+                    "{level}: {} resolves to an unexpected material",
+                    placement.system
+                );
+            }
+        }
+        if halos_here > 0 {
+            maps_with_halos += 1;
+            halo_counts.insert((level.to_owned(), halos_here));
+        }
+    }
+
+    // Measured over the shipped corpus before any of this code existed; see recon/HALO-EFFECTS.md.
+    assert_eq!(deferred, 0, "no shipped effect record should be unreadable");
+    assert_eq!(placements, 1033, "total effect records");
+    assert_eq!(coloured, 150, "records carrying an explicit colour");
+    assert_eq!(maps_with_halos, 22, "maps placing at least one halo");
+    let halo_total: usize = per_system.values().sum();
+    assert_eq!(halo_total, 584, "total halo placements");
+    assert_eq!(per_system.get("halo_middle").copied(), Some(480));
+    assert_eq!(per_system.get("halo_top").copied(), Some(61));
+    assert_eq!(per_system.get("redlamp").copied(), Some(19));
+    assert_eq!(per_system.get("halo_bottom").copied(), Some(15));
+    assert_eq!(per_system.get("halo_new").copied(), Some(9));
+    assert_eq!(
+        per_system.len(),
+        5,
+        "unexpected halo system in the corpus: {per_system:?}"
+    );
+
+    eprintln!(
+        "halo corpus: {placements} effect records, {halo_total} halos on {maps_with_halos} maps, \
+         {coloured} coloured; per-map {halo_counts:?}"
+    );
 }

@@ -141,6 +141,32 @@ fn render_level(
     clock_seconds: f32,
     gamma: f32,
 ) -> (Vec<u8>, GpuStats) {
+    render_level_frames(
+        device,
+        queue,
+        prepared,
+        camera,
+        floors,
+        &[clock_seconds],
+        gamma,
+    )
+}
+
+/// Renders a sequence of frames through ONE [`GpuLevel`] and reads back the last one.
+///
+/// Needed because some state lives across frames rather than being recomputed from scratch each
+/// time: halo sprites fade in over half a second (`recon/HALO-EFFECTS.md`), so a single frame at
+/// any clock value renders them at zero brightness -- the first frame is where they are first
+/// observed, and observation starts the fade at that instant.
+fn render_level_frames(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    floors: FloorVisibility,
+    clocks: &[f32],
+    gamma: f32,
+) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
         size: wgpu::Extent3d {
@@ -180,7 +206,24 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera, floors, clock_seconds, gamma)
+        gpu.render(&mut frame, prepared, camera, floors, clocks[0], gamma)
+            .expect("render");
+    }
+    // Every frame after the first gets its own encoder, submitted in order, so the level's
+    // cross-frame state advances exactly as it would in a live session.
+    for clock in &clocks[1..] {
+        queue.submit([encoder.finish()]);
+        encoder = device.create_command_encoder(&Default::default());
+        let mut frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        gpu.render(&mut frame, prepared, camera, floors, *clock, gamma)
             .expect("render");
     }
 
@@ -294,7 +337,11 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         // gamma=1.0: this test measures geometry coverage/pixel stats, not the gamma curve (that
         // has its own dedicated capture below) -- 1.0 is an exact identity, so `CLEAR`'s
         // byte-for-byte derivation above is unaffected.
-        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors, 0.0, 1.0);
+        // Two frames rather than one: halo sprites are first observed on frame one and fade in
+        // over the next half second (`recon/HALO-EFFECTS.md`), so a single-frame capture would
+        // show a level with every halo at zero brightness -- correct behaviour, misleading PNG.
+        let (pixels, stats) =
+            render_level_frames(&device, &queue, prepared, &camera, floors, &[0.0, 1.0], 1.0);
         let transparent_draws = prepared
             .draws
             .iter()
@@ -693,4 +740,182 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
             "skip: frame-budget assertion not enforced (set KDR_ASSERT_FRAME_BUDGET to enforce)"
         );
     }
+}
+
+/// Halo sprites actually reach the framebuffer, and they only ever ADD light.
+///
+/// Renders the same map twice from the same camera, the second time with the halo placements
+/// stripped out of the prepared level and nothing else changed, then compares the two frames. This
+/// is the gate that distinguishes "the halo pass ran" from "584 quads were built and then
+/// discarded by a depth test, a blend state or a zero colour" — the failure mode that a capture
+/// looked at by eye does not catch.
+#[test]
+fn halos_add_light_to_the_frame_and_never_subtract_it() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter available");
+        return;
+    };
+    let assets = Rc::new(Assets::new(base));
+    let level = "h_house";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
+    let with_halos = scene.prepared();
+    assert_eq!(
+        with_halos.halos.len(),
+        24,
+        "h_house places 24 halos: 22 halo_middle plus one halo_top and one redlamp (corpus census)"
+    );
+    assert!(
+        with_halos.halo_material.is_some(),
+        "the halo material must resolve for a map that places halos"
+    );
+
+    // The same level minus its halos. Everything else -- draws, textures, lightmap, bounds -- is
+    // the same allocation, so any pixel difference below is attributable to halos alone.
+    let mut without_halos = with_halos.clone();
+    without_halos.halos = std::sync::Arc::from(Vec::new());
+    without_halos.halo_material = None;
+
+    let camera = scene.camera().clone();
+    // Two frames, half a second apart: halos are first observed on frame one and reach full
+    // brightness by frame two (`FADE_IN_SECONDS`). One frame alone would render them at zero, which
+    // is correct behaviour and useless as a measurement.
+    let clocks = [0.0, 1.0];
+    let (lit, _) = render_level_frames(
+        &device,
+        &queue,
+        with_halos,
+        &camera,
+        FloorVisibility::All,
+        &clocks,
+        1.0,
+    );
+    let (unlit, _) = render_level_frames(
+        &device,
+        &queue,
+        &without_halos,
+        &camera,
+        FloorVisibility::All,
+        &clocks,
+        1.0,
+    );
+
+    let mut brighter = 0usize;
+    let mut darker = 0usize;
+    let mut added_luminance = 0i64;
+    for (lit_pixel, unlit_pixel) in lit.chunks_exact(4).zip(unlit.chunks_exact(4)) {
+        let lit_sum: i64 = lit_pixel[..3].iter().map(|c| i64::from(*c)).sum();
+        let unlit_sum: i64 = unlit_pixel[..3].iter().map(|c| i64::from(*c)).sum();
+        match lit_sum.cmp(&unlit_sum) {
+            std::cmp::Ordering::Greater => brighter += 1,
+            std::cmp::Ordering::Less => darker += 1,
+            std::cmp::Ordering::Equal => {}
+        }
+        added_luminance += lit_sum - unlit_sum;
+    }
+    // `blendfunc add` cannot darken anything: a pixel that got dimmer means the sprite is being
+    // blended some other way, or is writing depth and hiding geometry behind it.
+    assert_eq!(darker, 0, "halos must never darken a pixel");
+    assert!(
+        brighter > 500,
+        "halos changed only {brighter} pixels -- the pass is probably not reaching the framebuffer"
+    );
+    assert!(added_luminance > 0);
+    eprintln!(
+        "halo contribution on {level}: {brighter} pixels brighter, +{added_luminance} luminance"
+    );
+}
+
+/// The occlusion trace hides some halos and keeps others — it neither extinguishes the level nor
+/// does nothing at all.
+///
+/// The failure this guards against is specific and was the real risk in wiring the trace: halos sit
+/// flush against the lamps they belong to, so a trace that counted those lamps as occluders would
+/// leave every halo permanently dark, and the frame would look exactly like the pre-halo one.
+#[test]
+fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter available");
+        return;
+    };
+    let assets = Rc::new(Assets::new(base));
+    let level = "h_house";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("halo-occlusion"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    for clock in [0.0, 1.0] {
+        let mut frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        gpu.render(
+            &mut frame,
+            prepared,
+            &camera,
+            FloorVisibility::All,
+            clock,
+            1.0,
+        )
+        .expect("render");
+    }
+    queue.submit([encoder.finish()]);
+
+    let (visible, occluders) = gpu.halo_stats().expect("h_house has halos");
+    eprintln!("{level}: {visible}/24 halos visible, traced against {occluders} triangles");
+    assert!(
+        occluders > 1000,
+        "the level should contribute real occluders"
+    );
+    assert!(
+        visible > 0,
+        "every halo was traced as occluded -- the lamps they sit on are being counted as walls"
+    );
+    assert!(visible <= 24);
 }

@@ -4,9 +4,12 @@ use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
+use super::effect_table::EffectTable;
 use super::gpu::{
-    Floor, FloorVisibility, GpuError, GpuLevel, PreparedLevel, StageInput, StageTextureInput,
+    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, PreparedLevel, StageInput,
+    StageTextureInput,
 };
+use super::halo::{HaloCollection, HaloInstance};
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
 };
@@ -247,6 +250,7 @@ impl GameScene {
         let video_config = SystemConfig::load(&assets.base).video();
         let lightmaps_enabled = video_config.lightmaps;
         let lightmap_summary;
+        let mut halo_summary = "none".to_owned();
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
                 lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
@@ -285,6 +289,18 @@ impl GameScene {
             assembly.folded_count += sky.folded_count;
             assembly.general_multipass_count += sky.general_multipass_count;
         }
+        // Halo sprites (`recon/HALO-EFFECTS.md`). Every failure here is tolerable and reported:
+        // a level without its effect table, or without the sprite material, renders exactly as it
+        // did before rather than refusing to load.
+        let halos = load_halos(&assets, &document, &mut diagnostics);
+        if let Some((instances, material)) = halos {
+            let count = instances.len();
+            assembly.prepared = assembly
+                .prepared
+                .with_halos(instances, material)
+                .map_err(GameLoadError::Prepare)?;
+            halo_summary = count.to_string();
+        }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -316,7 +332,7 @@ impl GameScene {
             );
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -789,6 +805,111 @@ where
 /// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
 /// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
 /// level, not the much larger sky cube.
+/// Resolves a level's `general/floors/*/effect/*` placements into halo sprites plus the material
+/// they draw with (`recon/HALO-EFFECTS.md`).
+///
+/// Returns `None` — after recording why — for every reason a level can legitimately end up without
+/// halos: it places no effects at all, the shipped effect table is missing, the `halo` material is
+/// not in `Shaders.sys/effects.shader`, or its texture will not decode. None of those is a load
+/// failure; the level simply renders as it did before halos existed.
+fn load_halos(
+    assets: &Assets,
+    document: &LevelDocument,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<(Vec<HaloInstance>, HaloMaterial)> {
+    if document.effect_placements.is_empty() {
+        return None;
+    }
+    if !document.deferred_effect_placements.is_empty() {
+        diagnostics.insert(format!(
+            "{} effect placement(s) unreadable",
+            document.deferred_effect_placements.len()
+        ));
+    }
+    let table = match assets.effects_table_text() {
+        Ok(text) => EffectTable::parse(&text),
+        Err(error) => {
+            diagnostics.insert(format!("no halos: {error}"));
+            return None;
+        }
+    };
+    let collection = HaloCollection::collect(&document.effect_placements, &table);
+    if collection.unresolved_count() > 0 {
+        // Expected on every shipped map: 449 of the corpus's 1033 effect records are particle,
+        // weapon-VFX or `light(...)` systems this port does not draw yet. Reported so the gap
+        // stays visible instead of reading as full coverage.
+        diagnostics.insert(format!(
+            "{} effect placement(s) in {} system(s) not drawn: {:?}",
+            collection.unresolved_count(),
+            collection.unresolved.len(),
+            collection.unresolved
+        ));
+    }
+    if collection.instances.is_empty() {
+        return None;
+    }
+    // Every halo system in the shipped corpus draws with the same material, asserted by the corpus
+    // test; taking the first one's is therefore exact today. A future system naming a different
+    // material would need a second pass, so say so rather than silently drawing it with this one.
+    let materials: BTreeSet<String> = document
+        .effect_placements
+        .iter()
+        .filter_map(|placement| table.halo_system(&placement.system))
+        .map(|system| system.material)
+        .collect();
+    let material_name = materials.iter().next().cloned()?;
+    if materials.len() > 1 {
+        diagnostics.insert(format!(
+            "halo systems ask for {} different materials {materials:?}; drawing all with {material_name:?}",
+            materials.len()
+        ));
+    }
+    let bytes = match assets.environment_shader_bytes(HALO_SHADER_PATH) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no halos: {HALO_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+    let shader = match ShaderFile::parse_bytes(&bytes) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!("no halos: {HALO_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+    let Some(definition) = shader.definition(&material_name) else {
+        diagnostics.insert(format!(
+            "no halos: material {material_name:?} missing from {HALO_SHADER_PATH}"
+        ));
+        return None;
+    };
+    let Some(base) = definition.base_material() else {
+        diagnostics.insert(format!(
+            "no halos: material {material_name:?} has no usable stage"
+        ));
+        return None;
+    };
+    let texture = match assets.texture_rgba(&base.texture) {
+        Ok(texture) => texture,
+        Err(error) => {
+            diagnostics.insert(format!("no halos: sprite {:?}: {error}", base.texture));
+            return None;
+        }
+    };
+    Some((
+        collection.instances,
+        HaloMaterial {
+            texture,
+            blend: definition.material_state().blend,
+        },
+    ))
+}
+
+/// Where the `halo` material lives. Not a per-level `.shader`: halo sprites are engine-wide
+/// content, referenced by `3DEffects.txt` rather than by level geometry.
+const HALO_SHADER_PATH: &str = "shaders.sys/effects.shader";
+
 fn load_skybox(
     assets: &Assets,
     level_name: &str,
@@ -1107,6 +1228,8 @@ mod tests {
             shared_meshes: vec![mesh],
             static_meshes: vec![],
             deferred_object_placements: vec![],
+            effect_placements: vec![],
+            deferred_effect_placements: vec![],
             object_placements: vec![ObjectPlacement {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,

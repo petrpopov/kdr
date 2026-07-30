@@ -73,6 +73,51 @@ pub struct ObjectPlacement {
     pub world: Matrix3,
 }
 
+/// A `general/floors/*/effect/*` placement: which effect system, where, and in what colour.
+///
+/// Same record shape as [`ObjectPlacement`] — property C-strings then a 64-byte row-vector world
+/// matrix — but the properties are what carry the meaning here, so unlike the object reader this
+/// one keeps them instead of skipping past them. The original reads the same two
+/// (`sub_4385F0`): `Effect` names a system in `Scripts/Effects/3DEffects.txt`, and the optional
+/// `color` overrides the sprite's tint.
+///
+/// Corpus: 1033 such records across the 32 shipped maps, 883 with the bare
+/// `Effect`/`floor`/`name`/`object` set and 150 also carrying `color`. See
+/// `recon/HALO-EFFECTS.md`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectPlacement {
+    /// Exact archive display path, including the effect entry name.
+    pub path: String,
+    /// The `Effect` property: a system name to be resolved against `3DEffects.txt`.
+    pub system: String,
+    /// The `floor` property, when present and numeric. Effects are not floor-culled by this port
+    /// (the original does not cull them either), but the tag is kept for diagnostics.
+    pub floor: Option<u32>,
+    /// The `color` property decoded from `vector3(r,g,b)` and divided by 255, or `None` when the
+    /// placement does not carry one.
+    ///
+    /// `None` is NOT the same as white by accident: the original defaults this to `255,255,255`
+    /// (`sub_4385F0`'s `1132396544`), so a consumer substituting `[1.0; 3]` is faithful — but the
+    /// distinction is preserved here so a caller can tell "authored white" from "unspecified".
+    pub color: Option<[f32; 3]>,
+    /// Row-vector world transform; its last row is the world position.
+    pub world: Matrix3,
+}
+
+impl EffectPlacement {
+    /// World position — the last row of the row-vector matrix.
+    #[must_use]
+    pub fn position(&self) -> [f32; 3] {
+        [self.world.0[12], self.world.0[13], self.world.0[14]]
+    }
+
+    /// The colour to tint with, applying the original's `255,255,255` default.
+    #[must_use]
+    pub fn color_or_default(&self) -> [f32; 3] {
+        self.color.unwrap_or([1.0, 1.0, 1.0])
+    }
+}
+
 /// A fully framed `.mllev` document.
 #[derive(Debug)]
 pub struct LevelDocument {
@@ -83,6 +128,13 @@ pub struct LevelDocument {
     pub static_meshes: Vec<Mesh>,
     /// Safe static object instances from `root/general/floors/*/object/*`.
     pub object_placements: Vec<ObjectPlacement>,
+    /// Effect instances from `root/general/floors/*/effect/*`, in archive order.
+    pub effect_placements: Vec<EffectPlacement>,
+    /// One entry per `general/floors/*/effect/*` record this port could not read, holding its
+    /// trailing byte count. Reported in the load summary for the same reason
+    /// [`Self::deferred_object_placements`] is: an effect that silently vanishes is light the
+    /// original draws and this port does not.
+    pub deferred_effect_placements: Vec<usize>,
     /// The trailing-record size of every `general/floors/*/object/*` entry too short to hold the
     /// static prefix, one entry per skipped placement. Empty on all 32 shipped maps.
     ///
@@ -383,6 +435,42 @@ fn is_static_object_path(path: &str) -> bool {
     )
 }
 
+fn is_effect_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("root/general/floors/") else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(floor), Some("effect"), Some(name), None) if !floor.is_empty() && !name.is_empty()
+    )
+}
+
+/// Decodes a `color` property spelled `vector3(r,g,b)` with components in 0..255, as
+/// `sub_4385F0` reads it, into 0..1 floats.
+///
+/// Returns `None` for anything that does not parse, which the caller turns into the original's
+/// own `255,255,255` default rather than into a failed level load.
+fn parse_vector3_color(value: &str) -> Option<[f32; 3]> {
+    let inner = value
+        .trim()
+        .strip_prefix("vector3(")
+        .and_then(|rest| rest.strip_suffix(')'))?;
+    let mut components = inner.split(',');
+    let mut out = [0.0f32; 3];
+    for slot in &mut out {
+        let component: f32 = components.next()?.trim().parse().ok()?;
+        if !component.is_finite() {
+            return None;
+        }
+        *slot = component / 255.0;
+    }
+    if components.next().is_some() {
+        return None;
+    }
+    Some(out)
+}
+
 fn object_error(
     level: &str,
     section: &str,
@@ -438,13 +526,17 @@ fn read_object_u32(
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
-fn read_object_cstr(
-    payload: &[u8],
+/// Advances past one NUL-terminated property string, returning its bytes without the terminator.
+///
+/// The object reader discards the return value (its properties carry no meaning it uses); the
+/// effect reader keeps it, because for effects the properties ARE the record.
+fn read_object_cstr<'a>(
+    payload: &'a [u8],
     pos: &mut usize,
     level: &str,
     section: &str,
     payload_start: usize,
-) -> Result<(), LevelError> {
+) -> Result<&'a [u8], LevelError> {
     let start = *pos;
     let remaining = payload.len().saturating_sub(start);
     let scan_len = remaining.min(MAX_NAME_BYTES.saturating_add(1));
@@ -466,7 +558,7 @@ fn read_object_cstr(
         return Err(object_error(level, section, payload_start, start, kind));
     };
     *pos = start + nul + 1;
-    Ok(())
+    Ok(&payload[start..start + nul])
 }
 
 #[derive(Clone, Copy)]
@@ -583,6 +675,8 @@ struct Parser<'a> {
     static_meshes: Vec<Mesh>,
     object_placements: Vec<ObjectPlacement>,
     deferred_object_placements: Vec<usize>,
+    effect_placements: Vec<EffectPlacement>,
+    deferred_effect_placements: Vec<usize>,
     basis: Option<BasisGeometry>,
     lightmap: Option<LightmapAtlas>,
     sections: Vec<SectionRecord>,
@@ -606,6 +700,8 @@ impl<'a> Parser<'a> {
             static_meshes: Vec::new(),
             object_placements: Vec::new(),
             deferred_object_placements: Vec::new(),
+            effect_placements: Vec::new(),
+            deferred_effect_placements: Vec::new(),
             basis: None,
             lightmap: None,
             sections: Vec::new(),
@@ -703,6 +799,8 @@ impl<'a> Parser<'a> {
             static_meshes: self.static_meshes,
             object_placements: self.object_placements,
             deferred_object_placements: self.deferred_object_placements,
+            effect_placements: self.effect_placements,
+            deferred_effect_placements: self.deferred_effect_placements,
             basis: self.basis,
             lightmap: self.lightmap,
             sections: self.sections,
@@ -824,6 +922,31 @@ impl<'a> Parser<'a> {
                         .try_reserve(1)
                         .map_err(|_| allocation_error(&self.cursor))?;
                     self.deferred_object_placements.push(remainder);
+                }
+            }
+        }
+        if is_effect_path(&path) && kind == 0 && child_count == 0 {
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    &path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "effect placements",
+                    },
+                )
+            };
+            match self.parse_effect_placement(&path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.effect_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.effect_placements.push(placement);
+                }
+                Err(remainder) => {
+                    self.deferred_effect_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_effect_placements.push(remainder);
                 }
             }
         }
@@ -1019,6 +1142,80 @@ impl<'a> Parser<'a> {
         Ok(Ok(ObjectPlacement {
             path: path.into(),
             shared_mesh_index,
+            world,
+        }))
+    }
+
+    /// Reads a `general/floors/*/effect/*` leaf.
+    ///
+    /// `Ok(Err(remainder))` means the record was well-formed but unusable — no `Effect` property,
+    /// or too few trailing bytes for the world matrix — and is counted rather than dropped.
+    fn parse_effect_placement(
+        &self,
+        path: &str,
+        payload_start: usize,
+        payload: &[u8],
+    ) -> Result<Result<EffectPlacement, usize>, LevelError> {
+        let mut pos = 0usize;
+        let property_count =
+            read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)? as usize;
+        if property_count > MAX_OBJECT_PROPERTIES {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::ResourceLimit {
+                    resource: "effect placement properties",
+                    limit: MAX_OBJECT_PROPERTIES,
+                },
+            });
+        }
+        let mut system = None;
+        let mut floor = None;
+        let mut color = None;
+        for _ in 0..property_count {
+            let key = read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            let value =
+                read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            // Keys and values are ASCII in every shipped record; a lossy decode keeps a modded
+            // CP1251 value readable instead of failing the load over it.
+            let value = String::from_utf8_lossy(value);
+            match key {
+                b"Effect" => system = Some(value.into_owned()),
+                b"floor" => floor = value.parse::<u32>().ok(),
+                b"color" => color = parse_vector3_color(&value),
+                _ => {}
+            }
+        }
+        let remainder = payload.len().saturating_sub(pos);
+        let Some(system) = system else {
+            return Ok(Err(remainder));
+        };
+        if remainder < Matrix3::BYTES {
+            return Ok(Err(remainder));
+        }
+        let matrix_bytes = read_object_bytes(
+            payload,
+            &mut pos,
+            Matrix3::BYTES,
+            self.cursor.level,
+            path,
+            payload_start,
+        )?;
+        let world = Matrix3::from_le_bytes(matrix_bytes);
+        if !world.0.iter().all(|value| value.is_finite()) {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start + pos - Matrix3::BYTES,
+                kind: LevelErrorKind::NonFiniteObjectTransform,
+            });
+        }
+        Ok(Ok(EffectPlacement {
+            path: path.into(),
+            system,
+            floor,
+            color,
             world,
         }))
     }
