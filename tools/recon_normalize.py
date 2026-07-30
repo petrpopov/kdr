@@ -45,3 +45,68 @@ def to_valid_c(text):
     text = _REG_BINDING.sub("", text)
     text = _CONVENTIONS.sub("", text)
     return text
+
+
+def _comment(lines):
+    return "".join("// " + ln.rstrip() + "\n" if ln.strip() else "//\n" for ln in lines)
+
+
+def build_header(ea, name, size, status, demangled, callers, callees, strings, notes):
+    """The block comment placed directly above the function.
+
+    MEASURED: a comment in this position becomes Function.docstring in the graph
+    and is BM25-indexed. That is why the IDA call graph, the referenced strings
+    and the accumulated annotations all go HERE -- it makes them searchable
+    without a second index.
+    """
+    lines = [f"{name} @ {ea}  size={size}  status={status}"]
+    if demangled and demangled != name:
+        lines.append(f"demangled: {demangled}")
+    if callers:
+        lines.append("callers: " + ", ".join(f"{n}({e})" for e, n in callers[:24]))
+        if len(callers) > 24:
+            lines.append(f"  ... and {len(callers) - 24} more callers")
+    else:
+        lines.append("callers: NONE in the direct call graph "
+                     "(may still be reached through a vtable slot)")
+    if callees:
+        lines.append("callees: " + ", ".join(f"{n}({e})" for e, n in callees[:24]))
+        if len(callees) > 24:
+            lines.append(f"  ... and {len(callees) - 24} more callees")
+    if strings:
+        lines.append("strings: " + ", ".join(repr(s) for s in strings[:12]))
+        if len(strings) > 12:
+            lines.append(f"  ... and {len(strings) - 12} more strings")
+    if notes:
+        for rec in notes:
+            lines.append("")
+            lines.append(f"KNOWN: {rec['title']}  [{rec['status']}]"
+                         f"  tags={','.join(rec['tags']) or '-'}"
+                         f"  by {rec['by']} on {rec['date']}")
+            for bl in rec["body"].splitlines():
+                lines.append("  " + bl)
+    else:
+        lines.append("UNANNOTATED: nobody has recorded what this function does yet.")
+    return _comment(lines)
+
+
+def render_function(header, body):
+    """Header + normalized body, ready to be written into the index tree."""
+    return header + to_valid_c(body)
+
+
+def render_failed_function(header, name, raw):
+    """Hex-Rays could not decompile this one. Emit a VALID C definition anyway,
+    with the reason and the raw disassembly inside a comment, so the function
+    still exists as a node in the graph instead of silently disappearing --
+    which would read as 'no such function' rather than 'we could not decompile
+    it'. Three functions in the kdgame corpus are in this state.
+    """
+    safe = raw.replace("*/", "* /")
+    return (
+        header
+        + f"void {name}(void)\n{{\n"
+        + "  /* DECOMPILATION FAILED -- raw disassembly follows:\n"
+        + "".join("     " + ln.rstrip() + "\n" for ln in safe.splitlines())
+        + "  */\n}\n"
+    )
