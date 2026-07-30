@@ -552,3 +552,183 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         );
     }
 }
+
+/// Pins the baked atlas's row order against the whole shipped corpus (`level/lightmap.rs`'s module
+/// doc): the payload is bottom-up, so the reader flips it, and sampling it the other way up puts
+/// every surface's lighting on the wrong part of the atlas.
+///
+/// The measurement is structural rather than visual. Two triangles that share a world-space edge
+/// and lie in the same plane are two halves of one continuous surface, so a correct lightmap UV
+/// makes them sample ADJACENT atlas texels and the luminance either side of the shared edge must
+/// agree. This renders that agreement as a number and asserts the flipped reading beats the
+/// un-flipped one — which is exactly the comparison that found the bug (identity lost on 32 maps
+/// out of 32). Deliberately not an absolute threshold: the point is the ORDERING between the two
+/// readings, which is what a regression would invert.
+#[test]
+fn the_baked_atlas_is_read_bottom_up() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    // Three maps of contrasting character (a night street, a dense interior, a bright daylight
+    // suburb) rather than all 32: this is a directional check, and the full sweep behind it is
+    // written up in `level/lightmap.rs`.
+    for level in ["h_house", "china_town", "suburbia"] {
+        let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+        let scene = GameScene::load_from_bytes(assets.clone(), level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: {error}"));
+        let prepared = scene.prepared();
+        let atlas = prepared
+            .lightmap
+            .as_ref()
+            .unwrap_or_else(|| panic!("{level} ships a baked atlas"));
+        let (as_read, upside_down) = cross_edge_discontinuity(prepared, atlas);
+        assert!(
+            as_read < upside_down * 0.5,
+            "{level}: the atlas as read must be far more continuous across shared coplanar edges \
+             than the upside-down reading, got {as_read:.4} vs {upside_down:.4}"
+        );
+    }
+}
+
+/// Mean cross-edge luminance jump over coplanar shared edges, relative to the mean luminance
+/// sampled while measuring it (so a reading that merely lands in a darker region cannot win).
+/// Returns `(atlas as read, atlas sampled upside down)`.
+fn cross_edge_discontinuity(
+    prepared: &kdgame::level::gpu::PreparedLevel,
+    atlas: &kdgame::level::assets::DecodedTexture,
+) -> (f64, f64) {
+    use kdgame::level::gpu::StageSource;
+    use std::collections::HashMap;
+
+    let luminance = |u: f32, v: f32, flip: bool| -> f32 {
+        let v = if flip { 1.0 - v } else { v };
+        let x = (u * atlas.width as f32).clamp(0.0, (atlas.width - 1) as f32) as u32;
+        let y = (v * atlas.height as f32).clamp(0.0, (atlas.height - 1) as f32) as u32;
+        let at = ((y * atlas.width + x) * 4) as usize;
+        0.299 * f32::from(atlas.rgba[at])
+            + 0.587 * f32::from(atlas.rgba[at + 1])
+            + 0.114 * f32::from(atlas.rgba[at + 2])
+    };
+
+    struct Face {
+        world: [[f32; 3]; 3],
+        normal: [f32; 3],
+        lm: [[f32; 2]; 3],
+    }
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+    let mut faces: Vec<Face> = Vec::new();
+    for draw in prepared.draws.iter() {
+        if draw.floor == Floor::Sky {
+            continue;
+        }
+        let lightmapped = if draw.folds_lightmap {
+            draw.state.lightmapped
+        } else {
+            draw.stages
+                .iter()
+                .any(|stage| stage.source == StageSource::Lightmap)
+        };
+        if !lightmapped {
+            continue;
+        }
+        for triangle in draw.indices.chunks_exact(3) {
+            let v: Vec<_> = triangle
+                .iter()
+                .map(|index| &draw.vertices[*index as usize])
+                .collect();
+            let model = glam::Mat4::from_cols_array(&draw.model);
+            let world = [
+                model
+                    .transform_point3(glam::Vec3::from(v[0].position))
+                    .into(),
+                model
+                    .transform_point3(glam::Vec3::from(v[1].position))
+                    .into(),
+                model
+                    .transform_point3(glam::Vec3::from(v[2].position))
+                    .into(),
+            ];
+            let normal = cross(sub(world[1], world[0]), sub(world[2], world[0]));
+            let length = dot(normal, normal).sqrt();
+            if length < 1e-6 {
+                continue;
+            }
+            let lm = [v[0].lm_uv, v[1].lm_uv, v[2].lm_uv];
+            if !lm.iter().all(|uv| finite(uv)) {
+                continue;
+            }
+            faces.push(Face {
+                world,
+                normal: [normal[0] / length, normal[1] / length, normal[2] / length],
+                lm,
+            });
+        }
+    }
+
+    let quantize = |p: [f32; 3]| {
+        [
+            (p[0] * 64.0) as i32,
+            (p[1] * 64.0) as i32,
+            (p[2] * 64.0) as i32,
+        ]
+    };
+    // A shared world edge, quantized, mapping to the (face, corner) pairs that use it.
+    type EdgeKey = ([i32; 3], [i32; 3]);
+    let mut edges: HashMap<EdgeKey, Vec<(usize, usize)>> = HashMap::new();
+    for (index, face) in faces.iter().enumerate() {
+        for corner in 0..3 {
+            let (a, b) = (
+                quantize(face.world[corner]),
+                quantize(face.world[(corner + 1) % 3]),
+            );
+            let key = if a <= b { (a, b) } else { (b, a) };
+            edges.entry(key).or_default().push((index, corner));
+        }
+    }
+
+    // Sample just INSIDE each triangle rather than on the edge, where both would sample the same
+    // texel by construction and the measurement would be vacuous.
+    let inside = |face: &Face, corner: usize, flip: bool| -> f32 {
+        let (a, b, c) = (corner, (corner + 1) % 3, (corner + 2) % 3);
+        let u = 0.425 * face.lm[a][0] + 0.425 * face.lm[b][0] + 0.15 * face.lm[c][0];
+        let v = 0.425 * face.lm[a][1] + 0.425 * face.lm[b][1] + 0.15 * face.lm[c][1];
+        luminance(u, v, flip)
+    };
+
+    let mut jump = [0.0f64; 2];
+    let mut mean = [0.0f64; 2];
+    let mut pairs = 0u32;
+    for sharing in edges.values() {
+        if sharing.len() != 2 {
+            continue;
+        }
+        let (left, right) = (sharing[0], sharing[1]);
+        // Coplanar continuation only (within ~5 degrees): across a wall/floor corner a real
+        // discontinuity is expected and would drown the signal.
+        if dot(faces[left.0].normal, faces[right.0].normal).abs() < 0.996 {
+            continue;
+        }
+        pairs += 1;
+        for (index, flip) in [false, true].into_iter().enumerate() {
+            let a = inside(&faces[left.0], left.1, flip);
+            let b = inside(&faces[right.0], right.1, flip);
+            jump[index] += f64::from((a - b).abs());
+            mean[index] += f64::from(a + b) * 0.5;
+        }
+    }
+    assert!(pairs > 100, "too few coplanar shared edges to measure");
+    (jump[0] / mean[0].max(1e-6), jump[1] / mean[1].max(1e-6))
+}

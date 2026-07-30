@@ -30,8 +30,10 @@ const MAX_OBJECT_PROPERTIES: usize = 4 * 1024;
 const BASIS_PATH: &str = "root/general/basis/dat";
 /// The archive leaf holding the baked lightmap atlas (load step 14, `sub_41E040`).
 const LIGHTMAP_PATH: &str = "root/general/lightmap/dat";
-const STATIC_OBJECT_REMAINDER_BYTES: usize = 112;
-const STATIC_OBJECT_DEFERRED_TAIL_BYTES: usize = 44;
+/// The smallest trailing record that can hold the static prefix: `u32` mesh index, a 4x4 matrix,
+/// and the 44 bytes that follow it in the narrowest shipped form. See [`ObjectPlacement`] for the
+/// corpus measurement behind treating this as a MINIMUM rather than an exact size.
+const STATIC_OBJECT_MIN_REMAINDER_BYTES: usize = 112;
 
 /// A parsed named entry, including generic/deferred sections that M2 intentionally does not activate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,10 +50,19 @@ pub struct SectionRecord {
     pub range: Range<usize>,
 }
 
-/// The intentionally narrow static subset of `general/floors/*/object/*`.
+/// A `general/floors/*/object/*` placement: which shared mesh, and where.
 ///
-/// Object payloads can contain runtime behavior after this known prefix.  Only entries with the
-/// exact 112-byte remainder after their property C-strings are safe to instance during M2.
+/// After the property C-strings every entry begins with the same `u32` mesh index plus a 4x4
+/// row-vector world matrix; whatever follows is runtime behavior this port does not model yet.
+/// M2 originally required the remainder to be EXACTLY 112 bytes, which silently discarded every
+/// entry carrying such behavior -- **464 of the corpus's 3420 placements, 13.6%**, concentrated on
+/// a few maps (`reactor` 58%, `dock` 45%, `stone_park` 33%).
+///
+/// Widening it to "at least 112 bytes, read the prefix, ignore the tail" is not a guess: with the
+/// wider rule all 3420 placements across all 32 shipped maps parse, every mesh index lands in
+/// range (an out-of-range one is a hard error here, so this is a real check, not an assumption),
+/// and **all 3420 matrices have an exact `(0, 0, 0, 1)` last column** -- the row-vector affine
+/// invariant, which arbitrary bytes reinterpreted as 16 floats would not satisfy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPlacement {
     /// Exact archive display path, including the object entry name.
@@ -72,6 +83,14 @@ pub struct LevelDocument {
     pub static_meshes: Vec<Mesh>,
     /// Safe static object instances from `root/general/floors/*/object/*`.
     pub object_placements: Vec<ObjectPlacement>,
+    /// The trailing-record size of every `general/floors/*/object/*` entry too short to hold the
+    /// static prefix, one entry per skipped placement. Empty on all 32 shipped maps.
+    ///
+    /// Kept because a skipped placement is geometry the original draws and this port does not, and
+    /// that gap used to be invisible: the count is reported in the level load summary rather than
+    /// discarded, so a modded or future map that trips it says so instead of quietly rendering
+    /// less. See [`ObjectPlacement`] for what the old exact-size rule cost.
+    pub deferred_object_placements: Vec<usize>,
     /// The level's primary render geometry from `root/general/basis/dat` — the only stream that
     /// carries a second (lightmap) UV set.  `None` when the map declares no such leaf.
     pub basis: Option<BasisGeometry>,
@@ -563,6 +582,7 @@ struct Parser<'a> {
     shared_meshes: Vec<Mesh>,
     static_meshes: Vec<Mesh>,
     object_placements: Vec<ObjectPlacement>,
+    deferred_object_placements: Vec<usize>,
     basis: Option<BasisGeometry>,
     lightmap: Option<LightmapAtlas>,
     sections: Vec<SectionRecord>,
@@ -585,6 +605,7 @@ impl<'a> Parser<'a> {
             shared_meshes: Vec::new(),
             static_meshes: Vec::new(),
             object_placements: Vec::new(),
+            deferred_object_placements: Vec::new(),
             basis: None,
             lightmap: None,
             sections: Vec::new(),
@@ -681,6 +702,7 @@ impl<'a> Parser<'a> {
             shared_meshes: self.shared_meshes,
             static_meshes: self.static_meshes,
             object_placements: self.object_placements,
+            deferred_object_placements: self.deferred_object_placements,
             basis: self.basis,
             lightmap: self.lightmap,
             sections: self.sections,
@@ -779,19 +801,30 @@ impl<'a> Parser<'a> {
             .reserve_children(&path, count_offset, self.cursor.level, child_count)?;
         self.validate_canonical_count(&path, child_count, count_offset)?;
         if is_static_object_path(&path) && kind == 0 && child_count == 0 {
-            if let Some(placement) =
-                self.parse_static_object_placement(&path, payload_start, payload)?
-            {
-                self.object_placements.try_reserve(1).map_err(|_| {
-                    self.cursor.error(
-                        &path,
-                        payload_start,
-                        LevelErrorKind::Allocation {
-                            resource: "static object placements",
-                        },
-                    )
-                })?;
-                self.object_placements.push(placement);
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    &path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "static object placements",
+                    },
+                )
+            };
+            match self.parse_static_object_placement(&path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.object_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.object_placements.push(placement);
+                }
+                // Recorded rather than dropped in silence: see the field's doc comment for what
+                // the shipped corpus loses this way.
+                Err(remainder) => {
+                    self.deferred_object_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_object_placements.push(remainder);
+                }
             }
         }
         if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
@@ -910,7 +943,7 @@ impl<'a> Parser<'a> {
         path: &str,
         payload_start: usize,
         payload: &[u8],
-    ) -> Result<Option<ObjectPlacement>, LevelError> {
+    ) -> Result<Result<ObjectPlacement, usize>, LevelError> {
         let mut pos = 0usize;
         let property_count =
             read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)? as usize;
@@ -933,8 +966,8 @@ impl<'a> Parser<'a> {
         // Only a leaf whose trailing bytes are exactly one index+matrix record is a renderable
         // static placement. Anything else — a larger deferred object record, or too few bytes for
         // index+matrix — is consumed as an inert section rather than failing the whole level load.
-        if remainder != STATIC_OBJECT_REMAINDER_BYTES {
-            return Ok(None);
+        if remainder < STATIC_OBJECT_MIN_REMAINDER_BYTES {
+            return Ok(Err(remainder));
         }
         let index = read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)?;
         let matrix_bytes = read_object_bytes(
@@ -954,15 +987,23 @@ impl<'a> Parser<'a> {
                 kind: LevelErrorKind::NonFiniteObjectTransform,
             });
         }
+        let tail_bytes = payload.len() - pos;
         let _tail = read_object_bytes(
             payload,
             &mut pos,
-            STATIC_OBJECT_DEFERRED_TAIL_BYTES,
+            tail_bytes,
             self.cursor.level,
             path,
             payload_start,
         )?;
         debug_assert_eq!(pos, payload.len());
+        // EXPERIMENT: does the wider record really carry the same prefix? A row-vector affine has
+        // an exact (0,0,0,1) last column, so this is a cheap structural check on real data.
+        let affine =
+            world.0[3] == 0.0 && world.0[7] == 0.0 && world.0[11] == 0.0 && world.0[15] == 1.0;
+        if !affine {
+            eprintln!("PROBE non-affine placement remainder={remainder} {path}");
+        }
         let shared_mesh_index = index as usize;
         if shared_mesh_index >= self.shared_meshes.len() {
             return Err(LevelError {
@@ -975,7 +1016,7 @@ impl<'a> Parser<'a> {
                 },
             });
         }
-        Ok(Some(ObjectPlacement {
+        Ok(Ok(ObjectPlacement {
             path: path.into(),
             shared_mesh_index,
             world,

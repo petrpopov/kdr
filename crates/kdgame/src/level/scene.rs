@@ -307,6 +307,14 @@ impl GameScene {
         for (logical, resolved) in assets.texture_fallback_diagnostics() {
             eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
         }
+        // A placement this port cannot read is geometry it will not draw, so say so rather than
+        // letting the summary read as complete coverage (`LevelDocument::deferred_object_placements`).
+        if !document.deferred_object_placements.is_empty() {
+            eprintln!(
+                "kdr level {level_name}: {} object placement(s) skipped, trailing records too short for the static prefix",
+                document.deferred_object_placements.len()
+            );
+        }
         eprintln!(
             "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
@@ -629,6 +637,18 @@ where
         let material_state =
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
         let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+        // What actually decides whether the baked atlas modulates this material is whether it has
+        // a `$lightmap` STAGE -- not `surfaceparam nolightmap`, which is a hint to the offline
+        // baker rather than a render state (`MaterialState::lightmapped` carries the surfaceparam
+        // and is intersected with this). The distinction is invisible for `general/basis` walls
+        // and floors, which nearly all carry the stage, and decisive for placed objects, which
+        // carry NO second UV set at all: every shipped `[Vis.Shape]` owns exactly one `TexCoord2`,
+        // so their `lm_uv` is zeroed and modulating them samples one arbitrary atlas texel,
+        // darkening every prop, sign and crate in the level by a constant. The original cannot do
+        // that -- its `$lightmap` stage reads `TEXCOORDINDEX = 1`, which those meshes do not have.
+        let has_lightmap_stage = stages
+            .iter()
+            .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
         let folds =
             definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
         // M2.6: a stage carrying ANY dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic
@@ -727,6 +747,10 @@ where
                 texture,
                 uv_scale,
             } => {
+                let material_state = MaterialState {
+                    lightmapped: material_state.lightmapped && has_lightmap_stage,
+                    ..material_state
+                };
                 legacy_pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
             }
             PiecePlan::Multistage { stage_inputs } => {
@@ -809,11 +833,13 @@ fn load_skybox(
     // `half_extent` -- using `half_extent` alone (this module's first version of this fix) let
     // every corner/edge region of the cube exceed `far_plane()` and clip, showing the clear color
     // through a visible gap between faces exactly where the play-test's "horizontal band" was.
-    // `0.9` leaves an additional safety margin against the clip plane rather than sitting exactly
-    // on it (a rendering choice, not a recon fact -- bounded recon established the six faces are
-    // engine-synthesized, not level-file data, but could not pin down the original's own
-    // extent/centering/depth behavior; see `oracle/KNOWN_DIVERGENCES.md`).
-    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.9 / 3.0_f32.sqrt()).max(1.0);
+    // `0.99` is the original's own margin (the literal at `0x682F1C`; `sub_413E40` builds the cube
+    // as `far_clip / sqrt(3) * 0.99`). What differs is where `far_clip` comes from: the original
+    // reads `Scripts/camera.txt`'s `far-clip-plane` (600.0 in KDR), while this port uses its own
+    // camera's far plane, which it sizes from the level bounds -- tying the cube to the frustum it
+    // actually has is what keeps it from clipping. Visually immaterial, because the cube is
+    // camera-centered either way (`level/skybox.rs`'s module doc).
+    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.99 / 3.0_f32.sqrt()).max(1.0);
     let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
         .into_iter()
         .map(|piece| (piece, Floor::Sky));
@@ -1080,6 +1106,7 @@ mod tests {
         let document = LevelDocument {
             shared_meshes: vec![mesh],
             static_meshes: vec![],
+            deferred_object_placements: vec![],
             object_placements: vec![ObjectPlacement {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,

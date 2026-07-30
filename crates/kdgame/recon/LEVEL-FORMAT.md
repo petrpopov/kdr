@@ -287,3 +287,39 @@ its UV sets, and the placed props — so a single pass-through rule covers all o
 them. `general/basis` UV0 and the MASCEV04 floor `TexCoord2` produce identical
 counts, confirming the two containers hold the same UVs as well as the same
 geometry.
+
+## Corrections and additions from the 2026-07-30 lighting pass
+
+- **`root/general/lightmap/dat`'s payload is in the engine's native image layout: rows BOTTOM-UP,
+  channels BGR** — TGA's own conventions. The section has no header beyond `width/height/bpp/size`,
+  so nothing in the pipeline corrects either, unlike ordinary `.tga` textures which go through a
+  decoder that does. Evidence in `crates/kdgame/src/level/lightmap.rs`'s module doc: row order from
+  a 32-map cross-edge continuity measurement, channel order from the original's rendered highlights
+  under wine.
+- **The atlas is registered under the fixed name `":lm"`, not the level name** (literal at
+  `0x68327C`; both loaders assign it before calling `sub_41E040`, and the multipass renderer
+  resolves `$lightmap` by looking that name up — references at `0x4b3619`, `0x4b3beb`). Earlier text
+  in this file describing a level-keyed singleton was wrong on the key.
+- **`sub_41E040` has two callers**, `sub_41EF70` (level load, `0x41FA7A`) and `sub_420670` (a reload
+  of the same section, same `system.video.lightmaps` gate) — both read `general/lightmap`. There is
+  no second lightmap payload anywhere: the literal `lightmap` occurs exactly once in the binary, and
+  a full recursive walk of all 32 `.mllev` files finds no per-floor or interior variant.
+- **`root/transient/real_light` exists and the engine never reads it.** 100-250 records per map
+  (`Omni01`, `ambient-street-lamp-02`, ...), each carrying colour, near/far radius, floor, type,
+  shadow flag and a 4x3 matrix — the editor's light sources, from which the atlas was baked offline.
+  The strings `real_light`, `transient`, `grass_seeds` and `Global Conditions` occur zero times in
+  `kdgame.exe` and zero times in all 13 DLLs. Do not implement these as runtime lights.
+- **`general/floors/*/object/*` placements share one prefix regardless of record length**: `u32`
+  shared-mesh index followed by a 4x4 row-vector world matrix, then a tail of runtime state the port
+  ignores. Verified across the corpus: all 3420 placements parse, every index in range, all 3420
+  matrices carry an exact `(0, 0, 0, 1)` last column. Trailing-record sizes seen: 112 (the static
+  form), then 1732 (290 records), 2128 (54), 3712 (30), 4128 (20) and a long tail.
+- **`general/floors/*/effect/*` is a VISIBLE effect placement, not just the blob-shadow light list.**
+  Properties are `Effect=<name>`, `floor=<n>`, `name=<id>`, `object=effect`, followed by a 64-byte
+  world matrix. `<name>` indexes `Scripts/Effects/3DEffects.txt`, a tab-separated table mapping it to
+  an effect class and parameters, e.g.
+  `halo_middle -> HaloEffect halo SmallSize=0.13 LargeSize=0.7 NearDist=4.0 FarDist=10.0
+  NearColorFactor=1.0 FarColorFactor=0.5`. Classes observed: `HaloEffect`, `SimpleHaloEffect`,
+  `BlinkingHaloEffect`. Counts: `h_house` 22 `halo_middle` + `halo_top` + `redlamp` + `small_flame`
+  + 2 `firefly`; `china_town` 15 `halo_middle`; `suburbia` 12. The `light(power,dist)` entries in the
+  same section are the blob-shadow sources already documented in `LIGHTING-AND-GAMMA.md`.

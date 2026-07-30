@@ -863,3 +863,67 @@ Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.7-quality.md`.
   TSV files are still parse-gated.
 - No real `system.cfg` exists in the mounted install as of 2026-07-24; `config_golden.rs` uses an
   always-on representative fixture and automatically validates a real file when generated.
+
+## Lighting fidelity pass, measured against the original under wine (2026-07-30)
+
+The original was driven under wine and screenshotted from angles matched by eye against the port,
+then compared numerically rather than by impression. Four defects were found and fixed; two gaps
+remain open and are recorded here.
+
+### Fixed
+
+- **The baked lightmap atlas was read top-down RGB; it is bottom-up BGR.** The engine's native
+  image layout is TGA's, and the ordinary texture path already corrects both — the raw
+  `general/lightmap/dat` blob carries no header, so nothing corrected it. Row order settled by a
+  corpus measurement (cross-edge continuity over coplanar shared edges: the identity mapping loses
+  on 32 maps out of 32, a V flip cuts the relative discontinuity ~3x AND raises mean sampled
+  luminance). Channel order settled against the original's own render (its highlights measure
+  red-over-blue 1.41 in `h_house`'s top luminance percentile; reading channel 0 as red gives 0.62,
+  as blue 1.60). Pinned by `level_corpus.rs`'s `the_baked_atlas_is_read_bottom_up`, sabotage-checked.
+- **Placed objects were modulated by the atlas.** The port gated on `surfaceparam nolightmap`,
+  which is a hint to the offline baker; the render-time condition is whether the material has a
+  `$lightmap` STAGE. Object meshes carry no second UV set at all, so their zeroed `lm_uv` sampled
+  one arbitrary atlas texel and darkened every prop, sign and crate. The original cannot do this:
+  its `$lightmap` stage reads `TEXCOORDINDEX = 1`.
+- **464 of 3420 object placements (13.6%) were silently discarded** by an exact-112-byte-remainder
+  rule — `reactor` 58%, `dock` 45%, `stone_park` 33%. Widened to a minimum with the tail ignored;
+  see `ObjectPlacement`'s doc comment for the evidence (all 3420 parse, every mesh index in range,
+  all 3420 matrices exactly affine). Skipped placements are now counted and reported instead of
+  dropped in silence.
+- **The skybox faces were mapped onto the wrong world axes.** Face orientations were recovered from
+  the original with a disassembler (`skybox.rs`'s `Face` doc comment). See the open item below for
+  what did NOT come out of that.
+
+### Open
+
+- **The 3D effects subsystem is not implemented at all.** `general/floors/*/effect` entries name an
+  effect from `Scripts/Effects/3DEffects.txt` and carry a 4x4 world matrix, e.g.
+  `Effect=halo_middle` -> `HaloEffect halo SmallSize=0.13 LargeSize=0.7 NearDist=4.0 FarDist=10.0
+  NearColorFactor=1.0 FarColorFactor=0.5`: a camera-facing additive sprite whose size and colour
+  scale with distance. `h_house` ships 22 `halo_middle` plus `halo_top`, `redlamp`, `small_flame`
+  and 2 `firefly`; `china_town` 15. Classes seen: `HaloEffect`, `SimpleHaloEffect`,
+  `BlinkingHaloEffect`. This is why lamp halos, neon cores and interior lights are missing, and it
+  is measurable: the original's top luminance percentile is warmer than the port's (`h_house`
+  red-over-blue 1.41 vs 1.27) precisely because those warm additive sprites occupy that percentile.
+  Everything below the top percentile now matches closely (mid-band 1.07 vs 1.14).
+- **The skybox still frames differently from the original, and a yaw rotation does not explain it.**
+  Two rotations have been applied (the disassembled face table, then a further 180 degrees settled
+  against the original's render), and the panorama is much closer, but the original's city band sits
+  HIGHER on screen than the port's at a matched view. That is a vertical discrepancy no rotation
+  about the vertical axis can produce. Template-matching the original's background patch against the
+  six shipped 1024x1024 faces was tried and is INCONCLUSIVE — best correlation 0.785 with three
+  competitors inside 0.05, because the rendered background is heavily fogged. **The lead worth
+  following is field of view, not face assignment:** the cube is centered on the camera, so the sky
+  depends only on view direction and FOV, never on camera position — which means a view matched by
+  eye against the LEVEL (i.e. by moving the camera) can look right while the sky is off, if the FOV
+  differs. The original's vertical FOV has not been recovered; `Scripts/camera.txt` carries only
+  `near-clip-plane-person 0.1`, `near-clip-plane-free 1.0` and `far-clip-plane 600.0`.
+- **Where the six sky faces are drawn in the frame, and with what depth state, is not recovered.**
+  The original treats them as ordinary world geometry with an ordinary depth test; the port forces
+  depth-write off. Its cube is finite (half-extent `far_clip / sqrt(3) * 0.99`), so overlap with
+  distant level geometry is possible in principle.
+- **The original's hardware gamma ramp appears not to apply under wine.** Measured:
+  `original ~= ours^1.2` while the shipped `system.cfg` in the mounted install says
+  `system.video.gamma 1.2`, i.e. the original's image equals the port's *un-ramped* output. For an
+  A/B against wine, set `system.video.gamma 1.0`. The port's own default of `0.8` reproduces the
+  original's configured default, so on real hardware the original is darker than wine shows.

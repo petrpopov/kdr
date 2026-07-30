@@ -1196,6 +1196,62 @@ struct CameraUniform {
     /// module only declares the `CameraUniform` fields it actually reads (`base_texture.wgsl`,
     /// `lightmap.wgsl`, and `stage_lightmap.wgsl` all still declare just `view_projection`).
     view: [f32; 16],
+    /// Diagnostic only ([`LightmapDebug`], `KDR_DEBUG_LIGHTMAP_ONLY`): when non-negative, every
+    /// base-texture sample is REPLACED by this constant grey, so what survives to the framebuffer
+    /// is the baked lightmap term alone. `-1.0` (the default) leaves every shader untouched.
+    debug_base_override: f32,
+    /// Explicit tail padding to a 16-byte multiple; WGSL's uniform layout rules require it and
+    /// `bytemuck::Pod` requires the Rust struct to have no implicit gaps.
+    _padding: [f32; 3],
+}
+
+/// The `KDR_DEBUG_LIGHTMAP_ONLY` diagnostic: renders the level's baked lightmap contribution ALONE,
+/// with every base texture replaced by a flat grey. It answers the one question a normal capture
+/// cannot -- whether the atlas actually carries localized pools of light under each lamp and
+/// per-room interiors, or a flat wash. This is a debugging aid, NOT a fidelity mode: nothing about
+/// it reproduces the original.
+///
+/// Both variants also suppress every stage of a multipass draw that is neither the first (base)
+/// stage nor a `$lightmap` stage, so an additive or reflection stage cannot wash the result out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightmapDebug {
+    /// Normal rendering.
+    #[default]
+    Off,
+    /// base := 1.0, so the shown value is `2 * light` -- exactly the term the engine's overbright
+    /// multiply contributes to a white surface. Saturates wherever the atlas exceeds 0.5.
+    Overbright,
+    /// base := 0.5, the overbright's neutral point, so the shown value is the raw atlas texel with
+    /// no saturation. Use this one to judge whether pools of light exist at all.
+    Raw,
+}
+
+impl LightmapDebug {
+    /// `KDR_DEBUG_LIGHTMAP_ONLY`: `raw` selects [`Self::Raw`]; any other non-empty value other than
+    /// `0`/`off` selects [`Self::Overbright`]; unset selects [`Self::Off`].
+    pub fn from_env() -> Self {
+        match std::env::var("KDR_DEBUG_LIGHTMAP_ONLY") {
+            Ok(value) => Self::from_value(&value),
+            Err(_) => Self::Off,
+        }
+    }
+
+    fn from_value(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "0" | "off" | "false" => Self::Off,
+            "raw" => Self::Raw,
+            _ => Self::Overbright,
+        }
+    }
+
+    /// What the shaders read as `CameraUniform::debug_base_override`.
+    fn base_override(self) -> f32 {
+        match self {
+            Self::Off => -1.0,
+            Self::Overbright => 1.0,
+            Self::Raw => 0.5,
+        }
+    }
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -1674,6 +1730,8 @@ pub struct GpuLevel {
     prepared_textures: Arc<[DecodedTexture]>,
     prepared_texture_keys: Arc<[String]>,
     prepared_bounds: Obb3,
+    /// Read once from the environment at `create()` (a diagnostic, so it never changes mid-level).
+    debug_lightmap: LightmapDebug,
 }
 
 impl GpuLevel {
@@ -1903,6 +1961,7 @@ impl GpuLevel {
             prepared_textures: Arc::clone(&prepared.textures),
             prepared_texture_keys: Arc::clone(&prepared.texture_keys),
             prepared_bounds: prepared.bounds,
+            debug_lightmap: LightmapDebug::from_env(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -1976,6 +2035,8 @@ impl GpuLevel {
             bytemuck::bytes_of(&CameraUniform {
                 view_projection: camera.view_projection_matrix(aspect).to_cols_array(),
                 view: camera.view_matrix().to_cols_array(),
+                debug_base_override: self.debug_lightmap.base_override(),
+                _padding: [0.0; 3],
             }),
         );
         // Per-frame uniform rewrite: covers TWO independent reasons a stage's `DrawUniform` cannot
@@ -2077,7 +2138,17 @@ impl GpuLevel {
                 pass.set_vertex_buffer(0, draw.vertex.slice(..));
                 pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
                 // Design doc §2: one draw call per stage, in order, over the same buffers.
-                for stage in &draw.stages {
+                for (stage_index, stage) in draw.stages.iter().enumerate() {
+                    // `KDR_DEBUG_LIGHTMAP_ONLY`: keep only the base stage (whose texture the
+                    // shaders replace with flat grey) and the `$lightmap` stages that multiply
+                    // against it. An additive or reflection stage on top would wash out exactly
+                    // the localized detail this diagnostic exists to look for.
+                    if self.debug_lightmap != LightmapDebug::Off
+                        && stage_index > 0
+                        && stage.pipeline_key.shader != ShaderKind::StageLightmap
+                    {
+                        continue;
+                    }
                     // Invariant: a pipeline was built for every stage's key at create time (`keys`
                     // in `create` is exactly `self.draws.iter().flat_map(|draw| draw.stages...)`).
                     // Holds today; returned as a `GpuError` rather than a panic/`expect` because
@@ -2286,7 +2357,9 @@ impl Layouts {
     fn new(device: &wgpu::Device, lightmapped: bool) -> Self {
         let camera = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level camera layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+            // Fragment-visible too: the `KDR_DEBUG_LIGHTMAP_ONLY` diagnostic
+            // ([`LightmapDebug`]) rides in this uniform and is read in the fragment stage.
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let mut texture_entries = vec![texture_entry(0), sampler_entry(1)];
         if lightmapped {
@@ -3047,6 +3120,30 @@ mod tests {
     use super::*;
     use crate::level::assets::MipLevel;
     use vis::algebra::{Matrix3, Point2, Point3};
+
+    // --- `KDR_DEBUG_LIGHTMAP_ONLY` parsing. Pure, so it needs no device and no environment: the
+    // env read itself is one `match` in `from_env`. ---
+
+    #[test]
+    fn lightmap_debug_parses_its_env_spellings() {
+        assert_eq!(LightmapDebug::from_value(""), LightmapDebug::Off);
+        assert_eq!(LightmapDebug::from_value("0"), LightmapDebug::Off);
+        assert_eq!(LightmapDebug::from_value("off"), LightmapDebug::Off);
+        assert_eq!(LightmapDebug::from_value(" RAW "), LightmapDebug::Raw);
+        assert_eq!(LightmapDebug::from_value("1"), LightmapDebug::Overbright);
+        assert_eq!(LightmapDebug::from_value("yes"), LightmapDebug::Overbright);
+    }
+
+    #[test]
+    fn lightmap_debug_raw_cancels_the_overbright_exactly() {
+        // The shaders compute `base * light * 2`. `Raw`'s 0.5 base is the overbright's neutral
+        // point, so the diagnostic shows the atlas texel verbatim; `Overbright`'s 1.0 shows `2 *
+        // light`, the term a white surface actually receives. `Off` must stay negative, the
+        // sentinel every shader tests against.
+        assert_eq!(LightmapDebug::Raw.base_override() * 2.0, 1.0);
+        assert_eq!(LightmapDebug::Overbright.base_override(), 1.0);
+        assert!(LightmapDebug::Off.base_override() < 0.0);
+    }
 
     // --- Review finding: `mip_level_count` had no bound against what wgpu accepts for a given
     // texture's own dimensions (`bounded_mip_level_count`'s own doc comment). These are pure,

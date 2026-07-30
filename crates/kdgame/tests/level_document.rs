@@ -302,12 +302,24 @@ fn parses_exact_static_object_placement_from_floor_object_path() {
     assert_eq!(placement.world.0, world);
 }
 
+/// A placement whose trailing record is LONGER than the minimum still instances: the mesh index
+/// and world matrix sit in the same prefix, and whatever follows is runtime behavior this port
+/// does not model. This test previously asserted the opposite -- that a longer tail yields no
+/// placement at all -- which is what silently discarded 464 of the corpus's 3420 placements
+/// (13.6%), among them the lamp halos and interior lights. See `ObjectPlacement`'s doc comment for
+/// the corpus evidence that the prefix really is shared.
 #[test]
-fn preserves_long_tail_object_section_without_renderable_static_placement() {
-    let bytes = fixture_with_object(placement_payload(&[], 0, identity(), 45));
+fn a_longer_trailing_record_still_yields_a_placement_from_its_static_prefix() {
+    let mut world = identity();
+    world[12..15].copy_from_slice(&[4.0, 5.0, 6.0]);
+    // 1664 extra bytes past the minimum: the shipped corpus's most common rejected size was a
+    // 1732-byte remainder, i.e. exactly this shape.
+    let bytes = fixture_with_object(placement_payload(&[], 0, world, 44 + 1620));
     let doc = LevelDocument::parse("long-tail", &bytes).expect("known deferred payload");
 
-    assert!(doc.object_placements.is_empty());
+    assert_eq!(doc.object_placements.len(), 1);
+    assert_eq!(doc.object_placements[0].world.0, world);
+    assert!(doc.deferred_object_placements.is_empty());
     assert!(doc
         .sections
         .iter()
@@ -1240,26 +1252,30 @@ fn lightmap_error(payload: Vec<u8>) -> LevelErrorKind {
 }
 
 #[test]
-fn lightmap_expands_rgb_to_rgba_with_opaque_alpha() {
-    // 2x2 RGB: red, green, blue, white.
+fn lightmap_reorders_its_bottom_up_bgr_payload_into_top_down_rgba() {
+    // 2x2, in file order (BGR): the first stored row is blue then green, the second is red then
+    // white -- the same four colours as before, written the way the engine stores them.
     let pixels = vec![
-        255, 0, 0, //
-        0, 255, 0, //
-        0, 0, 255, //
-        255, 255, 255,
+        255, 0, 0, // blue
+        0, 255, 0, // green
+        0, 0, 255, // red
+        255, 255, 255, // white
     ];
     let atlas = parse_lightmap(lightmap_payload(2, 2, 24, &pixels));
 
     assert_eq!(atlas.width, 2);
     assert_eq!(atlas.height, 2);
     assert_eq!(atlas.rgba.len(), 2 * 2 * 4);
+    // Rows are bottom-up and channels are BGR (the engine's native image layout, TGA's own -- see
+    // `level/lightmap.rs`'s module doc for the corpus and against-the-original measurements that
+    // settled each), so the LAST stored row comes out first and every texel's channels reverse.
     assert_eq!(
         atlas.rgba,
         vec![
-            255, 0, 0, 255, //
-            0, 255, 0, 255, //
-            0, 0, 255, 255, //
-            255, 255, 255, 255,
+            255, 0, 0, 255, // red
+            255, 255, 255, 255, // white
+            0, 0, 255, 255, // blue
+            0, 255, 0, 255, // green
         ]
     );
 }
@@ -1269,7 +1285,8 @@ fn lightmap_converts_into_a_decoded_texture() {
     let atlas = parse_lightmap(lightmap_payload(2, 1, 24, &[1, 2, 3, 4, 5, 6]));
     let texture = atlas.into_texture().expect("atlas is a valid texture");
     assert_eq!((texture.width, texture.height), (2, 1));
-    assert_eq!(texture.rgba, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+    // One row, so no flip is visible here; the BGR reorder still applies.
+    assert_eq!(texture.rgba, vec![3, 2, 1, 255, 6, 5, 4, 255]);
 }
 
 #[test]
