@@ -89,33 +89,72 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   Паттерн: `import idapro` ПЕРВЫМ → `idapro.open_database(path, True)` →
   `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Всегда работать по **копии в
   /tmp** (иначе конфликт с базой, открытой в GUI).
-- **⭐ Дефолт для recon-вопросов по `kdgame.exe` — ГРАФ, а не грепы и не IDA.** Три шага, в
-  строгом порядке: **(1) граф** — `search_code`/`search_graph`/`query_graph`
-  (`codebase-memory-mcp`) по проекту `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`
-  (имя ровно такое, сервер выводит его из пути; в графе 10041/10041 функций — весь
-  бинарник): callers/callees, что уже разобрано (лежит в `docstring` каждой функции),
-  какие функции сидят в слотах vtable класса (864 класса, 7496 слотов из
-  MSVC RTTI; отвечается `search_code`, **обязательно** с `path_filter`).
-  ⚠️ Разобранное ищи через `query_graph … WHERE f.docstring CONTAINS 'KNOWN:'` или
-  `search_code(pattern="KNOWN: .*<тема>", regex=true)`: **BM25-запрос `search_graph`
-  ранжирует по ИМЕНАМ, а не по `docstring`** — на «roof widget click handler» он
-  возвращает функцию с именем `floor` и не находит аннотированную `sub_570080`.
-  ⚠️ После `recon_normalize.py` обязателен `index_repository` — иначе граф молча отдаёт
-  прежний индекс (на этом уже обожглись: аннотации лежали в дереве, а граф отвечал
-  `UNANNOTATED`). **(2) полное
-  тело** — `tools/recon_query.py func <name|addr>`, обычный system python3 без idalib/venv,
-  здесь оригинальный псевдокод корпуса `~/.cache/kdr-recon/<stem>/` без нормализации;
-  **(3) IDA** — только за тем, чего нет ни там, ни там: MAP_EMIT ABI-оракл, типы/структуры,
-  свежая база для бинарника, которого ещё нет в кэше. Граф вызовов в индексе восстановлен
-  из ТЕКСТА псевдокода и покрывает 80.2 % прямых вызовов IDA — точные прямые вызовы в шапке
-  функции и в `recon_query.py callers`. Индекс — производное от корпуса, пересобирается
-  `python3 tools/recon_normalize.py --target kdgame` + `index_repository`. Накопленные
-  знания агентов — в git, `recon/annotations/kdgame.jsonl`, правятся через
-  `tools/recon_note.py`; **записывай исход всегда, включая UNRESOLVED** — ненаписанный
-  отрицательный результат означает, что следующий агент повторит тот же провал.
-  Подробности и честные ограничения: `docs/04-recon-corpus.md`.
-  **Не гоняй два idalib-процесса по одному бинарнику одновременно**
-  (`pgrep -f idapro` / `pgrep -f ida_dump.py` / `pgrep -f recon_index.py` перед запуском).
+### ⭐ Recon по `kdgame.exe` — спрашивай ГРАФ, не грепай и не открывай IDA
+
+Весь бинарник (**10041 функция**) лежит в графе `codebase-memory-mcp`. Проект называется
+ровно так, менять нельзя: **`Users-petrpopov-.cache-kdr-recon-kdgame-index_src`**.
+У каждой функции есть `docstring` — паспорт: адрес, размер, кто её зовёт, какие строки
+использует, что про неё уже выяснили прошлые агенты.
+
+**📋 Диспатчишь recon-сабагента — вставь ему в промпт `docs/RECON-CHEATSHEET.md`**
+(готовый самодостаточный блок: имя проекта, 4 запроса, ловушки, бюджет). Сабагент без
+этого блока начнёт грепать вслепую и потратит сессию.
+
+Порядок: **граф → полное тело → IDA.**
+
+```
+# 0) схемы MCP отложены, сначала загрузи их
+ToolSearch(query="select:mcp__codebase-memory-mcp__search_code,mcp__codebase-memory-mcp__query_graph", max_results=2)
+
+# 1) что уже разобрано по теме — ВСЕГДА начинай отсюда
+search_code(project="...", pattern="KNOWN: .*lightmap", regex=true, limit=20)
+
+# 2) найти функцию по коду; path_filter сужает по адресному диапазону
+#    ВНИМАНИЕ: Hex-Rays печатает смещения полей ДЕСЯТИЧНО -- поле +0xCC ищется как "+ 204"
+search_code(project="...", pattern="\+ 204\)", regex=true, path_filter="^seg_0046")
+
+# 3) паспорт функции
+query_graph(project="...", query="MATCH (f:Function) WHERE f.name='sub_4657B0' RETURN f.docstring")
+
+# 4) vtable — то, чего прямой граф вызовов НЕ ВИДИТ (864 класса, 7496 слотов из MSVC RTTI)
+search_code(project="...", pattern="    sub_4657B0,", path_filter="^_vtables/")
+```
+
+```bash
+# полное тело (оригинальный псевдокод, без нормализации) и точные прямые вызовы
+python3 tools/recon_query.py --target kdgame func sub_4657B0
+python3 tools/recon_query.py --target kdgame callers sub_4657B0
+
+# записать находку — ОБЯЗАТЕЛЬНО, включая отрицательный результат
+python3 tools/recon_note.py add --target kdgame --ea 0x570080 \
+  --title "..." --body "чем доказано" --tags roof,hud --status understood
+python3 tools/recon_normalize.py --target kdgame   # + затем index_repository(...)
+```
+
+**Ловушки — каждая проверена, не теория:**
+- **`search_graph(query=…)` (BM25) ищет по ИМЕНАМ, а не по `docstring`** — на «roof widget
+  click handler» вернёт функцию с именем `floor` и пропустит аннотированную `sub_570080`.
+  Знания ищи запросами 1 и 3.
+- **`path_filter` обязателен**, если имя класса — префикс: `GameScreen` без него ловит 19
+  файлов вложенных `GameScreen::*` и вернёт не тот.
+- **`callers: NONE` ≠ мёртвый код**, а «зовётся через vtable» — проверяй запросом 4.
+- **`recon_normalize.py` сам по себе не меняет ничего видимого**: граф отдаёт прежний
+  индекс и молчит об этом, пока не вызван `index_repository`.
+- Граф вызовов восстановлен из ТЕКСТА и покрывает **80.2%** прямых вызовов IDA; точные — в
+  паспорте и в `recon_query.py callers`. Псевдокод — один непроверенный проход Hex-Rays,
+  он уже дважды врал проекту; находка из графа не факт без дизассемблера или данных.
+- **Бюджет: не сошлось за 15 запросов — пиши UNRESOLVED и стоп.** Три roof-раунда
+  сломались об это, последний сделал 71 вызов и не отчитался ничем.
+
+Знания агентов — в git (`recon/annotations/kdgame.jsonl`), переживают `--rebuild`.
+Ограничения целиком: `docs/04-recon-corpus.md`. IDA — только за тем, чего нет ни в графе,
+ни в корпусе: MAP_EMIT ABI-оракл, типы/структуры, бинарник, которого ещё нет в кэше.
+
+⚠️ **Не гоняй два idalib-процесса по одному бинарнику одновременно**
+(`pgrep -f idapro` / `pgrep -f ida_dump.py` / `pgrep -f recon_index.py` перед запуском).
+
+### Прочие каналы IDA
+
 - **Живой ida-pro-mcp** (mrexodia 1.4.0, для интерактива поверх GUI): плагин
   `~/.idapro/plugins/mcp-plugin.py`, MCP прописан в `~/.claude.json` (~50 инструментов).
   Мост к живой IDA на RPC `127.0.0.1:13337`. Чтобы включить: **перезапустить IDA** (грузит
