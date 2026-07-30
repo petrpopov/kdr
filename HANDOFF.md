@@ -1,23 +1,52 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: 2026-07-29. **MILESTONE 2 IS COMPLETE. M2.1–M2.7 are all done and merged to `main`.** The final batch (M2.5 multipass/reflection/sky, M2.6 animation/colour, M2.7 quality) landed as `feat/kdgame-m2.5-m2.7`, 10 commits `bb197db..50ccf63`, with one end-of-batch review whose findings were all fixed before the merge. Full gate green with T7 mounted: fmt / clippy `-D warnings` / whole-workspace `cargo test` = **549 passed, 2 ignored, 66 suites**, plus the 32-map corpus at `missing_textures=0`. **Next code task = M3 (objects/entities, SKN2/animation).** Start from "Next session — start here" below._
+_Updated: **2026-07-30**. всё в `main` и запушено, ничего не ждёт решения и не висит в несмерженных ветках. **MILESTONE 2 ЗАВЕРШЁН** (M2.1–M2.7 в `main`; гейт зелёный с подключённым T7: fmt / clippy `-D warnings` / `cargo test --workspace` = 549 passed, 2 ignored, 66 suites, корпус 32 карт при `missing_textures=0`). Сегодня дополнительно влиты гамма, триаж неба и **recon-граф** (весь `kdgame.exe` — 10041 функция — доступен запросами; 48 тестов инструментов зелёные, `cargo check --workspace` чист).
 
-## ▶ NEXT SESSION — the one open problem: localized lighting
+**▶ Следующая задача — НЕ M3, а локализованное освещение**: единственная открытая проблема, и она блокирует доверие ко всему рендеру. M3 (объекты, сущности, SKN2/анимация) идёт после неё. Начинать прямо с раздела ниже — там первый шаг с готовыми командами._
 
-**Branch `fix/kdgame-sky-and-lighting`, 3 commits `50065d3..3be09cd`, all green, NOT merged.**
-Decide whether to merge it first — it is self-contained and finished; the investigation below is new
-work either way.
+## ▶ NEXT SESSION — start here: localized lighting
 
-### The problem, as the user stated it after play-testing
+**Ничего не ждёт решения: всё смержено в `main` и запушено.** Ветки
+`fix/kdgame-sky-and-lighting` и `feat/recon-graph-index` влиты; гамма, триаж неба и граф recon —
+в `main`. Открытая задача ровно одна, она ниже.
+
+### Проблема, словами пользователя после плей-теста
 
 > "меняется общая освещённость сцены, а на скрине как будто каждый фонарь и комнаты внутри дают
 > дополнительный свет"
 
-Raising gamma changes brightness **uniformly**; the reference shows **localized** light — a visible
-pool under each street lamp and interiors lit room by room. A tone curve cannot produce spatial
-variation, so something is genuinely missing.
-Reference (a real remaster screenshot of `h_house`): `http://paradisecracked.ru/media/#img-44`.
-It is an **eyeball reference, not a pixel oracle** — the pixel gate is still deferred and blocked.
+Гамма меняет яркость **равномерно**, а на референсе свет **локальный** — лужа под каждым фонарём и
+комнаты, освещённые по отдельности. Тоновая кривая пространственной вариации дать не может, значит
+чего-то действительно не хватает.
+Референс (реальный скриншот ремастера `h_house`): `http://paradisecracked.ru/media/#img-44`.
+Это **референс для глаза, не пиксельный оракл** — пиксельный гейт по-прежнему отложен и заблокирован.
+
+### ⚡ Первый шаг — решающий и дешёвый
+
+Отрендерить **лайтмапу отдельно, без базовой текстуры**, на `h_house` и `china_town`, и посмотреть.
+
+```bash
+# смонтировать T7, затем офскрин-капча (окно не открывается, пишет PNG)
+KDR_CAPTURE_DIR=/tmp/kdr_capture \
+  cargo test -p kdgame --test level_capture --release -- --nocapture
+
+# прицелиться в конкретное место и/или спрятать верхний этаж
+KDR_CAPTURE_POSE="25.1,20.0,55.0,0,-65" KDR_CAPTURE_FLOORS=ground \
+  KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test -p kdgame --test level_capture --release -- --nocapture
+```
+
+Код, который придётся трогать: `crates/kdgame/src/level/lightmap.rs` (атлас),
+`lightmap.wgsl` + `stage_lightmap.wgsl` (композиция), `basis.rs` (второй UV-набор),
+`scene.rs` (маршрутизация свёрнутого и общего путей).
+
+**Как читать результат:**
+* Чёткие лужи под фонарями и покомнатные интерьеры → UV в порядке, ошибка в **композиции**,
+  в 2×-умножении или в маршрутизации путей.
+* Равномерная каша → **неправильно трактуется второй UV-набор**, и это ответ.
+
+⚠️ Перед запуском: `KDR_GAME_DIR/system.cfg` не поставляется с игрой. Если прошлая сессия его
+оставила, он может до сих пор выключать лайтмапы (`system.video.lightmaps 0`) — удалить, чтобы
+получить поведение по умолчанию.
 
 ### Ruled out by measurement — do NOT re-investigate these
 
@@ -56,87 +85,113 @@ It is an **eyeball reference, not a pixel oracle** — the pixel gate is still d
    `down_city` set the user saw is KDR-exclusive. The port loads exactly what the shipped remaster
    would.
 
-### Therefore — the remaining hypothesis and the exact next test
+### Дальше, в порядке — и чем именно спрашивать
 
-In this engine, localized light can only come from the **baked lightmap**, so the lamp pools must be
-painted into that atlas. The atlas is fine, so suspicion falls on **how we sample and apply it**.
+Локальный свет в этом движке может прийти только из **запечённой лайтмапы**, значит лужи под
+фонарями нарисованы в атласе. Атлас цел ⇒ подозрение на то, **как мы его сэмплим и применяем**.
 
-**Do this first — it is decisive and cheap: render the lightmap alone, with no base texture,** for
-`h_house` and `china_town`, and look at it.
-* Crisp pools under lamps and room-by-room interiors → the UVs are fine; the fault is in composition,
-  the 2× multiply, or path routing.
-* Uniform mush → the second UV set is being misinterpreted, and that is the bug.
+**(a) Есть ли в атласе пятна-лужи вообще.** Дамп в PNG уже делали (`h_house` среднее 45/255,
+максимум ~159/255) — теперь смотреть не на среднее, а на наличие ярких компактных пятен.
+*Методическая заметка, которую стоит помнить:* первый проход усреднял яркость грани по трём
+вершинам и дал 1779 «чёрных» граней; 98% из них — один материал с тёмными виньетками по углам.
+Пересчёт по барицентрической сетке с весом по мировой площади дал 25. **Сэмплировать нутро грани,
+а не углы.**
 
-Then, in order: (a) does the atlas actually contain pool-shaped bright blobs; (b) do the **folded**
-base+lightmap fast path and the **general** N-pass path produce identical results for the same
-material (3836 vs 2617 draws corpus-wide — a bug in one path only would look exactly like this);
-(c) is there **more than one** lightmap payload in the level file — the port reads a single
-`root/general/lightmap/dat`, and a per-floor one under `general/floors/*` or `transient/floors/*`
-would explain interiors specifically; (d) does the second UV set stay within `[0,1]` like an atlas UV
-should, or tile like a base UV, and is there a per-face/per-shape scale we ignore.
+**(b) Совпадают ли два пути composition для одного материала.** Свёрнутый быстрый путь
+(base+lightmap одним двухстадийным draw'ом, `MODULATE2X`) и общий N-pass дают корпусно 3836 против
+2617 draw'ов. Баг ровно в одном из них выглядел бы именно так, как жалоба пользователя.
 
-This project has been bitten twice by exactly this class of bug — the quaternion component order and
-the file UV V origin were both settled by **corpus-wide counting**, not by looking at a render.
+**(c) Нет ли в файле уровня ВТОРОЙ полезной нагрузки лайтмапы.** Порт читает единственный
+`root/general/lightmap/dat`; per-floor вариант под `general/floors/*` или `transient/floors/*`
+объяснил бы интерьеры отдельно от улицы. **Это recon-вопрос — задавать графу, не грепу:**
 
-### A separate hypothesis, deliberately parked
+```
+# что уже известно про лайтмапу
+search_code(project="Users-petrpopov-.cache-kdr-recon-kdgame-index_src",
+            pattern="KNOWN: .*lightmap", regex=true, limit=20)
 
-The reference screenshot is a **roof-cutaway** view, so the engine may brighten or unlight the
-revealed interior as a playability affordance. Testing it means finding the draw-time consumer of
-flag bit 4 (`sub_41DB40` @ `0x41DB40`) and the `"roof"` widget's click handler (`GameScreen` ctor
-`0x461C70`, `+0xCC`/`+0xD0`). **Two static-analysis rounds already failed on this**, and a third was
-abandoned mid-run: both targets are reached through **vtable dispatch**, which is precisely what
-static analysis and the new corpus are weakest at. Do not start a fourth static round. If this
-hypothesis needs testing, it needs **dynamic** analysis of a running original — which is blocked by
-the same crash that blocks the pixel gate.
+# кто читает секции уровня: известные точки входа загрузчика
+query_graph(project="...", query="MATCH (f:Function) WHERE f.name IN ['sub_41E040','sub_418890','sub_41DB40'] RETURN f.name, f.docstring")
 
-### What landed on this branch
-
-* `eb17126` — **`system.video.gamma`** (default 0.8, clamp [0.5, 6.0]) as a post-process over the
-  finished frame, in the existing present blit. Sweep on `h_house` is strictly monotonic: mean
-  luminance `1.47 / 8.05 / 15.06 / 55.64` at gamma `0.5 / 0.8 / 1.0 / 2.0`.
-* `3be09cd` — **a persistent pre-decompiled recon corpus + query tool** (below).
-* `50065d3` — the sky/backdrop triage.
-
-### ⭐ New tooling: stop rebuilding IDA databases
-
-`tools/recon_index.py` exports a binary **once** into a grep-friendly corpus outside the repo
-(`~/.cache/kdr-recon/<stem>/`, override `$KDR_RECON_CACHE`); `tools/recon_query.py` queries it with
-plain `python3` — **no idalib, no `.venv-ida`, no IDA process**, so any number of agents can query in
-parallel. Docs: `docs/04-recon-corpus.md`.
-
-`kdgame.exe` is already indexed: **10038 of 10041 functions decompiled, 3 honest failures** (real
-`MERR_BADCALL`/`MERR_BADSP` diagnostics, each with a raw-disassembly fallback), 4403 strings, 685
-imports, 990 RTTI names, 28044 call-graph edges. Full export took **5.8 min**; a re-run takes
-seconds. Measured query times: `func` 0.06 s, `callers` 0.04 s, full-text `grep` 0.7 s.
-
-```bash
-python3 tools/recon_query.py --target kdgame func sub_4ACDA0
-python3 tools/recon_query.py --target kdgame grep SetGammaRamp
-python3 tools/recon_query.py --target kdgame callers sub_418890
+# поиск строк-имён секций в псевдокоде
+search_code(project="...", pattern="lightmap|floors", regex=true, limit=30)
 ```
 
-**Honest limits — I over-claimed this once, do not repeat it.** The corpus removes the *setup* cost,
-not the *search* cost: an investigation still needs many queries plus model reasoning between them,
-so wall-clock is dominated by the search, not the tool. And by construction the call graph captures
-only **direct** calls — vtable/indirect dispatch is invisible, and COM/D3D7 calls never resolve to
-names. For those questions the corpus does not help at all.
+Полное тело — `python3 tools/recon_query.py --target kdgame func sub_41E040`.
+Правила и ловушки графа: `docs/RECON-CHEATSHEET.md` (его же вставлять в промпт сабагенту).
 
-### Attacking the *search* cost — DONE, and re-scoped along the way
+**(d) Лежит ли второй UV-набор в `[0,1]`**, как положено атласному, или тайлится как базовый, и нет
+ли per-face/per-shape масштаба, который мы игнорируем.
+
+Проект дважды обжигался ровно на этом классе бага — порядок компонент кватерниона и начало отсчёта V
+в файле были установлены **счётом по всему корпусу**, а не разглядыванием рендера. Считать, не смотреть.
+
+### Гипотеза про срез крыши — статус ИЗМЕНИЛСЯ, она больше не заблокирована
+
+Референсный скриншот — вид **со срезанной крышей**, поэтому движок мог подсвечивать открытый
+интерьер как игровое удобство. Раньше здесь стояло «не начинать четвёртый статический раунд, нужен
+динамический анализ». **Это устарело: 2026-07-30 обработчик найден за 6 запросов к графу.**
+
+* `sub_4657B0` — диспетчер **всех** HUD-кнопок, слот 42 vtable `GameScreen`. У него в прямом
+  call-графе **ноль вызывающих** — именно поэтому три раунда статики его не нашли.
+* `sub_570080` — обработчик клика виджета `"roof"`. Цепочка: ctor кэширует пары виджетов с шагом 8
+  начиная с `+164` (пара 5 = `+0xCC`/`+0xD0`) → `Screen::onWidgetEvent sub_45CE40` → слот 42 →
+  контроллер = подобъект `GameScreenController` в `GameFormImp` по `+12`, его таблица —
+  4-я vftable `GameFormImp` `0x693898`, слот 1 = `sub_56DEE0` → `case 5`.
+* Доказательство арифметическое: `164 + 8·5 = 204 = 0xCC`, `168 + 8·5 = 208 = 0xD0`.
+
+**Что осталось, и это ровно то, что нужно для гипотезы:** `sub_570080` заканчивается вызовом
+`sub_522570(!state)`, который через глобал `dword_70BCDC` → vslot 32 → vslot 76 (индекс 19) ставит
+булев флаг и перерисовывает. **Слот 19 не разрезолвен.** Пока «прячет крышу» против «меняет
+освещение интерьера» выведено из ИМЕНИ виджета, а не прочитано из сеттера. Дойти до слота 19 —
+обозримая задача для графа, а не безнадёжный свип.
+
+Вторая половина старого вопроса — потребитель флага-бита 4 в `sub_41DB40` (`0x41DB40`) — **всё ещё
+открыта**, ею никто не занимался.
+
+### Инструменты: recon теперь идёт через ГРАФ
+
+Весь `kdgame.exe` — **10041/10041 функций** — лежит в графе `codebase-memory-mcp`, проект
+`Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. У каждой функции `docstring`-паспорт: адрес,
+размер, кто зовёт, какие строки, что уже выяснили. Плюс **864 класса / 7496 слотов vtable** из MSVC
+RTTI — то, чего прямой call-граф не видит в принципе. Знания копятся в git
+(`recon/annotations/kdgame.jsonl`, через `tools/recon_note.py`) и переживают пересборку.
+
+* **Шпаргалка для сабагента — `docs/RECON-CHEATSHEET.md`.** Вставлять в промпт целиком; без неё
+  сабагент начнёт грепать вслепую.
+* Порядок: **граф → `recon_query.py` за полным телом → IDA только за тем, чего нет ни там, ни там.**
+* Ловушки, каждая проверена: BM25 (`search_graph(query=…)`) ищет по ИМЕНАМ, а не по `docstring`;
+  `path_filter` обязателен; `callers: NONE` значит «зовётся через vtable», а не «мёртвый код»;
+  Hex-Rays печатает смещения полей ДЕСЯТИЧНО (`+0xCC` → `+ 204`); после `recon_normalize.py`
+  обязателен `index_repository`, иначе граф молча отдаёт старый индекс.
+* Полные ограничения: `docs/04-recon-corpus.md`. Спека и план с журналом замеров:
+  `docs/superpowers/specs/2026-07-30-recon-graph-index-design.md`,
+  `docs/superpowers/plans/2026-07-30-recon-graph-index.md`.
+
+**Честно про пределы.** Граф вызовов восстановлен из ТЕКСТА псевдокода и покрывает 80.2% прямых
+вызовов IDA; точные — в паспорте функции и в `recon_query.py callers`. Vtable не дают рёбер графа,
+отвечает только текстовый `search_code`. И всё это — надстройка над ОДНИМ непроверенным проходом
+Hex-Rays, который уже дважды врал проекту: находка из графа не факт, пока не подтверждена
+дизассемблером или данными.
+
+### Что сделано 2026-07-30 (одной строкой каждое)
+
+* `system.video.gamma` — гамма-рампа `pow(i/255, 1/gamma)`, дефолт 0.8 **затемняет**; яркость на
+  `h_house` строго монотонна: `1.47 / 8.05 / 15.06 / 55.64` при гамме `0.5 / 0.8 / 1.0 / 2.0`.
+* Триаж неба: «приклеенные плоские фигуры» — рисунок в исходной текстуре 2001 года, не дефект.
+* Recon-корпус: `recon_index.py` + `recon_query.py` (выгрузка бинарника один раз, запросы без IDA).
+* Граф recon: `recon_normalize.py` + `recon_vtables.py` + `recon_note.py`, 48 тестов.
+
+### Recon-граф: обоснование цифрами, окупаемость и что отменено
+
+_Как им пользоваться — выше, в «Инструменты: recon теперь идёт через ГРАФ». Здесь только то,
+что не нужно в повседневной работе, но нужно, чтобы не переоткрывать закрытые решения._
 
 Spec: `docs/superpowers/specs/2026-07-30-recon-graph-index-design.md`.
 Plan + measurements: `docs/superpowers/plans/2026-07-30-recon-graph-index.md`.
 How to use it day to day: `docs/04-recon-corpus.md`.
 
-**What was built.** The corpus is now indexed as a graph in `codebase-memory-mcp`, project
-`Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. `tools/recon_normalize.py` rewrites Hex-Rays
-pseudocode into valid C and stamps a header comment — address, size, IDA callers/callees, referenced
-strings, and accumulated annotations — that becomes the function's `docstring` and is BM25-indexed
-(10041 / 10041 functions carry one). `tools/recon_vtables.py` walks MSVC RTTI into `vtables.tsv` —
-990 vftables → **864 classes, 7496 slots** — and emits one C file per table, so "who implements slot
-N of `GameScreen`" is a single query rather than a hopeless sweep. `GameScreen` came out at **43
-slots**, matching the count a previous session made by hand in the GUI.
-`recon/annotations/kdgame.jsonl` + `tools/recon_note.py` hold what agents have worked out, in git,
-surviving `--rebuild`.
+**Что построено.** См. раздел выше. Один факт стоит отдельно: `GameScreen` дал **43 слота**, ровно столько, сколько предыдущая сессия насчитала вручную в GUI, — метод обхода RTTI подтверждён независимо.
 
 **Why normalization is not cosmetic.** Measured on a 300-function slice: raw pseudocode yields
 **217/300** Function nodes — 28 % vanish on `__usercall` / `@<eax>`, and among the casualties is
