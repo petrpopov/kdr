@@ -1,153 +1,143 @@
 # KDR Reverse-Engineering — Session Handoff
 
-_Updated: **2026-07-30**. всё в `main` и запушено, ничего не ждёт решения и не висит в несмерженных ветках. **MILESTONE 2 ЗАВЕРШЁН** (M2.1–M2.7 в `main`; гейт зелёный с подключённым T7: fmt / clippy `-D warnings` / `cargo test --workspace` = 549 passed, 2 ignored, 66 suites, корпус 32 карт при `missing_textures=0`). Сегодня дополнительно влиты гамма, триаж неба и **recon-граф** (весь `kdgame.exe` — 10041 функция — доступен запросами; 48 тестов инструментов зелёные, `cargo check --workspace` чист).
+_Updated: **2026-07-30 (вечер)**. Всё в `main` и запушено. **MILESTONE 2 ЗАВЕРШЁН**, а сегодня
+поверх него прошёл **первый настоящий дифф против оригинала**: КДР запускался под wine, скриншоты
+снимались с совпадающих ракурсов и сравнивались ЧИСЛАМИ. Найдено и починено четыре дефекта
+освещения, два расхождения остались открытыми и описаны ниже. Гейт: fmt / clippy `-D warnings` /
+`cargo test --workspace` = **559 passed, 0 failed, 2 ignored, 66 сьютов**._
 
-**▶ Следующая задача — НЕ M3, а локализованное освещение**: единственная открытая проблема, и она блокирует доверие ко всему рендеру. M3 (объекты, сущности, SKN2/анимация) идёт после неё. Начинать прямо с раздела ниже — там первый шаг с готовыми командами._
+**▶ Следующая задача — `HaloEffect` и 3D-эффекты.** Это единственное, что сейчас видимо отличает
+картинку от оригинала, и это не правка рендера, а недостающая подсистема. Рецепт и данные ниже.
 
-## ▶ NEXT SESSION — start here: localized lighting
+## ▶ NEXT SESSION — start here: 3D-эффекты (halo-спрайты)
 
-**Ничего не ждёт решения: всё смержено в `main` и запушено.** Ветки
-`fix/kdgame-sky-and-lighting` и `feat/recon-graph-index` влиты; гамма, триаж неба и граф recon —
-в `main`. Открытая задача ровно одна, она ниже.
+### Почему это, а не что-то другое
 
-### Проблема, словами пользователя после плей-теста
+После сегодняшних фиксов тон и цвет практически сошлись с оригиналом. Замер по `h_house`
+(медиана кадра 19 у оригинала против 23 у нас; R/B в средней полосе 1.07 против 1.14) — расхождение
+осталось ровно в **верхнем перцентиле**: у оригинала R/B 1.41, у нас 1.27. Верхний перцентиль — это
+и есть тёплые аддитивные блики, которых у нас нет. То есть «у оригинала теплее», «фонари горят»,
+«внутри домов светло» и «билборд ярче» — это одна причина, а не четыре.
 
-> "меняется общая освещённость сцены, а на скрине как будто каждый фонарь и комнаты внутри дают
-> дополнительный свет"
+### Что именно надо построить
 
-Гамма меняет яркость **равномерно**, а на референсе свет **локальный** — лужа под каждым фонарём и
-комнаты, освещённые по отдельности. Тоновая кривая пространственной вариации дать не может, значит
-чего-то действительно не хватает.
-Референс (реальный скриншот ремастера `h_house`): `http://paradisecracked.ru/media/#img-44`.
-Это **референс для глаза, не пиксельный оракл** — пиксельный гейт по-прежнему отложен и заблокирован.
+`general/floors/*/effect/*` — это **видимые размещения эффектов**, а не только список источников для
+blob-теней. Запись: свойства `Effect=<имя>`, `floor=<n>`, `name=<id>`, `object=effect`, затем
+64-байтовая мировая матрица. Имя разрешается через `Scripts/Effects/3DEffects.txt` —
+tab-separated таблицу:
 
-### ⚡ Первый шаг — решающий и дешёвый
-
-Отрендерить **лайтмапу отдельно, без базовой текстуры**, на `h_house` и `china_town`, и посмотреть.
-
-```bash
-# смонтировать T7, затем офскрин-капча (окно не открывается, пишет PNG)
-KDR_CAPTURE_DIR=/tmp/kdr_capture \
-  cargo test -p kdgame --test level_capture --release -- --nocapture
-
-# прицелиться в конкретное место и/или спрятать верхний этаж
-KDR_CAPTURE_POSE="25.1,20.0,55.0,0,-65" KDR_CAPTURE_FLOORS=ground \
-  KDR_CAPTURE_DIR=/tmp/kdr_capture cargo test -p kdgame --test level_capture --release -- --nocapture
+```
+halo_middle   HaloEffect  halo  0  SmallSize=0.13 LargeSize=0.7 NearDist=4.0 FarDist=10.0
+                                   NearColorFactor=1.0 FarColorFactor=0.5
+halo_top      HaloEffect  halo  0  SmallSize=0.08 LargeSize=0.5 NearDist=1.5 FarDist=5.0 ...
+halo_new      SimpleHaloEffect halo 0 Size=0.2
+halo_blink    BlinkingHaloEffect halo 0 Size=0.5 Color=0.3,0.3,1.0 sin_a=45.0
 ```
 
-Код, который придётся трогать: `crates/kdgame/src/level/lightmap.rs` (атлас),
-`lightmap.wgsl` + `stage_lightmap.wgsl` (композиция), `basis.rs` (второй UV-набор),
-`scene.rs` (маршрутизация свёрнутого и общего путей).
+Семантика читается прямо из параметров: камероориентированный спрайт, размер интерполируется от
+`SmallSize` на `NearDist` до `LargeSize` на `FarDist`, цвет — от `NearColorFactor` к
+`FarColorFactor`. Материал `halo`. Классы в корпусе: `HaloEffect`, `SimpleHaloEffect`,
+`BlinkingHaloEffect`; плюс именованные эффекты `firefly`, `small_flame`, `redlamp`.
 
-**Как читать результат:**
-* Чёткие лужи под фонарями и покомнатные интерьеры → UV в порядке, ошибка в **композиции**,
-  в 2×-умножении или в маршрутизации путей.
-* Равномерная каша → **неправильно трактуется второй UV-набор**, и это ответ.
+Количество: `h_house` — 22 `halo_middle` + `halo_top` + `redlamp` + `small_flame` + 2 `firefly`;
+`china_town` — 15 `halo_middle`; `suburbia` — 12.
 
-⚠️ Перед запуском: `KDR_GAME_DIR/system.cfg` не поставляется с игрой. Если прошлая сессия его
-оставила, он может до сих пор выключать лайтмапы (`system.video.lightmaps 0`) — удалить, чтобы
-получить поведение по умолчанию.
+**Чего ещё нет и что идёт следом в той же теме — blob-тени персонажей.** Рецепт восстановлен
+полностью (`sub_451990` направление, `sub_451BB0` непрозрачность `min(0.95,|Σ|)`, вес
+`max(0,(1−sqrt(d²/D²))·power)`, текстура `textures.sys/simpleshadow.tga`, `blendfunc blend` +
+`alphagen vertex`, конфиг `system.video.shadowquality` дефолт 6 / `shadowrate` 0.1). Правка к
+старой заметке: поля `[2..4]` узла источника — это **позиция**, а не цвет; тени монохромные.
+
+### ⚠️ Перед любым сравнением с wine — поставь гамму 1.0
+
+```bash
+echo 'system.video.gamma 1.0' > /Volumes/T7/Games/ParadiseCrackedRemaster/system.cfg
+```
+
+Измерено: `оригинал ≈ наше^1.2`, а в `system.cfg` стоит `gamma 1.2` — то есть картинка оригинала
+равна нашей **без рампы**. Рампа аппаратная (`SetGammaRamp` на дисплей), и wine её игнорирует. Наш
+дефолт 0.8 воспроизводит настоящий дефолт оригинала, поэтому на живом Windows оригинал темнее, чем
+показывает wine. Файл `system.cfg` игрой не поставляется — это остаток от сессий.
+
+### Открыто: фон кадрируется не так, и поворотом это НЕ лечится
+
+Две поправки уже применены (таблица граней из дизассемблера, затем ещё 180° по картинке
+оригинала), панорама стала сильно ближе. Но полоса города у оригинала на совпадающем ракурсе стоит
+**выше**, чем у нас, а вертикаль никаким поворотом вокруг Z не получить.
+
+Матчинг фонового патча оригинала против шести шипнутых граней 1024² **не различает**: лучшая
+корреляция 0.785 при трёх конкурентах внутри 0.05 — фон при отрисовке сильно затуманен.
+
+**Лид — не грани, а FOV.** Куб центрирован на камере, значит фон зависит только от направления
+взгляда и поля зрения, и НИКОГДА от позиции камеры. Ракурс сводился по уровню, то есть движением
+камеры — при несовпадающем FOV уровень сойдётся, а фон разъедется. Вертикальный FOV оригинала не
+восстановлен; в `Scripts/camera.txt` только `near-clip-plane-person 0.1`, `near-clip-plane-free 1.0`,
+`far-clip-plane 600.0`. Ищи FOV, потом проверяй грани.
+
+Дешёвый способ проверить грани отдельно, когда дойдут руки: временный режим, красящий шесть граней
+в шесть разных цветов, и один вопрос пользователю — какой цвет там, где в оригинале конкретный
+ориентир.
+
+### Что было починено сегодня (каждое — измерением, не глазом)
+
+1. **Атлас лайтмапы читался сверху вниз как RGB; он снизу вверх и BGR.** Родной формат движка — это
+   формат TGA, и обычные текстуры чинит декодер, а сырой блоб `general/lightmap/dat` не чинило
+   ничто. Порядок строк установлен по корпусу: непрерывность через общие рёбра компланарных граней,
+   тождественное отображение проигрывает на **32 картах из 32**, V-флип втрое снижает относительный
+   разрыв И одновременно поднимает среднюю выборку. Порядок каналов — против оригинала под wine:
+   его света дают R/B 1.41 в верхнем перцентиле `h_house`, чтение канала 0 как красного даёт 0.62,
+   как синего — 1.60. Гейт `the_baked_atlas_is_read_bottom_up`, проверен саботажем.
+2. **Размещённые объекты умножались на атлас.** Порт гейтил по `surfaceparam nolightmap` — это
+   подсказка запекателю; рантайм-признак другой: есть ли у материала стадия `$lightmap`. У мешей
+   объектов второго UV-набора нет, их `lm_uv` занулены, и каждый предмет затемнялся одним
+   произвольным текселем. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`.
+3. **464 из 3420 размещений (13.6%) молча выбрасывались** правилом «остаток ровно 112 байт» —
+   `reactor` 58%, `dock` 45%, `stone_park` 33%. Правило расширено до минимума с игнорированием
+   хвоста; доказано: все 3420 разбираются, все индексы в диапазоне, у всех 3420 матриц точная
+   последняя колонка `(0,0,0,1)`. Пропущенные теперь считаются и печатаются.
+4. **Грани скайбокса сидели не на тех осях.** Ориентации сняты дизассемблером (108 констант позиций
+   из `sub_413E40`, 72 UV из таблицы `0x70BF28`). Заодно подтвердилось то, что раньше было нашей
+   выдумкой: куб действительно центрирован на камере, полуразмер `far_clip/sqrt(3)*0.99`,
+   `far_clip` = `far-clip-plane` из `Scripts/camera.txt` (в КДР 600).
+
+### Закрыто попутно
+
+* **Подсветки интерьера в движке НЕТ.** Слот 19 разрезолвен: `sub_570080 → sub_522570 →
+  ParadiseWorld → PoLGameLevel` слот 19 = `sub_420A40`, тело целиком `byte_70C048 = a1`. Единственный
+  потребитель `sub_420F30` считает `maxVisibleFloor` и отдаёт в culling. Гипотезу можно закрывать.
+* **Бит 4 — маска трассировки, не рендера.** Фильтр отрисовки `sub_417F40` сравнивает само поле `+12`,
+  а бит 4 живёт в коллизионных треугольниках (`+40`) и читается только `sub_425B50` как маска
+  исключения луча. Последний открытый roof-вопрос закрыт.
+* **`blendfunc add ⇒ (one, one)` ПОДТВЕРЖДЁН** (не поддавался трём заходам recon): пара
+  SRCBLEND=ONE/DESTBLEND=ONE отображается в `D3DTOP_ADD` в таблице свёртки `sub_4B4980`.
+* **Второй лайтмапы нет**, литерал `lightmap` в бинаре ровно один. `root/transient/real_light`
+  (100–250 источников на карту) движком не читается вообще — строка отсутствует в exe и во всех 13
+  DLL; это источники редактора, из которых атлас запечён оффлайн. Атлас регистрируется под именем
+  `":lm"`, не по имени уровня.
+* **Композиция пикселя проверена целиком и совпадает.** Свёрнутый путь и общий N-pass — точные
+  алгебраические двойники (4 из 4 операций свёртки), 2× не теряется. `TEXTUREFACTOR`, `D3DTA_TFACTOR`,
+  `MODULATE4X`, `ADDSIGNED` в бинаре отсутствуют; текстурных стадий физически две (`for i < 2` в
+  `sub_402790`); третьего прохода/glow-стадии нет.
 
 ### Ruled out by measurement — do NOT re-investigate these
 
-1. **The engine has no dynamic lights at all.** Zero genuine `SetLight`/`LightEnable` in the whole
-   exe, verified two independent ways (whole-`.text` vtable-offset scan + an exhaustive scan of all
-   20 functions touching the cached `IDirect3DDevice7*`). `SetMaterial` is called once, at device
-   reset. Material ambient is confirmed white, `D3DRENDERSTATE_AMBIENT` defaults to opaque white, and
-   there is no hidden multiplier, tonemap, bloom or HDR. The `general/floors/*/effect` "light"
-   records are real and loaded, but they feed `sub_451990`/`sub_451BB0`, which orient and fade a
-   character's **blob drop-shadow** — not scene illumination.
-   (Correction to an older note: `effect` is read by `sub_41E660`; `sub_41FED0` reads `sound`.)
+1. **Динамических источников света в движке нет вообще.** Ноль настоящих `SetLight`/`LightEnable`
+   во всём `.text`, проверено двумя независимыми способами. `SetMaterial` зовётся один раз при
+   reset устройства, material ambient белый, `D3DRENDERSTATE_AMBIENT` по умолчанию непрозрачно-белый,
+   скрытых множителей/тонмапов/bloom/HDR нет. Записи `general/floors/*/effect` типа `light(...)`
+   реальны и кормят `sub_451990`/`sub_451BB0` — blob-тень персонажа, не освещение сцены.
    → `crates/kdgame/recon/LIGHTING-AND-GAMMA.md`
-2. **Gamma is implemented and is not the cause.** `ramp[i] = pow(i/255, 1/gamma) * 65535`
-   (`sub_4ACDA0` @ `0x4ACDA0`; constants read from `.rdata`: `1.0`, `1/255`, `65535`, clamps
-   `0.5`/`6.0`). The exponent is `1/gamma`, so the original's default `0.8` **darkens** — the port,
-   which had no gamma at all, was already brighter than the original's default. Verified
-   independently from raw disassembly, because the first recon summary had the direction backwards.
-3. **The lightmap atlas is intact.** Dumped to PNG and inspected: structured UV islands, `h_house`
-   mean 45/255, max ~159/255 (a night map). Only **25 of 14530** faces render truly black — 0.08% of
-   surface area, all one material (`testgroundshad`). The "zeroed non-finite UVs sample a black
-   corner" hypothesis was tested numerically and **rejected** (zero such cases; the corner texel is
-   not even black).
-   *Methodology note worth keeping:* the first pass averaged each face's brightness over its three
-   vertices and reported 1779 "black" faces. 98% of that was one material whose large quads have
-   dark vignetted corners — three-vertex sampling systematically hit the vignette. Re-measuring with
-   a barycentric grid weighted by world area gave 25. **Sample the interior of a face, not its
-   corners.**
-4. **The "glued flat shapes" on the sky are not a defect.** Bisected: removing the skybox removes
-   them entirely; removing reflection and additive stages changes nothing. The shapes are painted
-   into the source art — present in `Front.tga.old`, a 256² TGA dated **2001-01-14**. Adjacent cube
-   faces do not form a continuous panorama, and the stock ВЗ:ПИ 1.64 art has the same discontinuity.
-   Also settled while there: the `tcGen reflection` sign convention is algebraically identical to
-   `R = 2(N·E)N − E`, so it is no longer an assumption.
-   Skybox provenance: all 30 real KDR levels reference `Shaders.sys/environment_new/*` (1024² TGA);
-   **stock 1.64 has no `environment_new` at all** (512² DXT1 under `Environment/`), and the
-   `down_city` set the user saw is KDR-exclusive. The port loads exactly what the shipped remaster
-   would.
-
-### Дальше, в порядке — и чем именно спрашивать
-
-Локальный свет в этом движке может прийти только из **запечённой лайтмапы**, значит лужи под
-фонарями нарисованы в атласе. Атлас цел ⇒ подозрение на то, **как мы его сэмплим и применяем**.
-
-**(a) Есть ли в атласе пятна-лужи вообще.** Дамп в PNG уже делали (`h_house` среднее 45/255,
-максимум ~159/255) — теперь смотреть не на среднее, а на наличие ярких компактных пятен.
-*Методическая заметка, которую стоит помнить:* первый проход усреднял яркость грани по трём
-вершинам и дал 1779 «чёрных» граней; 98% из них — один материал с тёмными виньетками по углам.
-Пересчёт по барицентрической сетке с весом по мировой площади дал 25. **Сэмплировать нутро грани,
-а не углы.**
-
-**(b) Совпадают ли два пути composition для одного материала.** Свёрнутый быстрый путь
-(base+lightmap одним двухстадийным draw'ом, `MODULATE2X`) и общий N-pass дают корпусно 3836 против
-2617 draw'ов. Баг ровно в одном из них выглядел бы именно так, как жалоба пользователя.
-
-**(c) Нет ли в файле уровня ВТОРОЙ полезной нагрузки лайтмапы.** Порт читает единственный
-`root/general/lightmap/dat`; per-floor вариант под `general/floors/*` или `transient/floors/*`
-объяснил бы интерьеры отдельно от улицы. **Это recon-вопрос — задавать графу, не грепу:**
-
-```
-# что уже известно про лайтмапу
-search_code(project="Users-petrpopov-.cache-kdr-recon-kdgame-index_src",
-            pattern="KNOWN: .*lightmap", regex=true, limit=20)
-
-# кто читает секции уровня: известные точки входа загрузчика
-query_graph(project="...", query="MATCH (f:Function) WHERE f.name IN ['sub_41E040','sub_418890','sub_41DB40'] RETURN f.name, f.docstring")
-
-# поиск строк-имён секций в псевдокоде
-search_code(project="...", pattern="lightmap|floors", regex=true, limit=30)
-```
-
-Полное тело — `python3 tools/recon_query.py --target kdgame func sub_41E040`.
-Правила и ловушки графа: `docs/RECON-CHEATSHEET.md` (его же вставлять в промпт сабагенту).
-
-**(d) Лежит ли второй UV-набор в `[0,1]`**, как положено атласному, или тайлится как базовый, и нет
-ли per-face/per-shape масштаба, который мы игнорируем.
-
-Проект дважды обжигался ровно на этом классе бага — порядок компонент кватерниона и начало отсчёта V
-в файле были установлены **счётом по всему корпусу**, а не разглядыванием рендера. Считать, не смотреть.
-
-### Гипотеза про срез крыши — статус ИЗМЕНИЛСЯ, она больше не заблокирована
-
-Референсный скриншот — вид **со срезанной крышей**, поэтому движок мог подсвечивать открытый
-интерьер как игровое удобство. Раньше здесь стояло «не начинать четвёртый статический раунд, нужен
-динамический анализ». **Это устарело: 2026-07-30 обработчик найден за 6 запросов к графу.**
-
-* `sub_4657B0` — диспетчер **всех** HUD-кнопок, слот 42 vtable `GameScreen`. У него в прямом
-  call-графе **ноль вызывающих** — именно поэтому три раунда статики его не нашли.
-* `sub_570080` — обработчик клика виджета `"roof"`. Цепочка: ctor кэширует пары виджетов с шагом 8
-  начиная с `+164` (пара 5 = `+0xCC`/`+0xD0`) → `Screen::onWidgetEvent sub_45CE40` → слот 42 →
-  контроллер = подобъект `GameScreenController` в `GameFormImp` по `+12`, его таблица —
-  4-я vftable `GameFormImp` `0x693898`, слот 1 = `sub_56DEE0` → `case 5`.
-* Доказательство арифметическое: `164 + 8·5 = 204 = 0xCC`, `168 + 8·5 = 208 = 0xD0`.
-
-**Что осталось, и это ровно то, что нужно для гипотезы:** `sub_570080` заканчивается вызовом
-`sub_522570(!state)`, который через глобал `dword_70BCDC` → vslot 32 → vslot 76 (индекс 19) ставит
-булев флаг и перерисовывает. **Слот 19 не разрезолвен.** Пока «прячет крышу» против «меняет
-освещение интерьера» выведено из ИМЕНИ виджета, а не прочитано из сеттера. Дойти до слота 19 —
-обозримая задача для графа, а не безнадёжный свип.
-
-Вторая половина старого вопроса — потребитель флага-бита 4 в `sub_41DB40` (`0x41DB40`) — **всё ещё
-открыта**, ею никто не занимался.
+2. **Гамма реализована и не является причиной.** `ramp[i] = pow(i/255, 1/gamma) * 65535`
+   (`sub_4ACDA0`), экспонента `1/gamma`, дефолт 0.8 **затемняет**. Проверено по сырому дизассемблеру.
+3. **Атлас цел.** Дампится в PNG, структурные UV-острова; всего 25 из 14530 граней действительно
+   чёрные (0.08% площади, один материал `testgroundshad`). Гипотеза «нефинитные UV сэмплят чёрный
+   угол» проверена численно и **отвергнута**. Методическая заметка: сэмплировать нутро грани, а не
+   углы — усреднение по трём вершинам давало 1779 ложных «чёрных» граней вместо 25.
+4. **«Приклеенные плоские фигуры» на небе — не дефект**, а рисунок в исходной текстуре 2001 года.
+   Соседние грани куба не образуют непрерывной панорамы, и у стока ВЗ:ПИ 1.64 тот же разрыв.
+5. **Поле вершины `+24` — НЕ цвет** (452757 вершин всех 32 карт: ноль значений `0xFFFFFFFF`, 58
+   различных значений, 99.8% граней одинаковы во всех трёх углах). `rgbGen vertex` живёт только в
+   `effects.shader` (частицы/VFX), ни одного на материалах стен и полов.
 
 ### Инструменты: recon теперь идёт через ГРАФ
 
@@ -285,6 +275,11 @@ original `vis_mesh.dll` under wine (the load-spike already proved that transport
 Format note preserved at `crates/vis_mesh/recon/SKN2-FORMAT.md`.
 
 ### Open follow-ups carried out of M2 — read before starting M3
+
+> ⚠️ **Список частично устарел за 2026-07-30.** Закрыты: №3 (`blendfunc add ⇒ (one, one)` —
+> подтверждён), №6 (обе половины roof-вопроса), и половина №1 (цветовой баланс сведён с оригиналом
+> под wine; абсолютная яркость по-прежнему без пиксельного оракла). Актуальное состояние — в
+> начале файла.
 
 1. **The pixel-fidelity gate is DEFERRED, and absolute brightness is still unverified.** This is the
    single biggest open fidelity question in the whole renderer. Every capture looks very dark, and

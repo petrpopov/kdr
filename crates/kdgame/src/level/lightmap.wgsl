@@ -25,6 +25,13 @@
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
+    // Declared only to reach the field after it; this pipeline derives no UVs from view space.
+    view: mat4x4<f32>,
+    // `KDR_DEBUG_LIGHTMAP_ONLY` (`gpu.rs`'s `LightmapDebug`): when non-negative, replaces the base
+    // texture with that flat grey, leaving `grey * light * 2` -- the lightmap term alone. Under
+    // `Overbright` (1.0) that is `2 * light`; under `Raw` (0.5, the overbright's neutral point) it
+    // is the atlas texel verbatim. `-1.0` = off.
+    debug_base_override: f32,
 };
 
 struct DrawUniform {
@@ -68,9 +75,13 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let base = textureSample(base_texture, base_sampler, input.uv);
+    var base = textureSample(base_texture, base_sampler, input.uv);
     if (base.a <= draw.alpha_ref) {
         discard;
+    }
+    // Diagnostic override applies AFTER the alpha test so cut-out materials keep their silhouette.
+    if (camera.debug_base_override >= 0.0) {
+        base = vec4<f32>(vec3<f32>(camera.debug_base_override), base.a);
     }
     let sampled_light = textureSample(lightmap_texture, lightmap_sampler, input.lm_uv);
     // Mixed in GAMMA space (both textures are raw gamma bytes already): 0.5 there is exactly the

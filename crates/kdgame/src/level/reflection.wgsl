@@ -29,6 +29,10 @@
 struct CameraUniform {
     view_projection: mat4x4<f32>,
     view: mat4x4<f32>,
+    // `KDR_DEBUG_LIGHTMAP_ONLY` (`gpu.rs`'s `LightmapDebug`): when non-negative, replaces this
+    // stage's sampled RGB with that flat grey. `gpu.rs` already skips every reflection stage that
+    // is not the first stage of its draw under that diagnostic; this covers the one that is.
+    debug_base_override: f32,
 };
 
 struct DrawUniform {
@@ -97,6 +101,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     sampled = sampled * draw.color_multiplier;
     if (sampled.a <= draw.alpha_ref) {
         discard;
+    }
+    // Diagnostic override applies AFTER the alpha test so cut-out materials keep their silhouette.
+    if (camera.debug_base_override >= 0.0) {
+        return vec4<f32>(vec3<f32>(camera.debug_base_override), sampled.a);
     }
     return sampled;
 }

@@ -6,6 +6,31 @@
 //! `size = width * height * bpp / 8` raw bytes. No lightmap files exist on disk; every shipped map
 //! embeds one 1024x1024x24bpp RGB atlas.
 //!
+//! **The payload is in the engine's native image layout: rows BOTTOM-UP and channels BGR.** Both
+//! are TGA's own conventions, and the ordinary texture path already accounts for both (`skin_ui`'s
+//! TGA decoder flips a bottom-up image to a top-left canvas and reorders BGR to RGB) — which is
+//! exactly why the *base* UV set measures as top-left origin and why no shipped texture looks
+//! channel-swapped. This section, however, is a headerless raw blob: it carries no descriptor byte
+//! and goes through no decoder, so nothing corrected it. Read as top-down RGB it puts every
+//! surface's lighting on the wrong part of the atlas AND renders every warm light as a cold one.
+//!
+//! Settled by counting over the whole corpus, not by looking at a render (`examples/
+//! dump_lightmap_atlas.rs`): two triangles sharing a world edge and lying in the same plane are
+//! two halves of one continuous surface, so a correct UV1 makes them sample adjacent atlas texels.
+//! Measuring the mean cross-edge luminance jump for the identity mapping and for every flip and
+//! transpose of it, **the identity loses on 32 maps out of 32**; a V flip wins outright on 27 and
+//! is a close second on the remaining 5, cutting the relative discontinuity by roughly 3x
+//! (`h_house` 0.113 -> 0.033, `china_town` 0.157 -> 0.047, `factory` 0.243 -> 0.083). It is not an
+//! artefact of landing in a dark region of the atlas: the V flip simultaneously raises the mean
+//! sampled luminance on every map (`suburbia` 88.9 -> 112.2).
+//!
+//! The channel order was settled against the ORIGINAL running under wine, by measuring the colour
+//! balance of its rendered highlights and comparing with the atlas's own brightest texels. The
+//! original's highlights are WARM: red-over-blue 1.41 in the top luminance percentile of `h_house`
+//! and 1.23 in the bright band of `china_town`. Reading the payload's first channel as red makes
+//! the same texels cold — 0.62 and 0.82 — while reading it as blue gives 1.60 and 1.21, matching
+//! the original. The port rendered every street lamp's pool of light in the wrong hue.
+//!
 //! See `crates/kdgame/recon/LEVEL-FORMAT.md` and `recon/raw/sub_41E040.c`.
 
 use super::assets::DecodedTexture;
@@ -169,8 +194,14 @@ pub fn parse(
             },
         )
     })?;
-    for texel in body.chunks_exact(3) {
-        rgba.extend_from_slice(&[texel[0], texel[1], texel[2], 255]);
+    // Rows are stored BOTTOM-UP and channels BGR -- the engine's native image layout, which is
+    // TGA's; see this module's doc comment for both measurements and for why the base UV set and
+    // the ordinary textures need neither correction.
+    let row_bytes = width as usize * 3;
+    for row in (0..height as usize).rev() {
+        for texel in body[row * row_bytes..(row + 1) * row_bytes].chunks_exact(3) {
+            rgba.extend_from_slice(&[texel[2], texel[1], texel[0], 255]);
+        }
     }
 
     Ok(LightmapAtlas {

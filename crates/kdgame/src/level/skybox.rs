@@ -16,13 +16,20 @@
 //! `game.environment` config check (`sub_48F550`) in the same constructor.** This module's
 //! resolution of `Scripts/levels.txt`'s `Longshot` column onto a `.shader` file (below) is this
 //! port's own equivalent of that same wiring, using the level-data half the recon DID confirm.
-//! `LongShot`'s own vtable has exactly one virtual (the destructor) -- its face objects have no
-//! per-frame behavior of their own to recover; whatever positions/recenters them each frame is
-//! generic per-frame game code the bounded recon pass could not isolate (`SimpleTexturedObject`'s
-//! shared vtable alone has 24 unrelated call sites across the binary). **The camera-centering,
-//! exact extent, and depth-write behavior implemented below are therefore this port's own
-//! self-consistent reconstruction of the "classic distant skybox" convention, not a recovered
-//! original render path** -- see `oracle/KNOWN_DIVERGENCES.md`.
+//! **The per-frame half of that was later recovered**, which the earlier text here gave up on:
+//! `sub_413E40` @ `0x413E40`, reached through `PoLGameLevel` vtable slot 15 (`sub_41E260`),
+//! rewrites all 36 vertex positions every frame and adds the camera position to each one — so the
+//! cube IS camera-centered, and this port's convention was right. Its half-extent is
+//! `far_clip / sqrt(3) * 0.99` (the `0.99` is the literal at `0x682F1C`, the `3.0` under `sqrtpd`
+//! at `0x682F20`), with `far_clip` read by `sub_4B12D0` from `Scripts/camera.txt`'s
+//! `far-clip-plane` — 600.0 in KDR, 420.0 by engine default. That makes it a finite cube inscribed
+//! in the frustum rather than an infinite backdrop; the port derives the same quantity from its
+//! own camera's far plane instead, which is what keeps the cube inside a frustum this port sizes
+//! from the level bounds, and is visually immaterial precisely because the cube is camera-centered.
+//! Still **not** recovered, and recorded as such in `oracle/KNOWN_DIVERGENCES.md`: where in the
+//! frame the six faces are drawn and what depth state they use — the original treats them as
+//! ordinary world geometry with an ordinary depth test, while this port forces depth-write off.
+//! See [`Face`] for the face orientations, which were recovered in the same pass.
 //!
 //! `Scripts/levels.txt` has one `Longshot` column per level row naming the `.shader` file
 //! (relative to `kdr_textures/`, no extension) that defines that level's six faces, e.g.
@@ -49,25 +56,36 @@ const IDENTITY: Matrix3 = Matrix3([
 /// One cube face: its shipped material-name suffix (`env/<suffix>`), the world direction it faces
 /// (`view`, the outward normal), and the (`right`, `up`) basis its image is authored in.
 ///
-/// **DOCUMENTED RECONSTRUCTION, not a recon fact:** recon (`MULTIPASS-AND-SKY.md` Q4, this
-/// module's own doc comment) confirms the six material names and that they form a cube, but
-/// nothing pins which world axis the original authoring tool meant by "front"/"left"/etc., or
-/// which way each face's image is oriented. `view` is assigned by analogy to the port's own
-/// camera axes (`camera.rs`: `+Y` is forward at yaw zero, `+Z` is up). `right`/`up` are not
-/// arbitrary given that choice, though: they are exactly the (`Camera::right`, camera "up") basis
-/// `camera.rs` itself would compute for a virtual camera looking along `view` --
-/// `right = view × WORLD_UP`, `up = right × view` -- taken in the limit for the two faces (`up`,
-/// `down`) where `view` is parallel to `WORLD_UP` and that formula degenerates (approached along
-/// the `yaw = 0` meridian, both poles' limit is `right = +X`, matching camera.rs's own `right()`
-/// approaching either pole from inside its valid pitch range). Concretely this guarantees: all
-/// four side faces share the SAME `up` (`+Z`, world up), so the horizon is level and continuous
-/// across `front`/`right`/`back`/`left` with no face rotated relative to its neighbours; and each
-/// pair of adjacent faces meets at their shared cube edge with the SAME physical point at the same
-/// parameter value on both sides (no mirroring across seams) -- see `face_piece`'s corner mapping
-/// and this module's tests for the seam-continuity check. This is what fixes the previously
-/// scrambled/rotated/mirrored faces and the "room, not distant environment" framing (the
-/// unconditional `(u_axis, v_axis)` pick keyed only by the main axis, independent of `sign`, used
-/// to mirror every negative-sign face against its positive-sign counterpart).
+/// **Recovered from the original, not reconstructed.** The per-frame update `sub_413E40` @
+/// `0x413E40` writes all 36 vertex positions and the constructor `sub_4133C0` writes the UV table
+/// at `0x70BF28..0x70C044`; both were read out with a disassembler rather than Hex-Rays, since
+/// component order is exactly where this project has been misled before. 108 position constants
+/// and 72 UVs came out consistent on their own terms: every face has exactly one constant
+/// coordinate, opposite faces mirror, and all four side faces share `v = (1 - Z) / 2`.
+///
+/// The mapping, with `s` the half-extent:
+///
+/// | name | plane | u | v |
+/// |---|---|---|---|
+/// | `env/down`  | `Z = -s` | `(1 - X) / 2` | `(1 + Y) / 2` |
+/// | `env/up`    | `Z = +s` | `(1 - Y) / 2` | `(1 + X) / 2` |
+/// | `env/right` | `Y = -s` | `(1 - X) / 2` | `(1 - Z) / 2` |
+/// | `env/left`  | `Y = +s` | `(1 + X) / 2` | `(1 - Z) / 2` |
+/// | `env/front` | `X = -s` | `(1 + Y) / 2` | `(1 - Z) / 2` |
+/// | `env/back`  | `X = +s` | `(1 - Y) / 2` | `(1 - Z) / 2` |
+///
+/// Two consequences the port had wrong. First, **the whole panorama sat 90 degrees off**: looking
+/// along `+Y` (yaw zero) the original shows `env/left`, and its `env/front` lies on `-X`, to the
+/// player's left. The four side faces were already right geometrically and in their UVs — only
+/// which NAME went on which axis was wrong, which is why a specific painted landmark could be
+/// found by turning the camera left rather than where the original puts it. Second, `up` and
+/// `down` really are rotated relative to the sides — `up` by 90 degrees, `down` by 180 — so the
+/// port's assumption that every face shares the same authoring convention was wrong too.
+///
+/// All four side faces do share `up = +Z`, so the horizon stays level and continuous across
+/// `front`/`right`/`back`/`left`; that part of the earlier reconstruction survived contact with
+/// the original. Winding is outward-facing triangle lists, visible from inside under `cull back`
+/// with a `Cw` front face, matching the port's convention.
 struct Face {
     suffix: &'static str,
     view: [f32; 3],
@@ -78,33 +96,35 @@ struct Face {
 const FACES: [Face; 6] = [
     Face {
         suffix: "front",
-        view: [0.0, 1.0, 0.0],
-        right: [1.0, 0.0, 0.0],
-        up: [0.0, 0.0, 1.0],
-    },
-    Face {
-        suffix: "back",
-        view: [0.0, -1.0, 0.0],
-        right: [-1.0, 0.0, 0.0],
-        up: [0.0, 0.0, 1.0],
-    },
-    Face {
-        suffix: "right",
         view: [1.0, 0.0, 0.0],
         right: [0.0, -1.0, 0.0],
         up: [0.0, 0.0, 1.0],
     },
     Face {
-        suffix: "left",
+        suffix: "back",
         view: [-1.0, 0.0, 0.0],
         right: [0.0, 1.0, 0.0],
         up: [0.0, 0.0, 1.0],
     },
     Face {
+        suffix: "right",
+        view: [0.0, 1.0, 0.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    Face {
+        suffix: "left",
+        view: [0.0, -1.0, 0.0],
+        right: [-1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+    },
+    // The two poles do NOT share the sides' authoring convention: `up` is turned 90 degrees
+    // against them and `down` 180, straight out of the original's own UV table.
+    Face {
         suffix: "up",
         view: [0.0, 0.0, 1.0],
-        right: [1.0, 0.0, 0.0],
-        up: [0.0, -1.0, 0.0],
+        right: [0.0, 1.0, 0.0],
+        up: [1.0, 0.0, 0.0],
     },
     Face {
         suffix: "down",
@@ -413,31 +433,88 @@ mod tests {
         }
     }
 
-    /// Seam continuity between two side faces that share a physical cube edge: `front`'s right
-    /// edge (`u=1`) must land on the exact same world points as `right`'s left edge (`u=0`), at
-    /// matching `v`, with no mirroring (the play-test's "seams do not join" observation).
+    /// Pins the mapping recovered from the original with a disassembler ([`Face`]'s doc comment:
+    /// positions from `sub_413E40` @ `0x413E40`, UV table from `sub_4133C0` @ `0x70BF28`). Every
+    /// generated corner must satisfy the original's own formula for its face, which is what fixes
+    /// the port's 90-degree-rotated panorama and its wrongly-oriented poles. Written as the
+    /// formula rather than as corner indices so a change to the corner ORDER cannot quietly
+    /// satisfy it while moving the image.
     #[test]
-    fn front_and_right_faces_meet_at_a_shared_seam_without_mirroring() {
-        let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
-        let front = piece_by_suffix(&pieces, "front");
-        let right = piece_by_suffix(&pieces, "right");
-        // front corner 1 = (u=1,v=0); right corner 0 = (u=0,v=0) -- same shared point.
-        assert_eq!(front.positions[1].0, right.positions[0].0);
-        // front corner 2 = (u=1,v=1); right corner 3 = (u=0,v=1) -- same shared point.
-        assert_eq!(front.positions[2].0, right.positions[3].0);
+    fn every_face_reproduces_the_originals_uv_table() {
+        let pieces = skybox_pieces([0.0, 0.0, 0.0], 1.0);
+        // (suffix, expected u, expected v) as functions of the corner's world position.
+        type UvRule = (&'static str, fn([f32; 3]) -> f32, fn([f32; 3]) -> f32);
+        let table: [UvRule; 6] = [
+            ("down", |p| (1.0 + p[0]) / 2.0, |p| (1.0 - p[1]) / 2.0),
+            ("up", |p| (1.0 + p[1]) / 2.0, |p| (1.0 - p[0]) / 2.0),
+            ("right", |p| (1.0 + p[0]) / 2.0, |p| (1.0 - p[2]) / 2.0),
+            ("left", |p| (1.0 - p[0]) / 2.0, |p| (1.0 - p[2]) / 2.0),
+            ("front", |p| (1.0 - p[1]) / 2.0, |p| (1.0 - p[2]) / 2.0),
+            ("back", |p| (1.0 + p[1]) / 2.0, |p| (1.0 - p[2]) / 2.0),
+        ];
+        for (suffix, expect_u, expect_v) in table {
+            let piece = piece_by_suffix(&pieces, suffix);
+            for (corner, position) in piece.positions.iter().enumerate() {
+                let uv = piece.tex_coords[corner].0;
+                assert_eq!(
+                    (uv[0], uv[1]),
+                    (expect_u(position.0), expect_v(position.0)),
+                    "env/{suffix} corner {corner} at {:?} does not match the original's UV table",
+                    position.0
+                );
+            }
+        }
     }
 
-    /// Seam continuity across the top of the cube: `front`'s top edge (`v=0`) must land on the
-    /// exact same world points as `up`'s bottom edge (`v=1`), at matching `u`.
+    /// Geometric seam continuity, stated the only way that survives the poles being rotated
+    /// against the sides: two faces that share a physical cube edge must produce the SAME pair of
+    /// endpoints for it. Comparing corner indices instead (as this test's earlier version did)
+    /// encodes an assumption the original turns out not to hold -- `up` is turned 90 degrees
+    /// against `front` -- while the cube itself is still gapless.
     #[test]
-    fn front_and_up_faces_meet_at_a_shared_seam_without_mirroring() {
+    fn adjacent_faces_share_their_cube_edge_without_a_gap() {
         let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
-        let front = piece_by_suffix(&pieces, "front");
-        let up = piece_by_suffix(&pieces, "up");
-        // front corner 0 = (u=0,v=0); up corner 3 = (u=0,v=1) -- same shared point.
-        assert_eq!(front.positions[0].0, up.positions[3].0);
-        // front corner 1 = (u=1,v=0); up corner 2 = (u=1,v=1) -- same shared point.
-        assert_eq!(front.positions[1].0, up.positions[2].0);
+        let edge_points = |suffix: &str, other: &Face| -> Vec<[i32; 3]> {
+            let piece = piece_by_suffix(&pieces, suffix);
+            let mut shared: Vec<[i32; 3]> = piece
+                .positions
+                .iter()
+                .filter(|position| {
+                    // A corner lies on the neighbour's plane when it is at the extreme along the
+                    // neighbour's outward normal.
+                    (0..3)
+                        .map(|axis| position.0[axis] * other.view[axis])
+                        .sum::<f32>()
+                        > 4.9
+                })
+                .map(|position| {
+                    [
+                        position.0[0] as i32,
+                        position.0[1] as i32,
+                        position.0[2] as i32,
+                    ]
+                })
+                .collect();
+            shared.sort();
+            shared
+        };
+        // Every ordered pair of non-opposite faces shares exactly one edge, i.e. two corners.
+        for a in FACES.iter() {
+            for b in FACES.iter() {
+                let opposite: f32 = (0..3).map(|axis| a.view[axis] * b.view[axis]).sum();
+                if opposite.abs() > 0.5 {
+                    continue;
+                }
+                let from_a = edge_points(a.suffix, b);
+                let from_b = edge_points(b.suffix, a);
+                assert_eq!(from_a.len(), 2, "env/{} vs env/{}", a.suffix, b.suffix);
+                assert_eq!(
+                    from_a, from_b,
+                    "env/{} and env/{} do not meet on the same cube edge",
+                    a.suffix, b.suffix
+                );
+            }
+        }
     }
 
     #[test]
