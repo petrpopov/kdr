@@ -121,52 +121,60 @@ so wall-clock is dominated by the search, not the tool. And by construction the 
 only **direct** calls — vtable/indirect dispatch is invisible, and COM/D3D7 calls never resolve to
 names. For those questions the corpus does not help at all.
 
-### Planned next session (user-approved): attack the *search* cost
+### Attacking the *search* cost — DONE, and re-scoped along the way
 
-Do this **alongside** the lightmap investigation — the two feed each other. The saved `.i64` means
-re-indexing is minutes, not a fresh 6-minute build.
+Spec: `docs/superpowers/specs/2026-07-30-recon-graph-index-design.md`.
+Plan + measurements: `docs/superpowers/plans/2026-07-30-recon-graph-index.md`.
+How to use it day to day: `docs/04-recon-corpus.md`.
 
-Where the time actually goes, and what fixes it:
+**What was built.** The corpus is now indexed as a graph in `codebase-memory-mcp`, project
+`Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. `tools/recon_normalize.py` rewrites Hex-Rays
+pseudocode into valid C and stamps a header comment — address, size, IDA callers/callees, referenced
+strings, and accumulated annotations — that becomes the function's `docstring` and is BM25-indexed
+(10041 / 10041 functions carry one). `tools/recon_vtables.py` walks MSVC RTTI into `vtables.tsv` —
+990 vftables → **864 classes, 7496 slots** — and emits one C file per table, so "who implements slot
+N of `GameScreen`" is a single query rather than a hopeless sweep. `GameScreen` came out at **43
+slots**, matching the count a previous session made by hand in the GUI.
+`recon/annotations/kdgame.jsonl` + `tools/recon_note.py` hold what agents have worked out, in git,
+surviving `--rebuild`.
 
-| bottleneck | why | fixed by |
-|---|---|---|
-| agent does not know where to start | greps blind | 1, 7 |
-| **vtable dispatch invisible** | both failed roof rounds died here | **2** |
-| chasing `this+0xCC` by hand | no field-access index | 3 |
-| a function dump is hundreds of lines | burns context, every step gets pricier | **1** |
-| "who writes `dword_6F3640`" | no data xrefs (only strings) | 5 |
-| COM/D3D calls unnamed | `QueryInterface` + vtable offset | 6 |
-| model reasoning between queries | — | **not fixable** |
+**Why normalization is not cosmetic.** Measured on a 300-function slice: raw pseudocode yields
+**217/300** Function nodes — 28 % vanish on `__usercall` / `@<eax>`, and among the casualties is
+`sub_4ACDA0`, the gamma ramp. On the full corpus the un-normalized baseline is about **7200 of
+10041**; the regexes bring it to **10041 / 10041**. The losses concentrate in SSE/float and in
+STL/exception frames — exactly where this project has already been misled twice and exactly where a
+crash trace lands.
 
-1. **Function summary cards instead of full bodies** — name, size, callers/callees, strings, imports,
-   globals touched, immediates used. The agent reads the card, decides, and pulls the full body only
-   when it needs it. Cheapest win, cuts both round-trips and context.
-2. **Expand RTTI/vtables into a real graph.** MSVC RTTI gives class → vtable → slot list (990 RTTI
-   names already extracted). Then "who implements slot N of `GameScreen`", "is this function a
-   virtual method and of what class", and — for a `call [reg+X]` — the **candidate set** of vtables
-   with a function at slot X. It will not always be exact, but it turns a hopeless sweep into a short
-   list. This is precisely the wall that stopped two rounds.
-3. **Field-access index**: every `[reg + const]` access per function, so "who reads `+0xCC`" is one
-   query.
-4. **Immediate-constant index**: `SetRenderState(139, …)` passes the state number as a literal, so
-   "who touches render state 139" (or `0x20000`, the reflection TCI flag) becomes instant. Half of
-   all graphics recon is this shape.
-5. **Data xrefs** — readers/writers of a global. Needed by hand in both the gamma and the lighting
-   passes (`dword_6F3640`, `dword_70D960`).
-6. **A D3D7/DDraw7 vtable-offset → method-name table**, built once from public headers (documented
-   API layout, not guesswork). After that every graphics call site reads by name.
+**Does it actually pay off.** Yes, on the question that had beaten static recon three times: the
+`"roof"` HUD widget's click handler was found in **6 queries out of a 15 budget** (`sub_570080`, via
+the HUD dispatcher `sub_4657B0` = slot 42 of `GameScreen`); the previous round on the same question
+made 71 tool calls and reported nothing. Three of those six queries were *negative* answers that each
+killed a whole direction — that is where the saving is. Note that half of open follow-up 6 is now
+closed and half is not: the draw-time consumer of flag bit 4 was never touched.
 
-Two structural decisions, already made:
-* **Store raw disassembly alongside the pseudocode.** Indices 3–5 are built from disasm, and Hex-Rays
-  has already lied to us twice — the `powf` arguments in the gamma ramp and an SSE loop — where raw
-  disasm was what settled it.
-* **Back it with SQLite, not a graph database.** Tables `functions / xrefs / vtables / fields /
-  immediates / strings` with indices; "callers of callers" is two joins and transitive closure is a
-  recursive CTE. A graph DB adds a dependency and buys nothing at 10k nodes.
+**What was CANCELLED from the original six-point plan, and why.** The from-scratch SQLite schema
+(`functions/xrefs/vtables/fields/immediates/strings`) is dropped: the server already provides the
+graph, BM25, full text, Cypher with recursive traversals and complexity metrics. Forking the server
+is dropped: the 28 % loss is fixed from OUTSIDE by regexes, and a vtable sidecar outside is cheaper
+than a private binary plus a permanent rebase on upstream. The field / immediate / data-xref indices
+are deferred: in pseudocode those are `*(_DWORD *)(a1 + 0xCC)`, `dword_6F3640` and plain literals,
+already reachable by full-text search with a `path_filter`. They stay cancelled until a measurement
+demands them.
 
-Also: give recon subagents a **fixed recipe list** of query patterns instead of letting them
-improvise, and a hard budget — if it has not converged in N queries, write UNRESOLVED and stop. The
-abandoned third roof round made 71 tool calls and reported nothing.
+**Honest limits.**
+* The index's `CALLS` edges are recovered from pseudocode TEXT: **22492 against 28044 direct calls in
+  IDA = 80.2 %**. Exact direct calls stay in each function's header and in `recon_query.py callers`.
+* **Vtables are not in the graph, only in the text.** The indexer only makes nodes from function
+  definitions, so the vtable arrays produce zero edges; "slot N of class X" is a `search_code` call,
+  and its `path_filter` is mandatory — without it the pattern also matches the 19 nested
+  `GameScreen::*` classes and returns the wrong class. 125 of the 990 tables belong to classes with
+  more than one vftable (multiple inheritance) and get an address-suffixed file name.
+* RTTI does not cover every class: 7 of 990 vftables recovered 0 slots (all 7 explained in the plan's
+  journal, none of them a walker bug).
+* `docstring` is truncated at ~500 characters and only takes a whole `/* … */` block, which is why
+  the knowledge marker sits at the very top of each header.
+* The whole thing is a layer over ONE unreviewed Hex-Rays pass. Nothing from the graph becomes a fact
+  without confirmation from disassembly or from data.
 
 ### Also worth knowing
 
@@ -255,10 +263,20 @@ Format note preserved at `crates/vis_mesh/recon/SKN2-FORMAT.md`.
    space and never consults `sign(det(model))`; 16 of ~126236 placed-object triangles sit under a
    negative-determinant matrix. Harmless under the old blanket two-sidedness, live now that M2.7
    culls. Recorded in `KNOWN_DIVERGENCES.md`, no code written.
-6. **Two roof recon questions remain UNRESOLVED**: the original's draw-time consumer of flag bit 4,
-   and the `"roof"` HUD widget's click handler. All 28 `PoLGameLevel` and all 43 `GameScreen` vtable
-   slots were checked and none read either. Next lead: the `GameScreenController` RTTI class. Not
-   blocking — the port's own toggle works.
+6. **Of the two roof recon questions, the HUD one is now ANSWERED; the flag-bit-4 one is still
+   UNRESOLVED.** Answered (2026-07-30, using the new graph index, 6 queries out of a 15 budget after
+   three previous rounds failed — the last of them burned 71 tool calls for nothing): the `"roof"`
+   widget's click handler is **`sub_570080`** @ `0x570080`, reached from **`sub_4657B0`** @
+   `0x4657B0`, the dispatcher for all HUD buttons and **slot 42 of the `GameScreen` vftable**. It
+   matches the clicked widget pointer against 14 `*_hot` fields (`168..272`, stride 8), turns that
+   into index 5, and calls `controller->slot1(5)` → `sub_56DEE0` → `case 5: sub_570080()`. The
+   controller is the `GameScreenController` sub-object at `+12` inside `GameFormImp`, i.e. that
+   class's **fourth** vftable `0x693898`. Chain and arithmetic are written up in the annotation on
+   `0x570080` in `recon/annotations/kdgame.jsonl`. **Still open:** the original's draw-time consumer
+   of flag bit 4 — untouched by that round. Also not proven inside the answered half: `sub_570080`
+   ends in `sub_522570(!state)`, whose vslot 19 was never resolved, so "hides the roof" vs "hides the
+   upper floor" is inferred from the widget NAME, not read out of a setter, and nothing was confirmed
+   dynamically on the original. Not blocking — the port's own toggle works.
 7. **`Shaders.sys/tip.shader`'s `TipLayer` uses `depthfunc always`**, which the port does not model;
    it is counted as an `unmodeled` directive rather than silently defaulting.
 8. **`suburbia_night` / `hall_temp` / `lift_temp` still render mostly untextured, and that is
