@@ -595,6 +595,86 @@ fn the_baked_atlas_is_read_bottom_up() {
     }
 }
 
+/// The original has THREE stage-draw drivers and only ONE of them draws a `$lightmap` stage
+/// (recon annotation on `0x4B3900`): `general/basis` geometry goes through `sub_4B4020`, which
+/// draws every stage; meshes go through `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage
+/// outright and set the material's `+1836` to `-1` so `sub_4B36B0` also refuses the folded
+/// base+lightmap pair. No placed object receives the atlas by either route.
+///
+/// The port expresses that through the data rather than through a driver split: `general/basis` is
+/// the only container carrying a second UV set, so geometry whose `lm_uv` is entirely zero is
+/// exactly the geometry the original would have drawn through a mesh driver. Before this was
+/// fixed, 5478 draws / 122053 triangles across the 32 shipped maps were multiplied by whatever
+/// single texel sits at the atlas's `(0,0)` corner -- on `h_house` that is `[21,24,40]`, i.e. a
+/// factor of `(0.16,0.19,0.31)` under the 2x overbright: every prop, sign and billboard three to
+/// six times too dark, and blue-shifted. The visible case was `h_house`'s `PosterPic_2Shad`
+/// billboard ("NPD POLICE"), a play-test complaint.
+#[test]
+fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
+    use kdgame::level::gpu::StageSource;
+
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let mut checked_maps = 0usize;
+    let mut offenders: Vec<String> = Vec::new();
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .expect("map file stem")
+            .to_owned();
+        let bytes = fs::read(&path).expect("read map");
+        let Ok(scene) = GameScene::load_from_bytes(assets.clone(), &level, &bytes) else {
+            continue;
+        };
+        let prepared = scene.prepared();
+        if prepared.lightmap.is_none() {
+            continue;
+        }
+        checked_maps += 1;
+        for draw in prepared.draws.iter() {
+            // A folded draw takes the atlas through its `lightmapped` toggle; a multipass draw
+            // takes it only through a real `$lightmap` stage (the flag is inert there).
+            let lightmapped = if draw.folds_lightmap {
+                draw.state.lightmapped
+            } else {
+                draw.stages
+                    .iter()
+                    .any(|stage| stage.source == StageSource::Lightmap)
+            };
+            if !lightmapped || draw.vertices.is_empty() {
+                continue;
+            }
+            if draw
+                .vertices
+                .iter()
+                .all(|vertex| vertex.lm_uv == [0.0, 0.0])
+            {
+                offenders.push(format!(
+                    "{level}/{} ({} tris)",
+                    draw.name,
+                    draw.indices.len() / 3
+                ));
+            }
+        }
+    }
+    assert!(
+        checked_maps >= 30,
+        "expected the full corpus, got {checked_maps}"
+    );
+    assert!(
+        offenders.is_empty(),
+        "{} draw(s) take the atlas with no second UV set to address it: {:?}",
+        offenders.len(),
+        &offenders[..offenders.len().min(8)]
+    );
+}
+
 /// Mean cross-edge luminance jump over coplanar shared edges, relative to the mean luminance
 /// sampled while measuring it (so a reading that merely lands in a darker region cannot win).
 /// Returns `(atlas as read, atlas sampled upside down)`.

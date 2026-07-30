@@ -665,6 +665,17 @@ where
         let has_lightmap_stage = stages
             .iter()
             .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
+        // ...and the other half of the same question, settled by recon (annotation on `0x4B3900`):
+        // WHICH geometry the original is even willing to hand the atlas to. It has three stage-draw
+        // drivers and they are not equivalent. `general/basis` reaches `sub_4B4020`, which draws
+        // every stage including type 3 (`$lightmap`). Meshes reach `sub_4B3900`/`sub_4B40D0`, and
+        // both skip a type-3 stage outright AND set the material's `+1836` to `-1`, which is the
+        // flag `sub_4B36B0` reads to also refuse the folded base+lightmap pair. So a placed object
+        // never receives the atlas by either route, however its material happens to be written.
+        // The port has no draw-path split to mirror, but it does not need one: `general/basis` is
+        // the only container carrying a second UV set, so an empty `lightmap_uv` is exactly the
+        // geometry the original would have drawn through a mesh driver.
+        let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
         let folds =
             definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
         // M2.6: a stage carrying ANY dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic
@@ -732,7 +743,9 @@ where
                     // for this stage to sample, so it is dropped rather than kept as a dangling
                     // reference -- the same structural reasoning M2.1 already applies to the
                     // legacy path's `lightmapped` toggle.
-                    StageTexture::Lightmap if lightmap.is_none() => continue,
+                    StageTexture::Lightmap if lightmap.is_none() || !carries_lightmap_uv => {
+                        continue
+                    }
                     StageTexture::Lightmap => StageTextureInput::Lightmap,
                 };
                 stage_inputs.push(StageInput {
@@ -757,16 +770,20 @@ where
             }
             PiecePlan::Multistage { stage_inputs }
         };
+        // Resolved once for both plans so the flag never disagrees with what is actually drawn:
+        // the folded pipeline reads it as its lightmap toggle, and a multipass draw carries it
+        // only as material state, where a stale `true` would misreport a draw whose `$lightmap`
+        // stage was just dropped.
+        let material_state = MaterialState {
+            lightmapped: material_state.lightmapped && has_lightmap_stage && carries_lightmap_uv,
+            ..material_state
+        };
         match plan {
             PiecePlan::Legacy {
                 texture_key,
                 texture,
                 uv_scale,
             } => {
-                let material_state = MaterialState {
-                    lightmapped: material_state.lightmapped && has_lightmap_stage,
-                    ..material_state
-                };
                 legacy_pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
             }
             PiecePlan::Multistage { stage_inputs } => {
@@ -1177,6 +1194,7 @@ fn clear_error_frame(frame: &mut GpuFrame<'_>) {
 mod tests {
     use super::*;
     use crate::level::document::ObjectPlacement;
+    use crate::level::gpu::StageSource;
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
@@ -1304,6 +1322,139 @@ mod tests {
         assert_eq!(
             assembly.diagnostics,
             BTreeSet::from(["no usable base material \"missing/material\"".to_owned()])
+        );
+    }
+
+    /// A 1x1 atlas standing in for the level's baked lightmap. Its single texel is deliberately
+    /// dark, which is what makes the divergence measurable rather than cosmetic.
+    fn dark_atlas() -> DecodedTexture {
+        DecodedTexture {
+            width: 1,
+            height: 1,
+            rgba: vec![21, 24, 40, 255],
+            shipped_mips: Vec::new(),
+        }
+    }
+
+    fn triangle_piece(material: &str, lightmap_uv: Vec<Point2>) -> RenderPiece {
+        RenderPiece {
+            name: material.to_owned(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv,
+            indices: vec![0, 1, 2],
+            material_name: Some(material.to_owned()),
+            world: identity(),
+        }
+    }
+
+    /// Recon (`recon/annotations/kdgame.jsonl` @ `0x4B3900`): the original has THREE stage-draw
+    /// drivers and they are not equivalent. Level geometry (`general/basis`) reaches
+    /// `sub_4B4020`, which draws every stage including type 3 (`$lightmap`). Meshes reach
+    /// `sub_4B3900`/`sub_4B40D0`, and both SKIP a type-3 stage outright and set the material's
+    /// `+1836` to `-1`, which also disables the folded base+lightmap pair in `sub_4B36B0`. So no
+    /// placed object ever receives the atlas, however its material is written.
+    ///
+    /// This port cannot express that as a draw-path split, but it does not need to: the same
+    /// distinction is already in the data. `general/basis` is the only container that carries a
+    /// second UV set, so an empty `lightmap_uv` IS "the original would have drawn this through the
+    /// mesh driver". Before the fix, such a piece kept `lightmapped: true` and multiplied the whole
+    /// surface by the single texel its zeroed `lm_uv` addresses.
+    #[test]
+    fn a_placed_mesh_never_receives_the_folded_lightmap() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-placed-mesh-lightmap"));
+        let shader = ShaderFile::parse(
+            "prop {\n {\n  map textures/prop.tga\n  blendFunc ONE ZERO\n }\n \
+             {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+        )
+        .expect("fixture shader parses");
+        let assembly = assemble_static_level(
+            &assets,
+            vec![(triangle_piece("prop", Vec::new()), Floor::Unassigned)],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            &shader,
+            Some(dark_atlas()),
+        )
+        .expect("assembles");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        assert!(
+            !assembly.prepared.draws[0].state.lightmapped,
+            "a mesh with no second UV set must not be modulated by the atlas"
+        );
+    }
+
+    /// The same rule for the general multipass path: the `$lightmap` stage is dropped, not kept as
+    /// a stage that samples the atlas at (0,0). `PosterPic_2Shad` (h_house's "NPD POLICE"
+    /// billboard) is exactly this shape and is the placement that made the divergence visible.
+    #[test]
+    fn a_placed_mesh_drops_the_lightmap_stage_of_a_multipass_material() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-placed-mesh-multipass"));
+        let shader = ShaderFile::parse(
+            "billboard {\n {\n  map textures/poster.tga\n  blendFunc ONE ZERO\n }\n \
+             {\n  map textures/scanline.tga\n  blendFunc DST_COLOR ONE\n }\n \
+             {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+        )
+        .expect("fixture shader parses");
+        let assembly = assemble_static_level(
+            &assets,
+            vec![(triangle_piece("billboard", Vec::new()), Floor::Unassigned)],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            &shader,
+            Some(dark_atlas()),
+        )
+        .expect("assembles");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        let sources: Vec<StageSource> = assembly.prepared.draws[0]
+            .stages
+            .iter()
+            .map(|stage| stage.source)
+            .collect();
+        assert!(
+            !sources.contains(&StageSource::Lightmap),
+            "the mesh driver skips a type-3 stage entirely; got {sources:?}"
+        );
+        assert_eq!(sources.len(), 2, "the other two stages still draw");
+    }
+
+    /// The other half of the same rule, and the reason this is not simply "stop applying the
+    /// atlas": `general/basis` geometry DOES carry a second UV set and DOES take the lightmap,
+    /// through `sub_4B4020`. A regression here would flatten every wall and floor in the game.
+    #[test]
+    fn basis_geometry_with_a_second_uv_set_still_takes_the_lightmap() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-basis-lightmap"));
+        let shader = ShaderFile::parse(
+            "wall {\n {\n  map textures/wall.tga\n  blendFunc ONE ZERO\n }\n \
+             {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+        )
+        .expect("fixture shader parses");
+        let piece = triangle_piece(
+            "wall",
+            vec![
+                Point2([0.25, 0.25]),
+                Point2([0.75, 0.25]),
+                Point2([0.25, 0.75]),
+            ],
+        );
+        let assembly = assemble_static_level(
+            &assets,
+            vec![(piece, Floor::Numbered(1))],
+            Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
+            &shader,
+            Some(dark_atlas()),
+        )
+        .expect("assembles");
+
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        assert!(
+            assembly.prepared.draws[0].state.lightmapped,
+            "level geometry keeps the atlas"
         );
     }
 
