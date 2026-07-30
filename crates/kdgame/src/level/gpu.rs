@@ -1464,6 +1464,14 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
         {
             continue;
         }
+        // Upper floors never block a halo's ray in the original: `sub_41DB40` tags every
+        // `general/basis` face with floor index `> 1` with flag bit 4, and `sub_425B50` skips a
+        // triangle whenever `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which
+        // contains 4. Measured on `h_house`: without this, 18 of 24 halos read as occluded from
+        // the overview camera, every one of them by a roof the frame does not even draw.
+        if matches!(draw.floor, Floor::Numbered(index) if index > 1) {
+            continue;
+        }
         let model = Mat4::from_cols_array(&draw.model);
         let position = |index: u16| {
             let vertex = draw.vertices[index as usize].position;

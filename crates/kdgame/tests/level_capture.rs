@@ -787,21 +787,17 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     // brightness by frame two (`FADE_IN_SECONDS`). One frame alone would render them at zero, which
     // is correct behaviour and useless as a measurement.
     let clocks = [0.0, 1.0];
-    let (lit, _) = render_level_frames(
-        &device,
-        &queue,
-        with_halos,
-        &camera,
-        FloorVisibility::All,
-        &clocks,
-        1.0,
-    );
+    // GroundOnly, not All: with the roof drawn, most of this map's halos sit under it and are
+    // hidden by the depth test, so the measurement would be dominated by the handful outdoors.
+    // The roof-off view is also how the map is actually played.
+    let floors = FloorVisibility::GroundOnly;
+    let (lit, _) = render_level_frames(&device, &queue, with_halos, &camera, floors, &clocks, 1.0);
     let (unlit, _) = render_level_frames(
         &device,
         &queue,
         &without_halos,
         &camera,
-        FloorVisibility::All,
+        floors,
         &clocks,
         1.0,
     );

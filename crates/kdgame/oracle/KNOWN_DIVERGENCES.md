@@ -911,13 +911,21 @@ remain open and are recorded here.
   all on `spaceport`, `spaceport_temp`, `science`, `gigamarket`, `prison` and `stone_park`. The
   warmth on `h_house` has another source; the un-implemented `small_flame` in its interior is the
   obvious candidate.
-- **What the halo occlusion ray is traced against is a reconstruction.** The original traces
-  through `ShotTracer` (`sub_4993C0`) with flag mask 23 — bits 0, 1, 2 and 4 set, 3 and 5 clear —
-  and which category of geometry each bit selects was NOT resolved (those bits belong to the
-  shooting side of the engine, which this milestone does not touch). The port traces against the
-  level's opaque, non-`nonsolid`, non-sky geometry, on the reasoning that the additive lamp quads
-  a halo is mounted on must not occlude it. Measured consequence on `h_house` at its default
-  camera: 6 of 24 halos visible, traced against 17161 triangles.
+- **What the halo occlusion ray is traced against is PARTLY recovered, partly reconstructed.**
+  `sub_425B50` skips a collision triangle whenever `(triangle_flags & tracer_mask) != 0` — the mask
+  is a list of categories the ray IGNORES — and the halo tracer's mask is 23 (`sub_4993C0`).
+  `sub_41DB40` sets those flags: `1` from a material field, `2` from another, `8` from a third, and
+  **`4` for every face whose `general/basis` floor index is `> 1`**. Since 4 is in mask 23, an
+  upper floor or roof NEVER blocks a halo in the original — the port now reproduces exactly that.
+  Measured on `h_house`: before, 18 of 24 halos read as occluded, most of them by a roof the frame
+  does not even draw; after, 13 of 24 are reachable and the halo contribution to a roof-off frame
+  tripled (3645 pixels brighter against 1045).
+  **Still reconstructed:** which shader directives set the material-side flags at `+1841` and
+  `+1848` was not resolved, so the port substitutes its own rule for those two bits — it drops
+  transparent/additive draws and `surfaceparam nonsolid` ones, on the reasoning that the glowing
+  lamp quad a halo is mounted on must not occlude it. The remaining occluders are ordinary opaque
+  walls, which carry no exclusion flag in the shipped shaders either, so a halo mounted on a wall
+  facing away from the camera is dark here as it is there.
 - **`BlinkingHaloEffect` is not implemented.** It exists in the binary (`sub_4E88A0`, a sine/pow
   colour pulse whose exact argument Hex-Rays garbled) and in `3DEffects.txt` as `halo_blink` and
   `spc_camera2`, but **no shipped map places it**, so reconstructing the pulse would be untestable
