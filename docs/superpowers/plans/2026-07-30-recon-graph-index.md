@@ -28,6 +28,7 @@
 | `tools/recon_normalize.py` | **создать.** Нормализация текста псевдокода в валидный C + сборка дерева `index_src/`. CLI. |
 | `tools/recon_note.py` | **создать.** CLI аннотаций: `add` / `list`. |
 | `tools/recon_vtables.py` | **создать.** idalib: обход RTTI → `vtables.tsv` → генерация C-файлов vtable. |
+| `tools/tests/__init__.py` | **создать, пустой.** Без него `unittest discover -t .` падает с `Start directory is not importable`. |
 | `tools/tests/test_recon_corpus.py` | **создать.** Тесты чтения корпуса и аннотаций. |
 | `tools/tests/test_recon_normalize.py` | **создать.** Тесты нормализации и шапки. |
 | `tools/tests/test_recon_note.py` | **создать.** Тесты записи/чтения аннотаций. |
@@ -374,7 +375,10 @@ _CONVENTIONS = re.compile(
 # Register bindings: @<eax>, @<edi>, @<xmm0>...
 _REG_BINDING = re.compile(r"@<[^>]*>")
 # Inline asm blocks -- 3 functions in the corpus. Not valid C at all.
-_ASM_BLOCK = re.compile(r"__asm\s*\{[^}]*\}", re.DOTALL)
+# Capture the BODY, so the braces can be dropped rather than kept inside the
+# comment: a stray `{` in a comment still breaks brace matching, and the plan's
+# own test asserts the literal `__asm {` is gone.
+_ASM_BLOCK = re.compile(r"__asm\s*\{([^}]*)\}", re.DOTALL)
 
 
 def to_valid_c(text):
@@ -385,7 +389,8 @@ def to_valid_c(text):
     still the same pseudocode, and recon_query.py still serves the ORIGINAL
     text when a human needs to read it.
     """
-    text = _ASM_BLOCK.sub(lambda m: "/* " + m.group(0).replace("*/", "* /") + " */", text)
+    text = _ASM_BLOCK.sub(
+        lambda m: "/* __asm\n" + m.group(1).replace("*/", "* /") + "\n*/", text)
     text = _REG_BINDING.sub("", text)
     text = _CONVENTIONS.sub("", text)
     return text
