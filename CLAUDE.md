@@ -93,9 +93,16 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   строгом порядке: **(1) граф** — `search_code`/`search_graph`/`query_graph`
   (`codebase-memory-mcp`) по проекту `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`
   (имя ровно такое, сервер выводит его из пути; в графе 10041/10041 функций — весь
-  бинарник): поиск по смыслу, callers/callees, что уже разобрано (лежит в `docstring`
-  каждой функции), какие функции сидят в слотах vtable класса (864 класса, 7496 слотов из
-  MSVC RTTI; отвечается `search_code`, **обязательно** с `path_filter`); **(2) полное
+  бинарник): callers/callees, что уже разобрано (лежит в `docstring` каждой функции),
+  какие функции сидят в слотах vtable класса (864 класса, 7496 слотов из
+  MSVC RTTI; отвечается `search_code`, **обязательно** с `path_filter`).
+  ⚠️ Разобранное ищи через `query_graph … WHERE f.docstring CONTAINS 'KNOWN:'` или
+  `search_code(pattern="KNOWN: .*<тема>", regex=true)`: **BM25-запрос `search_graph`
+  ранжирует по ИМЕНАМ, а не по `docstring`** — на «roof widget click handler» он
+  возвращает функцию с именем `floor` и не находит аннотированную `sub_570080`.
+  ⚠️ После `recon_normalize.py` обязателен `index_repository` — иначе граф молча отдаёт
+  прежний индекс (на этом уже обожглись: аннотации лежали в дереве, а граф отвечал
+  `UNANNOTATED`). **(2) полное
   тело** — `tools/recon_query.py func <name|addr>`, обычный system python3 без idalib/venv,
   здесь оригинальный псевдокод корпуса `~/.cache/kdr-recon/<stem>/` без нормализации;
   **(3) IDA** — только за тем, чего нет ни там, ни там: MAP_EMIT ABI-оракл, типы/структуры,
