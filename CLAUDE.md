@@ -89,6 +89,18 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   Паттерн: `import idapro` ПЕРВЫМ → `idapro.open_database(path, True)` →
   `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Всегда работать по **копии в
   /tmp** (иначе конфликт с базой, открытой в GUI).
+- **⭐ Дефолт для recon-вопросов по уже проиндексированному бинарнику — `tools/recon_query.py`,
+  НЕ IDA.** Раньше каждый recon-агент 10-15 минут пересобирал базу IDA с нуля ради 5-10
+  функций и выкидывал её. Теперь `tools/recon_index.py` (idalib, один раз на бинарник)
+  сохраняет саму базу (переоткрывается за секунды) и выгружает ВЕСЬ бинарник — псевдокод
+  каждой функции, строки+ссылки, импорты/экспорты, граф вызовов, RTTI — в grep-friendly
+  корпус вне репозитория (`~/.cache/kdr-recon/<stem>/`, см. `docs/04-recon-corpus.md`).
+  `tools/recon_query.py` читает этот корпус **обычным system python3, без idalib/venv** —
+  можно спрашивать параллельно из скольких угодно агентов, не трогая IDA. Используй
+  `ida_dump.py`/`pe_recon.py`/GUI-MCP только для того, чего в корпусе нет: MAP_EMIT
+  ABI-оракл, свежая база для бинарника, которого ещё нет в кэше, или ручной анализ
+  структур/типов. **Не гоняй два idalib-процесса по одному бинарнику одновременно**
+  (`pgrep -f idapro` / `pgrep -f ida_dump.py` / `pgrep -f recon_index.py` перед запуском).
 - **Живой ida-pro-mcp** (mrexodia 1.4.0, для интерактива поверх GUI): плагин
   `~/.idapro/plugins/mcp-plugin.py`, MCP прописан в `~/.claude.json` (~50 инструментов).
   Мост к живой IDA на RPC `127.0.0.1:13337`. Чтобы включить: **перезапустить IDA** (грузит
@@ -99,12 +111,15 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   сборки: `Options/src/build.sh`. Ресурсы `.rc` → `windres --codepage=65001`.
 - **Инструменты RE в `tools/`**: `ida_headless_test.py` (smoke), `pe_recon.py` (карта PE:
   функции/импорты/строки/config-API), `ida_dump.py` (декомпиляция по имени/адресу, по xref
-  строки или импорта), `pe_resources.py`/`gen_options_rc.py`/`pe_bitmaps.py` (извлечение/
-  генерация DIALOG-ресурсов и битмапов).
+  строки или импорта), `recon_index.py` (⭐ одноразовая массовая выгрузка бинарника в
+  grep-friendly корпус — idalib, `.venv-ida`, вне репо), `recon_query.py` (⭐ повседневный
+  поиск по корпусу — обычный python3, IDA не нужна), `pe_resources.py`/`gen_options_rc.py`/
+  `pe_bitmaps.py` (извлечение/генерация DIALOG-ресурсов и битмапов).
 - **📖 Документация методологии — `docs/`**: **`00-canonical-module-flow.md` (⭐ единый
   playbook любого модуля — начинай отсюда)**, `01-reconstruction-flow.md` (бинарник→exe),
   `02-run-and-debug.md` (wine/Parallels/prlctl/скриншоты/самотест), `03-build.md` (mingw/
-  build.sh/CMake/манифест). Оракл — **модуль-локальный**: `<модуль>/faithful/oracle/`
+  build.sh/CMake/манифест), `04-recon-corpus.md` (⭐ recon_index/recon_query — корпус вместо
+  пересборки IDA-базы на каждый запрос). Оракл — **модуль-локальный**: `<модуль>/faithful/oracle/`
   (карта+harness+README) + голдены/replay в `tests/`; общее в корне — `tools/ida_dump.py`.
   Готовый пример: `Options/faithful/oracle/README.md` (exe, Frida-транспорт, дифф-оракл вживую).
 

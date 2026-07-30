@@ -697,6 +697,88 @@ convention -- see `level/wave.rs`'s own doc comment for the specific "do not fix
   307200 pixels changed, bounding box `(182,183)-(427,332)`) -- every other existing capture/corpus
   test continues to pin `0.0` explicitly, so none of them became non-deterministic by this change.
 
+## `system.video.gamma` -- implemented, with these findings (2026-07-30)
+
+Triggered by a user comparing a real remaster reference screenshot
+(`http://paradisecracked.ru/media/#img-44`, an `h_house` interior/street shot with clearly lit
+rooms and street-lamp glow pools) against the port's render, which looked far darker everywhere.
+Recon: `recon/LIGHTING-AND-GAMMA.md`.
+
+- **Hard negative, worth recording on its own: the original engine has no dynamic/point lights at
+  all.** Two independent whole-binary techniques (a vtable-byte-offset scan across all of `.text`,
+  and an exhaustive read of the closed set of 20 functions that ever touch the cached
+  `IDirect3DDevice7*`) both confirm zero genuine `SetLight`/`LightEnable` calls anywhere in
+  `kdgame.exe`. The `general/floors/*/effect` "light" records are real, loaded data, but they feed
+  `sub_451990`/`sub_451BB0` -- a dominant light-direction/intensity estimator that orients and
+  fades a character's projected drop-shadow blob (`Shadows::*`), not scene illumination.
+  `SetMaterial` is called exactly once (device reset), with `dcvAmbient = (1,1,1,0)` (opaque white)
+  and never touched again. **A synthetic point-light renderer would not be a fix for anything the
+  original engine actually does** -- it was correctly not built.
+- **The real cause is a missing whole-screen hardware gamma ramp.** The original applies a real
+  `IDirectDrawGammaControl::SetGammaRamp` tone curve, driven by `system.video.gamma` (default
+  `0.8`, clamped `[0.5, 6.0]`), once per apply. The port had no equivalent post-process at all
+  before this change.
+- **The exact ramp formula was recovered from raw disassembly, not from Hex-Rays' decompile**,
+  per the task's own explicit warning that the decompile of this function's SSE2 loop is
+  unreliable (recon's own caveat). Instruction-level reading of `sub_4ACDA0` @ `0x4acda0`
+  (clamp) falling through into its ramp-builder chunk @ `0x4acdf0`:
+  `ramp[i] = clamp(pow(i/255, 1/gamma_clamped) * 65535 - 1, 0, 65535)` for `i` in `0..256`,
+  truncated (not rounded) to a `u16`, written **identically into all three (red/green/blue)**
+  256-entry channel arrays of the `DDGAMMARAMP` at `unk_70E0E0` -- confirmed by address
+  arithmetic on `word_70E4DE`/`word_70E2DE`/`(dword_70E0DC+2)`, all three landing on
+  exactly non-overlapping ranges of the one struct. This refines recon's own "at least two"
+  hedge to "all three" -- a fully achromatic curve, no per-channel color grading.
+  **The exponent is `1/gamma`, not `gamma`** -- verified from the raw operand wiring
+  (`divss xmm4, dword_6F3640` computing `1.0/gamma_clamped` before it is ever passed to `powf`
+  as the exponent register). This is the one fact the task explicitly required verifying rather
+  than assuming: with the default `gamma=0.8`, the exponent is `1/0.8=1.25>1`, and
+  `x^1.25 < x` for `x` in `(0,1)` -- **the default curve DARKENS midtones relative to identity**,
+  the opposite of a naive `x^gamma`-with-`gamma<1`-brightens reading of the recon summary's own
+  hedge. Raising `system.video.gamma` above `1.0` is what brightens; lowering it below `1.0`
+  (down to the `0.5` floor) darkens further.
+- **Implementation**: `core/config.rs`'s `VideoConfig::gamma` (new field, default `0.8`, clamped
+  `[GAMMA_MIN=0.5, GAMMA_MAX=6.0]` at read time, mirroring `sub_4ACDA0`'s own clamp), threaded
+  through `GameScene`/`GpuLevel::render` into the existing M2.5 present/blit pass
+  (`level/present_blit.wgsl`) as a new uniform field. The curve is evaluated **analytically**
+  (`pow(x, 1/gamma)`) in the shader rather than uploading the original's 256-entry 16-bit LUT --
+  justified because `gamma` is a single scalar, WGSL's `pow` is exact, and the level's
+  intermediate target already holds continuous float values rather than a fixed 16-bit table, so
+  an analytic curve introduces no banding an 8-bit LUT would not already have. **Documented,
+  deliberate divergence**: the recovered `-1/65535` additive bias is dropped (its effect is far
+  below one 8-bit quantization step, and dropping it is what makes `gamma == 1.0` an exact
+  identity in this port, which the original's own ramp -- because of that bias -- is not quite).
+  Applied to the level target's raw gamma-encoded bytes (the same domain the original's hardware
+  ramp operated on) *before* the pre-existing `gamma_to_linear` sRGB-destination compensation, so
+  ordering matches "operates directly on 8-bit framebuffer values, post-render, whole-screen."
+- **Unit-tested against hand-derived values** (`gpu.rs`'s `gamma_ramp` tests): exact identity at
+  `gamma=1.0`; the default `0.8` verified to darken (`0.5^1.25 ≈ 0.4205 < 0.5`); both clamp bounds
+  (`0.5` -> exponent `2.0` -> `x²`; `6.0` -> exponent `1/6`); endpoint invariance (`0` and `1` fixed
+  for every gamma). `core/config.rs`'s own tests cover the config-level clamp (`0.1` -> `0.5`,
+  `12.0` -> `6.0`, in-range passthrough).
+- **Visual verification (`level_capture.rs`'s `gamma_sweep_on_h_house_moves_mean_luminance_the_
+  recovered_direction`, gated on `KDR_CAPTURE_DIR`, NOT a pixel oracle -- see
+  `oracle/DEFERRED-PIXEL-GATE.md`, this is eyeball-only)**: rendered `h_house` at
+  `gamma in {0.5, 0.8, 1.0, 2.0}`, measured mean whole-frame luminance `1.47 / 8.05 / 15.06 /
+  55.64` respectively -- strictly increasing, and `0.8` measurably darker than identity `1.0`,
+  confirming the formula's direction end to end through the real GPU shader, not just the bare
+  CPU formula. A one-off extra sample at the clamp ceiling `gamma=6.0` (not part of the committed
+  sweep, task asked for a "small" one) measured `138.07` and visibly brightened the ground/roof
+  considerably.
+- **Honest assessment: gamma explains a real and substantial part of the darkness, but not all of
+  it.** Even at the maximum allowed `gamma=6.0`, several building-wall faces in the `h_house`
+  capture remain flat, pure black -- a gamma curve cannot brighten a `0` input (`0^x = 0` for any
+  `x>0`), so any geometry whose baked color is genuinely black stays black under this fix. This is
+  very likely the SAME already-documented `*blackshad`/`groundfon.tga` faithful all-black data
+  from the 2026-07-28 play-test triage (`#1` in the table above) reappearing here, though this
+  pass did not trace the specific faces back to that texture to confirm it. Separately, the
+  reference screenshot's interior view is a close-up first-person angle inside a lit room, while
+  this capture is a wide exterior top-down view of the same building -- not a strictly
+  apples-to-apples comparison of the same surfaces, which the gap estimate above should be read
+  with in mind. **No further lighting work is recommended based on this pass**: Q1's negative
+  result stands (the original has no scene lights to add), and whatever residual dimness remains
+  is either faithful unlit data or a viewpoint difference, not a missing feature this port has
+  access to add back.
+
 ## M2.7 items 3-4 (batching/culling measurement + the pixel-fidelity gate)
 
 Plan: `docs/superpowers/plans/2026-07-29-kdgame-m2.7-quality.md`.

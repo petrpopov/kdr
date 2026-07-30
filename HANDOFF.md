@@ -2,7 +2,183 @@
 
 _Updated: 2026-07-29. **MILESTONE 2 IS COMPLETE. M2.1–M2.7 are all done and merged to `main`.** The final batch (M2.5 multipass/reflection/sky, M2.6 animation/colour, M2.7 quality) landed as `feat/kdgame-m2.5-m2.7`, 10 commits `bb197db..50ccf63`, with one end-of-batch review whose findings were all fixed before the merge. Full gate green with T7 mounted: fmt / clippy `-D warnings` / whole-workspace `cargo test` = **549 passed, 2 ignored, 66 suites**, plus the 32-map corpus at `missing_textures=0`. **Next code task = M3 (objects/entities, SKN2/animation).** Start from "Next session — start here" below._
 
-## Next session — start here
+## ▶ NEXT SESSION — the one open problem: localized lighting
+
+**Branch `fix/kdgame-sky-and-lighting`, 3 commits `50065d3..3be09cd`, all green, NOT merged.**
+Decide whether to merge it first — it is self-contained and finished; the investigation below is new
+work either way.
+
+### The problem, as the user stated it after play-testing
+
+> "меняется общая освещённость сцены, а на скрине как будто каждый фонарь и комнаты внутри дают
+> дополнительный свет"
+
+Raising gamma changes brightness **uniformly**; the reference shows **localized** light — a visible
+pool under each street lamp and interiors lit room by room. A tone curve cannot produce spatial
+variation, so something is genuinely missing.
+Reference (a real remaster screenshot of `h_house`): `http://paradisecracked.ru/media/#img-44`.
+It is an **eyeball reference, not a pixel oracle** — the pixel gate is still deferred and blocked.
+
+### Ruled out by measurement — do NOT re-investigate these
+
+1. **The engine has no dynamic lights at all.** Zero genuine `SetLight`/`LightEnable` in the whole
+   exe, verified two independent ways (whole-`.text` vtable-offset scan + an exhaustive scan of all
+   20 functions touching the cached `IDirect3DDevice7*`). `SetMaterial` is called once, at device
+   reset. Material ambient is confirmed white, `D3DRENDERSTATE_AMBIENT` defaults to opaque white, and
+   there is no hidden multiplier, tonemap, bloom or HDR. The `general/floors/*/effect` "light"
+   records are real and loaded, but they feed `sub_451990`/`sub_451BB0`, which orient and fade a
+   character's **blob drop-shadow** — not scene illumination.
+   (Correction to an older note: `effect` is read by `sub_41E660`; `sub_41FED0` reads `sound`.)
+   → `crates/kdgame/recon/LIGHTING-AND-GAMMA.md`
+2. **Gamma is implemented and is not the cause.** `ramp[i] = pow(i/255, 1/gamma) * 65535`
+   (`sub_4ACDA0` @ `0x4ACDA0`; constants read from `.rdata`: `1.0`, `1/255`, `65535`, clamps
+   `0.5`/`6.0`). The exponent is `1/gamma`, so the original's default `0.8` **darkens** — the port,
+   which had no gamma at all, was already brighter than the original's default. Verified
+   independently from raw disassembly, because the first recon summary had the direction backwards.
+3. **The lightmap atlas is intact.** Dumped to PNG and inspected: structured UV islands, `h_house`
+   mean 45/255, max ~159/255 (a night map). Only **25 of 14530** faces render truly black — 0.08% of
+   surface area, all one material (`testgroundshad`). The "zeroed non-finite UVs sample a black
+   corner" hypothesis was tested numerically and **rejected** (zero such cases; the corner texel is
+   not even black).
+   *Methodology note worth keeping:* the first pass averaged each face's brightness over its three
+   vertices and reported 1779 "black" faces. 98% of that was one material whose large quads have
+   dark vignetted corners — three-vertex sampling systematically hit the vignette. Re-measuring with
+   a barycentric grid weighted by world area gave 25. **Sample the interior of a face, not its
+   corners.**
+4. **The "glued flat shapes" on the sky are not a defect.** Bisected: removing the skybox removes
+   them entirely; removing reflection and additive stages changes nothing. The shapes are painted
+   into the source art — present in `Front.tga.old`, a 256² TGA dated **2001-01-14**. Adjacent cube
+   faces do not form a continuous panorama, and the stock ВЗ:ПИ 1.64 art has the same discontinuity.
+   Also settled while there: the `tcGen reflection` sign convention is algebraically identical to
+   `R = 2(N·E)N − E`, so it is no longer an assumption.
+   Skybox provenance: all 30 real KDR levels reference `Shaders.sys/environment_new/*` (1024² TGA);
+   **stock 1.64 has no `environment_new` at all** (512² DXT1 under `Environment/`), and the
+   `down_city` set the user saw is KDR-exclusive. The port loads exactly what the shipped remaster
+   would.
+
+### Therefore — the remaining hypothesis and the exact next test
+
+In this engine, localized light can only come from the **baked lightmap**, so the lamp pools must be
+painted into that atlas. The atlas is fine, so suspicion falls on **how we sample and apply it**.
+
+**Do this first — it is decisive and cheap: render the lightmap alone, with no base texture,** for
+`h_house` and `china_town`, and look at it.
+* Crisp pools under lamps and room-by-room interiors → the UVs are fine; the fault is in composition,
+  the 2× multiply, or path routing.
+* Uniform mush → the second UV set is being misinterpreted, and that is the bug.
+
+Then, in order: (a) does the atlas actually contain pool-shaped bright blobs; (b) do the **folded**
+base+lightmap fast path and the **general** N-pass path produce identical results for the same
+material (3836 vs 2617 draws corpus-wide — a bug in one path only would look exactly like this);
+(c) is there **more than one** lightmap payload in the level file — the port reads a single
+`root/general/lightmap/dat`, and a per-floor one under `general/floors/*` or `transient/floors/*`
+would explain interiors specifically; (d) does the second UV set stay within `[0,1]` like an atlas UV
+should, or tile like a base UV, and is there a per-face/per-shape scale we ignore.
+
+This project has been bitten twice by exactly this class of bug — the quaternion component order and
+the file UV V origin were both settled by **corpus-wide counting**, not by looking at a render.
+
+### A separate hypothesis, deliberately parked
+
+The reference screenshot is a **roof-cutaway** view, so the engine may brighten or unlight the
+revealed interior as a playability affordance. Testing it means finding the draw-time consumer of
+flag bit 4 (`sub_41DB40` @ `0x41DB40`) and the `"roof"` widget's click handler (`GameScreen` ctor
+`0x461C70`, `+0xCC`/`+0xD0`). **Two static-analysis rounds already failed on this**, and a third was
+abandoned mid-run: both targets are reached through **vtable dispatch**, which is precisely what
+static analysis and the new corpus are weakest at. Do not start a fourth static round. If this
+hypothesis needs testing, it needs **dynamic** analysis of a running original — which is blocked by
+the same crash that blocks the pixel gate.
+
+### What landed on this branch
+
+* `eb17126` — **`system.video.gamma`** (default 0.8, clamp [0.5, 6.0]) as a post-process over the
+  finished frame, in the existing present blit. Sweep on `h_house` is strictly monotonic: mean
+  luminance `1.47 / 8.05 / 15.06 / 55.64` at gamma `0.5 / 0.8 / 1.0 / 2.0`.
+* `3be09cd` — **a persistent pre-decompiled recon corpus + query tool** (below).
+* `50065d3` — the sky/backdrop triage.
+
+### ⭐ New tooling: stop rebuilding IDA databases
+
+`tools/recon_index.py` exports a binary **once** into a grep-friendly corpus outside the repo
+(`~/.cache/kdr-recon/<stem>/`, override `$KDR_RECON_CACHE`); `tools/recon_query.py` queries it with
+plain `python3` — **no idalib, no `.venv-ida`, no IDA process**, so any number of agents can query in
+parallel. Docs: `docs/04-recon-corpus.md`.
+
+`kdgame.exe` is already indexed: **10038 of 10041 functions decompiled, 3 honest failures** (real
+`MERR_BADCALL`/`MERR_BADSP` diagnostics, each with a raw-disassembly fallback), 4403 strings, 685
+imports, 990 RTTI names, 28044 call-graph edges. Full export took **5.8 min**; a re-run takes
+seconds. Measured query times: `func` 0.06 s, `callers` 0.04 s, full-text `grep` 0.7 s.
+
+```bash
+python3 tools/recon_query.py --target kdgame func sub_4ACDA0
+python3 tools/recon_query.py --target kdgame grep SetGammaRamp
+python3 tools/recon_query.py --target kdgame callers sub_418890
+```
+
+**Honest limits — I over-claimed this once, do not repeat it.** The corpus removes the *setup* cost,
+not the *search* cost: an investigation still needs many queries plus model reasoning between them,
+so wall-clock is dominated by the search, not the tool. And by construction the call graph captures
+only **direct** calls — vtable/indirect dispatch is invisible, and COM/D3D7 calls never resolve to
+names. For those questions the corpus does not help at all.
+
+### Planned next session (user-approved): attack the *search* cost
+
+Do this **alongside** the lightmap investigation — the two feed each other. The saved `.i64` means
+re-indexing is minutes, not a fresh 6-minute build.
+
+Where the time actually goes, and what fixes it:
+
+| bottleneck | why | fixed by |
+|---|---|---|
+| agent does not know where to start | greps blind | 1, 7 |
+| **vtable dispatch invisible** | both failed roof rounds died here | **2** |
+| chasing `this+0xCC` by hand | no field-access index | 3 |
+| a function dump is hundreds of lines | burns context, every step gets pricier | **1** |
+| "who writes `dword_6F3640`" | no data xrefs (only strings) | 5 |
+| COM/D3D calls unnamed | `QueryInterface` + vtable offset | 6 |
+| model reasoning between queries | — | **not fixable** |
+
+1. **Function summary cards instead of full bodies** — name, size, callers/callees, strings, imports,
+   globals touched, immediates used. The agent reads the card, decides, and pulls the full body only
+   when it needs it. Cheapest win, cuts both round-trips and context.
+2. **Expand RTTI/vtables into a real graph.** MSVC RTTI gives class → vtable → slot list (990 RTTI
+   names already extracted). Then "who implements slot N of `GameScreen`", "is this function a
+   virtual method and of what class", and — for a `call [reg+X]` — the **candidate set** of vtables
+   with a function at slot X. It will not always be exact, but it turns a hopeless sweep into a short
+   list. This is precisely the wall that stopped two rounds.
+3. **Field-access index**: every `[reg + const]` access per function, so "who reads `+0xCC`" is one
+   query.
+4. **Immediate-constant index**: `SetRenderState(139, …)` passes the state number as a literal, so
+   "who touches render state 139" (or `0x20000`, the reflection TCI flag) becomes instant. Half of
+   all graphics recon is this shape.
+5. **Data xrefs** — readers/writers of a global. Needed by hand in both the gamma and the lighting
+   passes (`dword_6F3640`, `dword_70D960`).
+6. **A D3D7/DDraw7 vtable-offset → method-name table**, built once from public headers (documented
+   API layout, not guesswork). After that every graphics call site reads by name.
+
+Two structural decisions, already made:
+* **Store raw disassembly alongside the pseudocode.** Indices 3–5 are built from disasm, and Hex-Rays
+  has already lied to us twice — the `powf` arguments in the gamma ramp and an SSE loop — where raw
+  disasm was what settled it.
+* **Back it with SQLite, not a graph database.** Tables `functions / xrefs / vtables / fields /
+  immediates / strings` with indices; "callers of callers" is two joins and transitive closure is a
+  recursive CTE. A graph DB adds a dependency and buys nothing at 10k nodes.
+
+Also: give recon subagents a **fixed recipe list** of query patterns instead of letting them
+improvise, and a hard budget — if it has not converged in N queries, write UNRESOLVED and stop. The
+abandoned third roof round made 71 tool calls and reported nothing.
+
+### Also worth knowing
+
+* **`cargo test --workspace` fails while the game is running** —
+  `shell::instance::tests::rejects_a_second_guard_while_the_first_is_alive` takes the *real*
+  single-instance lock at a fixed path (`shell/instance.rs:11`). Environmental, not a regression;
+  skip it with `-- --skip rejects_a_second_guard_while_the_first_is_alive`. Worth scoping the test to
+  a temp path — small, and the user hit it.
+* **Red hex exit markers are not missing** — entry/exit zones live with ACT scripts and triggers in
+  **M4**. Do not file them as a renderer defect.
+
+## Milestone 2 reference — start here for anything else
 
 The canonical per-module playbook is `docs/00-canonical-module-flow.md`; plans live in
 `docs/superpowers/plans/`.

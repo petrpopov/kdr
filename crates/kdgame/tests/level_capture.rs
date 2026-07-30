@@ -139,6 +139,7 @@ fn render_level(
     camera: &Camera,
     floors: FloorVisibility,
     clock_seconds: f32,
+    gamma: f32,
 ) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
@@ -179,7 +180,7 @@ fn render_level(
             width: WIDTH,
             height: HEIGHT,
         };
-        gpu.render(&mut frame, prepared, camera, floors, clock_seconds)
+        gpu.render(&mut frame, prepared, camera, floors, clock_seconds, gamma)
             .expect("render");
     }
 
@@ -290,7 +291,10 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
             None => scene.camera().clone(),
         };
-        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors, 0.0);
+        // gamma=1.0: this test measures geometry coverage/pixel stats, not the gamma curve (that
+        // has its own dedicated capture below) -- 1.0 is an exact identity, so `CLEAR`'s
+        // byte-for-byte derivation above is unaffected.
+        let (pixels, stats) = render_level(&device, &queue, prepared, &camera, floors, 0.0, 1.0);
         let transparent_draws = prepared
             .draws
             .iter()
@@ -403,6 +407,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
         &camera,
         FloorVisibility::All,
         clock_a,
+        1.0,
     );
     let (pixels_b, _) = render_level(
         &device,
@@ -411,6 +416,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
         &camera,
         FloorVisibility::All,
         clock_b,
+        1.0,
     );
 
     if let Some(dir) = &capture_dir {
@@ -475,6 +481,92 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
 /// `KDR_MAPS`, etc.) rather than running unconditionally in every default `cargo test`. The
 /// measurement itself (and its printed numbers) still runs and is still useful whenever the corpus is
 /// mounted; only the pass/fail assertion on wall-clock time requires explicitly opting in.
+/// Visual verification for the `system.video.gamma` post-process (recon
+/// `LIGHTING-AND-GAMMA.md` Q2): captures `h_house` -- the level with the reference screenshot at
+/// `http://paradisecracked.ru/media/#img-44` -- at gamma `1.0` (identity, "before") and across
+/// `{0.5, 0.8 (default), 1.0, 2.0}` (the sweep). Set `KDR_CAPTURE_DIR` to write the PNGs for
+/// manual eyeballing against the reference; this test asserts only the *direction* of the effect
+/// end to end through the real shader (mean frame luminance strictly increases with gamma, and
+/// the default `0.8` is darker than identity `1.0` -- matching `gpu.rs`'s hand-computed
+/// `gamma_ramp` unit tests, now exercised through the actual GPU pipeline instead of the bare
+/// formula). This is NOT a pixel oracle (`oracle/DEFERRED-PIXEL-GATE.md`) -- it cannot and does
+/// not claim to prove the port matches the original's exact rendered bytes, only that the curve
+/// moves the rendered frame the direction the recovered formula says it should.
+#[test]
+fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
+    if let Some(dir) = &capture_dir {
+        fs::create_dir_all(dir).expect("create capture dir");
+    }
+
+    let assets = Rc::new(Assets::new(base));
+    let level = "h_house";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    let prepared = scene.prepared();
+    let camera = scene.camera().clone();
+
+    let mut mean_luminance_by_gamma = Vec::new();
+    for gamma in [0.5_f32, 0.8, 1.0, 2.0] {
+        let (pixels, _) = render_level(
+            &device,
+            &queue,
+            prepared,
+            &camera,
+            FloorVisibility::All,
+            0.0,
+            gamma,
+        );
+        if let Some(dir) = &capture_dir {
+            let label = if gamma == 1.0 {
+                "before_identity".to_owned()
+            } else {
+                format!("gamma_{gamma}")
+            };
+            write_png(&dir.join(format!("{level}_{label}.png")), &pixels);
+        }
+        let total: u64 = pixels
+            .chunks_exact(4)
+            .map(|pixel| u64::from(pixel[0]) + u64::from(pixel[1]) + u64::from(pixel[2]))
+            .sum();
+        let mean_luminance = total as f64 / (pixels.len() / 4) as f64 / 3.0;
+        println!("capture level={level} gamma={gamma} mean_luminance={mean_luminance:.2}");
+        mean_luminance_by_gamma.push((gamma, mean_luminance));
+    }
+
+    // Monotonic: higher gamma -> higher exponent denominator -> lower pow exponent -> brighter.
+    for pair in mean_luminance_by_gamma.windows(2) {
+        let [(g_lo, lum_lo), (g_hi, lum_hi)] = pair else {
+            unreachable!()
+        };
+        assert!(
+            lum_hi > lum_lo,
+            "{level}: mean luminance did not increase from gamma={g_lo} ({lum_lo:.2}) to \
+             gamma={g_hi} ({lum_hi:.2})"
+        );
+    }
+    // The default 0.8 must be DARKER than identity, not brighter -- the exact fact the task
+    // required verifying from the raw disassembly rather than assuming from `x^gamma` reasoning.
+    let lum_default = mean_luminance_by_gamma[1].1;
+    let lum_identity = mean_luminance_by_gamma[2].1;
+    assert!(
+        lum_default < lum_identity,
+        "{level}: default gamma=0.8 ({lum_default:.2}) should be darker than identity gamma=1.0 \
+         ({lum_identity:.2})"
+    );
+}
+
 #[test]
 fn heaviest_map_render_time_is_far_under_frame_budget() {
     let base = game_dir();
@@ -544,8 +636,15 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
                 width: WIDTH,
                 height: HEIGHT,
             };
-            gpu.render(&mut frame, prepared, &camera, FloorVisibility::All, 0.0)
-                .expect("render");
+            gpu.render(
+                &mut frame,
+                prepared,
+                &camera,
+                FloorVisibility::All,
+                0.0,
+                1.0,
+            )
+            .expect("render");
         }
         queue.submit([encoder.finish()]);
         device.poll(wgpu::Maintain::Wait);

@@ -395,3 +395,89 @@ explicit `blendfunc one one` version of the same material against the original
 `PowerOfLawMissions`/`ParadiseCrackedRemaster` binary; repeat for `filter`/`modulate2x` against their
 two candidate factor pairs each. This is the same empirical-settlement pattern
 `SHADER-RENDER-STATE.md`'s winding-convention section used successfully for `cull back`/`front`.
+
+## Q6 (play-test triage, 2026-07-29) — the "glued flat geometric shapes" sky/backdrop report
+
+Manual play-test on `h_house` (native build, offscreen `level_capture` harness, low outward-looking
+`KDR_CAPTURE_POSE`) reported large pale beige/white flat-filled quads over the city backdrop,
+independent of zoom or level, "as if the picture were glued together wrong." Bisected by disabling
+one suspect at a time and re-capturing (`crates/kdgame/tests/level_capture.rs`-style harness, scratch
+test, not committed):
+
+**Confirmed: the skybox (`Floor::Sky` draws).** Filtering every `Floor::Sky` draw out of the prepared
+level before rendering removes 100% of the reported shapes at every camera pose that showed them
+(`h_house`, poses `(25,30,3, yaw=0..45°, pitch=25°)`) — byte-identical to the flat `CLEAR` color where
+the shapes were. Nothing else changes: filtering out every `tcGen reflection` stage OR every
+`blendFunc ONE ONE` (additive) stage from the SAME level, at the SAME poses, produced pixel-identical
+captures to the untouched baseline — neither mechanism is even present in the resolved skybox
+material, confirmed directly against the shipped data: `h_house`/`china_town`'s own `Longshot` row
+(`Scripts/levels.txt`) resolves to `shaders.sys/environment_new/down_city`, and
+`down_city.shader`'s six `env/*` definitions are each a SINGLE opaque `clampmap` stage — no
+`tcGen reflection`, no `$lightmap`, no additive stage at all.
+
+**Root cause is NOT a rendering/geometry bug in this port's skybox — it is the shipped texture
+content itself.** Three independent checks, all outside this port's own renderer:
+1. The six cube faces are provably gapless and non-overlapping (`skybox.rs`'s own
+   `front_and_right_faces_meet_at_a_shared_seam_without_mirroring` /
+   `front_and_up_faces_meet_at_a_shared_seam_without_mirroring` tests assert exact shared-corner
+   equality; re-confirmed by capturing straight up/down at `pitch=±85°`, which show clean, gapless
+   face content, not the clear color a real gap would reveal).
+2. The flat pale patches are present, pixel-for-pixel, in `textures.sys/environment_new/down_city/
+   {front,up,back,left,right}.tga` when decoded by two tools entirely independent of this port's wgpu
+   pipeline (macOS `sips` and ImageMagick `magick`) — visible as soft-edged blown-out
+   "sky/backdrop-plane-showing-through-a-gap-in-the-modeled-foreground" patches in the corners of
+   several faces, exactly matching the play-test screenshots' description and position. The SAME
+   patches, in the SAME positions, are already present in `Front.tga.old`/`Up.tga.old` — a 256×256
+   TGA timestamped 14-Jan-2001 bundled alongside the active 1024×1024 file — i.e. years before any
+   KDR/Remaster texture upscale. This is original 2001-era establishing-shot art, not something this
+   port or the Remaster's upscale introduced.
+3. Adjacent faces' content does not form one continuous panorama at their shared edge (cropped
+   edge-strip comparisons: `front`'s right edge against `right`'s left edge, mirrored, and against
+   `left`'s left edge — none connect; even the ground-to-sky horizon sits at a different image row in
+   each face). The SAME non-continuity is present in the untouched, binary-identical stock ВЗ:ПИ 1.64
+   engine's own equivalent asset (`Textures.sys/Environment/high_city/*.DDS`, extracted from
+   `/Volumes/T7/Games/PowerOfLawMissions/Data/Res.pak`, password `[removed]*******************` —
+   the ORIGINAL password, not KDR's patched one) — so each face was always an independently rendered
+   per-direction establishing shot, never a sliced continuous cubemap, in the original game too.
+   Recon Q4 above already established there is no dedicated sky-rendering code in `kdgame.exe` — a
+   skybox is six ordinary materials through the normal per-material draw path — so the original
+   engine would render this exact same non-seamless art the exact same way given an unobstructed
+   view of two adjacent faces.
+
+**`tcGen reflection`'s sign convention was independently re-derived (not just assumed) while
+investigating suspect 2, and found consistent with the real Direct3D7 definition.** MSDN's
+`D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR` generates `R = 2·(N·E)·N − E` (`E` = unit vector from the
+vertex TO the eye). `reflection.wgsl`'s `reflect(incident, normal_view)` with
+`incident = normalize(position_view)` (unit vector FROM the eye TO the vertex, i.e. `incident = −E`)
+expands to `incident − 2·(normal·incident)·normal = −E − 2·(N·−E)·N = 2·(N·E)·N − E = R` — algebraically
+identical. This does not settle "which two of the three generated components a 2D stage samples"
+(still unresolved, per Q2 above), but the sign/formula half of the "documented assumption" this
+module's own doc comments flag is now cross-checked against the D3D7 spec, not just against
+Quake3-family analogy. Measured separately, the practical effect of the one nearby `tcGen reflection`
+window material reachable from a play-test-style pose (`h_house`'s `hhb2window_1shad`, blend
+`DST_COLOR SRC_COLOR`) is a subtle multiplicative tint (max per-channel delta 12/255 at that pose,
+mostly invisible against this level's night lighting) — not a dramatic flat patch — additional
+evidence (alongside the byte-identical bisection above) that reflection is not implicated in this
+specific report.
+
+**No code change made.** Every angle checked (face gaps/overlap, extent, up/down assignment, seam
+math, reflection sign convention) came back correct or not implicated; the reported shapes are a
+faithful reproduction of pre-existing skybox art.
+
+**Skybox provenance, checked in the same pass:** every shipped level's `Longshot` row resolves to
+`shaders.sys/environment_new/<set>` (never plain `environment`), and every `environment_new/<set>`
+`.shader` references the lowercase, unsuffixed texture name (e.g. `front.tga`), which on disk is
+always the 1024×1024 upscaled TGA — never the smaller `<Name>_.tga`/`<Name>.tga.old` siblings some
+sets also carry. Stock ВЗ:ПИ 1.64 (`/Volumes/T7/Games/PowerOfLawMissions`) ships NO
+`environment_new` anywhere in its `.pak`s at all — only `Textures.sys/Environment/*` (capital E, no
+`_new`) as 512×512 DXT1 `.DDS` — and its own `Scripts.pak` `levels.txt` (the original ~16-level
+Power-of-Law-Missions campaign) references only that plain `environment` set. KDR's merged
+`levels.txt` still carries every one of those original rows unchanged at the bottom of the file
+(pointing at `environment/*`, some of whose sets — e.g. `environment/low_city`, `environment/
+sky_city` — have no `environment_new` counterpart and are not reachable from any of the 32 shipped
+KDR maps), and adds new rows for its own 30 real levels, all of which point at the new
+`environment_new/*` set instead. `down_city` (the set actually implicated in this report, used by
+`h_house`/`china_town`/`cityhall`/etc.) has no stock-1.64 counterpart at all — it is
+KDR/Remaster-exclusive. `High_City` exists in both (stock: 512² DXT1; KDR: 1024² TGA) and is the same
+composition just resampled and recolored (blue-ish in stock, green-ish in KDR), confirming the
+upscale resampled existing captures rather than replacing the art outright.
