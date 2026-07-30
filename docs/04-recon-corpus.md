@@ -31,9 +31,20 @@ answer (see "What the corpus does NOT contain" below).
 1. **The graph** — `search_code` / `search_graph` / `query_graph` in `codebase-memory-mcp`,
    project `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. That exact string is the
    project name: the server derives it from the indexed path, you do not choose it, and
-   every call needs it. Start every question here — search by meaning, callers/callees,
-   what has already been worked out (it sits in each function's `docstring`), and which
-   functions occupy a class's vtable slots.
+   every call needs it. Start every question here — callers/callees, what has already been
+   worked out (it sits in each function's `docstring`), and which functions occupy a
+   class's vtable slots.
+
+   **To find what is already understood, do NOT use `search_graph`'s BM25 query.**
+   Measured: BM25 ranks on names and qualified names, not on `docstring`, so
+   `search_graph(query="roof widget click handler")` returns a function literally named
+   `floor` and misses the annotated `sub_570080` entirely. The two forms that do work:
+
+   ```
+   query_graph(project=..., query="MATCH (f:Function)
+       WHERE f.docstring CONTAINS 'KNOWN:' RETURN f.name, f.docstring")
+   search_code(project=..., pattern="KNOWN: .*roof", regex=true)
+   ```
 2. **The whole body** — `python3 tools/recon_query.py --target kdgame func <name|addr>`.
    The graph gives you the map and the header; come here for the full pseudocode. This is
    the ORIGINAL text, un-normalized.
@@ -51,6 +62,14 @@ corpus itself was re-exported:
 python3 tools/recon_normalize.py --target kdgame     # -> <cache>/kdgame/index_src
 # then, over MCP: index_repository(repo_path="<cache>/kdgame/index_src", mode="fast")
 ```
+
+⚠️ **`recon_normalize.py` alone changes nothing an agent can see.** It rewrites the tree on
+disk; the graph keeps serving the previous index until `index_repository` runs again, and it
+gives no hint that it is stale. This bit us during the very first run: annotations sat in
+the built tree while the graph still answered `UNANNOTATED`. Rebuild and re-index together,
+always — or verify with
+`query_graph(query="MATCH (f:Function) WHERE f.docstring CONTAINS 'KNOWN:' RETURN count(f)")`
+and compare against `wc -l recon/annotations/kdgame.jsonl`.
 
 Annotations live in **git** (`recon/annotations/kdgame.jsonl`) and survive a `--rebuild`,
 a wiped `~/.cache`, and a branch switch:
