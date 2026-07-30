@@ -89,17 +89,25 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   Паттерн: `import idapro` ПЕРВЫМ → `idapro.open_database(path, True)` →
   `ida_auto.auto_wait()` → `ida_hexrays.decompile(ea)`. Всегда работать по **копии в
   /tmp** (иначе конфликт с базой, открытой в GUI).
-- **⭐ Дефолт для recon-вопросов по уже проиндексированному бинарнику — `tools/recon_query.py`,
-  НЕ IDA.** Раньше каждый recon-агент 10-15 минут пересобирал базу IDA с нуля ради 5-10
-  функций и выкидывал её. Теперь `tools/recon_index.py` (idalib, один раз на бинарник)
-  сохраняет саму базу (переоткрывается за секунды) и выгружает ВЕСЬ бинарник — псевдокод
-  каждой функции, строки+ссылки, импорты/экспорты, граф вызовов, RTTI — в grep-friendly
-  корпус вне репозитория (`~/.cache/kdr-recon/<stem>/`, см. `docs/04-recon-corpus.md`).
-  `tools/recon_query.py` читает этот корпус **обычным system python3, без idalib/venv** —
-  можно спрашивать параллельно из скольких угодно агентов, не трогая IDA. Используй
-  `ida_dump.py`/`pe_recon.py`/GUI-MCP только для того, чего в корпусе нет: MAP_EMIT
-  ABI-оракл, свежая база для бинарника, которого ещё нет в кэше, или ручной анализ
-  структур/типов. **Не гоняй два idalib-процесса по одному бинарнику одновременно**
+- **⭐ Дефолт для recon-вопросов по `kdgame.exe` — ГРАФ, а не грепы и не IDA.** Три шага, в
+  строгом порядке: **(1) граф** — `search_code`/`search_graph`/`query_graph`
+  (`codebase-memory-mcp`) по проекту `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`
+  (имя ровно такое, сервер выводит его из пути; в графе 10041/10041 функций — весь
+  бинарник): поиск по смыслу, callers/callees, что уже разобрано (лежит в `docstring`
+  каждой функции), какие функции сидят в слотах vtable класса (864 класса, 7496 слотов из
+  MSVC RTTI; отвечается `search_code`, **обязательно** с `path_filter`); **(2) полное
+  тело** — `tools/recon_query.py func <name|addr>`, обычный system python3 без idalib/venv,
+  здесь оригинальный псевдокод корпуса `~/.cache/kdr-recon/<stem>/` без нормализации;
+  **(3) IDA** — только за тем, чего нет ни там, ни там: MAP_EMIT ABI-оракл, типы/структуры,
+  свежая база для бинарника, которого ещё нет в кэше. Граф вызовов в индексе восстановлен
+  из ТЕКСТА псевдокода и покрывает 80.2 % прямых вызовов IDA — точные прямые вызовы в шапке
+  функции и в `recon_query.py callers`. Индекс — производное от корпуса, пересобирается
+  `python3 tools/recon_normalize.py --target kdgame` + `index_repository`. Накопленные
+  знания агентов — в git, `recon/annotations/kdgame.jsonl`, правятся через
+  `tools/recon_note.py`; **записывай исход всегда, включая UNRESOLVED** — ненаписанный
+  отрицательный результат означает, что следующий агент повторит тот же провал.
+  Подробности и честные ограничения: `docs/04-recon-corpus.md`.
+  **Не гоняй два idalib-процесса по одному бинарнику одновременно**
   (`pgrep -f idapro` / `pgrep -f ida_dump.py` / `pgrep -f recon_index.py` перед запуском).
 - **Живой ida-pro-mcp** (mrexodia 1.4.0, для интерактива поверх GUI): плагин
   `~/.idapro/plugins/mcp-plugin.py`, MCP прописан в `~/.claude.json` (~50 инструментов).

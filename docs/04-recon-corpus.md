@@ -21,9 +21,105 @@ Two tools, used together:
   it doesn't touch IDA, any number of agents can query it in parallel with zero
   contention.
 
-Rule of thumb: **ask `recon_query.py` first.** Only fall back to `ida_dump.py` /
-`pe_recon.py` / the live IDA MCP for what the corpus genuinely cannot answer (see
-"What the corpus does NOT contain" below).
+Since 2026-07-30 the corpus is additionally indexed as a **graph** (see the next section):
+that is now step 1, `recon_query.py` is step 2, and IDA is step 3. Only fall back to
+`ida_dump.py` / `pe_recon.py` / the live IDA MCP for what the corpus genuinely cannot
+answer (see "What the corpus does NOT contain" below).
+
+## The order to ask in (since 2026-07-30)
+
+1. **The graph** — `search_code` / `search_graph` / `query_graph` in `codebase-memory-mcp`,
+   project `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. That exact string is the
+   project name: the server derives it from the indexed path, you do not choose it, and
+   every call needs it. Start every question here — search by meaning, callers/callees,
+   what has already been worked out (it sits in each function's `docstring`), and which
+   functions occupy a class's vtable slots.
+2. **The whole body** — `python3 tools/recon_query.py --target kdgame func <name|addr>`.
+   The graph gives you the map and the header; come here for the full pseudocode. This is
+   the ORIGINAL text, un-normalized.
+3. **IDA** — only for what neither of the two has: the MAP_EMIT ABI oracle, types and
+   structures, a fresh database for a binary nobody has indexed yet.
+
+The index is derived and is rebuilt, never edited. After new annotations, or after the
+corpus itself was re-exported:
+
+```bash
+# only needed when the corpus was re-indexed (this one does need IDA, and nothing else
+# may be touching IDA at the same time)
+.venv-ida/bin/python tools/recon_vtables.py --target kdgame
+
+python3 tools/recon_normalize.py --target kdgame     # -> <cache>/kdgame/index_src
+# then, over MCP: index_repository(repo_path="<cache>/kdgame/index_src", mode="fast")
+```
+
+Annotations live in **git** (`recon/annotations/kdgame.jsonl`) and survive a `--rebuild`,
+a wiped `~/.cache`, and a branch switch:
+
+```bash
+python3 tools/recon_note.py list --target kdgame --status unresolved
+python3 tools/recon_note.py add  --target kdgame --ea 0x570080 --title "..." \
+    --body "..." --tags roof,hud --status understood
+```
+
+**Record the outcome every time — the successes and the UNRESOLVED alike.** A negative
+result nobody wrote down means the next agent repeats the same failure; that has already
+cost this project three rounds on one question.
+
+## What the graph gives you, and what it does not
+
+Measured on `kdgame.exe` (10041 functions) on 2026-07-30; the full journal is in
+`docs/superpowers/plans/2026-07-30-recon-graph-index.md`.
+
+**Gives you:**
+* **Every function is a node: 10041 / 10041.** Not for free — raw Hex-Rays output is not
+  valid C, and indexing it directly yields roughly 7200. `tools/recon_normalize.py` strips
+  register bindings (`@<eax>`), calling conventions (`__usercall`), inline `__asm`, and
+  C++-qualified names that leak into a declaration; the losses concentrate in SSE/float
+  and STL/exception frames, i.e. exactly where this project keeps needing to look.
+* **A `docstring` on every function**, holding the address, size, status, the IDA
+  callers/callees, the referenced strings and the accumulated annotations — so "which
+  functions do we already understand about X" is an ordinary search.
+* **Vtable slots as text.** `tools/recon_vtables.py` walked 990 vftables into
+  `vtables.tsv`: **864 classes, 7496 slots**, 7 vftables yielded zero slots (all 7
+  explained in the journal — one is a misidentified RVA array, six hit MSVC-folded
+  methods IDA glued into a single function). Independent check: `GameScreen` came out at
+  **43 slots**, the same number a previous session counted by hand in the GUI.
+
+**Does not give you:**
+* **The call graph in the index is not IDA's.** Its `CALLS` edges are recovered from the
+  pseudocode TEXT: **22492 edges against 28044 direct calls in IDA = 80.2 %**. Exact
+  direct calls stay in each function's header and in `recon_query.py callers`.
+* **Vtables are not in the graph at all — only in the text.** The indexer makes nodes out
+  of function *definitions* only, so `void *vtable_X[]` and the forward declarations
+  around it produce `File`/`Module` nodes and **zero edges**. "Slot N of class X" is
+  answered by `search_code`, in one call, and `path_filter` is mandatory rather than
+  decorative — without it the pattern also matches the 19 nested `GameScreen::*` classes
+  and returns the wrong one:
+
+  ```python
+  search_code(project="Users-petrpopov-.cache-kdr-recon-kdgame-index_src",
+              pattern="vtable of GameScreen @",
+              path_filter="_vtables/vtable_GameScreen\.c$", mode="full", limit=1)
+  ```
+
+  The reverse question — "which slot holds this function", the one static recon simply
+  could not answer before — is the same shape:
+
+  ```python
+  search_code(pattern="    sub_4654D0,", path_filter="^_vtables/")
+  ```
+
+  125 of the 990 tables belong to classes owning more than one vftable (multiple
+  inheritance), so those files carry an address suffix (`vtable_X__0x685904.c`) and the
+  `path_filter` above must account for it.
+* **An unlimited `docstring`.** It is truncated at about 500 characters, and only a single
+  block comment `/* … */` survives into it whole: a run of `//` lines contributes only its
+  last line, and a `//` line after a block comment discards the block. That is why the
+  header is one block and why the knowledge (`KNOWN:` / `UNANNOTATED`) is placed at its
+  very top, ahead of the call graph.
+* **Facts.** Everything above is a layer over ONE unreviewed Hex-Rays pass. A find from the
+  graph is a lead until disassembly or data confirms it — this project has already been
+  misled twice that way (the `powf` arguments in the gamma ramp, and an SSE loop).
 
 ## Where the corpus lives
 ```
