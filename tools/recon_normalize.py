@@ -31,6 +31,15 @@ _CONVENTIONS = re.compile(
 _REG_BINDING = re.compile(r"@<[^>]*>")
 # Inline asm blocks -- 3 functions in the corpus. Not valid C at all.
 _ASM_BLOCK = re.compile(r"__asm\s*\{([^}]*)\}", re.DOTALL)
+# Everything the corpus body puts above the declaration: the banner
+#     // sub_4ACDA0 @ 0x4ACDA0
+# and, on some functions, a Hex-Rays remark such as `// attributes: thunk` or
+# `// local variable allocation has failed, the output may be wrong!`. Anchored
+# to the very start, so a `//` line inside the body is never touched.
+_LEADING_COMMENTS = re.compile(r"\A(?://[^\n]*\n)+")
+# The banner's text alone (the `//` already stripped) -- pure duplication of
+# what the header and the node already carry.
+_BANNER = re.compile(r"\A\S+\s*@\s*0[xX][0-9A-Fa-f]+\Z")
 
 # --- C++ leakage -------------------------------------------------------------
 # MEASURED on the 1000-function slice: 978/1000 Function nodes. All 22 losses
@@ -96,7 +105,24 @@ def to_valid_c(text):
 
 
 def _comment(lines):
-    return "".join("// " + ln.rstrip() + "\n" if ln.strip() else "//\n" for ln in lines)
+    """Wrap the header lines in ONE block comment.
+
+    MEASURED against the real indexer, and the reason this is not a run of `//`
+    lines: a `/* ... */` above a definition becomes Function.docstring WHOLE,
+    every line of it; a run of `//` lines contributes only its LAST line; and a
+    `//` line following a block comment wins outright, discarding the block. A
+    multi-line header therefore only survives as a block.
+
+    Any `*/` in the free-text part is escaped -- otherwise an annotation body
+    that happens to quote one would close the header early, truncating the
+    docstring and spilling the rest into the C source as code.
+    """
+    out = ["/*"]
+    for ln in lines:
+        text = ln.rstrip().replace("*/", "* /")
+        out.append(" * " + text if text else " *")
+    out.append(" */")
+    return "\n".join(out) + "\n"
 
 
 def build_header(ea, name, size, status, demangled, callers, callees, strings, notes):
@@ -106,10 +132,27 @@ def build_header(ea, name, size, status, demangled, callers, callees, strings, n
     and is BM25-indexed. That is why the IDA call graph, the referenced strings
     and the accumulated annotations all go HERE -- it makes them searchable
     without a second index.
+
+    ORDER MATTERS. The stored docstring is TRUNCATED at ~500 characters, so
+    whatever sits at the end of a long header is simply not queryable. The
+    knowledge -- KNOWN / UNANNOTATED -- therefore comes FIRST, right after the
+    identity line: "which functions are already understood" is the question the
+    index exists to answer, while the call graph is also reachable through the
+    CALLS edges and the raw corpus.
     """
     lines = [f"{name} @ {ea}  size={size}  status={status}"]
     if demangled and demangled != name:
         lines.append(f"demangled: {demangled}")
+    if notes:
+        for rec in notes:
+            lines.append(f"KNOWN: {rec['title']}  [{rec['status']}]"
+                         f"  tags={','.join(rec['tags']) or '-'}"
+                         f"  by {rec['by']} on {rec['date']}")
+            for bl in rec["body"].splitlines():
+                lines.append("  " + bl)
+            lines.append("")
+    else:
+        lines.append("UNANNOTATED: nobody has recorded what this function does yet.")
     if callers:
         lines.append("callers: " + ", ".join(f"{n}({e})" for e, n in callers[:24]))
         if len(callers) > 24:
@@ -125,21 +168,33 @@ def build_header(ea, name, size, status, demangled, callers, callees, strings, n
         lines.append("strings: " + ", ".join(repr(s) for s in strings[:12]))
         if len(strings) > 12:
             lines.append(f"  ... and {len(strings) - 12} more strings")
-    if notes:
-        for rec in notes:
-            lines.append("")
-            lines.append(f"KNOWN: {rec['title']}  [{rec['status']}]"
-                         f"  tags={','.join(rec['tags']) or '-'}"
-                         f"  by {rec['by']} on {rec['date']}")
-            for bl in rec["body"].splitlines():
-                lines.append("  " + bl)
-    else:
-        lines.append("UNANNOTATED: nobody has recorded what this function does yet.")
     return _comment(lines)
 
 
+def _merge_into_block(header, lines):
+    """Move `lines` inside the header's block comment, just before its close."""
+    cut = header.rindex("*/")
+    extra = "".join(" * " + ln.replace("*/", "* /") + "\n" for ln in lines)
+    return header[:cut].rstrip() + "\n" + extra + header[cut:]
+
+
 def render_function(header, body):
-    """Header + normalized body, ready to be written into the index tree."""
+    """Header + normalized body, ready to be written into the index tree.
+
+    NOTHING may be left between the header and the declaration: the indexer
+    takes the NEAREST comment as the docstring, so a single surviving `//` line
+    discards the whole header. Corpus bodies open with a `// <name> @ <ea>`
+    banner and sometimes a Hex-Rays remark (`// attributes: thunk`). The banner
+    is dropped -- it only repeats what the node already knows -- and any real
+    remark is folded into the header block, where it stays searchable.
+    """
+    match = _LEADING_COMMENTS.match(body)
+    if match:
+        body = body[match.end():]
+        remarks = [ln[2:].strip() for ln in match.group(0).splitlines()]
+        remarks = [r for r in remarks if r and not _BANNER.match(r)]
+        if remarks:
+            header = _merge_into_block(header, remarks)
     return header + to_valid_c(body)
 
 

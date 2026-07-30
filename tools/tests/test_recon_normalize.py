@@ -113,11 +113,41 @@ class TestHeader(unittest.TestCase):
         base.update(kw)
         return rn.build_header(**base)
 
-    def test_header_is_a_c_comment_block(self):
+    def test_header_is_one_block_comment(self):
+        # MEASURED on the real indexer: a BLOCK comment above a definition lands
+        # in Function.docstring whole, while a run of `//` lines contributes
+        # only its LAST line -- and a `//` line placed after a block comment
+        # wins outright, throwing the block away. So the header has to be one
+        # `/* ... */` and nothing else.
         h = self._header()
-        self.assertTrue(h.startswith("//"))
-        for line in h.splitlines():
-            self.assertTrue(line.startswith("//"), f"not a comment: {line!r}")
+        self.assertTrue(h.startswith("/*"), f"does not open a block: {h[:20]!r}")
+        self.assertTrue(h.rstrip().endswith("*/"), f"does not close: {h[-20:]!r}")
+        self.assertNotIn("//", h)
+
+    def test_header_body_never_closes_the_comment_early(self):
+        # An annotation body is free text and may contain `*/`. Left as is it
+        # would end the header mid-way, dropping everything after it out of the
+        # docstring and spilling raw text into the C source.
+        h = self._header(notes=[{
+            "title": "uses /* and */ markers",
+            "body": "the loop ends at */ in the original listing",
+            "tags": [], "status": "partial", "by": "a", "date": "2026-07-30",
+        }])
+        self.assertEqual(h.count("*/"), 1, "the comment closes more than once")
+        self.assertTrue(h.rstrip().endswith("*/"))
+        self.assertIn("* /", h)                     # escaped, not deleted
+        self.assertIn("in the original listing", h)  # and nothing was lost
+
+    def test_everything_lives_inside_the_single_comment(self):
+        h = self._header(notes=[{
+            "title": "gamma ramp builder", "body": "exponent is 1/gamma",
+            "tags": ["gamma"], "status": "understood",
+            "by": "handoff", "date": "2026-07-30",
+        }])
+        inner = h[h.index("/*") + 2:h.rindex("*/")]
+        for probe in ("0x4ACDA0", "size=96", "callers:", "system.cfg",
+                      "KNOWN: gamma ramp builder", "exponent is 1/gamma"):
+            self.assertIn(probe, inner, f"{probe!r} is outside the comment")
 
     def test_header_carries_address_size_and_status(self):
         h = self._header()
@@ -141,6 +171,23 @@ class TestHeader(unittest.TestCase):
         self.assertIn("gamma", h)
         self.assertIn("understood", h)
 
+    def test_knowledge_comes_before_the_call_graph(self):
+        # MEASURED: the stored docstring is truncated at ~500 characters, and a
+        # function with many callers/callees/strings overruns that easily. With
+        # the marker last, 443 of 10041 functions lost it. The knowledge is the
+        # thing the index exists to answer questions about, so it goes first.
+        h = self._header(callees=[(f"0x{i:06X}", f"sub_{i:06X}") for i in range(24)],
+                         strings=[f"string number {i}" for i in range(12)])
+        self.assertLess(h.index("UNANNOTATED"), h.index("callers:"))
+        annotated = self._header(
+            callees=[(f"0x{i:06X}", f"sub_{i:06X}") for i in range(24)],
+            notes=[{"title": "gamma ramp builder", "body": "exponent is 1/gamma",
+                    "tags": ["gamma"], "status": "understood",
+                    "by": "handoff", "date": "2026-07-30"}])
+        self.assertLess(annotated.index("KNOWN:"), annotated.index("callers:"))
+        self.assertLess(annotated.index("exponent is 1/gamma"),
+                        annotated.index("callers:"))
+
     def test_unannotated_function_says_so_explicitly(self):
         # An agent must be able to ask "what is still unexplored" -- silence is
         # ambiguous, an explicit marker is searchable.
@@ -151,18 +198,53 @@ class TestHeader(unittest.TestCase):
             "title": "t", "body": "line one\nline two", "tags": [],
             "status": "partial", "by": "a", "date": "2026-07-30",
         }])
-        for line in h.splitlines():
-            self.assertTrue(line.startswith("//"), f"escaped the comment: {line!r}")
+        self.assertEqual(h.count("/*"), 1)
+        self.assertEqual(h.count("*/"), 1)
+        self.assertIn("line one", h)
         self.assertIn("line two", h)
 
 
 class TestRenderFunction(unittest.TestCase):
     def test_body_is_normalized_and_header_prepended(self):
         body = "int __usercall sub_4ACDA0@<eax>(int a1@<edi>)\n{\n  return a1;\n}\n"
-        out = rn.render_function(header="// H\n", body=body)
-        self.assertTrue(out.startswith("// H\n"))
+        out = rn.render_function(header="/* H */\n", body=body)
+        self.assertTrue(out.startswith("/* H */\n"))
         self.assertNotIn("__usercall", out)
         self.assertNotIn("@<", out)
+
+    def test_the_corpus_banner_line_is_dropped(self):
+        # Every decompiled body in the corpus opens with its own `// <name> @
+        # <ea>` line. Left in place it sits BETWEEN the header and the
+        # definition, and -- being the nearest comment -- it becomes the whole
+        # docstring, hiding the metadata and the annotations behind it.
+        body = ("// sub_4ACDA0 @ 0x4ACDA0\n"
+                "int sub_4ACDA0(int a1)\n{\n  return a1;\n}\n")
+        out = rn.render_function(header="/* H */\n", body=body)
+        self.assertNotIn("// sub_4ACDA0 @ 0x4ACDA0", out)
+        self.assertIn("int sub_4ACDA0(int a1)", out)
+        # and the header is now the last comment before the definition
+        self.assertTrue(out.startswith("/* H */\nint sub_4ACDA0"))
+
+    def test_a_hex_rays_remark_moves_into_the_header_block(self):
+        # 239 corpus bodies carry a second leading `//` line -- `// attributes:
+        # thunk`, `// local variable allocation has failed`. One is enough to
+        # discard the header, so it cannot simply be left in place; and it is
+        # worth keeping, so it cannot simply be deleted.
+        body = ("// sub_1 @ 0x1\n"
+                "// attributes: thunk\n"
+                "int sub_1(int a1)\n{\n  return a1;\n}\n")
+        out = rn.render_function(header="/*\n * H\n */\n", body=body)
+        self.assertEqual(out.count("//"), 0)
+        self.assertIn("attributes: thunk", out)
+        self.assertEqual(out.count("*/"), 1)
+        head, _, rest = out.partition("*/\n")
+        self.assertIn("attributes: thunk", head)   # inside the block
+        self.assertTrue(rest.startswith("int sub_1("))  # nothing left between
+
+    def test_a_body_without_a_banner_is_untouched(self):
+        body = "int sub_1(int a1)\n{\n  // sub_1 @ 0x1 mentioned inside\n  return a1;\n}\n"
+        out = rn.render_function(header="/* H */\n", body=body)
+        self.assertEqual(out, "/* H */\n" + body)
 
     def test_failed_function_becomes_a_valid_c_stub(self):
         raw = ("// sub_1 @ 0x1\n"

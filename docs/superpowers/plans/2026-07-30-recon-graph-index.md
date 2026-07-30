@@ -688,6 +688,28 @@ git commit -m "tools: durable recon annotation layer in git (JSONL, keyed by sha
 `Function.docstring` и индексируется BM25. Значит шапка — это не украшение, а способ сделать
 метаданные и знания искомыми.
 
+**ИЗМЕРЕНО (уточнение, ценой одного провала — см. журнал):** форма комментария решает всё.
+
+| форма перед определением | что попадает в `docstring` |
+|---|---|
+| блочный `/* … */` | **целиком**, все строки, включая вложенный текст |
+| несколько строк `// …` | **только ПОСЛЕДНЯЯ строка** |
+| блок, а за ним строка `// …` | **побеждает `//`-строка**, блок теряется |
+
+Отсюда три жёстких требования, иначе шапки в графе не будет:
+1. шапка — **ОДИН блочный комментарий**, а не набор `//`;
+2. между шапкой и объявлением **не должно остаться ни одной `//`-строки**; тела корпуса
+   открываются баннером `// <name> @ <ea>`, а 239 из них — ещё и ремаркой Hex-Rays
+   (`// attributes: thunk`). Баннер снимается, ремарка вносится ВНУТРЬ блока;
+3. `*/` из свободного текста аннотации экранируется как `* /` — иначе комментарий
+   закроется раньше времени (ровно как уже сделано в `render_failed_function`).
+
+**И порядок строк тоже измерен:** `docstring` **обрезается на ~500 символах**. При
+`UNANNOTATED`/`KNOWN` в конце шапки маркер не доживал до графа у 443 функций из 10041
+(у тех, у кого много callers/callees/strings). Поэтому знание идёт ПЕРВЫМ, сразу за строкой
+идентичности, а граф вызовов — после: «какие функции уже разобраны» и есть тот вопрос, ради
+которого строится индекс, а callers/callees доступны ещё и через рёбра `CALLS`.
+
 - [ ] **Step 1: Написать падающий тест**
 
 Дописать в `tools/tests/test_recon_normalize.py`:
@@ -703,11 +725,29 @@ class TestHeader(unittest.TestCase):
         base.update(kw)
         return rn.build_header(**base)
 
-    def test_header_is_a_c_comment_block(self):
+    def test_header_is_one_block_comment(self):
         h = self._header()
-        self.assertTrue(h.startswith("//"))
-        for line in h.splitlines():
-            self.assertTrue(line.startswith("//"), f"not a comment: {line!r}")
+        self.assertTrue(h.startswith("/*"), f"does not open a block: {h[:20]!r}")
+        self.assertTrue(h.rstrip().endswith("*/"), f"does not close: {h[-20:]!r}")
+        self.assertNotIn("//", h)
+
+    def test_header_body_never_closes_the_comment_early(self):
+        h = self._header(notes=[{
+            "title": "uses /* and */ markers",
+            "body": "the loop ends at */ in the original listing",
+            "tags": [], "status": "partial", "by": "a", "date": "2026-07-30",
+        }])
+        self.assertEqual(h.count("*/"), 1, "the comment closes more than once")
+        self.assertTrue(h.rstrip().endswith("*/"))
+        self.assertIn("* /", h)                      # escaped, not deleted
+        self.assertIn("in the original listing", h)  # and nothing was lost
+
+    def test_knowledge_comes_before_the_call_graph(self):
+        # The docstring is truncated at ~500 chars; with the marker last, 443 of
+        # 10041 functions lost it.
+        h = self._header(callees=[(f"0x{i:06X}", f"sub_{i:06X}") for i in range(24)],
+                         strings=[f"string number {i}" for i in range(12)])
+        self.assertLess(h.index("UNANNOTATED"), h.index("callers:"))
 
     def test_header_carries_address_size_and_status(self):
         h = self._header()
@@ -741,24 +781,43 @@ class TestHeader(unittest.TestCase):
             "title": "t", "body": "line one\nline two", "tags": [],
             "status": "partial", "by": "a", "date": "2026-07-30",
         }])
-        for line in h.splitlines():
-            self.assertTrue(line.startswith("//"), f"escaped the comment: {line!r}")
+        self.assertEqual(h.count("/*"), 1)
+        self.assertEqual(h.count("*/"), 1)
+        self.assertIn("line one", h)
         self.assertIn("line two", h)
 
 
 class TestRenderFunction(unittest.TestCase):
     def test_body_is_normalized_and_header_prepended(self):
         body = "int __usercall sub_4ACDA0@<eax>(int a1@<edi>)\n{\n  return a1;\n}\n"
-        out = rn.render_function(header="// H\n", body=body)
-        self.assertTrue(out.startswith("// H\n"))
+        out = rn.render_function(header="/* H */\n", body=body)
+        self.assertTrue(out.startswith("/* H */\n"))
         self.assertNotIn("__usercall", out)
         self.assertNotIn("@<", out)
+
+    def test_the_corpus_banner_line_is_dropped(self):
+        # Left in place it is the NEAREST comment and becomes the whole
+        # docstring, hiding the header behind it.
+        body = ("// sub_4ACDA0 @ 0x4ACDA0\n"
+                "int sub_4ACDA0(int a1)\n{\n  return a1;\n}\n")
+        out = rn.render_function(header="/* H */\n", body=body)
+        self.assertNotIn("// sub_4ACDA0 @ 0x4ACDA0", out)
+        self.assertTrue(out.startswith("/* H */\nint sub_4ACDA0"))
+
+    def test_a_hex_rays_remark_moves_into_the_header_block(self):
+        body = ("// sub_1 @ 0x1\n// attributes: thunk\n"
+                "int sub_1(int a1)\n{\n  return a1;\n}\n")
+        out = rn.render_function(header="/*\n * H\n */\n", body=body)
+        self.assertEqual(out.count("//"), 0)
+        head, _, rest = out.partition("*/\n")
+        self.assertIn("attributes: thunk", head)        # inside the block
+        self.assertTrue(rest.startswith("int sub_1("))  # nothing left between
 
     def test_failed_function_becomes_a_valid_c_stub(self):
         raw = ("// sub_1 @ 0x1\n"
                "// DECOMPILATION FAILED: MERR_BADSP\n"
                "0x1  mov eax, 1\n0x3  retn\n")
-        out = rn.render_failed_function(header="// H\n", name="sub_1", raw=raw)
+        out = rn.render_failed_function(header="/* H */\n", name="sub_1", raw=raw)
         self.assertIn("void sub_1(", out)          # a definition the parser sees
         self.assertIn("MERR_BADSP", out)           # the reason survives
         self.assertIn("mov eax, 1", out)           # the disassembly survives
@@ -778,8 +837,31 @@ python3 -m unittest tools.tests.test_recon_normalize -v
 Дописать в `tools/recon_normalize.py`:
 
 ```python
+# Everything the corpus body puts above the declaration: the `// <name> @ <ea>`
+# banner and, on some functions, a Hex-Rays remark (`// attributes: thunk`).
+_LEADING_COMMENTS = re.compile(r"\A(?://[^\n]*\n)+")
+# The banner's text alone (the `//` already stripped).
+_BANNER = re.compile(r"\A\S+\s*@\s*0[xX][0-9A-Fa-f]+\Z")
+
+
 def _comment(lines):
-    return "".join("// " + ln.rstrip() + "\n" if ln.strip() else "//\n" for ln in lines)
+    """Wrap the header lines in ONE block comment.
+
+    MEASURED, and the reason this is not a run of `//` lines: a `/* ... */`
+    above a definition becomes Function.docstring WHOLE; a run of `//` lines
+    contributes only its LAST line; and a `//` line following a block comment
+    wins outright, discarding the block.
+
+    Any `*/` in the free text is escaped -- otherwise an annotation quoting one
+    would close the header early, truncating the docstring and spilling the
+    rest into the C source as code.
+    """
+    out = ["/*"]
+    for ln in lines:
+        text = ln.rstrip().replace("*/", "* /")
+        out.append(" * " + text if text else " *")
+    out.append(" */")
+    return "\n".join(out) + "\n"
 
 
 def build_header(ea, name, size, status, demangled, callers, callees, strings, notes):
@@ -789,10 +871,27 @@ def build_header(ea, name, size, status, demangled, callers, callees, strings, n
     and is BM25-indexed. That is why the IDA call graph, the referenced strings
     and the accumulated annotations all go HERE -- it makes them searchable
     without a second index.
+
+    ORDER MATTERS. The stored docstring is TRUNCATED at ~500 characters, so
+    whatever sits at the end of a long header is simply not queryable. The
+    knowledge -- KNOWN / UNANNOTATED -- therefore comes FIRST, right after the
+    identity line: "which functions are already understood" is the question the
+    index exists to answer, while the call graph is also reachable through the
+    CALLS edges and the raw corpus.
     """
     lines = [f"{name} @ {ea}  size={size}  status={status}"]
     if demangled and demangled != name:
         lines.append(f"demangled: {demangled}")
+    if notes:
+        for rec in notes:
+            lines.append(f"KNOWN: {rec['title']}  [{rec['status']}]"
+                         f"  tags={','.join(rec['tags']) or '-'}"
+                         f"  by {rec['by']} on {rec['date']}")
+            for bl in rec["body"].splitlines():
+                lines.append("  " + bl)
+            lines.append("")
+    else:
+        lines.append("UNANNOTATED: nobody has recorded what this function does yet.")
     if callers:
         lines.append("callers: " + ", ".join(f"{n}({e})" for e, n in callers[:24]))
         if len(callers) > 24:
@@ -808,21 +907,32 @@ def build_header(ea, name, size, status, demangled, callers, callees, strings, n
         lines.append("strings: " + ", ".join(repr(s) for s in strings[:12]))
         if len(strings) > 12:
             lines.append(f"  ... and {len(strings) - 12} more strings")
-    if notes:
-        for rec in notes:
-            lines.append("")
-            lines.append(f"KNOWN: {rec['title']}  [{rec['status']}]"
-                         f"  tags={','.join(rec['tags']) or '-'}"
-                         f"  by {rec['by']} on {rec['date']}")
-            for bl in rec["body"].splitlines():
-                lines.append("  " + bl)
-    else:
-        lines.append("UNANNOTATED: nobody has recorded what this function does yet.")
     return _comment(lines)
 
 
+def _merge_into_block(header, lines):
+    """Move `lines` inside the header's block comment, just before its close."""
+    cut = header.rindex("*/")
+    extra = "".join(" * " + ln.replace("*/", "* /") + "\n" for ln in lines)
+    return header[:cut].rstrip() + "\n" + extra + header[cut:]
+
+
 def render_function(header, body):
-    """Header + normalized body, ready to be written into the index tree."""
+    """Header + normalized body, ready to be written into the index tree.
+
+    NOTHING may be left between the header and the declaration: the indexer
+    takes the NEAREST comment as the docstring, so a single surviving `//` line
+    discards the whole header. The banner is dropped -- it only repeats what the
+    node already knows -- and any real remark is folded into the header block,
+    where it stays searchable.
+    """
+    match = _LEADING_COMMENTS.match(body)
+    if match:
+        body = body[match.end():]
+        remarks = [ln[2:].strip() for ln in match.group(0).splitlines()]
+        remarks = [r for r in remarks if r and not _BANNER.match(r)]
+        if remarks:
+            header = _merge_into_block(header, remarks)
     return header + to_valid_c(body)
 
 
@@ -849,7 +959,7 @@ def render_failed_function(header, name, raw):
 python3 -m unittest discover -s tools/tests -t . -v
 ```
 
-Ожидается: `Ran 23 tests` / `OK`.
+Ожидается: `Ran 28 tests` / `OK`.
 
 - [ ] **Step 5: Коммит**
 
@@ -1721,6 +1831,9 @@ git commit -m "docs: graph index is the recon entry point; corpus and IDA are st
 | индексация 10041, время | ≈15 с (wall clock, `mode='fast'`; 30163 нод, 64695 рёбер) | 6.2 |
 | **`Function` на полном корпусе (критерий №1)** | **10041 / 10041 — критерий выполнен** (baseline без нормализации ≈7200) | 6.3 |
 | рёбра `CALLS` в графе vs прямые вызовы IDA | 22492 vs 28044 = **80.2 %** | 6.5 |
+| **шапка → `docstring` (`CONTAINS 'callers:'`)** | 0 → **10041 / 10041** (шапка = блочный комментарий) | 6.4 |
+| `docstring CONTAINS 'UNANNOTATED'` | 3 → **10040** (= все, кроме одной аннотированной) | 6.4 |
+| предел длины `docstring` | **≈500 символов**, обрезается с конца → знание вынесено в начало шапки | 6.4 |
 | vftable с 0 слотов | | 7.4 |
 | классов / слотов всего | | 7.4 |
 | слотов у `GameScreen` (ожидание 43) | | 7.3 |
@@ -1750,21 +1863,43 @@ int _STL::basic_streambuf<char,_STL::char_traits<char>>::~basic_streambuf<char,.
 открывает символьный литерал и съедает закрывающую скобку функции), сырые mangled-имена
 `?…@…`. После правки — 1000/1000 и 10041/10041.
 
-### Что НЕ подтвердилось на шаге 6.4 (шапка → `docstring`)
+### Шаг 6.4 (шапка → `docstring`): сначала провал, затем починка
 
-Ожидание «шапка становится `Function.docstring`» **не выполнилось**. Индексатор кладёт в
-`docstring` только ПОСЛЕДНЮЮ строку комментария непосредственно перед определением, а у
-декомпилированных функций это собственная строка корпуса `// <name> @ <ea>`. Проверка:
+**Провал.** Ожидание «шапка становится `Function.docstring`» сначала **не выполнилось**.
+Индексатор берёт БЛИЖАЙШИЙ комментарий перед определением, и у декомпилированных функций
+это была собственная строка корпуса `// <name> @ <ea>`, стоявшая между шапкой и объявлением.
+Замер: `f.docstring` у `sub_4ACDA0` = `// sub_4ACDA0 @ 0x4ACDA0` (без `KNOWN:`),
+`CONTAINS 'callers:'` → **0**, `CONTAINS 'UNANNOTATED'` → **3** (ровно три провалившиеся
+декомпиляции, у которых `render_failed_function` ставит определение сразу за шапкой).
 
-* `f.docstring` у `sub_4ACDA0` = `// sub_4ACDA0 @ 0x4ACDA0` — без `KNOWN: gamma ramp builder`;
-* `MATCH (f:Function) WHERE f.docstring CONTAINS 'UNANNOTATED' RETURN count(f)` → **3**,
-  и это ровно три провалившиеся декомпиляции, у которых `render_failed_function` ставит
-  определение сразу за шапкой;
-* `MATCH (f:Function) WHERE f.docstring CONTAINS 'callers:'` → пусто.
+**Что измерено про формы комментария** (три формы, проиндексированные отдельно):
 
-Практическая искомость при этом сохраняется: `search_code(pattern="KNOWN: gamma ramp builder")`
-находит функцию (`seg_004A0000/004ACDA0_sub_4ACDA0.c`, строка 5) — поиск идёт по содержимому
-файла, а не по свойству ноды. Но запрос вида «дай все функции со статусом understood» через
-`query_graph` по `docstring` работать НЕ будет. Починка требует собирать шапку одним блочным
-комментарием `/* … */` и снимать ведущую строку корпуса — это меняет `build_header` и тесты
-Task 4, поэтому вынесено за рамки Task 5/6 и оставлено как известный дефект.
+* блочный `/* … */` из нескольких строк → в `docstring` попадает **целиком**;
+* последовательность строк `// …` → **только ПОСЛЕДНЯЯ строка**;
+* блок, а сразу за ним одна `// …` → **побеждает `//`-строка**, блок теряется.
+
+**Починка (Task 4, переделан).** Шапка собирается ОДНИМ блочным комментарием (`_comment`),
+`*/` из текста аннотаций экранируется как `* /`, а `render_function` снимает с тела ведущий
+баннер и вносит ремарки Hex-Rays внутрь блока.
+
+**Две ловушки, всплывшие только на полном корпусе:**
+
+1. После снятия одного баннера `callers:` дало 9802/10041. Недостающие 239 — тела со ВТОРОЙ
+   ведущей `//`-строкой (`// attributes: thunk`, `// local variable allocation has failed`).
+   Одной такой строки хватает, чтобы выбросить всю шапку. Теперь снимаются ВСЕ ведущие
+   `//`-строки, а содержательные переносятся внутрь блока.
+2. `docstring` **обрезается на ~500 символах**. При `UNANNOTATED`/`KNOWN` в конце шапки
+   маркер не доживал у **443 из 10041** функций. Знание переставлено в НАЧАЛО шапки, сразу
+   за строкой идентичности.
+
+**Итог после починки** (полный корпус, `mode='fast'`, 30163 ноды / 54654 ребра):
+
+| запрос | было | стало |
+|---|---|---|
+| `MATCH (f:Function) RETURN count(f)` | 10041 | **10041** (без потерь) |
+| `docstring CONTAINS 'callers:'` | 0 | **10041** |
+| `docstring CONTAINS 'UNANNOTATED'` | 3 | **10040** (= 10041 − 1 аннотированная) |
+| `docstring` у `sub_4ACDA0` | `// sub_4ACDA0 @ 0x4ACDA0` | шапка целиком, включая `KNOWN: gamma ramp builder` и весь текст аннотации |
+
+Запрос «дай все функции со статусом understood» через `query_graph` по `docstring` теперь
+работает. Тестов в `tools/tests`: 40, все зелёные.
