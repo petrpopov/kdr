@@ -896,16 +896,41 @@ remain open and are recorded here.
 
 ### Open
 
-- **The 3D effects subsystem is not implemented at all.** `general/floors/*/effect` entries name an
-  effect from `Scripts/Effects/3DEffects.txt` and carry a 4x4 world matrix, e.g.
-  `Effect=halo_middle` -> `HaloEffect halo SmallSize=0.13 LargeSize=0.7 NearDist=4.0 FarDist=10.0
-  NearColorFactor=1.0 FarColorFactor=0.5`: a camera-facing additive sprite whose size and colour
-  scale with distance. `h_house` ships 22 `halo_middle` plus `halo_top`, `redlamp`, `small_flame`
-  and 2 `firefly`; `china_town` 15. Classes seen: `HaloEffect`, `SimpleHaloEffect`,
-  `BlinkingHaloEffect`. This is why lamp halos, neon cores and interior lights are missing, and it
-  is measurable: the original's top luminance percentile is warmer than the port's (`h_house`
-  red-over-blue 1.41 vs 1.27) precisely because those warm additive sprites occupy that percentile.
-  Everything below the top percentile now matches closely (mid-band 1.07 vs 1.14).
+- **Halo sprites are implemented; the rest of the 3D effects subsystem is not.** Of the corpus's
+  1033 `general/floors/*/effect` placements, the 584 halos (`HaloEffect` and `SimpleHaloEffect`)
+  now render — see `recon/HALO-EFFECTS.md` for the recovered formulas. The remaining 449 do not:
+  `light(...)` records (blob shadows, a separate subsystem), and the particle systems `firefly`,
+  `vapour_1`/`vapour_2`, `small_flame` and `heavy_smoke_1` — 11 placements across three maps, one
+  of which is the barrel fire in `h_house`'s interior. Every unresolved system is counted and
+  printed at level load rather than silently skipped.
+  **A correction to what this file previously claimed:** halos were expected to explain `h_house`'s
+  warmth gap (original red-over-blue 1.41 in the top percentile against the port's 1.27). They
+  cannot. The `color` property that tints a halo defaults to `255,255,255` (`sub_4385F0`) and
+  **not one of `h_house`'s 24 halo placements carries an explicit colour** — they are all white,
+  and white additive light pulls a ratio toward 1.0. Only 150 placements corpus-wide are coloured,
+  all on `spaceport`, `spaceport_temp`, `science`, `gigamarket`, `prison` and `stone_park`. The
+  warmth on `h_house` has another source; the un-implemented `small_flame` in its interior is the
+  obvious candidate.
+- **What the halo occlusion ray is traced against is PARTLY recovered, partly reconstructed.**
+  `sub_425B50` skips a collision triangle whenever `(triangle_flags & tracer_mask) != 0` — the mask
+  is a list of categories the ray IGNORES — and the halo tracer's mask is 23 (`sub_4993C0`).
+  `sub_41DB40` sets those flags: `1` from a material field, `2` from another, `8` from a third, and
+  **`4` for every face whose `general/basis` floor index is `> 1`**. Since 4 is in mask 23, an
+  upper floor or roof NEVER blocks a halo in the original — the port now reproduces exactly that.
+  Measured on `h_house`: before, 18 of 24 halos read as occluded, most of them by a roof the frame
+  does not even draw; after, 13 of 24 are reachable and the halo contribution to a roof-off frame
+  tripled (3645 pixels brighter against 1045).
+  **Still reconstructed:** which shader directives set the material-side flags at `+1841` and
+  `+1848` was not resolved, so the port substitutes its own rule for those two bits — it drops
+  transparent/additive draws and `surfaceparam nonsolid` ones, on the reasoning that the glowing
+  lamp quad a halo is mounted on must not occlude it. The remaining occluders are ordinary opaque
+  walls, which carry no exclusion flag in the shipped shaders either, so a halo mounted on a wall
+  facing away from the camera is dark here as it is there.
+- **`BlinkingHaloEffect` is not implemented.** It exists in the binary (`sub_4E88A0`, a sine/pow
+  colour pulse whose exact argument Hex-Rays garbled) and in `3DEffects.txt` as `halo_blink` and
+  `spc_camera2`, but **no shipped map places it**, so reconstructing the pulse would be untestable
+  invention. A map that did place one is reported as an unresolved system, not drawn as a steady
+  halo.
 - **The skybox still frames differently from the original, and a yaw rotation does not explain it.**
   Two rotations have been applied (the disassembled face table, then a further 180 degrees settled
   against the original's render), and the panorama is much closer, but the original's city band sits

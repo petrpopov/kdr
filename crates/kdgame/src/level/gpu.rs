@@ -6,6 +6,9 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
+use super::halo::HaloInstance;
+use super::halo_pass::{HaloPass, HaloPassSetup};
+use super::occlusion::OcclusionGeometry;
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
@@ -283,6 +286,21 @@ pub struct PreparedLevel {
     /// identical to M2: a map with no atlas, a disabled `system.video.lightmaps`, or geometry with
     /// no second UV set all land here.
     pub lightmap: Option<Arc<DecodedTexture>>,
+    /// The level's placed halo sprites (`recon/HALO-EFFECTS.md`), empty when the map places none
+    /// or the effect table could not be read. Unlike every other field here these are NOT draw
+    /// packets: halos are rebuilt each frame by [`super::halo_pass::HaloPass`], so what is stored
+    /// is their placement data, not geometry.
+    pub halos: Arc<[HaloInstance]>,
+    /// The `halo` material resolved out of `Shaders.sys/effects.shader`: the sprite texture and
+    /// the blend its `blendfunc` asks for. `None` whenever [`Self::halos`] is empty.
+    pub halo_material: Option<Arc<HaloMaterial>>,
+}
+
+/// The shipped `halo` material, reduced to what the halo pass needs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HaloMaterial {
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -485,6 +503,8 @@ impl PreparedLevel {
             bounds,
             texture_keys: Arc::from(texture_keys),
             lightmap: None,
+            halos: Arc::from(Vec::new()),
+            halo_material: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -592,6 +612,8 @@ impl PreparedLevel {
             bounds,
             texture_keys: Arc::from(texture_keys),
             lightmap: None,
+            halos: Arc::from(Vec::new()),
+            halo_material: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -605,6 +627,21 @@ impl PreparedLevel {
     pub fn with_lightmap(mut self, atlas: DecodedTexture) -> Result<Self, GpuError> {
         validate_texture("__kdr_lightmap__", &atlas)?;
         self.lightmap = Some(Arc::new(atlas));
+        Ok(self)
+    }
+
+    /// Attach the level's placed halos and the material they draw with.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if the sprite texture's buffer and dimensions disagree.
+    pub fn with_halos(
+        mut self,
+        instances: Vec<HaloInstance>,
+        material: HaloMaterial,
+    ) -> Result<Self, GpuError> {
+        validate_texture("__kdr_halo__", &material.texture)?;
+        self.halos = Arc::from(instances);
+        self.halo_material = Some(Arc::new(material));
         Ok(self)
     }
 
@@ -653,6 +690,13 @@ impl PreparedLevel {
         self.draws = Arc::from(draws);
         self.textures = Arc::from(textures);
         self.texture_keys = Arc::from(texture_keys);
+        // Halos are placement data rather than draw packets, so there is nothing to remap; the
+        // half that has them wins. Level assembly attaches them once, after merging, so in
+        // practice at most one side ever carries any.
+        if self.halos.is_empty() && !other.halos.is_empty() {
+            self.halos = other.halos;
+            self.halo_material = other.halo_material;
+        }
         self.validate()?;
         Ok(self)
     }
@@ -1403,6 +1447,69 @@ enum PipelineBlend {
     },
 }
 
+/// The solid world triangles a halo's occlusion ray is traced against.
+///
+/// Takes the level's OPAQUE geometry only, in world space. Excluded, each for its own reason:
+/// - transparent and additive draws, because a glowing lamp quad is exactly what a halo is mounted
+///   on and must not block it (this is the port's reading of the original's unresolved trace mask;
+///   see `occlusion.rs` and `oracle/KNOWN_DIVERGENCES.md`);
+/// - `surfaceparam nonsolid`, the shipped flag for geometry that takes part in no collision;
+/// - the skybox, which follows the camera and would occlude everything.
+fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
+    let mut triangles = Vec::new();
+    for draw in prepared.draws.iter() {
+        if draw.floor == Floor::Sky
+            || draw.state.nonsolid
+            || draw_is_transparent(&draw.state, &draw.stages)
+        {
+            continue;
+        }
+        // Upper floors never block a halo's ray in the original: `sub_41DB40` tags every
+        // `general/basis` face with floor index `> 1` with flag bit 4, and `sub_425B50` skips a
+        // triangle whenever `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which
+        // contains 4. Measured on `h_house`: without this, 18 of 24 halos read as occluded from
+        // the overview camera, every one of them by a roof the frame does not even draw.
+        if matches!(draw.floor, Floor::Numbered(index) if index > 1) {
+            continue;
+        }
+        let model = Mat4::from_cols_array(&draw.model);
+        let position = |index: u16| {
+            let vertex = draw.vertices[index as usize].position;
+            model.transform_point3(Vec3::from(vertex)).to_array()
+        };
+        for corners in draw.indices.chunks_exact(3) {
+            triangles.push([
+                position(corners[0]),
+                position(corners[1]),
+                position(corners[2]),
+            ]);
+        }
+    }
+    OcclusionGeometry::build(triangles)
+}
+
+/// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines and by
+/// the halo pass, so both read `blendfunc` the same way.
+fn blend_state(blend: PipelineBlend) -> Option<wgpu::BlendState> {
+    match blend {
+        PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
+        PipelineBlend::Blend {
+            source,
+            destination,
+        } => {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu_blend_factor(source),
+                dst_factor: wgpu_blend_factor(destination),
+                operation: wgpu::BlendOperation::Add,
+            };
+            Some(wgpu::BlendState {
+                color: component,
+                alpha: component,
+            })
+        }
+    }
+}
+
 fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
     match mode {
         BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => PipelineBlend::Opaque,
@@ -1732,6 +1839,11 @@ pub struct GpuLevel {
     prepared_bounds: Obb3,
     /// Read once from the environment at `create()` (a diagnostic, so it never changes mid-level).
     debug_lightmap: LightmapDebug,
+    /// The level's halo sprites, rebuilt every frame and drawn after everything else. `None` when
+    /// the level places no halo (10 of the 32 shipped maps).
+    halo_pass: Option<HaloPass>,
+    /// Identity check for [`PreparedLevel::halos`], alongside the other prepared-snapshot guards.
+    prepared_halos: Arc<[HaloInstance]>,
 }
 
 impl GpuLevel {
@@ -1937,6 +2049,24 @@ impl GpuLevel {
             &blit_uniform,
             &blit_bind_group_layout,
         );
+        // Built only when the level actually placed halos AND its material resolved: a level whose
+        // effect table or sprite texture is missing renders exactly as it did before, without one.
+        let halo_pass = match (prepared.halos.is_empty(), prepared.halo_material.as_ref()) {
+            (false, Some(material)) => Some(HaloPass::create(
+                frame.device,
+                frame.queue,
+                HaloPassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                },
+                prepared.halos.to_vec(),
+                occlusion_geometry(prepared),
+            )),
+            _ => None,
+        };
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -1962,6 +2092,8 @@ impl GpuLevel {
             prepared_texture_keys: Arc::clone(&prepared.texture_keys),
             prepared_bounds: prepared.bounds,
             debug_lightmap: LightmapDebug::from_env(),
+            halo_pass,
+            prepared_halos: Arc::clone(&prepared.halos),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -1981,6 +2113,15 @@ impl GpuLevel {
     /// `gamma` is `system.video.gamma`, already clamped to `[GAMMA_MIN, GAMMA_MAX]`
     /// (`VideoConfig::gamma`) -- the present/blit pass's whole-frame tone-curve exponent (recon
     /// `LIGHTING-AND-GAMMA.md` Q2, see `present_blit.wgsl`'s file-level comment for the formula).
+    /// Halos that contributed to the last rendered frame, and how many triangles their occlusion
+    /// test traces against. `None` when the level has no halos.
+    #[must_use]
+    pub fn halo_stats(&self) -> Option<(usize, usize)> {
+        self.halo_pass
+            .as_ref()
+            .map(|halos| (halos.visible_count(), halos.occluder_triangles()))
+    }
+
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -1999,6 +2140,7 @@ impl GpuLevel {
             || !Arc::ptr_eq(&self.prepared_texture_keys, &prepared.texture_keys)
             || self.prepared_bounds != prepared.bounds
             || self.lightmapped != prepared.lightmap.is_some()
+            || !Arc::ptr_eq(&self.prepared_halos, &prepared.halos)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -2104,6 +2246,11 @@ impl GpuLevel {
                 _padding: [0.0; 2],
             }),
         );
+        if let Some(halos) = self.halo_pass.as_mut() {
+            let right = camera.right();
+            let up = right.cross(camera.forward());
+            halos.update(frame.queue, camera.position(), right, up, clock_seconds);
+        }
         {
             let mut pass = frame
                 .encoder
@@ -2169,6 +2316,12 @@ impl GpuLevel {
                     pass.set_bind_group(2, &stage.bind_group, &[]);
                     pass.draw_indexed(0..draw.indices, 0, 0..1);
                 }
+            }
+            // Halos last: they are additive, depth-tested but not depth-writing, so they must see
+            // the finished depth buffer of everything solid in front of them. Their own vertex
+            // data was rebuilt above, before the pass began.
+            if let Some(halos) = self.halo_pass.as_ref() {
+                halos.draw(&mut pass, &self.camera_bind_group);
             }
         }
         {
@@ -2933,23 +3086,7 @@ fn create_pipeline_variant(
             .expect("stage-lightmap pipeline requested without a lightmapped level"),
         ShaderKind::Reflection => shaders.reflection,
     };
-    let blend = match key.blend {
-        PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
-        PipelineBlend::Blend {
-            source,
-            destination,
-        } => {
-            let component = wgpu::BlendComponent {
-                src_factor: wgpu_blend_factor(source),
-                dst_factor: wgpu_blend_factor(destination),
-                operation: wgpu::BlendOperation::Add,
-            };
-            Some(wgpu::BlendState {
-                color: component,
-                alpha: component,
-            })
-        }
-    };
+    let blend = blend_state(key.blend);
     let cull_mode = match key.cull {
         CullMode::None => None,
         CullMode::Back => Some(wgpu::Face::Back),

@@ -198,6 +198,15 @@ impl Assets {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// `Scripts/Effects/3DEffects.txt` bytes, lossily decoded for the same reason
+    /// [`Self::levels_table_text`] is: the port reads the system-name, class, shader and parameter
+    /// columns, all ASCII in every shipped row, while the human-readable description column next
+    /// to them is CP1251 Russian.
+    pub fn effects_table_text(&self) -> Result<String, AssetError> {
+        let bytes = self.read_logical("scripts/effects/3deffects.txt")?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     /// Loads shader bytes by a full logical path (already including `.shader`), used for the
     /// skybox/environment shader `Scripts/levels.txt` names by path rather than by level name --
     /// unlike [`Self::level_shader_bytes`], which is keyed to `Shaders/<level>.shader`.
