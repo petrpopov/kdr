@@ -121,6 +121,53 @@ so wall-clock is dominated by the search, not the tool. And by construction the 
 only **direct** calls — vtable/indirect dispatch is invisible, and COM/D3D7 calls never resolve to
 names. For those questions the corpus does not help at all.
 
+### Planned next session (user-approved): attack the *search* cost
+
+Do this **alongside** the lightmap investigation — the two feed each other. The saved `.i64` means
+re-indexing is minutes, not a fresh 6-minute build.
+
+Where the time actually goes, and what fixes it:
+
+| bottleneck | why | fixed by |
+|---|---|---|
+| agent does not know where to start | greps blind | 1, 7 |
+| **vtable dispatch invisible** | both failed roof rounds died here | **2** |
+| chasing `this+0xCC` by hand | no field-access index | 3 |
+| a function dump is hundreds of lines | burns context, every step gets pricier | **1** |
+| "who writes `dword_6F3640`" | no data xrefs (only strings) | 5 |
+| COM/D3D calls unnamed | `QueryInterface` + vtable offset | 6 |
+| model reasoning between queries | — | **not fixable** |
+
+1. **Function summary cards instead of full bodies** — name, size, callers/callees, strings, imports,
+   globals touched, immediates used. The agent reads the card, decides, and pulls the full body only
+   when it needs it. Cheapest win, cuts both round-trips and context.
+2. **Expand RTTI/vtables into a real graph.** MSVC RTTI gives class → vtable → slot list (990 RTTI
+   names already extracted). Then "who implements slot N of `GameScreen`", "is this function a
+   virtual method and of what class", and — for a `call [reg+X]` — the **candidate set** of vtables
+   with a function at slot X. It will not always be exact, but it turns a hopeless sweep into a short
+   list. This is precisely the wall that stopped two rounds.
+3. **Field-access index**: every `[reg + const]` access per function, so "who reads `+0xCC`" is one
+   query.
+4. **Immediate-constant index**: `SetRenderState(139, …)` passes the state number as a literal, so
+   "who touches render state 139" (or `0x20000`, the reflection TCI flag) becomes instant. Half of
+   all graphics recon is this shape.
+5. **Data xrefs** — readers/writers of a global. Needed by hand in both the gamma and the lighting
+   passes (`dword_6F3640`, `dword_70D960`).
+6. **A D3D7/DDraw7 vtable-offset → method-name table**, built once from public headers (documented
+   API layout, not guesswork). After that every graphics call site reads by name.
+
+Two structural decisions, already made:
+* **Store raw disassembly alongside the pseudocode.** Indices 3–5 are built from disasm, and Hex-Rays
+  has already lied to us twice — the `powf` arguments in the gamma ramp and an SSE loop — where raw
+  disasm was what settled it.
+* **Back it with SQLite, not a graph database.** Tables `functions / xrefs / vtables / fields /
+  immediates / strings` with indices; "callers of callers" is two joins and transitive closure is a
+  recursive CTE. A graph DB adds a dependency and buys nothing at 10k nodes.
+
+Also: give recon subagents a **fixed recipe list** of query patterns instead of letting them
+improvise, and a hard budget — if it has not converged in N queries, write UNRESOLVED and stop. The
+abandoned third roof round made 71 tool calls and reported nothing.
+
 ### Also worth knowing
 
 * **`cargo test --workspace` fails while the game is running** —
