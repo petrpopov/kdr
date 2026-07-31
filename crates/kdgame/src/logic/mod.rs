@@ -5,6 +5,9 @@
 //! in this module renders or simulates — it turns shipped data into typed values.
 
 pub mod grid;
+pub mod item_sets;
 pub mod levels;
+pub mod params;
 pub mod table;
 pub mod tables;
+pub mod things;
