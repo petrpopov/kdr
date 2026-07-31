@@ -1,6 +1,7 @@
-use kdgame::level::document::{LevelDocument, LevelErrorKind};
+use kdgame::level::document::{EffectPlacement, LevelDocument, LevelErrorKind};
 use mll_core::io::ObinStream;
 use storage::Repository;
+use vis::algebra::Matrix3;
 
 #[derive(Clone)]
 struct Entry {
@@ -1358,4 +1359,77 @@ fn lightmap_with_zero_dimensions_is_an_error() {
         lightmap_error(lightmap_payload(0, 0, 24, &[])),
         LevelErrorKind::BadCount { .. } | LevelErrorKind::ResourceLimit { .. }
     ));
+}
+
+/// Builds an effect placement whose record matrix is `world`.
+fn effect_at(world: [f32; 16]) -> EffectPlacement {
+    EffectPlacement {
+        path: "root/general/floors/floor1/effect/Box01".into(),
+        system: "small_flame".into(),
+        floor: Some(1),
+        color: None,
+        world: Matrix3(world),
+    }
+}
+
+/// The shipped case: an identity 3x3 with a translation. `sub_4385F0` transforms `(0.5,0.5,0.5)`
+/// through the record matrix, so the effect ends up half a unit past the translation on ALL THREE
+/// axes -- Z included, which is what lifts `h_house`'s flame to the rim of its barrel.
+#[test]
+fn an_effect_sits_half_a_unit_past_the_translation_on_an_identity_record() {
+    let placement = effect_at([
+        1.0, 0.0, 0.0, 0.0, //
+        0.0, 1.0, 0.0, 0.0, //
+        0.0, 0.0, 1.0, 0.0, //
+        23.5152, 13.3359, 0.5602, 1.0,
+    ]);
+    let p = placement.position();
+    assert!((p[0] - 24.0152).abs() < 1e-4, "{p:?}");
+    assert!((p[1] - 13.8359).abs() < 1e-4, "{p:?}");
+    assert!((p[2] - 1.0602).abs() < 1e-4, "{p:?}");
+}
+
+/// The regression guard: a scaled and rotated box must land on the box's real CENTRE, which is
+/// nowhere near `translation + 0.5`. Anyone who replaces the transform with a constant offset
+/// fails here.
+///
+/// The record: a 90-degree yaw (X -> Y, Y -> -X) composed with a non-uniform scale of (4, 2, 6),
+/// row-vector, translated to (10, 20, 30). The unit box therefore spans (10,20,30)..(8,24,36) and
+/// its centre is (9, 22, 33). `translation + 0.5` would say (10.5, 20.5, 30.5).
+#[test]
+fn a_scaled_and_rotated_record_lands_on_the_box_centre_not_on_translation_plus_a_half() {
+    let placement = effect_at([
+        0.0, 4.0, 0.0, 0.0, // world X axis of the box = +4 along world Y
+        -2.0, 0.0, 0.0, 0.0, // world Y axis of the box = -2 along world X
+        0.0, 0.0, 6.0, 0.0, //
+        10.0, 20.0, 30.0, 1.0,
+    ]);
+    let p = placement.position();
+    assert!((p[0] - 9.0).abs() < 1e-5, "{p:?}");
+    assert!((p[1] - 22.0).abs() < 1e-5, "{p:?}");
+    assert!((p[2] - 33.0).abs() < 1e-5, "{p:?}");
+    // Spelled out so the failure message names the bug rather than just a number mismatch.
+    assert_ne!(
+        [p[0], p[1], p[2]],
+        [10.5, 20.5, 30.5],
+        "the position must be the transformed box centre, not translation + 0.5"
+    );
+}
+
+/// `sub_41A4B0` divides by the transformed `w`. Shipped records all have a zero fourth column, so
+/// this only ever bites a modded map -- but the divide has to be there, or such a map would be
+/// placed differently by the port than by the original.
+#[test]
+fn the_projective_column_of_a_record_divides_the_effect_position() {
+    // w = 0.5*0 + 0.5*0 + 0.5*1 + 1.5 = 2.0, so every component is halved.
+    let placement = effect_at([
+        2.0, 0.0, 0.0, 0.0, //
+        0.0, 2.0, 0.0, 0.0, //
+        0.0, 0.0, 2.0, 1.0, //
+        0.0, 0.0, 0.0, 1.5,
+    ]);
+    let p = placement.position();
+    assert!((p[0] - 0.5).abs() < 1e-6, "{p:?}");
+    assert!((p[1] - 0.5).abs() < 1e-6, "{p:?}");
+    assert!((p[2] - 0.5).abs() < 1e-6, "{p:?}");
 }
