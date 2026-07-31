@@ -100,15 +100,34 @@ pub struct EffectPlacement {
     /// (`sub_4385F0`'s `1132396544`), so a consumer substituting `[1.0; 3]` is faithful — but the
     /// distinction is preserved here so a caller can tell "authored white" from "unspecified".
     pub color: Option<[f32; 3]>,
-    /// Row-vector world transform; its last row is the world position.
+    /// Row-vector transform of the level editor's UNIT BOX, not of the effect itself. The effect
+    /// sits at the box's centre — see [`EffectPlacement::position`].
     pub world: Matrix3,
 }
 
 impl EffectPlacement {
-    /// World position — the last row of the row-vector matrix.
+    /// World position of the effect: the CENTRE of the placement's box, not the matrix's
+    /// translation.
+    ///
+    /// `sub_4385F0` (`0x4385F0`) never reads the translation row. It pushes the point
+    /// `(0.5, 0.5, 0.5)` through the record's matrix with `sub_41A4B0` and stores the result as
+    /// the effect's position, then pushes `(0,0,1)`, `(0,1,0)` and `(1,0,0)` through the same
+    /// function for the three basis axes. So a `BoxNN` effect entry is not "an object with a
+    /// transform": it is the level editor's unit cube, and the effect burns in the middle of it.
+    /// That is where the 0.5 comes from — nothing to do with the tactical grid.
+    ///
+    /// Why this matters: reading the translation put this port's `h_house` fire *next* to the
+    /// barrel (`23.515, 13.336, 0.560`, while the barrel's bbox starts at `23.62, 13.47, 0.15`)
+    /// and its fireflies *under* the street lamp instead of around the bulb. With the box centre
+    /// both land where the original puts them.
+    ///
+    /// The full transform is computed rather than the constant `+0.5` even though all 1033 effect
+    /// records on the 32 shipped maps carry an exact identity 3x3 with `m15 == 1` (so on shipped
+    /// data the two agree exactly, including in Z): a modded map may scale or rotate the box, and
+    /// the original would then spawn at that box's real centre.
     #[must_use]
     pub fn position(&self) -> [f32; 3] {
-        [self.world.0[12], self.world.0[13], self.world.0[14]]
+        transform_point(&self.world, [0.5, 0.5, 0.5])
     }
 
     /// The colour to tint with, applying the original's `255,255,255` default.
@@ -444,6 +463,31 @@ fn is_effect_path(path: &str) -> bool {
         (parts.next(), parts.next(), parts.next(), parts.next()),
         (Some(floor), Some("effect"), Some(name), None) if !floor.is_empty() && !name.is_empty()
     )
+}
+
+/// The engine's point-through-matrix transform, `sub_41A4B0` (`0x41A4B0`).
+///
+/// The matrix is row-vector 4x4: the 3x3 basis sits in rows 0..2, the translation in row 3
+/// (`m[12..14]`), and the projective column is `m[3]`, `m[7]`, `m[11]`, `m[15]`. The original
+/// takes the reciprocal of the resulting `w` once and multiplies by it, unguarded — reproduced
+/// here rather than "cleaned up", because a `w` of zero is a broken record either way and the
+/// port should not quietly place such an effect somewhere the original would not.
+/// ([`vis_mesh::geometry::transform_point`] is the same transform in the mesh DLL, but it clamps
+/// `w == 0` to one, so it is deliberately not reused here.)
+///
+/// Used for effect placements only; the mesh loader deliberately does NOT go through here. Recon
+/// enumerated all six callers of `sub_41A4B0` (lights, effects, sounds, a bbox transform and two
+/// render helpers) and the `object/Mesh_*` loader is not among them: meshes use their matrix as a
+/// plain world transform, with no box centre.
+fn transform_point(matrix: &Matrix3, point: [f32; 3]) -> [f32; 3] {
+    let m = &matrix.0;
+    let [x, y, z] = point;
+    let inverse_w = 1.0 / (x * m[3] + y * m[7] + z * m[11] + m[15]);
+    [
+        (x * m[0] + y * m[4] + z * m[8] + m[12]) * inverse_w,
+        (x * m[1] + y * m[5] + z * m[9] + m[13]) * inverse_w,
+        (x * m[2] + y * m[6] + z * m[10] + m[14]) * inverse_w,
+    ]
 }
 
 /// Decodes a `color` property spelled `vector3(r,g,b)` with components in 0..255, as

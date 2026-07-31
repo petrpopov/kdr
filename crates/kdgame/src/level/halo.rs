@@ -255,6 +255,8 @@ impl HaloVisibility {
 /// distance. Built once at level load; only its [`HaloVisibility`] changes afterwards.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HaloInstance {
+    /// Centre of the placement's editor box, as `sub_4385F0` computes it — see
+    /// [`super::document::EffectPlacement::position`], not the matrix's translation row.
     pub position: [f32; 3],
     pub color: [f32; 3],
     pub response: HaloResponse,
@@ -265,7 +267,8 @@ pub struct HaloInstance {
 pub struct HaloCollection {
     pub instances: Vec<HaloInstance>,
     /// Effect systems placed in the level that this port does not draw, with their placement
-    /// counts — particles, weapon VFX, and the `light(...)` records that feed blob shadows.
+    /// counts — particles, weapon VFX, and the inert `light(...)` editor leftovers (recon
+    /// `0x41E660`: the original builds nothing from them either).
     ///
     /// Reported rather than dropped: an effect the original draws and the port does not is a
     /// visible gap, and the corpus has 449 such placements today.

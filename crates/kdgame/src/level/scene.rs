@@ -937,7 +937,9 @@ fn load_effects(
 /// A system this loader built as particles is drawn, so it drops out of the gap report even though
 /// the halo collection — which only knows about halos — counted it. What has to stay in the report
 /// is everything genuinely missing: the weapon/explosion VFX, and the `light(...)` records, which
-/// feed character blob shadows rather than any sprite and are not particles at all.
+/// are inert editor leftovers: the loader only takes a light record when the node carries a
+/// property NAMED `light`, and no shipped map has one (recon `0x41E660`), so the original creates
+/// nothing from them either. Skipping them IS the faithful behaviour, not a gap.
 fn undrawn_effect_systems(
     unresolved: BTreeMap<String, usize>,
     particles: &[PlacedParticles],
@@ -1723,11 +1725,14 @@ broken_flame\tdescription\t1\n\
     const PARTICLE_SHADER: &str = "fire\n{\n{\nblendfunc src_alpha one\nclampmap textures.sys/fire.tga\nrgbGen vertex\n}\n}\n\
 smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nalphaGen vertex\n}\n}\n";
 
-    fn effect_placement(system: &str, position: [f32; 3]) -> EffectPlacement {
+    /// `box_origin` is the record matrix's translation, i.e. the corner of the editor's unit box.
+    /// The effect itself lands at `box_origin + (0.5, 0.5, 0.5)` — the box's centre, which is what
+    /// `sub_4385F0` computes (see `EffectPlacement::position`).
+    fn effect_placement(system: &str, box_origin: [f32; 3]) -> EffectPlacement {
         let mut world = identity();
-        world.0[12] = position[0];
-        world.0[13] = position[1];
-        world.0[14] = position[2];
+        world.0[12] = box_origin[0];
+        world.0[13] = box_origin[1];
+        world.0[14] = box_origin[2];
         EffectPlacement {
             path: format!("root/general/floors/floor1/effect/{system}"),
             system: system.to_owned(),
@@ -1805,9 +1810,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .collect();
         assert_eq!(names, ["small_flame", "heavy_smoke_1"]);
         // Fire has no acceleration and its particles are all born at the effect's origin, so at the
-        // level clock's own zero every sprite of it sits exactly on the placement.
+        // level clock's own zero every sprite of it sits exactly on the placement -- which is the
+        // CENTRE of the record's unit box, i.e. its translation plus (0.5, 0.5, 0.5).
         for sprite in effects.particles[0].system.sprites(0.0) {
-            assert_eq!(sprite.position, [1.0, 2.0, 3.0]);
+            assert_eq!(sprite.position, [1.5, 2.5, 3.5]);
         }
         assert!(effects.particles[0].system.particle_count() > 0);
 

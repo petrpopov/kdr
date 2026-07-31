@@ -8,7 +8,7 @@
 //!
 //! The port builds halo systems ([`HaloSystem`]) and particle systems
 //! ([`EffectTable::particle_effects`]) out of this table. The remaining systems — explosions,
-//! weapon VFX, the `light(...)` records that feed blob shadows — are parsed and counted so their
+//! weapon VFX, and the inert `light(...)` editor leftovers (recon `0x41E660`) — are parsed and counted so their
 //! absence is reported rather than silently invisible, but nothing is built from them.
 
 use std::collections::BTreeMap;

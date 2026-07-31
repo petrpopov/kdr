@@ -1040,3 +1040,135 @@ fn h_house_builds_the_particle_systems_it_places() {
         "each system brings its own material, deduplicated by name"
     );
 }
+
+/// World-space axis-aligned bounds of every prepared draw, paired with its material name.
+fn prepared_draw_bounds(prepared: &kdgame::level::gpu::PreparedLevel) -> Vec<([f32; 3], [f32; 3])> {
+    let mut bounds = Vec::new();
+    for draw in prepared.draws.iter() {
+        let model = draw.model;
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for vertex in &draw.vertices {
+            let p = vertex.position;
+            let world = [
+                model[0] * p[0] + model[4] * p[1] + model[8] * p[2] + model[12],
+                model[1] * p[0] + model[5] * p[1] + model[9] * p[2] + model[13],
+                model[2] * p[0] + model[6] * p[1] + model[10] * p[2] + model[14],
+            ];
+            for axis in 0..3 {
+                min[axis] = min[axis].min(world[axis]);
+                max[axis] = max[axis].max(world[axis]);
+            }
+        }
+        if min[0].is_finite() {
+            bounds.push((min, max));
+        }
+    }
+    bounds
+}
+
+/// Real-data gate on where effects are spawned: `h_house`'s fire must burn INSIDE the barrel and
+/// its fireflies must swarm ON the street lamps they belong to.
+///
+/// This is the regression the box-centre fix (`sub_4385F0`, `0x4385F0`) closes. Reading the record
+/// matrix's translation row put the fire at `(23.52, 13.34, 0.56)` — outside the barrel, which
+/// starts at `x = 23.62` — and the fireflies half a metre diagonally off their lamp post. The
+/// record is the level editor's UNIT BOX, so the effect belongs at its centre; each assertion below
+/// is checked against the placement's translation too, and would pass for both readings if it were
+/// not tight enough to tell them apart.
+#[test]
+fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("shipped h_house.mllev");
+    let document = LevelDocument::parse("h_house", &bytes).expect("h_house parses");
+    let assets = Rc::new(Assets::new(base));
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("h_house loads");
+    let prepared = scene.prepared();
+    let bounds = prepared_draw_bounds(prepared);
+
+    // "Prop" = a draw no wider than 2m on either horizontal axis. Without this the test would be
+    // vacuous: the room shells around the barrel (a 20x2m wall run, a 23x24m floor) contain both
+    // the right and the wrong position.
+    let props: Vec<([f32; 3], [f32; 3])> = bounds
+        .iter()
+        .copied()
+        .filter(|(min, max)| max[0] - min[0] <= 2.0 && max[1] - min[1] <= 2.0)
+        .collect();
+    assert!(props.len() > 20, "h_house should place dozens of props");
+    let inside = |(min, max): &([f32; 3], [f32; 3]), p: [f32; 3]| {
+        (0..3).all(|axis| p[axis] >= min[axis] && p[axis] <= max[axis])
+    };
+    let over = |(min, max): &([f32; 3], [f32; 3]), p: [f32; 3]| {
+        (0..2).all(|axis| p[axis] >= min[axis] && p[axis] <= max[axis])
+    };
+    let translation = |placement: &kdgame::level::document::EffectPlacement| {
+        let m = placement.world.0;
+        [m[12], m[13], m[14]]
+    };
+
+    let flames: Vec<_> = document
+        .effect_placements
+        .iter()
+        .filter(|placement| placement.system == "small_flame")
+        .collect();
+    assert_eq!(flames.len(), 1, "h_house places exactly one small_flame");
+    let flame = flames[0].position();
+    let barrel = props
+        .iter()
+        .find(|prop| inside(prop, flame))
+        .unwrap_or_else(|| panic!("small_flame at {flame:?} is inside no prop of h_house"));
+    // The barrel: ~0.78 x 0.74 x 1.03, standing on the ground floor. Named here so a future change
+    // that makes the flame land inside some *other* small prop is still a failure.
+    assert!(
+        (barrel.1[2] - barrel.0[2] - 1.03).abs() < 0.05 && barrel.0[2] < 0.2,
+        "the containing prop is not the barrel: {barrel:?}"
+    );
+    assert!(
+        !props
+            .iter()
+            .any(|prop| inside(prop, translation(flames[0]))),
+        "the record's translation is inside no prop -- reading it instead of the box centre \
+         leaves the fire burning in mid-air beside the barrel"
+    );
+    // Near the barrel's rim rather than buried in its base: the original's screenshot shows the
+    // flame on top of the cinder barrel.
+    assert!(
+        barrel.1[2] - flame[2] < 0.2,
+        "flame {flame:?} should sit at the barrel's rim, barrel top {}",
+        barrel.1[2]
+    );
+
+    let fireflies: Vec<_> = document
+        .effect_placements
+        .iter()
+        .filter(|placement| placement.system == "firefly")
+        .collect();
+    assert_eq!(fireflies.len(), 2, "h_house places two firefly swarms");
+    for placement in fireflies {
+        let swarm = placement.position();
+        // The lamps are 3.28m tall posts; the swarm circles the bulb, i.e. just above the post's
+        // top, so this is a footprint test in XY plus a height window, not 3D containment.
+        let lamp = props
+            .iter()
+            .filter(|(min, max)| max[2] - min[2] > 3.0 && min[2] < 0.2)
+            .find(|prop| over(prop, swarm))
+            .unwrap_or_else(|| panic!("firefly at {swarm:?} is over no lamp post of h_house"));
+        // Within half a metre of the post's top, on either side of it: that is the band the map's
+        // own halo placements on these same posts occupy (3.63..3.83 against a top of 3.43).
+        assert!(
+            (swarm[2] - lamp.1[2]).abs() < 0.5,
+            "firefly {swarm:?} should sit at the lamp's bulb, lamp top {}",
+            lamp.1[2]
+        );
+        assert!(
+            !over(lamp, translation(placement)),
+            "the record's translation falls outside the lamp's own footprint -- reading it \
+             instead of the box centre puts the swarm half a metre off the post"
+        );
+    }
+}
