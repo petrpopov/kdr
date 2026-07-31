@@ -116,6 +116,23 @@ exact EOF**. The one exception, `Vehicles/chmo.SKIN`, uses the legacy `"Skin "` 
 `Vehicles/drone.SKIN` has some empty (0-vertex) pieces — valid data; the parser allows empty pieces.
 The `Characters` dir (the real-file test's default `KDR_SKINS`) is **30 / 30 clean SKN2**.
 
+> **Corpus correction, M4 (2026-08-01).** The census above covers ONE subtree. Over the whole of
+> `Data_unpacked` there are **614** `.SKIN` files and **three** magics, counted twice
+> independently (a standalone census and the port's own gate, `tests/model_skn2.rs`):
+>
+> | magic | files | where |
+> |---|---|---|
+> | `SKN2\0` | **540** | `datavz` 205, `kdr_animations` 335 |
+> | `SKIN\0` | **72** | `kdr_animations/Animations/Skins/**` only |
+> | `"Skin "` (legacy text) | **2** | `datavz/…/Vehicles/chmo.SKIN`, `kdr_animations/…/items/reactor_small.SKIN` |
+>
+> Two things this changes. There are **two** legacy-magic files, not one — `reactor_small.SKIN` is
+> outside the subtree the original census walked. And `SKIN\0` is a **distinct third format**, not
+> a spelling of `SKN2`: its piece section is byte-identical, but the skinning section diverges, so
+> a reader that only checks the first four bytes will parse one into plausible, wrong data. The
+> port's reader therefore compares all five magic bytes and rejects both foreign formats through
+> one explicit outcome rather than guessing.
+
 _Method: `TARGET=/tmp/kdgame.exe .venv-ida/bin/python tools/ida_dump.py` (Hex-Rays x86 via idalib
 9.4) decompiled `sub_43BFEA`/`sub_455D00`/`sub_4B2140`/`sub_4B1E80`/`sub_455950`; a Python byte-follower
 mirroring those reads confirmed the layout against all shipped files. Decompiles were scratch
