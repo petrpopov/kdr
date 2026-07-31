@@ -195,3 +195,141 @@ fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
         "expected hundreds of dynamic maneuver objects corpus-wide, found {dynamic}"
     );
 }
+
+/// Levels whose `.mllev` ships, i.e. the ones a transition can actually reach.
+fn shipped_levels() -> Vec<String> {
+    let maps = models_dir().parent().expect("maps root").join("Maps");
+    let mut names: Vec<String> = std::fs::read_dir(&maps)
+        .expect("read maps")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
+                .then(|| path.file_stem()?.to_str().map(str::to_owned))
+                .flatten()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+fn level_table() -> Option<kdgame::logic::levels::LevelTable> {
+    let base = models_dir().parent()?.parent()?.parent()?.to_path_buf();
+    if !base.is_dir() {
+        return None;
+    }
+    kdgame::logic::levels::LevelTable::load(&kdgame::shell::Assets::new(base)).ok()
+}
+
+#[test]
+fn joint_bits_are_the_crossing_point_numbers_the_level_table_declares() {
+    // The claim: `Joint` is a slot number as a bitmask, and a grid carries exactly the slots its
+    // `levels.txt` row occupies — `exit_N` and `entry_N` together, gaps included.
+    use kdgame::logic::transitions::CrossingPoints;
+
+    let grids = grids();
+    let Some(table) = level_table() else { return };
+    if grids.is_empty() {
+        return;
+    }
+    let mut mismatches: Vec<String> = Vec::new();
+    for (level, grid) in &grids {
+        let Some(row) = table.get(level) else {
+            continue;
+        };
+        let declared: BTreeSet<u8> = row
+            .exits
+            .iter()
+            .zip(row.entries.iter())
+            .enumerate()
+            .filter(|(_, (exit, entry))| exit.is_some() || entry.is_some())
+            .map(|(index, _)| index as u8 + 1)
+            .collect();
+        let present: BTreeSet<u8> = CrossingPoints::from_grid(grid).numbers().collect();
+        if declared != present {
+            mismatches.push(format!("{level}: table {declared:?} vs grid {present:?}"));
+        }
+    }
+    // `hall` is the sole exception, and not a real one: its grid IS `hall_temp`'s (same 47×52
+    // field), so it carries that level's five points while its own row occupies four.
+    assert_eq!(
+        mismatches,
+        ["hall: table {1, 3, 4, 5} vs grid {1, 2, 3, 4, 5}"]
+    );
+}
+
+#[test]
+fn every_shipped_transition_lands_the_party_on_real_hexes() {
+    // End to end: for each A → B the party has somewhere to appear, and that patch is big enough
+    // for a full six-character party.
+    use kdgame::logic::transitions::{arrival, CrossingPoints};
+
+    let grids = grids();
+    let Some(table) = level_table() else { return };
+    if grids.is_empty() {
+        return;
+    }
+    let points: std::collections::BTreeMap<&str, CrossingPoints> = grids
+        .iter()
+        .map(|(level, grid)| (level.as_str(), CrossingPoints::from_grid(grid)))
+        .collect();
+    let shipped = shipped_levels();
+
+    let (mut crossings, mut with_arrival, mut two_way, mut too_small) = (0, 0, 0, Vec::new());
+    let mut without_arrival: Vec<String> = Vec::new();
+    for source in &shipped {
+        let Some(row) = table.get(source) else {
+            continue;
+        };
+        for destination in row.exits.iter().flatten() {
+            if !shipped.iter().any(|name| name == destination) {
+                continue;
+            }
+            crossings += 1;
+            let Some(crossing) = arrival(&table, destination, source) else {
+                without_arrival.push(format!("{source} -> {destination}"));
+                continue;
+            };
+            with_arrival += 1;
+            if crossing.leads_back {
+                two_way += 1;
+            }
+            // Grid file names differ in case from the map names for two levels.
+            let Some((_, patch)) = points
+                .iter()
+                .find(|(level, _)| level.eq_ignore_ascii_case(destination))
+            else {
+                continue;
+            };
+            let hexes = patch.hexes(crossing.point).len();
+            if hexes < 6 {
+                too_small.push(format!(
+                    "{source} -> {destination} point {}: {hexes} hexes",
+                    crossing.point
+                ));
+            }
+        }
+    }
+    assert_eq!((crossings, with_arrival, two_way), (87, 80, 70));
+    // The ones without an arrival point are all exits OUT of the `*_temp` stub levels, whose
+    // destinations never name them back.
+    without_arrival.sort();
+    assert_eq!(
+        without_arrival,
+        [
+            "hall_temp -> club_out",
+            "hall_temp -> crossroad",
+            "hall_temp -> cybercenter",
+            "lift_temp -> bar",
+            "lift_temp -> gigamarket",
+            "lift_temp -> science",
+            "spaceport_temp -> crossroad",
+        ]
+    );
+    // Every landing patch fits a full party; the smallest in the corpus is exactly six hexes.
+    assert!(
+        too_small.is_empty(),
+        "landing patches too small: {too_small:?}"
+    );
+}
