@@ -1,7 +1,11 @@
 use kdgame::level::assets::{DecodedTexture, MipLevel};
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{Floor, FloorVisibility, GpuLevel, GpuVertex, PreparedLevel};
-use kdgame::level::shader::{BlendMode, CullMode, MaterialState, UnmodeledDirectives};
+use kdgame::level::effect_table::EffectDef;
+use kdgame::level::gpu::{
+    Floor, FloorVisibility, GpuLevel, GpuVertex, ParticleMaterial, PlacedParticles, PreparedLevel,
+};
+use kdgame::level::particles::ParticleSystem;
+use kdgame::level::shader::{BlendFactor, BlendMode, CullMode, MaterialState, UnmodeledDirectives};
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
@@ -416,9 +420,34 @@ fn render_with_floors(
     gpu: &mut GpuLevel,
     floors: FloorVisibility,
 ) -> Vec<[u8; 4]> {
+    render_frames(device, queue, prepared, camera, target, gpu, floors, &[0.0])
+}
+
+/// Renders a sequence of frames through ONE `GpuLevel` and reads back the last one.
+///
+/// Needed by anything whose state lives across frames rather than being rebuilt from scratch: a
+/// particle system is advanced by `GpuLevel::render` itself, so a single frame only ever shows its
+/// starting population. Each frame gets its own encoder and submission, because `Queue::write_buffer`
+/// lands before the *next* submission -- two frames sharing one encoder would both draw the second
+/// frame's vertices.
+#[allow(clippy::too_many_arguments)]
+fn render_frames(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    target: (u32, u32, wgpu::TextureFormat),
+    gpu: &mut GpuLevel,
+    floors: FloorVisibility,
+    clocks: &[f32],
+) -> Vec<[u8; 4]> {
     let (width, height, format) = target;
     let (color, view, mut encoder) = offscreen(device, width, height, format);
-    {
+    for (index, clock) in clocks.iter().enumerate() {
+        if index > 0 {
+            queue.submit(Some(encoder.finish()));
+            encoder = device.create_command_encoder(&Default::default());
+        }
         let mut frame = GpuFrame {
             device,
             queue,
@@ -428,7 +457,7 @@ fn render_with_floors(
             width,
             height,
         };
-        gpu.render(&mut frame, prepared, camera, floors, 0.0, 1.0)
+        gpu.render(&mut frame, prepared, camera, floors, *clock, 1.0)
             .unwrap();
     }
     let bytes_per_row = 256;
@@ -1871,5 +1900,207 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
         "an ambiguous-polarity asset's right triangle must still render two-sided -- if the tie \
          had been broken toward either polarity instead of staying CullMode::None, exactly one \
          of these two (opposite-wound) triangles would be culled instead of both rendering"
+    );
+}
+
+// --- Particle sprites (`level/particle_pass.rs`) ---
+
+/// The shipped `small_flame` row of `3DEffects.txt`, minus the column names the table parser
+/// already strips: `VelXY VelZ SizeBegin SizeRnd SizeRange LifeTime`.
+fn small_flame_def() -> EffectDef {
+    EffectDef {
+        class: "FireEffect".into(),
+        material: "fire".into(),
+        params: ["0.5", "2.0", "0.05", "0.05", "0.04", "1.8"]
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+    }
+}
+
+/// The `fixture()` level with one `small_flame` burning between the camera and its triangle.
+///
+/// `alpha_test` is a parameter because the shipped materials disagree about it (only `smoke` has
+/// one) and because it is the cheapest way to prove the per-material uniform reaches the shader.
+fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
+    // Opaque white, so the only thing the frame's added light can come from is the particle
+    // colours: `FireSystem` emits `(a, 0.7a, 0.5a, a)`.
+    let sprite = DecodedTexture::new(2, 2, vec![255; 16]).unwrap();
+    let system = ParticleSystem::from_def(
+        &small_flame_def(),
+        // Between the test camera at y=-3 and the fixture triangle at y=0, so the particles are in
+        // front of solid geometry rather than behind it.
+        [0.0, -1.0, 0.2],
+        1.0,
+        7,
+        0.0,
+    )
+    .expect("the shipped small_flame row must resolve");
+    fixture()
+        .with_particles(
+            vec![PlacedParticles {
+                system_name: "small_flame".into(),
+                system,
+                material: 0,
+            }],
+            vec![ParticleMaterial {
+                name: "fire".into(),
+                texture: sprite,
+                // `blendfunc src_alpha one`, as `Shaders.sys/effects.shader` spells it.
+                blend: BlendMode::Blend {
+                    source: BlendFactor::SrcAlpha,
+                    destination: BlendFactor::One,
+                },
+                alpha_test,
+            }],
+        )
+        .unwrap()
+}
+
+/// Fire particles actually reach the framebuffer, and being additive they only ever ADD light.
+///
+/// The same level is rendered twice, once with its particle system and once without, with nothing
+/// else changed. This is the gate that separates "the pass ran" from "the quads were built and then
+/// thrown away by a depth test, a blend state or a zero colour" -- the failure a capture looked at
+/// by eye does not catch.
+#[test]
+fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let with_fire = fixture_with_fire(None);
+    let without_fire = fixture();
+    let camera = test_camera(&with_fire.bounds);
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+    // Two frames: at the level clock's zero every particle is still on top of the effect's origin
+    // (`position = origin + velocity * age`), so the second frame is the one with a spread-out
+    // flame to measure.
+    let clocks = [0.0, 0.4];
+    let mut gpu = create_gpu(&device, &queue, &with_fire, 64, 64, target.2);
+    let lit = render_frames(
+        &device,
+        &queue,
+        &with_fire,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::All,
+        &clocks,
+    );
+    let (systems, sprites) = gpu.particle_stats().expect("the fixture places one system");
+    assert_eq!(systems, 1);
+    assert_eq!(
+        sprites, 60,
+        "small_flame is `density * 50 + 10` particles, and every one of them must be drawn"
+    );
+
+    let mut bare = create_gpu(&device, &queue, &without_fire, 64, 64, target.2);
+    assert!(bare.particle_stats().is_none());
+    let unlit = render_frames(
+        &device,
+        &queue,
+        &without_fire,
+        &camera,
+        target,
+        &mut bare,
+        FloorVisibility::All,
+        &clocks,
+    );
+
+    // `src_alpha one` cannot darken anything: a pixel that got dimmer means the sprites are being
+    // blended some other way, or are writing depth and hiding the geometry behind them.
+    let (brighter, darker) = brightness_difference(&lit, &unlit);
+    assert_eq!(darker, 0, "additive fire must never darken a pixel");
+    assert!(
+        brighter > 100,
+        "fire changed only {brighter} pixels of 4096 -- the pass is not reaching the framebuffer"
+    );
+
+    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`. The
+    // simulation is advanced by the pass itself, so a pass that asked for `sprites(now)` without
+    // calling `update(now)` first would find every particle long past the end of its life and
+    // faded to nothing, and this frame would come out identical to the particle-free one.
+    let late = render_frames(
+        &device,
+        &queue,
+        &with_fire,
+        &camera,
+        target,
+        &mut gpu,
+        FloorVisibility::All,
+        &[10.0],
+    );
+    let (still_burning, darker) = brightness_difference(&late, &unlit);
+    assert_eq!(darker, 0);
+    assert!(
+        still_burning > 0,
+        "the flame went out after its particles' lifetime -- the systems are not being updated"
+    );
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+/// Pixels of `lit` that are brighter, and pixels that are darker, than the same pixel of `unlit`.
+fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
+    let mut brighter = 0usize;
+    let mut darker = 0usize;
+    for (lit_pixel, unlit_pixel) in lit.iter().zip(unlit.iter()) {
+        let lit_sum: i32 = lit_pixel[..3].iter().map(|c| i32::from(*c)).sum();
+        let unlit_sum: i32 = unlit_pixel[..3].iter().map(|c| i32::from(*c)).sum();
+        match lit_sum.cmp(&unlit_sum) {
+            std::cmp::Ordering::Greater => brighter += 1,
+            std::cmp::Ordering::Less => darker += 1,
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    (brighter, darker)
+}
+
+/// The material's `alphaFunc` threshold reaches the shader.
+///
+/// Same systems, same blend, same texture -- only the alpha test differs. `1.0` keeps nothing (the
+/// test is "keep when `alpha > threshold`" and a particle's alpha never exceeds one), so the frame
+/// must come out byte-identical to the one with no particles at all. If the uniform were ignored,
+/// this frame would be the lit one from the test above.
+#[test]
+fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let discarded = fixture_with_fire(Some(1.0));
+    let drawn = fixture_with_fire(None);
+    let without_fire = fixture();
+    let camera = test_camera(&drawn.bounds);
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    let frame_of = |prepared: &PreparedLevel| {
+        let mut gpu = create_gpu(&device, &queue, prepared, 64, 64, target.2);
+        render_frames(
+            &device,
+            &queue,
+            prepared,
+            &camera,
+            target,
+            &mut gpu,
+            FloorVisibility::All,
+            &[0.0, 0.4],
+        )
+    };
+    let bare = frame_of(&without_fire);
+    assert_eq!(
+        frame_of(&discarded),
+        bare,
+        "an alpha test that rejects every texel must leave the frame untouched"
+    );
+    assert_ne!(
+        frame_of(&drawn),
+        bare,
+        "without the alpha test the very same sprites must be visible -- otherwise the assertion \
+         above passes for the wrong reason"
     );
 }

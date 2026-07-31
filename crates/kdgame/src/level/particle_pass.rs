@@ -1,0 +1,578 @@
+//! The GPU side of particle sprites: one dynamic vertex buffer, one pipeline and one draw call per
+//! material.
+//!
+//! Structurally this is [`super::halo_pass`] with two differences, both forced by the data:
+//!
+//! * **The simulation lives here.** A [`super::gpu::PreparedLevel`] is an immutable snapshot shared
+//!   between frames, so the pass clones the level's systems at create time and owns them from then
+//!   on: every frame it calls [`ParticleSystem::update`] and then [`ParticleSystem::sprites`].
+//!   Skipping the `update` is not a small error -- `FlySystem::sprites` takes no time argument at
+//!   all, so its fireflies would hang motionless in mid-air.
+//! * **There is no single material.** The five shipped systems name five different materials with
+//!   three different blends and, for `smoke`, an alpha test, so the pass groups its systems by
+//!   material and draws one group at a time.
+//!
+//! All the arithmetic lives in [`super::particles`], which knows nothing about wgpu; this module
+//! only turns its output into billboards and moves them into a buffer.
+
+use bytemuck::{Pod, Zeroable};
+use wgpu::util::DeviceExt;
+
+use super::assets::DecodedTexture;
+use super::particles::{ParticleSprite, ParticleSystem, SPRITE_SCALE};
+
+/// Vertices per particle: two triangles, unindexed, exactly as the original builds them.
+const VERTICES_PER_SPRITE: usize = 6;
+
+/// One vertex of a particle quad. Position is already in world space.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct ParticleVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+}
+
+/// Matches `particles.wgsl`'s `MaterialUniform`: `x` is the alpha-test threshold, the rest is
+/// padding to the 16-byte uniform minimum.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct MaterialUniform {
+    alpha_ref: [f32; 4],
+}
+
+/// The six vertices of one sprite's camera-facing quad, in the original's own order.
+///
+/// All four particle classes build it identically -- recon `0x4D7860` (`FireEffect`), `0x4D6690`
+/// (`SmokeEffect`), `0x4D6240` (`HeavySmokeEffect`) and `0x4D5F40` (`FlyEffect`) each take the
+/// camera's right and up axes, scale them by the particle's size and the engine-wide
+/// [`SPRITE_SCALE`], and write two triangles straight into the vertex buffer with no index buffer.
+///
+/// The colour goes into every one of the six vertices because that is what the materials read:
+/// `rgbGen vertex` / `alphaGen vertex` is genuine per-vertex colour here, unlike level geometry
+/// where this port renders those directives as identity.
+#[must_use]
+pub fn sprite_vertices(
+    sprite: &ParticleSprite,
+    right: [f32; 3],
+    up: [f32; 3],
+) -> [ParticleVertex; VERTICES_PER_SPRITE] {
+    let extent = sprite.size * SPRITE_SCALE;
+    let r = [right[0] * extent, right[1] * extent, right[2] * extent];
+    let u = [up[0] * extent, up[1] * extent, up[2] * extent];
+    let center = sprite.position;
+    let corner = |sr: f32, su: f32| {
+        [
+            center[0] + r[0] * sr + u[0] * su,
+            center[1] + r[1] * sr + u[1] * su,
+            center[2] + r[2] * sr + u[2] * su,
+        ]
+    };
+    let [u0, v0, u1, v1] = sprite.uv;
+    let vertex = |position, uv| ParticleVertex {
+        position,
+        uv,
+        color: sprite.color,
+    };
+    [
+        vertex(corner(-1.0, 1.0), [u0, v0]),
+        vertex(corner(1.0, 1.0), [u1, v0]),
+        vertex(corner(1.0, -1.0), [u1, v1]),
+        vertex(corner(-1.0, 1.0), [u0, v0]),
+        vertex(corner(1.0, -1.0), [u1, v1]),
+        vertex(corner(-1.0, -1.0), [u0, v1]),
+    ]
+}
+
+/// One placed system as the pass runs it: the pass's own mutable clone of the prepared level's
+/// system, plus the index of the material it draws with.
+#[derive(Clone, Debug)]
+pub struct ParticleSimulation {
+    pub system: ParticleSystem,
+    pub material: usize,
+}
+
+/// One material the pass builds a pipeline for, already reduced to GPU terms by the caller so this
+/// module never has to know how `blendfunc` is spelled in a `.shader` file.
+pub struct ParticleMaterialSetup<'a> {
+    /// Only used to label the GPU objects, which is what makes a validation message name the
+    /// material a human can look up.
+    pub name: &'a str,
+    /// The sprite atlas, already decoded to RGBA8.
+    pub texture: &'a DecodedTexture,
+    /// From the material's own `blendfunc`, resolved through the same `blend_state` the level's
+    /// stage pipelines use -- `fire` is `src_alpha one`, `fire_fly` is `add`, the smokes are an
+    /// ordinary `blend`.
+    pub blend: Option<wgpu::BlendState>,
+    /// `alphaFunc`'s threshold in "keep when `alpha > threshold`" form; only `smoke` ships one.
+    pub alpha_test: Option<f32>,
+}
+
+/// The GPU-side settings a [`ParticlePass`] is built with.
+pub struct ParticlePassSetup<'a> {
+    pub camera_layout: &'a wgpu::BindGroupLayout,
+    pub color_format: wgpu::TextureFormat,
+    pub depth_format: wgpu::TextureFormat,
+    pub materials: &'a [ParticleMaterialSetup<'a>],
+}
+
+/// Everything needed to draw the systems that share one material.
+struct MaterialGroup {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    vertex: wgpu::Buffer,
+    /// CPU-side staging, reused across frames so a frame allocates nothing.
+    vertices: Vec<ParticleVertex>,
+    /// Vertices the buffer was sized for. Particle counts are fixed for a system's whole life (a
+    /// dead particle is reborn in place rather than removed), so this is never exceeded in
+    /// practice; the write path clamps to it anyway rather than trusting that.
+    capacity: usize,
+    /// How many vertices the last [`ParticlePass::update`] produced for this material.
+    live_vertices: usize,
+}
+
+/// Everything needed to draw one level's particles.
+pub struct ParticlePass {
+    /// Parallel to the materials the pass was created with, so a system's `material` index selects
+    /// its group directly.
+    groups: Vec<MaterialGroup>,
+    systems: Vec<ParticleSimulation>,
+}
+
+impl ParticlePass {
+    /// Builds the pass for a level's particle systems.
+    ///
+    /// Depth is tested but never written: these are blended sprites, and one that wrote depth would
+    /// punch a hole in everything drawn after it. The halo pass does the same.
+    pub fn create(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        setup: ParticlePassSetup<'_>,
+        systems: Vec<ParticleSimulation>,
+    ) -> Self {
+        let ParticlePassSetup {
+            camera_layout,
+            color_format,
+            depth_format,
+            materials,
+        } = setup;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("particle shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particle material layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        // `clampmap`, not `map`: every particle material addresses its texture clamped, and here it
+        // is load-bearing rather than cosmetic -- the sprite textures are 2x2 atlases and a
+        // particle samples one quadrant of one, so repeat addressing would bleed the opposite
+        // quadrant into the quad's edge texels.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("particle sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("particle pipeline layout"),
+            bind_group_layouts: &[camera_layout, &material_layout],
+            push_constant_ranges: &[],
+        });
+        let groups = materials
+            .iter()
+            .enumerate()
+            .map(|(index, material)| {
+                let capacity = systems
+                    .iter()
+                    .filter(|simulation| simulation.material == index)
+                    .map(|simulation| simulation.system.particle_count() * VERTICES_PER_SPRITE)
+                    .sum::<usize>();
+                MaterialGroup::create(
+                    device,
+                    queue,
+                    &shader,
+                    &pipeline_layout,
+                    &material_layout,
+                    &sampler,
+                    MaterialGroupSetup {
+                        material,
+                        color_format,
+                        depth_format,
+                        capacity,
+                    },
+                )
+            })
+            .collect();
+        Self { groups, systems }
+    }
+
+    /// How many systems this level placed.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.systems.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.systems.is_empty()
+    }
+
+    /// How many sprites the last [`Self::update`] wrote. Diagnostic: this is what tells a test that
+    /// the simulations are still producing particles rather than having quietly emptied themselves.
+    #[must_use]
+    pub fn drawn_sprites(&self) -> usize {
+        self.groups
+            .iter()
+            .map(|group| group.live_vertices / VERTICES_PER_SPRITE)
+            .sum()
+    }
+
+    /// Advances every system to `now`, rebuilds its billboards for the current camera and uploads
+    /// them.
+    ///
+    /// **Nothing here is sorted, and that is deliberate.** The original fills its vertex buffer in
+    /// particle index order (`0x4D7860` writes at `index * 6`) and draws its systems in the order
+    /// the level placed them; there is no depth sort within a system and none between systems. For
+    /// `fire` and `fire_fly` the blend is additive and therefore commutative, so order provably
+    /// cannot matter; for the smokes it is an ordinary alpha blend and the original simply does not
+    /// care. Adding a sort would look different from the game.
+    ///
+    /// The one ordering difference from the original is grouping, not sorting: systems sharing a
+    /// material are drawn together rather than strictly interleaved in placement order. Placement
+    /// order is preserved WITHIN a material, so the difference can only show where two systems of
+    /// DIFFERENT materials overlap on screen and at least one is alpha-blended -- i.e. only around
+    /// the corpus's five `heavy_smoke`/`vapour`/`smoke` placements (of 11 in all). It is accepted because the
+    /// alternative is a pipeline switch and a draw call per placement, to reproduce an order the
+    /// original never chose deliberately either.
+    pub fn update(&mut self, queue: &wgpu::Queue, right: [f32; 3], up: [f32; 3], now: f32) {
+        for group in &mut self.groups {
+            group.vertices.clear();
+        }
+        for simulation in &mut self.systems {
+            // `update` then `sprites`: the two halves are separate in the original too, and
+            // skipping the first would freeze `FlySystem` outright -- its `sprites` takes no time
+            // argument, so its whole animation lives in the update.
+            simulation.system.update(now);
+            let Some(group) = self.groups.get_mut(simulation.material) else {
+                // Unreachable for a validated level (`PreparedLevel::validate` rejects an
+                // out-of-range material index); skipped rather than panicked on because this crate
+                // stays panic-free on data paths.
+                continue;
+            };
+            for sprite in simulation.system.sprites(now) {
+                if group.vertices.len() + VERTICES_PER_SPRITE > group.capacity {
+                    break;
+                }
+                group.vertices.extend(sprite_vertices(&sprite, right, up));
+            }
+        }
+        for group in &mut self.groups {
+            group.live_vertices = group.vertices.len();
+            if group.live_vertices > 0 {
+                queue.write_buffer(&group.vertex, 0, bytemuck::cast_slice(&group.vertices));
+            }
+        }
+    }
+
+    /// Draws whatever the last [`Self::update`] produced, one draw call per material.
+    pub fn draw<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        camera_bind_group: &'pass wgpu::BindGroup,
+    ) {
+        for group in &self.groups {
+            if group.live_vertices == 0 {
+                continue;
+            }
+            pass.set_pipeline(&group.pipeline);
+            pass.set_bind_group(0, camera_bind_group, &[]);
+            pass.set_bind_group(1, &group.bind_group, &[]);
+            let bytes = (group.live_vertices * std::mem::size_of::<ParticleVertex>())
+                as wgpu::BufferAddress;
+            pass.set_vertex_buffer(0, group.vertex.slice(..bytes));
+            pass.draw(0..group.live_vertices as u32, 0..1);
+        }
+    }
+}
+
+/// The per-material half of [`ParticlePass::create`]'s arguments, grouped so the constructor below
+/// keeps a readable signature.
+struct MaterialGroupSetup<'a> {
+    material: &'a ParticleMaterialSetup<'a>,
+    color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    capacity: usize,
+}
+
+impl MaterialGroup {
+    fn create(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shader: &wgpu::ShaderModule,
+        pipeline_layout: &wgpu::PipelineLayout,
+        material_layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        setup: MaterialGroupSetup<'_>,
+    ) -> Self {
+        let MaterialGroupSetup {
+            material,
+            color_format,
+            depth_format,
+            capacity,
+        } = setup;
+        let texture = material.texture;
+        let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(&format!("particle sprite {}", material.name)),
+            size: wgpu::Extent3d {
+                width: texture.width,
+                height: texture.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // Gamma-encoded bytes kept raw, matching every other texture in this renderer.
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &gpu_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &texture.rgba,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(texture.width * 4),
+                rows_per_image: Some(texture.height),
+            },
+            wgpu::Extent3d {
+                width: texture.width,
+                height: texture.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("particle material {}", material.name)),
+            contents: bytemuck::bytes_of(&MaterialUniform {
+                // `-1.0` disables the test, the same convention `base_texture.wgsl` uses.
+                alpha_ref: [material.alpha_test.unwrap_or(-1.0), 0.0, 0.0, 0.0],
+            }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(&format!("particle bindings {}", material.name)),
+            layout: material_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(&format!("particle pipeline {}", material.name)),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: "vs_main",
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ParticleVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3,
+                        1 => Float32x2,
+                        2 => Float32x4,
+                    ],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: material.blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                // A camera-facing quad has no meaningful winding to cull by.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("particle vertices {}", material.name)),
+            contents: bytemuck::cast_slice(&vec![ParticleVertex::default(); capacity.max(1)]),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        Self {
+            pipeline,
+            bind_group,
+            vertex,
+            vertices: Vec::with_capacity(capacity),
+            capacity,
+            live_vertices: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite() -> ParticleSprite {
+        ParticleSprite {
+            position: [10.0, 20.0, 30.0],
+            size: 0.5,
+            color: [0.25, 0.5, 0.75, 0.125],
+            uv: [0.0, 0.5, 0.5, 1.0],
+        }
+    }
+
+    /// The quad is two triangles over the camera's own axes, with the half-edges the original
+    /// scales by: `size * SPRITE_SCALE` along each.
+    #[test]
+    fn a_sprite_becomes_six_vertices_on_the_camera_axes() {
+        let vertices = sprite_vertices(&sprite(), [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let extent = 0.5 * SPRITE_SCALE;
+
+        assert_eq!(vertices.len(), 6);
+        // 0 left-top, 1 right-top, 2 right-bottom, 5 left-bottom; 3 and 4 repeat 0 and 2 to close
+        // the second triangle, which is what makes this a triangle LIST with no index buffer.
+        assert_eq!(vertices[0].position, [10.0 - extent, 20.0, 30.0 + extent]);
+        assert_eq!(vertices[1].position, [10.0 + extent, 20.0, 30.0 + extent]);
+        assert_eq!(vertices[2].position, [10.0 + extent, 20.0, 30.0 - extent]);
+        assert_eq!(vertices[3].position, vertices[0].position);
+        assert_eq!(vertices[4].position, vertices[2].position);
+        assert_eq!(vertices[5].position, [10.0 - extent, 20.0, 30.0 - extent]);
+
+        // The quad is centred on the particle: the six corners average back to its position.
+        let mean = vertices.iter().fold([0.0f32; 3], |acc, vertex| {
+            [
+                acc[0] + vertex.position[0] / 6.0,
+                acc[1] + vertex.position[1] / 6.0,
+                acc[2] + vertex.position[2] / 6.0,
+            ]
+        });
+        for (value, expected) in mean.iter().zip(sprite().position.iter()) {
+            assert!((value - expected).abs() < 1e-3, "{mean:?}");
+        }
+    }
+
+    /// The billboard follows whatever axes it is handed -- a tilted camera tilts the quad, which is
+    /// the whole point of rebuilding it every frame.
+    #[test]
+    fn the_quad_lies_in_the_plane_of_the_axes_it_is_given() {
+        let right = [0.0, 1.0, 0.0];
+        let up = [0.0, 0.0, 1.0];
+        let vertices = sprite_vertices(&sprite(), right, up);
+        let extent = 0.5 * SPRITE_SCALE;
+        // With right = +Y the quad no longer spans X at all, and spans Y instead.
+        assert_eq!(vertices[1].position, [10.0, 20.0 + extent, 30.0 + extent]);
+        assert_eq!(vertices[5].position, [10.0, 20.0 - extent, 30.0 - extent]);
+    }
+
+    /// `rgbGen vertex` / `alphaGen vertex` read the colour off the vertex, and the original writes
+    /// the SAME packed colour into all six -- a quad with colour on only the first vertex would be
+    /// interpolated into a gradient across the sprite.
+    #[test]
+    fn every_vertex_of_a_quad_carries_the_particles_colour() {
+        let sprite = sprite();
+        let vertices = sprite_vertices(&sprite, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        for vertex in &vertices {
+            assert_eq!(vertex.color, sprite.color);
+        }
+    }
+
+    /// The UVs pair with the corners: `(u0,v0)` at the top-left corner and so on around the quad,
+    /// with 3 and 4 repeating 0 and 2 exactly as the positions do.
+    #[test]
+    fn the_uv_rectangle_maps_onto_the_corners_in_the_originals_order() {
+        let sprite = sprite();
+        let vertices = sprite_vertices(&sprite, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let [u0, v0, u1, v1] = sprite.uv;
+        let uvs: Vec<[f32; 2]> = vertices.iter().map(|vertex| vertex.uv).collect();
+        assert_eq!(
+            uvs,
+            vec![[u0, v0], [u1, v0], [u1, v1], [u0, v0], [u1, v1], [u0, v1],]
+        );
+    }
+
+    /// A zero-size particle still produces six vertices, all at its position: the pass must not
+    /// special-case it, because the count of vertices is what the draw call is derived from.
+    #[test]
+    fn a_zero_size_particle_degenerates_rather_than_disappearing() {
+        let mut sprite = sprite();
+        sprite.size = 0.0;
+        let vertices = sprite_vertices(&sprite, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        for vertex in &vertices {
+            assert_eq!(vertex.position, sprite.position);
+        }
+    }
+
+    /// The vertex struct is what the pipeline's `array_stride` and `vertex_attr_array` claim it is;
+    /// a padded or reordered struct would silently shear every quad.
+    #[test]
+    fn the_vertex_layout_is_tightly_packed() {
+        assert_eq!(std::mem::size_of::<ParticleVertex>(), 9 * 4);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
+    }
+}

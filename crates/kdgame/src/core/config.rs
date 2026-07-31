@@ -31,12 +31,28 @@ pub struct VideoConfig {
     /// `sub_4ACDA0` clamps its `a3` argument before storing it into `dword_6F3640`, so every other
     /// reader of this field can use it directly as the ramp exponent's denominator.
     pub gamma: f32,
+    /// `system.video.effectsquality` — the one global multiplier every particle system scales its
+    /// count by: `MaxPartNum * effects_quality + base` (recon @ `0x409EC0`). `sub_4908A0` defaults
+    /// it to `1.0` and the options slider clamps it to `[0,1]` in steps of `0.025`.
+    ///
+    /// **Divergence, deliberate.** The original never applies the stored value at startup: its
+    /// options screen only feeds the file's value back into the slider WIDGET (`sub_47FFE0` →
+    /// `sub_4BD980`, which repaints and returns without calling the handler), so the field keeps its
+    /// constructor default of `1.0` until the player drags the slider in that session. The port
+    /// honours the file instead, which is a strict superset: at the shipped default of `1.0` — and
+    /// with no `system.cfg` at all, which is how the game ships — behaviour is identical.
+    pub effects_quality: f32,
 }
 
 /// `sub_4ACDA0`'s clamp on the config value, applied before it is ever used as the ramp exponent's
 /// denominator (`dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`).
 pub const GAMMA_MIN: f32 = 0.5;
 pub const GAMMA_MAX: f32 = 6.0;
+
+/// The options slider's own clamp on `system.video.effectsquality` (`sub_4BD980`). The setter
+/// itself does not clamp -- unlike its neighbours -- so this is the only bound the original has.
+pub const EFFECTS_QUALITY_MIN: f32 = 0.0;
+pub const EFFECTS_QUALITY_MAX: f32 = 1.0;
 
 impl Default for VideoConfig {
     fn default() -> Self {
@@ -51,6 +67,7 @@ impl Default for VideoConfig {
             triple: false,
             lightmaps: true,
             gamma: 0.8,
+            effects_quality: 1.0,
         }
     }
 }
@@ -107,6 +124,10 @@ impl SystemConfig {
                 .get_float("system.video.gamma")
                 .unwrap_or(d.gamma)
                 .clamp(GAMMA_MIN, GAMMA_MAX),
+            effects_quality: self
+                .get_float("system.video.effectsquality")
+                .unwrap_or(d.effects_quality)
+                .clamp(EFFECTS_QUALITY_MIN, EFFECTS_QUALITY_MAX),
         }
     }
 }
@@ -144,6 +165,32 @@ system.sound.volume 100
             SystemConfig::parse("system.video.lightmaps 1\n")
                 .video()
                 .lightmaps
+        );
+    }
+
+    /// The particle-count multiplier. Default `1.0` is what the original always runs at in
+    /// practice (its options screen never feeds the stored value back into the field), so this is
+    /// the value that must survive: at `1.0`, `small_flame` gets `50*1 + 10 = 60` particles.
+    #[test]
+    fn effects_quality_defaults_to_one_and_is_clamped_to_the_slider_range() {
+        assert_eq!(SystemConfig::parse("").video().effects_quality, 1.0);
+        assert_eq!(
+            SystemConfig::parse("system.video.effectsquality 0.5\n")
+                .video()
+                .effects_quality,
+            0.5
+        );
+        assert_eq!(
+            SystemConfig::parse("system.video.effectsquality 9\n")
+                .video()
+                .effects_quality,
+            EFFECTS_QUALITY_MAX
+        );
+        assert_eq!(
+            SystemConfig::parse("system.video.effectsquality -3\n")
+                .video()
+                .effects_quality,
+            EFFECTS_QUALITY_MIN
         );
     }
 

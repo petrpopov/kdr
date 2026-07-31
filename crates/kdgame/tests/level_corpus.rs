@@ -595,6 +595,86 @@ fn the_baked_atlas_is_read_bottom_up() {
     }
 }
 
+/// The original has THREE stage-draw drivers and only ONE of them draws a `$lightmap` stage
+/// (recon annotation on `0x4B3900`): `general/basis` geometry goes through `sub_4B4020`, which
+/// draws every stage; meshes go through `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage
+/// outright and set the material's `+1836` to `-1` so `sub_4B36B0` also refuses the folded
+/// base+lightmap pair. No placed object receives the atlas by either route.
+///
+/// The port expresses that through the data rather than through a driver split: `general/basis` is
+/// the only container carrying a second UV set, so geometry whose `lm_uv` is entirely zero is
+/// exactly the geometry the original would have drawn through a mesh driver. Before this was
+/// fixed, 5478 draws / 122053 triangles across the 32 shipped maps were multiplied by whatever
+/// single texel sits at the atlas's `(0,0)` corner -- on `h_house` that is `[21,24,40]`, i.e. a
+/// factor of `(0.16,0.19,0.31)` under the 2x overbright: every prop, sign and billboard three to
+/// six times too dark, and blue-shifted. The visible case was `h_house`'s `PosterPic_2Shad`
+/// billboard ("NPD POLICE"), a play-test complaint.
+#[test]
+fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
+    use kdgame::level::gpu::StageSource;
+
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let mut checked_maps = 0usize;
+    let mut offenders: Vec<String> = Vec::new();
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .expect("map file stem")
+            .to_owned();
+        let bytes = fs::read(&path).expect("read map");
+        let Ok(scene) = GameScene::load_from_bytes(assets.clone(), &level, &bytes) else {
+            continue;
+        };
+        let prepared = scene.prepared();
+        if prepared.lightmap.is_none() {
+            continue;
+        }
+        checked_maps += 1;
+        for draw in prepared.draws.iter() {
+            // A folded draw takes the atlas through its `lightmapped` toggle; a multipass draw
+            // takes it only through a real `$lightmap` stage (the flag is inert there).
+            let lightmapped = if draw.folds_lightmap {
+                draw.state.lightmapped
+            } else {
+                draw.stages
+                    .iter()
+                    .any(|stage| stage.source == StageSource::Lightmap)
+            };
+            if !lightmapped || draw.vertices.is_empty() {
+                continue;
+            }
+            if draw
+                .vertices
+                .iter()
+                .all(|vertex| vertex.lm_uv == [0.0, 0.0])
+            {
+                offenders.push(format!(
+                    "{level}/{} ({} tris)",
+                    draw.name,
+                    draw.indices.len() / 3
+                ));
+            }
+        }
+    }
+    assert!(
+        checked_maps >= 30,
+        "expected the full corpus, got {checked_maps}"
+    );
+    assert!(
+        offenders.is_empty(),
+        "{} draw(s) take the atlas with no second UV set to address it: {:?}",
+        offenders.len(),
+        &offenders[..offenders.len().min(8)]
+    );
+}
+
 /// Mean cross-edge luminance jump over coplanar shared edges, relative to the mean luminance
 /// sampled while measuring it (so a reading that merely lands in a darker region cannot win).
 /// Returns `(atlas as read, atlas sampled upside down)`.
@@ -832,5 +912,131 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
     eprintln!(
         "halo corpus: {placements} effect records, {halo_total} halos on {maps_with_halos} maps, \
          {coloured} coloured; per-map {halo_counts:?}"
+    );
+}
+
+/// The particle half of the same census: which of the corpus's effect placements resolve to a
+/// particle system this port models, per system name.
+///
+/// Pinned for the same reason the halo counts are: these numbers were measured before the loader
+/// existed, so a resolver that quietly stopped recognising a class — or started recognising one it
+/// cannot really draw — moves them.
+#[test]
+fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Assets::new(base);
+    let table = EffectTable::parse(
+        &assets
+            .effects_table_text()
+            .expect("shipped Scripts/Effects/3DEffects.txt"),
+    );
+
+    let mut per_system: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut per_material: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut maps_with_particles = 0usize;
+
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 map filename");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let document = LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: structural parse failed: {error}"));
+        let mut here = 0usize;
+        for placement in &document.effect_placements {
+            for def in table.particle_effects(&placement.system) {
+                here += 1;
+                *per_system.entry(placement.system.clone()).or_default() += 1;
+                *per_material.entry(def.material.clone()).or_default() += 1;
+            }
+        }
+        if here > 0 {
+            maps_with_particles += 1;
+        }
+    }
+
+    eprintln!(
+        "particle corpus: {maps_with_particles} maps, per-system {per_system:?}, \
+         per-material {per_material:?}"
+    );
+    // Measured over the shipped corpus: 11 particle placements in all, on 3 of the 32 maps —
+    // two orders of magnitude fewer than the 584 halos, which is worth knowing before anyone
+    // budgets a particle renderer against them.
+    assert_eq!(
+        per_system,
+        std::collections::BTreeMap::from([
+            ("firefly".to_owned(), 5),
+            ("heavy_smoke_1".to_owned(), 1),
+            ("small_flame".to_owned(), 1),
+            ("vapour_1".to_owned(), 3),
+            ("vapour_2".to_owned(), 1),
+        ]),
+        "the corpus places exactly the five systems this port models"
+    );
+    assert_eq!(maps_with_particles, 3);
+    // All five shipped materials are exercised, one per system — so none of them may be assumed to
+    // behave like another (`fire` is additive, `smoke` alpha-tests, the rest plain-blend).
+    assert_eq!(
+        per_material,
+        std::collections::BTreeMap::from([
+            ("fire".to_owned(), 1),
+            ("fire_fly".to_owned(), 5),
+            ("heavy_smoke".to_owned(), 3),
+            ("smoke".to_owned(), 1),
+            ("vapour".to_owned(), 1),
+        ])
+    );
+}
+
+/// `h_house` end to end: the map's own placements reach [`PreparedLevel`] as running systems with
+/// their materials, through the real loader rather than through the table alone.
+#[test]
+fn h_house_builds_the_particle_systems_it_places() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let scene = GameScene::load(assets, "h_house").expect("h_house loads");
+    let prepared = scene.prepared();
+
+    let mut per_system: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for placed in prepared.particles.iter() {
+        *per_system.entry(placed.system_name.as_str()).or_default() += 1;
+        assert!(
+            placed.system.particle_count() > 0,
+            "{}: a placed system with no particles would draw nothing",
+            placed.system_name
+        );
+        let material = &prepared.particle_materials[placed.material];
+        // Every sprite material in the shipped set is `clampmap`ped and RGBA-decoded; a zero-sized
+        // one would mean the texture silently failed to resolve.
+        assert!(material.texture.width > 0 && material.texture.height > 0);
+    }
+    assert_eq!(
+        per_system,
+        std::collections::BTreeMap::from([("firefly", 2), ("small_flame", 1)]),
+        "h_house places one small_flame and two fireflies"
+    );
+
+    let materials: BTreeSet<&str> = prepared
+        .particle_materials
+        .iter()
+        .map(|material| material.name.as_str())
+        .collect();
+    assert_eq!(
+        materials,
+        BTreeSet::from(["fire", "fire_fly"]),
+        "each system brings its own material, deduplicated by name"
     );
 }

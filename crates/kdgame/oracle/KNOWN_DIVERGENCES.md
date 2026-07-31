@@ -51,6 +51,24 @@
   candidate for the project's unexplained crashes. The port derives the length from the dimensions.
 - **Non-finite lightmap UVs are zeroed, not rejected.** 26 of the 32 shipped maps carry a handful
   (3–354 components). The original never validates them.
+- **Only `general/basis` geometry receives the atlas — no placed object ever does** (fixed
+  2026-07-31; recon annotation on `0x4B3900`). The original has three stage-draw drivers and they
+  are not equivalent: level geometry reaches `sub_4B4020`, which draws every stage including type 3
+  (`$lightmap`), while meshes reach `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage outright
+  **and** set the material's `+1836` to `-1`, the flag `sub_4B36B0` reads to also refuse the folded
+  base+lightmap pair. The port has no driver split to mirror and does not need one: `general/basis`
+  is the only container with a second UV set, so an empty `RenderPiece::lightmap_uv` is exactly the
+  geometry the original would have drawn through a mesh driver. Until this was fixed, **5478 draws /
+  122053 triangles across the 32 maps** were multiplied by whatever single texel sits at the atlas's
+  `(0,0)` corner — on `h_house` `[21,24,40]`, a factor of `(0.16,0.19,0.31)` under the 2× overbright:
+  every prop, sign and billboard three to six times too dark and blue-shifted. The play-test
+  complaint "the billboard on the right is darker than the original" was this; the visible case is
+  `h_house`'s `PosterPic_2Shad` ("NPD POLICE", 4 stages ending in `$lightmap`) next to
+  `PosterPic_1Shad` ("МЕДИКА КОРТ", the same shape without the stage), which always looked right.
+  Gated by `level_corpus.rs::no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set`,
+  sabotage-checked. Note this SUPERSEDES the earlier partial fix, which switched the gate from
+  `surfaceparam nolightmap` to "has a `$lightmap` stage" and so only covered objects whose material
+  lacks the stage.
 - **`suburbia_night`, `hall_temp`, and `lift_temp` render fully untextured.** Their per-level
   `.shader` is absent or defines every material with an empty body, so every material falls back to
   the checkerboard. This predates M2.1 and is a data property, not a port defect.
