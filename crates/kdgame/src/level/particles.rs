@@ -80,14 +80,18 @@ pub struct ParticleSprite {
     pub uv: [f32; 4],
 }
 
-/// `1600 / (pi/3 * 420)`, the half-size multiplier every sprite-drawing effect applies.
+/// `1600 / (tan(pi/3) * 420)`, the half-size multiplier every sprite-drawing effect applies.
 ///
 /// Recovered independently in the halo work and again in all four particle passes: `FireEffect`,
-/// `SmokeEffect`, `HeavySmokeEffect`, `FlyEffect` and `HaloEffect` all read a global initialised to
-/// this same expression. It is therefore a property of the engine's sprite path, not of halos --
-/// and the `pi/3` inside it is a hard-coded 60 degree field of view, which is a lead on the
-/// still-open question of the original's FOV.
-pub const SPRITE_SCALE: f32 = 1600.0 / (std::f32::consts::FRAC_PI_3 * 420.0);
+/// `SmokeEffect`, `HeavySmokeEffect`, `FlyEffect` and `HaloEffect` all read the SAME global
+/// (`dword_70EDA0`), initialised in the single place `sub_67B2C0`. It is therefore a property of
+/// the engine's sprite path, not of halos -- and the `pi/3` inside it is a hard-coded 60 degree
+/// field of view, which is a lead on the still-open question of the original's FOV.
+///
+/// ⚠️ The `tan` is load-bearing and is invisible in the pseudocode: see
+/// [`super::halo::SIZE_SCALE`], whose doc comment carries the disassembly. Reading `sub_67B2C0`
+/// off Hex-Rays gives 3.63783 and made every sprite in the port 1.654x too wide.
+pub const SPRITE_SCALE: f32 = super::halo::SIZE_SCALE;
 
 /// Picks one quadrant of a 2x2 atlas: `switch ((int)(rand01 * 4.0))` in every system's `start()`.
 fn atlas_quadrant(rng: &mut Rng) -> [f32; 4] {
@@ -868,10 +872,12 @@ mod tests {
     }
 
     /// The multiplier every sprite-drawing effect shares, halos included. Pinned because the `pi/3`
-    /// inside it is a hard-coded 60 degree FOV and a lead on the open FOV question.
+    /// inside it is a hard-coded 60 degree FOV and a lead on the open FOV question -- and because
+    /// the pseudocode reading of it (3.6378, the tangent's argument used in place of its result)
+    /// oversized every sprite in the port until the disassembly settled it.
     #[test]
     fn the_sprite_scale_is_the_shared_engine_constant() {
-        assert!((SPRITE_SCALE - 3.637_8).abs() < 1e-3, "{SPRITE_SCALE}");
+        assert!((SPRITE_SCALE - 2.199_43).abs() < 1e-4, "{SPRITE_SCALE}");
     }
 
     #[test]

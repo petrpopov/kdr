@@ -69,7 +69,7 @@ real data — but the code is what it is, and the port reproduces the code.
 Six vertices, two triangles, 44-byte stride — the same vertex layout `general/basis` uses.
 
 ```
-k     = 1600 / (pi/3 * 420) = 3.63783...   (dword_70EDA0, set once in sub_67B2C0)
+k     = 1600 / (tan(pi/3) * 420) = 2.19943...   (dword_70EDA0, set once in sub_67B2C0)
 r     = camera_right * size * k
 u     = camera_up    * size * k
 V0 = c − r + u   V1 = c + r + u   V2 = c + r − u
@@ -80,8 +80,33 @@ V3 = c − r + u   V4 = c + r − u   V5 = c − r − u
 (`sub_4E8CF0`): `(0,1) (1,1) (1,0) (0,1) (1,0) (0,0)`. The packed colour is written into
 every vertex at offset `+24` — **that is what `rgbGen vertex` reads** in the `halo` material.
 
-`k` is worth remembering outside this feature: `pi/3` is a 60° field of view and 1600/420 is
-a screen-space ratio, so this constant is a lead for the still-open FOV question.
+### ⚠️ `k` must be read off the DISASSEMBLY — Hex-Rays gets it wrong (corrected 2026-07-31)
+
+Pseudocode renders `sub_67B2C0` as `1600.0 / (1.047197461128235 * 420.0)` = **3.63783**, which is
+what the port shipped first and what made every sprite in the game 1.654× too wide (2.7× the area):
+lamp halos washed over whole wall panels and read, in play-test, as a buggy dynamic light. The
+machine code is six instructions and says otherwise:
+
+```
+0x0067b2c0  movsd    xmm0, qword_6822F8   ; 1.0471974611282349  = pi/3
+0x0067b2c8  call     __libm_sse2_tan
+0x0067b2cd  xorps    xmm1, xmm1
+0x0067b2d0  cvtsd2ss xmm1, xmm0           ; xmm1 = (float)tan(pi/3) = 1.7320504
+0x0067b2d4  movss    xmm0, dword_682314   ; 1600.0
+0x0067b2dc  mulss    xmm1, dword_682310   ; * 420.0
+0x0067b2e4  divss    xmm0, xmm1
+0x0067b2e8  movss    dword_70EDA0, xmm0   ; = 2.1994301
+```
+
+Hex-Rays dropped the `__libm_sse2_tan` call and substituted the tangent's **argument** for its
+**result** — the SSE/float failure mode `docs/04-recon-corpus.md` warns about. The three constants
+were also read straight out of the PE image (`.rdata`, image base `0x400000`) rather than trusted
+from the pseudocode: `qword_6822F8 = 1.0471974611282349`, `dword_682310 = 420.0`,
+`dword_682314 = 1600.0`.
+
+`k` is worth remembering outside this feature: `pi/3` is a 60° field of view and `420` is the
+`far-clip-plane` default the camera reader `sub_4B12D0` writes, so `1600/(tan(fov)·far)` is a
+screen-over-frustum ratio and a lead for the still-open FOV question.
 
 ## Occlusion: a ray, throttled to 5 Hz, with asymmetric fades (`sub_4E8E60`)
 

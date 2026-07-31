@@ -7,18 +7,30 @@
 //! - The near branch of [`HaloResponse::evaluate`] does **not** apply `near_color_factor`; it
 //!   leaves the colour untouched (`sub_4E89C0`). Every shipped system sets that factor to `1.0`,
 //!   so the two readings agree on real data, but the code is what it is.
-//! - [`SIZE_SCALE`] is a bare 3.638 with no obvious geometric meaning. It is
-//!   `1600 / (pi/3 * 420)`, computed once at startup in `sub_67B2C0`.
+//! - [`SIZE_SCALE`] is a bare 2.199 with no obvious geometric meaning. It is
+//!   `1600 / (tan(pi/3) * 420)`, computed once at startup in `sub_67B2C0`.
 //! - Fading in takes five times as long as fading out (0.5 s against 0.1 s). That asymmetry is
 //!   in the original's own initialisation (`sub_4E8CF0`).
 
 /// Half-extent multiplier applied to a halo's evaluated size when the quad is built
-/// (`sub_4E8650`'s `dword_70EDA0`, initialised in `sub_67B2C0` as `1600 / (pi/3 * 420)`).
+/// (`sub_4E8650`'s `dword_70EDA0`, initialised in `sub_67B2C0` as `1600 / (tan(pi/3) * 420)`).
 ///
-/// Written the way the original computes it rather than as a rounded literal. The `pi/3` is a
-/// 60-degree field of view and `1600/420` a screen-space ratio, which makes this constant a lead
-/// for the still-open question of the original's FOV — see `HALO-EFFECTS.md`.
-pub const SIZE_SCALE: f32 = 1600.0 / (std::f32::consts::FRAC_PI_3 * 420.0);
+/// ⚠️ **Read off the disassembly, not the pseudocode.** Hex-Rays renders `sub_67B2C0` as
+/// `1600.0 / (1.047197461128235 * 420.0)` — it drops the `__libm_sse2_tan` call whose result the
+/// division actually uses and substitutes the tangent's ARGUMENT for its RESULT. The machine code
+/// is `tan(pi/3) = 1.7320504` in the denominator, so the true constant is **2.19943**, not the
+/// 3.63783 that reading yields: every sprite in the engine was 1.654x oversized on each axis (2.7x
+/// the area) while the port trusted it. See the test below for the six instructions.
+///
+/// The `pi/3` is a 60-degree field of view and `1600/420` a screen-space-over-far-plane ratio
+/// (420 is `far-clip-plane`'s own default in `sub_4B12D0`), which keeps this constant a lead for
+/// the still-open question of the original's FOV — see `HALO-EFFECTS.md`.
+pub const SIZE_SCALE: f32 = 1600.0 / (TAN_FRAC_PI_3 * 420.0);
+
+/// `tan(1.0471974611282349)` narrowed to `f32`, which is what `cvtsd2ss` leaves in `xmm1` — the
+/// original computes the tangent in double and does the rest of the arithmetic in single, so the
+/// port rounds at the same point. Not a `tan()` call because `f32::tan` is not `const`.
+const TAN_FRAC_PI_3: f32 = 1.732_050_4;
 
 /// Texture coordinates of the six vertices, written once at effect init (`sub_4E8CF0`) and never
 /// touched again. Two triangles, sharing no vertices — the original does not index this quad.
@@ -329,12 +341,36 @@ mod tests {
 
     #[test]
     fn the_size_scale_matches_the_originals_startup_computation() {
-        // `sub_67B2C0`: 1600.0 / (1.047197461128235 * 420.0). Recomputed here in f64 and compared
-        // loosely, so this fails if someone replaces the expression with a wrong literal.
-        let expected = 1600.0_f64 / (1.047_197_461_128_235_f64 * 420.0);
+        // `sub_67B2C0`, read off the DISASSEMBLY rather than the pseudocode -- see [`SIZE_SCALE`]:
+        //
+        //   movsd    xmm0, qword_6822F8      ; 1.0471974611282349 (pi/3)
+        //   call     __libm_sse2_tan
+        //   cvtsd2ss xmm1, xmm0              ; xmm1 = tan(pi/3)
+        //   movss    xmm0, dword_682314      ; 1600.0
+        //   mulss    xmm1, dword_682310      ; * 420.0
+        //   divss    xmm0, xmm1
+        //   movss    dword_70EDA0, xmm0
+        //
+        // Recomputed here in f64 and compared loosely, so this fails if someone replaces the
+        // expression with a wrong literal -- which is exactly how the 3.6378 regression happened.
+        let expected = 1600.0_f64 / (1.047_197_461_128_235_f64.tan() * 420.0);
         assert!(
             (f64::from(SIZE_SCALE) - expected).abs() < 1e-5,
             "{SIZE_SCALE}"
+        );
+        // The value itself, so a reader does not have to evaluate the expression, and so the
+        // Hex-Rays reading (3.6378, the tan ARGUMENT substituted for its RESULT) cannot pass.
+        assert!((SIZE_SCALE - 2.199_43).abs() < 1e-4, "{SIZE_SCALE}");
+    }
+
+    /// The two copies of the engine's one sprite constant must not drift apart: they mirror a
+    /// single global (`dword_70EDA0`), initialised in a single place.
+    #[test]
+    fn the_particle_path_uses_the_same_sprite_scale() {
+        assert!(
+            (SIZE_SCALE - crate::level::particles::SPRITE_SCALE).abs() < 1e-6,
+            "{SIZE_SCALE} vs {}",
+            crate::level::particles::SPRITE_SCALE
         );
     }
 
