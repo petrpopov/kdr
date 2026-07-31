@@ -6,10 +6,11 @@ use super::camera::{Camera, CameraInput};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
-    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, PreparedLevel, StageInput,
-    StageTextureInput,
+    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, ParticleMaterial, PlacedParticles,
+    PreparedLevel, StageInput, StageTextureInput,
 };
 use super::halo::{HaloCollection, HaloInstance};
+use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
 };
@@ -251,6 +252,7 @@ impl GameScene {
         let lightmaps_enabled = video_config.lightmaps;
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
+        let mut particle_summary = "none".to_owned();
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
                 lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
@@ -289,17 +291,35 @@ impl GameScene {
             assembly.folded_count += sky.folded_count;
             assembly.general_multipass_count += sky.general_multipass_count;
         }
-        // Halo sprites (`recon/HALO-EFFECTS.md`). Every failure here is tolerable and reported:
-        // a level without its effect table, or without the sprite material, renders exactly as it
-        // did before rather than refusing to load.
-        let halos = load_halos(&assets, &document, &mut diagnostics);
-        if let Some((instances, material)) = halos {
-            let count = instances.len();
+        // Halo sprites (`recon/HALO-EFFECTS.md`) and particle systems (`level/particles.rs`), both
+        // resolved from the same `general/floors/*/effect/*` placements. Every failure here is
+        // tolerable and reported: a level without its effect table, or without a sprite material,
+        // renders exactly as it did before rather than refusing to load.
+        let effects = load_effects(
+            &assets,
+            &document,
+            video_config.effects_quality,
+            &mut diagnostics,
+        );
+        if let Some(material) = effects.halo_material {
+            let count = effects.halos.len();
             assembly.prepared = assembly
                 .prepared
-                .with_halos(instances, material)
+                .with_halos(effects.halos, material)
                 .map_err(GameLoadError::Prepare)?;
             halo_summary = count.to_string();
+        }
+        if !effects.particles.is_empty() {
+            let particles: usize = effects
+                .particles
+                .iter()
+                .map(|placed| placed.system.particle_count())
+                .sum();
+            particle_summary = format!("{}({particles}p)", effects.particles.len());
+            assembly.prepared = assembly
+                .prepared
+                .with_particles(effects.particles, effects.particle_materials)
+                .map_err(GameLoadError::Prepare)?;
         }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
@@ -332,7 +352,7 @@ impl GameScene {
             );
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -814,28 +834,38 @@ where
     })
 }
 
-/// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
-/// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for
-/// this level, a blank/`none` `Longshot` cell, or a referenced `.shader`/prepare failure -- each of
-/// those is recorded in `diagnostics` (the caller's usual per-level diagnostic set) instead of
-/// failing the level load. `bounds` is the level's own framing bounds, unaffected by the skybox
-/// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
-/// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
-/// level, not the much larger sky cube.
-/// Resolves a level's `general/floors/*/effect/*` placements into halo sprites plus the material
-/// they draw with (`recon/HALO-EFFECTS.md`).
+/// What a level's `general/floors/*/effect/*` placements resolved to. Every field is independently
+/// empty-able: a map can place halos and no particles, particles and no halos, or effects this port
+/// still does not draw and therefore neither.
+#[derive(Default)]
+struct LoadedEffects {
+    halos: Vec<HaloInstance>,
+    /// `None` — with [`Self::halos`] then ignored — whenever the sprite material did not resolve.
+    halo_material: Option<HaloMaterial>,
+    particles: Vec<PlacedParticles>,
+    particle_materials: Vec<ParticleMaterial>,
+}
+
+/// Resolves a level's `general/floors/*/effect/*` placements into halo sprites and particle
+/// systems, each with the material it draws with (`recon/HALO-EFFECTS.md`, `level/particles.rs`).
 ///
-/// Returns `None` — after recording why — for every reason a level can legitimately end up without
-/// halos: it places no effects at all, the shipped effect table is missing, the `halo` material is
-/// not in `Shaders.sys/effects.shader`, or its texture will not decode. None of those is a load
-/// failure; the level simply renders as it did before halos existed.
-fn load_halos(
+/// Every reason a level can legitimately end up with nothing — it places no effects at all, the
+/// shipped effect table is missing, a material is not in `Shaders.sys/effects.shader`, or its
+/// texture will not decode — is recorded and then tolerated. None of those is a load failure; the
+/// level simply renders as it did before these effects existed.
+///
+/// Halos and particles are resolved together because they come out of the SAME placement list and
+/// the same shader file, and because the "not drawn" report has to know about both: a system this
+/// pass builds must not still be reported as missing.
+fn load_effects(
     assets: &Assets,
     document: &LevelDocument,
+    density: f32,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<(Vec<HaloInstance>, HaloMaterial)> {
+) -> LoadedEffects {
+    let mut loaded = LoadedEffects::default();
     if document.effect_placements.is_empty() {
-        return None;
+        return loaded;
     }
     if !document.deferred_effect_placements.is_empty() {
         diagnostics.insert(format!(
@@ -846,87 +876,228 @@ fn load_halos(
     let table = match assets.effects_table_text() {
         Ok(text) => EffectTable::parse(&text),
         Err(error) => {
-            diagnostics.insert(format!("no halos: {error}"));
-            return None;
+            diagnostics.insert(format!("no effects: {error}"));
+            return loaded;
         }
     };
-    let collection = HaloCollection::collect(&document.effect_placements, &table);
-    if collection.unresolved_count() > 0 {
-        // Expected on every shipped map: 449 of the corpus's 1033 effect records are particle,
-        // weapon-VFX or `light(...)` systems this port does not draw yet. Reported so the gap
-        // stays visible instead of reading as full coverage.
+    let mut collection = HaloCollection::collect(&document.effect_placements, &table);
+    // Built before any material is resolved so the "not drawn" report below can distinguish a
+    // system this port does not model (stays reported) from one it models but could not texture
+    // (dropped here, reported separately by `resolve_effect_material`).
+    let candidates = collect_particle_systems(document, &table, density, diagnostics);
+    let shader = (!collection.instances.is_empty() || !candidates.is_empty())
+        .then(|| load_effect_shader(assets, diagnostics))
+        .flatten();
+    if let Some(shader) = shader {
+        if !collection.instances.is_empty() {
+            // Every halo system in the shipped corpus draws with the same material, asserted by the
+            // corpus test; taking the first one's is therefore exact today. A future system naming a
+            // different material would need a second pass, so say so rather than silently drawing it
+            // with this one. Particles below are NOT treated this way: their five shipped systems
+            // genuinely name five different materials.
+            let materials: BTreeSet<String> = document
+                .effect_placements
+                .iter()
+                .filter_map(|placement| table.halo_system(&placement.system))
+                .map(|system| system.material)
+                .collect();
+            if let Some(material_name) = materials.iter().next().cloned() {
+                if materials.len() > 1 {
+                    diagnostics.insert(format!(
+                        "halo systems ask for {} different materials {materials:?}; drawing all with {material_name:?}",
+                        materials.len()
+                    ));
+                }
+                if let Some((texture, state)) =
+                    resolve_effect_material(assets, &shader, &material_name, diagnostics)
+                {
+                    loaded.halos = std::mem::take(&mut collection.instances);
+                    loaded.halo_material = Some(HaloMaterial {
+                        texture,
+                        blend: state.blend,
+                    });
+                }
+            }
+        }
+        resolve_particle_materials(assets, &shader, candidates, &mut loaded, diagnostics);
+    }
+    let not_drawn = undrawn_effect_systems(collection.unresolved, &loaded.particles);
+    if !not_drawn.is_empty() {
+        let placements: usize = not_drawn.values().sum();
         diagnostics.insert(format!(
-            "{} effect placement(s) in {} system(s) not drawn: {:?}",
-            collection.unresolved_count(),
-            collection.unresolved.len(),
-            collection.unresolved
+            "{placements} effect placement(s) in {} system(s) not drawn: {not_drawn:?}",
+            not_drawn.len()
         ));
     }
-    if collection.instances.is_empty() {
-        return None;
-    }
-    // Every halo system in the shipped corpus draws with the same material, asserted by the corpus
-    // test; taking the first one's is therefore exact today. A future system naming a different
-    // material would need a second pass, so say so rather than silently drawing it with this one.
-    let materials: BTreeSet<String> = document
-        .effect_placements
+    loaded
+}
+
+/// The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.
+///
+/// A system this loader built as particles is drawn, so it drops out of the gap report even though
+/// the halo collection — which only knows about halos — counted it. What has to stay in the report
+/// is everything genuinely missing: the weapon/explosion VFX, and the `light(...)` records, which
+/// feed character blob shadows rather than any sprite and are not particles at all.
+fn undrawn_effect_systems(
+    unresolved: BTreeMap<String, usize>,
+    particles: &[PlacedParticles],
+) -> BTreeMap<String, usize> {
+    let drawn: BTreeSet<&str> = particles
         .iter()
-        .filter_map(|placement| table.halo_system(&placement.system))
-        .map(|system| system.material)
+        .map(|placed| placed.system_name.as_str())
         .collect();
-    let material_name = materials.iter().next().cloned()?;
-    if materials.len() > 1 {
-        diagnostics.insert(format!(
-            "halo systems ask for {} different materials {materials:?}; drawing all with {material_name:?}",
-            materials.len()
-        ));
+    unresolved
+        .into_iter()
+        .filter(|(system, _)| !drawn.contains(system.as_str()))
+        .collect()
+}
+
+/// Builds one [`ParticleSystem`] per particle row of every placement, in placement order.
+///
+/// Returns them paired with their system and material names rather than already-resolved
+/// materials, so the shader file is read once for the whole level instead of once per placement.
+fn collect_particle_systems(
+    document: &LevelDocument,
+    table: &EffectTable,
+    density: f32,
+    diagnostics: &mut BTreeSet<String>,
+) -> Vec<(String, String, ParticleSystem)> {
+    let mut candidates = Vec::new();
+    for (index, placement) in document.effect_placements.iter().enumerate() {
+        for (row, def) in table.particle_effects(&placement.system).iter().enumerate() {
+            // `now = 0.0`: the level clock starts at zero (`GameScene::clock_seconds`), and a
+            // system's initial population is spread over its own lifetime by its constructor, so
+            // nothing has to be pre-rolled here to keep it from pulsing in lockstep.
+            match ParticleSystem::from_def(
+                def,
+                placement.position(),
+                density,
+                particle_seed(index, row),
+                0.0,
+            ) {
+                Some(system) => {
+                    candidates.push((placement.system.clone(), def.material.clone(), system))
+                }
+                None => {
+                    diagnostics.insert(format!(
+                        "particle system {:?} row {row} ({}) has unusable parameters",
+                        placement.system, def.class
+                    ));
+                }
+            }
+        }
     }
-    let bytes = match assets.environment_shader_bytes(HALO_SHADER_PATH) {
+    candidates
+}
+
+/// Resolves each distinct particle material once and keeps the systems whose material resolved.
+fn resolve_particle_materials(
+    assets: &Assets,
+    shader: &ShaderFile,
+    candidates: Vec<(String, String, ParticleSystem)>,
+    loaded: &mut LoadedEffects,
+    diagnostics: &mut BTreeSet<String>,
+) {
+    let mut resolved: BTreeMap<String, Option<usize>> = BTreeMap::new();
+    for (system_name, material_name, system) in candidates {
+        let material = match resolved.get(&material_name) {
+            Some(index) => *index,
+            None => {
+                let index = resolve_effect_material(assets, shader, &material_name, diagnostics)
+                    .map(|(texture, state)| {
+                        loaded.particle_materials.push(ParticleMaterial {
+                            name: material_name.clone(),
+                            texture,
+                            blend: state.blend,
+                            alpha_test: state.alpha_test,
+                        });
+                        loaded.particle_materials.len() - 1
+                    });
+                resolved.insert(material_name.clone(), index);
+                index
+            }
+        };
+        if let Some(material) = material {
+            loaded.particles.push(PlacedParticles {
+                system_name,
+                system,
+                material,
+            });
+        }
+    }
+}
+
+/// A per-placement seed for a particle system's generator.
+///
+/// Deterministic — it is the placement's own index in the level's effect list — so two captures of
+/// the same map produce byte-identical particles. It is mixed rather than used raw because
+/// consecutive seeds in the original's LCG produce visibly correlated first draws: every system's
+/// first particle would otherwise come out at nearly the same random size.
+fn particle_seed(placement: usize, row: usize) -> u32 {
+    let index = (placement as u32).wrapping_mul(31).wrapping_add(row as u32);
+    index.wrapping_mul(2_654_435_761)
+}
+
+/// Reads and parses the engine-wide effect shader file, recording why if it cannot.
+fn load_effect_shader(assets: &Assets, diagnostics: &mut BTreeSet<String>) -> Option<ShaderFile> {
+    let bytes = match assets.environment_shader_bytes(EFFECT_SHADER_PATH) {
         Ok(bytes) => bytes,
         Err(error) => {
-            diagnostics.insert(format!("no halos: {HALO_SHADER_PATH}: {error}"));
+            diagnostics.insert(format!("no effects: {EFFECT_SHADER_PATH}: {error}"));
             return None;
         }
     };
-    let shader = match ShaderFile::parse_bytes(&bytes) {
-        Ok(shader) => shader,
+    match ShaderFile::parse_bytes(&bytes) {
+        Ok(shader) => Some(shader),
         Err(error) => {
-            diagnostics.insert(format!("no halos: {HALO_SHADER_PATH}: {error}"));
-            return None;
+            diagnostics.insert(format!("no effects: {EFFECT_SHADER_PATH}: {error}"));
+            None
         }
-    };
-    let Some(definition) = shader.definition(&material_name) else {
+    }
+}
+
+/// Resolves one effect material to its sprite texture and render state. `None` — with a diagnostic
+/// — for a material the shader file does not define, one with no usable stage, or one whose
+/// texture will not decode.
+fn resolve_effect_material(
+    assets: &Assets,
+    shader: &ShaderFile,
+    material_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<(DecodedTexture, MaterialState)> {
+    let Some(definition) = shader.definition(material_name) else {
         diagnostics.insert(format!(
-            "no halos: material {material_name:?} missing from {HALO_SHADER_PATH}"
+            "effect material {material_name:?} missing from {EFFECT_SHADER_PATH}"
         ));
         return None;
     };
     let Some(base) = definition.base_material() else {
         diagnostics.insert(format!(
-            "no halos: material {material_name:?} has no usable stage"
+            "effect material {material_name:?} has no usable stage"
         ));
         return None;
     };
-    let texture = match assets.texture_rgba(&base.texture) {
-        Ok(texture) => texture,
+    match assets.texture_rgba(&base.texture) {
+        Ok(texture) => Some((texture, definition.material_state())),
         Err(error) => {
-            diagnostics.insert(format!("no halos: sprite {:?}: {error}", base.texture));
-            return None;
+            diagnostics.insert(format!("effect sprite {:?}: {error}", base.texture));
+            None
         }
-    };
-    Some((
-        collection.instances,
-        HaloMaterial {
-            texture,
-            blend: definition.material_state().blend,
-        },
-    ))
+    }
 }
 
-/// Where the `halo` material lives. Not a per-level `.shader`: halo sprites are engine-wide
-/// content, referenced by `3DEffects.txt` rather than by level geometry.
-const HALO_SHADER_PATH: &str = "shaders.sys/effects.shader";
+/// Where the halo and particle materials live. Not a per-level `.shader`: effect sprites are
+/// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
+const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
 
+/// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
+/// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for
+/// this level, a blank/`none` `Longshot` cell, or a referenced `.shader`/prepare failure -- each of
+/// those is recorded in `diagnostics` (the caller's usual per-level diagnostic set) instead of
+/// failing the level load. `bounds` is the level's own framing bounds, unaffected by the skybox
+/// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
+/// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
+/// level, not the much larger sky cube.
 fn load_skybox(
     assets: &Assets,
     level_name: &str,
@@ -1193,8 +1364,9 @@ fn clear_error_frame(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::level::document::ObjectPlacement;
+    use crate::level::document::{EffectPlacement, ObjectPlacement};
     use crate::level::gpu::StageSource;
+    use crate::level::shader::{BlendFactor, BlendMode};
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
@@ -1531,6 +1703,275 @@ mod tests {
         assert!(
             message.starts_with("no skybox:"),
             "expected a recorded diagnostic, got {diagnostics:?}"
+        );
+    }
+
+    /// The particle rows of the shipped `3DEffects.txt`, verbatim apart from the CP1251
+    /// description column (replaced by an ASCII placeholder — this port never reads it).
+    const PARTICLE_TABLE: &str = "small_flame\tdescription\t1\n\
+\t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\tSizeBegin=0.05\tSizeRnd=0.05\tSizeRange=0.04\tLifeTime=1.8\tTurnsNum=-1\tReduceTime=3.0\n\
+heavy_smoke_1\tdescription\t1\n\
+\t\t\tHeavySmokeEffect\tsmoke\t\t0\tBirthRange=0.2\tVel=0.2,0.2, 1.3\tAccel=-0.3, -0.3, 0.1\tSizeBegin=0.1\tSizeRnd=0.2\tSizeRange=0.4\tLifeTime=5.0\tMaxPartNum=30\n\
+firefly\tdescription\t1\n\
+\t\t\tFlyEffect\tfire_fly\t\t0\tSize=0.01\tSizeRnd=0.005\tMaxPartNum=20\tMinRadius=0.2\tRadiusRange=0.4\tMinVel=3.0, 3.0, 1.0\n\
+broken_flame\tdescription\t1\n\
+\t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\n";
+
+    /// Two of the five shipped particle materials, spelled as `Shaders.sys/effects.shader` spells
+    /// them: they differ in blend AND in alpha test, which is exactly what a single shared
+    /// material (the halo model) would lose.
+    const PARTICLE_SHADER: &str = "fire\n{\n{\nblendfunc src_alpha one\nclampmap textures.sys/fire.tga\nrgbGen vertex\n}\n}\n\
+smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nalphaGen vertex\n}\n}\n";
+
+    fn effect_placement(system: &str, position: [f32; 3]) -> EffectPlacement {
+        let mut world = identity();
+        world.0[12] = position[0];
+        world.0[13] = position[1];
+        world.0[14] = position[2];
+        EffectPlacement {
+            path: format!("root/general/floors/floor1/effect/{system}"),
+            system: system.to_owned(),
+            floor: Some(1),
+            color: None,
+            world,
+        }
+    }
+
+    fn document_placing(placements: Vec<EffectPlacement>) -> LevelDocument {
+        LevelDocument {
+            shared_meshes: vec![],
+            static_meshes: vec![],
+            deferred_object_placements: vec![],
+            effect_placements: placements,
+            deferred_effect_placements: vec![],
+            object_placements: vec![],
+            basis: None,
+            lightmap: None,
+            sections: vec![],
+            consumed: 0,
+        }
+    }
+
+    /// A 1x1 opaque white uncompressed 32-bit TGA — the smallest thing `Assets::texture_rgba` will
+    /// decode, so a fixture can exercise material resolution without shipping a real sprite.
+    fn one_pixel_tga() -> Vec<u8> {
+        let mut bytes = vec![0u8; 18];
+        bytes[2] = 2;
+        bytes[12] = 1;
+        bytes[14] = 1;
+        bytes[16] = 32;
+        bytes[17] = 0x20;
+        bytes.extend_from_slice(&[255, 255, 255, 255]);
+        bytes
+    }
+
+    /// Lays out a game directory holding just the effect table, the effect shader and its two
+    /// sprite textures, in the overlay directories `Assets` indexes.
+    fn particle_fixture_assets(name: &str) -> Assets {
+        let base = std::env::temp_dir().join(name);
+        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects");
+        let shaders = base.join("Data_unpacked/kdr_textures/Shaders.sys");
+        let textures = base.join("Data_unpacked/kdr_textures/textures.sys");
+        std::fs::create_dir_all(&scripts).expect("create fixture scripts dir");
+        std::fs::create_dir_all(&shaders).expect("create fixture shaders dir");
+        std::fs::create_dir_all(&textures).expect("create fixture textures dir");
+        std::fs::write(scripts.join("3DEffects.txt"), PARTICLE_TABLE).expect("write fixture table");
+        std::fs::write(shaders.join("effects.shader"), PARTICLE_SHADER)
+            .expect("write fixture shader");
+        for sprite in ["fire.tga", "smoke.tga"] {
+            std::fs::write(textures.join(sprite), one_pixel_tga()).expect("write fixture sprite");
+        }
+        Assets::new(base)
+    }
+
+    /// The whole wiring in one pass: a placement resolves to a system, the system sits at the
+    /// placement's world position, and its material carries that material's OWN blend and alpha
+    /// test rather than one shared setting.
+    #[test]
+    fn placed_particle_systems_reach_the_loader_with_their_own_material() {
+        let assets = particle_fixture_assets("kdr-particles-fixture");
+        let document = document_placing(vec![
+            effect_placement("small_flame", [1.0, 2.0, 3.0]),
+            effect_placement("heavy_smoke_1", [-4.0, 5.0, 6.0]),
+        ]);
+        let mut diagnostics = BTreeSet::new();
+
+        let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
+
+        let names: Vec<&str> = effects
+            .particles
+            .iter()
+            .map(|placed| placed.system_name.as_str())
+            .collect();
+        assert_eq!(names, ["small_flame", "heavy_smoke_1"]);
+        // Fire has no acceleration and its particles are all born at the effect's origin, so at the
+        // level clock's own zero every sprite of it sits exactly on the placement.
+        for sprite in effects.particles[0].system.sprites(0.0) {
+            assert_eq!(sprite.position, [1.0, 2.0, 3.0]);
+        }
+        assert!(effects.particles[0].system.particle_count() > 0);
+
+        let material = |placed: &PlacedParticles| &effects.particle_materials[placed.material];
+        let fire = material(&effects.particles[0]);
+        let smoke = material(&effects.particles[1]);
+        assert_eq!(fire.name, "fire");
+        assert_eq!(
+            fire.blend,
+            BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::One,
+            }
+        );
+        assert_eq!(fire.alpha_test, None);
+        assert_eq!(smoke.name, "smoke");
+        assert_eq!(
+            smoke.blend,
+            BlendMode::Blend {
+                source: BlendFactor::SrcAlpha,
+                destination: BlendFactor::InvSrcAlpha,
+            }
+        );
+        assert_eq!(smoke.alpha_test, Some(0.0), "`alphafunc gt0` on smoke only");
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    /// Two placements of the SAME system must not run in lockstep, and the same placement must
+    /// produce the same particles twice — the seed is the placement's index, deliberately, so a
+    /// capture is reproducible.
+    #[test]
+    fn two_placements_of_one_system_are_seeded_apart_but_each_is_reproducible() {
+        let assets = particle_fixture_assets("kdr-particles-seed");
+        let document = document_placing(vec![
+            effect_placement("small_flame", [0.0, 0.0, 0.0]),
+            effect_placement("small_flame", [0.0, 0.0, 0.0]),
+        ]);
+        let mut diagnostics = BTreeSet::new();
+
+        let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
+        assert_eq!(effects.particles.len(), 2);
+        // Same origin, same parameters, same clock: any difference is the seed alone.
+        assert_ne!(
+            effects.particles[0].system.sprites(0.5),
+            effects.particles[1].system.sprites(0.5)
+        );
+
+        let again = load_effects(&assets, &document, 1.0, &mut BTreeSet::new());
+        assert_eq!(effects.particles[0].system, again.particles[0].system);
+        assert_eq!(effects.particles[1].system, again.particles[1].system);
+    }
+
+    /// `system.video.effectsquality` is the one knob every system's count scales by, so it has to
+    /// reach the constructor from the level loader rather than being defaulted here.
+    #[test]
+    fn the_effects_quality_setting_reaches_the_placed_systems() {
+        let assets = particle_fixture_assets("kdr-particles-density");
+        let document = document_placing(vec![effect_placement("small_flame", [0.0; 3])]);
+
+        let full = load_effects(&assets, &document, 1.0, &mut BTreeSet::new());
+        let half = load_effects(&assets, &document, 0.5, &mut BTreeSet::new());
+
+        assert_eq!(full.particles[0].system.particle_count(), 60);
+        assert_eq!(half.particles[0].system.particle_count(), 35);
+    }
+
+    /// A row of a modelled class whose parameters do not parse is broken DATA, and is reported as
+    /// such instead of being dropped silently or counted as "not implemented".
+    #[test]
+    fn a_particle_row_missing_parameters_is_reported_rather_than_dropped_silently() {
+        let assets = particle_fixture_assets("kdr-particles-broken-row");
+        let document = document_placing(vec![effect_placement("broken_flame", [0.0; 3])]);
+        let mut diagnostics = BTreeSet::new();
+
+        let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
+
+        assert!(effects.particles.is_empty());
+        assert!(
+            diagnostics
+                .iter()
+                .any(|message| message.contains("broken_flame") && message.contains("parameters")),
+            "{diagnostics:?}"
+        );
+    }
+
+    /// The gap report is what tells us how much of the corpus still does not reach the screen. A
+    /// system this loader now builds must leave it; `light(...)` — which feeds character blob
+    /// shadows, not sprites — must stay in it.
+    #[test]
+    fn implemented_systems_leave_the_not_drawn_report_and_lights_stay_in_it() {
+        let assets = particle_fixture_assets("kdr-particles-report");
+        let document = document_placing(vec![
+            effect_placement("small_flame", [0.0; 3]),
+            effect_placement("light(128,7)", [1.0; 3]),
+            effect_placement("light(128,7)", [2.0; 3]),
+            effect_placement("blood_splash", [3.0; 3]),
+        ]);
+        let mut diagnostics = BTreeSet::new();
+
+        let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
+
+        assert_eq!(effects.particles.len(), 1);
+        let report = diagnostics
+            .iter()
+            .find(|message| message.contains("not drawn"))
+            .expect("the gap report is still emitted");
+        assert!(
+            report.starts_with("3 effect placement(s) in 2 system(s) not drawn:"),
+            "{report}"
+        );
+        assert!(report.contains("\"light(128,7)\": 2"), "{report}");
+        assert!(report.contains("\"blood_splash\": 1"), "{report}");
+        assert!(
+            !report.contains("small_flame"),
+            "a system the port now draws must leave the report: {report}"
+        );
+    }
+
+    /// Filtering by system NAME is only correct because a name resolves the same way everywhere;
+    /// this pins the rule the report depends on.
+    #[test]
+    fn undrawn_systems_drop_only_the_names_that_were_actually_built() {
+        let table = EffectTable::parse(PARTICLE_TABLE);
+        let document = document_placing(vec![effect_placement("firefly", [0.0; 3])]);
+        let built = collect_particle_systems(&document, &table, 1.0, &mut BTreeSet::new());
+        let particles = vec![PlacedParticles {
+            system_name: built[0].0.clone(),
+            system: built[0].2.clone(),
+            material: 0,
+        }];
+        let unresolved = BTreeMap::from([
+            ("firefly".to_owned(), 2),
+            ("light(128,7)".to_owned(), 15),
+            ("small_flame".to_owned(), 1),
+        ]);
+
+        let remaining = undrawn_effect_systems(unresolved, &particles);
+
+        assert_eq!(
+            remaining,
+            BTreeMap::from([
+                ("light(128,7)".to_owned(), 15),
+                ("small_flame".to_owned(), 1)
+            ]),
+            "only the built system leaves the report"
+        );
+    }
+
+    /// A level that places effects but ships no effect table must load anyway, saying so.
+    #[test]
+    fn a_missing_effect_table_is_reported_and_leaves_the_level_loadable() {
+        let assets = Assets::new(std::env::temp_dir().join("kdr-particles-no-table"));
+        let document = document_placing(vec![effect_placement("small_flame", [0.0; 3])]);
+        let mut diagnostics = BTreeSet::new();
+
+        let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
+
+        assert!(effects.particles.is_empty());
+        assert!(effects.halos.is_empty());
+        assert!(
+            diagnostics
+                .iter()
+                .any(|message| message.starts_with("no effects:")),
+            "{diagnostics:?}"
         );
     }
 }

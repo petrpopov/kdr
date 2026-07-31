@@ -32,7 +32,7 @@ use super::effect_table::EffectDef;
 /// Reproducing the ORIGINAL's exact stream would be meaningless (it depends on how many times the
 /// whole game called `rand()` beforehand), so this is not a fidelity claim -- it is the same cheap
 /// generator with an explicit, per-system seed, which keeps every test and every capture stable.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rng(u32);
 
 impl Rng {
@@ -229,7 +229,7 @@ struct Particle {
 }
 
 /// `FireEffect`, the only warm effect in the shipped set.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FireSystem {
     params: FireParams,
     origin: [f32; 3],
@@ -342,7 +342,7 @@ impl FireSystem {
 }
 
 /// `SmokeEffect` and `HeavySmokeEffect`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SmokeSystem {
     params: SmokeParams,
     origin: [f32; 3],
@@ -466,7 +466,7 @@ struct Firefly {
 }
 
 /// `FlyEffect` -- `firefly`. No births, no deaths, no colour change.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FlySystem {
     origin: [f32; 3],
     flies: Vec<Firefly>,
@@ -561,7 +561,7 @@ impl FlySystem {
 }
 
 /// A placed particle system, resolved from the effect table and ready to run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ParticleSystem {
     Fire(FireSystem),
     Smoke(SmokeSystem),
@@ -569,6 +569,21 @@ pub enum ParticleSystem {
 }
 
 impl ParticleSystem {
+    /// Whether [`Self::from_def`] models this effect class at all, without building anything.
+    ///
+    /// The effect table uses this to tell a particle row apart from the ~60 other classes in
+    /// `3DEffects.txt` before it has a placement to build one at. It is deliberately the class test
+    /// ALONE: a row of a modelled class whose parameters do not parse still counts as a particle
+    /// row, so [`Self::from_def`] returning `None` for it is reported as broken data rather than as
+    /// "not implemented".
+    #[must_use]
+    pub fn implements_class(class: &str) -> bool {
+        matches!(
+            class,
+            "FireEffect" | "SmokeEffect" | "HeavySmokeEffect" | "FlyEffect"
+        )
+    }
+
     /// Builds the system an effect definition describes, or `None` when the class is not one of the
     /// four the shipped maps place. An unsupported class stays unresolved and gets counted, rather
     /// than being silently drawn as something it is not.
@@ -863,5 +878,22 @@ mod tests {
     fn an_unsupported_effect_class_resolves_to_nothing_rather_than_a_wrong_system() {
         let grenade = def("GrenadeEffect", "smoke", &["1.0", "2.0"]);
         assert!(ParticleSystem::from_def(&grenade, [0.0; 3], 1.0, 1, 0.0).is_none());
+    }
+
+    /// `implements_class` is what the effect table filters rows with, so it must agree with
+    /// `from_def` on every shipped row -- a disagreement would either hide a system the port can
+    /// draw or promise one it cannot.
+    #[test]
+    fn the_class_predicate_agrees_with_what_from_def_actually_builds() {
+        for shipped in [small_flame(), vapour_1(), firefly()] {
+            assert!(ParticleSystem::implements_class(&shipped.class));
+            assert!(ParticleSystem::from_def(&shipped, [0.0; 3], 1.0, 1, 0.0).is_some());
+        }
+        // `HeavySmokeEffect` (`heavy_smoke_1`) is the same class as `SmokeEffect` minus three
+        // columns, and must be recognised under its own name too.
+        assert!(ParticleSystem::implements_class("HeavySmokeEffect"));
+        for other in ["HaloEffect", "SimpleHaloEffect", "MarkEffect", ""] {
+            assert!(!ParticleSystem::implements_class(other), "{other}");
+        }
     }
 }

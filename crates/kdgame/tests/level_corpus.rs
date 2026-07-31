@@ -914,3 +914,129 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
          {coloured} coloured; per-map {halo_counts:?}"
     );
 }
+
+/// The particle half of the same census: which of the corpus's effect placements resolve to a
+/// particle system this port models, per system name.
+///
+/// Pinned for the same reason the halo counts are: these numbers were measured before the loader
+/// existed, so a resolver that quietly stopped recognising a class — or started recognising one it
+/// cannot really draw — moves them.
+#[test]
+fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Assets::new(base);
+    let table = EffectTable::parse(
+        &assets
+            .effects_table_text()
+            .expect("shipped Scripts/Effects/3DEffects.txt"),
+    );
+
+    let mut per_system: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut per_material: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut maps_with_particles = 0usize;
+
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 map filename");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let document = LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: structural parse failed: {error}"));
+        let mut here = 0usize;
+        for placement in &document.effect_placements {
+            for def in table.particle_effects(&placement.system) {
+                here += 1;
+                *per_system.entry(placement.system.clone()).or_default() += 1;
+                *per_material.entry(def.material.clone()).or_default() += 1;
+            }
+        }
+        if here > 0 {
+            maps_with_particles += 1;
+        }
+    }
+
+    eprintln!(
+        "particle corpus: {maps_with_particles} maps, per-system {per_system:?}, \
+         per-material {per_material:?}"
+    );
+    // Measured over the shipped corpus: 11 particle placements in all, on 3 of the 32 maps —
+    // two orders of magnitude fewer than the 584 halos, which is worth knowing before anyone
+    // budgets a particle renderer against them.
+    assert_eq!(
+        per_system,
+        std::collections::BTreeMap::from([
+            ("firefly".to_owned(), 5),
+            ("heavy_smoke_1".to_owned(), 1),
+            ("small_flame".to_owned(), 1),
+            ("vapour_1".to_owned(), 3),
+            ("vapour_2".to_owned(), 1),
+        ]),
+        "the corpus places exactly the five systems this port models"
+    );
+    assert_eq!(maps_with_particles, 3);
+    // All five shipped materials are exercised, one per system — so none of them may be assumed to
+    // behave like another (`fire` is additive, `smoke` alpha-tests, the rest plain-blend).
+    assert_eq!(
+        per_material,
+        std::collections::BTreeMap::from([
+            ("fire".to_owned(), 1),
+            ("fire_fly".to_owned(), 5),
+            ("heavy_smoke".to_owned(), 3),
+            ("smoke".to_owned(), 1),
+            ("vapour".to_owned(), 1),
+        ])
+    );
+}
+
+/// `h_house` end to end: the map's own placements reach [`PreparedLevel`] as running systems with
+/// their materials, through the real loader rather than through the table alone.
+#[test]
+fn h_house_builds_the_particle_systems_it_places() {
+    let maps = maps_dir();
+    let base = game_dir();
+    if !maps.is_dir() || !base.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let scene = GameScene::load(assets, "h_house").expect("h_house loads");
+    let prepared = scene.prepared();
+
+    let mut per_system: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for placed in prepared.particles.iter() {
+        *per_system.entry(placed.system_name.as_str()).or_default() += 1;
+        assert!(
+            placed.system.particle_count() > 0,
+            "{}: a placed system with no particles would draw nothing",
+            placed.system_name
+        );
+        let material = &prepared.particle_materials[placed.material];
+        // Every sprite material in the shipped set is `clampmap`ped and RGBA-decoded; a zero-sized
+        // one would mean the texture silently failed to resolve.
+        assert!(material.texture.width > 0 && material.texture.height > 0);
+    }
+    assert_eq!(
+        per_system,
+        std::collections::BTreeMap::from([("firefly", 2), ("small_flame", 1)]),
+        "h_house places one small_flame and two fireflies"
+    );
+
+    let materials: BTreeSet<&str> = prepared
+        .particle_materials
+        .iter()
+        .map(|material| material.name.as_str())
+        .collect();
+    assert_eq!(
+        materials,
+        BTreeSet::from(["fire", "fire_fly"]),
+        "each system brings its own material, deduplicated by name"
+    );
+}

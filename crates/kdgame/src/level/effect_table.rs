@@ -6,13 +6,15 @@
 //! parameter block at fixed offsets in column order. This parser therefore keeps the values in
 //! source order and hands them out by index; it uses the `Name=` text for nothing but stripping.
 //!
-//! The port only builds halo systems out of this table (see [`HaloSystem`]). The other ~60
-//! systems — particles, explosions, weapon VFX — are parsed and counted so their absence is
-//! reported rather than silently invisible, but nothing is built from them.
+//! The port builds halo systems ([`HaloSystem`]) and particle systems
+//! ([`EffectTable::particle_effects`]) out of this table. The remaining systems — explosions,
+//! weapon VFX, the `light(...)` records that feed blob shadows — are parsed and counted so their
+//! absence is reported rather than silently invisible, but nothing is built from them.
 
 use std::collections::BTreeMap;
 
 use super::halo::HaloResponse;
+use super::particles::ParticleSystem;
 
 /// Column indices in the shipped table. Named here rather than inline so the layout is stated
 /// once: system name, human description (CP1251, unused), effect count (unused — the row grouping
@@ -121,6 +123,26 @@ impl EffectTable {
     pub fn halo_system(&self, system: &str) -> Option<HaloSystem> {
         self.effects(system).iter().find_map(HaloSystem::from_def)
     }
+
+    /// Every effect row of `system` that this port models as a particle system, in file order.
+    ///
+    /// Unlike [`Self::halo_system`] this returns ALL matching rows rather than the first: the
+    /// original runs every effect of a system together (a name is one authored effect, implemented
+    /// by one or more classes), and the shipped `explosion*` systems really do carry several rows.
+    /// The five systems the maps place — `small_flame`, `firefly`, `vapour_1`, `vapour_2`,
+    /// `heavy_smoke_1` — each have exactly one, so today this always yields zero or one; taking
+    /// them all is what keeps a multi-row system from being silently half-drawn.
+    ///
+    /// The caller still has to build each definition ([`super::particles::ParticleSystem::from_def`]),
+    /// because a system is only meaningful at a placement: its origin, the global effect-quality
+    /// density and its seed all come from the level, not from the table.
+    #[must_use]
+    pub fn particle_effects(&self, system: &str) -> Vec<&EffectDef> {
+        self.effects(system)
+            .iter()
+            .filter(|def| ParticleSystem::implements_class(&def.class))
+            .collect()
+    }
 }
 
 /// A halo-drawing system resolved out of the table: how it responds to distance, and the material
@@ -190,7 +212,15 @@ halo_middle\tdescription\t1\n\
 halo_new\tdescription\t1\n\
 \t\t\tSimpleHaloEffect\thalo\t\t0\tSize=0.2\n\
 firefly\tdescription\t1\n\
-\t\t\tFlyEffect\tfire_fly\t\t0\tSize=0.01\tSizeRnd=0.005\tMaxPartNum=20\n\
+\t\t\tFlyEffect\tfire_fly\t\t0\tSize=0.01\tSizeRnd=0.005\tMaxPartNum=20\tMinRadius=0.2\tRadiusRange=0.4\tMinVel=3.0, 3.0, 1.0\n\
+small_flame\tdescription\t1\n\
+\t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\tSizeBegin=0.05\tSizeRnd=0.05\tSizeRange=0.04\tLifeTime=1.8\tTurnsNum=-1\tReduceTime=3.0\n\
+two_part\tdescription\t2\n\
+\t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\tSizeBegin=0.05\tSizeRnd=0.05\tSizeRange=0.04\tLifeTime=1.8\n\
+\t\t\tHeavySmokeEffect\tsmoke\t\t0\tBirthRange=0.2\tVel=0.2,0.2, 1.3\tAccel=-0.3, -0.3, 0.1\tSizeBegin=0.1\tSizeRnd=0.2\tSizeRange=0.4\tLifeTime=5.0\tMaxPartNum=30\n\
+mixed\tdescription\t2\n\
+\t\t\tHaloEffect\thalo\t\t0\tSmallSize=0.2\tLargeSize=0.5\tNearDist=8.0\tFarDist=16.0\tNearColorFactor=1.0\tFarColorFactor=0.5\n\
+\t\t\tMarkEffect\tblackmark\t\t\tRadius=1.0\tconstmark\n\
 mark\tdescription\t1\n\
 \t\t\tMarkEffect\tblackmark,blackmark2\t\t\tRadius=1.0\tconstmark\n";
 
@@ -250,6 +280,48 @@ mark\tdescription\t1\n\
         let table = EffectTable::parse(TABLE);
         assert!(table.halo_system("no_such_system").is_none());
         assert!(table.effects("no_such_system").is_empty());
+        assert!(table.particle_effects("no_such_system").is_empty());
+    }
+
+    #[test]
+    fn a_particle_system_hands_back_the_row_its_class_and_material_come_from() {
+        let table = EffectTable::parse(TABLE);
+        let flame = table.particle_effects("small_flame");
+        assert_eq!(flame.len(), 1);
+        assert_eq!(flame[0].class, "FireEffect");
+        assert_eq!(flame[0].material, "fire");
+        assert_eq!(flame[0].param(0), Some(0.5), "VelXY, positionally");
+
+        let flies = table.particle_effects("firefly");
+        assert_eq!(flies.len(), 1);
+        assert_eq!(flies[0].material, "fire_fly");
+    }
+
+    /// A system is one authored effect implemented by one or more class rows. No shipped particle
+    /// system has more than one row today, but a multi-row one must come back whole rather than
+    /// half-drawn -- which is the difference between `particle_effects` and `halo_system`.
+    #[test]
+    fn a_multi_row_system_yields_every_particle_row_it_carries() {
+        let table = EffectTable::parse(TABLE);
+        let both = table.particle_effects("two_part");
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0].class, "FireEffect");
+        assert_eq!(both[1].class, "HeavySmokeEffect");
+        assert_eq!(both[1].material, "smoke");
+    }
+
+    /// The two resolvers are independent filters over the same rows: a halo row is not a particle
+    /// row, and a non-particle row in a system does not suppress the rest.
+    #[test]
+    fn halo_and_mark_rows_are_not_particles() {
+        let table = EffectTable::parse(TABLE);
+        assert!(table.particle_effects("halo").is_empty());
+        assert!(table.particle_effects("mark").is_empty());
+        // `mixed` carries a halo and a mark; both resolvers see only their own.
+        assert_eq!(table.effects("mixed").len(), 2);
+        assert!(table.particle_effects("mixed").is_empty());
+        assert!(table.halo_system("mixed").is_some());
+        assert!(table.halo_system("small_flame").is_none());
     }
 
     #[test]

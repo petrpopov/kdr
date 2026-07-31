@@ -9,6 +9,10 @@ use super::camera::{engine_matrix3_to_glam, Camera};
 use super::halo::HaloInstance;
 use super::halo_pass::{HaloPass, HaloPassSetup};
 use super::occlusion::OcclusionGeometry;
+use super::particle_pass::{
+    ParticleMaterialSetup, ParticlePass, ParticlePassSetup, ParticleSimulation,
+};
+use super::particles::ParticleSystem;
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
@@ -294,6 +298,16 @@ pub struct PreparedLevel {
     /// The `halo` material resolved out of `Shaders.sys/effects.shader`: the sprite texture and
     /// the blend its `blendfunc` asks for. `None` whenever [`Self::halos`] is empty.
     pub halo_material: Option<Arc<HaloMaterial>>,
+    /// The level's placed particle systems (`crate::level::particles`), empty when the map places
+    /// none. Like [`Self::halos`] these are not draw packets but live simulations: the renderer
+    /// advances each one and rebuilds its sprites every frame.
+    ///
+    /// Unlike halos, particles do NOT all share one material: the five shipped systems name five
+    /// different ones, so each system carries an index into [`Self::particle_materials`].
+    pub particles: Arc<[PlacedParticles]>,
+    /// The materials [`Self::particles`] index into, deduplicated by name. Empty whenever
+    /// [`Self::particles`] is.
+    pub particle_materials: Arc<[ParticleMaterial]>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -301,6 +315,35 @@ pub struct PreparedLevel {
 pub struct HaloMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
+}
+
+/// One placed particle system and the material its sprites draw with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedParticles {
+    /// The system's own name in `3DEffects.txt` (`small_flame`, `firefly`, ...), carried for
+    /// diagnostics and capture output; the simulation itself does not need it.
+    pub system_name: String,
+    pub system: ParticleSystem,
+    /// Index into [`PreparedLevel::particle_materials`], validated by
+    /// [`PreparedLevel::validate`].
+    pub material: usize,
+}
+
+/// One particle material out of `Shaders.sys/effects.shader`, reduced to what a sprite pass needs.
+///
+/// The five shipped ones differ in all three fields, so none of them may be assumed: `fire` is
+/// `src_alpha one` over `rgbGen vertex`, `fire_fly` is `add`, `heavy_smoke`/`vapour` are ordinary
+/// `blend` with `alphaGen vertex`, and `smoke` adds `alphafunc gt0` on top of that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParticleMaterial {
+    /// The material's name in the shader file, so the renderer can key its pipelines by something
+    /// stable and a diagnostic can say which material it means.
+    pub name: String,
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+    /// `alphaFunc`'s discard threshold, in the same "keep when `alpha > threshold`" form
+    /// [`MaterialState::alpha_test`] uses. Only `smoke` ships one.
+    pub alpha_test: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,6 +396,13 @@ pub enum GpuError {
         draw: String,
         texture: usize,
         textures: usize,
+    },
+    /// A [`PlacedParticles`] names a material with no entry in
+    /// [`PreparedLevel::particle_materials`].
+    ParticleMaterialReference {
+        system: String,
+        material: usize,
+        materials: usize,
     },
     /// A [`PreparedDraw`]'s stage list resolved to zero renderable stages -- design doc §2 requires
     /// at least one, since a draw with none has nothing for [`GpuLevel::render`] to do.
@@ -435,6 +485,14 @@ impl fmt::Display for GpuError {
                 f,
                 "draw {draw:?} references texture {texture}, only {textures} available"
             ),
+            Self::ParticleMaterialReference {
+                system,
+                material,
+                materials,
+            } => write!(
+                f,
+                "particle system {system:?} references material {material}, only {materials} available"
+            ),
             Self::NoTextureStage { piece } => {
                 write!(f, "piece {piece:?} resolved no renderable stage")
             }
@@ -505,6 +563,8 @@ impl PreparedLevel {
             lightmap: None,
             halos: Arc::from(Vec::new()),
             halo_material: None,
+            particles: Arc::from(Vec::new()),
+            particle_materials: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -614,6 +674,8 @@ impl PreparedLevel {
             lightmap: None,
             halos: Arc::from(Vec::new()),
             halo_material: None,
+            particles: Arc::from(Vec::new()),
+            particle_materials: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -642,6 +704,29 @@ impl PreparedLevel {
         validate_texture("__kdr_halo__", &material.texture)?;
         self.halos = Arc::from(instances);
         self.halo_material = Some(Arc::new(material));
+        Ok(self)
+    }
+
+    /// Attach the level's placed particle systems and the materials they draw with.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or
+    /// [`GpuError::ParticleMaterialReference`] if a system names a material that is not in
+    /// `materials`.
+    pub fn with_particles(
+        mut self,
+        systems: Vec<PlacedParticles>,
+        materials: Vec<ParticleMaterial>,
+    ) -> Result<Self, GpuError> {
+        for material in &materials {
+            validate_texture(
+                &format!("__kdr_particle__{}", material.name),
+                &material.texture,
+            )?;
+        }
+        self.particles = Arc::from(systems);
+        self.particle_materials = Arc::from(materials);
+        self.validate()?;
         Ok(self)
     }
 
@@ -697,6 +782,13 @@ impl PreparedLevel {
             self.halos = other.halos;
             self.halo_material = other.halo_material;
         }
+        // Particles are placement data too, and their material indices point into their OWN
+        // material list rather than into `textures`, so the same "the half that has them wins"
+        // rule holds -- taking both lists together would need the indices remapped.
+        if self.particles.is_empty() && !other.particles.is_empty() {
+            self.particles = other.particles;
+            self.particle_materials = other.particle_materials;
+        }
         self.validate()?;
         Ok(self)
     }
@@ -718,6 +810,18 @@ impl PreparedLevel {
         }
         for (key, texture) in self.texture_keys.iter().zip(self.textures.iter()) {
             validate_texture(key, texture)?;
+        }
+        // Checked here rather than only in `with_particles`, because `merge` and struct-update
+        // syntax can both produce a level whose systems and material list came from different
+        // halves -- an out-of-range index would then be an out-of-bounds index in the pass.
+        for placed in self.particles.iter() {
+            if placed.material >= self.particle_materials.len() {
+                return Err(GpuError::ParticleMaterialReference {
+                    system: placed.system_name.clone(),
+                    material: placed.material,
+                    materials: self.particle_materials.len(),
+                });
+            }
         }
         for draw in self.draws.iter() {
             if !draw.indices.len().is_multiple_of(3) {
@@ -1844,6 +1948,13 @@ pub struct GpuLevel {
     halo_pass: Option<HaloPass>,
     /// Identity check for [`PreparedLevel::halos`], alongside the other prepared-snapshot guards.
     prepared_halos: Arc<[HaloInstance]>,
+    /// The level's particle systems. Unlike every other pass this one owns MUTABLE state -- its own
+    /// clone of the prepared level's systems, advanced once per frame -- because
+    /// [`PreparedLevel`] is an immutable snapshot that several `GpuLevel`s may share.
+    /// `None` when the level places no particles (most of the 32 shipped maps).
+    particle_pass: Option<ParticlePass>,
+    /// Identity check for [`PreparedLevel::particles`], as for halos above.
+    prepared_particles: Arc<[PlacedParticles]>,
 }
 
 impl GpuLevel {
@@ -2067,6 +2178,39 @@ impl GpuLevel {
             )),
             _ => None,
         };
+        // Same rule as halos: built only when the level placed systems AND their materials
+        // resolved. The blend of each material goes through the shared `blend_state`, so a
+        // particle material's `blendfunc` is read exactly the way a level stage's is.
+        let particle_pass = (!prepared.particles.is_empty()).then(|| {
+            let materials: Vec<ParticleMaterialSetup<'_>> = prepared
+                .particle_materials
+                .iter()
+                .map(|material| ParticleMaterialSetup {
+                    name: &material.name,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                    alpha_test: material.alpha_test,
+                })
+                .collect();
+            ParticlePass::create(
+                frame.device,
+                frame.queue,
+                ParticlePassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    materials: &materials,
+                },
+                prepared
+                    .particles
+                    .iter()
+                    .map(|placed| ParticleSimulation {
+                        system: placed.system.clone(),
+                        material: placed.material,
+                    })
+                    .collect(),
+            )
+        });
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -2094,6 +2238,8 @@ impl GpuLevel {
             debug_lightmap: LightmapDebug::from_env(),
             halo_pass,
             prepared_halos: Arc::clone(&prepared.halos),
+            particle_pass,
+            prepared_particles: Arc::clone(&prepared.particles),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2122,6 +2268,15 @@ impl GpuLevel {
             .map(|halos| (halos.visible_count(), halos.occluder_triangles()))
     }
 
+    /// Particle systems the level placed and the sprites they produced for the last rendered frame.
+    /// `None` when the level has no particles.
+    #[must_use]
+    pub fn particle_stats(&self) -> Option<(usize, usize)> {
+        self.particle_pass
+            .as_ref()
+            .map(|particles| (particles.len(), particles.drawn_sprites()))
+    }
+
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -2141,6 +2296,7 @@ impl GpuLevel {
             || self.prepared_bounds != prepared.bounds
             || self.lightmapped != prepared.lightmap.is_some()
             || !Arc::ptr_eq(&self.prepared_halos, &prepared.halos)
+            || !Arc::ptr_eq(&self.prepared_particles, &prepared.particles)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -2246,10 +2402,27 @@ impl GpuLevel {
                 _padding: [0.0; 2],
             }),
         );
+        // Both sprite passes billboard against the same two camera axes, so they are derived once.
+        let camera_right = camera.right();
+        let camera_up = camera_right.cross(camera.forward());
         if let Some(halos) = self.halo_pass.as_mut() {
-            let right = camera.right();
-            let up = right.cross(camera.forward());
-            halos.update(frame.queue, camera.position(), right, up, clock_seconds);
+            halos.update(
+                frame.queue,
+                camera.position(),
+                camera_right,
+                camera_up,
+                clock_seconds,
+            );
+        }
+        // Particles advance on the same level clock as material animation and halos, so a capture
+        // that pins the clock gets the same particles every run.
+        if let Some(particles) = self.particle_pass.as_mut() {
+            particles.update(
+                frame.queue,
+                camera_right.into(),
+                camera_up.into(),
+                clock_seconds,
+            );
         }
         {
             let mut pass = frame
@@ -2322,6 +2495,12 @@ impl GpuLevel {
             // data was rebuilt above, before the pass began.
             if let Some(halos) = self.halo_pass.as_ref() {
                 halos.draw(&mut pass, &self.camera_bind_group);
+            }
+            // Particles after the solid geometry, for the same reason and with the same depth
+            // rules: they are blended, depth-tested and never depth-writing, so what is in front of
+            // them has to be in the depth buffer already. Their own vertices were rebuilt above.
+            if let Some(particles) = self.particle_pass.as_ref() {
+                particles.draw(&mut pass, &self.camera_bind_group);
             }
         }
         {
@@ -3441,6 +3620,72 @@ mod tests {
             Err(GpuError::TextureReference {
                 texture: 1,
                 textures: 1,
+                ..
+            })
+        ));
+    }
+
+    /// Particles ride through `merge` the way halos do -- they are placement data, not draws --
+    /// and a material index with nothing behind it is refused instead of becoming an out-of-bounds
+    /// index in the pass that will read these.
+    #[test]
+    fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
+        let empty = PreparedLevel::from_pieces(
+            Vec::<(
+                RenderPiece,
+                &str,
+                DecodedTexture,
+                [f32; 2],
+                MaterialState,
+                Floor,
+            )>::new(),
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap();
+        let system = ParticleSystem::from_def(
+            &crate::level::effect_table::EffectDef {
+                class: "FireEffect".to_owned(),
+                material: "fire".to_owned(),
+                params: ["0.5", "2.0", "0.05", "0.05", "0.04", "1.8"]
+                    .iter()
+                    .map(|value| (*value).to_owned())
+                    .collect(),
+            },
+            [0.0; 3],
+            1.0,
+            1,
+            0.0,
+        )
+        .expect("the shipped small_flame row builds");
+        let with_particles = empty
+            .clone()
+            .with_particles(
+                vec![PlacedParticles {
+                    system_name: "small_flame".to_owned(),
+                    system,
+                    material: 0,
+                }],
+                vec![ParticleMaterial {
+                    name: "fire".to_owned(),
+                    texture: DecodedTexture::checkerboard(),
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            )
+            .expect("a system pointing at a present material is valid");
+
+        // Either way round: the half carrying them wins, since level assembly attaches them once.
+        let merged = empty.clone().merge(with_particles.clone()).unwrap();
+        assert_eq!(merged.particles, with_particles.particles);
+        assert_eq!(merged.particle_materials, with_particles.particle_materials);
+
+        let mut dangling = with_particles;
+        dangling.particle_materials = Arc::from(Vec::new());
+        assert!(matches!(
+            dangling.validate(),
+            Err(GpuError::ParticleMaterialReference {
+                material: 0,
+                materials: 0,
                 ..
             })
         ));
