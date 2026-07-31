@@ -325,6 +325,10 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     // Three contrasting maps. suburbia_night/hall_temp/lift_temp are deliberately excluded: they
     // ship an absent or stub per-level .shader, so every material falls back to the checkerboard.
     // That predates the general/basis switch and is tracked in KNOWN_DIVERGENCES.md.
+    // Counts blended draws across the whole run so the opacity assertion below cannot pass
+    // vacuously: with no transparent draw anywhere, nothing would ever have written a non-opaque
+    // pixel and the gate would be green on a renderer that forwards alpha again.
+    let mut blended_draws_seen = 0usize;
     for level in ["h_house", "cityhall", "china_town"] {
         let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
         let scene = GameScene::load_from_bytes(assets.clone(), level, &bytes)
@@ -348,6 +352,26 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             .filter(|draw| is_transparent_draw(draw))
             .count();
         let opaque_draws = prepared.draws.len() - transparent_draws;
+        blended_draws_seen += transparent_draws;
+
+        // A presented level frame must be fully OPAQUE. It is an image, not a layer: the alpha
+        // left behind by blended stages is meaningless, and forwarding it to the window surface
+        // let the OS compositor mix the desktop into every blended pixel -- glass, smoke and
+        // decals washed out on screen while this very capture stayed correct, so the divergence
+        // was invisible to the whole test suite. Measured before the fix on `h_house`: 11.9% of
+        // the frame below 255, window glass at 191.
+        if let Some((index, pixel)) = pixels
+            .chunks_exact(4)
+            .enumerate()
+            .find(|(_, pixel)| pixel[3] != 255)
+        {
+            panic!(
+                "{level} {floors:?}: pixel {index} at ({}, {}) has alpha {} -- a level frame must be opaque",
+                index as u32 % WIDTH,
+                index as u32 / WIDTH,
+                pixel[3]
+            );
+        }
 
         let total = (WIDTH * HEIGHT) as usize;
         let mut covered = 0usize;
@@ -406,6 +430,11 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             distinct.len()
         );
     }
+    assert!(
+        blended_draws_seen > 0,
+        "no blended draw in any captured level -- the frame-opacity assertion above could not have \
+         failed even on a renderer that forwards the accumulated alpha to the window surface"
+    );
 }
 
 /// M2.6 determinism gate: the SAME prepared level, rendered twice with only

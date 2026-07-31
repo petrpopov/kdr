@@ -107,5 +107,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Alpha is not gamma-encoded (sRGB texture/render-target formats only curve RGB), so it always
     // passes through unchanged regardless of `apply_gamma_to_linear` (`blit.x`).
     let corrected = select(ramped, gamma_to_linear(ramped), blit.x > 0.5);
-    return vec4<f32>(corrected, sampled.a);
+    // Alpha is forced OPAQUE, not forwarded. A level frame is an opaque image; the alpha left in
+    // the intermediate target is just whatever the blended stages happened to accumulate
+    // (`h_house`: 11.9% of the frame below 255, window glass at 191). Handing that to the window
+    // surface let the OS compositor mix the DESKTOP into every blended pixel, so glass, smoke and
+    // decals washed out on screen while the identical frame captured offscreen was correct --
+    // which quietly invalidated every live-vs-offscreen comparison. `skin_ui::window` now also
+    // configures an opaque surface for an opaque window (`choose_alpha_mode`); this is the other
+    // half, and it still matters on a platform whose surface offers no `Opaque` mode.
+    return vec4<f32>(corrected, 1.0);
 }

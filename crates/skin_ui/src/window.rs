@@ -176,6 +176,46 @@ fn clamp_surface_size(device: &wgpu::Device, width: u32, height: u32) -> (u32, u
     (width.clamp(1, max), height.clamp(1, max))
 }
 
+/// Which composite alpha mode a window's surface should use, and whether the canvas must be
+/// pre-multiplied for it.
+///
+/// A **transparent** (shaped) window is the launcher's whole point: the compositor has to honour
+/// per-pixel alpha, so a blending mode is required and straight-alpha `PostMultiplied` is preferred
+/// because the canvas already stores straight alpha.
+///
+/// An **opaque** window must ask for `Opaque`, and getting this wrong is not cosmetic. The game
+/// window is opaque, but it used to be configured `PostMultiplied` anyway; the level renderer's
+/// blended stages (glass, smoke, decals) leave alpha below 1 in the framebuffer and the present
+/// blit forwards it, so the compositor mixed the DESKTOP into every such pixel. Measured on
+/// `h_house`: 11.9% of the frame carried alpha < 255 and the window glass sat at alpha 191/255 —
+/// on screen the panes washed out to flat light grey, while the identical frame captured offscreen
+/// (no compositor) was correct. That divergence made every live-vs-offscreen comparison lie.
+#[must_use]
+pub fn choose_alpha_mode(
+    transparent: bool,
+    available: &[wgpu::CompositeAlphaMode],
+) -> (wgpu::CompositeAlphaMode, bool) {
+    let has = |mode| available.contains(&mode);
+    if !transparent && has(wgpu::CompositeAlphaMode::Opaque) {
+        return (wgpu::CompositeAlphaMode::Opaque, false);
+    }
+    if has(wgpu::CompositeAlphaMode::PostMultiplied) {
+        // Straight alpha: the canvas needs no pre-multiplication.
+        return (wgpu::CompositeAlphaMode::PostMultiplied, false);
+    }
+    if has(wgpu::CompositeAlphaMode::PreMultiplied) {
+        return (wgpu::CompositeAlphaMode::PreMultiplied, true);
+    }
+    // Whatever the platform offers; transparency simply will not engage.
+    (
+        available
+            .first()
+            .copied()
+            .unwrap_or(wgpu::CompositeAlphaMode::Auto),
+        false,
+    )
+}
+
 /// The explicit recovery policy for a failed wgpu surface acquire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceErrorAction {
@@ -403,7 +443,8 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             set_macos_dock_icon(png);
         }
 
-        self.gfx = Some(create_gfx(window, w, h));
+        // The legacy shaped-window path is the launcher: always transparent.
+        self.gfx = Some(create_gfx(window, w, h, true));
         if !self.started {
             self.started = true;
             if let Some(p) = &self.win.start_sound {
@@ -478,7 +519,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
 /// Build all persistent wgpu state for a window whose presentation texture is `tex_w × tex_h`.
 /// (Extracted verbatim from the original `Driver::resumed`; the only change is that the skin
 /// dimensions become the `tex_w`/`tex_h` parameters and it returns the `Gfx` instead of storing it.)
-fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
+fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) -> Gfx {
     // ---- wgpu init (block on the async adapter/device requests) ----
     let instance = wgpu::Instance::default();
     let surface = instance
@@ -523,21 +564,11 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32) -> Gfx {
         .copied()
         .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
         .unwrap_or(caps.formats[0]);
-    // Crux of the fix: pick a composite alpha_mode so the compositor honours our alpha.
-    // Our canvas is STRAIGHT alpha → prefer PostMultiplied (no pre-multiply needed).
-    let (alpha_mode, premultiply) = if caps
-        .alpha_modes
-        .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
-    {
-        (wgpu::CompositeAlphaMode::PostMultiplied, 0u32)
-    } else if caps
-        .alpha_modes
-        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
-    {
-        (wgpu::CompositeAlphaMode::PreMultiplied, 1u32)
-    } else {
-        // Likely Opaque only → transparency won't engage; report it below.
-        (caps.alpha_modes[0], 0u32)
+    // A transparent (shaped) window needs the compositor to honour per-pixel alpha; an opaque one
+    // must NOT be composited by alpha at all. See `choose_alpha_mode`.
+    let (alpha_mode, premultiply) = {
+        let (mode, premultiply) = choose_alpha_mode(transparent, &caps.alpha_modes);
+        (mode, u32::from(premultiply))
     };
     eprintln!(
         "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
@@ -1094,6 +1125,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             window,
             self.policy.logical_canvas.0,
             self.policy.logical_canvas.1,
+            self.policy.transparent,
         ));
         self.driver.note_graphics_recreated();
         if let Some(gfx) = &self.gfx {
@@ -1255,5 +1287,60 @@ fn set_macos_dock_icon(png: &[u8]) {
         unsafe {
             NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&img));
         }
+    }
+}
+
+#[cfg(test)]
+mod alpha_mode_tests {
+    use super::choose_alpha_mode;
+    use wgpu::CompositeAlphaMode::{Auto, Opaque, PostMultiplied, PreMultiplied};
+
+    /// The regression this exists for: the game window is opaque, and composing it by alpha let the
+    /// desktop through every blended pixel of the level (glass at alpha 191/255 on `h_house`).
+    #[test]
+    fn an_opaque_window_is_never_composited_by_alpha() {
+        for available in [
+            vec![Opaque, PostMultiplied],
+            vec![PostMultiplied, Opaque],
+            vec![Opaque, PreMultiplied, PostMultiplied],
+            vec![Opaque],
+        ] {
+            assert_eq!(
+                choose_alpha_mode(false, &available),
+                (Opaque, false),
+                "{available:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_transparent_window_prefers_straight_alpha() {
+        assert_eq!(
+            choose_alpha_mode(true, &[Opaque, PreMultiplied, PostMultiplied]),
+            (PostMultiplied, false)
+        );
+    }
+
+    /// Pre-multiplied is the fallback for a shaped window, and it is the only mode that asks the
+    /// canvas to be pre-multiplied.
+    #[test]
+    fn a_transparent_window_falls_back_to_premultiplied() {
+        assert_eq!(
+            choose_alpha_mode(true, &[Opaque, PreMultiplied]),
+            (PreMultiplied, true)
+        );
+    }
+
+    /// An opaque window on a platform that does not offer `Opaque` still has to configure
+    /// something, and a shaped window on a platform with no blending mode simply will not be
+    /// transparent — neither case may panic.
+    #[test]
+    fn falls_back_to_whatever_the_platform_offers() {
+        assert_eq!(
+            choose_alpha_mode(false, &[PostMultiplied]),
+            (PostMultiplied, false)
+        );
+        assert_eq!(choose_alpha_mode(true, &[Opaque]), (Opaque, false));
+        assert_eq!(choose_alpha_mode(false, &[]), (Auto, false));
     }
 }
