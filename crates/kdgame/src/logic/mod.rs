@@ -1,0 +1,10 @@
+//! Game logic: the data-driven half of `kdgame.exe`.
+//!
+//! Almost every subsystem of the original is an interpreter of its own table, so M3 starts here:
+//! the readers for `Scripts/Logic/*.txt`, the tactical `.grid` files and the level graph. Nothing
+//! in this module renders or simulates — it turns shipped data into typed values.
+
+pub mod grid;
+pub mod levels;
+pub mod table;
+pub mod tables;

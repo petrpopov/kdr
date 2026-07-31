@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 skin_ui = { path = "../skin_ui" }
+mll_core = { path = "../mll_core" }
 open.workspace = true
 fs2 = "0.4"
 
