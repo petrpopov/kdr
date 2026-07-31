@@ -7,6 +7,7 @@
 use super::basis::BasisGeometry;
 use super::lightmap::LightmapAtlas;
 use mll_core::io::IbinStream;
+use mll_core::text::decode_cp1251;
 use std::error::Error;
 use std::fmt;
 use std::ops::Range;
@@ -71,6 +72,32 @@ pub struct ObjectPlacement {
     pub shared_mesh_index: usize,
     /// Row-vector world transform decoded from the static prefix.
     pub world: Matrix3,
+    /// The record's property strings, in archive order.
+    ///
+    /// M2 read past these because a renderer needs none of them. They are what makes an object an
+    /// object rather than scenery: `Name` is the editor identity the tactical `.grid` addresses
+    /// (`ManObjName:Door4` ↔ `Name=Door4`), and `crushtype`/`hitpoints`/`box_size` describe
+    /// behaviour. Kept verbatim — including duplicate or unknown keys — so a consumer decides what
+    /// a key means, not the reader.
+    pub properties: Vec<(String, String)>,
+}
+
+impl ObjectPlacement {
+    /// First value for a property key, or `None`. Keys are compared exactly, as the archive
+    /// spells them.
+    #[must_use]
+    pub fn property(&self, key: &str) -> Option<&str> {
+        self.properties
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The editor identity a `.grid` property block references through `ManObjName`/`HeightObjName`.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.property("Name")
+    }
 }
 
 /// A `general/floors/*/effect/*` placement: which effect system, where, and in what colour.
@@ -1125,9 +1152,13 @@ impl<'a> Parser<'a> {
                 },
             });
         }
+        let mut properties = Vec::with_capacity(property_count);
         for _ in 0..property_count {
-            read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
-            read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            let key = read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            let key = decode_cp1251(key);
+            let value =
+                read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            properties.push((key, decode_cp1251(value)));
         }
         let remainder = payload.len().saturating_sub(pos);
         // Only a leaf whose trailing bytes are exactly one index+matrix record is a renderable
@@ -1187,6 +1218,7 @@ impl<'a> Parser<'a> {
             path: path.into(),
             shared_mesh_index,
             world,
+            properties,
         }))
     }
 

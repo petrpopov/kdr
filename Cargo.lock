@@ -2118,6 +2118,7 @@ name = "startup"
 version = "0.1.0"
 dependencies = [
  "fs2",
+ "mll_core",
  "open",
  "png",
  "skin_ui",

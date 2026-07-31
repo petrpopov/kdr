@@ -1458,6 +1458,7 @@ mod tests {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,
                 world: placement_world,
+                properties: vec![],
             }],
             basis: None,
             lightmap: None,

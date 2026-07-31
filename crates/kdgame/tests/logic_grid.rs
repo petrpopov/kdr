@@ -1,0 +1,335 @@
+//! Headless real-data gate for `Models/*.grid`: all 31 shipped tactical grids parse, and the
+//! invariants the reader relies on hold on real data rather than on synthetic fixtures.
+
+use kdgame::logic::grid::Grid;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+const DEFAULT_MODELS: &str =
+    "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Models";
+
+/// 31 grids ship for 32 maps: `suburbia_night` has a `.mllev` but no `.grid`, matching its
+/// absence from `levels.txt`.
+const SHIPPED_GRIDS: usize = 31;
+
+fn models_dir() -> PathBuf {
+    std::env::var_os("KDR_MODELS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_MODELS))
+}
+
+fn grids() -> Vec<(String, Grid)> {
+    let directory = models_dir();
+    if !directory.is_dir() {
+        eprintln!(
+            "skip: KDR grid corpus unavailable ({})",
+            directory.display()
+        );
+        return Vec::new();
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("read models dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
+        })
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|path| {
+            let level = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let bytes = std::fs::read(&path).expect("read grid");
+            let grid = Grid::parse(&level, &bytes)
+                .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+            (level, grid)
+        })
+        .collect()
+}
+
+#[test]
+fn every_shipped_grid_parses_with_a_full_hex_field() {
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    assert_eq!(grids.len(), SHIPPED_GRIDS);
+    for (level, grid) in &grids {
+        assert_eq!(
+            grid.hexes.len(),
+            grid.width * grid.height,
+            "{level}: hex count must match the Size header"
+        );
+        assert!(grid.width > 0 && grid.height > 0, "{level}: empty grid");
+        assert_eq!(
+            grid.hex_size, 1.0,
+            "{level}: every shipped grid has pitch 1"
+        );
+    }
+}
+
+#[test]
+fn every_hex_property_index_resolves_to_a_block() {
+    let grids = grids();
+    for (level, grid) in &grids {
+        for (at, hex) in grid.hexes.iter().enumerate() {
+            if let Some(index) = hex.property {
+                assert!(
+                    index < grid.properties.len(),
+                    "{level}: hex {at} points at property {index} of {}",
+                    grid.properties.len()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn spawn_zones_exist_and_are_addressed_by_name() {
+    // The zone column of `Scripts/Spawn/<level>.txt` is a name; without these the spawn tables
+    // have nothing to resolve against.
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let mut without_zones: Vec<&str> = Vec::new();
+    for (level, grid) in &grids {
+        if grid.regions().is_empty() {
+            without_zones.push(level);
+        }
+    }
+    // Every shipped grid names at least one zone — including the `*_temp` stubs, whose single
+    // property block still carries one.
+    assert!(
+        without_zones.is_empty(),
+        "grids without a single named zone: {without_zones:?}"
+    );
+    let h_house = grids
+        .iter()
+        .find(|(level, _)| level == "h_house")
+        .map(|(_, grid)| grid)
+        .expect("h_house.grid ships");
+    let regions = h_house.regions();
+    assert!(regions.contains_key("player"), "h_house has a player zone");
+    assert!(
+        regions.contains_key("bartolomiu"),
+        "h_house has bartolomiu's zone, which its spawn table addresses"
+    );
+}
+
+#[test]
+fn maneuver_objects_name_mllev_placements() {
+    // `ManObjName` is how a hex knows which door blocks it: the value equals the `Name` property
+    // of an object placement in the level's `.mllev`, compared case-insensitively because the
+    // original lower-cases the grid side on read (`sub_532750`).
+    //
+    // 168 of the corpus's 2162 references (7.8%) name an object that is NOT on the map at all —
+    // whole families of them (`redhot` alone loses 17 `strlamp_*` and 12 `object*`). Those names
+    // appear nowhere in the shipped data except the `.grid` itself, so this is a level-editing
+    // leftover: the grid was baked against an older version of the map. It is harmless, because
+    // passability is already baked into the hex costs and only the *dynamic* part of a hex needs
+    // the object. The exact totals are asserted so that a reader regression — dropping the
+    // lower-casing, say, which alone doubles the dead count to 302 — fails here instead of
+    // silently unhooking doors.
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let maps = models_dir().parent().expect("maps root").join("Maps");
+    let (mut references, mut dead, mut checked) = (0usize, 0usize, 0usize);
+    for (level, grid) in &grids {
+        let path = maps.join(format!("{level}.mllev"));
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let document = kdgame::level::document::LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}.mllev must parse: {error}"));
+        let names: BTreeSet<String> = document
+            .object_placements
+            .iter()
+            .filter_map(|placement| placement.name().map(str::to_ascii_lowercase))
+            .collect();
+        let referenced: BTreeSet<String> = grid
+            .properties
+            .iter()
+            .map(|property| property.maneuver_object_name.clone())
+            .filter(|name| !name.is_empty())
+            .collect();
+        references += referenced.len();
+        dead += referenced.difference(&names).count();
+        checked += 1;
+    }
+    assert_eq!(checked, SHIPPED_GRIDS);
+    assert_eq!((references, dead), (2162, 168));
+}
+
+#[test]
+fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
+    // A door is a maneuver object whose passability changes; the shipped grids flag that with the
+    // second `DynamicManeuverability`. If this ever reads 0 everywhere, the two same-named fields
+    // have been collapsed and the port lost doors.
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let dynamic: usize = grids
+        .iter()
+        .map(|(_, grid)| {
+            grid.properties
+                .iter()
+                .filter(|property| {
+                    property.height_dynamic_maneuverability != 0
+                        && !property.maneuver_object_name.is_empty()
+                })
+                .count()
+        })
+        .sum();
+    assert!(
+        dynamic > 100,
+        "expected hundreds of dynamic maneuver objects corpus-wide, found {dynamic}"
+    );
+}
+
+/// Levels whose `.mllev` ships, i.e. the ones a transition can actually reach.
+fn shipped_levels() -> Vec<String> {
+    let maps = models_dir().parent().expect("maps root").join("Maps");
+    let mut names: Vec<String> = std::fs::read_dir(&maps)
+        .expect("read maps")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
+                .then(|| path.file_stem()?.to_str().map(str::to_owned))
+                .flatten()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+fn level_table() -> Option<kdgame::logic::levels::LevelTable> {
+    let base = models_dir().parent()?.parent()?.parent()?.to_path_buf();
+    if !base.is_dir() {
+        return None;
+    }
+    kdgame::logic::levels::LevelTable::load(&kdgame::shell::Assets::new(base)).ok()
+}
+
+#[test]
+fn joint_bits_are_the_crossing_point_numbers_the_level_table_declares() {
+    // The claim: `Joint` is a slot number as a bitmask, and a grid carries exactly the slots its
+    // `levels.txt` row occupies — `exit_N` and `entry_N` together, gaps included.
+    use kdgame::logic::transitions::CrossingPoints;
+
+    let grids = grids();
+    let Some(table) = level_table() else { return };
+    if grids.is_empty() {
+        return;
+    }
+    let mut mismatches: Vec<String> = Vec::new();
+    for (level, grid) in &grids {
+        let Some(row) = table.get(level) else {
+            continue;
+        };
+        let declared: BTreeSet<u8> = row
+            .exits
+            .iter()
+            .zip(row.entries.iter())
+            .enumerate()
+            .filter(|(_, (exit, entry))| exit.is_some() || entry.is_some())
+            .map(|(index, _)| index as u8 + 1)
+            .collect();
+        let present: BTreeSet<u8> = CrossingPoints::from_grid(grid).numbers().collect();
+        if declared != present {
+            mismatches.push(format!("{level}: table {declared:?} vs grid {present:?}"));
+        }
+    }
+    // `hall` is the sole exception, and not a real one: its grid IS `hall_temp`'s (same 47×52
+    // field), so it carries that level's five points while its own row occupies four.
+    assert_eq!(
+        mismatches,
+        ["hall: table {1, 3, 4, 5} vs grid {1, 2, 3, 4, 5}"]
+    );
+}
+
+#[test]
+fn every_shipped_transition_lands_the_party_on_real_hexes() {
+    // End to end: for each A → B the party has somewhere to appear, and that patch is big enough
+    // for a full six-character party.
+    use kdgame::logic::transitions::{arrival, CrossingPoints};
+
+    let grids = grids();
+    let Some(table) = level_table() else { return };
+    if grids.is_empty() {
+        return;
+    }
+    let points: std::collections::BTreeMap<&str, CrossingPoints> = grids
+        .iter()
+        .map(|(level, grid)| (level.as_str(), CrossingPoints::from_grid(grid)))
+        .collect();
+    let shipped = shipped_levels();
+
+    let (mut crossings, mut with_arrival, mut two_way, mut too_small) = (0, 0, 0, Vec::new());
+    let mut without_arrival: Vec<String> = Vec::new();
+    for source in &shipped {
+        let Some(row) = table.get(source) else {
+            continue;
+        };
+        for destination in row.exits.iter().flatten() {
+            if !shipped.iter().any(|name| name == destination) {
+                continue;
+            }
+            crossings += 1;
+            let Some(crossing) = arrival(&table, destination, source) else {
+                without_arrival.push(format!("{source} -> {destination}"));
+                continue;
+            };
+            with_arrival += 1;
+            if crossing.leads_back {
+                two_way += 1;
+            }
+            // Grid file names differ in case from the map names for two levels.
+            let Some((_, patch)) = points
+                .iter()
+                .find(|(level, _)| level.eq_ignore_ascii_case(destination))
+            else {
+                continue;
+            };
+            let hexes = patch.hexes(crossing.point).len();
+            if hexes < 6 {
+                too_small.push(format!(
+                    "{source} -> {destination} point {}: {hexes} hexes",
+                    crossing.point
+                ));
+            }
+        }
+    }
+    assert_eq!((crossings, with_arrival, two_way), (87, 80, 70));
+    // The ones without an arrival point are all exits OUT of the `*_temp` stub levels, whose
+    // destinations never name them back.
+    without_arrival.sort();
+    assert_eq!(
+        without_arrival,
+        [
+            "hall_temp -> club_out",
+            "hall_temp -> crossroad",
+            "hall_temp -> cybercenter",
+            "lift_temp -> bar",
+            "lift_temp -> gigamarket",
+            "lift_temp -> science",
+            "spaceport_temp -> crossroad",
+        ]
+    );
+    // Every landing patch fits a full party; the smallest in the corpus is exactly six hexes.
+    assert!(
+        too_small.is_empty(),
+        "landing patches too small: {too_small:?}"
+    );
+}
