@@ -1,1 +1,634 @@
-//! `Logic/people.txt` and `Logic/tech.txt` — who can exist. Filled in by M4.
+//! `Logic/people.txt` and `Logic/tech.txt` — the catalogue of everyone (and everything mobile)
+//! that can exist on a map: stats, skin, animation set, and the bones combat and camera code hang
+//! off of.
+//!
+//! # Measured shapes
+//!
+//! `people.txt` has **166** data records (36 columns), `tech.txt` **59** (46 columns) — measured
+//! directly against the shipped files, matching `tests/logic_tables.rs`'s own
+//! `SHIPPED_SHAPES` entries `("people", 36, 166)` and `("tech", 46, 59)`. A task brief that quotes
+//! 171/62 is describing an earlier build of the data; this reader and its gate track the shipped
+//! corpus, not that number.
+//!
+//! `people.txt` is who: soldiers, civilians, the player, and a handful of stat-free stand-ins used
+//! purely as scriptable props (`speaker`, a health-1 loudspeaker; see the bone-check note below).
+//! `tech.txt` is what moves without a skeleton of stats: turrets, drones, cars, buses, gates — it
+//! has no `animations` column at all, because 44 of its 59 rows do not name a row in
+//! `species/vehicle.txt`/`species/small_rat.txt` either (measured: only 15 do); wiring a `tech.txt`
+//! row to its animation set is therefore a `sys_name`-keyed lookup this module does not attempt —
+//! out of scope for the data layer, and not needed for the cross-reference checks below.
+//!
+//! # Why this module exists: the cross-reference checks
+//!
+//! Every field below that names another asset is checked end-to-end by the corpus gate
+//! (`tests/logic_people.rs`), not just parsed:
+//!
+//! * `animations` (people only) names a `Scripts/species/*.txt` file, read by
+//!   [`crate::model::species::Species::parse`].
+//! * `skin`/`Suit1..4`/`Scuba` (people) and `skin` (tech) name a `.SKIN` file, read by
+//!   [`crate::model::skn2::Skin::parse`].
+//! * `shot_bone` (a comma list — [`PersonInfo::shot_bones`]/[`TechInfo::shot_bones`]) and
+//!   `view_bone` name bones that must appear among that character's OWN skin's bone names
+//!   (`Skin::bone_names`) — the entire reason the three readers in this crate exist together.
+//! * `description` (both) names a key in `str_res.txt`.
+//!
+//! All four checks compare names **case-insensitively**: the original ships on a case-insensitive
+//! filesystem and this port's own asset layer matches that convention
+//! (`shell::assets::normalize_logical` lower-cases every index key and every lookup) — the same
+//! rule `tests/model_species.rs` already applies to `.SKEL` clip names. A literal-byte comparison
+//! here would report shipped files like `MechanicBot_lazy_01.SKEL` as broken references the game
+//! plays without trouble.
+//!
+//! # Data-rot facts worth knowing before writing the gate
+//!
+//! * **`description` is `-` on every one of the 166 `people.txt` rows** (measured, not just on
+//!   `player` as a task brief might suggest) and blank/`-` on all 59 `tech.txt` rows too — the
+//!   column is wired to `str_res.txt` but the shipped data never actually uses it. Kept as
+//!   `Option<String>` (not normalized to `""`) so a caller cross-checking against `str_res.txt`
+//!   still sees "no value was authored" rather than "an empty value was authored".
+//! * **Skin-name basenames collide** across the `Characters/` and `items/weapons/` subtrees for
+//!   three shipped names — `beyker`, `jack` and `stream` are both a person's own skin AND an
+//!   unrelated weapon prop's skin with the identical `sys_name`. All three are real person rows in
+//!   `people.txt` referencing themselves (`beyker.skin == "beyker"`, etc.) — a basename-only
+//!   resolver picks whichever file it finds first, which is why the gate resolves ambiguous names
+//!   by preferring a path under a `Characters/` directory (the same rule a person's *own* skin
+//!   always satisfies) rather than an arbitrary tree-walk order.
+//! * **The per-character "own skin has this bone" check fails for exactly 7 of 499 `people.txt`
+//!   bone references** (3 sys_names — `spacemarine`, `speaker`, `roby_soul` — 1 + 3 + 3 refs), and
+//!   for 22 of 106 `tech.txt` references (some because the row's `skin` itself does not exist at
+//!   all — see below). **Every one of those 29 failures is still a real bone name found SOMEWHERE
+//!   in the shipped `.SKIN` corpus** — none is a typo — so the reference is not a phantom, only a
+//!   per-model naming mismatch: `space_marine.SKIN` names its torso bone `Bip01 Spine3`, not the
+//!   `Bip01 Spine2` `spacemarine`'s row asks for, and `speaker.SKIN` is a 2-bone stub prop mesh (a
+//!   loudspeaker, `health = 1`, never fires) that was never given the humanoid `Bip01 Spine2`/
+//!   `Bip01 Head` bones its row's `shot_bone`/`view_bone` name. Reproduced, not "fixed" — see
+//!   `docs/bugs/2026-07-31-shipped-data-rot.md`.
+//! * **8 distinct `tech.txt` skin names do not exist as any shipped `.SKIN` file, under any
+//!   casing** — `city_car_1`..`city_car_4`, `city_bus_2`, `gate`, `spaceship`, `walking_death`
+//!   (16 of the 59 rows reference one of these). The asymmetry is exact: `city_bus_01`'s rows
+//!   resolve to the shipped `bus2.SKIN`, but every `city_bus_02*` row asks for `city_bus_2`, which
+//!   was never shipped.
+//!
+//! # `tech.txt`'s combined damage cells
+//!
+//! Unlike `weapons.txt`/`ammunition.txt`/`grenades.txt` (`logic/items.rs`), which split an amount
+//! and its [`DamageType`] into two separate columns, `tech.txt` packs both into ONE cell —
+//! `"80,strike"` — for `basic_damage`, `additional_damage` and `death_damage`. `basic_damage` and
+//! `additional_damage` also use the bare literal `none` (no comma at all) when a row has no
+//! secondary damage; `death_damage` never does (measured: 0 of 59 rows). [`TechDamage::parse`]
+//! handles both shapes.
+
+use super::items::DamageType;
+use super::table::{Row, Table, TableError, TableErrorKind};
+use super::tables::{load_logic_table, LogicError};
+use crate::shell::Assets;
+use std::collections::BTreeMap;
+
+/// `people.txt`'s `type` column. Measured across all 166 rows: exactly these four spellings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersonRole {
+    Hero,
+    Antihero,
+    Civilian,
+    Enemy,
+    /// A spelling not in the shipped corpus, kept rather than erroring so a modded row still
+    /// reads — mirrors [`DamageType::Unknown`]'s reasoning.
+    Unknown,
+}
+
+impl PersonRole {
+    #[must_use]
+    pub fn parse(value: &str) -> Self {
+        match value.trim() {
+            "hero" => PersonRole::Hero,
+            "antihero" => PersonRole::Antihero,
+            "civilian" => PersonRole::Civilian,
+            "enemy" => PersonRole::Enemy,
+            _ => PersonRole::Unknown,
+        }
+    }
+}
+
+/// One row of `people.txt`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PersonInfo {
+    pub sys_name: String,
+    pub name: String,
+    pub role: PersonRole,
+    pub health: i32,
+    pub strength: i32,
+    pub dexterity: i32,
+    pub reaction: i32,
+    pub accuracy: i32,
+    pub morale: i32,
+    pub wisdom: i32,
+    pub mechanics: i32,
+    pub sight_radius: i32,
+    pub sight_angle: i32,
+    pub experience: i32,
+    pub flame_res: i32,
+    pub electric_res: i32,
+    pub shock_res: i32,
+    pub base_levelup: i32,
+    pub levelup_rise: i32,
+    pub fibre: f32,
+    /// Faction name (`army`, `player`, `syndicate`, ...) — 10 distinct values shipped, kept as
+    /// plain text since nothing in this module interprets faction relationships.
+    pub force: String,
+    /// `str_res.txt` key. `-` on every one of the 166 shipped rows (measured) — see the module
+    /// doc. Kept as `Option<String>` rather than normalized to `""`, so a caller cross-checking
+    /// against `str_res.txt` can tell "nothing was authored" from "an empty value was authored".
+    pub description: Option<String>,
+    /// `Scripts/species/*.txt` reference (e.g. `scripts/species/armyuser.txt`), read by
+    /// [`crate::model::species::Species::parse`]. Never blank on the shipped corpus.
+    pub animations: String,
+    pub skin: String,
+    /// `Suit1`..`Suit4`, in that order.
+    pub suits: [String; 4],
+    /// `-`/blank on 2 of 166 rows (`tony`, `oilrill` — both heroes with no scuba outfit).
+    pub scuba: Option<String>,
+    pub danger_points: i32,
+    /// `shot_bone` is a comma list on every shipped row — usually 2 entries
+    /// (`Bip01 Spine2,Bip01 Head`, 164 of 166 rows) but `rg` (a droid) lists 3
+    /// (`Bone06,Bone07,Bone09`); split here rather than kept as one string, matching
+    /// [`crate::model::species::parse_cell`]'s convention for comma lists elsewhere in this crate.
+    pub shot_bones: Vec<String>,
+    /// Never blank on the shipped corpus (unlike `tech.txt`'s, see [`TechInfo::view_bone`]).
+    pub view_bone: String,
+    pub rank: i32,
+    pub cannot_dismiss: bool,
+    pub can_swap: bool,
+    pub can_use_scuba: bool,
+}
+
+/// `tech.txt`'s `size` column. Measured: exactly these four spellings across all 59 rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TechSize {
+    Tiny,
+    Small,
+    Large,
+    Huge,
+    /// A spelling not in the shipped corpus.
+    Unknown,
+}
+
+impl TechSize {
+    #[must_use]
+    pub fn parse(value: &str) -> Self {
+        match value.trim() {
+            "tiny" => TechSize::Tiny,
+            "small" => TechSize::Small,
+            "large" => TechSize::Large,
+            "huge" => TechSize::Huge,
+            _ => TechSize::Unknown,
+        }
+    }
+}
+
+/// `tech.txt`'s `type` column. Measured: exactly these two spellings across all 59 rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TechKind {
+    Robot,
+    Tech,
+    /// A spelling not in the shipped corpus.
+    Unknown,
+}
+
+impl TechKind {
+    #[must_use]
+    pub fn parse(value: &str) -> Self {
+        match value.trim() {
+            "robot" => TechKind::Robot,
+            "tech" => TechKind::Tech,
+            _ => TechKind::Unknown,
+        }
+    }
+}
+
+/// One of `tech.txt`'s combined `"amount,type"` damage cells — see the module doc for why this
+/// differs from `logic/items.rs`'s two-column convention.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TechDamage {
+    pub amount: i32,
+    pub damage_type: DamageType,
+}
+
+impl TechDamage {
+    /// Parses either shape the corpus uses: the bare literal `none` (no comma, `amount = 0`,
+    /// `damage_type = None`; used by `basic_damage`/`additional_damage`, never by `death_damage`),
+    /// or `"<amount>,<type>"`.
+    fn parse(row: &Row<'_>, column: &'static str) -> Result<Self, TableError> {
+        let raw = row.required(column)?.trim();
+        if raw.eq_ignore_ascii_case("none") {
+            return Ok(TechDamage {
+                amount: 0,
+                damage_type: DamageType::None,
+            });
+        }
+        let Some((amount_text, type_text)) = raw.split_once(',') else {
+            return Err(malformed(row, column, raw));
+        };
+        let amount = amount_text
+            .trim()
+            .parse()
+            .map_err(|_| malformed(row, column, raw))?;
+        Ok(TechDamage {
+            amount,
+            damage_type: DamageType::parse(type_text),
+        })
+    }
+}
+
+/// One row of `tech.txt`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TechInfo {
+    pub sys_name: String,
+    pub name: String,
+    pub size: TechSize,
+    pub kind: TechKind,
+    pub movepoints: i32,
+    pub basic_damage: TechDamage,
+    pub additional_damage: TechDamage,
+    pub death_damage: TechDamage,
+    pub death_radius: f32,
+    pub death_effect: String,
+    pub range: f32,
+    pub radius: f32,
+    pub accuracy: i32,
+    pub shots: i32,
+    pub quality: i32,
+    pub mp_shot: i32,
+    pub shells_effect: String,
+    pub fall_off: i32,
+    pub weapon_icon: String,
+    pub ammo_info: String,
+    pub skin: String,
+    pub flash_effect: String,
+    pub trace_effect: String,
+    pub hit_effect: String,
+    /// `"x;y;z"` offset text, kept unparsed — same convention as
+    /// [`crate::model::species::VehicleAnim::barrel_one`], out of this module's scope.
+    pub shell: String,
+    pub capacity: i32,
+    pub dexterity: i32,
+    pub reaction: i32,
+    pub sight_radius: i32,
+    pub sight_angle: i32,
+    pub drive: i32,
+    pub intelligence: i32,
+    /// Which damage flavour it resists best (`strike`/`energy`/`none` on the shipped corpus) —
+    /// the same [`DamageType`] `weapons.txt` uses, not a `tech.txt`-specific spelling.
+    pub armor: DamageType,
+    pub health: i32,
+    pub experience_for_kill: i32,
+    pub experience_for_hack: i32,
+    pub shot_sound: String,
+    pub move_sound: String,
+    pub lazy_sound: String,
+    pub damage_sound: String,
+    pub explode_sound: String,
+    pub engine_sound: String,
+    /// `str_res.txt` key. Blank or `-` on every one of the 59 shipped rows (measured) — see the
+    /// module doc.
+    pub description: Option<String>,
+    pub danger_points: i32,
+    /// Comma list, same convention as [`PersonInfo::shot_bones`]. Blank on 3 of 59 rows (the three
+    /// `gate_*` entries — a gate has nothing to aim from).
+    pub shot_bones: Vec<String>,
+    /// Blank on 24 of 59 rows (mostly vehicles that are driven, not aimed through a bone).
+    pub view_bone: Option<String>,
+}
+
+/// Both tables, read and typed together.
+#[derive(Debug, Clone, Default)]
+pub struct PeopleTables {
+    pub people: BTreeMap<String, PersonInfo>,
+    pub tech: BTreeMap<String, TechInfo>,
+}
+
+impl PeopleTables {
+    /// Reads and types every shipped row of `people.txt` and `tech.txt`.
+    pub fn load(assets: &Assets) -> Result<Self, LogicError> {
+        Ok(PeopleTables {
+            people: read(&load_logic_table(assets, "people")?, read_person)?,
+            tech: read(&load_logic_table(assets, "tech")?, read_tech)?,
+        })
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.people.len() + self.tech.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+fn read<T>(
+    table: &Table,
+    reader: fn(&Row<'_>) -> Result<T, TableError>,
+) -> Result<BTreeMap<String, T>, LogicError> {
+    let mut records = BTreeMap::new();
+    for row in table.rows() {
+        let key = row.required("sys_name")?.trim().to_owned();
+        records.insert(key, reader(&row)?);
+    }
+    Ok(records)
+}
+
+fn read_person(row: &Row<'_>) -> Result<PersonInfo, TableError> {
+    Ok(PersonInfo {
+        sys_name: row.required("sys_name")?.trim().to_owned(),
+        name: row.required("name")?.trim().to_owned(),
+        role: PersonRole::parse(row.required("type")?),
+        health: row.i32("health")?,
+        strength: row.i32("strength")?,
+        dexterity: row.i32("dexterity")?,
+        reaction: row.i32("reaction")?,
+        accuracy: row.i32("accuracy")?,
+        morale: row.i32("morale")?,
+        wisdom: row.i32("wisdom")?,
+        mechanics: row.i32("mechanics")?,
+        sight_radius: row.i32("sight_radius")?,
+        sight_angle: row.i32("sight_angle")?,
+        experience: row.i32("experience")?,
+        flame_res: row.i32("flame_res")?,
+        electric_res: row.i32("electric_res")?,
+        shock_res: row.i32("shock_res")?,
+        base_levelup: row.i32("base_levelup")?,
+        levelup_rise: row.i32("levelup_rise")?,
+        fibre: row.f32("fibre")?,
+        force: row.required("force")?.trim().to_owned(),
+        description: optional_text(row, "description")?,
+        animations: row.required("animations")?.trim().to_owned(),
+        skin: row.required("skin")?.trim().to_owned(),
+        suits: [
+            row.required("Suit1")?.trim().to_owned(),
+            row.required("Suit2")?.trim().to_owned(),
+            row.required("Suit3")?.trim().to_owned(),
+            row.required("Suit4")?.trim().to_owned(),
+        ],
+        scuba: optional_text(row, "Scuba")?,
+        danger_points: row.i32("danger_points")?,
+        shot_bones: split_bones(row.required("shot_bone")?),
+        view_bone: row.required("view_bone")?.trim().to_owned(),
+        rank: row.i32("rank")?,
+        cannot_dismiss: parse_flag(row.required("cannot_dismiss")?),
+        can_swap: parse_flag(row.required("can_swap")?),
+        can_use_scuba: parse_flag(row.required("can_use_scuba")?),
+    })
+}
+
+fn read_tech(row: &Row<'_>) -> Result<TechInfo, TableError> {
+    Ok(TechInfo {
+        sys_name: row.required("sys_name")?.trim().to_owned(),
+        name: row.required("name")?.trim().to_owned(),
+        size: TechSize::parse(row.required("size")?),
+        kind: TechKind::parse(row.required("type")?),
+        movepoints: row.i32("movepoints")?,
+        basic_damage: TechDamage::parse(row, "basic_damage")?,
+        additional_damage: TechDamage::parse(row, "additional_damage")?,
+        death_damage: TechDamage::parse(row, "death_damage")?,
+        death_radius: row.f32("death_radius")?,
+        death_effect: text(row, "death_effect")?,
+        range: row.f32("range")?,
+        radius: row.f32("radius")?,
+        accuracy: row.i32("accuracy")?,
+        shots: row.i32("shots")?,
+        quality: row.i32("quality")?,
+        mp_shot: row.i32("mp_shot")?,
+        shells_effect: text(row, "shells_effect")?,
+        fall_off: row.i32("fall_off")?,
+        weapon_icon: text(row, "weapon_icon")?,
+        ammo_info: text(row, "ammo_info")?,
+        skin: row.required("skin")?.trim().to_owned(),
+        flash_effect: text(row, "flash_effect")?,
+        trace_effect: text(row, "trace_effect")?,
+        hit_effect: text(row, "hit_effect")?,
+        shell: text(row, "shell")?,
+        capacity: row.i32("capacity")?,
+        dexterity: row.i32("dexterity")?,
+        reaction: row.i32("reaction")?,
+        sight_radius: row.i32("sight_radius")?,
+        sight_angle: row.i32("sight_angle")?,
+        drive: row.i32("drive")?,
+        intelligence: row.i32("intelligence")?,
+        armor: DamageType::parse(row.required("armor")?),
+        health: row.i32("health")?,
+        experience_for_kill: row.i32("expirience_for_kill")?,
+        experience_for_hack: row.i32("expirience_for_hack")?,
+        shot_sound: text(row, "shot_sound")?,
+        move_sound: text(row, "move_sound")?,
+        lazy_sound: text(row, "lazy_sound")?,
+        damage_sound: text(row, "damage_sound")?,
+        explode_sound: text(row, "explode_sound")?,
+        engine_sound: text(row, "engine_sound")?,
+        description: optional_text(row, "description")?,
+        danger_points: row.i32("danger_points")?,
+        shot_bones: split_bones(row.required("shot_bone")?),
+        view_bone: optional_text(row, "view_bone")?,
+    })
+}
+
+/// `-`/blank reads as `None`; anything else is kept trimmed. Distinct from [`text`]'s convention
+/// (which normalizes `-` to `""`): used for columns where a caller needs to tell "nothing was
+/// authored" from "an empty value was authored" (`description`, `Scuba`, `tech.txt`'s `view_bone`).
+fn optional_text(row: &Row<'_>, column: &str) -> Result<Option<String>, TableError> {
+    let value = row.required(column)?.trim();
+    Ok((!value.is_empty() && value != "-").then(|| value.to_owned()))
+}
+
+/// A text column with the `items.rs` `-` "none" convention applied (dash reads as empty), for
+/// columns this module does not otherwise distinguish "absent" from "empty" on.
+fn text(row: &Row<'_>, column: &str) -> Result<String, TableError> {
+    let value = row.required(column)?.trim();
+    Ok(if value == "-" {
+        String::new()
+    } else {
+        value.to_owned()
+    })
+}
+
+/// `yes` / blank — the only two spellings the shipped corpus uses for `cannot_dismiss`, `can_swap`
+/// and `can_use_scuba` (measured across all 166 `people.txt` rows).
+fn parse_flag(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("yes")
+}
+
+/// `shot_bone` is a literal comma list (`"Bip01 Spine2,Bip01 Head"`, occasionally 3 entries — see
+/// `rg`'s droid skeleton in the module doc); no shipped cell ever uses a `-` sentinel here (unlike
+/// `species.rs`'s clip cells), but one is still filtered defensively.
+fn split_bones(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|bone| !bone.is_empty() && *bone != "-")
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Builds a `NotANumber`-shaped error for a malformed [`TechDamage`] cell. `table` is left empty,
+/// matching `logic/items.rs`'s `percent` helper — [`Row`] does not expose its owning [`Table`]'s
+/// name, and every caller here already has the column name and raw value to report.
+fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
+    TableError {
+        table: String::new(),
+        record: Some(row.number()),
+        kind: TableErrorKind::NotANumber {
+            column: column.to_owned(),
+            value: value.to_owned(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row_of(header: &str, record: &str) -> Table {
+        Table::parse("t.txt", format!("{header}\r\n{record}\r\n").as_bytes()).expect("parse")
+    }
+
+    #[test]
+    fn person_role_covers_the_shipped_spellings() {
+        for (text, expected) in [
+            ("hero", PersonRole::Hero),
+            ("antihero", PersonRole::Antihero),
+            ("civilian", PersonRole::Civilian),
+            ("enemy", PersonRole::Enemy),
+        ] {
+            assert_eq!(PersonRole::parse(text), expected);
+        }
+        assert_eq!(PersonRole::parse("robot"), PersonRole::Unknown);
+    }
+
+    #[test]
+    fn reads_a_person_row_including_the_multi_bone_shot_list() {
+        // `rg`'s worked shape from the real table: a 3-bone shot_bone list, self-referential skin
+        // and suits, and an empty Scuba (rare but shipped: tony/oilrill do the same).
+        let table = row_of(
+            "sys_name\tname\ttype\thealth\tstrength\tdexterity\treaction\taccuracy\tmorale\t\
+wisdom\tmechanics\tsight_radius\tsight_angle\texperience\tflame_res\telectric_res\tshock_res\t\
+base_levelup\tlevelup_rise\tfibre\tforce\tdescription\tanimations\tskin\tSuit1\tSuit2\tSuit3\t\
+Suit4\tScuba\tdanger_points\tshot_bone\tview_bone\trank\tcannot_dismiss\tcan_swap\tcan_use_scuba",
+            "rg\tRG 1413\tantihero\t30\t30\t30\t0\t10\t70\t110\t0\t8\t120\t-900\t0\t0\t0\t1\t1\t\
+0.7\tgoverment\t-\tscripts/species/rg.txt\trg\trg\trg\trg\trg\t\t0\tBone06,Bone07,Bone09\t\
+Bone09\t0\t\tyes\tyes",
+        );
+        let person = read_person(&table.row(0).expect("row")).expect("person");
+        assert_eq!(person.sys_name, "rg");
+        assert_eq!(person.role, PersonRole::Antihero);
+        assert_eq!(person.experience, -900);
+        assert_eq!(person.fibre, 0.7);
+        assert_eq!(person.description, None, "the table writes '-'");
+        assert_eq!(
+            person.shot_bones,
+            ["Bone06", "Bone07", "Bone09"],
+            "a 3-bone shot list must not be truncated to 2"
+        );
+        assert_eq!(person.view_bone, "Bone09");
+        assert_eq!(person.scuba, None, "blank Scuba cell");
+        assert!(!person.cannot_dismiss);
+        assert!(person.can_swap);
+        assert!(person.can_use_scuba);
+        assert_eq!(person.suits, ["rg", "rg", "rg", "rg"]);
+    }
+
+    #[test]
+    fn reads_a_tech_row_including_the_combined_damage_cells() {
+        // guard_drone's worked shape: `none` additional damage (no comma), a comma-typed basic
+        // and death damage, and a float death_radius/range/radius.
+        let table = row_of(
+            "sys_name\tname\tsize\ttype\tmovepoints\tbasic_damage\tadditional_damage\t\
+death_damage\tdeath_radius\tdeath_effect\trange\tradius\taccuracy\tshots\tquality\tmp_shot\t\
+shells_effect\tfall_off\tweapon_icon\tammo_info\tskin\tflash_effect\ttrace_effect\thit_effect\t\
+shell\tcapacity\tdexterity\treaction\tsight_radius\tsight_angle\tdrive\tintelligence\tarmor\t\
+health\texpirience_for_kill\texpirience_for_hack\tshot_sound\tmove_sound\tlazy_sound\t\
+damage_sound\texplode_sound\tengine_sound\tdescription\tdanger_points\tshot_bone\tview_bone",
+            "guard_drone\tOh.dron\ttiny\trobot\t50\t8,strike\tnone\t12,strike\t3.3\t\
+hit_small_explosion\t12\t0.1\t70\t12\t3\t20\tshell_0_4\t0\tweapons/bot_b_gun\t-\tbot_mark_b\t\
+flash_small_flame\ttrace_line_orange\thit_small_smoke\t0.1;0.1;0.1\t0\t60\t60\t22\t270\t0\t75\t\
+strike\t80\t120\t200\ttech/mark_b_s\ttech/mark_b_m\t\ttech/guard_drone_d\t\ttech/guard_bot_e\t\
+-\t20\tBot_b_body\tBot_b_body",
+        );
+        let tech = read_tech(&table.row(0).expect("row")).expect("tech");
+        assert_eq!(tech.sys_name, "guard_drone");
+        assert_eq!(tech.size, TechSize::Tiny);
+        assert_eq!(tech.kind, TechKind::Robot);
+        assert_eq!(
+            tech.basic_damage,
+            TechDamage {
+                amount: 8,
+                damage_type: DamageType::Strike
+            }
+        );
+        assert_eq!(
+            tech.additional_damage,
+            TechDamage {
+                amount: 0,
+                damage_type: DamageType::None
+            },
+            "the bare literal 'none' must parse, not fail as a missing comma"
+        );
+        assert_eq!(
+            tech.death_damage,
+            TechDamage {
+                amount: 12,
+                damage_type: DamageType::Strike
+            }
+        );
+        assert_eq!(tech.death_radius, 3.3);
+        assert_eq!(tech.range, 12.0);
+        assert_eq!(tech.radius, 0.1);
+        assert_eq!(tech.armor, DamageType::Strike);
+        assert_eq!(tech.ammo_info, "", "a dash reads as empty, not literal '-'");
+        assert_eq!(tech.shot_bones, ["Bot_b_body"]);
+        assert_eq!(tech.view_bone, Some("Bot_b_body".to_owned()));
+    }
+
+    #[test]
+    fn tech_txt_blank_shot_and_view_bones_read_as_absent() {
+        // gate_1's worked shape: both bone columns blank (a gate has nothing to aim from).
+        let table = row_of(
+            "sys_name\tbasic_damage\tadditional_damage\tdeath_damage\tarmor\tshot_bone\t\
+view_bone",
+            "gate_1\tnone\tnone\t5,strike\tnone\t\t",
+        );
+        let row = table.row(0).expect("row");
+        assert!(split_bones(row.get("shot_bone").unwrap_or_default()).is_empty());
+        assert_eq!(optional_text(&row, "view_bone").unwrap(), None);
+    }
+
+    #[test]
+    fn a_malformed_damage_cell_without_a_comma_is_an_error() {
+        let table = row_of("sys_name\tbasic_damage", "x\tstrike");
+        let error = TechDamage::parse(&table.row(0).expect("row"), "basic_damage").unwrap_err();
+        assert_eq!(
+            error.kind,
+            TableErrorKind::NotANumber {
+                column: "basic_damage".to_owned(),
+                value: "strike".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn split_bones_drops_blank_and_dash_pieces_and_trims_whitespace() {
+        assert_eq!(
+            split_bones(" Bip01 Spine2 , Bip01 Head "),
+            ["Bip01 Spine2", "Bip01 Head"]
+        );
+        assert!(split_bones("").is_empty());
+        assert!(split_bones("-").is_empty());
+    }
+
+    #[test]
+    fn parse_flag_only_recognizes_yes() {
+        assert!(parse_flag("yes"));
+        assert!(parse_flag(" yes "));
+        assert!(!parse_flag(""));
+        assert!(!parse_flag("no"));
+    }
+}
