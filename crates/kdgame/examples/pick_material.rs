@@ -85,8 +85,16 @@ fn main() {
     let dir = (far - near).normalize();
     println!("ray from {origin:?} dir {dir:?}  (pixel {px},{py} of {width}x{height})");
 
+    // KDR_FLOORS=ground matches the capture's own ground-floor-only view. Without it the ray hits
+    // the upper storey the frame does not draw, and reports a material that is not on screen --
+    // exactly the class of wrong answer this tool exists to prevent.
+    let ground_only = matches!(std::env::var("KDR_FLOORS").as_deref(), Ok("ground"));
+
     let mut hits: Vec<(f32, usize)> = Vec::new();
     for (index, draw) in prepared.draws.iter().enumerate() {
+        if ground_only && matches!(draw.floor, kdgame::level::gpu::Floor::Numbered(n) if n > 1) {
+            continue;
+        }
         let model = Mat4::from_cols_array(&draw.model);
         for tri in draw.indices.chunks_exact(3) {
             let p = |i: u16| model.transform_point3(Vec3::from(draw.vertices[i as usize].position));

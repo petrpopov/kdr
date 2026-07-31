@@ -1,0 +1,196 @@
+//! Offscreen single-frame capture at an arbitrary pose and resolution.
+//!
+//! The corpus capture test is fixed at 640x480 and renders a whole map list; comparing against the
+//! original wants ONE frame at 800x600 -- the original's hardcoded resolution (`sub_46BCE0`) -- so
+//! crops line up one-to-one with no rescaling.
+//!
+//! Renders several frames through one `GpuLevel` because halo sprites fade in over 0.5 s: a single
+//! frame shows none of them.
+//!
+//! Usage:
+//!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
+//!       [width height] [all|ground] [gamma]
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use kdgame::level::camera::{Camera, CameraPose};
+use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
+use kdgame::level::scene::GameScene;
+use kdgame::shell::Assets;
+use skin_ui::scene::GpuFrame;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+fn device() -> (wgpu::Device, wgpu::Queue) {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .expect("device")
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    floors: FloorVisibility,
+    clocks: &[f32],
+    gamma: f32,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shoot-color"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width,
+            height,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    for (index, clock) in clocks.iter().enumerate() {
+        if index > 0 {
+            queue.submit([encoder.finish()]);
+            encoder = device.create_command_encoder(&Default::default());
+        }
+        let mut frame = GpuFrame {
+            device,
+            queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width,
+            height,
+        };
+        gpu.render(&mut frame, prepared, camera, floors, *clock, gamma)
+            .expect("render");
+    }
+
+    let padded = (width * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("shoot-readback"),
+        size: u64::from(padded) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: &color,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &buffer,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let mapped = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        let start = (row * padded) as usize;
+        pixels.extend_from_slice(&mapped[start..start + (width * 4) as usize]);
+    }
+    drop(mapped);
+    buffer.unmap();
+    pixels
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let level = args.next().expect("level");
+    let spec = args.next().expect("x,y,z,yawDeg,pitchDeg");
+    let out = PathBuf::from(args.next().expect("out.png"));
+    let width: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
+    let height: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(600);
+    let floors = match args.next().as_deref() {
+        Some("ground") => FloorVisibility::GroundOnly,
+        _ => FloorVisibility::All,
+    };
+    let gamma: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    // The final clock value. Particles animate, so the same pose at two clocks is two different
+    // frames; a measurement has to know how much of its number is that.
+    let clock: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+    let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
+    assert_eq!(parts.len(), 5, "pose is x,y,z,yawDeg,pitchDeg");
+
+    let base = PathBuf::from(
+        std::env::var("KDR_GAME_DIR")
+            .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
+    );
+    let maps = base.join("Data_unpacked/kdr_maps/Maps");
+    let assets = Rc::new(Assets::new(base));
+    let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
+    let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    let prepared = scene.prepared();
+    let camera = Camera::from_pose(
+        &prepared.bounds,
+        CameraPose {
+            position: glam::Vec3::new(parts[0], parts[1], parts[2]),
+            yaw_radians: parts[3].to_radians(),
+            pitch_radians: parts[4].to_radians(),
+        },
+    );
+    let (device, queue) = device();
+    // 0.0 observes the halos (starting their fade-in), 0.6 is past the 0.5 s fade; anything the
+    // caller asks for beyond that advances the particle systems to that instant.
+    let mut clocks = vec![0.0, 0.3, 0.6];
+    if clock > 0.6 {
+        clocks.push(clock);
+    }
+    let pixels = render(
+        &device, &queue, prepared, &camera, floors, &clocks, gamma, width, height,
+    );
+
+    let file = std::fs::File::create(&out).expect("create png");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .expect("png header")
+        .write_image_data(&pixels)
+        .expect("png data");
+    println!("wrote {} ({width}x{height})", out.display());
+}

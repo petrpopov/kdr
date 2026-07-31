@@ -1036,20 +1036,25 @@ fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
     }
 }
 
-/// A non-power-of-two 5x3 gradient: exercises `mipmap::downsample_rgba8`'s proportional-partition
-/// path (odd on both axes at different points of the chain, `5 -> 2 -> 1` and `3 -> 1`) for real,
-/// through the actual GPU upload, not just the pure-Rust unit tests in `level::mipmap`.
-fn odd_dimension_gradient_texture() -> DecodedTexture {
-    const WIDTH: usize = 5;
-    const HEIGHT: usize = 3;
-    let mut rgba = vec![0u8; WIDTH * HEIGHT * 4];
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let index = (y * WIDTH + x) * 4;
+/// A gradient of the requested size, for exercising the generated mip chain through the actual GPU
+/// upload (not just the pure-Rust unit tests in `level::mipmap`).
+///
+/// Both sizes the caller uses matter. **16x8** is the ordinary power-of-two case: the original's
+/// generator halves by rounding up, which for a power of two is the same as wgpu's `base >> level`,
+/// so the whole chain (8x4 and 4x2 -- it stops once the shorter side reaches 2, since the original
+/// never creates a level with a side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by
+/// level, through `queue.write_texture`. **5x3** is non-power-of-two, where the two
+/// halving rules disagree from the first level on, so `mip_upload_levels` stops the chain and
+/// uploads the base alone -- also a path that must not produce a wgpu validation error.
+fn gradient_texture(width: usize, height: usize) -> DecodedTexture {
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let index = (y * width + x) * 4;
             rgba[index..index + 4].copy_from_slice(&[(x * 40) as u8, (y * 60) as u8, 128, 255]);
         }
     }
-    DecodedTexture::new(WIDTH as u32, HEIGHT as u32, rgba).unwrap()
+    DecodedTexture::new(width as u32, height as u32, rgba).unwrap()
 }
 
 #[test]
@@ -1060,48 +1065,52 @@ fn generated_and_single_level_textures_both_render_without_wgpu_validation_error
     };
     let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
     let camera = test_camera(&bounds);
-    for no_mipmap in [false, true] {
-        let state = MaterialState {
-            no_mipmap,
-            ..opaque_state()
-        };
-        let prepared = PreparedLevel::from_pieces(
-            [(
-                single_quad_piece("mip-test"),
-                "mip-test",
-                odd_dimension_gradient_texture(),
-                [1.0, 1.0],
-                state,
-                Floor::Unassigned,
-            )],
-            bounds,
-        )
-        .unwrap();
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let mut gpu = create_gpu(
-            &device,
-            &queue,
-            &prepared,
-            64,
-            64,
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let image = render(
-            &device,
-            &queue,
-            &prepared,
-            &camera,
-            (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
-            &mut gpu,
-        );
-        assert!(
-            image.iter().any(|pixel| *pixel != image[0]),
-            "no_mipmap={no_mipmap}: the quad must actually render, not just clear to background"
-        );
-        assert!(
-            pollster::block_on(device.pop_error_scope()).is_none(),
-            "wgpu validation error uploading a mip chain (no_mipmap={no_mipmap})"
-        );
+    for (width, height) in [(16usize, 8usize), (5, 3)] {
+        for no_mipmap in [false, true] {
+            let state = MaterialState {
+                no_mipmap,
+                ..opaque_state()
+            };
+            let prepared = PreparedLevel::from_pieces(
+                [(
+                    single_quad_piece("mip-test"),
+                    "mip-test",
+                    gradient_texture(width, height),
+                    [1.0, 1.0],
+                    state,
+                    Floor::Unassigned,
+                )],
+                bounds,
+            )
+            .unwrap();
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let mut gpu = create_gpu(
+                &device,
+                &queue,
+                &prepared,
+                64,
+                64,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            );
+            let image = render(
+                &device,
+                &queue,
+                &prepared,
+                &camera,
+                (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb),
+                &mut gpu,
+            );
+            assert!(
+                image.iter().any(|pixel| *pixel != image[0]),
+                "{width}x{height} no_mipmap={no_mipmap}: the quad must actually render, \
+                 not just clear to background"
+            );
+            assert!(
+                pollster::block_on(device.pop_error_scope()).is_none(),
+                "wgpu validation error uploading a mip chain \
+                 ({width}x{height}, no_mipmap={no_mipmap})"
+            );
+        }
     }
 }
 

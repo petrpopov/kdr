@@ -544,9 +544,37 @@ the cube failed to close. Fixed; findings below.
     hand-written box-filter downsampler averages already gamma-encoded RGBA8 bytes directly,
     without linearizing first — consistent with M2.5's blending-space decision that this port's
     whole level-texture path stays non-sRGB/gamma-encoded end to end (the original is a
-    fixed-function D3D7 device with no linear-light stage anywhere). The downsampler uses a
-    proportional-partition box filter (not a fixed 2x2 window), so a non-power-of-two source
-    dimension still has every texel read exactly once, not silently dropped.
+    fixed-function D3D7 device with no linear-light stage anywhere).
+  - **The generator itself is now the original's, read off the disassembly (2026-07-31).** Three
+    divergences were found and fixed in `level/mipmap.rs`; all three are recon facts, checked in
+    the disassembler rather than in Hex-Rays output, and the module's own doc comment carries the
+    addresses:
+    1. **Truncation, not rounding.** `sub_4F59E0` @ `0x4F59E0` divides its four-sample accumulator
+       with a bare `shr acc, 2` (`0x004f5be4` and the three matching sites) — no `+2` bias. The
+       port previously computed `(sum + count/2) / count`. Consequence: every generated level is
+       biased ~0.5/255 darker per level than before, which is what the original produced.
+    2. **A hard 2x2 window with a duplicated edge, not a covering rectangle.** The inner counter is
+       a literal `2`; at an odd dimension the trailing column/row runs the same code with its step
+       zeroed (`0x004f5c58`, `0x004f5ca4`), so the edge texel averages with itself. Destination
+       size is `(w+1)>>1` / `(h+1)>>1` (`sub_4F5870` @ `0x4F5870`) — halving **rounds up**. The
+       port previously halved down and used a proportional partition over the full covered
+       rectangle.
+    3. **The chain stops at 2, never 1x1.** `sub_4BF530` @ `0x4BF530` writes
+       `dwMipMapCount = ceil(log2(min(w, h)))`, which counts the base level; `min(w, h) <= 1` gets
+       no mips at all (neither `DDSD_MIPMAPCOUNT` nor `DDSCAPS_MIPMAP` set). 512x512 → 9 levels,
+       256x256 → 8, 64x64 → 6, 256x64 → 6. The port previously ran down to 1x1.
+    Measured effect on the `h_house` reference frame (`shoot` example, pose `44,22,8,8,-20`,
+    800x600): mean luma 27.240 → 26.911, std 20.035 → 19.847, 27.8% of pixels changed, max change
+    11.6/255 — a small uniform darkening, no structural change. The residual "our image is softer
+    than the original by about a LOD" question is **not** explained by any of this and stays open.
+  - **Non-power-of-two textures get a shorter generated chain than the original (port
+    limitation).** The original halves by rounding up; wgpu (like every modern API) defines mip
+    level N as `max(1, base >> N)` and rejects a `write_texture` that disagrees. The two rules
+    agree for every power-of-two texture — which is all the original's D3D7 hardware could sample
+    — and diverge from the first odd dimension onward, so `gpu.rs`'s `mip_upload_levels` stops the
+    generated chain at that first divergence rather than resampling levels the original never
+    produced. A non-power-of-two texture therefore uploads fewer levels here than the original
+    created. Covered by `a_generated_chain_stops_where_it_would_stop_agreeing_with_wgpus_mip_sizes`.
   - **Shipped DDS mips preferred over generated ones.** `dds.rs`'s `decode_mip_chain` reads a DDS
     file's own embedded chain (level 0 first); `Assets::texture_rgba` attaches levels beyond 0 to
     `DecodedTexture::shipped_mips`; `gpu.rs`'s texture upload (`mip_upload_levels`) uses those
@@ -582,10 +610,12 @@ not assumed:
    impossible to under-populate a declared level count here.
 2. **The downsampler itself — verified with the exact synthetic cases the task asked for.** Added
    two unit tests to `mipmap.rs`: a fine checkerboard downsamples to flat mid-grey
-   (`a_fine_checkerboard_downsamples_to_flat_mid_grey`, exact value 128 given the box filter's
-   round-to-nearest), and a hard half-black/half-white vertical split stays a sharp split, not a
-   blur, at every generated level (`a_half_black_half_white_split_stays_a_split_not_a_blur`). Both
-   pass, alongside the pre-existing proportional-partition/rounding/full-chain tests. No bug found.
+   (`a_fine_checkerboard_downsamples_to_flat_mid_grey`, exact value 128 at the time, given the box
+   filter's round-to-nearest — since the 2026-07-31 recon fix that value is 127, the original's
+   truncating `shr acc, 2`), and a hard half-black/half-white vertical split stays a sharp split,
+   not a blur, at every generated level (`a_half_black_half_white_split_stays_a_split_not_a_blur`).
+   Both pass. No bug found *for this triage question*; the recon pass later did find three real
+   divergences in the generator (see the section above), none of which change sharpness.
 3. **Sampler configuration.** No `lod_min_clamp`/`lod_max_clamp` override (both samplers use the
    `wgpu` default `0.0..32.0`, i.e. "every level is eligible") and no LOD bias anywhere in the code.
    Anisotropic filtering was NOT enabled (`anisotropy_clamp` defaults to `1`); tried setting it to

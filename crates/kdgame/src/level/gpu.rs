@@ -2785,7 +2785,22 @@ fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Vec<MipUpload
     }
     super::mipmap::generate_mip_chain(decoded.width, decoded.height, &decoded.rgba)
         .into_iter()
-        .map(|mip| MipUploadLevel {
+        .enumerate()
+        // The generated chain halves by rounding UP, because that is what the original's own
+        // generator does (`sub_4F5870` @ `0x4F5870`); wgpu, like every modern API, defines mip
+        // level N of a texture as `max(1, base >> N)` -- rounding DOWN -- and rejects a
+        // `write_texture` whose extent does not match. The two agree for every power-of-two
+        // texture (which is all the original's D3D7 hardware could sample anyway), and diverge
+        // from the first odd dimension onward for anything else. Rather than resample the
+        // original's levels into wgpu's sizes (which would upload data the original never
+        // produced), stop the chain at that first divergence: the base level is always uploaded,
+        // and a non-power-of-two texture simply gets a shorter chain here.
+        .take_while(|(index, mip)| {
+            let shift = u32::try_from(*index + 1).unwrap_or(u32::BITS);
+            let expected = |size: u32| size.checked_shr(shift).unwrap_or(0).max(1);
+            mip.width == expected(decoded.width) && mip.height == expected(decoded.height)
+        })
+        .map(|(_, mip)| MipUploadLevel {
             width: mip.width,
             height: mip.height,
             rgba: mip.rgba,
@@ -3575,11 +3590,36 @@ mod tests {
         let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4]).unwrap();
         assert!(texture.shipped_mips.is_empty());
         let levels = mip_upload_levels(&texture, false);
-        assert_eq!(levels.len(), 2); // 4x4 -> 2x2 -> 1x1
+        // 4x4 -> 2x2, and there it stops: the original's `dwMipMapCount` is
+        // `ceil(log2(min(w, h)))` counting the base (`sub_4BF530` @ `0x4BF530`), so a 1x1 level is
+        // never created.
+        assert_eq!(levels.len(), 1);
         assert_eq!((levels[0].width, levels[0].height), (2, 2));
         assert!(levels[0].rgba.iter().all(|byte| *byte == 200));
-        assert_eq!((levels[1].width, levels[1].height), (1, 1));
-        assert!(levels[1].rgba.iter().all(|byte| *byte == 200));
+    }
+
+    /// The generated chain halves by rounding UP (the original's `sub_4F5870` @ `0x4F5870`) while
+    /// wgpu defines mip level N as `max(1, base >> N)`. For a power-of-two texture the two agree
+    /// and the whole chain uploads; for a non-power-of-two one they diverge immediately, and
+    /// `mip_upload_levels` must stop rather than hand `write_texture` an extent wgpu rejects
+    /// (which reaches the uncaptured-error handler and panics the process on the production path).
+    #[test]
+    fn a_generated_chain_stops_where_it_would_stop_agreeing_with_wgpus_mip_sizes() {
+        let power_of_two = DecodedTexture::new(16, 8, vec![200u8; 16 * 8 * 4]).unwrap();
+        let levels = mip_upload_levels(&power_of_two, false);
+        let sizes: Vec<(u32, u32)> = levels.iter().map(|l| (l.width, l.height)).collect();
+        // `min(16, 8) = 8`, so the original's count is `ceil(log2 8) = 3` levels with the base:
+        // 16x8, 8x4, 4x2. The chain bottoms out when the SHORTER side reaches 2.
+        assert_eq!(sizes, vec![(8, 4), (4, 2)]);
+        for (index, (width, height)) in sizes.iter().enumerate() {
+            let shift = index as u32 + 1;
+            assert_eq!(*width, (16u32 >> shift).max(1));
+            assert_eq!(*height, (8u32 >> shift).max(1));
+        }
+        // 5x3: the generator's first level is 3x2, wgpu's level 1 is 2x1 -- nothing is uploaded
+        // beyond the base.
+        let odd = DecodedTexture::new(5, 3, vec![200u8; 5 * 3 * 4]).unwrap();
+        assert!(mip_upload_levels(&odd, false).is_empty());
     }
 
     #[test]
