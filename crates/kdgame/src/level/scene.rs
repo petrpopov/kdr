@@ -2,7 +2,7 @@
 
 use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
-use super::camera::{Camera, CameraInput};
+use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
@@ -435,10 +435,42 @@ impl GameScene {
 
     /// Converts a direct load failure into the required Canvas error scene.
     pub fn load_node(assets: Rc<Assets>, level_name: &str) -> SceneNode {
+        Self::load_node_posed(assets, level_name, None)
+    }
+
+    /// [`Self::load_node`] plus the `-pose x,y,z,yawDeg,pitchDeg` command-line override
+    /// ([`crate::core::cli::LaunchOptions::pose`]).
+    ///
+    /// Exists so a live run can be framed identically to an offscreen capture or to a screenshot
+    /// of the original: comparing "about the same place" is what made a whole round of
+    /// window-brightness analysis measure two different surfaces.
+    pub fn load_node_posed(
+        assets: Rc<Assets>,
+        level_name: &str,
+        pose: Option<[f32; 5]>,
+    ) -> SceneNode {
         match Self::load(assets.clone(), level_name) {
-            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
+            Ok(mut scene) => {
+                if let Some(pose) = pose {
+                    scene.set_camera_pose(pose);
+                }
+                SceneNode::Gpu(Box::new(scene))
+            }
             Err(error) => Self::diagnostic_node(assets, error.to_string()),
         }
+    }
+
+    /// Frames the camera at an exact pose instead of the level bounds. Angles in DEGREES, matching
+    /// what `-pose` accepts and what `KDR_CAPTURE_POSE` already used.
+    pub fn set_camera_pose(&mut self, pose: [f32; 5]) {
+        self.camera = Camera::from_pose(
+            &self.prepared.bounds,
+            CameraPose {
+                position: glam::Vec3::new(pose[0], pose[1], pose[2]),
+                yaw_radians: pose[3].to_radians(),
+                pitch_radians: pose[4].to_radians(),
+            },
+        );
     }
 
     fn gpu_failure(&mut self, error: GpuError, frame: &mut GpuFrame<'_>) {
