@@ -103,6 +103,52 @@ fn every_overlay_position_has_the_documented_first_wins_priority() {
     }
 }
 
+/// `has_level` exists so the map-change wiring can ask "did this level ship?" on every key press
+/// without paying a read of up to 5.6 MB (`stone_park.mllev`) for the answer, so what it must not
+/// do is open the file. The observable form of that: a map deleted after the index was built still
+/// reports as present, while `level_bytes` for it now fails. Both halves are asserted, because a
+/// reimplementation in terms of `level_bytes(..).is_ok()` would pass the first half alone.
+#[test]
+fn has_level_answers_from_the_index_without_reading_the_map() {
+    let fixture = Fixture::new();
+    fixture.write("Data_unpacked/kdr_maps", "Maps/h_house.mllev", b"level");
+    let assets = Assets::new(fixture.base.clone());
+
+    assert!(assets.has_level("h_house"));
+    assert!(assets.has_level("H_House"), "the index is case-insensitive");
+    // `mutant_city` is the shape of the real case this guards: a level `levels.txt` names but
+    // whose map the game never shipped (27 of the table's 58 rows are like it).
+    assert!(!assets.has_level("mutant_city"));
+
+    fs::remove_file(
+        fixture
+            .base
+            .join("Data_unpacked/kdr_maps/Maps/h_house.mllev"),
+    )
+    .expect("remove the indexed map");
+    assert!(
+        assets.has_level("h_house"),
+        "has_level must answer from the index, not by opening the file"
+    );
+    assert!(
+        assets.level_bytes("h_house").is_err(),
+        "the file really is gone, so a reading implementation would now say no"
+    );
+}
+
+/// Names that cannot address a map at all are not maps. Shares `level_path`'s rule with
+/// `level_bytes`, so a caller cannot smuggle a traversal past the cheap check.
+#[test]
+fn has_level_rejects_names_that_cannot_address_a_map() {
+    let fixture = Fixture::new();
+    fixture.write("Data_unpacked/kdr_maps", "Maps/h_house.mllev", b"level");
+    let assets = Assets::new(fixture.base.clone());
+
+    for name in ["", "../h_house", "Maps/h_house", "a\\b"] {
+        assert!(!assets.has_level(name), "{name:?}");
+    }
+}
+
 #[test]
 fn missing_assets_are_structured_and_texture_diagnostics_are_deduplicated() {
     let fixture = Fixture::new();

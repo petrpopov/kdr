@@ -17,6 +17,9 @@ use super::shader::{
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
+use crate::logic::grid::Grid;
+use crate::logic::levels::LevelTable;
+use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -122,6 +125,23 @@ impl PressedKeys {
     }
 }
 
+/// Maps the number-row keys `1`..`8` to an `exit_N` slot (1-based, matching `LevelEntry::exits`'s
+/// own indexing). `levels.txt` never uses more than [`crate::logic::levels::SLOTS`] slots, so `9`
+/// and `0` are deliberately left unbound rather than wrapping onto an existing one.
+fn digit_exit_slot(code: KeyCode) -> Option<u8> {
+    match code {
+        KeyCode::Digit1 => Some(1),
+        KeyCode::Digit2 => Some(2),
+        KeyCode::Digit3 => Some(3),
+        KeyCode::Digit4 => Some(4),
+        KeyCode::Digit5 => Some(5),
+        KeyCode::Digit6 => Some(6),
+        KeyCode::Digit7 => Some(7),
+        KeyCode::Digit8 => Some(8),
+        _ => None,
+    }
+}
+
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
@@ -145,6 +165,11 @@ pub struct GameScene {
     /// the same way `lightmaps_enabled` above is; [`Self::set_gamma`] lets a capture/test override
     /// it, matching the pattern [`Self::set_clock_seconds`] already established.
     gamma: f32,
+    /// `-phase N` (`LaunchOptions::phase`), carried onto the scene so it is not dropped between
+    /// parsing and the M9 consumer that will read it (`context(level, phase)`,
+    /// `docs/roadmap.md`'s M9 section). Nothing in M3 reads this field back; it exists to prove the
+    /// value survives boot rather than to drive behaviour yet.
+    campaign_phase: Option<u32>,
 }
 
 struct StaticAssembly {
@@ -378,6 +403,7 @@ impl GameScene {
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
             gamma: video_config.gamma,
+            campaign_phase: None,
         })
     }
 
@@ -425,6 +451,13 @@ impl GameScene {
         &self.camera
     }
 
+    /// The `-phase N` value this scene started with, if any. No M3 code reads this back yet; see
+    /// the field's own doc comment for why it exists anyway.
+    #[must_use]
+    pub fn campaign_phase(&self) -> Option<u32> {
+        self.campaign_phase
+    }
+
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
     pub fn diagnostic_node(assets: Rc<Assets>, message: impl Into<String>) -> SceneNode {
         SceneNode::Canvas(Box::new(DiagnosticScene {
@@ -435,7 +468,7 @@ impl GameScene {
 
     /// Converts a direct load failure into the required Canvas error scene.
     pub fn load_node(assets: Rc<Assets>, level_name: &str) -> SceneNode {
-        Self::load_node_posed(assets, level_name, None)
+        Self::load_node_debug(assets, level_name, None, None, None)
     }
 
     /// [`Self::load_node`] plus the `-pose x,y,z,yawDeg,pitchDeg` command-line override
@@ -449,15 +482,53 @@ impl GameScene {
         level_name: &str,
         pose: Option<[f32; 5]>,
     ) -> SceneNode {
-        match Self::load(assets.clone(), level_name) {
-            Ok(mut scene) => {
-                if let Some(pose) = pose {
-                    scene.set_camera_pose(pose);
-                }
-                SceneNode::Gpu(Box::new(scene))
-            }
+        Self::load_node_debug(assets, level_name, pose, None, None)
+    }
+
+    /// [`Self::load_node_posed`] plus the `-entry N` and `-phase N` command-line overrides
+    /// ([`crate::core::cli::LaunchOptions::entry`], [`crate::core::cli::LaunchOptions::phase`]).
+    /// A thin `SceneNode`-wrapping shell over [`Self::load_debug`]; see that method for the actual
+    /// override logic and for a way to inspect the result in tests.
+    pub fn load_node_debug(
+        assets: Rc<Assets>,
+        level_name: &str,
+        pose: Option<[f32; 5]>,
+        entry: Option<u8>,
+        phase: Option<u32>,
+    ) -> SceneNode {
+        match Self::load_debug(assets.clone(), level_name, pose, entry, phase) {
+            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
             Err(error) => Self::diagnostic_node(assets, error.to_string()),
         }
+    }
+
+    /// [`Self::load`] plus the `-pose`/`-entry`/`-phase` debug overrides, returning the concrete
+    /// scene rather than an opaque `SceneNode` so a caller (in practice, a test) can inspect the
+    /// resulting camera and [`Self::campaign_phase`] directly. [`Self::load_node_debug`] is
+    /// exactly this wrapped for the shell.
+    ///
+    /// `pose` wins over `entry` when both are given: `-pose` is the flag that guarantees an exact
+    /// reproducible frame, `-entry` only an approximate one aimed at a crossing point.
+    pub fn load_debug(
+        assets: Rc<Assets>,
+        level_name: &str,
+        pose: Option<[f32; 5]>,
+        entry: Option<u8>,
+        phase: Option<u32>,
+    ) -> Result<Self, GameLoadError> {
+        let mut scene = Self::load(assets, level_name)?;
+        scene.campaign_phase = phase;
+        if let Some(phase) = phase {
+            eprintln!("kdr level {level_name}: -phase {phase} recorded (no consumer until M9)");
+        }
+        if let Some(pose) = pose {
+            scene.set_camera_pose(pose);
+        } else if let Some(entry) = entry {
+            if let Err(message) = scene.aim_camera_at_entry(entry) {
+                eprintln!("kdr level {level_name}: {message}");
+            }
+        }
+        Ok(scene)
     }
 
     /// Frames the camera at an exact pose instead of the level bounds. Angles in DEGREES, matching
@@ -471,6 +542,114 @@ impl GameScene {
                 pitch_radians: pose[4].to_radians(),
             },
         );
+    }
+
+    /// Aims the camera at crossing-point slot `point` (1..=8) for `-entry N`
+    /// ([`crate::core::cli::LaunchOptions::entry`]), instead of requiring the exact coordinates
+    /// `-pose` does. The slot's hexes come from `Models/<level>.grid`
+    /// (`logic::transitions::CrossingPoints`), and are framed the same way
+    /// [`Camera::from_bounds`] frames the whole level at startup, so a missing or degenerate patch
+    /// degrades to the same conservative fallback that gives a level with empty bounds.
+    ///
+    /// On any failure — no grid file, a grid that fails to parse, or a level that simply has no
+    /// such slot — this reports why and leaves the camera exactly as `load` set it, rather than
+    /// failing the whole level load over a debug convenience.
+    pub fn aim_camera_at_entry(&mut self, point: u8) -> Result<(), String> {
+        let bytes = self
+            .assets
+            .grid_bytes(&self.level_name)
+            .map_err(|error| format!("-entry {point}: cannot read grid: {error}"))?;
+        let grid = Grid::parse(&self.level_name, &bytes)
+            .map_err(|error| format!("-entry {point}: cannot parse grid: {error}"))?;
+        let crossing_points = CrossingPoints::from_grid(&grid);
+        let hexes = crossing_points.hexes(point);
+        if hexes.is_empty() {
+            return Err(format!(
+                "-entry {point}: level {:?} has no crossing point {point}",
+                self.level_name
+            ));
+        }
+        let centers: Vec<Point3> = hexes
+            .iter()
+            .map(|&index| Point3(grid.hexes[index].center))
+            .collect();
+        self.camera = Camera::from_bounds(&obb_from_points(&centers));
+        Ok(())
+    }
+
+    /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
+    /// [`digit_exit_slot`]): the M3 "only the map change" scope of level transitions, with no
+    /// party/inventory to carry across (that move is M4's, per the 2026-07-31 user decision
+    /// recorded in `HANDOFF.md`).
+    ///
+    /// Thin by design — [`crate::logic::transitions::resolve_exit`] carries every rule about what
+    /// a slot means; this only translates its answer into scene actions and a stderr line saying
+    /// what happened, matching this module's existing `-entry`/`-phase` diagnostic style. On
+    /// `ExitOutcome::Arrives`, the OLD scene is not kept around in any closure: building `next`
+    /// only borrows `self.assets`/`self.level_name` (both copied out before `self` is discarded),
+    /// and `SceneDriver::apply` (`skin_ui::scene`) drops the previous `SceneNode` outright when it
+    /// overwrites its `scene` field with the `SceneCmd::Switch` payload this method returns.
+    fn go_through_exit(&mut self, slot: u8) -> SceneCmd {
+        let table = match LevelTable::load(&self.assets) {
+            Ok(table) => table,
+            Err(error) => {
+                eprintln!(
+                    "kdr level {}: exit {slot}: cannot read levels.txt: {error}",
+                    self.level_name
+                );
+                return SceneCmd::Redraw;
+            }
+        };
+        let assets = self.assets.clone();
+        let outcome = resolve_exit(&table, &self.level_name, slot, |name| {
+            assets.has_level(name)
+        });
+        match outcome {
+            ExitOutcome::NoExit => {
+                eprintln!(
+                    "kdr level {}: exit {slot} leads nowhere; staying",
+                    self.level_name
+                );
+                SceneCmd::Redraw
+            }
+            ExitOutcome::UnshippedDestination(destination) => {
+                eprintln!(
+                    "kdr level {}: exit {slot} leads to {destination:?}, which ships no map; staying",
+                    self.level_name
+                );
+                SceneCmd::Redraw
+            }
+            ExitOutcome::Arrives {
+                destination,
+                crossing,
+            } => {
+                let from = self.level_name.clone();
+                let mut next = match GameScene::load(self.assets.clone(), &destination) {
+                    Ok(scene) => scene,
+                    Err(error) => {
+                        eprintln!(
+                            "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
+                        );
+                        return SceneCmd::Redraw;
+                    }
+                };
+                match crossing {
+                    Some(point) => match next.aim_camera_at_entry(point.point) {
+                        Ok(()) => eprintln!(
+                            "kdr level {from}: exit {slot} -> {destination:?}, landing on crossing point {} (leads_back={})",
+                            point.point, point.leads_back
+                        ),
+                        Err(error) => eprintln!(
+                            "kdr level {from}: exit {slot} -> {destination:?}: {error}"
+                        ),
+                    },
+                    None => eprintln!(
+                        "kdr level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back); camera stays at its default pose"
+                    ),
+                }
+                SceneCmd::Switch(SceneNode::Gpu(Box::new(next)))
+            }
+        }
     }
 
     fn gpu_failure(&mut self, error: GpuError, frame: &mut GpuFrame<'_>) {
@@ -1249,6 +1428,14 @@ impl GpuScene for GameScene {
                         "MainMenu",
                     ))));
                 }
+                if pressed {
+                    // M3: the number row leaves through the level's own `exit_N` slots. Free of
+                    // any other binding (WASDQE moves, R/F/Escape above are all letters), unlike
+                    // those this can switch away from the current `GameScene` entirely.
+                    if let Some(slot) = digit_exit_slot(code) {
+                        return self.go_through_exit(slot);
+                    }
+                }
                 SceneCmd::Redraw
             }
             UiEvent::MouseButton {
@@ -1401,6 +1588,9 @@ mod tests {
     use crate::level::document::{EffectPlacement, ObjectPlacement};
     use crate::level::gpu::StageSource;
     use crate::level::shader::{BlendFactor, BlendMode};
+    use skin_ui::audio::SilentPlayer;
+    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+    use std::path::PathBuf;
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
@@ -2011,6 +2201,99 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .iter()
                 .any(|message| message.starts_with("no effects:")),
             "{diagnostics:?}"
+        );
+    }
+
+    #[test]
+    fn digit_exit_slot_maps_the_number_row_and_nothing_else() {
+        assert_eq!(digit_exit_slot(KeyCode::Digit1), Some(1));
+        assert_eq!(digit_exit_slot(KeyCode::Digit8), Some(8));
+        // Digit9/Digit0 are deliberately unbound: `levels.txt` never uses more than 8 slots.
+        assert_eq!(digit_exit_slot(KeyCode::Digit9), None);
+        assert_eq!(digit_exit_slot(KeyCode::Digit0), None);
+        assert_eq!(digit_exit_slot(KeyCode::KeyW), None);
+        assert_eq!(digit_exit_slot(KeyCode::Escape), None);
+    }
+
+    /// Real-corpus gate for the M3 "only the map change" wiring
+    /// (`GameScene::go_through_exit`/`on_event`'s digit-key handling). The decision logic itself
+    /// (`resolve_exit`) has its own exhaustive corpus gate in `tests/logic_transitions.rs`; this
+    /// only has to prove the scene glue actually calls it and acts on the answer.
+    const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+
+    fn game_dir() -> PathBuf {
+        std::env::var_os("KDR_GAME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+    }
+
+    fn real_h_house() -> Option<GameScene> {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return None;
+        }
+        let assets = Rc::new(Assets::new(base));
+        Some(GameScene::load(assets, "h_house").expect("h_house must load"))
+    }
+
+    #[test]
+    fn a_slot_h_house_does_not_use_stays_on_h_house() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let pose_before = scene.camera().pose();
+        // h_house only occupies slots 1..=3 (`debug_flags.rs`'s own corpus fact); slot 4 is `none`.
+        assert!(matches!(scene.go_through_exit(4), SceneCmd::Redraw));
+        assert_eq!(
+            scene.level_name, "h_house",
+            "a `NoExit` slot must not switch levels"
+        );
+        assert_eq!(
+            scene.camera().pose(),
+            pose_before,
+            "a `NoExit` slot must not touch the camera either"
+        );
+    }
+
+    #[test]
+    fn exit_1_switches_the_scene_away_from_h_house() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // `resolve_exit`'s own corpus gate (`tests/logic_transitions.rs`) independently pins
+        // h_house's exit 1 to china_town; here the only thing under test is that the key-driven
+        // glue actually performs a scene switch rather than staying, which -- being a
+        // `SceneCmd::Switch(SceneNode::Gpu(Box<dyn GpuScene>))` -- is deliberately opaque to any
+        // further inspection from outside `GameScene` (see `go_through_exit`'s own doc comment).
+        assert!(matches!(
+            scene.go_through_exit(1),
+            SceneCmd::Switch(SceneNode::Gpu(_))
+        ));
+    }
+
+    #[test]
+    fn the_digit_keys_reach_go_through_exit_through_on_event() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let cmd = scene.on_event(
+            UiEvent::Key {
+                code: KeyCode::Digit1,
+                state: UiElementState::Pressed,
+                repeat: false,
+            },
+            &mut ctx,
+        );
+        assert!(
+            matches!(cmd, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "pressing `1` on h_house must leave through exit 1"
         );
     }
 }

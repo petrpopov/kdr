@@ -1,0 +1,212 @@
+//! Headless real-data gate for the `-entry N` and `-phase N` debug flags
+//! (`LaunchOptions::entry`/`phase`, `GameScene::aim_camera_at_entry`/`load_debug`).
+//!
+//! Uses `h_house`, which HANDOFF.md records as having exactly 3 crossing-point slots (`Joint`
+//! bits 1..=3), and `suburbia_night`, the one shipped map with an `.mllev` but no `.grid`
+//! (`logic/grid.rs`'s doc comment) -- the case where `-entry` has nothing to read at all.
+
+use kdgame::core::cli::LaunchOptions;
+use kdgame::level::scene::GameScene;
+use kdgame::logic::grid::Grid;
+use kdgame::logic::transitions::CrossingPoints;
+use kdgame::shell::Assets;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+/// `h_house.grid`, parsed straight off disk (not through `Assets`) so the expected crossing-point
+/// centroids below are computed independently of `GameScene`/`Assets::grid_bytes`.
+fn h_house_grid() -> Option<Grid> {
+    let path = game_dir().join("Data_unpacked/kdr_maps/Models/h_house.grid");
+    let bytes = std::fs::read(path).ok()?;
+    Some(Grid::parse("h_house", &bytes).expect("h_house.grid must parse"))
+}
+
+fn skip_if_corpus_unavailable() -> bool {
+    if h_house_grid().is_none() {
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            game_dir().display()
+        );
+        true
+    } else {
+        false
+    }
+}
+
+/// The AABB centroid of a crossing point's hexes, computed independently of
+/// `vis_mesh::geometry::obb_from_points` (which `aim_camera_at_entry` uses internally) so this
+/// test does not just check the production code against itself.
+fn point_centroid(grid: &Grid, point: u8) -> [f32; 3] {
+    let hexes = CrossingPoints::from_grid(grid).hexes(point).to_vec();
+    assert!(!hexes.is_empty(), "point {point} must have hexes");
+    let mut min = grid.hexes[hexes[0]].center;
+    let mut max = min;
+    for &index in &hexes[1..] {
+        let center = grid.hexes[index].center;
+        for axis in 0..3 {
+            min[axis] = min[axis].min(center[axis]);
+            max[axis] = max[axis].max(center[axis]);
+        }
+    }
+    [
+        (min[0] + max[0]) * 0.5,
+        (min[1] + max[1]) * 0.5,
+        (min[2] + max[2]) * 0.5,
+    ]
+}
+
+fn assert_aimed_at(camera: &kdgame::level::camera::Camera, center: [f32; 3], point: u8) {
+    let center = glam::Vec3::from_array(center);
+    let target_direction = (center - camera.position()).normalize();
+    assert!(
+        camera.forward().dot(target_direction) > 0.999,
+        "point {point}: forward {:?} from {:?} does not aim at centroid {center:?}",
+        camera.forward(),
+        camera.position()
+    );
+}
+
+#[test]
+fn entry_flag_aims_the_camera_at_each_of_h_houses_three_crossing_points() {
+    let Some(grid) = h_house_grid() else {
+        skip_if_corpus_unavailable();
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load(assets, "h_house").expect("h_house must load");
+
+    let mut positions = Vec::new();
+    for point in 1..=3u8 {
+        scene
+            .aim_camera_at_entry(point)
+            .unwrap_or_else(|error| panic!("point {point} must exist on h_house: {error}"));
+        assert_aimed_at(scene.camera(), point_centroid(&grid, point), point);
+        positions.push(scene.camera().position());
+    }
+    // Three genuinely different platforms must not collapse onto the same framing.
+    assert_ne!(positions[0], positions[1]);
+    assert_ne!(positions[1], positions[2]);
+    assert_ne!(positions[0], positions[2]);
+}
+
+#[test]
+fn entry_point_the_level_does_not_have_leaves_the_camera_untouched_and_names_the_point() {
+    if skip_if_corpus_unavailable() {
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load(assets, "h_house").expect("h_house must load");
+    let default_pose = scene.camera().pose();
+
+    // h_house has only slots 1..=3 (see the module doc comment).
+    let error = scene
+        .aim_camera_at_entry(4)
+        .expect_err("h_house has no crossing point 4");
+    assert!(
+        error.contains('4'),
+        "diagnostic should name the missing point: {error}"
+    );
+    assert_eq!(
+        scene.camera().pose(),
+        default_pose,
+        "a failed -entry must leave the camera exactly as `load` set it"
+    );
+}
+
+#[test]
+fn entry_flag_on_a_level_shipping_no_grid_leaves_the_camera_untouched_and_reports_why() {
+    let assets_dir = game_dir();
+    let grid_path = assets_dir.join("Data_unpacked/kdr_maps/Models/suburbia_night.grid");
+    let map_path = assets_dir.join("Data_unpacked/kdr_maps/Maps/suburbia_night.mllev");
+    if !map_path.is_file() {
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            assets_dir.display()
+        );
+        return;
+    }
+    assert!(
+        !grid_path.is_file(),
+        "suburbia_night is expected to ship no .grid; if this ever ships one, retarget this test"
+    );
+
+    let assets = Rc::new(Assets::new(assets_dir));
+    let mut scene = GameScene::load(assets, "suburbia_night").expect("suburbia_night must load");
+    let default_pose = scene.camera().pose();
+
+    let error = scene
+        .aim_camera_at_entry(1)
+        .expect_err("suburbia_night ships no grid to read a crossing point from");
+    assert!(error.contains("cannot read grid"), "{error}");
+    assert_eq!(scene.camera().pose(), default_pose);
+}
+
+#[test]
+fn load_debug_wires_the_parsed_cli_entry_flag_through_to_the_camera() {
+    let Some(grid) = h_house_grid() else {
+        skip_if_corpus_unavailable();
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let options = LaunchOptions::from_args(
+        ["-level", "h_house", "-entry", "2"]
+            .iter()
+            .map(ToString::to_string),
+    );
+    assert_eq!(options.entry, Some(2));
+
+    let scene = GameScene::load_debug(
+        assets,
+        "h_house",
+        options.pose,
+        options.entry,
+        options.phase,
+    )
+    .expect("h_house must load");
+    assert_aimed_at(scene.camera(), point_centroid(&grid, 2), 2);
+}
+
+#[test]
+fn pose_wins_over_entry_when_both_are_given() {
+    if skip_if_corpus_unavailable() {
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let pose = [1.0, 2.0, 3.0, 4.0, 5.0];
+
+    let scene = GameScene::load_debug(assets, "h_house", Some(pose), Some(2), None)
+        .expect("h_house must load");
+
+    assert_eq!(
+        scene.camera().position(),
+        glam::Vec3::new(1.0, 2.0, 3.0),
+        "-pose must win over -entry when both are given"
+    );
+}
+
+#[test]
+fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
+    if skip_if_corpus_unavailable() {
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let without_phase = GameScene::load(assets.clone(), "h_house").expect("h_house must load");
+    assert_eq!(without_phase.campaign_phase(), None);
+
+    let scene =
+        GameScene::load_debug(assets, "h_house", None, None, Some(5)).expect("h_house must load");
+    assert_eq!(scene.campaign_phase(), Some(5));
+    assert_eq!(
+        scene.camera().pose(),
+        without_phase.camera().pose(),
+        "-phase has no M9 consumer yet and must not perturb the camera"
+    );
+}

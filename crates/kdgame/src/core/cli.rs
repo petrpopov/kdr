@@ -20,6 +20,26 @@ pub struct LaunchOptions {
     /// two images. Held as raw numbers rather than a `level::camera::CameraPose` to keep `core`
     /// independent of `level`; degrees, because that is what a human types.
     pub pose: Option<[f32; 5]>,
+    /// `-entry N` — starts the level camera aimed at crossing-point slot `N` (1..=8) instead of
+    /// the default whole-level overview.
+    ///
+    /// NOT a flag of the original, and NOT `entry_N` from `Scripts/levels.txt` (that names a
+    /// *level*, this names a *slot*). It exists so a crossing point can be inspected directly:
+    /// without it, reaching one means walking the whole level as the original party would, which
+    /// defeats the point of a debug flag. `u8` because a slot is a 1-based `.grid` `Joint` bitmask
+    /// position (`logic::transitions::CrossingPoints`), which is 8 wide in every shipped map;
+    /// there is no level with a ninth slot to bound this against, so the range is asserted here
+    /// rather than imported from `logic`, keeping `core` independent of it the same way `pose`
+    /// keeps it independent of `level`. `-pose` wins if both are given, since it is the flag that
+    /// guarantees an exact reproducible frame.
+    pub entry: Option<u8>,
+    /// `-phase N` — the campaign phase to start the level in.
+    ///
+    /// NOT a flag of the original. Parsed and carried through to the level scene so it is not
+    /// silently dropped, but M3 has no consumer for it: campaign phases (`context(level, phase)`,
+    /// `PhaseAct`) are M9 work (see `docs/roadmap.md`). `u32` because nothing in the shipped data
+    /// bounds a phase number the way a crossing-point slot is bounded, so no range is enforced.
+    pub phase: Option<u32>,
 }
 
 impl LaunchOptions {
@@ -46,6 +66,8 @@ impl LaunchOptions {
                 "-load" => o.load = take_value(&mut i),
                 "-config" => o.config = take_value(&mut i),
                 "-pose" => o.pose = take_value(&mut i).as_deref().and_then(parse_pose),
+                "-entry" => o.entry = take_value(&mut i).as_deref().and_then(parse_entry),
+                "-phase" => o.phase = take_value(&mut i).as_deref().and_then(parse_phase),
                 _ => {}
             }
             i += 1;
@@ -77,6 +99,22 @@ fn parse_pose(spec: &str) -> Option<[f32; 5]> {
     (count == 5).then_some(out)
 }
 
+/// `-entry N` → a crossing-point slot 1..=8, or nothing.
+///
+/// All-or-nothing like `parse_pose`: a slot number the shipped `.grid` format cannot express is
+/// not a nearby *different* slot, it is not a slot at all, so refusing it outright beats clamping
+/// or defaulting to a slot the caller never asked for.
+fn parse_entry(spec: &str) -> Option<u8> {
+    let value: u8 = spec.trim().parse().ok()?;
+    (1..=8).contains(&value).then_some(value)
+}
+
+/// `-phase N` → a campaign phase number, or nothing. No range check: unlike a crossing-point
+/// slot, nothing in the shipped data bounds how many phases a campaign can have.
+fn parse_phase(spec: &str) -> Option<u32> {
+    spec.trim().parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +129,8 @@ mod tests {
         assert_eq!(o.level, None);
         assert_eq!(o.load, None);
         assert_eq!(o.config, None);
+        assert_eq!(o.entry, None);
+        assert_eq!(o.phase, None);
     }
     #[test]
     fn native_flags() {
@@ -152,5 +192,50 @@ mod tests {
             assert_eq!(parse(&["-pose", spec]).pose, None, "{spec:?}");
         }
         assert_eq!(parse(&["-pose"]).pose, None);
+    }
+
+    #[test]
+    fn entry_takes_a_slot_in_range() {
+        assert_eq!(parse(&["-entry", "1"]).entry, Some(1));
+        assert_eq!(parse(&["-entry", "8"]).entry, Some(8));
+        assert_eq!(parse(&["-entry", "4"]).entry, Some(4));
+    }
+
+    /// Out-of-range or non-numeric input must not become a different, nearby entry point: the
+    /// whole point of the flag is to name one exact crossing-point slot.
+    #[test]
+    fn entry_rejects_anything_outside_the_slot_range() {
+        for spec in [
+            "0",   // below the range
+            "9",   // above the widest shipped Joint bitmask
+            "-1",  // negative
+            "1.5", // not an integer
+            "one", // not a number
+            "",    // empty
+        ] {
+            assert_eq!(parse(&["-entry", spec]).entry, None, "{spec:?}");
+        }
+        assert_eq!(parse(&["-entry"]).entry, None);
+    }
+
+    #[test]
+    fn phase_takes_a_number() {
+        assert_eq!(parse(&["-phase", "3"]).phase, Some(3));
+        assert_eq!(parse(&["-phase", "0"]).phase, Some(0));
+    }
+
+    #[test]
+    fn phase_rejects_non_numeric_input() {
+        for spec in ["three", "-1", "1.5", ""] {
+            assert_eq!(parse(&["-phase", spec]).phase, None, "{spec:?}");
+        }
+        assert_eq!(parse(&["-phase"]).phase, None);
+    }
+
+    #[test]
+    fn entry_and_phase_coexist_with_pose_and_each_other() {
+        let o = parse(&["-level", "h_house", "-entry", "2", "-phase", "5"]);
+        assert_eq!(o.entry, Some(2));
+        assert_eq!(o.phase, Some(5));
     }
 }

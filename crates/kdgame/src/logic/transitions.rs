@@ -123,6 +123,66 @@ pub fn departure(table: &LevelTable, level: &str, to: &str) -> Option<u8> {
         .map(|index| index as u8 + 1)
 }
 
+/// The outcome of leaving `level` through exit slot `slot` (1..=8) — pure decision logic, with no
+/// scene or GPU dependency, so a caller (in practice `GameScene`'s key handler) only has to
+/// translate one of these variants into an action rather than re-deriving the rules itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExitOutcome {
+    /// The slot names no destination: `levels.txt` says `none` for it, the slot number is outside
+    /// `1..=8`, or `level` has no row in the table at all. Not an error — most levels only use a
+    /// handful of their eight slots.
+    NoExit,
+    /// `exit_N` names a real row of `levels.txt`, but that row's map ships no `.mllev`. Measured
+    /// over the corpus (`logic_transitions.rs`'s gate), this is the dead *Power of Law: Missions*
+    /// campaign (27 of the table's 58 rows) — and it turns out NONE of the 87 exits out of a
+    /// shipped, playable level ever reaches it; every dead-campaign exit originates from another
+    /// dead-campaign row. So this variant exists for robustness against future/modded data rather
+    /// than anything the shipped corpus exercises, and the caller must not fail the level over
+    /// it: nothing loads, and play stays on `level`.
+    UnshippedDestination(String),
+    /// The exit leads to a level that ships a `.mllev`. `crossing` is `None` for the shipped
+    /// one-way crossings — the destination declares no `entry_N` naming `level` at all (7 of the
+    /// corpus's 87 shipped-to-shipped exits, all out of the `*_temp`/`reactor` stubs) — in which
+    /// case the destination still loads, just with the camera left at whatever pose `GameScene`'s
+    /// own default (`Camera::from_bounds`) gives it.
+    Arrives {
+        destination: String,
+        crossing: Option<Crossing>,
+    },
+}
+
+/// Resolves "I'm on `level`, I take exit `slot`" into where that actually goes, composing
+/// [`LevelEntry::exits`] with [`arrival`] the same way a caller would otherwise have to by hand at
+/// every call site.
+///
+/// `is_shipped` decides whether a named destination has playable data. The production caller
+/// passes something like `|name| assets.level_bytes(name).is_ok()`; a test passes a closure over a
+/// small fixed set. Taking a predicate rather than a materialized list (contrast
+/// [`LevelTable::playable`]'s `available: &[String]`) means resolving one exit never has to pay
+/// for a directory scan just to answer one membership question.
+#[must_use]
+pub fn resolve_exit(
+    table: &LevelTable,
+    level: &str,
+    slot: u8,
+    is_shipped: impl Fn(&str) -> bool,
+) -> ExitOutcome {
+    let Some(source) = table.get(level) else {
+        return ExitOutcome::NoExit;
+    };
+    let in_range = slot.checked_sub(1).map(usize::from).filter(|&i| i < SLOTS);
+    let Some(destination) = in_range.and_then(|index| source.exits[index].as_deref()) else {
+        return ExitOutcome::NoExit;
+    };
+    if !is_shipped(destination) {
+        return ExitOutcome::UnshippedDestination(destination.to_owned());
+    }
+    ExitOutcome::Arrives {
+        destination: destination.to_owned(),
+        crossing: arrival(table, destination, level),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +331,135 @@ SideName:\r\nBirthFlags:0x0\r\nSubjName:\r\nSubjName:\r\nSubjName:\r\nSubjName:\
                 .leads_back
         );
         assert_eq!(departure(&table, "hall_temp", "hall"), Some(1));
+    }
+
+    /// `resolve_exit`'s `is_shipped` closures below always accept `china_town`/`h_house` and
+    /// reject `mutant_city`, mirroring `LevelTable::playable`'s corpus fact that the unshipped
+    /// Power of Law rows are named but absent.
+    fn only_ships(names: &'static [&'static str]) -> impl Fn(&str) -> bool {
+        move |name| names.contains(&name)
+    }
+
+    #[test]
+    fn a_none_slot_resolves_to_no_exit() {
+        let table = table(&[level_row(
+            "h_house",
+            [
+                ("china_town", "china_town"),
+                ("none", "none"),
+                ("none", "none"),
+            ],
+        )]);
+        assert_eq!(
+            resolve_exit(&table, "h_house", 2, only_ships(&["china_town"])),
+            ExitOutcome::NoExit
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_slot_resolves_to_no_exit() {
+        let table = table(&[level_row(
+            "h_house",
+            [
+                ("china_town", "china_town"),
+                ("none", "none"),
+                ("none", "none"),
+            ],
+        )]);
+        // Slots are 1..=8; 0 and 9 are both outside that range rather than wrapping into slot 1.
+        assert_eq!(
+            resolve_exit(&table, "h_house", 0, only_ships(&["china_town"])),
+            ExitOutcome::NoExit
+        );
+        assert_eq!(
+            resolve_exit(&table, "h_house", 9, only_ships(&["china_town"])),
+            ExitOutcome::NoExit
+        );
+    }
+
+    #[test]
+    fn a_level_absent_from_the_table_resolves_to_no_exit() {
+        let table = table(&[level_row(
+            "h_house",
+            [
+                ("china_town", "china_town"),
+                ("none", "none"),
+                ("none", "none"),
+            ],
+        )]);
+        assert_eq!(
+            resolve_exit(&table, "not_a_level", 1, only_ships(&["china_town"])),
+            ExitOutcome::NoExit
+        );
+    }
+
+    #[test]
+    fn an_exit_into_unshipped_data_is_reported_and_not_an_arrival() {
+        let table = table(&[level_row(
+            "h_house",
+            [("mutant_city", "none"), ("none", "none"), ("none", "none")],
+        )]);
+        assert_eq!(
+            resolve_exit(&table, "h_house", 1, only_ships(&["h_house"])),
+            ExitOutcome::UnshippedDestination("mutant_city".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_two_way_exit_arrives_with_a_crossing_that_leads_back() {
+        let table = table(&[
+            level_row(
+                "h_house",
+                [
+                    ("china_town", "china_town"),
+                    ("none", "none"),
+                    ("none", "none"),
+                ],
+            ),
+            level_row(
+                "china_town",
+                [
+                    ("freezone", "freezone"),
+                    ("h_house", "h_house"),
+                    ("none", "none"),
+                ],
+            ),
+        ]);
+        let outcome = resolve_exit(&table, "h_house", 1, only_ships(&["h_house", "china_town"]));
+        assert_eq!(
+            outcome,
+            ExitOutcome::Arrives {
+                destination: "china_town".to_owned(),
+                crossing: Some(Crossing {
+                    point: 2,
+                    leads_back: true,
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn an_exit_whose_destination_declares_no_entry_arrives_with_no_crossing() {
+        // lift_temp -> bar: `bar` never names `lift_temp` in any entry_N (module doc, the shipped
+        // `*_temp` stub pattern), so there is nowhere on `bar` to aim the camera at, even though
+        // the map itself loads fine.
+        let table = table(&[
+            level_row(
+                "lift_temp",
+                [("bar", "none"), ("none", "none"), ("none", "none")],
+            ),
+            level_row(
+                "bar",
+                [("none", "none"), ("none", "none"), ("none", "none")],
+            ),
+        ]);
+        let outcome = resolve_exit(&table, "lift_temp", 1, only_ships(&["lift_temp", "bar"]));
+        assert_eq!(
+            outcome,
+            ExitOutcome::Arrives {
+                destination: "bar".to_owned(),
+                crossing: None,
+            }
+        );
     }
 }

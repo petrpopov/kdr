@@ -177,6 +177,35 @@ impl Assets {
         self.read_logical(&logical)
     }
 
+    /// Whether `Maps/<name>.mllev` is one of the shipped maps, answered from the startup index
+    /// without touching the disk.
+    ///
+    /// Exists because the map-change wiring (`crate::level::scene::GameScene::go_through_exit`)
+    /// has to ask this of a transition's destination on every key press, and the shipped maps run
+    /// to 5.6 MB (`stone_park.mllev`): answering it as `level_bytes(name).is_ok()` reads the whole
+    /// map into a buffer only to drop it, and then reads the same file a second time on the load
+    /// that immediately follows.
+    ///
+    /// The index is the source of truth for what the game shipped. A map deleted after the index
+    /// was built therefore still reports as present, and the attempt to enter it fails through the
+    /// load's own error path -- which is the right place for it, rather than being silently
+    /// reclassified as a level the game never shipped.
+    #[must_use]
+    pub fn has_level(&self, name: &str) -> bool {
+        level_path(name, "Maps", "mllev")
+            .ok()
+            .and_then(|logical| self.indexed_path(&logical))
+            .is_some()
+    }
+
+    /// Loads `Models/<name>.grid` from the first matching overlay. Used by `-entry N`
+    /// (`GameScene::aim_camera_at_entry`) to locate a crossing point's hexes without a separate
+    /// asset-resolution path of its own.
+    pub fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
+        let logical = level_path(name, "Models", "grid")?;
+        self.read_logical(&logical)
+    }
+
     /// Loads raw shader bytes so the shader parser can skip CP1251 comments safely.
     pub fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Shaders", "shader")?;
