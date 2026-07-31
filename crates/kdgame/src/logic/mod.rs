@@ -11,6 +11,8 @@ pub mod items;
 pub mod levels;
 pub mod objects;
 pub mod params;
+pub mod people;
+pub mod spawn;
 pub mod table;
 pub mod tables;
 pub mod things;
