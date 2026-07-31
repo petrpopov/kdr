@@ -75,10 +75,12 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
     }
 }
 
-fn route_scene(assets: Rc<Assets>, route: &Route) -> SceneNode {
+fn route_scene(assets: Rc<Assets>, route: &Route, pose: Option<[f32; 5]>) -> SceneNode {
     match route {
         Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
-        Route::IntoGame(GameRoute::DirectLevel(level)) => GameScene::load_node(assets, level),
+        Route::IntoGame(GameRoute::DirectLevel(level)) => {
+            GameScene::load_node_posed(assets, level, pose)
+        }
         Route::IntoGame(GameRoute::DeferredLoad(save)) => {
             GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
         }
@@ -100,7 +102,7 @@ pub fn run() -> i32 {
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     let initial = if plan.films.is_empty() {
-        route_scene(assets.clone(), &plan.route)
+        route_scene(assets.clone(), &plan.route, options.pose)
     } else {
         let sources: Vec<Box<dyn FrameSource>> = plan
             .films
@@ -111,20 +113,21 @@ pub fn run() -> i32 {
             })
             .collect();
         if sources.is_empty() {
-            route_scene(assets.clone(), &plan.route)
+            route_scene(assets.clone(), &plan.route, options.pose)
         } else {
             match &plan.route {
                 Route::IntoGame(GameRoute::DirectLevel(level)) => {
                     let assets = assets.clone();
                     let level = level.clone();
+                    let pose = options.pose;
                     SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
                         sources,
-                        move || GameScene::load_node(assets, &level),
+                        move || GameScene::load_node_posed(assets, &level, pose),
                     )))
                 }
                 _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
                     sources,
-                    route_scene(assets.clone(), &plan.route),
+                    route_scene(assets.clone(), &plan.route, options.pose),
                 ))),
             }
         }
