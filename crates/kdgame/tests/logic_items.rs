@@ -278,3 +278,129 @@ fn the_grid_reaches_its_objects_through_the_object_table() {
     assert_eq!(door.hitpoints, Some(99));
     assert!(door.is_destructible());
 }
+
+#[test]
+fn all_five_item_tables_type_every_shipped_row() {
+    use kdgame::logic::items::ItemTables;
+
+    let Some(assets) = assets() else { return };
+    let tables = ItemTables::load(&assets).expect("item tables must type-check");
+    assert_eq!(
+        (
+            tables.weapons.len(),
+            tables.ammunition.len(),
+            tables.armors.len(),
+            tables.equipment.len(),
+            tables.grenades.len(),
+        ),
+        (49, 61, 13, 50, 9)
+    );
+
+    // A worked row, read through the real CP1251 bytes.
+    let du = tables.weapons.get("du").expect("weapons.txt lists `du`");
+    assert_eq!(du.common.name, "Дамский угодник");
+    assert_eq!(du.basic_accuracy_percent, 60);
+    assert!(du.barrel.is_some() && du.shell.is_some());
+}
+
+#[test]
+fn the_item_namespaces_overlap_in_exactly_one_place() {
+    // `ItemTables::kind_of` returns a single kind, so every overlap is a name it answers
+    // ambiguously. There is exactly one, and it is deliberate content: `fiery_grenade` is both a
+    // thrown grenade and a round of ammunition.
+    use kdgame::logic::items::ItemTables;
+
+    let Some(assets) = assets() else { return };
+    let tables = ItemTables::load(&assets).expect("load");
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut collisions: Vec<&str> = Vec::new();
+    let names = tables
+        .weapons
+        .keys()
+        .chain(tables.ammunition.keys())
+        .chain(tables.armors.keys())
+        .chain(tables.equipment.keys())
+        .chain(tables.grenades.keys());
+    for name in names {
+        if !seen.insert(name.as_str()) {
+            collisions.push(name.as_str());
+        }
+    }
+    assert_eq!(collisions, ["fiery_grenade"]);
+}
+
+#[test]
+fn every_item_an_item_set_hands_out_resolves_to_a_typed_record() {
+    // The end of the item chain: a set names an item, and the item tables say what it is. Keys
+    // (`key(old_key)`) have no table of their own — they exist only as names — so they are the
+    // one expected miss.
+    use kdgame::logic::items::ItemTables;
+    use kdgame::logic::things::ThingSpec;
+
+    let Some(assets) = assets() else { return };
+    let tables = ItemTables::load(&assets).expect("load");
+    let sets = ItemSets::load(&assets).expect("item_sets");
+
+    let (mut resolved, mut unresolved) = (0usize, Vec::new());
+    for set in sets.iter() {
+        for item in &set.script.items {
+            let name = match item {
+                ThingSpec::Key(_) | ThingSpec::Money(_) | ThingSpec::Info { .. } => continue,
+                ThingSpec::Implant(name)
+                | ThingSpec::Camera(name)
+                | ThingSpec::Shield(name)
+                | ThingSpec::Scanner(name)
+                | ThingSpec::Grenade(name)
+                | ThingSpec::Armor(name) => name.as_str(),
+                ThingSpec::Weapon { name, .. }
+                | ThingSpec::Ammo { name, .. }
+                | ThingSpec::Medikit { name, .. } => name.as_str(),
+            };
+            // A set may nest another set by name; that is resolved elsewhere.
+            if sets.get(name).is_some() {
+                continue;
+            }
+            match tables.kind_of(name) {
+                Some(_) => resolved += 1,
+                None => unresolved.push(format!("{} -> {name}", set.name)),
+            }
+        }
+    }
+    assert_eq!(
+        resolved, 225,
+        "items handed out by sets and resolved to a table record"
+    );
+    unresolved.sort();
+    unresolved.dedup();
+    // The same two authoring slips the reference test records, and nothing else.
+    assert_eq!(
+        unresolved,
+        [
+            "henric_specialist_normal -> henric_specialist",
+            "hustav44_normal -> hustav44",
+        ]
+    );
+}
+
+#[test]
+fn every_weapon_has_ammunition_of_its_caliber() {
+    // A weapon whose caliber no round matches could never be loaded.
+    use kdgame::logic::items::ItemTables;
+
+    let Some(assets) = assets() else { return };
+    let tables = ItemTables::load(&assets).expect("load");
+    let mut orphans: Vec<&str> = Vec::new();
+    for weapon in tables.weapons.values() {
+        let has_ammo = tables
+            .ammunition
+            .values()
+            .any(|ammo| (ammo.caliber - weapon.caliber).abs() < 1e-6);
+        if !has_ammo {
+            orphans.push(weapon.common.sys_name.as_str());
+        }
+    }
+    assert!(
+        orphans.is_empty(),
+        "weapons with no ammunition: {orphans:?}"
+    );
+}

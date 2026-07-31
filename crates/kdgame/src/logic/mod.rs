@@ -6,6 +6,7 @@
 
 pub mod grid;
 pub mod item_sets;
+pub mod items;
 pub mod levels;
 pub mod objects;
 pub mod params;
