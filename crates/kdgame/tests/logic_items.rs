@@ -175,3 +175,106 @@ fn container_capacity_and_skill_checks_read_as_numbers() {
     );
     assert!(heaviest >= 90, "heaviest container capacity was {heaviest}");
 }
+
+#[test]
+fn every_use_caption_resolves_to_a_str_res_key() {
+    // `use=uo_maindoor` is not a behaviour selector: it is the caption key the UI looks up. If a
+    // value had no string, the object would be usable but nameless on screen.
+    use kdgame::logic::objects::LevelObjects;
+
+    let Some(assets) = assets() else { return };
+    let strings: BTreeSet<String> = load_logic_table(&assets, "str_res")
+        .expect("str_res")
+        .rows()
+        .filter_map(|row| row.get("sys_name").map(str::to_owned))
+        .collect();
+
+    let (mut usable, mut missing) = (0usize, Vec::new());
+    for (level, document) in documents(&assets) {
+        for object in LevelObjects::from_document(&document).iter() {
+            let Some(label) = &object.use_label else {
+                continue;
+            };
+            usable += 1;
+            if !strings.contains(label) {
+                missing.push(format!("{level}: use({label})"));
+            }
+        }
+    }
+    assert_eq!(usable, 544, "usable objects corpus-wide");
+    missing.sort();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "captions with no str_res key: {missing:?}"
+    );
+}
+
+#[test]
+fn locked_objects_name_a_key_item_that_some_item_set_hands_out() {
+    // `usekey=old_key` must match a `key(old_key)` somewhere, or the door can never be opened.
+    use kdgame::logic::objects::LevelObjects;
+    use kdgame::logic::things::ThingSpec;
+
+    let Some(assets) = assets() else { return };
+    let sets = ItemSets::load(&assets).expect("item_sets");
+    let keys: BTreeSet<&str> = sets
+        .iter()
+        .flat_map(|set| set.script.items.iter())
+        .filter_map(|item| match item {
+            ThingSpec::Key(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+
+    let (mut locked, mut unobtainable) = (0usize, Vec::new());
+    for (level, document) in documents(&assets) {
+        for object in LevelObjects::from_document(&document).iter() {
+            let Some(key) = &object.use_key else { continue };
+            locked += 1;
+            if !keys.contains(key.as_str()) {
+                unobtainable.push(format!("{level}: usekey({key})"));
+            }
+        }
+    }
+    assert_eq!(locked, 46);
+    unobtainable.sort();
+    unobtainable.dedup();
+    // One shipped lock is unopenable by key: `science`'s gate wants `sc_vorota_key`, which no
+    // item set contains and no act `give`s. It is asserted by name so a reader regression that
+    // loses keys shows up as a longer list, not as a silently plausible one.
+    assert_eq!(unobtainable, ["science: usekey(sc_vorota_key)"]);
+}
+
+#[test]
+fn the_grid_reaches_its_objects_through_the_object_table() {
+    // End-to-end: a `.grid` property block names an object, and that object resolves to a placed
+    // `.mllev` object with behaviour. `h_house`'s Door4 is the worked example.
+    use kdgame::logic::grid::Grid;
+    use kdgame::logic::objects::LevelObjects;
+
+    let Some(assets) = assets() else { return };
+    let maps = assets.base.join("Data_unpacked/kdr_maps");
+    let bytes = std::fs::read(maps.join("Maps/h_house.mllev")).expect("h_house.mllev");
+    let document = LevelDocument::parse("h_house", &bytes).expect("parse");
+    let objects = LevelObjects::from_document(&document);
+    let grid_bytes = std::fs::read(maps.join("Models/h_house.grid")).expect("h_house.grid");
+    let grid = Grid::parse("h_house", &grid_bytes).expect("parse grid");
+
+    let door_block = grid
+        .properties
+        .iter()
+        .find(|property| property.maneuver_object_name == "door4")
+        .expect("h_house.grid references door4");
+    assert_ne!(
+        door_block.height_dynamic_maneuverability, 0,
+        "a door's passability is dynamic"
+    );
+
+    let door = objects
+        .by_name(&door_block.maneuver_object_name)
+        .next()
+        .expect("door4 is placed on the map");
+    assert_eq!(door.hitpoints, Some(99));
+    assert!(door.is_destructible());
+}
