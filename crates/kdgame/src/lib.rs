@@ -6,6 +6,7 @@
 pub mod core;
 pub mod level;
 pub mod logic;
+pub mod model;
 pub mod shell;
 
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
