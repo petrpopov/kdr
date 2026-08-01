@@ -14,6 +14,7 @@
 | [2026-07-30-recon-graph-gamma-atlas-sky.md](2026-07-30-recon-graph-gamma-atlas-sky.md) | recon-граф и цвет | весь `kdgame.exe` в графе, гамма-рампа, атлас снизу вверх и BGR, оси скайбокса |
 | [2026-07-31-effects-lighting-and-mipmaps.md](2026-07-31-effects-lighting-and-mipmaps.md) | эффекты и освещение | halo, частицы, лайтмап объектов, потерянный `tan`, альфа кадра, мип-путь оригинала, вырожденные UV данных КДР |
 | [2026-08-01-m3-completion-and-m4-data-layer.md](2026-08-01-m3-completion-and-m4-data-layer.md) | M3 закрыт, данные M4 | флаги `-entry`/`-phase`, смена карты, спавн предметов, формат `.SKEL` с нуля, три магии `.SKIN`, `species`, `people`/`tech`, спавн-таблицы |
+| [2026-08-01-m4-character-runtime.md](2026-08-01-m4-character-runtime.md) | M4 закрыт | бинд-позы нет и не нужно, скиннинг из блока весов, сэмплинг и блендинг клипов, население карт, циферблат в `direction`, тени (прежний рецепт опровергнут), перенос отряда |
 
 ## Смежные документы
 
