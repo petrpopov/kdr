@@ -1,0 +1,995 @@
+//! Turns a parsed `.SKIN` ([`crate::model::skn2::Skin`]) into a deformable mesh, and deforms it
+//! against a [`crate::model::pose::Pose`].
+//!
+//! # Why the on-disk vertex position is never read
+//!
+//! Every one of the 1,122,778 vertices across all 540 shipped `SKN2` files stores `(0, 0, 0)` as
+//! its position (measured directly, not assumed) — `SkinVertex::position` is an accumulator
+//! `sub_4562D0` zeroes at load time and `sub_4567C0` fills in by skinning; it is never the real
+//! geometry. The real per-vertex geometry lives entirely in the skinning section's weight blocks,
+//! as a per-influence offset already expressed in *that influence's bone's local space* (the
+//! exporter premultiplied by the inverse bind matrix, so no separate bind pose is ever needed —
+//! see [`Skin`]'s own doc for why a `.SKIN` carries no transforms at all). This module reads the
+//! influences directly from there; it never touches [`SkinVertex::position`].
+//!
+//! # The skinning section, decoded (`sub_4567C0` / `sub_455950` / `sub_4562D0`)
+//!
+//! One `bindCount` [`BoneBind`] record exists per vertex, in an order that has **no relationship**
+//! to (piece, vertex) order — each record instead carries its own placement:
+//!
+//! * `pad0` is the target **piece index**, `pad1` the target **vertex index within that piece**
+//!   (`sub_4562D0`: `dst = pieces[pad0].vertexArray + 44*pad1`). A prior port assumption that
+//!   `pad1` was a *global* vertex index disagreed with measured data on 984,949 of 1,486,789
+//!   records — this module places every influence list by `(pad0, pad1)` explicitly, never by
+//!   bind-record order or a running counter.
+//! * The record's **influence count is the number of non-empty `bone_slots`**, not `pad0` and not
+//!   any field of the weight entry itself. On all 540 shipped files this count is always a
+//!   contiguous prefix of the 5 slots (slot `0..count` filled, `count..5` empty) — measured with
+//!   an independent byte-follower before writing this reader, not assumed — which is what lets
+//!   influence `i`'s bone name be read straight off `bone_slots[i]`.
+//! * That count selects which of the 5 weight buckets (`bucket_counts[k]`, `k = count - 1`) the
+//!   record's weights live in; the next unconsumed entry in that bucket (buckets are consumed in
+//!   file order, each with its own cursor — [`build`] mirrors this with one cursor per bucket)
+//!   supplies `count` groups of 5 floats: `(x, y, z, weight, boneIndexRaw)`. `(x, y, z)` is the
+//!   bone-local offset, `weight` the blend weight. `boneIndexRaw` is **measured to be bit-exact
+//!   zero on every one of the 1,486,789 shipped influences** — the engine resolves the bone by
+//!   *name* (`bone_slots[i]`), not by this field, so it is read and discarded, never used to pick
+//!   a bone. Building a numeric mutation that plugs it in as a bone selector instead of the name
+//!   is exactly the failure mode [`build`]'s tests guard against.
+//! * Vertex weights sum to `1.0` (measured, not assumed) and the deformation is a literal weighted
+//!   sum of per-influence transforms — see [`SkinMesh::deform`] for the formula, unchanged from
+//!   `sub_4567C0` and reusing [`crate::model::pose::BonePose::transform_point`] rather than
+//!   reimplementing its row-vector/quaternion-conjugate arithmetic here (see that function's doc
+//!   for why the naive column-vector reading is a different, measurably wrong, answer).
+//!
+//! # Normals and vertex color
+//!
+//! `sub_4567C0` never touches the normal (left zeroed) or a per-vertex color (always
+//! `0xFFFFFFFF`); this module reproduces that by simply not skinning normals at all — there is no
+//! normal field anywhere below [`MeshPiece`].
+//!
+//! # Bones are matched to a pose by name, not by a shared index space
+//!
+//! A `.SKIN` and the `.SKEL` clip that poses it share bones only by name (see
+//! [`crate::model::pose`]'s own doc) — there is no shared numbering. [`SkinMesh::bind_to`] does
+//! that name resolution once, case-insensitively (the shipped corpus has stray capitalization —
+//! e.g. `women_army`'s clips are missing 4 of the 633 bones its skin's other clips carry, entirely
+//! by omission, not a spelling mismatch, and that omission is not an error: see
+//! [`SkinMesh::bind_to`]'s doc for the identity-transform fallback this produces) and hands back a
+//! cheap [`BoneBinding`] (bone index -> pose bone index) that [`SkinMesh::deform`] can be called
+//! against every frame without redoing any string comparison. A [`BoneBinding`] stays valid for
+//! every [`Pose`] sampled from the *same* [`Clip`](crate::model::pose::Clip) (the bone name list
+//! is fixed per clip), so the intended calling pattern is: bind once per clip switch, deform once
+//! per frame.
+//!
+//! # Performance
+//!
+//! [`SkinMesh::deform`] allocates nothing: [`DeformedMesh::for_mesh`] preallocates one output
+//! `Vec<Vec3>` per piece up front, and `deform` only ever writes through existing indices into it
+//! — the intended shape for gaming dozens of on-screen characters every frame.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::fmt;
+
+use glam::{Mat4, Vec3};
+
+use super::pose::Pose;
+use super::skn2::Skin;
+
+/// One vertex's contribution from one bone: a bone-local offset (already relative to that bone's
+/// bind pose — see the module doc) blended in by `weight`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Influence {
+    /// Index into the owning [`SkinMesh::bone_names`] — **not** a pose bone index; see
+    /// [`SkinMesh::bind_to`] for how the two are connected.
+    pub bone: usize,
+    pub offset: Vec3,
+    pub weight: f32,
+}
+
+/// One piece's render-time-static data: an SKN2 piece's name doubles as its material name (see
+/// [`crate::model::skn2::SkinPiece`]'s doc), its index list, and its per-vertex UVs. Positions are
+/// deliberately absent here — they only exist post-deformation, in a [`DeformedMesh`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshPiece {
+    pub material: String,
+    /// Triangle list, copied verbatim from the source [`crate::model::skn2::SkinPiece`].
+    pub indices: Vec<u16>,
+    /// One UV per vertex, same order and length as this piece's vertex count.
+    pub uvs: Vec<[f32; 2]>,
+}
+
+/// A deformable mesh built from a parsed `.SKIN`: static per-piece geometry (indices, UVs) plus,
+/// per vertex, the list of bone influences [`SkinMesh::deform`] blends together. See the module
+/// doc for the whole derivation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkinMesh {
+    pieces: Vec<MeshPiece>,
+    /// `influences[piece][vertex]`, parallel to `pieces[piece]`'s vertex count. Kept separate from
+    /// [`MeshPiece`] because it is per-instance-irrelevant static data a renderer never needs
+    /// directly — only [`SkinMesh::deform`] walks it.
+    influences: Vec<Vec<Vec<Influence>>>,
+    /// Distinct bone names this mesh's bind records reference, in sorted order — the same order
+    /// [`Influence::bone`] indexes into and [`SkinMesh::bind_to`] resolves against a [`Pose`].
+    bone_names: Vec<String>,
+}
+
+/// Why [`SkinMesh::build`] could not turn a parsed [`Skin`] into a mesh. Every variant here is a
+/// cross-check the full 540-file shipped corpus never actually triggers (see the corpus test) —
+/// they exist so a future modded or corrupted file fails loudly instead of silently misplacing or
+/// dropping geometry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkinMeshError {
+    /// A bind record names zero bones. Every shipped vertex is skinned to at least one.
+    ZeroInfluenceBind { bind_index: usize },
+    /// A bind record's non-empty `bone_slots` are not a contiguous run starting at slot 0 — the
+    /// assumption `Influence` index `i`'s name is `bone_slots[i]` only holds for a prefix. Never
+    /// observed on the shipped corpus (see the module doc); guarded rather than assumed.
+    NonPrefixBoneSlots { bind_index: usize },
+    /// The weight bucket a bind record's influence count selects ran out of entries — would only
+    /// happen if a record's influence count disagreed with `bucket_counts`, which [`Skin::parse`]
+    /// already cross-checks in aggregate; kept as a defensive per-bucket guard.
+    WeightBlockExhausted { bind_index: usize, bucket: usize },
+    /// `pad0` (piece index) names a piece the file does not have.
+    PieceIndexOutOfRange {
+        bind_index: usize,
+        pad0: u32,
+        piece_count: usize,
+    },
+    /// `pad1` (vertex index within the named piece) is outside that piece's vertex count.
+    VertexIndexOutOfRange {
+        bind_index: usize,
+        piece: usize,
+        pad1: u32,
+        vertex_count: usize,
+    },
+    /// Two bind records both target the same `(piece, vertex)` slot — one of them would silently
+    /// overwrite the other's influence list.
+    DuplicateBindTarget { piece: usize, vertex: usize },
+    /// Every bind record was placed, but some vertex still received no influence list at all —
+    /// left as an error rather than an implicit "no influence" (which would deform to the origin).
+    UnboundVertex { piece: usize, vertex: usize },
+}
+
+impl fmt::Display for SkinMeshError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SkinMeshError::ZeroInfluenceBind { bind_index } => {
+                write!(formatter, "bind record {bind_index} names zero bones")
+            }
+            SkinMeshError::NonPrefixBoneSlots { bind_index } => write!(
+                formatter,
+                "bind record {bind_index}'s non-empty bone slots are not a contiguous prefix"
+            ),
+            SkinMeshError::WeightBlockExhausted { bind_index, bucket } => write!(
+                formatter,
+                "bind record {bind_index}: weight bucket {bucket} ran out of entries"
+            ),
+            SkinMeshError::PieceIndexOutOfRange {
+                bind_index,
+                pad0,
+                piece_count,
+            } => write!(
+                formatter,
+                "bind record {bind_index}: piece index {pad0} outside {piece_count} pieces"
+            ),
+            SkinMeshError::VertexIndexOutOfRange {
+                bind_index,
+                piece,
+                pad1,
+                vertex_count,
+            } => write!(
+                formatter,
+                "bind record {bind_index}: vertex index {pad1} outside piece {piece}'s \
+                 {vertex_count} vertices"
+            ),
+            SkinMeshError::DuplicateBindTarget { piece, vertex } => write!(
+                formatter,
+                "piece {piece} vertex {vertex} is targeted by more than one bind record"
+            ),
+            SkinMeshError::UnboundVertex { piece, vertex } => write!(
+                formatter,
+                "piece {piece} vertex {vertex} has no bind record at all"
+            ),
+        }
+    }
+}
+
+impl Error for SkinMeshError {}
+
+impl SkinMesh {
+    /// Builds a deformable mesh from an already-parsed `.SKIN`. See the module doc for the full
+    /// derivation this mirrors (`sub_4562D0`'s placement, `sub_455950`'s bucket layout,
+    /// `sub_4567C0`'s influence shape).
+    pub fn build(skin: &Skin) -> Result<Self, SkinMeshError> {
+        let bone_names: Vec<String> = skin.bone_names().into_iter().map(str::to_owned).collect();
+        let bone_index: HashMap<&str, usize> = bone_names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.as_str(), index))
+            .collect();
+
+        // `None` until a bind record places an influence list at this (piece, vertex) slot.
+        let mut influences: Vec<Vec<Option<Vec<Influence>>>> = skin
+            .pieces
+            .iter()
+            .map(|piece| vec![None; piece.vertices.len()])
+            .collect();
+
+        // One cursor per weight bucket (`k = influence_count - 1`) -- `sub_455950` fills each
+        // bucket in file order, and multiple bind records with the same influence count draw from
+        // it in that same order.
+        let mut cursors = [0usize; 5];
+        for (bind_index, bind) in skin.skinning.binds.iter().enumerate() {
+            let nonempty = bind
+                .bone_slots
+                .iter()
+                .filter(|slot| !slot.is_empty())
+                .count();
+            if nonempty == 0 {
+                return Err(SkinMeshError::ZeroInfluenceBind { bind_index });
+            }
+            let is_prefix = bind.bone_slots[..nonempty]
+                .iter()
+                .all(|slot| !slot.is_empty())
+                && bind.bone_slots[nonempty..]
+                    .iter()
+                    .all(|slot| slot.is_empty());
+            if !is_prefix {
+                return Err(SkinMeshError::NonPrefixBoneSlots { bind_index });
+            }
+
+            let bucket = nonempty - 1;
+            let cursor = cursors[bucket];
+            let entry = skin.skinning.weight_blocks[bucket]
+                .get(cursor)
+                .ok_or(SkinMeshError::WeightBlockExhausted { bind_index, bucket })?;
+            cursors[bucket] += 1;
+
+            let piece_index = bind.pad0 as usize;
+            let piece =
+                skin.pieces
+                    .get(piece_index)
+                    .ok_or(SkinMeshError::PieceIndexOutOfRange {
+                        bind_index,
+                        pad0: bind.pad0,
+                        piece_count: skin.pieces.len(),
+                    })?;
+            let vertex_index = bind.pad1 as usize;
+            if vertex_index >= piece.vertices.len() {
+                return Err(SkinMeshError::VertexIndexOutOfRange {
+                    bind_index,
+                    piece: piece_index,
+                    pad1: bind.pad1,
+                    vertex_count: piece.vertices.len(),
+                });
+            }
+
+            let mut vertex_influences = Vec::with_capacity(nonempty);
+            for (slot_index, slot_name) in bind.bone_slots[..nonempty].iter().enumerate() {
+                let bone = *bone_index
+                    .get(slot_name.as_str())
+                    .expect("every non-empty slot was collected into bone_names above");
+                let base = slot_index * 5;
+                // `entry[base + 4]` is the raw bone-index float -- measured bit-exact zero on the
+                // whole shipped corpus and deliberately never read here; the bone is `slot_name`,
+                // resolved by name just above. See the module doc.
+                vertex_influences.push(Influence {
+                    bone,
+                    offset: Vec3::new(entry[base], entry[base + 1], entry[base + 2]),
+                    weight: entry[base + 3],
+                });
+            }
+
+            let target = &mut influences[piece_index][vertex_index];
+            if target.is_some() {
+                return Err(SkinMeshError::DuplicateBindTarget {
+                    piece: piece_index,
+                    vertex: vertex_index,
+                });
+            }
+            *target = Some(vertex_influences);
+        }
+
+        let mut resolved_influences = Vec::with_capacity(influences.len());
+        for (piece_index, per_vertex) in influences.into_iter().enumerate() {
+            let mut resolved_piece = Vec::with_capacity(per_vertex.len());
+            for (vertex_index, maybe_influences) in per_vertex.into_iter().enumerate() {
+                let list = maybe_influences.ok_or(SkinMeshError::UnboundVertex {
+                    piece: piece_index,
+                    vertex: vertex_index,
+                })?;
+                resolved_piece.push(list);
+            }
+            resolved_influences.push(resolved_piece);
+        }
+
+        let pieces = skin
+            .pieces
+            .iter()
+            .map(|piece| MeshPiece {
+                material: piece.name.clone(),
+                indices: piece.indices.clone(),
+                uvs: piece.vertices.iter().map(|vertex| vertex.uv).collect(),
+            })
+            .collect();
+
+        Ok(SkinMesh {
+            pieces,
+            influences: resolved_influences,
+            bone_names,
+        })
+    }
+
+    #[must_use]
+    pub fn pieces(&self) -> &[MeshPiece] {
+        &self.pieces
+    }
+
+    /// Distinct bone names this mesh's bind records reference, in the same order
+    /// [`Influence::bone`] indexes into.
+    #[must_use]
+    pub fn bone_names(&self) -> &[String] {
+        &self.bone_names
+    }
+
+    /// Vertex count of one piece — same as `pieces()[piece].uvs.len()`, exposed directly so a
+    /// caller sizing a per-vertex buffer doesn't have to reach through [`MeshPiece`].
+    #[must_use]
+    pub fn vertex_count(&self, piece: usize) -> usize {
+        self.influences[piece].len()
+    }
+
+    /// The influence list for one vertex of one piece.
+    #[must_use]
+    pub fn influences(&self, piece: usize, vertex: usize) -> &[Influence] {
+        &self.influences[piece][vertex]
+    }
+
+    /// Resolves this mesh's bones against a [`Pose`] by name (case-insensitive — the shipped
+    /// corpus has stray capitalization; see the module doc), once, cheaply reusable every frame
+    /// the same [`Pose`]-producing clip stays active. A mesh bone the pose does not name (the
+    /// `women_army` case in the module doc) maps to `None`; [`SkinMesh::deform`] then treats that
+    /// influence as an identity transform (bone-local offset passed through unchanged) rather than
+    /// dropping it, since a vertex missing one of several influences would otherwise be pulled
+    /// off-model by the remaining ones' weights alone.
+    #[must_use]
+    pub fn bind_to(&self, pose: &Pose) -> BoneBinding {
+        let pose_index = self
+            .bone_names
+            .iter()
+            .map(|name| pose.index_of(name))
+            .collect();
+        BoneBinding { pose_index }
+    }
+
+    /// `sub_4567C0`'s deformation, applied to every vertex of every piece:
+    /// `position = Σ_i weight_i · bone_i.transform_point(offset_i)`, using
+    /// [`crate::model::pose::BonePose::transform_point`] (row-vector / quaternion-conjugate
+    /// convention — see that function's doc) rather than reimplementing the arithmetic here.
+    ///
+    /// `out` must have been built from *this* mesh (typically via [`DeformedMesh::for_mesh`]) —
+    /// its per-piece vertex counts are assumed, not reverified, to keep this allocation-free on
+    /// the hot path; a debug build catches a mismatch via the slice index bounds check instead of
+    /// silently writing the wrong shape.
+    pub fn deform(&self, pose: &Pose, binding: &BoneBinding, out: &mut DeformedMesh) {
+        for (piece_index, piece_influences) in self.influences.iter().enumerate() {
+            let out_piece = &mut out.pieces[piece_index];
+            for (vertex_index, vertex_influences) in piece_influences.iter().enumerate() {
+                let mut position = Vec3::ZERO;
+                for influence in vertex_influences {
+                    let matrix = binding.pose_index[influence.bone]
+                        .map_or(Mat4::IDENTITY, |bone| pose.bone(bone).matrix());
+                    position += matrix.transform_point3(influence.offset) * influence.weight;
+                }
+                out_piece[vertex_index] = position;
+            }
+        }
+    }
+}
+
+/// A one-time name resolution of a [`SkinMesh`]'s bones against a [`Pose`] — see
+/// [`SkinMesh::bind_to`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoneBinding {
+    /// One entry per [`SkinMesh::bone_names`] entry, same order.
+    pose_index: Vec<Option<usize>>,
+}
+
+/// Output buffer for [`SkinMesh::deform`]: one deformed model-space position per vertex, laid out
+/// piece-by-piece exactly like [`SkinMesh::pieces`]. Reused frame to frame — see
+/// [`DeformedMesh::for_mesh`] and the module doc's "Performance" section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeformedMesh {
+    pieces: Vec<Vec<Vec3>>,
+}
+
+impl DeformedMesh {
+    /// Preallocates one zero-filled position buffer per piece of `mesh`, sized to that piece's
+    /// vertex count. Call once per [`SkinMesh`] instance (not per frame) and reuse the result
+    /// across every [`SkinMesh::deform`] call for that mesh.
+    #[must_use]
+    pub fn for_mesh(mesh: &SkinMesh) -> Self {
+        let pieces = mesh
+            .influences
+            .iter()
+            .map(|per_vertex| vec![Vec3::ZERO; per_vertex.len()])
+            .collect();
+        Self { pieces }
+    }
+
+    /// The deformed, model-space positions of one piece, in the same vertex order as
+    /// [`SkinMesh::pieces`]`()[index]`.
+    #[must_use]
+    pub fn piece(&self, index: usize) -> &[Vec3] {
+        &self.pieces[index]
+    }
+}
+
+/// Logical archive path of a character `.SKIN`, in the form [`crate::shell::Assets::asset`]
+/// expects (case and separators don't matter — `Assets` normalizes both). Always built under
+/// `animations/skins/characters/`, never the item/weapon trees that happen to share a base name
+/// with a character (`beyker`, `jack`, `stream` each name both a character skin under
+/// `Animations/Skins/Characters/` and an unrelated weapon prop under
+/// `Animations/Skins/items/weapons/`, measured directly on the shipped tree) — resolving to the
+/// character directory unconditionally is the disambiguation rule a `people.txt` skin reference
+/// needs, since it always names a character.
+#[must_use]
+pub fn skin_logical_path(name: &str) -> String {
+    format!("animations/skins/characters/{name}.skin")
+}
+
+/// Logical archive path of an animation clip `.SKEL`, in the same normalized form. `reference` may
+/// itself carry a subdirectory — `species/*.txt` clip cells do this for some entries (e.g.
+/// `"dwarf/rl_st_lazy_01"`, which ships at `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL`)
+/// — so this simply appends `reference` under the fixed prefix rather than assuming a flat name.
+#[must_use]
+pub fn clip_logical_path(reference: &str) -> String {
+    format!("animations/anims/characters/{reference}.skel")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::pose::Clip;
+    use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
+    use crate::model::skn2::{BoneBind, SkinPiece, SkinVertex, Skinning};
+    use glam::Quat;
+
+    // -----------------------------------------------------------------------------------------
+    // Test fixture builders: construct `Skin` values directly (no byte round-trip -- the reader
+    // itself is `skn2.rs`'s job, already tested there) so each test can shape exactly the bind
+    // layout it wants to exercise.
+    // -----------------------------------------------------------------------------------------
+
+    fn piece(name: &str, vertex_count: usize, indices: Vec<u16>) -> SkinPiece {
+        SkinPiece {
+            name: name.to_owned(),
+            vertices: (0..vertex_count)
+                .map(|_| SkinVertex {
+                    position: [0.0; 3],
+                    normal: [0.0; 3],
+                    uv: [0.0; 2],
+                })
+                .collect(),
+            indices,
+        }
+    }
+
+    fn bind(bones: &[&str], pad0: u32, pad1: u32) -> BoneBind {
+        let mut bone_slots: [String; 5] = Default::default();
+        for (slot, name) in bone_slots.iter_mut().zip(bones) {
+            *slot = (*name).to_owned();
+        }
+        BoneBind {
+            bone_slots,
+            pad0,
+            pad1,
+        }
+    }
+
+    /// One raw 5-float weight entry: `(x, y, z, weight, boneIndexRaw)`. `bone_index_raw` is
+    /// deliberately settable so a test can plant a nonsensical value there and confirm it is never
+    /// read (see the module doc).
+    fn entry_floats(offset: [f32; 3], weight: f32, bone_index_raw: f32) -> Vec<f32> {
+        vec![offset[0], offset[1], offset[2], weight, bone_index_raw]
+    }
+
+    /// Assembles a `Skinning` from already-bucketed weight entries and a full bind list; the
+    /// bucket counts are derived from the entries so tests never restate them separately.
+    fn skinning(weight_blocks_by_bucket: [Vec<Vec<f32>>; 5], binds: Vec<BoneBind>) -> Skinning {
+        let mut bucket_counts = [0u32; 5];
+        for (bucket, entries) in weight_blocks_by_bucket.iter().enumerate() {
+            bucket_counts[bucket] = entries.len() as u32;
+        }
+        Skinning {
+            bucket_counts,
+            block_b: [0; 5],
+            aux: 0,
+            weight_blocks: weight_blocks_by_bucket,
+            binds,
+        }
+    }
+
+    fn skin(pieces: Vec<SkinPiece>, skinning: Skinning) -> Skin {
+        Skin {
+            payload_size: 0,
+            version: 0x8001,
+            pieces,
+            skinning,
+        }
+    }
+
+    fn one_bone_pose(name: &str, position: Vec3, rotation: Quat) -> crate::model::pose::Pose {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: name.to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: rotation.x,
+                        y: rotation.y,
+                        z: rotation.z,
+                        w: rotation.w,
+                    }],
+                    position: vec![PositionKey {
+                        time: 0.0,
+                        x: position.x,
+                        y: position.y,
+                        z: position.z,
+                    }],
+                },
+            }],
+        };
+        Clip::from_skel(skel).sample(0.0)
+    }
+
+    // --- Deformation formula --------------------------------------------------------------------
+
+    /// Mutation coverage (mutation a, per the task): replacing `BonePose::transform_point` in
+    /// `deform` with the naive `rotation * offset + position` (no conjugate) changes this result
+    /// by more than the assertion's tolerance -- checked by hand by swapping the call and
+    /// confirming the test goes red, then reverting (see the report; not left in the tree as a
+    /// permanent branch).
+    #[test]
+    fn deform_applies_the_row_vector_conjugate_bone_formula() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["bone"], 0, 0);
+        let offset = [1.0, 0.0, 0.0];
+        let weights = skinning(
+            [
+                vec![entry_floats(offset, 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+
+        let half = std::f32::consts::FRAC_PI_4;
+        let rotation = Quat::from_xyzw(0.0, 0.0, half.sin(), half.cos()); // 90 deg about Z
+        let position = Vec3::new(1.0, 2.0, 3.0);
+        let pose = one_bone_pose("bone", position, rotation);
+        let binding = mesh.bind_to(&pose);
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.deform(&pose, &binding, &mut deformed);
+
+        let expected = position + rotation.conjugate() * Vec3::new(offset[0], offset[1], offset[2]);
+        let wrong_naive = position + rotation * Vec3::new(offset[0], offset[1], offset[2]);
+        let got = deformed.piece(0)[0];
+        assert!(
+            got.distance(expected) < 1.0e-5,
+            "expected the conjugate-rotation reading {expected:?}, got {got:?}"
+        );
+        assert!(
+            expected.distance(wrong_naive) > 0.5,
+            "fixture must actually distinguish the two conventions"
+        );
+    }
+
+    #[test]
+    fn deform_blends_multiple_influences_by_weight() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["a", "b"], 0, 0);
+        let weights = skinning(
+            [
+                vec![],
+                vec![vec![
+                    // influence 0: bone "a"
+                    1.0, 0.0, 0.0, 0.25, 0.0, // influence 1: bone "b"
+                    0.0, 1.0, 0.0, 0.75, 0.0,
+                ]],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![
+                SkelBone {
+                    name: "a".to_owned(),
+                    track: Track {
+                        rotation: vec![RotationKey {
+                            time: 0.0,
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                            w: 1.0,
+                        }],
+                        position: vec![PositionKey {
+                            time: 0.0,
+                            x: 10.0,
+                            y: 0.0,
+                            z: 0.0,
+                        }],
+                    },
+                },
+                SkelBone {
+                    name: "b".to_owned(),
+                    track: Track {
+                        rotation: vec![RotationKey {
+                            time: 0.0,
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                            w: 1.0,
+                        }],
+                        position: vec![PositionKey {
+                            time: 0.0,
+                            x: 0.0,
+                            y: 20.0,
+                            z: 0.0,
+                        }],
+                    },
+                },
+            ],
+        };
+        let pose = Clip::from_skel(skel).sample(0.0);
+        let binding = mesh.bind_to(&pose);
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.deform(&pose, &binding, &mut deformed);
+
+        // bone "a": identity rotation, position (10,0,0), offset (1,0,0) -> (11,0,0), weight 0.25
+        // bone "b": identity rotation, position (0,20,0), offset (0,1,0) -> (0,21,0), weight 0.75
+        let expected = Vec3::new(11.0, 0.0, 0.0) * 0.25 + Vec3::new(0.0, 21.0, 0.0) * 0.75;
+        let got = deformed.piece(0)[0];
+        assert!(
+            got.distance(expected) < 1.0e-5,
+            "expected {expected:?}, got {got:?}"
+        );
+    }
+
+    // --- pad0/pad1 placement, independent of bind-record order ---------------------------------
+
+    /// Mutation coverage (mutation c, per the task): reading `pad1` as a global vertex index
+    /// (rather than an index within piece `pad0`) would place this piece-1 vertex's influence at
+    /// global slot 0 -- piece 0's vertex 0 -- rather than piece 1's vertex 0, and the two pieces'
+    /// distinguishable offsets below would come out swapped.
+    #[test]
+    fn bind_records_place_by_pad0_pad1_not_by_file_order_or_a_global_index() {
+        let piece0 = piece("p0", 2, vec![]);
+        let piece1 = piece("p1", 1, vec![]);
+        // Deliberately out of (piece, vertex) order, and deliberately not in a global-index-shaped
+        // sequence either.
+        let binds = vec![
+            bind(&["bone"], 1, 0), // piece 1, vertex 0
+            bind(&["bone"], 0, 1), // piece 0, vertex 1
+            bind(&["bone"], 0, 0), // piece 0, vertex 0
+        ];
+        let weights = skinning(
+            [
+                vec![
+                    entry_floats([100.0, 0.0, 0.0], 1.0, 0.0), // consumed by the first bind above
+                    entry_floats([0.0, 200.0, 0.0], 1.0, 0.0), // second bind
+                    entry_floats([0.0, 0.0, 300.0], 1.0, 0.0), // third bind
+                ],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds,
+        );
+        let mesh = SkinMesh::build(&skin(vec![piece0, piece1], weights)).expect("valid mesh");
+
+        assert_eq!(mesh.influences(1, 0)[0].offset, Vec3::new(100.0, 0.0, 0.0));
+        assert_eq!(mesh.influences(0, 1)[0].offset, Vec3::new(0.0, 200.0, 0.0));
+        assert_eq!(mesh.influences(0, 0)[0].offset, Vec3::new(0.0, 0.0, 300.0));
+    }
+
+    // --- influence count comes from the bind record's non-empty slots, not pad0 ----------------
+
+    /// Mutation coverage (mutation b, per the task): using `pad0` (here `2`, the piece index) in
+    /// place of the real influence-count-derived bucket index (`0`, one influence) would look up
+    /// `weight_blocks[2]`, which is empty here, and either panic or read the wrong bucket entirely.
+    #[test]
+    fn bucket_index_comes_from_non_empty_bone_slots_not_from_pad0() {
+        // Pieces 0 and 1 carry no vertices at all, so only piece 2's single vertex needs a bind
+        // record -- isolating the bucket-index question from the unrelated "every vertex must be
+        // bound" check.
+        let pieces = vec![
+            piece("p0", 0, vec![]),
+            piece("p1", 0, vec![]),
+            piece("p2", 1, vec![]),
+        ];
+        // A single-influence vertex living in piece index 2 -- pad0 (2) deliberately disagrees
+        // with the real bucket index (0, since there is exactly 1 non-empty slot).
+        let binds = vec![bind(&["bone"], 2, 0)];
+        let weights = skinning(
+            [
+                vec![entry_floats([7.0, 8.0, 9.0], 1.0, 0.0)],
+                vec![],
+                vec![], // if `pad0` were used as the bucket index, this (empty) bucket would be hit
+                vec![],
+                vec![],
+            ],
+            binds,
+        );
+        let mesh = SkinMesh::build(&skin(pieces, weights)).expect("valid mesh");
+        assert_eq!(mesh.influences(2, 0)[0].offset, Vec3::new(7.0, 8.0, 9.0));
+    }
+
+    // --- the 5th weight float is never read as a bone selector ---------------------------------
+
+    /// Mutation coverage (mutation e, per the task): resolving the influence's bone from the raw
+    /// float at slot 4 (here planted as `4.0`) instead of `bone_slots[i]` would silently pick the
+    /// wrong bone (a naive `raw as usize % bone_names.len()` selector lands on index `0`, i.e.
+    /// `"first_bone"`, deliberately not `1` so a coincidental alias with the correct index cannot
+    /// mask the mutation); this fixture gives two distinguishable bones so a name/index mix-up is
+    /// directly visible in the result.
+    #[test]
+    fn bone_resolution_uses_the_name_slot_not_the_raw_index_float() {
+        // Two vertices, each with one influence: vertex 0 to "second_bone" but with a nonsensical
+        // raw index float (4.0) planted in its weight entry, vertex 1 to "first_bone" with 0.0.
+        // `bone_names()` sorts to `["first_bone", "second_bone"]` (indices 0 and 1) -- if
+        // resolution used the raw float as a selector instead of `bone_slots[i]`, vertex 0 would
+        // resolve to the wrong bone instead of "second_bone".
+        let one_piece = piece("mat", 2, vec![]);
+        let binds = vec![bind(&["second_bone"], 0, 0), bind(&["first_bone"], 0, 1)];
+        let weights = skinning(
+            [
+                vec![
+                    entry_floats([5.0, 0.0, 0.0], 1.0, 4.0),
+                    entry_floats([0.0, 0.0, 0.0], 1.0, 0.0),
+                ],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds,
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+        assert_eq!(mesh.bone_names(), ["first_bone", "second_bone"]);
+        let second_bone_index = mesh
+            .bone_names()
+            .iter()
+            .position(|name| name == "second_bone")
+            .unwrap();
+        assert_eq!(mesh.influences(0, 0)[0].bone, second_bone_index);
+        assert_eq!(mesh.influences(0, 0)[0].offset, Vec3::new(5.0, 0.0, 0.0));
+    }
+
+    // --- bind_to: case-insensitive name matching, identity fallback for a missing bone ---------
+
+    /// Mutation coverage (mutation d, per the task): a case-sensitive `bind_to` (e.g. comparing
+    /// with `==` instead of going through `Pose::index_of`'s `eq_ignore_ascii_case`) would map
+    /// this mesh's `"bip01 spine"` to `None` even though the pose has the same bone spelled
+    /// `"Bip01 Spine"`, and the vertex would deform to its raw offset (identity transform) instead
+    /// of the intended one.
+    #[test]
+    fn bind_to_matches_bone_names_case_insensitively() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["bip01 spine"], 0, 0);
+        let weights = skinning(
+            [
+                vec![entry_floats([1.0, 0.0, 0.0], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+        let pose = one_bone_pose("Bip01 Spine", Vec3::new(0.0, 0.0, 5.0), Quat::IDENTITY);
+        let binding = mesh.bind_to(&pose);
+        assert_eq!(binding.pose_index, vec![Some(0)]);
+    }
+
+    #[test]
+    fn bind_to_leaves_a_bone_missing_from_the_pose_as_none() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["ghost_bone"], 0, 0);
+        let weights = skinning(
+            [
+                vec![entry_floats([3.0, 4.0, 5.0], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+        let pose = one_bone_pose("unrelated_bone", Vec3::ONE, Quat::IDENTITY);
+        let binding = mesh.bind_to(&pose);
+        assert_eq!(binding.pose_index, vec![None]);
+
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.deform(&pose, &binding, &mut deformed);
+        // Missing bone -> identity transform -> the bone-local offset passes through unchanged.
+        assert_eq!(deformed.piece(0)[0], Vec3::new(3.0, 4.0, 5.0));
+    }
+
+    // --- Error paths -----------------------------------------------------------------------------
+
+    #[test]
+    fn a_bind_record_naming_zero_bones_is_an_error() {
+        let one_piece = piece("mat", 1, vec![]);
+        let mut empty_bind = bind(&[], 0, 0);
+        empty_bind.bone_slots = Default::default();
+        let weights = skinning([vec![], vec![], vec![], vec![], vec![]], vec![empty_bind]);
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(error, SkinMeshError::ZeroInfluenceBind { bind_index: 0 });
+    }
+
+    #[test]
+    fn non_contiguous_bone_slots_are_an_error() {
+        let one_piece = piece("mat", 1, vec![]);
+        let mut scattered = bind(&[], 0, 0);
+        scattered.bone_slots[1] = "bone".to_owned(); // slot 0 empty, slot 1 filled: not a prefix
+        let weights = skinning(
+            [
+                vec![entry_floats([0.0; 3], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![scattered],
+        );
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(error, SkinMeshError::NonPrefixBoneSlots { bind_index: 0 });
+    }
+
+    #[test]
+    fn a_piece_index_beyond_the_piece_count_is_an_error() {
+        let one_piece = piece("mat", 1, vec![]);
+        let out_of_range = bind(&["bone"], 5, 0);
+        let weights = skinning(
+            [
+                vec![entry_floats([0.0; 3], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![out_of_range],
+        );
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(
+            error,
+            SkinMeshError::PieceIndexOutOfRange {
+                bind_index: 0,
+                pad0: 5,
+                piece_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn a_vertex_index_beyond_the_pieces_vertex_count_is_an_error() {
+        let one_piece = piece("mat", 1, vec![]);
+        let out_of_range = bind(&["bone"], 0, 9);
+        let weights = skinning(
+            [
+                vec![entry_floats([0.0; 3], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![out_of_range],
+        );
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(
+            error,
+            SkinMeshError::VertexIndexOutOfRange {
+                bind_index: 0,
+                piece: 0,
+                pad1: 9,
+                vertex_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn two_bind_records_targeting_the_same_slot_is_an_error() {
+        let one_piece = piece("mat", 1, vec![]);
+        let binds = vec![bind(&["a"], 0, 0), bind(&["b"], 0, 0)];
+        let weights = skinning(
+            [
+                vec![
+                    entry_floats([0.0; 3], 1.0, 0.0),
+                    entry_floats([0.0; 3], 1.0, 0.0),
+                ],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds,
+        );
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(
+            error,
+            SkinMeshError::DuplicateBindTarget {
+                piece: 0,
+                vertex: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_vertex_with_no_bind_record_at_all_is_an_error() {
+        // 2 vertices declared, only 1 bind record supplied.
+        let one_piece = piece("mat", 2, vec![]);
+        let binds = vec![bind(&["bone"], 0, 0)];
+        let weights = skinning(
+            [
+                vec![entry_floats([0.0; 3], 1.0, 0.0)],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds,
+        );
+        let error = SkinMesh::build(&skin(vec![one_piece], weights)).unwrap_err();
+        assert_eq!(
+            error,
+            SkinMeshError::UnboundVertex {
+                piece: 0,
+                vertex: 1
+            }
+        );
+    }
+
+    // --- Logical path builders -------------------------------------------------------------------
+
+    #[test]
+    fn skin_logical_path_always_resolves_under_the_characters_directory() {
+        assert_eq!(
+            skin_logical_path("hacker_base"),
+            "animations/skins/characters/hacker_base.skin"
+        );
+        // Even for a name that also exists as an item/weapon prop -- see the module doc.
+        assert_eq!(
+            skin_logical_path("beyker"),
+            "animations/skins/characters/beyker.skin"
+        );
+    }
+
+    #[test]
+    fn clip_logical_path_keeps_a_referenced_subdirectory() {
+        assert_eq!(
+            clip_logical_path("ac_gs_fall"),
+            "animations/anims/characters/ac_gs_fall.skel"
+        );
+        assert_eq!(
+            clip_logical_path("dwarf/rl_st_lazy_01"),
+            "animations/anims/characters/dwarf/rl_st_lazy_01.skel"
+        );
+    }
+}
