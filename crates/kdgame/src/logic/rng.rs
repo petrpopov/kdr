@@ -1,0 +1,216 @@
+//! Stand-in for the original's Lehmer/Park–Miller PRNG (`sub_510BE0` seeds it, `sub_510C20`
+//! advances it and turns the state into a `[0,1)` float; a second entry point, also named
+//! `sub_510C20` in the decompile but taking an `n` argument, hands back an integer in `[0, n)` and
+//! is backed by `sub_50B750`).
+//!
+//! # What is measured, and what is an honest approximation
+//!
+//! Measured (from the disassembly, not just the decompile — Hex-Rays is known to lie about float
+//! constants in this binary, see `docs/04-recon-corpus.md`): the state transition is
+//! `seed = 48271 * seed mod (2^31 - 1)`, the textbook Park–Miller "minimal standard" multiplier
+//! and modulus. 19 call sites in `kdgame.exe` use the real-valued draw, 17 use the integer one.
+//!
+//! **UNRESOLVED, and deliberately left that way rather than guessed:**
+//! * What seeds the generator at process/level start (`sub_510BE0`'s caller chain was not traced).
+//!   [`Lehmer::new`] takes an explicit seed for exactly this reason — this module does not invent a
+//!   "the game always starts from seed X" fact it cannot back up.
+//! * The exact bit-for-bit algorithm of `sub_50B750`, the integer-in-range routine. The corpus notes
+//!   record that it reads its own global (`dword_702B40`), separate from the float path's
+//!   (`dword_702B50`) — i.e. the original very likely runs two INDEPENDENT generator instances, not
+//!   one shared stream feeding both an integer and a float consumer.
+//!
+//! Given that second gap, this module makes one explicit simplifying choice: **[`Lehmer`] is a
+//! single stream.** [`Lehmer::next_below`] does not reach for a second, separately-seeded Lehmer
+//! state; it draws from the SAME stream [`Lehmer::next_f32`] uses, via honest rejection sampling
+//! (see below) rather than a biased `% n`. This means a replay built on this module cannot be
+//! expected to reproduce the original's exact random SEQUENCE call-for-call (that would need the
+//! unread `sub_50B750` and the unread seeding), but every individual draw this module hands out is
+//! still a properly uniform sample of its stated range — the property [`super::spawn_runtime`]
+//! actually needs (a fair pick among options), as opposed to a byte-exact replay this port cannot
+//! honestly claim yet.
+//!
+//! [`Lehmer::next_below`]'s rejection sampling: naively computing `raw % n` is measurably biased
+//! whenever `n` does not evenly divide the generator's output range (small values become very
+//! slightly more likely than large ones). With a Park–Miller stream, that range is enormous
+//! (`2^31 - 2`) relative to any `n` this port ever calls with (`ItemCell::Choice` options, direction
+//! clock-face pairs — single digits), so the bias would be unmeasurably small either way; the
+//! rejection loop is here purely so the method is honestly uniform by construction rather than
+//! "probably fine in practice", matching this crate's general preference for measured/proven
+//! behaviour over "close enough".
+use std::num::NonZeroU32;
+
+/// `2^31 - 1`, the modulus of the Park–Miller "minimal standard" generator: prime, so every nonzero
+/// residue class mod `MODULUS` cycles without ever landing back on `0`.
+const MODULUS: u32 = 0x7FFF_FFFF;
+/// The multiplier `sub_510E40` uses (Park–Miller–Carta's revised "minimal standard II" constant,
+/// not the older `16807` — measured directly from the disassembly, see the module doc).
+const MULTIPLIER: u64 = 48_271;
+
+/// One Lehmer/Park–Miller generator stream. See the module doc for what this approximates and
+/// where the approximation is honest about a gap in the original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lehmer {
+    /// Always in `1..=MODULUS - 1` — `0` and `MODULUS` are both fixed/unreachable points of the
+    /// multiplicative recurrence and are normalized away on construction (see [`Self::new`]).
+    seed: u32,
+}
+
+impl Lehmer {
+    /// Builds a stream from a raw seed. `0` (the recurrence's absorbing fixed point: `48271 * 0
+    /// mod MODULUS` is `0` forever) and `MODULUS` itself (not a valid residue — the recurrence never
+    /// produces it, but nothing stops a caller from passing it in) are both normalized to `1` rather
+    /// than accepted as-is, matching the brief's "reject/normalize forbidden values" requirement.
+    /// Any other `u32`, including one `>= MODULUS`, is folded into range with `% MODULUS`.
+    #[must_use]
+    pub fn new(seed: u32) -> Self {
+        let normalized = seed % MODULUS;
+        Lehmer {
+            seed: if normalized == 0 { 1 } else { normalized },
+        }
+    }
+
+    /// Advances the state one step and returns the new seed (`1..=MODULUS - 1`). Private: callers
+    /// only ever want [`Self::next_f32`] or [`Self::next_below`], not the raw integer state.
+    fn step(&mut self) -> u32 {
+        // `seed` and `MULTIPLIER` both fit comfortably in `u64`, so the product never overflows and
+        // no Schrage-style split is needed the way the original x86 code likely needed one.
+        let next = (u64::from(self.seed) * MULTIPLIER) % u64::from(MODULUS);
+        // `next` is `0` only if `seed` were `0`, which `new` and every previous `step` already rule
+        // out, but the fallback keeps the invariant airtight against a future refactor.
+        self.seed = NonZeroU32::new(next as u32).map_or(1, NonZeroU32::get);
+        self.seed
+    }
+
+    /// One draw in `[0.0, 1.0)`, approximating `sub_510C20`'s real-valued form.
+    ///
+    /// The original scales `(seed - 1)` by a global constant (`dword_702B50`) this port has not
+    /// recovered; the constant used here (`1.0 / (MODULUS - 1)`) is the mathematically exact value
+    /// for mapping the generator's `1..=MODULUS - 1` output range onto `[0.0, 1.0)`, not a guess at
+    /// the original's literal bit pattern.
+    #[must_use]
+    pub fn next_f32(&mut self) -> f32 {
+        let seed = self.step();
+        // `seed` is `1..=MODULUS - 1`, so `seed - 1` is `0..=MODULUS - 2`: `MODULUS - 1` distinct
+        // values, computed in `f64` first since `MODULUS` does not fit `f32`'s 24-bit mantissa
+        // exactly and a direct `u32 as f32` cast would silently round the input.
+        (f64::from(seed - 1) / f64::from(MODULUS - 1)) as f32
+    }
+
+    /// One draw in `0..n`, approximating the integer form (`sub_510C20(n)` / `sub_50B750`).
+    ///
+    /// `n == 0` is a caller error (there is no value to return); it is treated defensively as "no
+    /// draw, answer 0" rather than panicking, since nothing in this crate ever calls it with an
+    /// empty range in practice (`ItemCell::Choice` never has zero options; `spawn_runtime`'s
+    /// direction-pair list is never empty when this is reached).
+    #[must_use]
+    pub fn next_below(&mut self, n: u32) -> u32 {
+        let Some(n) = NonZeroU32::new(n) else {
+            return 0;
+        };
+        // Domain size of one `step()` output shifted to start at 0: `seed - 1` ranges over
+        // `0..=MODULUS - 2`, `MODULUS - 1` distinct values.
+        let domain = MODULUS - 1;
+        // Rejection sampling to remove modulo bias -- see the module doc. `limit` is the largest
+        // multiple of `n` that still fits in `domain`; any draw at or past it is discarded and
+        // re-rolled instead of being folded back in unevenly.
+        let limit = domain - (domain % n.get());
+        loop {
+            let value = self.step() - 1;
+            if value < limit {
+                return value % n;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_zero_is_normalized_to_one() {
+        let mut a = Lehmer::new(0);
+        let mut b = Lehmer::new(1);
+        assert_eq!(a.next_f32(), b.next_f32(), "seed 0 must behave like seed 1");
+    }
+
+    #[test]
+    fn seed_at_the_modulus_is_normalized() {
+        // MODULUS % MODULUS == 0, which must fall into the same "normalize to 1" branch as an
+        // explicit 0 -- not left at the unreachable residue MODULUS.
+        let mut a = Lehmer::new(MODULUS);
+        let mut b = Lehmer::new(1);
+        assert_eq!(a.next_f32(), b.next_f32());
+    }
+
+    #[test]
+    fn a_seed_past_the_modulus_is_folded_into_range() {
+        let mut a = Lehmer::new(MODULUS + 5);
+        let mut b = Lehmer::new(5);
+        assert_eq!(a.next_f32(), b.next_f32());
+    }
+
+    /// The well-known "minimal standard II" reference vector for multiplier `48271`, modulus
+    /// `2^31 - 1`: seed `1`, iterated 10000 times, lands on `399268537` (L'Ecuyer's published test
+    /// vector for this exact generator, reproduced independently in Python before writing this
+    /// test). This is NOT extracted from `kdgame.exe` — the seeding source is unread (module doc) —
+    /// it only proves this module's multiplier/modulus are the textbook Park–Miller–Carta pair
+    /// rather than, say, the older `16807` "minimal standard I" multiplier, which produces a
+    /// different sequence from the same seed.
+    #[test]
+    fn ten_thousandth_draw_from_seed_one_matches_the_published_minstd2_vector() {
+        let mut rng = Lehmer::new(1);
+        let mut last = 0u32;
+        for _ in 0..10_000 {
+            last = rng.step();
+        }
+        assert_eq!(last, 399_268_537);
+    }
+
+    #[test]
+    fn next_f32_stays_in_zero_one() {
+        let mut rng = Lehmer::new(12345);
+        for _ in 0..2000 {
+            let value = rng.next_f32();
+            assert!((0.0..1.0).contains(&value), "{value} out of range");
+        }
+    }
+
+    #[test]
+    fn next_below_stays_in_range_and_visits_every_value_over_many_draws() {
+        let mut rng = Lehmer::new(777);
+        let mut seen = [false; 5];
+        for _ in 0..5000 {
+            let value = rng.next_below(5);
+            assert!(value < 5);
+            seen[value as usize] = true;
+        }
+        assert!(
+            seen.iter().all(|&hit| hit),
+            "every value in 0..5 must appear"
+        );
+    }
+
+    #[test]
+    fn next_below_one_always_returns_zero() {
+        let mut rng = Lehmer::new(42);
+        for _ in 0..64 {
+            assert_eq!(rng.next_below(1), 0);
+        }
+    }
+
+    #[test]
+    fn next_below_zero_is_a_defensive_zero_not_a_panic() {
+        let mut rng = Lehmer::new(42);
+        assert_eq!(rng.next_below(0), 0);
+    }
+
+    #[test]
+    fn same_seed_reproduces_the_same_sequence() {
+        let mut a = Lehmer::new(2024);
+        let mut b = Lehmer::new(2024);
+        let sequence_a: Vec<f32> = (0..50).map(|_| a.next_f32()).collect();
+        let sequence_b: Vec<f32> = (0..50).map(|_| b.next_f32()).collect();
+        assert_eq!(sequence_a, sequence_b);
+    }
+}

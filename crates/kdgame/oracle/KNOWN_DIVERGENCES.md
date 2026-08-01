@@ -1056,3 +1056,52 @@ Deliberate scope cuts, made explicit here rather than left implicit in the code:
   the two overlays' `Animations/**` subtrees do not currently collide on any path this milestone
   reads (`hacker_base.SKIN`, `scripts/species/armyuser.txt`, `f_st_lazy_02.SKEL` each exist under
   exactly one of the two), so the ordering is precautionary, not fixing an observed conflict.
+
+## M4 — spawn-table runtime (`logic::rng`, `logic::spawn_runtime`)
+
+Turns a parsed `Scripts/Spawn/<level>.txt` into concrete placed characters against a `.grid`. Pure
+logic, no rendering; see `logic/spawn_runtime.rs`'s own module doc for the full picture. The
+divergences worth recording separately here:
+
+- **The original's zone-to-hex slot-choice algorithm is not recovered.** The task brief itself
+  flags this as UNRESOLVED (a vtable call with no RTTI name in `sub_54C000`), and recon time was
+  not spent chasing it further. This port instead takes `Grid::regions()`'s hex list for a zone IN
+  GRID ORDER and hands out the first hex not yet used by any earlier body placed in the SAME
+  `populate()` call — a plausible, deterministic stand-in, not a measured fact. A real level's
+  spawn table can therefore observably disagree with this port on WHICH of several candidate
+  bodies gets a single contested hex (see the next item), even though both would agree on HOW MANY
+  bodies a zone can hold.
+- **The Lehmer/Park–Miller generator is a single stream, not the original's likely two independent
+  ones.** `sub_510C20`'s real-valued and integer-valued forms read two different globals
+  (`dword_702B50` / `dword_702B40`) in the decompile, suggesting two separately-seeded generator
+  instances rather than one shared stream feeding both. `logic::rng::Lehmer` is deliberately one
+  stream (`next_below` draws from the same state `next_f32` does, via honest rejection sampling
+  rather than a biased `% n` — see the module doc). This means a replay built on this module cannot
+  be expected to reproduce the original's exact random call sequence; every individual draw is
+  still properly uniform over its stated range, but not a byte-exact stand-in for the original's
+  two streams. The generator's exact seed source at level load (`sub_510BE0`'s caller chain) is
+  also unread — `Lehmer::new` takes an explicit seed for this reason, and nothing in this port
+  invents a "the game always starts from seed X" claim it cannot back up.
+- **The 7-column equipment mapping is inferred by meaning, not measured.** The original's 7
+  equipment columns (`implants, grenades, weapons, knee_left, knee_right, armour, ammunition`) and
+  `SpawnEntry`'s 7 item fields (`hands, implants, backpack, body, head, knee_left, knee_right`)
+  agree on 5 by obvious meaning (`implants↔implants`, `weapons↔hands`, `armour↔body`,
+  `knee_left↔knee_left`, `knee_right↔knee_right`). The original's `grenades`/`ammunition` have
+  **no counterpart in `SpawnEntry`** (never parsed into their own columns), and `SpawnEntry`'s
+  `backpack`/`head` have **no counterpart among the original's 7** (a headwear slot the original's
+  list has no room for; `backpack` likewise). `spawn_runtime::ITEM_SLOTS` resolves all 7 of THIS
+  crate's fields regardless, in the shipped column order — there is nothing else to do with a
+  `grenades`/`ammunition` distinction this reader never parsed a column for.
+- **Per-body RNG draw ORDER (direction, then the 7 item slots in table-column order) is this
+  port's own choice, not recovered from the original.** `sub_54C000`'s factory-order list in the
+  task brief does not place the 7 equipment columns relative to `direction`; this port resolves
+  direction first, then items, and documents the choice rather than presenting it as fact.
+- **3 of the 31 shipped levels' spawn tables genuinely oversubscribe a single-hex zone at level
+  load**, discovered while measuring `tests/logic_spawn_runtime.rs`'s corpus totals: `prison`'s
+  `driver` zone (one hex) carries 3 empty-phase candidates — `jerom`/`tony`/`job` — of which only
+  the first in file order gets the seat; `Cityhall`'s `chill` zone and `bar`'s `jack_run` zone each
+  carry 2 candidates for 1 hex. None of the 4 losers has `dont.spawn.if.no_space` set, so the
+  original's own `spawnerr.log` almost certainly reports these too — a real shipped-data fact (an
+  alternate-NPC spawn point with more candidates than seats), not a port bug. Of the 118 bodies the
+  94 empty-phase (load-time) entries across all 31 levels request, 114 place; the 4 that do not are
+  exactly these losers.
