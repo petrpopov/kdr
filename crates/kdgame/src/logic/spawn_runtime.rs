@@ -254,17 +254,74 @@ fn resolve_items(entry: &SpawnEntry, rng: &mut Lehmer) -> Vec<(&'static str, Vec
         .collect()
 }
 
-/// Turns a level's spawn table into placed characters against its grid.
+/// Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across
+/// EVERY caller that can put a body on a hex: [`populate_into`]'s two passes
+/// (`level::scene::load_population` runs the level-load sentinel pass and the caller's own
+/// campaign phase against the SAME [`Occupancy`]) and [`crate::logic::squad::land`] (a carried-in
+/// squad must not sit down on a hex the level's own ordinary population already claimed).
+///
+/// **Why a shared set, when the original's real per-body "is this hex free" check
+/// (`sub_54C000`'s vtable slot 8) has no recovered body:** the original never visibly seats two
+/// bodies on one hex, across either of these two axes (a re-spawn pass, or a squad arriving on
+/// top of a level's own population) — so SOME state must survive across whatever separate calls
+/// the original's own factory makes for them, even though which state and how it is threaded
+/// through is not recon-recovered. This is this port's own engineering reconstruction of that
+/// implied shared state, not a measured fact: a single [`Occupancy`] set, threaded explicitly by
+/// every caller that needs to agree on which hexes are already spoken for.
+#[derive(Debug, Clone)]
+pub struct Occupancy(Vec<bool>);
+
+impl Occupancy {
+    /// A fresh, all-free set sized for `hex_count` hexes.
+    #[must_use]
+    pub fn new(hex_count: usize) -> Self {
+        Self(vec![false; hex_count])
+    }
+
+    /// Whether `hex` has not yet been claimed by anybody sharing this set.
+    #[must_use]
+    pub fn is_free(&self, hex: usize) -> bool {
+        !self.0[hex]
+    }
+
+    /// Marks `hex` as claimed, for every future [`Self::is_free`] check against this set.
+    pub fn claim(&mut self, hex: usize) {
+        self.0[hex] = true;
+    }
+}
+
+/// Turns a level's spawn table into placed characters against its grid, starting from a fresh,
+/// all-free [`Occupancy`] — the single-call convenience wrapper every existing caller that only
+/// ever ran one spawn pass at a time keeps using. See [`populate_into`] for the shared-occupancy
+/// version [`crate::level::scene::load_population`] needs for its two passes.
+#[must_use]
+pub fn populate(
+    table: &SpawnTable,
+    grid: &Grid,
+    people: &PeopleTables,
+    phase: i32,
+    rng: &mut Lehmer,
+) -> Population {
+    let mut occupied = Occupancy::new(grid.hexes.len());
+    populate_into(table, grid, people, phase, rng, &mut occupied)
+}
+
+/// Turns a level's spawn table into placed characters against its grid, drawing from (and adding
+/// to) a caller-supplied [`Occupancy`] rather than starting fresh — this is what lets two calls
+/// (e.g. the level-load sentinel pass and the caller's own campaign phase,
+/// `level::scene::load_population`) agree on which hexes are already taken, instead of each
+/// independently claiming the same hex for two different bodies. [`populate`] is the same
+/// function starting from an empty [`Occupancy`] of its own.
 ///
 /// # Zone and space bookkeeping
 ///
 /// **Which hex a zone hands out is not recovered from the original** (the task brief's own
 /// UNRESOLVED note: the factory's zone-to-hex slot is a vtable call with no RTTI name). This port
 /// takes [`Grid::regions`]'s hex list for the entry's zone IN GRID ORDER and hands out the first
-/// hex not yet used by ANY earlier body placed in this SAME [`populate`] call (not just this
-/// entry) — occupancy is one shared set for the whole run, so two entries sharing a zone compete
-/// for the same hexes in table order, matching the original's "does this hex still have room"
-/// per-body check as closely as a port can without the real slot-choice algorithm.
+/// hex not yet marked claimed in `occupied` — by ANY earlier body, from ANY earlier call sharing
+/// this same [`Occupancy`] — so two entries (or two passes) sharing a zone compete for the same
+/// hexes in table/call order, matching the original's "does this hex still have room" per-body
+/// check as closely as a port can without the real slot-choice algorithm.
 ///
 /// For each entry that passes [`phase_matches`] and whose `people` name resolves
 /// ([`person_is_known`] — unresolved names push [`SpawnProblem::UnknownPerson`] and place nothing,
@@ -279,15 +336,15 @@ fn resolve_items(entry: &SpawnEntry, rng: &mut Lehmer) -> Vec<(&'static str, Vec
 ///   only whether the shortfall is reported — matching `sub_54C000`'s per-body "no free hex: this
 ///   body does not appear" (a body without a hex cannot exist regardless of the flag).
 #[must_use]
-pub fn populate(
+pub fn populate_into(
     table: &SpawnTable,
     grid: &Grid,
     people: &PeopleTables,
     phase: i32,
     rng: &mut Lehmer,
+    occupied: &mut Occupancy,
 ) -> Population {
     let regions = grid.regions();
-    let mut occupied = vec![false; grid.hexes.len()];
     let mut placed = Vec::new();
     let mut problems = Vec::new();
 
@@ -317,10 +374,10 @@ pub fn populate(
             if spawned >= entry.quantity {
                 break;
             }
-            if occupied[hex] {
+            if !occupied.is_free(hex) {
                 continue;
             }
-            occupied[hex] = true;
+            occupied.claim(hex);
             let facing = resolve_direction(&entry.direction, rng);
             let items = resolve_items(entry, rng);
             placed.push(PlacedCharacter {
@@ -622,6 +679,105 @@ mod tests {
                 wanted: 1,
                 placed: 0
             }]
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // populate_into: shared occupancy across two calls -- mutation (e): a second call sharing the
+    // same Occupancy as a first must not repeat a hex the first call already claimed
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn two_populate_into_calls_sharing_one_occupancy_never_repeat_a_hex() {
+        let grid = grid_with_zone_of(2);
+        let first_table = table_of(vec![entry(|entry| entry.record = 1)]);
+        let second_table = table_of(vec![entry(|entry| entry.record = 2)]);
+        let mut rng = Lehmer::new(1);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+
+        let first = populate_into(
+            &first_table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+        );
+        let second = populate_into(
+            &second_table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+        );
+
+        assert_eq!(first.placed.len(), 1);
+        assert_eq!(
+            second.placed.len(),
+            1,
+            "the zone's second hex is still free"
+        );
+        assert_ne!(
+            first.placed[0].hex, second.placed[0].hex,
+            "two populate_into calls sharing one Occupancy must not both claim the same hex"
+        );
+    }
+
+    #[test]
+    fn a_second_populate_into_call_reports_no_space_once_the_shared_occupancy_is_exhausted() {
+        let grid = grid_with_zone_of(1);
+        let first_table = table_of(vec![entry(|entry| entry.record = 1)]);
+        let second_table = table_of(vec![entry(|entry| entry.record = 2)]);
+        let mut rng = Lehmer::new(1);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+
+        let first = populate_into(
+            &first_table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+        );
+        let second = populate_into(
+            &second_table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+        );
+
+        assert_eq!(first.placed.len(), 1);
+        assert!(second.placed.is_empty(), "the only hex is already claimed");
+        assert_eq!(
+            second.problems,
+            [SpawnProblem::NoSpace {
+                record: 2,
+                zone: "loris1".to_owned(),
+                wanted: 1,
+                placed: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn populate_starts_from_its_own_fresh_occupancy_each_call() {
+        // The single-call convenience wrapper must NOT persist occupancy across two independent
+        // `populate` calls -- only `populate_into` shares state, and only when the CALLER shares
+        // one `Occupancy` across both calls explicitly.
+        let grid = grid_with_zone_of(1);
+        let table = table_of(vec![entry(|_| {})]);
+        let mut rng_a = Lehmer::new(1);
+        let first = populate(&table, &grid, &people_tables(), -1, &mut rng_a);
+        let mut rng_b = Lehmer::new(1);
+        let second = populate(&table, &grid, &people_tables(), -1, &mut rng_b);
+        assert_eq!(first.placed.len(), 1);
+        assert_eq!(
+            second.placed.len(),
+            1,
+            "a fresh `populate` call must see hex 0 as free again"
         );
     }
 

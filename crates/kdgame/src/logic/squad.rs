@@ -34,8 +34,7 @@
 
 use super::grid::Grid;
 use super::spawn::Section;
-use super::spawn_runtime::PlacedCharacter;
-use std::collections::BTreeSet;
+use super::spawn_runtime::{Occupancy, PlacedCharacter};
 
 /// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
 /// faction constant `4`).
@@ -107,26 +106,27 @@ impl Squad {
     }
 }
 
-/// Places the squad on `grid`, one member per hex of `landing_hexes` (the destination's
-/// crossing-point hexes, in grid order — `transitions::CrossingPoints::hexes`), in ORDER: squad
-/// member `i` takes `landing_hexes[i]`. There is no shipped signal that prefers one member for one
-/// particular hex over another, so first-to-first is the least-arbitrary rule available.
+/// Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,
+/// in grid order — `transitions::CrossingPoints::hexes`) in ORDER, but skipping any hex `occupied`
+/// already marks claimed -- by an earlier [`crate::logic::spawn_runtime::populate_into`] pass
+/// against the SAME [`Occupancy`], or by an earlier member of this very call. Every hex this
+/// function hands out is marked claimed in `occupied` before returning, so a caller sharing one
+/// [`Occupancy`] across [`populate_into`](crate::logic::spawn_runtime::populate_into) and `land`
+/// never sees a landing squad member sit down on a hex an ordinary spawned body already occupies
+/// (see [`Occupancy`]'s own doc for why this is a reconstruction, not a recovered fact).
 ///
 /// `landing_hexes` is empty when the crossing has no known arrival point at all
 /// (`transitions::arrival` returning `None` for a one-way stub, or the grid simply not carrying the
 /// requested point number) — the squad still has to land SOMEWHERE, so every member falls back to
 /// [`nearest_unclaimed_hexes`] anchored on the whole grid's own centroid.
 ///
-/// # Overflow
+/// # Overflow (and now, occupied landing hexes too)
 ///
-/// When the squad is LARGER than `landing_hexes` — never observed in the shipped corpus: the
-/// smallest crossing patch measured is 6 hexes, and the largest shipped squad this module ever
-/// forms is 3 (`cybercenter`/`prison`, this module's own doc) — the shortfall is filled by the
-/// grid's own nearest still-unclaimed hexes to the landing patch's centroid
-/// ([`nearest_unclaimed_hexes`]), so nobody is silently dropped just because the patch ran out.
-/// This ignores hexes any OTHER placed body (an ordinary `SpawnEntry`) might already occupy — a
-/// documented scope cut, not an oversight: `populate`'s own hex bookkeeping is a separate occupancy
-/// set this module never sees, and the corpus never exercises squad overflow at all.
+/// When the squad is LARGER than `landing_hexes`, or when `landing_hexes` itself does not have
+/// enough FREE hexes (some already claimed) — the shortfall is filled by the grid's own nearest
+/// still-unclaimed hexes to the landing patch's centroid ([`nearest_unclaimed_hexes`]), so nobody
+/// is silently dropped, and nobody is silently seated on top of somebody else, just because the
+/// patch ran out or was partly occupied already.
 ///
 /// # Facing
 ///
@@ -134,24 +134,32 @@ impl Squad {
 /// Unlike an ordinary `SpawnEntry::direction` cell, `.grid`'s `Joint` bitmask carries no heading
 /// information whatsoever, so there is nothing data-driven to read here at all.
 #[must_use]
-pub fn land(squad: &Squad, grid: &Grid, landing_hexes: &[usize]) -> Vec<PlacedCharacter> {
+pub fn land(
+    squad: &Squad,
+    grid: &Grid,
+    landing_hexes: &[usize],
+    occupied: &mut Occupancy,
+) -> Vec<PlacedCharacter> {
     if squad.is_empty() {
         return Vec::new();
     }
-    let mut claimed: BTreeSet<usize> = BTreeSet::new();
     let mut hexes: Vec<usize> = Vec::with_capacity(squad.len());
-    for &hex in landing_hexes.iter().take(squad.len()) {
-        claimed.insert(hex);
-        hexes.push(hex);
+    for &hex in landing_hexes {
+        if hexes.len() >= squad.len() {
+            break;
+        }
+        if occupied.is_free(hex) {
+            occupied.claim(hex);
+            hexes.push(hex);
+        }
     }
     if hexes.len() < squad.len() {
         let anchor = centroid(grid, landing_hexes);
-        hexes.extend(nearest_unclaimed_hexes(
-            grid,
-            anchor,
-            &claimed,
-            squad.len() - hexes.len(),
-        ));
+        let borrowed = nearest_unclaimed_hexes(grid, anchor, occupied, squad.len() - hexes.len());
+        for &hex in &borrowed {
+            occupied.claim(hex);
+        }
+        hexes.extend(borrowed);
     }
     squad
         .members
@@ -196,23 +204,26 @@ fn centroid_of(points: impl ExactSizeIterator<Item = [f32; 3]>) -> [f32; 3] {
     [sum[0] / count, sum[1] / count, sum[2] / count]
 }
 
-/// The `need` hexes of `grid` NOT in `claimed`, nearest to `anchor` first (squared distance), ties
-/// broken by ascending grid index so the result is deterministic regardless of float rounding.
-/// Fewer than `need` hexes come back only when the WHOLE grid has fewer free hexes than that — never
-/// observed in the corpus (every shipped grid is far larger than the largest squad this module ever
-/// forms) — in which case [`land`]'s `zip` simply leaves the members that could not get a hex
-/// without one, rather than panicking or fabricating a hex that does not exist.
+/// The `need` hexes of `grid` [`Occupancy::is_free`] leaves free, nearest to `anchor` first
+/// (squared distance), ties broken by ascending grid index so the result is deterministic
+/// regardless of float rounding. Does NOT itself claim any of the hexes it returns -- the caller
+/// ([`land`]) does that, since it also needs to fold the returned hexes into its own placement
+/// list first. Fewer than `need` hexes come back only when the WHOLE grid has fewer free hexes
+/// than that — never observed in the corpus (every shipped grid is far larger than the largest
+/// squad this module ever forms) — in which case [`land`]'s `zip` simply leaves the members that
+/// could not get a hex without one, rather than panicking or fabricating a hex that does not
+/// exist.
 fn nearest_unclaimed_hexes(
     grid: &Grid,
     anchor: [f32; 3],
-    claimed: &BTreeSet<usize>,
+    occupied: &Occupancy,
     need: usize,
 ) -> Vec<usize> {
     let mut candidates: Vec<(f32, usize)> = grid
         .hexes
         .iter()
         .enumerate()
-        .filter(|(index, _)| !claimed.contains(index))
+        .filter(|(index, _)| occupied.is_free(*index))
         .map(|(index, hex)| (squared_distance(hex.center, anchor), index))
         .collect();
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -231,6 +242,7 @@ fn squared_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 mod tests {
     use super::*;
     use crate::logic::grid::{Hex, EDGES};
+    use std::collections::BTreeSet;
 
     fn hex(x: f32, y: f32, z: f32) -> Hex {
         Hex {
@@ -339,11 +351,15 @@ mod tests {
         }
     }
 
+    fn fresh(grid: &Grid) -> Occupancy {
+        Occupancy::new(grid.hexes.len())
+    }
+
     #[test]
     fn each_member_lands_on_its_own_hex_in_order() {
         let grid = line_grid(6);
         let squad = squad_of(&["a", "b", "c"]);
-        let placed = land(&squad, &grid, &[3, 4, 5]);
+        let placed = land(&squad, &grid, &[3, 4, 5], &mut fresh(&grid));
         assert_eq!(
             placed.iter().map(|body| body.hex).collect::<Vec<_>>(),
             [3, 4, 5]
@@ -361,7 +377,7 @@ mod tests {
     fn landing_a_body_sets_team_and_the_hexs_own_position() {
         let grid = line_grid(2);
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[1]);
+        let placed = land(&squad, &grid, &[1], &mut fresh(&grid));
         assert_eq!(placed[0].team, PLAYER_TEAM);
         assert_eq!(placed[0].position, grid.hexes[1].center);
         assert_eq!(placed[0].section, Section::People);
@@ -371,14 +387,14 @@ mod tests {
     #[test]
     fn an_empty_squad_lands_nobody() {
         let grid = line_grid(3);
-        assert!(land(&Squad::default(), &grid, &[0, 1]).is_empty());
+        assert!(land(&Squad::default(), &grid, &[0, 1], &mut fresh(&grid)).is_empty());
     }
 
     #[test]
     fn more_hexes_than_the_squad_leaves_the_extra_hexes_unused() {
         let grid = line_grid(6);
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[2, 3, 4, 5]);
+        let placed = land(&squad, &grid, &[2, 3, 4, 5], &mut fresh(&grid));
         assert_eq!(placed.len(), 1);
         assert_eq!(placed[0].hex, 2, "only the first landing hex is taken");
     }
@@ -390,7 +406,7 @@ mod tests {
         // 2 and then 3 or 4 -- whichever, they must be DISTINCT from each other and from [0, 1].
         let grid = line_grid(5);
         let squad = squad_of(&["a", "b", "c", "d"]);
-        let placed = land(&squad, &grid, &[0, 1]);
+        let placed = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
         let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
         assert_eq!(hexes.len(), 4, "no member may share a hex with another");
         assert!(hexes.contains(&0) && hexes.contains(&1));
@@ -402,7 +418,7 @@ mod tests {
         // (x=10), not index 4 (x=40).
         let grid = line_grid(5);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[0]);
+        let placed = land(&squad, &grid, &[0], &mut fresh(&grid));
         assert_eq!(placed[1].hex, 1);
     }
 
@@ -412,7 +428,7 @@ mod tests {
         // from it. The lower index must win, deterministically.
         let grid = line_grid(3);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[1]);
+        let placed = land(&squad, &grid, &[1], &mut fresh(&grid));
         assert_eq!(placed[1].hex, 0, "hex 0 must win the tie over hex 2");
     }
 
@@ -420,7 +436,7 @@ mod tests {
     fn no_landing_hexes_at_all_falls_back_to_the_whole_grids_centroid() {
         let grid = line_grid(5); // centroid x = 20.0 -> nearest hex is index 2 (x=20)
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[]);
+        let placed = land(&squad, &grid, &[], &mut fresh(&grid));
         assert_eq!(placed[0].hex, 2);
     }
 
@@ -428,8 +444,67 @@ mod tests {
     fn landing_is_deterministic_across_repeated_calls() {
         let grid = line_grid(9);
         let squad = squad_of(&["a", "b", "c", "d", "e"]);
-        let first = land(&squad, &grid, &[0, 1]);
-        let second = land(&squad, &grid, &[0, 1]);
+        let first = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
+        let second = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
         assert_eq!(first, second);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // land + shared Occupancy -- mutation: a squad must not sit down on a hex an ordinary spawned
+    // body already claimed, and must mark the hexes it DOES take, so a later caller sharing the
+    // same Occupancy sees them as taken too.
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_squad_skips_a_landing_hex_an_earlier_populate_pass_already_claimed() {
+        // Landing patch is [1, 2]; hex 1 is already occupied (as if `populate_into` had put an
+        // ordinary NPC there against the SAME Occupancy) -- the squad must take 2, then borrow the
+        // nearest free hex instead of hex 1.
+        let grid = line_grid(4);
+        let mut occupied = fresh(&grid);
+        occupied.claim(1);
+        let squad = squad_of(&["a", "b"]);
+        let placed = land(&squad, &grid, &[1, 2], &mut occupied);
+        let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
+        assert_eq!(placed.len(), 2, "the squad must not be lost");
+        assert!(
+            !hexes.contains(&1),
+            "hex 1 was already claimed and must not be handed to the squad too"
+        );
+        assert!(
+            hexes.contains(&2),
+            "hex 2 was free and part of the landing patch"
+        );
+    }
+
+    #[test]
+    fn land_claims_every_hex_it_hands_out_in_the_shared_occupancy() {
+        let grid = line_grid(4);
+        let mut occupied = fresh(&grid);
+        let squad = squad_of(&["a", "b"]);
+        let placed = land(&squad, &grid, &[0, 1], &mut occupied);
+        for body in &placed {
+            assert!(
+                !occupied.is_free(body.hex),
+                "a hex `land` hands out must be marked claimed for the next caller"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fully_occupied_landing_patch_falls_back_to_the_nearest_free_hex() {
+        // All of the landing patch [0, 1] is already claimed; the squad must still land, on the
+        // nearest hex NOT in that patch (index 2).
+        let grid = line_grid(5);
+        let mut occupied = fresh(&grid);
+        occupied.claim(0);
+        occupied.claim(1);
+        let squad = squad_of(&["a"]);
+        let placed = land(&squad, &grid, &[0, 1], &mut occupied);
+        assert_eq!(placed.len(), 1, "the squad must not be lost");
+        assert_eq!(
+            placed[0].hex, 2,
+            "the nearest hex outside the claimed patch"
+        );
     }
 }

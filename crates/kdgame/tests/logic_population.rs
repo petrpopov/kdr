@@ -15,13 +15,19 @@ use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
-use kdgame::logic::spawn_runtime::populate;
+use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+
+/// The highest campaign `phase` any shipped `Scripts/Spawn/*.txt` column ever names (measured by a
+/// full corpus scan of the `phase` column across every level: values 0..=5 appear, nothing
+/// higher) -- the upper bound the corpus-wide occupancy gates below sweep through, so a real
+/// campaign phase can never reach a phase this test suite never checked.
+const MAX_SHIPPED_PHASE: i32 = 5;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
@@ -70,10 +76,12 @@ fn shipped_levels(base: &Path) -> Vec<String> {
 }
 
 /// One level's population, both spawn passes combined (module doc): counts by section, and
-/// whether any two bodies of the SAME `populate` call landed on the same hex (a correctness bug in
-/// `populate` itself, not something this crate should ever observe here -- `spawn_runtime.rs`'s
-/// own corpus gate already covers this per-call invariant in isolation; this is a belt-and-braces
-/// re-check at the level-of-a-real-level).
+/// whether any two bodies -- from the SAME pass or across the two passes -- landed on the same
+/// hex. The two passes share ONE [`Occupancy`] (`level::scene::load_population`'s own real
+/// behavior, `logic::spawn_runtime::populate_into`), so this re-affirms the property
+/// `logic_population`'s brief cares about ("different bodies, different hexes") end to end,
+/// against real shipped tables, not just the synthetic fixtures `spawn_runtime.rs`'s own tests
+/// use.
 struct LevelPopulation {
     people: usize,
     vehicles: usize,
@@ -87,22 +95,20 @@ fn population_for(assets: &Assets, level: &str, phase: i32) -> Option<LevelPopul
     let table = load_spawn_table(assets, level).ok()?;
 
     let mut rng = Lehmer::new(0xC0FF_EE42);
-    let initial = populate(&table, &grid, &people, -1, &mut rng);
-    let this_phase = populate(&table, &grid, &people, phase, &mut rng);
+    let mut occupied = Occupancy::new(grid.hexes.len());
+    let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+    let this_phase = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
 
-    // Distinct-hex check: `populate` itself is not touched by this crate's own perimeter, but this
-    // re-affirms the property `logic_population`'s brief cares about ("different bodies, different
-    // hexes") against real shipped tables, not just the synthetic fixtures `spawn_runtime.rs`'s own
-    // tests use.
-    for population in [&initial, &this_phase] {
-        let mut seen: BTreeSet<usize> = BTreeSet::new();
-        for body in &population.placed {
-            assert!(
-                seen.insert(body.hex),
-                "{level}: two bodies from the SAME populate() call share hex {}",
-                body.hex
-            );
-        }
+    // Distinct-hex check across BOTH passes combined -- sharing one `Occupancy` must make this
+    // hold structurally, not by luck; a failure here would mean the shared-occupancy fix itself
+    // regressed.
+    let mut seen: BTreeSet<usize> = BTreeSet::new();
+    for body in initial.placed.iter().chain(this_phase.placed.iter()) {
+        assert!(
+            seen.insert(body.hex),
+            "{level}: two bodies (of either spawn pass) share hex {}",
+            body.hex
+        );
     }
 
     let (mut people_count, mut vehicles, mut traders) = (0usize, 0usize, 0usize);
@@ -244,36 +250,29 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     );
 }
 
-/// M4.7 review: `load_population` runs `populate` TWICE against the same `.grid` -- the level-load
-/// sentinel pass (`phase == -1`) and the caller's own campaign phase -- and each call keeps its OWN
-/// hex-occupancy bookkeeping (`logic::spawn_runtime::populate`'s own per-call contract, outside this
-/// follow-up's editable surface: fixing this would mean sharing one occupancy set across both
-/// calls, a change to `populate`/`load_population` this task's perimeter excludes). Nothing merges
-/// the two calls' occupied-hex sets, so a body the SECOND pass places CAN land on a hex the FIRST
-/// pass already used.
+/// FIXED (this task): `load_population` used to run its two `populate` passes -- the level-load
+/// sentinel (`phase == -1`) and the caller's own campaign phase -- against INDEPENDENT hex
+/// occupancy, so the second pass could claim a hex the first pass already gave to somebody else.
+/// A prior review pinned this as exactly 2 known collisions, `h_house` hex 1476
+/// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`), both judged currently
+/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never renders: tech
+/// has no clip data, and the second `tom` is a never-resolving `Traders` row) -- but that review
+/// only ever checked phase 0.
 ///
-/// **The review's own claim of "0 collisions measured" does not hold** -- measured directly, this
-/// finds exactly **2** across the whole shipped corpus, both already-understood as currently
-/// harmless for a different, unrelated reason rather than accidentally invisible:
-/// * `h_house` hex 1476: `patrol_drone_1` (phase -1, zone 28, `Section::Vehicles`) and `player`
-///   (phase 0, zone 1, `Section::People`) claim the SAME hex. Never visibly collides because
-///   `Section::Vehicles` never renders at all (`tech.txt` has no `animations` column -- the M4.6
-///   scope cut this crate's own module docs already describe) -- but if a future milestone ever
-///   renders tech bodies, the player would spawn standing inside one.
-/// * `lift` hex 1143: `tom_1` (phase -1, zone 12, resolves — `Scripts/Logic/people.txt` line 169)
-///   and `tom` (phase 0, zone 21) claim the SAME hex. Never visibly collides because `"tom"` (no
-///   trailing `_1`) does not exist anywhere in `people.txt` at all, so `populate` places it but
-///   `load_population` skips it as an unresolvable `person` name before it ever reaches a
-///   `PlacedCharacterInstance` -- but a future `people.txt` edit that adds a `tom` entry (or fixes
-///   what looks like a spawn-table typo for `tom_1`) would make two real bodies share one hex.
+/// **Sweeping every phase a shipped table actually references (`0..=`[`MAX_SHIPPED_PHASE`]) finds
+/// a THIRD collision that review missed, and this one is genuinely visible:** `h_house`'s own
+/// `specops` entry (level-load, zone `mercenaries`, quantity 4) and `mercenaries` entry (phase
+/// `2.3`, the SAME zone, quantity 4) claim the identical 4 hexes whenever the campaign phase
+/// reaches 2 or 3 -- both `Section::People` bodies that DO resolve and DO render. This is the
+/// actual "two characters fused onto one hex" bug a player can see mid-campaign, not merely a
+/// data-level fact invisible on screen.
 ///
-/// Pinned as a measured regression gate (this crate's own convention, `docs/bugs/2026-07-31-
-/// shipped-data-rot.md`'s own "numbers belong in `assert_eq!`" rule) rather than asserted at zero:
-/// an idealized "must never collide" assertion would be false today, and silently loosening it to
-/// "print, don't assert" would make a NEW collision (a real regression) invisible again -- exactly
-/// what this test exists to prevent.
+/// `level::scene::load_population` now shares ONE [`Occupancy`] across both passes
+/// (`logic::spawn_runtime::populate_into`), so this must now hold at ZERO across every phase, not
+/// just print a number -- a regression back to independent occupancy would make this fail loudly
+/// instead of only being caught by luck.
 #[test]
-fn the_two_spawn_passes_hex_collisions_across_the_shipped_corpus_are_pinned() {
+fn the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_level_and_phase() {
     let base = game_dir();
     if !corpus_available(&base) {
         eprintln!("skip: KDR corpus not mounted");
@@ -287,7 +286,7 @@ fn the_two_spawn_passes_hex_collisions_across_the_shipped_corpus_are_pinned() {
     }
 
     let mut collisions: Vec<String> = Vec::new();
-    let mut levels_checked = 0usize;
+    let mut checks = 0usize;
     for level in &levels {
         let Ok(grid_bytes) = assets.grid_bytes(level) else {
             continue;
@@ -301,29 +300,33 @@ fn the_two_spawn_passes_hex_collisions_across_the_shipped_corpus_are_pinned() {
         let Ok(table) = load_spawn_table(&assets, level) else {
             continue;
         };
-        levels_checked += 1;
 
-        let mut rng = Lehmer::new(0xC0FF_EE42);
-        let initial = populate(&table, &grid, &people, -1, &mut rng);
-        let this_phase = populate(&table, &grid, &people, 0, &mut rng);
-        let initial_hexes: BTreeSet<usize> = initial.placed.iter().map(|body| body.hex).collect();
-        for body in &this_phase.placed {
-            if initial_hexes.contains(&body.hex) {
-                collisions.push(format!("{level}: hex {}", body.hex));
+        for phase in 0..=MAX_SHIPPED_PHASE {
+            checks += 1;
+            let mut rng = Lehmer::new(0xC0FF_EE42);
+            let mut occupied = Occupancy::new(grid.hexes.len());
+            let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+            let this_phase = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
+            let initial_hexes: BTreeSet<usize> =
+                initial.placed.iter().map(|body| body.hex).collect();
+            for body in &this_phase.placed {
+                if initial_hexes.contains(&body.hex) {
+                    collisions.push(format!("{level} phase={phase}: hex {}", body.hex));
+                }
             }
         }
     }
     assert!(
-        levels_checked > 0,
+        checks > 0,
         "expected at least one level with a readable grid/people/spawn table"
     );
-    println!("phase -1 / phase 0 hex collisions across the corpus: {collisions:?}");
-    assert_eq!(
-        collisions,
-        ["h_house: hex 1476", "lift: hex 1143"],
-        "the set of levels/hexes where the two independent spawn passes claim the same hex \
-         drifted from its measured value -- see this test's own doc comment for why these two are \
-         currently harmless and what would make a NEW one visible"
+    println!(
+        "phase -1 / phase N hex collisions across {checks} (level, phase) checks: {collisions:?}"
+    );
+    assert!(
+        collisions.is_empty(),
+        "the shared-occupancy fix must make this zero across every shipped level and every phase \
+         a real spawn table references: {collisions:?}"
     );
 }
 

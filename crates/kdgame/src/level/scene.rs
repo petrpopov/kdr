@@ -23,7 +23,7 @@ use crate::logic::levels::LevelTable;
 use crate::logic::people::PeopleTables;
 use crate::logic::rng::Lehmer;
 use crate::logic::spawn::{load_spawn_table, Section};
-use crate::logic::spawn_runtime::{populate, PlacedCharacter};
+use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::model::pose::Clip;
@@ -1733,7 +1733,9 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// this milestone implements): first `phase == -1` (the level-load sentinel -- entries with an
 /// EMPTY phase list), then `phase` itself (the caller's current campaign phase, `0` when no
 /// `-phase` override was given). Both passes draw from the SAME [`Lehmer`] stream
-/// ([`level_population_seed`]), in that order, so the result is deterministic per level+phase.
+/// ([`level_population_seed`]) AND the SAME [`Occupancy`], in that order, so the result is
+/// deterministic per level+phase and the second pass can never claim a hex the first pass already
+/// gave to somebody else (`oracle/KNOWN_DIVERGENCES.md`'s hex-occupancy entry).
 ///
 /// Only [`Section::People`] bodies are drawn: [`Section::Vehicles`] (`tech.txt` has no `animations`
 /// column at all -- there is no clip pool to resolve) and [`Section::Traders`] (no skin/species
@@ -1758,8 +1760,10 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///   ([`Squad::is_member`]) -- rendering them too would duplicate the carried squad on screen, the
 ///   task brief's own "no duplicates" requirement;
 /// * the carried squad is placed on the destination's crossing hexes instead
-///   ([`crate::logic::squad::land`]), then folded into the SAME per-body kind/clip resolution loop
-///   below, rather than a second one;
+///   ([`crate::logic::squad::land`], sharing the SAME [`Occupancy`] the two ordinary spawn passes
+///   above just built, so a landing squad member cannot sit down on a hex an ordinary NPC already
+///   claimed), then folded into the SAME per-body kind/clip resolution loop below, rather than a
+///   second one;
 /// * [`PopulationAssembly::squad`] is the SAME [`Squad`] handed in, unchanged.
 ///
 /// When `incoming` is `None`, nothing about the ordinary population changes at all --
@@ -1811,8 +1815,13 @@ fn load_population(
     };
 
     let mut rng = Lehmer::new(level_population_seed(level_name));
-    let initial = populate(&table, grid, &people, -1, &mut rng);
-    let this_phase = populate(&table, grid, &people, phase, &mut rng);
+    // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
+    // campaign-phase pass never claims a hex the level-load sentinel pass already gave to
+    // somebody else -- see `Occupancy`'s own doc for why this is this port's reconstruction of
+    // whatever shared state the original's factory must have had.
+    let mut occupied = Occupancy::new(grid.hexes.len());
+    let initial = populate_into(&table, grid, &people, -1, &mut rng, &mut occupied);
+    let this_phase = populate_into(&table, grid, &people, phase, &mut rng, &mut occupied);
     for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
         diagnostics.insert(format!("population: {problem}"));
     }
@@ -1837,7 +1846,9 @@ fn load_population(
                 .landing_point
                 .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
                 .unwrap_or_default();
-            let landed = squad::land(&value.squad, grid, &landing_hexes);
+            // SAME `occupied` set the two ordinary spawn passes above just built -- a landing
+            // squad member must not sit down on a hex an ordinary NPC already claimed either.
+            let landed = squad::land(&value.squad, grid, &landing_hexes, &mut occupied);
             squad_landed = landed.len();
             bodies.extend(landed);
             bodies
@@ -2362,6 +2373,7 @@ mod tests {
     use crate::level::document::{EffectPlacement, ObjectPlacement};
     use crate::level::gpu::StageSource;
     use crate::level::shader::{BlendFactor, BlendMode};
+    use crate::logic::grid::{Hex, HexProperty};
     use skin_ui::audio::SilentPlayer;
     use skin_ui::text::{TextRenderer, BUNDLED_FONT};
     use std::path::PathBuf;
@@ -3134,6 +3146,104 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             fresh.prepared().characters.len(),
             "arriving must not add the carried squad ON TOP OF prison's own team==player row \
              (jerom) -- the two carried/local single bodies must trade places, not add up"
+        );
+    }
+
+    /// Forces the exact scenario the shipped corpus never happens to exercise (measured directly,
+    /// `tests/logic_squad.rs`'s `a_landing_squad_never_shares_a_hex_with_the_destinations_own_...`
+    /// doc comment: zero organic collisions across all 87 real transitions): an arriving squad's
+    /// crossing hex is ALSO the one hex `h_house.txt`'s own ordinary `loris` entry (phase empty,
+    /// zone `loris1`, real shipped data -- not invented) claims. Uses `h_house`'s REAL spawn table
+    /// (`level_name = "h_house"`, so `loris`'s row loads from disk exactly as shipped) against a
+    /// HAND-BUILT two-hex [`Grid`] whose hex 0 carries `region_name = "loris1"` (so the ordinary
+    /// pass claims it) AND `joint = 0x1` (so it is ALSO crossing point 1's first hex), with hex 1
+    /// as the crossing patch's only other member. This directly tests `load_population`'s own
+    /// private wiring -- squad landing sharing the SAME `Occupancy` the ordinary population passes
+    /// just built -- which no end-to-end test using only real shipped grids can reach, since none
+    /// of them happen to put an ordinary body on a real crossing hex.
+    #[test]
+    fn an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_population_already_claimed() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+
+        let grid = Grid {
+            level: "h_house".to_owned(),
+            width: 2,
+            height: 1,
+            hex_size: 1.0,
+            hexes: vec![
+                Hex {
+                    center: [0.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(0),
+                },
+                Hex {
+                    center: [10.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(1),
+                },
+            ],
+            properties: vec![
+                HexProperty {
+                    region_name: "loris1".to_owned(),
+                    joint: 0x1,
+                    ..HexProperty::default()
+                },
+                HexProperty {
+                    joint: 0x1,
+                    ..HexProperty::default()
+                },
+            ],
+        };
+
+        let incoming = IncomingSquad {
+            squad: Squad {
+                members: vec![crate::logic::squad::SquadMember {
+                    person: "player".to_owned(),
+                    label: "lbl".to_owned(),
+                    items: Vec::new(),
+                }],
+            },
+            landing_point: Some(1),
+        };
+        let mut diagnostics = BTreeSet::new();
+        let assembly = load_population(
+            &assets,
+            "h_house",
+            &grid,
+            0,
+            Some(&incoming),
+            &mut diagnostics,
+        );
+
+        let positions: Vec<[f32; 3]> = assembly
+            .characters
+            .iter()
+            .map(|character| character.position)
+            .collect();
+        assert_eq!(
+            positions.len(),
+            2,
+            "loris (ordinary, hex 0) and the arriving squad member (hex 1) must both render: {:?}",
+            diagnostics
+        );
+        let distinct: std::collections::BTreeSet<[u32; 3]> = positions
+            .iter()
+            .map(|position| position.map(f32::to_bits))
+            .collect();
+        assert_eq!(
+            distinct.len(),
+            2,
+            "the arriving squad member must NOT land on hex 0 (loris's own hex) just because it \
+             is the crossing patch's first hex -- it must be pushed onto hex 1 instead"
+        );
+        assert!(
+            positions.contains(&grid.hexes[1].center),
+            "the squad member must land on the crossing patch's remaining free hex (hex 1)"
         );
     }
 

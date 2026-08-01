@@ -1112,23 +1112,74 @@ divergences worth recording separately here:
   alternate-NPC spawn point with more candidates than seats), not a port bug. Of the 118 bodies the
   94 empty-phase (load-time) entries across all 31 levels request, 114 place; the 4 that do not are
   exactly these losers.
-- **The phase `-1` pass and the caller's own phase pass keep INDEPENDENT hex-occupancy bookkeeping
-  (`load_population` runs `populate` twice, each call starting from an empty occupied-hex set), so a
-  body the second pass places CAN land on a hex the first pass already used — measured directly
-  (`tests/logic_population.rs::the_two_spawn_passes_hex_collisions_across_the_shipped_corpus_are_
-  pinned`), this is **not** the "0 collisions" a prior review pass assumed: it is exactly **2**
-  across the whole corpus.** `h_house` hex 1476 (`patrol_drone_1`, phase `-1`, `Section::Vehicles`
-  vs. `player`, phase `0`, `Section::People`) and `lift` hex 1143 (`tom_1`, phase `-1`, resolves,
-  vs. `tom`, phase `0`, does not exist in `people.txt` at all). Both are currently invisible on
-  screen for a reason UNRELATED to the occupancy bug itself — tech never renders at all (this
-  milestone's own scope cut) and `"tom"` fails to resolve as a `person` name before it ever reaches
-  a `PlacedCharacterInstance` — so this is a real, latent double-occupancy bug that two independent,
-  unrelated scope cuts currently happen to paper over, not a non-issue. Left uncorrected (fixing
-  `populate`/`load_population` to share one occupancy set across both calls is a change to
-  `logic::spawn_runtime`, outside the M4.7 follow-up's editable perimeter); pinned as a measured
-  regression gate instead so a THIRD collision appearing is caught, and so either scope cut being
-  lifted later (tech starting to render, or `people.txt` gaining a `tom` entry) has a documented
-  reason to look here first.
+- **FIXED (hex-occupancy task, 2026-08-01): the phase `-1` pass and the caller's own phase pass used
+  to keep INDEPENDENT hex-occupancy bookkeeping** (`load_population` ran `populate` twice, each call
+  starting from its own empty occupied-hex set), so a body the second pass placed COULD land on a
+  hex the first pass already used. A prior review pass measured this at exactly 2 collisions across
+  the whole corpus (`h_house` hex 1476, `patrol_drone_1`/`player`; `lift` hex 1143, `tom_1`/`tom`)
+  and judged both currently invisible for reasons unrelated to the bug itself (tech never renders;
+  `"tom"` is a `Traders` row with no skin/species data) — **that measurement undercounted the real
+  problem by only ever checking phase 0.** Sweeping every phase a shipped table actually references
+  (`0..=5`, `tests/logic_population.rs`'s `MAX_SHIPPED_PHASE`) finds a THIRD collision the prior pass
+  missed, and this one IS visible: `h_house`'s own `specops` entry (level-load, zone `mercenaries`,
+  quantity 4) and `mercenaries` entry (phase `2.3`, the SAME zone, quantity 4) claimed the identical
+  4 hexes (175, 1983, 2572, 3282) whenever the campaign phase reached 2 or 3 — both real
+  `Section::People` bodies that DO render. This is almost certainly the user-reported "two
+  characters fused on one hex" symptom (screenshot-confirmed at `h_house`), not the tech/trader
+  pair, which no viewing angle ever showed as two DISTINCT-looking bodies (see below).
+  - **The fix**: `logic::spawn_runtime` gained `Occupancy` (a hex-claim set) and `populate_into`
+    (the same body `populate` always had, now taking a caller-supplied `Occupancy` instead of a
+    fresh one every call; `populate` itself is unchanged, a thin wrapper starting from a fresh
+    `Occupancy`). `logic::squad::land` gained the same `&mut Occupancy` parameter, skipping any
+    landing hex already claimed and falling back to `nearest_unclaimed_hexes` (its existing
+    overflow logic, reused rather than duplicated) when the landing patch itself is partly or
+    wholly occupied. `level::scene::load_population` now constructs ONE `Occupancy` per level load
+    and threads it through BOTH `populate_into` calls AND the `squad::land` call, so no two of
+    (level-load pass, campaign-phase pass, arriving squad) can ever claim the same hex.
+  - **Why a SHARED occupancy, when the original's real per-body check (`sub_54C000`'s vtable slot 8,
+    factory interface, `vtbl[8](factory, region+28, &place, 4) -> bool`) has no recovered body — this
+    is a reasoned reconstruction, not a measured fact.** The original never visibly seats two bodies
+    on one hex, on either axis this task closes (a re-spawn pass, or a squad landing on top of a
+    level's own population) — the ONLY observable evidence is "it doesn't happen", never a
+    disassembled slot-8 implementation. That absence of a recovered mechanism does not mean no
+    mechanism exists: something in the original's own call chain must make the SAME hexes agree
+    they are taken across whatever separate factory invocations place these bodies, or the shipped
+    game would show exactly the collisions this fix removes. A single shared `Occupancy`, explicitly
+    threaded by every caller that can place a body on a hex, is this port's least-invented
+    reconstruction of that implied shared state — not a claim about the original's actual data
+    structure or call convention, which remains unresolved.
+  - **Consequence, measured, not softened:** a body that no longer fits its zone once occupancy is
+    shared simply DOES NOT APPEAR (`SpawnProblem::NoSpace`, matching `sub_54C000`'s own per-body "no
+    free hex: this body does not appear" and `dont.spawn.if.no_space`'s existing semantics) — it
+    does not fall back to standing on top of somebody else. Measured before/after across all 31
+    shipped levels at phase 0 (`tests/logic_population.rs::population_across_every_shipped_level`):
+    **735 people / 194 vehicles unchanged** (h_house's own patrol_drone/player pair both still fit
+    their zone's 2 real hexes once patrol_drone, going first, no longer collides with player — player
+    simply lands on the zone's OTHER hex instead), **traders drops from 15 to 14** (`lift`'s `tom`
+    entry, a `Traders` row with no render path anyway, loses its zone's one hex to `tom_1`, which
+    goes first and does resolve). At `h_house` phase 2/3 specifically: population drops from a
+    measured **29 to 25** rendered bodies (`tests/level_character.rs::h_house_at_phase_two_places_
+    no_two_bodies_on_the_same_hex`) — `mercenaries`' 4 bodies lose their entire zone to `specops`
+    (which runs first, in the level-load pass) and simply do not spawn, rather than standing exactly
+    inside `specops`' 4 bodies as before.
+  - **What the "before" state actually looked like on screen, checked directly, not assumed:** at
+    `h_house`'s hex 2572 (one of the 4 specops/mercenaries collision points), every camera angle
+    tried before the fix showed exactly ONE body (an armored `specops` figure), never two visibly
+    crossing meshes — the `mercenaries` body was present in the population data (confirmed by the
+    29-vs-25 count) but fully occluded by `specops`' bulkier silhouette from every angle checked.
+    This does not contradict the user's report: this port's idle-animation system (`logic::idle`)
+    gives each body its own independent clip timing and pose, so two exactly co-located bodies would
+    only render identically-posed by coincidence — at almost any other moment their limbs would
+    diverge and visibly cross, which a static single-frame check from a few fixed angles is not
+    guaranteed to catch. The FIX is unconditional regardless: after it, only one body (`specops`)
+    exists at that hex at all, so there is nothing left to potentially cross.
+  - **Corpus-wide, both axes, now measured at zero rather than assumed:**
+    `tests/logic_population.rs::the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_
+    level_and_phase` (186 (level, phase) checks, phases 0..=5, zero collisions) and
+    `tests/logic_squad.rs::a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_
+    population` (87 shipped transitions × 4 squad sizes including the overflow-forcing ones, zero
+    collisions) replace the old "pinned at exactly 2" gate, which is retired along with the bug it
+    measured.
 
 ## M4.6 — the whole level population (`level/scene.rs::load_population`, `level/skin_pass.rs`, `level/gpu.rs`)
 
@@ -1373,12 +1424,27 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
   smallest measured patch is 6 hexes (`transitions.rs`'s own module doc), the largest squad this
   port ever forms is 3 -- but the task brief requires it not lose anybody regardless, so
   `logic::squad::land` falls back to the grid's own nearest still-UNCLAIMED hexes to the landing
-  patch's centroid (ties broken by ascending grid index for determinism). This ignores hexes any
-  ordinary spawned NPC might already occupy: `spawn_runtime::populate`'s own hex-occupancy
-  bookkeeping is a separate set `land` never sees, a scope cut rather than an oversight, since the
-  corpus never exercises squad overflow at all (measured over all 87 shipped-to-shipped transitions
-  in `tests/logic_squad.rs`: `SQUAD_SIZES` up to 9 is enough to force the overflow path against every
-  patch smaller than that, and it always lands every member on its own distinct hex regardless).
+  patch's centroid (ties broken by ascending grid index for determinism), now measured over all 87
+  shipped-to-shipped transitions in `tests/logic_squad.rs`: `SQUAD_SIZES` up to 9 is enough to force
+  the overflow path against every patch smaller than that, and it always lands every member on its
+  own distinct hex regardless.
+  - **FIXED (hex-occupancy task, 2026-08-01): `land` used to ignore hexes any ordinary spawned NPC
+    already occupied** (`spawn_runtime::populate`'s hex-occupancy bookkeeping was a separate set
+    `land` never saw) -- a documented scope cut at the time, not an oversight, since the shipped
+    corpus never organically exercises this exact overlap (still true post-fix: measured zero
+    real-corpus collisions between a landing squad and a destination's own population, at every
+    squad size this corpus ever forms or forces into overflow -- `tests/logic_squad.rs::a_landing_
+    squad_never_shares_a_hex_with_the_destinations_own_ordinary_population`). `land` now takes the
+    SAME `&mut Occupancy` `level::scene::load_population`'s two ordinary spawn passes just built,
+    skips any landing hex it already marks claimed, and reuses the EXISTING
+    `nearest_unclaimed_hexes` overflow fallback for the shortfall -- one mechanism now covers both
+    "squad bigger than the patch" and "patch partly occupied already", not two. Proven with
+    real shipped grid data by deliberately pre-claiming a real crossing hex
+    (`tests/logic_squad.rs::a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`)
+    and, at the `level::scene::load_population` integration boundary the organic corpus cannot
+    reach, by a hand-built two-hex grid combined with `h_house`'s REAL spawn table
+    (`level/scene.rs::tests::an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_
+    population_already_claimed`) -- both fail on the pre-fix code and pass on the fixed code.
 - **A one-way crossing (no declared `entry_N` back, 7 of the corpus's 87 shipped-to-shipped exits)
   still lands the squad SOMEWHERE**: `squad::land` receives an empty `landing_hexes` slice in this
   case (`IncomingSquad::landing_point: None`) and falls back to the WHOLE destination grid's own

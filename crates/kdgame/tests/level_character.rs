@@ -191,9 +191,60 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         );
         distinct_positions.insert(bits);
     }
-    assert!(
-        distinct_positions.len() > 1,
-        "h_house places more than one body; they must not all collapse onto one hex"
+    assert_eq!(
+        distinct_positions.len(),
+        prepared.characters.len(),
+        "every rendered body must sit on its OWN hex -- two characters sharing one bit-exact \
+         position means the hex-occupancy fix (`Occupancy` shared across both spawn passes) \
+         regressed"
+    );
+}
+
+/// End-to-end regression net for the actual VISIBLE hex-collision bug this task fixes: before the
+/// fix, at campaign phase 2 (or 3), `h_house`'s own `specops` entry (level-load pass, zone
+/// `mercenaries`, 4 bodies) and `mercenaries` entry (phase `2.3`, the SAME zone, 4 bodies) claimed
+/// the identical 4 hexes -- both real `Section::People` bodies that DO render, unlike the
+/// `h_house`/`lift` pairs `oracle/KNOWN_DIVERGENCES.md` already recorded as invisible (measured
+/// directly: 29 rendered bodies before this fix, 4 of them exact position duplicates).
+///
+/// `GameScene` now shares one `Occupancy` across both spawn passes AND the squad-landing call
+/// (`level::scene::load_population`), so `mercenaries` finds its zone already fully claimed by
+/// `specops` and reports `NoSpace` instead of overlapping it -- **25** bodies render, 4 fewer than
+/// before, matching the task's own "a body that no longer fits does not appear at all" rule rather
+/// than standing on top of somebody else.
+#[test]
+fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let scene =
+        GameScene::load_with_phase(assets, "h_house", Some(2)).expect("load h_house at phase 2");
+    let prepared = scene.prepared();
+    assert_eq!(
+        prepared.characters.len(),
+        25,
+        "measured post-fix count: `mercenaries` (4 bodies) now loses its zone to `specops` \
+         entirely instead of overlapping it -- if this drifts, re-measure and update, do not just \
+         widen the assertion"
+    );
+
+    let mut distinct_positions = std::collections::BTreeSet::new();
+    for character in prepared.characters.iter() {
+        let bits = [
+            character.position[0].to_bits(),
+            character.position[1].to_bits(),
+            character.position[2].to_bits(),
+        ];
+        distinct_positions.insert(bits);
+    }
+    assert_eq!(
+        distinct_positions.len(),
+        prepared.characters.len(),
+        "h_house at phase 2 must not place two bodies (e.g. a `specops` and a `mercenaries`) on \
+         the same hex -- this is the real, visible bug this task fixes, not merely the \
+         tech/trader collisions that never rendered"
     );
 }
 
