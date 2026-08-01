@@ -16,6 +16,7 @@ pub mod particle_pass;
 pub mod particles;
 pub mod scene;
 pub mod shader;
+pub mod skin_pass;
 pub mod skybox;
 pub mod trace;
 pub mod wave;

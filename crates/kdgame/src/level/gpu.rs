@@ -16,8 +16,11 @@ use super::particles::ParticleSystem;
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
+use super::skin_pass::{SkinMaterialSetup, SkinPass, SkinPassSetup};
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
+use crate::model::pose::Clip;
+use crate::model::skin_mesh::SkinMesh;
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -308,6 +311,15 @@ pub struct PreparedLevel {
     /// The materials [`Self::particles`] index into, deduplicated by name. Empty whenever
     /// [`Self::particles`] is.
     pub particle_materials: Arc<[ParticleMaterial]>,
+    /// M4.5: the level's one placed, animated character (currently always the `people.txt`
+    /// `player` row, standing at its `.grid` `player` zone's center -- see
+    /// `crate::level::scene::load_character`). `None` when the level has no `player` zone, or any
+    /// of its person/species/skin/clip/material data failed to resolve; a missing character is
+    /// tolerated exactly like a missing halo or particle system (`GameScene::load_from_bytes_with_trace`'s
+    /// diagnostics). Wrapped in an `Arc` (unlike [`Self::halos`]/[`Self::particles`], which are
+    /// already `Arc` slices) purely so [`GpuLevel::render`]'s per-frame identity guard can compare
+    /// it as cheaply as every other `Arc` field here.
+    pub character: Option<Arc<PlacedCharacter>>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -344,6 +356,42 @@ pub struct ParticleMaterial {
     /// `alphaFunc`'s discard threshold, in the same "keep when `alpha > threshold`" form
     /// [`MaterialState::alpha_test`] uses. Only `smoke` ships one.
     pub alpha_test: Option<f32>,
+}
+
+/// One `.SKIN` piece's material, reduced to what [`super::skin_pass::SkinPass`] needs: the base
+/// stage only (`ShaderDef::base_material`/`material_state`, resolved against
+/// `Shaders.sys/units.shader`) -- this milestone deliberately does not draw a `$lightmap` stage
+/// for a character (it has no lightmap UVs and the level atlas would be the wrong light anyway)
+/// or a `tcGen reflection` stage (`hacker_glass_shad`'s glass panel); see
+/// `oracle/KNOWN_DIVERGENCES.md`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkinPieceMaterial {
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+    /// `alphaFunc`'s discard threshold, same convention as [`ParticleMaterial::alpha_test`].
+    pub alpha_test: Option<f32>,
+}
+
+/// One character placed on a level (M4.5 scope: exactly one, `people.txt`'s `player` row, planted
+/// at the center of its `.grid`'s own `player` zone -- see `crate::level::scene::load_character`).
+///
+/// Unlike [`PreparedDraw`] this is not pre-tessellated geometry: [`Self::mesh`]'s vertex
+/// positions are an accumulator ([`SkinMesh`]'s own doc), rebuilt every frame by
+/// [`super::skin_pass::SkinPass`] from [`Self::clip`] sampled at the current animation time. So
+/// this struct carries the INPUTS to that per-frame deformation, not its output.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedCharacter {
+    pub mesh: Arc<SkinMesh>,
+    /// The single clip this character plays, looping (M4.5 stand-in for the original's
+    /// `sub_44A000` per-cell random re-pick -- see [`super::skin_pass::SkinPass::update`]'s own
+    /// `TODO(M4.5)`).
+    pub clip: Arc<Clip>,
+    /// Parallel to `mesh.pieces()`, same order and length ([`PreparedLevel::validate`] checks
+    /// this).
+    pub materials: Vec<SkinPieceMaterial>,
+    /// World-space placement. Translation only (M4.5 scope: no facing direction yet) -- added to
+    /// every deformed vertex position by [`super::skin_pass::SkinPass::update`].
+    pub position: [f32; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,6 +456,14 @@ pub enum GpuError {
     /// at least one, since a draw with none has nothing for [`GpuLevel::render`] to do.
     NoTextureStage {
         piece: String,
+    },
+    /// A [`PlacedCharacter`]'s material list is not parallel to its mesh's piece list -- every
+    /// caller (`crate::level::scene::load_character`) builds one material per `mesh.pieces()`
+    /// entry, so a mismatch here means a [`PreparedLevel::merge`]/struct-update assembled a
+    /// character against a mesh it does not belong to.
+    CharacterMaterialCount {
+        pieces: usize,
+        materials: usize,
     },
     ResourceMismatch,
     /// A draw's cache key has no entry in [`GpuLevel::pipelines`] at render time. The invariant
@@ -496,6 +552,10 @@ impl fmt::Display for GpuError {
             Self::NoTextureStage { piece } => {
                 write!(f, "piece {piece:?} resolved no renderable stage")
             }
+            Self::CharacterMaterialCount { pieces, materials } => write!(
+                f,
+                "character has {pieces} mesh pieces but {materials} materials"
+            ),
             Self::ResourceMismatch => write!(
                 f,
                 "prepared level differs from the GPU resources created for it"
@@ -565,6 +625,7 @@ impl PreparedLevel {
             halo_material: None,
             particles: Arc::from(Vec::new()),
             particle_materials: Arc::from(Vec::new()),
+            character: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -676,6 +737,7 @@ impl PreparedLevel {
             halo_material: None,
             particles: Arc::from(Vec::new()),
             particle_materials: Arc::from(Vec::new()),
+            character: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -726,6 +788,19 @@ impl PreparedLevel {
         }
         self.particles = Arc::from(systems);
         self.particle_materials = Arc::from(materials);
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// Attach the level's one placed character (M4.5). `character.materials` must be parallel to
+    /// `character.mesh.pieces()`.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or
+    /// [`GpuError::CharacterMaterialCount`] if the material list is not parallel to the mesh's
+    /// pieces.
+    pub fn with_character(mut self, character: PlacedCharacter) -> Result<Self, GpuError> {
+        self.character = Some(Arc::new(character));
         self.validate()?;
         Ok(self)
     }
@@ -789,6 +864,11 @@ impl PreparedLevel {
             self.particles = other.particles;
             self.particle_materials = other.particle_materials;
         }
+        // A character is placement data too (M4.5), and there is only ever at most one of it, so
+        // the same "the half that has one wins" rule applies with no remapping needed at all.
+        if self.character.is_none() && other.character.is_some() {
+            self.character = other.character;
+        }
         self.validate()?;
         Ok(self)
     }
@@ -821,6 +901,21 @@ impl PreparedLevel {
                     material: placed.material,
                     materials: self.particle_materials.len(),
                 });
+            }
+        }
+        // Checked here (not only in `with_character`) for the same reason as particles above:
+        // `merge`/struct-update syntax can assemble a character whose mesh and material list came
+        // from different sources.
+        if let Some(character) = &self.character {
+            let pieces = character.mesh.pieces().len();
+            if character.materials.len() != pieces {
+                return Err(GpuError::CharacterMaterialCount {
+                    pieces,
+                    materials: character.materials.len(),
+                });
+            }
+            for (index, material) in character.materials.iter().enumerate() {
+                validate_texture(&format!("__kdr_character__{index}"), &material.texture)?;
             }
         }
         for draw in self.draws.iter() {
@@ -1955,6 +2050,25 @@ pub struct GpuLevel {
     particle_pass: Option<ParticlePass>,
     /// Identity check for [`PreparedLevel::particles`], as for halos above.
     prepared_particles: Arc<[PlacedParticles]>,
+    /// The level's one placed character (M4.5). Like [`Self::particle_pass`] this owns mutable
+    /// per-frame state (the sampled pose and the deformed mesh), advanced once per frame from the
+    /// same `clock_seconds` as everything else. `None` when [`PreparedLevel::character`] is.
+    character_pass: Option<SkinPass>,
+    /// Identity check for [`PreparedLevel::character`], as for halos/particles above.
+    prepared_character: Option<Arc<PlacedCharacter>>,
+}
+
+/// Whether two `Option<Arc<T>>` snapshots are the SAME optional allocation: both `None`, or both
+/// `Some` of the identical `Arc`. Used by [`GpuLevel::render`]'s per-frame identity guard for
+/// [`PreparedLevel::character`], which (unlike [`PreparedLevel::halos`]/[`PreparedLevel::particles`])
+/// is a single optional value rather than an always-present `Arc` slice, so a plain `Arc::ptr_eq`
+/// cannot compare it directly.
+fn same_optional_arc<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
 }
 
 impl GpuLevel {
@@ -2211,6 +2325,36 @@ impl GpuLevel {
                     .collect(),
             )
         });
+        // Same rule as halos/particles: built only when the level placed one (M4.5, always at
+        // most one). `character.materials` is parallel to `character.mesh.pieces()`, validated by
+        // `PreparedLevel::validate` before a `GpuLevel` is ever created from it.
+        let character_pass = prepared.character.as_ref().map(|character| {
+            let materials: Vec<SkinMaterialSetup<'_>> = character
+                .mesh
+                .pieces()
+                .iter()
+                .zip(character.materials.iter())
+                .map(|(piece, material)| SkinMaterialSetup {
+                    name: &piece.material,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                    alpha_test: material.alpha_test,
+                })
+                .collect();
+            SkinPass::create(
+                frame.device,
+                frame.queue,
+                SkinPassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                },
+                Arc::clone(&character.mesh),
+                Arc::clone(&character.clip),
+                &materials,
+                character.position,
+            )
+        });
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -2240,6 +2384,8 @@ impl GpuLevel {
             prepared_halos: Arc::clone(&prepared.halos),
             particle_pass,
             prepared_particles: Arc::clone(&prepared.particles),
+            character_pass,
+            prepared_character: prepared.character.clone(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2277,6 +2423,16 @@ impl GpuLevel {
             .map(|particles| (particles.len(), particles.drawn_sprites()))
     }
 
+    /// The placed character's piece count and total vertex count (M4.5), for load-summary/test
+    /// reporting the same way [`Self::halo_stats`]/[`Self::particle_stats`] report their own
+    /// passes. `None` when the level has no character.
+    #[must_use]
+    pub fn character_stats(&self) -> Option<(usize, usize)> {
+        self.character_pass
+            .as_ref()
+            .map(|character| (character.piece_count(), character.vertex_count()))
+    }
+
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -2297,6 +2453,7 @@ impl GpuLevel {
             || self.lightmapped != prepared.lightmap.is_some()
             || !Arc::ptr_eq(&self.prepared_halos, &prepared.halos)
             || !Arc::ptr_eq(&self.prepared_particles, &prepared.particles)
+            || !same_optional_arc(&self.prepared_character, &prepared.character)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -2424,6 +2581,11 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
+        // The character (M4.5) advances on the same level clock: a pinned-clock capture gets the
+        // same pose every run, the same determinism halos/particles already have.
+        if let Some(character) = self.character_pass.as_mut() {
+            character.update(frame.queue, clock_seconds);
+        }
         {
             let mut pass = frame
                 .encoder
@@ -2489,6 +2651,13 @@ impl GpuLevel {
                     pass.set_bind_group(2, &stage.bind_group, &[]);
                     pass.draw_indexed(0..draw.indices, 0, 0..1);
                 }
+            }
+            // The character draws right after the static geometry, and before halos/particles: it
+            // is ordinary opaque, depth-writing geometry (a texture and nothing else -- no
+            // lighting, `skin_pass.rs`'s module doc), so the blended sprites after it need to see
+            // it in the depth buffer already, same as everything else solid.
+            if let Some(character) = self.character_pass.as_ref() {
+                character.draw(&mut pass, &self.camera_bind_group);
             }
             // Halos last: they are additive, depth-tested but not depth-writing, so they must see
             // the finished depth buffer of everything solid in front of them. Their own vertex

@@ -1000,3 +1000,59 @@ remain open and are recorded here.
   `system.video.gamma 1.2`, i.e. the original's image equals the port's *un-ramped* output. For an
   A/B against wine, set `system.video.gamma 1.0`. The port's own default of `0.8` reproduces the
   original's configured default, so on real hardware the original is darker than wine shows.
+
+## M4.5 — first animated character on screen (`level/skin_pass.rs`)
+
+Deliberate scope cuts, made explicit here rather than left implicit in the code:
+
+- **Only a `.SKIN` piece's resolved BASE stage draws.** `Shaders.sys/units.shader`'s character
+  materials follow the same base+`$lightmap` two-stage shape as level materials (e.g.
+  `hacker_body_shad`), and `hacker_glass_shad` additionally carries a `tcGen reflection` stage for
+  its glasses. Neither the `$lightmap` nor the `tcGen reflection` stage is drawn for a character:
+  * A `.SKIN` never carries a second UV set at all (there is nowhere in
+    `crate::model::skn2`/`crate::model::skin_mesh` a lightmap UV could even come from), so
+    modulating a character against the LEVEL's baked atlas would sample whatever texel happens to
+    sit under the character's placement point — an arbitrary, usually wrong, tint — not real
+    lighting. This is the same reasoning that made placed level objects exempt from the atlas
+    (`## M2.5 Chunk 1`'s "Placed objects were modulated by the atlas" entry above); a character is
+    the same kind of geometry.
+  * `tcGen reflection` was implemented for level materials (M2.5 Chunk 2) but reusing that exact
+    machinery for `hacker_glass_shad`'s one glass piece was judged out of scope for "get one
+    character on screen" — `hacker_glass_shad`'s base stage (`glass.tga`, opaque `blendFunc ONE
+    ZERO`) already draws and looks like tinted glasses without it; the reflective sheen on top is a
+    cosmetic layer, not a correctness gap the way the atlas mistint would have been. Revisit
+    alongside a second character/material sweep, not before.
+- **Every character pipeline uses `cull_mode: None`, regardless of a material's own `cull`
+  directive** (`hacker_eye_shad`/`hacker_head_shad` both specify `cull back`). Level geometry has a
+  measured, settled front-face convention (`winding.rs`, `## M2.7 items 1-2`'s corpus vote); no
+  equivalent measurement exists yet for skinned character geometry (deformed per bone, per frame —
+  a static per-asset vote like `vote_front_face_polarity` does not obviously carry over). Drawing
+  both winding orders is the same call the D3D7 render-state recon already made for placed level
+  objects (`docs/...`'s "cull ignored for placed objects" finding, `kdr-d3d7-render-state-and-winding`
+  memory) — visually harmless on `hacker_base` (checked from the front, back, and top-down in the
+  verification screenshots; no see-through gaps on any piece), but a smaller/thinner future
+  character mesh could show a double-drawn silhouette this milestone would not catch.
+- **The clip loops on its own duration instead of the original's per-cell random re-pick.** The
+  original's upper animation layer calls `sub_44A000` when a clip finishes, which draws a new clip
+  index via `rand() % count` from the SAME `(Stance, WeaponClass, Action)` cell rather than
+  replaying the one that just ended. `SkinPass::update` instead re-samples the identical clip modulo
+  its own duration — deterministic and simple, and correct for cells (like `f_st_lazy_02`'s, which
+  is the only entry in its cell) where `count == 1` anyway, but visibly wrong for a multi-entry cell.
+  Marked `TODO(M4.5)` at the call site; picking a real next clip is the next task.
+- **The `player` character is hardcoded.** `crate::level::scene::load_character` always resolves
+  `people.txt`'s `player` row at the center of the `.grid`'s own `player` zone — there is no general
+  NPC-spawn-table consumer yet (`Scripts/Spawn/<level>.txt`, `crate::logic::spawn`, already read by
+  M4.2 but not wired to placement here). Extending this to every spawned person/tech row is a later
+  M4 task, not this one.
+- **Placement is translation-only.** `PlacedCharacter::position` has no facing/yaw; the character
+  always renders in its clip's own model-space orientation. The original's spawn data almost
+  certainly carries a facing direction (`.grid`/spawn-table fields this milestone did not need to
+  read yet); wiring it up is deferred alongside the random-clip-pick TODO above.
+- **`Assets`'s overlay list was missing `Data_unpacked/kdr_animations` entirely** (`shell/assets.rs`)
+  before this milestone — every character `.SKIN`/`.SKEL` under it was consequently unreachable
+  through the production asset path (the existing `model/{skn2,skel,species}.rs` corpus tests never
+  noticed, since they read the shipped tree directly by path rather than through `Assets`). Added
+  ahead of `datavz`, mirroring the existing `kdr_scripts`-before-`datavz` precedent; measured that
+  the two overlays' `Animations/**` subtrees do not currently collide on any path this milestone
+  reads (`hacker_base.SKIN`, `scripts/species/armyuser.txt`, `f_st_lazy_02.SKEL` each exist under
+  exactly one of the two), so the ordering is precautionary, not fixing an observed conflict.

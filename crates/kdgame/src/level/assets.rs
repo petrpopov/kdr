@@ -243,6 +243,16 @@ impl Assets {
         self.read_logical(logical)
     }
 
+    /// Reads arbitrary asset bytes by a full logical path, with a real error on a miss (M4.5:
+    /// `species/*.txt`, `.SKIN` and `.SKEL` character data). Deliberately NOT
+    /// [`crate::shell::Assets::asset`], which resolves the same index but silently returns a
+    /// non-existent path on a miss (`Assets::asset`'s own doc comment) -- a caller reading a
+    /// binary `.SKIN`/`.SKEL` off that path would see a generic `io::Error` instead of this
+    /// crate's own [`AssetError::Missing`].
+    pub fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
+        self.read_logical(logical)
+    }
+
     /// Reads and validates the single logical level name in `Scripts/startlevel.txt`.
     pub fn start_level(&self) -> Result<String, AssetError> {
         let logical = "scripts/startlevel.txt";

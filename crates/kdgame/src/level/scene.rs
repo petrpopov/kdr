@@ -6,8 +6,8 @@ use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
-    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, ParticleMaterial, PlacedParticles,
-    PreparedLevel, StageInput, StageTextureInput,
+    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, ParticleMaterial, PlacedCharacter,
+    PlacedParticles, PreparedLevel, SkinPieceMaterial, StageInput, StageTextureInput,
 };
 use super::halo::{HaloCollection, HaloInstance};
 use super::particles::ParticleSystem;
@@ -19,7 +19,13 @@ use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::grid::Grid;
 use crate::logic::levels::LevelTable;
+use crate::logic::people::PeopleTables;
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
+use crate::model::pose::Clip;
+use crate::model::skel::Skel;
+use crate::model::skin_mesh::{clip_logical_path, skin_logical_path, SkinMesh};
+use crate::model::skn2::Skin;
+use crate::model::species::{Action, Species, Stance, WeaponClass};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -30,6 +36,7 @@ use skin_ui::scene::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::geometry::{mat_mul, obb_from_points, obb_transform, obb_union, Obb3};
@@ -278,6 +285,7 @@ impl GameScene {
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
         let mut particle_summary = "none".to_owned();
+        let mut character_summary = "none".to_owned();
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
                 lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
@@ -346,6 +354,15 @@ impl GameScene {
                 .with_particles(effects.particles, effects.particle_materials)
                 .map_err(GameLoadError::Prepare)?;
         }
+        // M4.5: the level's one placed, animated character. Every reason this can legitimately
+        // resolve to nothing is tolerated by `load_character` itself (diagnosed, not failed).
+        if let Some(character) = load_character(&assets, level_name, &mut diagnostics) {
+            character_summary = format!("{} pieces", character.mesh.pieces().len());
+            assembly.prepared = assembly
+                .prepared
+                .with_character(character)
+                .map_err(GameLoadError::Prepare)?;
+        }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
         for stage in [
@@ -377,7 +394,7 @@ impl GameScene {
             );
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} character={character_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -1372,6 +1389,197 @@ fn load_skybox(
             None
         }
     }
+}
+
+/// Where the `.SKIN` piece materials (`hacker_body_shad` and its siblings) live. Engine-wide
+/// content, not a per-level `.shader` -- a character's own material names never change with the
+/// level it stands on, same reasoning as [`EFFECT_SHADER_PATH`].
+const UNITS_SHADER_PATH: &str = "shaders.sys/units.shader";
+
+/// Resolves the level's one placed character (M4.5 scope, `docs/superpowers/plans/...`): hardcoded
+/// to `people.txt`'s `player` row, standing at the center of the `.grid`'s own `player` zone. The
+/// clip played is the first entry of `(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy)`
+/// (`f_st_lazy_02` on the shipped `armyuser.txt`), looped -- see
+/// [`super::skin_pass::SkinPass::update`]'s own `TODO(M4.5)` for why looping a single clip is a
+/// stand-in for the original's per-cell random re-pick, not the real behavior.
+///
+/// Every reason this can legitimately produce nothing -- no `.grid` at all, no `player` zone in
+/// it, `people.txt`/`species/*.txt`/the skin/clip/material data not resolving -- is diagnosed and
+/// tolerated: a level with none of this renders exactly as it did before characters existed
+/// (mirrors [`load_effects`]'s own "every gap is reported, none of them fails the level" contract).
+fn load_character(
+    assets: &Assets,
+    level_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<PlacedCharacter> {
+    let grid_bytes = match assets.grid_bytes(level_name) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no character: {error}"));
+            return None;
+        }
+    };
+    let grid = match Grid::parse(level_name, &grid_bytes) {
+        Ok(grid) => grid,
+        Err(error) => {
+            diagnostics.insert(format!("no character: {error}"));
+            return None;
+        }
+    };
+    let regions = grid.regions();
+    let Some(hexes) = regions.get("player").filter(|hexes| !hexes.is_empty()) else {
+        diagnostics.insert("no character: level's .grid has no 'player' zone".to_owned());
+        return None;
+    };
+    let position = region_center(&grid, hexes);
+
+    let people = match PeopleTables::load(assets) {
+        Ok(people) => people,
+        Err(error) => {
+            diagnostics.insert(format!("no character: {error}"));
+            return None;
+        }
+    };
+    let Some(person) = people.people.get("player") else {
+        diagnostics.insert("no character: people.txt has no 'player' row".to_owned());
+        return None;
+    };
+
+    let species_logical = person.animations.clone();
+    let species_bytes = match assets.asset_bytes(&species_logical) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "no character: species {species_logical:?}: {error}"
+            ));
+            return None;
+        }
+    };
+    let species = match Species::parse(&species_logical, &species_bytes) {
+        Ok(species) => species,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "no character: species {species_logical:?}: {error}"
+            ));
+            return None;
+        }
+    };
+    let clips = species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy);
+    let Some(clip_reference) = clips.first() else {
+        diagnostics.insert(format!(
+            "no character: species {species_logical:?} has no SimpleStand/Freehands/Lazy clip"
+        ));
+        return None;
+    };
+
+    let skin_logical = skin_logical_path(&person.skin);
+    let skin_bytes = match assets.asset_bytes(&skin_logical) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no character: skin {skin_logical:?}: {error}"));
+            return None;
+        }
+    };
+    let skin = match Skin::parse(&skin_logical, &skin_bytes) {
+        Ok(skin) => skin,
+        Err(error) => {
+            diagnostics.insert(format!("no character: skin {skin_logical:?}: {error}"));
+            return None;
+        }
+    };
+    let mesh = match SkinMesh::build(&skin) {
+        Ok(mesh) => mesh,
+        Err(error) => {
+            diagnostics.insert(format!("no character: skin mesh {skin_logical:?}: {error}"));
+            return None;
+        }
+    };
+
+    let clip_logical = clip_logical_path(clip_reference);
+    let clip_bytes = match assets.asset_bytes(&clip_logical) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no character: clip {clip_logical:?}: {error}"));
+            return None;
+        }
+    };
+    let skel = match Skel::parse(&clip_logical, &clip_bytes) {
+        Ok(skel) => skel,
+        Err(error) => {
+            diagnostics.insert(format!("no character: clip {clip_logical:?}: {error}"));
+            return None;
+        }
+    };
+    let clip = Clip::from_skel(skel);
+
+    let units_shader_bytes = match assets.environment_shader_bytes(UNITS_SHADER_PATH) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no character: {UNITS_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+    let units_shader = match ShaderFile::parse_bytes(&units_shader_bytes) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!("no character: {UNITS_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+
+    let mut materials = Vec::with_capacity(mesh.pieces().len());
+    for piece in mesh.pieces() {
+        let definition = units_shader.definition(&piece.material);
+        let material_state =
+            definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+        let base = definition.and_then(ShaderDef::base_material);
+        let texture = match base {
+            Some(base) => match assets.texture_rgba(&base.texture) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    diagnostics.insert(format!(
+                        "character material {:?}: texture {:?}: {error}",
+                        piece.material, base.texture
+                    ));
+                    DecodedTexture::checkerboard()
+                }
+            },
+            None => {
+                diagnostics.insert(format!(
+                    "character material {:?}: no usable base stage in {UNITS_SHADER_PATH}",
+                    piece.material
+                ));
+                DecodedTexture::checkerboard()
+            }
+        };
+        materials.push(SkinPieceMaterial {
+            texture,
+            blend: material_state.blend,
+            alpha_test: material_state.alpha_test,
+        });
+    }
+
+    Some(PlacedCharacter {
+        mesh: Arc::new(mesh),
+        clip: Arc::new(clip),
+        materials,
+        position,
+    })
+}
+
+/// The arithmetic mean of a `.grid` zone's hex centers -- "the center of the zone" the task asks
+/// for, not any one particular hex's own center (`h_house`'s own `player` zone spans two separate
+/// property blocks over several hexes, `Grid::regions`'s own doc comment).
+fn region_center(grid: &Grid, hexes: &[usize]) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    for &index in hexes {
+        let center = grid.hexes[index].center;
+        for axis in 0..3 {
+            sum[axis] += center[axis];
+        }
+    }
+    let count = hexes.len().max(1) as f32;
+    [sum[0] / count, sum[1] / count, sum[2] / count]
 }
 
 impl GpuScene for GameScene {

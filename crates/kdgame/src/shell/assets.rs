@@ -169,7 +169,7 @@ impl Assets {
     }
 }
 
-fn overlay_roots(base: &Path) -> [PathBuf; 8] {
+fn overlay_roots(base: &Path) -> [PathBuf; 9] {
     let unpacked = base.join("Data_unpacked");
     [
         unpacked.join("kdr_scripts"),
@@ -178,6 +178,17 @@ fn overlay_roots(base: &Path) -> [PathBuf; 8] {
         unpacked.join("kdr_pictures"),
         unpacked.join("kdr_sounds_new"),
         unpacked.join("kdr_sounds"),
+        // M4.5: character `.SKIN`/`.SKEL` data (`Animations/Skins/**`, `Animations/Anims/**`) --
+        // added alongside the other overlays because nothing indexed it before, and `Assets` is
+        // the only path this port's production code reads game data through (as opposed to the
+        // model-layer tests under `tests/`, which read the shipped tree directly by path and so
+        // never needed this overlay listed here at all). Ordered before `datavz`, which ships an
+        // older overlapping `Animations/**` subtree of its own, on the same "primary overlay wins"
+        // precedent `kdr_scripts` already sets for `Scripts/**` -- measured: the two overlays'
+        // `Animations/**` trees do not actually collide on any path this milestone reads
+        // (`hacker_base.SKIN`/`armyuser.txt`/`f_st_lazy_02.SKEL` each exist under exactly one of
+        // the two), so this ordering is precautionary rather than fixing an observed conflict.
+        unpacked.join("kdr_animations"),
         unpacked.join("datavz"),
         base.to_path_buf(),
     ]
