@@ -238,9 +238,13 @@ impl Assets {
 
     /// Loads shader bytes by a full logical path (already including `.shader`), used for the
     /// skybox/environment shader `Scripts/levels.txt` names by path rather than by level name --
-    /// unlike [`Self::level_shader_bytes`], which is keyed to `Shaders/<level>.shader`.
+    /// unlike [`Self::level_shader_bytes`], which is keyed to `Shaders/<level>.shader`. Byte-for-
+    /// byte the same lookup as [`Self::asset_bytes`] (both are just [`Self::read_logical`]); kept
+    /// as its own named method since callers reach for it by a different mental model (a shader
+    /// path, not arbitrary character data), and [`Self::asset_bytes`] is the one with the doc
+    /// comment explaining the non-panicking-on-miss contract both share.
     pub fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
-        self.read_logical(logical)
+        self.asset_bytes(logical)
     }
 
     /// Reads arbitrary asset bytes by a full logical path, with a real error on a miss (M4.5:

@@ -1039,23 +1039,30 @@ Deliberate scope cuts, made explicit here rather than left implicit in the code:
   its own duration — deterministic and simple, and correct for cells (like `f_st_lazy_02`'s, which
   is the only entry in its cell) where `count == 1` anyway, but visibly wrong for a multi-entry cell.
   Marked `TODO(M4.5)` at the call site; picking a real next clip is the next task.
-- **The `player` character is hardcoded.** `crate::level::scene::load_character` always resolves
-  `people.txt`'s `player` row at the center of the `.grid`'s own `player` zone — there is no general
-  NPC-spawn-table consumer yet (`Scripts/Spawn/<level>.txt`, `crate::logic::spawn`, already read by
-  M4.2 but not wired to placement here). Extending this to every spawned person/tech row is a later
-  M4 task, not this one.
-- **Placement is translation-only.** `PlacedCharacter::position` has no facing/yaw; the character
-  always renders in its clip's own model-space orientation. The original's spawn data almost
-  certainly carries a facing direction (`.grid`/spawn-table fields this milestone did not need to
-  read yet); wiring it up is deferred alongside the random-clip-pick TODO above.
+- **The `player` character is hardcoded.** SUPERSEDED, see the M4.6 entry below —
+  `crate::level::scene::load_population` now resolves the whole level's population from
+  `Scripts/Spawn/<level>.txt` via `crate::logic::spawn_runtime::populate`, not one hardcoded
+  `people.txt` row.
+- **Placement is translation-only.** SUPERSEDED, see the M4.6 entry below — a body's world rotation
+  (`PlacedCharacterInstance::facing_degrees`) is now applied, read from `PlacedCharacter::facing`.
 - **`Assets`'s overlay list was missing `Data_unpacked/kdr_animations` entirely** (`shell/assets.rs`)
   before this milestone — every character `.SKIN`/`.SKEL` under it was consequently unreachable
   through the production asset path (the existing `model/{skn2,skel,species}.rs` corpus tests never
   noticed, since they read the shipped tree directly by path rather than through `Assets`). Added
-  ahead of `datavz`, mirroring the existing `kdr_scripts`-before-`datavz` precedent; measured that
-  the two overlays' `Animations/**` subtrees do not currently collide on any path this milestone
-  reads (`hacker_base.SKIN`, `scripts/species/armyuser.txt`, `f_st_lazy_02.SKEL` each exist under
-  exactly one of the two), so the ordering is precautionary, not fixing an observed conflict.
+  ahead of `datavz`, mirroring the existing `kdr_scripts`-before-`datavz` precedent.
+  **Correction (M4.6, measured directly rather than assumed):** the two overlays' `Animations/**`
+  subtrees DO collide — 80 identically-named paths, all under `animations/skins/items/**`
+  (equipment, ammunition shells, and one `anims/items` clip), measured with a full case-insensitive
+  byte comparison of both trees. 46 of the 80 are byte-identical (the ordering is inert for those);
+  **34 differ in content** — every one of them an item/equipment/shell `.SKIN`
+  (`equipment/advanced_medikit.skin`, `shells/standart_shell.skin`, `fiery_granade.skin`, and 31
+  more, full list in the measurement this paragraph is based on). `kdr_animations` being listed
+  BEFORE `datavz` (`overlay_roots`'s "earlier overlay wins" rule) means **the `kdr_animations`
+  version of all 34 wins**, silently overriding `datavz`'s stock ones — this IS a real,
+  order-deciding conflict, not a precaution against a hypothetical one. M4.6 itself does not
+  resolve any of these 34 paths (it only reads `animations/skins/characters/**`, a disjoint
+  subtree), so this milestone's own behavior is unaffected either way, but a future milestone that
+  reads item/weapon skins needs to know this ordering is load-bearing, not decorative.
 
 ## M4 — spawn-table runtime (`logic::rng`, `logic::spawn_runtime`)
 
@@ -1105,3 +1112,81 @@ divergences worth recording separately here:
   alternate-NPC spawn point with more candidates than seats), not a port bug. Of the 118 bodies the
   94 empty-phase (load-time) entries across all 31 levels request, 114 place; the 4 that do not are
   exactly these losers.
+
+## M4.6 — the whole level population (`level/scene.rs::load_population`, `level/skin_pass.rs`, `level/gpu.rs`)
+
+Turns M4.5's one hardcoded `player` body into the level's real population: every body
+`crate::logic::spawn_runtime::populate` places, deduplicated by skin into `CharacterKind`s and
+drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate scope cuts:
+
+- **Two spawn passes, one RNG stream, a port-invented seed.** `load_population` runs `populate`
+  twice — `phase == -1` (the level-load sentinel: entries with an empty `phase` list) then the
+  caller's own campaign phase (`phase.unwrap_or(0)` when no `-phase` override was given) — against
+  the SAME `Lehmer` stream, seeded by `level_population_seed` (an FNV-1a hash of the level name).
+  **This seed is not a recovered fact**: the original's real seeding source at level load is
+  unresolved (`logic::rng::Lehmer::new`'s own doc); a level-name-derived seed only guarantees a
+  given map's population (and which clip each body starts on) is reproducible run to run, which is
+  what captures/tests need — it is not a claim about what the original's RNG state actually was.
+- **Measured population, phase 0:** `h_house` places **26** `Section::People` bodies (5
+  `Section::Vehicles`/tech, 0 traders). Across all 31 shipped levels with a `Scripts/Spawn/` table:
+  **735** people bodies, **194** tech bodies, **15** traders (`tests/logic_population.rs`, printed
+  with `--nocapture`). Every one of the 735 people bodies' skin/species/clip chain resolves on the
+  real corpus — `rendered_population_matches_populate_across_every_shipped_level` found zero
+  mismatches between `populate`'s count and what actually renders, across all 31 levels.
+- **`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**
+  `tech.txt` has no `animations` column at all — there is no clip-cell table to resolve a robot's
+  pose from — and no skin/species table backs a trader identity either
+  (`logic::spawn_runtime`'s own module doc). Both are counted and skipped with a diagnostic; 194
+  tech bodies and 15 traders across the corpus are the measured cost of this scope cut.
+- **Weapon class is always `WeaponClass::Freehands`.** `TODO(M5)`: no equipment-derived weapon
+  class resolution exists yet, so every body plays its `(SimpleStand, Freehands, Lazy)` cell
+  regardless of what `ItemCell` its `hands` slot resolved to. A body actually holding a rifle will
+  visibly stand in its bare-handed idle clip until M5 wires this up.
+- **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` read as DEGREES, about
+  world `+Z` — an explicit assumption, not a measured fact.** The shipped `direction` cell's unit
+  was never established in the corpus or the disassembly
+  (`logic::spawn_runtime::resolve_direction`'s own doc, carried through unconverted); this port
+  picks degrees because the alternative (radians) would put every body within roughly a 57×
+  smaller arc than the shipped clock-face-style numbers (`"12-1, 4-6"`, etc.) suggest they are
+  meant to span. Not verified against a live original capture.
+- **Per-body clip re-pick is now real (`sub_44A000`), replacing M4.5's always-looping single clip.**
+  Every body owns a private `Lehmer` stream (seeded once, at population time, by drawing from the
+  SAME shared spawn RNG) that picks uniformly among its `(Stance, WeaponClass, Action)` cell's
+  clips — for the very first clip and every time the current one finishes. A finished clip's last
+  pose cross-fades into the new one over `Clip::blend_duration(0.5)`
+  (`sub_455510`/`sub_4566E0`'s typical request); the very first clip a body ever plays cuts in with
+  no blend (the original's own init passes a `0` blend request). `crate::model::skin_mesh::BoneBinding`
+  is rebuilt on every switch, not just once, since two clips are not guaranteed to share a bone list.
+- **Kind-level GPU dedup, measured on `h_house` (26 bodies, 15 distinct skins/kinds):** a naive
+  per-BODY design would build 58 bind-group/texture slots (one per body per piece); this port
+  builds 36 (one per KIND per piece, shared across every body of that kind) — 34 distinct textures
+  referenced overall, and only 3 distinct `wgpu::RenderPipeline`s across the whole population (keyed
+  by `BlendMode`, shared even across different kinds). The shader module, sampler and pipeline
+  layout are built exactly once per `SkinPass`, not once per body or per kind. Textures fold into
+  the SAME normalized-key pool `PreparedLevel`'s own level-geometry draws dedupe into
+  (`PreparedLevel::with_characters`), so a texture a character skin happens to share with another
+  skin — or with level geometry — is never uploaded twice either.
+- **The population draws between the opaque and transparent buckets, not after both.** M4.5 drew
+  the one character after everything, including transparent draws; a body standing behind a glass
+  pane therefore always won against it. `GpuLevel::draw_order` now returns the two buckets
+  separately and `render` submits: opaque geometry → population → transparent geometry → halos →
+  particles. Verified visually on a live `h_house` capture: a body seen through a window now
+  renders dimmed/tinted behind the glass, not popped in front of it.
+- **`GameScene` now parses `.grid` exactly once per load**, kept on `Self::grid` for both
+  `load_population` and `Self::aim_camera_at_entry` (`-entry N`) — previously `-entry` re-read and
+  re-parsed the same file a second time. `Self::grid_diagnostic` preserves the exact
+  `"cannot read grid"`/`"cannot parse grid"` wording `tests/debug_flags.rs` matches on, now
+  reconstructed from the load-time parse rather than a fresh one.
+- **`GpuError::CharacterMaterialCount` split into `CharacterKindMaterialCount`/
+  `CharacterTextureReference`/`CharacterKindReference`/`EmptyClipPool`**, and
+  `PreparedLevel::merge` now genuinely COMBINES two halves' populations (remapping kind indices
+  through the same texture `remap` table draws use) instead of the M4.5 "whichever half has one
+  wins" rule — the old rule was only ever correct because a level could carry at most one body.
+- **`SkinPass::stats` reports `(bodies, vertices, indices)`, not `(pieces, vertices)`.** The index
+  count is reported so a test can catch an index buffer silently truncated to fewer triangles than
+  the source `.SKIN` piece has — the vertex count alone cannot, since it comes from the mesh's own
+  UV list, never touched by an index-buffer bug (`tests/level_character.rs`'s
+  `h_house_gpu_stats_match_the_source_skins_piece_and_index_counts`).
+- **`Assets::environment_shader_bytes` now delegates to `Assets::asset_bytes`** (both were the
+  exact same `read_logical` call under two names); kept as a separate named method since callers
+  reach for it under a different mental model (a shader path vs. arbitrary character data).

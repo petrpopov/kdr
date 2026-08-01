@@ -16,7 +16,9 @@ use super::particles::ParticleSystem;
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
-use super::skin_pass::{SkinMaterialSetup, SkinPass, SkinPassSetup};
+use super::skin_pass::{
+    SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
+};
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
 use crate::model::pose::Clip;
@@ -311,15 +313,17 @@ pub struct PreparedLevel {
     /// The materials [`Self::particles`] index into, deduplicated by name. Empty whenever
     /// [`Self::particles`] is.
     pub particle_materials: Arc<[ParticleMaterial]>,
-    /// M4.5: the level's one placed, animated character (currently always the `people.txt`
-    /// `player` row, standing at its `.grid` `player` zone's center -- see
-    /// `crate::level::scene::load_character`). `None` when the level has no `player` zone, or any
-    /// of its person/species/skin/clip/material data failed to resolve; a missing character is
-    /// tolerated exactly like a missing halo or particle system (`GameScene::load_from_bytes_with_trace`'s
-    /// diagnostics). Wrapped in an `Arc` (unlike [`Self::halos`]/[`Self::particles`], which are
-    /// already `Arc` slices) purely so [`GpuLevel::render`]'s per-frame identity guard can compare
-    /// it as cheaply as every other `Arc` field here.
-    pub character: Option<Arc<PlacedCharacter>>,
+    /// M4.6: every distinct skin+material set the level's population needs, deduplicated so that
+    /// several bodies sharing one `.SKIN` (or a `.SKIN` whose own pieces reuse one texture --
+    /// `hacker_head_shad`/`hacker_eye_shad` both sampling `head.tga`) share ONE mesh/material set
+    /// instead of each body carrying its own copy (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry).
+    /// [`Self::characters`] indexes into this. Empty when the level places nobody, or nobody's
+    /// data resolved -- tolerated exactly like a missing halo or particle system.
+    pub character_kinds: Arc<[CharacterKind]>,
+    /// M4.6: every placed, animated body the level's population resolved
+    /// (`crate::logic::spawn_runtime::populate`, see `crate::level::scene::load_population`).
+    /// Empty under the same conditions as [`Self::character_kinds`].
+    pub characters: Arc<[PlacedCharacterInstance]>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -366,32 +370,76 @@ pub struct ParticleMaterial {
 /// `oracle/KNOWN_DIVERGENCES.md`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinPieceMaterial {
-    pub texture: DecodedTexture,
+    /// Index into [`PreparedLevel::textures`] -- the SAME deduplicated pool the level's own draws
+    /// index into (`PreparedLevel::with_characters`'s doc), not an owned copy: several bodies
+    /// sharing a [`CharacterKind`], or a skin whose own pieces reuse one texture file, never hold
+    /// more than one copy of that texture's bytes.
+    pub texture: usize,
     pub blend: BlendMode,
     /// `alphaFunc`'s discard threshold, same convention as [`ParticleMaterial::alpha_test`].
     pub alpha_test: Option<f32>,
 }
 
-/// One character placed on a level (M4.5 scope: exactly one, `people.txt`'s `player` row, planted
-/// at the center of its `.grid`'s own `player` zone -- see `crate::level::scene::load_character`).
+/// One distinct skin+material set the level's population needs (M4.6). Several
+/// [`PlacedCharacterInstance`]s index into the SAME [`CharacterKind`] when they share a skin
+/// (`crate::level::scene::load_population` deduplicates by normalized skin path), which is what
+/// lets [`GpuLevel`] build one pipeline/bind-group/index-buffer per KIND rather than per body --
+/// see `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry.
 ///
 /// Unlike [`PreparedDraw`] this is not pre-tessellated geometry: [`Self::mesh`]'s vertex
 /// positions are an accumulator ([`SkinMesh`]'s own doc), rebuilt every frame by
-/// [`super::skin_pass::SkinPass`] from [`Self::clip`] sampled at the current animation time. So
+/// [`super::skin_pass::SkinPass`] from whichever clip a given instance is currently playing. So
 /// this struct carries the INPUTS to that per-frame deformation, not its output.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PlacedCharacter {
+pub struct CharacterKind {
     pub mesh: Arc<SkinMesh>,
-    /// The single clip this character plays, looping (M4.5 stand-in for the original's
-    /// `sub_44A000` per-cell random re-pick -- see [`super::skin_pass::SkinPass::update`]'s own
-    /// `TODO(M4.5)`).
-    pub clip: Arc<Clip>,
     /// Parallel to `mesh.pieces()`, same order and length ([`PreparedLevel::validate`] checks
     /// this).
     pub materials: Vec<SkinPieceMaterial>,
-    /// World-space placement. Translation only (M4.5 scope: no facing direction yet) -- added to
-    /// every deformed vertex position by [`super::skin_pass::SkinPass::update`].
+}
+
+/// One placed, animated body (M4.6): one entry of `crate::logic::spawn_runtime::populate`'s
+/// result, resolved to a drawable skin/clip-pool by `crate::level::scene::load_population`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedCharacterInstance {
+    /// Index into [`PreparedLevel::character_kinds`].
+    pub kind: usize,
+    /// Every clip this body's `(Stance, WeaponClass, Action)` cell can play. One is picked
+    /// uniformly at random when the body is created, and again every time the currently-playing
+    /// one finishes (`sub_44A000`, see `crate::level::skin_pass`'s module doc) -- never empty:
+    /// [`PreparedLevel::validate`] rejects an instance with nothing to play.
+    pub clip_pool: Arc<[Arc<Clip>]>,
+    /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
+    /// World-space rotation about the world's `+Z` axis, in DEGREES. **Assumption, not a measured
+    /// fact**: the shipped `direction` cell's unit is not established anywhere in the corpus or
+    /// the disassembly (`crate::logic::spawn_runtime::resolve_direction`'s own doc); this port
+    /// reads the raw arithmetic result as degrees. See `oracle/KNOWN_DIVERGENCES.md`.
+    pub facing_degrees: f32,
+    /// Deterministic per-body seed for [`Self::clip_pool`]'s re-picks (`crate::logic::rng::Lehmer`)
+    /// -- drawn once, at population time, from the SAME stream that placed this body, so a
+    /// capture/test reproduces which clip plays without needing to replay the whole spawn RNG
+    /// sequence.
+    pub rng_seed: u32,
+}
+
+/// One [`CharacterKind`] piece's material, before texture dedup -- the caller-supplied input
+/// [`PreparedLevel::with_characters`] folds into the shared texture pool. Mirrors the
+/// `(texture_key, DecodedTexture, ..)` shape [`PreparedLevel::from_pieces`] already accepts for
+/// level geometry.
+pub struct CharacterKindMaterialInput {
+    /// Raw (not yet normalized) logical texture path, as read off `Shaders.sys/units.shader`.
+    pub texture_key: String,
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+    pub alpha_test: Option<f32>,
+}
+
+/// One [`CharacterKind`] before texture dedup -- see [`PreparedLevel::with_characters`].
+pub struct CharacterKindInput {
+    pub mesh: Arc<SkinMesh>,
+    /// Parallel to `mesh.pieces()`.
+    pub materials: Vec<CharacterKindMaterialInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,13 +505,33 @@ pub enum GpuError {
     NoTextureStage {
         piece: String,
     },
-    /// A [`PlacedCharacter`]'s material list is not parallel to its mesh's piece list -- every
-    /// caller (`crate::level::scene::load_character`) builds one material per `mesh.pieces()`
+    /// A [`CharacterKind`]'s material list is not parallel to its mesh's piece list -- every
+    /// caller (`crate::level::scene::load_population`) builds one material per `mesh.pieces()`
     /// entry, so a mismatch here means a [`PreparedLevel::merge`]/struct-update assembled a
-    /// character against a mesh it does not belong to.
-    CharacterMaterialCount {
+    /// kind against a mesh it does not belong to.
+    CharacterKindMaterialCount {
+        kind: usize,
         pieces: usize,
         materials: usize,
+    },
+    /// A [`CharacterKind`]'s material names a texture index with nothing behind it in
+    /// [`PreparedLevel::textures`].
+    CharacterTextureReference {
+        kind: usize,
+        texture: usize,
+        textures: usize,
+    },
+    /// A [`PlacedCharacterInstance`] names a [`CharacterKind`] index with nothing behind it in
+    /// [`PreparedLevel::character_kinds`].
+    CharacterKindReference {
+        character: usize,
+        kind: usize,
+        kinds: usize,
+    },
+    /// A [`PlacedCharacterInstance`] carries an empty clip pool -- there would be nothing for
+    /// `crate::level::skin_pass::SkinPass` to pick a clip from at all.
+    EmptyClipPool {
+        character: usize,
     },
     ResourceMismatch,
     /// A draw's cache key has no entry in [`GpuLevel::pipelines`] at render time. The invariant
@@ -552,10 +620,33 @@ impl fmt::Display for GpuError {
             Self::NoTextureStage { piece } => {
                 write!(f, "piece {piece:?} resolved no renderable stage")
             }
-            Self::CharacterMaterialCount { pieces, materials } => write!(
+            Self::CharacterKindMaterialCount {
+                kind,
+                pieces,
+                materials,
+            } => write!(
                 f,
-                "character has {pieces} mesh pieces but {materials} materials"
+                "character kind {kind} has {pieces} mesh pieces but {materials} materials"
             ),
+            Self::CharacterTextureReference {
+                kind,
+                texture,
+                textures,
+            } => write!(
+                f,
+                "character kind {kind} references texture {texture}, only {textures} available"
+            ),
+            Self::CharacterKindReference {
+                character,
+                kind,
+                kinds,
+            } => write!(
+                f,
+                "character {character} references kind {kind}, only {kinds} available"
+            ),
+            Self::EmptyClipPool { character } => {
+                write!(f, "character {character} has an empty clip pool")
+            }
             Self::ResourceMismatch => write!(
                 f,
                 "prepared level differs from the GPU resources created for it"
@@ -625,7 +716,8 @@ impl PreparedLevel {
             halo_material: None,
             particles: Arc::from(Vec::new()),
             particle_materials: Arc::from(Vec::new()),
-            character: None,
+            character_kinds: Arc::from(Vec::new()),
+            characters: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -737,7 +829,8 @@ impl PreparedLevel {
             halo_material: None,
             particles: Arc::from(Vec::new()),
             particle_materials: Arc::from(Vec::new()),
-            character: None,
+            character_kinds: Arc::from(Vec::new()),
+            characters: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -792,15 +885,68 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the level's one placed character (M4.5). `character.materials` must be parallel to
-    /// `character.mesh.pieces()`.
+    /// Attach the level's whole population (M4.6): every distinct skin+material set
+    /// (`kinds`, caller-supplied with raw texture keys/bytes still to be deduplicated -- same
+    /// contract as [`Self::from_pieces`]'s per-piece texture input) plus every placed body
+    /// (`characters`, each naming a 0-based index into `kinds`).
+    ///
+    /// Textures are folded into [`Self::textures`]/[`Self::texture_keys`] by normalized key, the
+    /// SAME pool the level's own draws dedupe into -- several bodies sharing a skin, and a skin
+    /// whose own pieces reuse one texture file, both collapse to one stored copy this way. Kind
+    /// indices in `characters` are relative to `kinds` and get offset into the combined
+    /// [`Self::character_kinds`] here, exactly like [`Self::merge`] does when combining two
+    /// halves that both already carry a population.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or
-    /// [`GpuError::CharacterMaterialCount`] if the material list is not parallel to the mesh's
-    /// pieces.
-    pub fn with_character(mut self, character: PlacedCharacter) -> Result<Self, GpuError> {
-        self.character = Some(Arc::new(character));
+    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or any
+    /// [`Self::validate`] error from the combined result (a kind/mesh piece-count mismatch, a
+    /// dangling kind or texture reference, or an empty clip pool).
+    pub fn with_characters(
+        mut self,
+        kinds: Vec<CharacterKindInput>,
+        characters: Vec<PlacedCharacterInstance>,
+    ) -> Result<Self, GpuError> {
+        let kind_offset = self.character_kinds.len();
+        let mut textures: Vec<DecodedTexture> = self.textures.to_vec();
+        let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
+        let mut texture_indices: BTreeMap<String, usize> = texture_keys
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, key)| (key, index))
+            .collect();
+        let mut character_kinds: Vec<CharacterKind> = self.character_kinds.to_vec();
+        for kind in kinds {
+            let mut materials = Vec::with_capacity(kind.materials.len());
+            for material in kind.materials {
+                let key = normalize_logical(&material.texture_key);
+                validate_texture(&key, &material.texture)?;
+                let index = *texture_indices.entry(key.clone()).or_insert_with(|| {
+                    let index = textures.len();
+                    texture_keys.push(key);
+                    textures.push(material.texture);
+                    index
+                });
+                materials.push(SkinPieceMaterial {
+                    texture: index,
+                    blend: material.blend,
+                    alpha_test: material.alpha_test,
+                });
+            }
+            character_kinds.push(CharacterKind {
+                mesh: kind.mesh,
+                materials,
+            });
+        }
+        let mut all_characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
+        for mut character in characters {
+            character.kind += kind_offset;
+            all_characters.push(character);
+        }
+        self.textures = Arc::from(textures);
+        self.texture_keys = Arc::from(texture_keys);
+        self.character_kinds = Arc::from(character_kinds);
+        self.characters = Arc::from(all_characters);
         self.validate()?;
         Ok(self)
     }
@@ -864,11 +1010,28 @@ impl PreparedLevel {
             self.particles = other.particles;
             self.particle_materials = other.particle_materials;
         }
-        // A character is placement data too (M4.5), and there is only ever at most one of it, so
-        // the same "the half that has one wins" rule applies with no remapping needed at all.
-        if self.character.is_none() && other.character.is_some() {
-            self.character = other.character;
+        // The population is placement data too (M4.6), but unlike halos/particles there can be
+        // MANY bodies from either half (each level fragment's own spawn resolution), so both
+        // halves' populations are combined rather than one "whichever side has one wins" pick.
+        // Kind indices point into `textures` transitively (through each kind's own material
+        // list), so `other`'s kinds need the SAME texture `remap` applied as `other`'s draws did
+        // above, and `other`'s characters need their own `kind` index offset by how many kinds
+        // `self` already had.
+        let kind_offset = self.character_kinds.len();
+        let mut character_kinds: Vec<CharacterKind> = self.character_kinds.to_vec();
+        for mut kind in other.character_kinds.iter().cloned() {
+            for material in &mut kind.materials {
+                material.texture = remap[material.texture];
+            }
+            character_kinds.push(kind);
         }
+        self.character_kinds = Arc::from(character_kinds);
+        let mut characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
+        for mut character in other.characters.iter().cloned() {
+            character.kind += kind_offset;
+            characters.push(character);
+        }
+        self.characters = Arc::from(characters);
         self.validate()?;
         Ok(self)
     }
@@ -903,19 +1066,40 @@ impl PreparedLevel {
                 });
             }
         }
-        // Checked here (not only in `with_character`) for the same reason as particles above:
-        // `merge`/struct-update syntax can assemble a character whose mesh and material list came
-        // from different sources.
-        if let Some(character) = &self.character {
-            let pieces = character.mesh.pieces().len();
-            if character.materials.len() != pieces {
-                return Err(GpuError::CharacterMaterialCount {
+        // Checked here (not only in `with_characters`) for the same reason as particles above:
+        // `merge`/struct-update syntax can assemble a kind whose mesh and material list came from
+        // different sources, or a character naming a kind index or texture index nothing backs.
+        for (kind_index, kind) in self.character_kinds.iter().enumerate() {
+            let pieces = kind.mesh.pieces().len();
+            if kind.materials.len() != pieces {
+                return Err(GpuError::CharacterKindMaterialCount {
+                    kind: kind_index,
                     pieces,
-                    materials: character.materials.len(),
+                    materials: kind.materials.len(),
                 });
             }
-            for (index, material) in character.materials.iter().enumerate() {
-                validate_texture(&format!("__kdr_character__{index}"), &material.texture)?;
+            for material in &kind.materials {
+                if material.texture >= self.textures.len() {
+                    return Err(GpuError::CharacterTextureReference {
+                        kind: kind_index,
+                        texture: material.texture,
+                        textures: self.textures.len(),
+                    });
+                }
+            }
+        }
+        for (character_index, character) in self.characters.iter().enumerate() {
+            if character.kind >= self.character_kinds.len() {
+                return Err(GpuError::CharacterKindReference {
+                    character: character_index,
+                    kind: character.kind,
+                    kinds: self.character_kinds.len(),
+                });
+            }
+            if character.clip_pool.is_empty() {
+                return Err(GpuError::EmptyClipPool {
+                    character: character_index,
+                });
             }
         }
         for draw in self.draws.iter() {
@@ -1638,7 +1822,7 @@ struct PipelineKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum PipelineBlend {
+pub(crate) enum PipelineBlend {
     Opaque,
     Blend {
         source: BlendFactor,
@@ -1687,9 +1871,10 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
     OcclusionGeometry::build(triangles)
 }
 
-/// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines and by
-/// the halo pass, so both read `blendfunc` the same way.
-fn blend_state(blend: PipelineBlend) -> Option<wgpu::BlendState> {
+/// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines, the
+/// halo pass, and `crate::level::skin_pass::SkinPass` (M4.6's own per-`BlendMode` pipeline
+/// dedup), so all three read `blendfunc` the same way.
+pub(crate) fn blend_state(blend: PipelineBlend) -> Option<wgpu::BlendState> {
     match blend {
         PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
         PipelineBlend::Blend {
@@ -1709,7 +1894,7 @@ fn blend_state(blend: PipelineBlend) -> Option<wgpu::BlendState> {
     }
 }
 
-fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
+pub(crate) fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
     match mode {
         BlendMode::Opaque | BlendMode::ModulateOpaqueFallback { .. } => PipelineBlend::Opaque,
         BlendMode::Blend {
@@ -2050,25 +2235,15 @@ pub struct GpuLevel {
     particle_pass: Option<ParticlePass>,
     /// Identity check for [`PreparedLevel::particles`], as for halos above.
     prepared_particles: Arc<[PlacedParticles]>,
-    /// The level's one placed character (M4.5). Like [`Self::particle_pass`] this owns mutable
-    /// per-frame state (the sampled pose and the deformed mesh), advanced once per frame from the
-    /// same `clock_seconds` as everything else. `None` when [`PreparedLevel::character`] is.
+    /// The level's whole population (M4.6). Like [`Self::particle_pass`] this owns mutable
+    /// per-frame state (every body's sampled/blended pose and deformed mesh), advanced once per
+    /// frame from the same `clock_seconds` as everything else. `None` when
+    /// [`PreparedLevel::characters`] is empty.
     character_pass: Option<SkinPass>,
-    /// Identity check for [`PreparedLevel::character`], as for halos/particles above.
-    prepared_character: Option<Arc<PlacedCharacter>>,
-}
-
-/// Whether two `Option<Arc<T>>` snapshots are the SAME optional allocation: both `None`, or both
-/// `Some` of the identical `Arc`. Used by [`GpuLevel::render`]'s per-frame identity guard for
-/// [`PreparedLevel::character`], which (unlike [`PreparedLevel::halos`]/[`PreparedLevel::particles`])
-/// is a single optional value rather than an always-present `Arc` slice, so a plain `Arc::ptr_eq`
-/// cannot compare it directly.
-fn same_optional_arc<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-        _ => false,
-    }
+    /// Identity check for [`PreparedLevel::character_kinds`], as for halos/particles above.
+    prepared_character_kinds: Arc<[CharacterKind]>,
+    /// Identity check for [`PreparedLevel::characters`], as for halos/particles above.
+    prepared_characters: Arc<[PlacedCharacterInstance]>,
 }
 
 impl GpuLevel {
@@ -2325,20 +2500,44 @@ impl GpuLevel {
                     .collect(),
             )
         });
-        // Same rule as halos/particles: built only when the level placed one (M4.5, always at
-        // most one). `character.materials` is parallel to `character.mesh.pieces()`, validated by
-        // `PreparedLevel::validate` before a `GpuLevel` is ever created from it.
-        let character_pass = prepared.character.as_ref().map(|character| {
-            let materials: Vec<SkinMaterialSetup<'_>> = character
-                .mesh
-                .pieces()
+        // Same rule as halos/particles: built only when the level actually placed a population.
+        // Each kind's material list is parallel to its own mesh's pieces, and every character's
+        // `kind`/`clip_pool` are validated in range/non-empty -- all checked by
+        // `PreparedLevel::validate` before a `GpuLevel` is ever created from it. `SkinPass::create`
+        // itself does the kind-level dedup (one pipeline/bind-group/index-buffer per kind, not per
+        // body) described in `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry.
+        let character_pass = (!prepared.characters.is_empty()).then(|| {
+            let kinds: Vec<SkinKindSetup<'_>> = prepared
+                .character_kinds
                 .iter()
-                .zip(character.materials.iter())
-                .map(|(piece, material)| SkinMaterialSetup {
-                    name: &piece.material,
-                    texture: &material.texture,
-                    blend: blend_state(pipeline_blend(material.blend)),
-                    alpha_test: material.alpha_test,
+                .map(|kind| {
+                    let materials: Vec<SkinMaterialSetup<'_>> = kind
+                        .mesh
+                        .pieces()
+                        .iter()
+                        .zip(kind.materials.iter())
+                        .map(|(piece, material)| SkinMaterialSetup {
+                            name: &piece.material,
+                            texture: &prepared.textures[material.texture],
+                            blend: material.blend,
+                            alpha_test: material.alpha_test,
+                        })
+                        .collect();
+                    SkinKindSetup {
+                        mesh: Arc::clone(&kind.mesh),
+                        materials,
+                    }
+                })
+                .collect();
+            let instances: Vec<SkinInstanceSetup> = prepared
+                .characters
+                .iter()
+                .map(|character| SkinInstanceSetup {
+                    kind: character.kind,
+                    clip_pool: Arc::clone(&character.clip_pool),
+                    position: character.position,
+                    facing_degrees: character.facing_degrees,
+                    rng_seed: character.rng_seed,
                 })
                 .collect();
             SkinPass::create(
@@ -2349,10 +2548,8 @@ impl GpuLevel {
                     color_format: LEVEL_COLOR_FORMAT,
                     depth_format: wgpu::TextureFormat::Depth32Float,
                 },
-                Arc::clone(&character.mesh),
-                Arc::clone(&character.clip),
-                &materials,
-                character.position,
+                kinds,
+                instances,
             )
         });
         Ok(Self {
@@ -2385,7 +2582,8 @@ impl GpuLevel {
             particle_pass,
             prepared_particles: Arc::clone(&prepared.particles),
             character_pass,
-            prepared_character: prepared.character.clone(),
+            prepared_character_kinds: Arc::clone(&prepared.character_kinds),
+            prepared_characters: Arc::clone(&prepared.characters),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2423,14 +2621,14 @@ impl GpuLevel {
             .map(|particles| (particles.len(), particles.drawn_sprites()))
     }
 
-    /// The placed character's piece count and total vertex count (M4.5), for load-summary/test
-    /// reporting the same way [`Self::halo_stats`]/[`Self::particle_stats`] report their own
-    /// passes. `None` when the level has no character.
+    /// The level's population size and, summed across every body's every piece, the total vertex
+    /// count and total index count (M4.6), for load-summary/test reporting the same way
+    /// [`Self::halo_stats`]/[`Self::particle_stats`] report their own passes. `None` when the
+    /// level placed nobody. See [`SkinPass::stats`]'s own doc for why the index count is reported
+    /// separately from the vertex count.
     #[must_use]
-    pub fn character_stats(&self) -> Option<(usize, usize)> {
-        self.character_pass
-            .as_ref()
-            .map(|character| (character.piece_count(), character.vertex_count()))
+    pub fn character_stats(&self) -> Option<(usize, usize, usize)> {
+        self.character_pass.as_ref().map(SkinPass::stats)
     }
 
     pub fn render(
@@ -2453,7 +2651,8 @@ impl GpuLevel {
             || self.lightmapped != prepared.lightmap.is_some()
             || !Arc::ptr_eq(&self.prepared_halos, &prepared.halos)
             || !Arc::ptr_eq(&self.prepared_particles, &prepared.particles)
-            || !same_optional_arc(&self.prepared_character, &prepared.character)
+            || !Arc::ptr_eq(&self.prepared_character_kinds, &prepared.character_kinds)
+            || !Arc::ptr_eq(&self.prepared_characters, &prepared.characters)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -2581,10 +2780,10 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // The character (M4.5) advances on the same level clock: a pinned-clock capture gets the
-        // same pose every run, the same determinism halos/particles already have.
-        if let Some(character) = self.character_pass.as_mut() {
-            character.update(frame.queue, clock_seconds);
+        // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
+        // same poses every run, the same determinism halos/particles already have.
+        if let Some(characters) = self.character_pass.as_mut() {
+            characters.update(frame.queue, clock_seconds);
         }
         {
             let mut pass = frame
@@ -2614,50 +2813,21 @@ impl GpuLevel {
             // Task B6: opaque draws first in the existing material-grouped order, then the
             // transparent bucket sorted back-to-front by distance from the camera to the draw's
             // world-space centroid, recomputed every frame since the camera moves. M2.4 filters
-            // both buckets by `floors` first.
-            for index in self.draw_order(prepared, camera, floors) {
-                let draw = &self.draws[index];
-                pass.set_vertex_buffer(0, draw.vertex.slice(..));
-                pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
-                // Design doc §2: one draw call per stage, in order, over the same buffers.
-                for (stage_index, stage) in draw.stages.iter().enumerate() {
-                    // `KDR_DEBUG_LIGHTMAP_ONLY`: keep only the base stage (whose texture the
-                    // shaders replace with flat grey) and the `$lightmap` stages that multiply
-                    // against it. An additive or reflection stage on top would wash out exactly
-                    // the localized detail this diagnostic exists to look for.
-                    if self.debug_lightmap != LightmapDebug::Off
-                        && stage_index > 0
-                        && stage.pipeline_key.shader != ShaderKind::StageLightmap
-                    {
-                        continue;
-                    }
-                    // Invariant: a pipeline was built for every stage's key at create time (`keys`
-                    // in `create` is exactly `self.draws.iter().flat_map(|draw| draw.stages...)`).
-                    // Holds today; returned as a `GpuError` rather than a panic/`expect` because
-                    // this crate stays panic-free on data paths.
-                    let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
-                        return Err(GpuError::MissingPipeline {
-                            draw: prepared.draws[index].name.clone(),
-                        });
-                    };
-                    pass.set_pipeline(pipeline);
-                    let texture = &self.textures[stage.texture];
-                    let texture_bind_group = if stage.clamp {
-                        &texture.clamp_bind_group
-                    } else {
-                        &texture.wrap_bind_group
-                    };
-                    pass.set_bind_group(1, texture_bind_group, &[]);
-                    pass.set_bind_group(2, &stage.bind_group, &[]);
-                    pass.draw_indexed(0..draw.indices, 0, 0..1);
-                }
+            // both buckets by `floors` first. M4.6: the population draws BETWEEN the two buckets,
+            // not after both (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry) -- it is ordinary opaque,
+            // depth-writing geometry (a texture and nothing else, `skin_pass.rs`'s module doc), and
+            // the transparent bucket's own stages never write depth, so a body standing behind a
+            // transparent surface (a glass pane, e.g.) must already be in the depth buffer before
+            // that surface's fragment shader decides what shows through it.
+            let (opaque, transparent) = self.draw_order(prepared, camera, floors);
+            for index in opaque {
+                self.draw_one(&mut pass, prepared, index)?;
             }
-            // The character draws right after the static geometry, and before halos/particles: it
-            // is ordinary opaque, depth-writing geometry (a texture and nothing else -- no
-            // lighting, `skin_pass.rs`'s module doc), so the blended sprites after it need to see
-            // it in the depth buffer already, same as everything else solid.
-            if let Some(character) = self.character_pass.as_ref() {
-                character.draw(&mut pass, &self.camera_bind_group);
+            if let Some(characters) = self.character_pass.as_ref() {
+                characters.draw(&mut pass, &self.camera_bind_group);
+            }
+            for index in transparent {
+                self.draw_one(&mut pass, prepared, index)?;
             }
             // Halos last: they are additive, depth-tested but not depth-writing, so they must see
             // the finished depth buffer of everything solid in front of them. Their own vertex
@@ -2700,16 +2870,18 @@ impl GpuLevel {
         self.stats
     }
 
-    /// Opaque draw indices in their existing material-grouped order, followed by the transparent
-    /// bucket's indices sorted farthest-from-camera first (Task B6), after filtering both buckets
-    /// by `floors` (M2.4). `prepared.draws` is guaranteed index-parallel to `self.draws` by the
-    /// `Arc::ptr_eq` identity check earlier in `render`.
+    /// Opaque draw indices in their existing material-grouped order, and separately the
+    /// transparent bucket's indices sorted farthest-from-camera first (Task B6), after filtering
+    /// both buckets by `floors` (M2.4). Returned as two separate lists (rather than one
+    /// concatenated list, pre-M4.6) so `render` can submit the population's own draw calls between
+    /// them (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry). `prepared.draws` is guaranteed
+    /// index-parallel to `self.draws` by the `Arc::ptr_eq` identity check earlier in `render`.
     fn draw_order(
         &self,
         prepared: &PreparedLevel,
         camera: &Camera,
         floors: FloorVisibility,
-    ) -> Vec<usize> {
+    ) -> (Vec<usize>, Vec<usize>) {
         let mut opaque = Vec::with_capacity(self.draws.len());
         let mut transparent: Vec<(usize, f32)> = Vec::new();
         let camera_position = camera.position();
@@ -2729,8 +2901,58 @@ impl GpuLevel {
         // Farthest first: every distance is a squared Euclidean norm of finite, validated
         // coordinates, so it is never NaN and `total_cmp` is exact and total here.
         transparent.sort_by(|(_, a), (_, b)| b.total_cmp(a));
-        opaque.extend(transparent.into_iter().map(|(index, _)| index));
-        opaque
+        (
+            opaque,
+            transparent.into_iter().map(|(index, _)| index).collect(),
+        )
+    }
+
+    /// Submits every stage of one draw (by index into both `self.draws` and `prepared.draws`),
+    /// shared by `render`'s opaque and transparent submission loops (M4.6 factored this out so the
+    /// population could be drawn between them without duplicating the per-stage pipeline/texture
+    /// binding logic).
+    fn draw_one(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        prepared: &PreparedLevel,
+        index: usize,
+    ) -> Result<(), GpuError> {
+        let draw = &self.draws[index];
+        pass.set_vertex_buffer(0, draw.vertex.slice(..));
+        pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
+        // Design doc §2: one draw call per stage, in order, over the same buffers.
+        for (stage_index, stage) in draw.stages.iter().enumerate() {
+            // `KDR_DEBUG_LIGHTMAP_ONLY`: keep only the base stage (whose texture the
+            // shaders replace with flat grey) and the `$lightmap` stages that multiply
+            // against it. An additive or reflection stage on top would wash out exactly
+            // the localized detail this diagnostic exists to look for.
+            if self.debug_lightmap != LightmapDebug::Off
+                && stage_index > 0
+                && stage.pipeline_key.shader != ShaderKind::StageLightmap
+            {
+                continue;
+            }
+            // Invariant: a pipeline was built for every stage's key at create time (`keys`
+            // in `create` is exactly `self.draws.iter().flat_map(|draw| draw.stages...)`).
+            // Holds today; returned as a `GpuError` rather than a panic/`expect` because
+            // this crate stays panic-free on data paths.
+            let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
+                return Err(GpuError::MissingPipeline {
+                    draw: prepared.draws[index].name.clone(),
+                });
+            };
+            pass.set_pipeline(pipeline);
+            let texture = &self.textures[stage.texture];
+            let texture_bind_group = if stage.clamp {
+                &texture.clamp_bind_group
+            } else {
+                &texture.wrap_bind_group
+            };
+            pass.set_bind_group(1, texture_bind_group, &[]);
+            pass.set_bind_group(2, &stage.bind_group, &[]);
+            pass.draw_indexed(0..draw.indices, 0, 0..1);
+        }
+        Ok(())
     }
 
     /// [`Floor::Unassigned`] always renders. [`FloorVisibility::GroundOnly`] keeps only the

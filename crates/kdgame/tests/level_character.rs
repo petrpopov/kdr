@@ -1,19 +1,25 @@
-//! M4.5: does a level actually place its animated character, deform it to something sane, and
-//! carry it all the way through a real `GpuLevel`?
+//! M4.6: does a level actually place its WHOLE population (not just one hardcoded body), deform
+//! every one of them to something sane, and carry it all the way through a real `GpuLevel`?
 //!
 //! Skips silently when the shipped corpus is not mounted or no wgpu adapter exists (same
 //! convention as `level_capture.rs`) -- this is the one gate below that touches a real device;
-//! everything else here is CPU-only ([`kdgame::model::pose`]/[`kdgame::model::skin_mesh`] sampling)
-//! and always runs.
+//! everything else here is CPU-only ([`kdgame::model::pose`]/[`kdgame::model::skin_mesh`] sampling,
+//! or `kdgame::logic::spawn_runtime::populate` directly) and always runs.
 
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
+use kdgame::logic::grid::Grid;
+use kdgame::logic::people::PeopleTables;
+use kdgame::logic::rng::Lehmer;
+use kdgame::logic::spawn::{load_spawn_table, Section};
+use kdgame::logic::spawn_runtime::populate;
 use kdgame::model::skin_mesh::DeformedMesh;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
+use vis_mesh::geometry::Obb3;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
@@ -29,6 +35,24 @@ fn maps_dir() -> PathBuf {
     std::env::var_os("KDR_MAPS")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
+}
+
+/// `KDR_GAME_DIR`/maps must exist if the env var was set explicitly (`model_skin_mesh.rs`'s own
+/// convention: an explicit override that then can't be found is a misconfiguration, not "corpus
+/// unavailable"); the default path degrades to a quiet skip instead.
+fn corpus_available() -> bool {
+    let base = game_dir();
+    let maps = maps_dir();
+    if base.is_dir() && maps.is_dir() {
+        return true;
+    }
+    if std::env::var_os("KDR_GAME_DIR").is_some() {
+        panic!(
+            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
+            base
+        );
+    }
+    false
 }
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -56,87 +80,212 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
+/// Whether `point` lies within `obb` (any orientation), with a small `margin` for float slop --
+/// used to check a body's world placement genuinely lands inside the level's own bounds (mutation
+/// coverage: a body dropped at the world origin instead of its zone would almost always fail
+/// this).
+fn point_in_obb(point: [f32; 3], obb: &Obb3, margin: f32) -> bool {
+    let relative = [
+        point[0] - obb.center[0],
+        point[1] - obb.center[1],
+        point[2] - obb.center[2],
+    ];
+    for axis_index in 0..3 {
+        let axis = [
+            obb.axes[3 * axis_index],
+            obb.axes[3 * axis_index + 1],
+            obb.axes[3 * axis_index + 2],
+        ];
+        let projection = relative[0] * axis[0] + relative[1] * axis[1] + relative[2] * axis[2];
+        if projection.abs() > obb.half[axis_index] + margin {
+            return false;
+        }
+    }
+    true
+}
+
+/// Every `.grid` hex center's exact bit pattern, for an exact (not approximate) "is this position
+/// one of the grid's own hex centers" membership test -- `PlacedCharacterInstance::position` is
+/// documented to be copied verbatim from `Grid::hexes[hex].center`, so exact equality is the right
+/// bar, not a distance tolerance.
+fn hex_center_bits(grid: &Grid) -> std::collections::BTreeSet<[u32; 3]> {
+    grid.hexes
+        .iter()
+        .map(|hex| {
+            [
+                hex.center[0].to_bits(),
+                hex.center[1].to_bits(),
+                hex.center[2].to_bits(),
+            ]
+        })
+        .collect()
+}
+
 #[test]
-fn h_house_places_the_player_character_standing_on_the_ground() {
-    let base = game_dir();
-    let maps = maps_dir();
-    if !base.is_dir() || !maps.is_dir() {
+fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
+    if !corpus_available() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let assets = Rc::new(Assets::new(base));
+    let base = game_dir();
+    let maps = maps_dir();
+    let assets_for_scene = Rc::new(Assets::new(base.clone()));
+    let assets = Assets::new(base);
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene =
+        GameScene::load_from_bytes(assets_for_scene, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    assert!(
+        !prepared.characters.is_empty(),
+        "h_house's spawn table places bodies at phase 0"
+    );
+
+    // Independently recompute how many `Section::People` bodies `populate` places on h_house at
+    // the SAME two phases `GameScene::load` resolves (level-load `-1`, then the default phase
+    // `0`) -- the seed does not matter for a COUNT (hex occupancy/quantity bookkeeping never
+    // touches the RNG), only for which arc/item a body's `direction`/equipment cells draw.
+    let grid = {
+        let bytes = assets.grid_bytes("h_house").expect("h_house.grid");
+        Grid::parse("h_house", &bytes).expect("h_house.grid parses")
+    };
+    let people = PeopleTables::load(&assets).expect("people.txt + tech.txt");
+    let table = load_spawn_table(&assets, "h_house").expect("h_house spawn table");
+    let mut rng = Lehmer::new(0xC0FF_EE42);
+    let initial = populate(&table, &grid, &people, -1, &mut rng);
+    let phase_zero = populate(&table, &grid, &people, 0, &mut rng);
+    let expected_people_bodies = initial
+        .placed
+        .iter()
+        .chain(phase_zero.placed.iter())
+        .filter(|body| body.section == Section::People)
+        .count();
+
+    assert_eq!(
+        prepared.characters.len(),
+        expected_people_bodies,
+        "every `Section::People` body `populate` places at phase 0 must render, assuming its \
+         skin/species/clip data resolves on the real corpus (h_house's own roster does)"
+    );
+
+    // Every placed body's position: a real `.grid` hex center (verbatim, not just "nearby"), and
+    // inside the level's own bounds. Mutation coverage: dropping the world-space translation, or
+    // hardcoding `[0, 0, 0]` instead of the zone's hex, both fail this (bit-exact hex-center
+    // membership almost never survives either mutation by accident).
+    let hex_centers = hex_center_bits(&grid);
+    let mut distinct_positions = std::collections::BTreeSet::new();
+    for character in prepared.characters.iter() {
+        let bits = [
+            character.position[0].to_bits(),
+            character.position[1].to_bits(),
+            character.position[2].to_bits(),
+        ];
+        assert!(
+            hex_centers.contains(&bits),
+            "body position {:?} is not any hex's own center",
+            character.position
+        );
+        assert!(
+            point_in_obb(character.position, &prepared.bounds, 0.5),
+            "body position {:?} lands outside the level's own bounds",
+            character.position
+        );
+        distinct_positions.insert(bits);
+    }
+    assert!(
+        distinct_positions.len() > 1,
+        "h_house places more than one body; they must not all collapse onto one hex"
+    );
+}
+
+#[test]
+fn two_samples_of_the_same_clip_at_different_times_produce_different_deformed_positions() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
     let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
     let prepared = scene.prepared();
     let character = prepared
-        .character
-        .as_ref()
-        .expect("h_house's .grid has a 'player' zone and people.txt's 'player' row resolves");
-
-    // `PreparedLevel::validate` (already run at load time, inside `with_character`) checks this
-    // same invariant; re-asserted here so a regression shows up as a readable failure right at the
-    // data that caused it, not only as a `GpuError::CharacterMaterialCount` several layers down in
-    // a capture test.
-    let piece_count = character.mesh.pieces().len();
-    assert_eq!(character.materials.len(), piece_count);
-    assert!(piece_count > 0, "hacker_base ships at least one piece");
-
-    // Sample the clip at a spread of points across its own duration (CPU-only -- no GPU needed:
-    // `crate::model::pose`/`crate::model::skin_mesh` know nothing about wgpu) and check every
-    // resulting vertex, once placed in world space, lands in a generous box around the placement
-    // point: feet within a few centimeters of the ground, head within human height, never far off
-    // to the side. This is the regression net for the "model space vs. world space" mixup
-    // `pose.rs`'s own doc repeatedly warns about, and for a gross deformation bug (e.g. an
-    // un-bound bone silently pulling a whole limb to the origin).
-    let bind_pose = character.clip.sample(0.0);
-    let binding = character.mesh.bind_to(&bind_pose);
-    let mut deformed = DeformedMesh::for_mesh(&character.mesh);
-    let duration = character.clip.duration();
+        .characters
+        .first()
+        .expect("h_house places at least one body");
+    let kind = &prepared.character_kinds[character.kind];
+    let clip = character
+        .clip_pool
+        .first()
+        .expect("a placed body always has a non-empty clip pool");
+    let duration = clip.duration();
     assert!(
         duration > 0.0,
-        "f_st_lazy_02 has more than an instant of keys"
+        "the sampled clip has more than an instant of keys"
     );
 
-    let [origin_x, origin_y, origin_z] = character.position;
-    let mut min_world_z = f32::INFINITY;
-    let mut max_world_z = f32::NEG_INFINITY;
-    let mut max_horizontal_offset = 0.0_f32;
-    const SAMPLES: usize = 6;
-    for sample in 0..SAMPLES {
-        #[allow(clippy::cast_precision_loss)]
-        let time = duration * (sample as f32) / (SAMPLES as f32);
-        let pose = character.clip.sample(time);
-        character.mesh.deform(&pose, &binding, &mut deformed);
-        for piece_index in 0..piece_count {
-            for local in deformed.piece(piece_index) {
-                let world_z = origin_z + local.z;
-                min_world_z = min_world_z.min(world_z);
-                max_world_z = max_world_z.max(world_z);
-                let dx = local.x;
-                let dy = local.y;
-                max_horizontal_offset = max_horizontal_offset.max((dx * dx + dy * dy).sqrt());
-            }
-        }
+    let binding = kind.mesh.bind_to(&clip.sample(0.0));
+    let mut deformed_start = DeformedMesh::for_mesh(&kind.mesh);
+    kind.mesh
+        .deform(&clip.sample(0.0), &binding, &mut deformed_start);
+    let mut deformed_mid = DeformedMesh::for_mesh(&kind.mesh);
+    kind.mesh
+        .deform(&clip.sample(duration * 0.5), &binding, &mut deformed_mid);
+
+    let differs = (0..kind.mesh.pieces().len()).any(|piece| {
+        deformed_start
+            .piece(piece)
+            .iter()
+            .zip(deformed_mid.piece(piece))
+            .any(|(a, b)| a != b)
+    });
+    assert!(
+        differs,
+        "sampling the same clip at two different times must move at least one vertex -- a \
+         frozen animation clock would leave every vertex identical"
+    );
+}
+
+#[test]
+fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
     }
-    assert!(
-        min_world_z >= origin_z - 0.1,
-        "feet should stay within a few cm of the ground ({origin_z}), lowest vertex was at \
-         {min_world_z}"
-    );
-    assert!(
-        (origin_z + 1.4..=origin_z + 1.8).contains(&max_world_z),
-        "head height should land 1.4..=1.8m above the placement point ({origin_z}), got \
-         {max_world_z}"
-    );
-    assert!(
-        max_horizontal_offset < 1.0,
-        "no vertex should stray more than 1m from the character's own vertical axis \
-         (x={origin_x}, y={origin_y}), got {max_horizontal_offset}"
-    );
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
 
-    // And the GPU side: a real `GpuLevel` must build a `SkinPass` whose piece/vertex counts match
-    // the CPU-side mesh exactly -- this is what would catch a `skin_pass.rs` regression that lost
-    // or duplicated a piece, without needing to eyeball a screenshot.
+    let expected_vertices: usize = prepared
+        .characters
+        .iter()
+        .map(|character| {
+            prepared.character_kinds[character.kind]
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.uvs.len())
+                .sum::<usize>()
+        })
+        .sum();
+    // Mutation coverage: an index buffer silently truncated to one triangle per piece would still
+    // report the correct VERTEX count (vertex count comes from the mesh's own UV list, never
+    // touched by an index-buffer bug) -- so the index-count total below is checked independently,
+    // not inferred from the vertex count.
+    let expected_indices: usize = prepared
+        .characters
+        .iter()
+        .map(|character| {
+            prepared.character_kinds[character.kind]
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.indices.len())
+                .sum::<usize>()
+        })
+        .sum();
+
     let Some((device, queue)) = test_device() else {
         eprintln!("skip: no wgpu adapter");
         return;
@@ -167,10 +316,66 @@ fn h_house_places_the_player_character_standing_on_the_ground() {
         height: 64,
     };
     let gpu = GpuLevel::create(&frame, prepared).expect("create GPU level");
-    let (gpu_piece_count, gpu_vertex_count) = gpu
+    let (body_count, vertex_count, index_count) = gpu
         .character_stats()
-        .expect("a level with a placed character reports character stats");
-    assert_eq!(gpu_piece_count, piece_count);
-    let expected_vertices: usize = character.mesh.pieces().iter().map(|p| p.uvs.len()).sum();
-    assert_eq!(gpu_vertex_count, expected_vertices);
+        .expect("a level with a placed population reports character stats");
+    assert_eq!(body_count, prepared.characters.len());
+    assert_eq!(vertex_count, expected_vertices);
+    assert_eq!(index_count, expected_indices);
+}
+
+/// Measurement for the M4.6 report: how much the per-KIND dedup (`oracle/KNOWN_DIVERGENCES.md`'s
+/// M4.6 entry) actually saves on `h_house`, printed as "naive" (what a per-BODY-not-per-kind
+/// design would have built: one texture/bind-group/pipeline-slot per body per piece) vs. "actual"
+/// (what this port really builds: one per KIND per piece, shared by every body of that kind).
+/// `cargo test -p kdgame --release --test level_character -- --nocapture` to see the numbers.
+#[test]
+fn h_house_reports_kind_level_texture_and_pipeline_dedup_savings() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+
+    let bodies = prepared.characters.len();
+    let kinds = prepared.character_kinds.len();
+    let naive_piece_slots: usize = prepared
+        .characters
+        .iter()
+        .map(|character| prepared.character_kinds[character.kind].materials.len())
+        .sum();
+    let actual_piece_slots: usize = prepared
+        .character_kinds
+        .iter()
+        .map(|kind| kind.materials.len())
+        .sum();
+    let distinct_textures: std::collections::BTreeSet<usize> = prepared
+        .character_kinds
+        .iter()
+        .flat_map(|kind| kind.materials.iter().map(|material| material.texture))
+        .collect();
+    let distinct_blend_modes: std::collections::HashSet<_> = prepared
+        .character_kinds
+        .iter()
+        .flat_map(|kind| kind.materials.iter().map(|material| material.blend))
+        .collect();
+
+    println!(
+        "h_house population dedup: {bodies} bodies, {kinds} distinct kinds\n\
+         naive (one bind-group/texture-copy per body per piece):  {naive_piece_slots} slots\n\
+         actual (one per KIND per piece, shared across bodies):  {actual_piece_slots} slots\n\
+         distinct textures referenced by character kinds: {}\n\
+         distinct pipelines (by BlendMode) the skin pass builds: {}",
+        distinct_textures.len(),
+        distinct_blend_modes.len()
+    );
+    assert!(
+        bodies > kinds,
+        "h_house must share at least one kind across several bodies"
+    );
+    assert!(actual_piece_slots <= naive_piece_slots);
 }

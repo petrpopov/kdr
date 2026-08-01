@@ -1,65 +1,76 @@
-//! The GPU side of a placed, animated character (M4.5): one indexed vertex buffer per `.SKIN`
-//! piece, rebuilt every frame from a sampled [`Pose`], one pipeline per piece's own material.
+//! The GPU side of the level's whole population (M4.6): several placed, animated bodies
+//! (`crate::level::gpu::PlacedCharacterInstance`), each independently posed and cross-faded, drawn
+//! against shared per-KIND GPU resources rather than per-body ones.
 //!
-//! Structurally this is [`super::particle_pass`] again -- the simulation (here, clip sampling and
-//! skinning: [`crate::model::pose`] and [`crate::model::skin_mesh`]) knows nothing about wgpu, and
-//! this module only turns its output into a buffer -- but with two differences forced by the data:
+//! Structurally this is still [`super::particle_pass`]'s shape -- the simulation (clip sampling,
+//! skinning: [`crate::model::pose`]/[`crate::model::skin_mesh`]) knows nothing about wgpu, and this
+//! module only turns its output into buffers -- extended in M4.6 for two things a single body never
+//! needed:
 //!
-//! * **Several materials, several *pieces*, not several *systems* sharing few materials.** A
-//!   `.SKIN` piece IS its own material (`crate::model::skin_mesh`'s module doc): `hacker_base` has
-//!   6 pieces (`hacker_body_shad`, `hacker_eye_shad`, `hacker_glass_shad`, `hacker_head_shad`,
-//!   `hacker_legs_shad`, `hacker_mask_shad`), each with its own texture and its own resolved
-//!   `blendfunc`/`alphaFunc` (`Shaders.sys/units.shader`). So this module keeps one [`PieceGroup`]
-//!   per mesh piece rather than deduplicating by material name the way [`super::particle_pass`]
-//!   does for its five shipped systems.
-//! * **Indexed geometry.** A `.SKIN` piece ships a real triangle-index list
-//!   (`crate::model::skin_mesh::MeshPiece::indices`), unlike a particle quad's six unindexed
-//!   vertices -- so each [`PieceGroup`] carries its own `wgpu::Buffer` index buffer (uploaded once,
-//!   the geometry topology never changes) alongside its per-frame vertex buffer.
+//! # Kind-level GPU resource sharing (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry)
 //!
-//! # Only the base stage draws
+//! Several bodies sharing a skin (`crate::level::gpu::CharacterKind`, deduplicated by
+//! `crate::level::scene::load_population` on normalized skin path) share:
+//! * the shader module, sampler and pipeline layout -- built ONCE per [`SkinPass`], not once per
+//!   body or per kind;
+//! * one [`wgpu::RenderPipeline`] per DISTINCT [`BlendMode`] across every kind's every piece (a
+//!   [`Kind`]'s own material state, not a per-body property) -- [`Self::pipelines`];
+//! * one bind group (texture + sampler + alpha-test uniform) and one index buffer per
+//!   `(kind, piece)` -- [`KindPiece`] -- since neither depends on which body is being drawn.
 //!
-//! `Shaders.sys/units.shader`'s character materials mostly ship a `map` base stage plus a
-//! `$lightmap` stage (the level's own two-stage fold); `hacker_glass_shad` additionally carries a
-//! `tcGen reflection` stage for its glass panel. This milestone draws ONLY the resolved base stage
-//! (`ShaderDef::base_material`/`material_state`, exactly like `scene.rs`'s legacy single-stage
-//! level path) for every piece:
+//! Only the deformed vertex buffer is genuinely per-body (`InstancePiece`): every body's own pose
+//! moves its vertices differently, so this is the one thing that cannot be shared.
 //!
-//! * `$lightmap` is skipped outright -- a character has no lightmap UV set at all (it is never
-//!   read from a `.SKIN`), and modulating it against the LEVEL's atlas (the only lightmap this
-//!   port has) would tint it by whatever texel happens to sit under the character's placement
-//!   point, not by any light actually falling on it.
-//! * `tcGen reflection` is not modeled here either -- see `oracle/KNOWN_DIVERGENCES.md`.
+//! # Per-body clip re-pick and cross-fade (`sub_44A000` / `sub_455510`)
 //!
-//! # No lighting, no vertex color
+//! [`super::gpu::PlacedCharacterInstance::clip_pool`] is every clip this body's
+//! `(Stance, WeaponClass, Action)` cell can play; [`Instance`] owns a private
+//! [`crate::logic::rng::Lehmer`] stream (seeded from
+//! [`super::gpu::PlacedCharacterInstance::rng_seed`]) that draws which one plays, uniformly, both
+//! for the very first clip and every time the current one finishes (`sub_44A000`: `rand() % count`,
+//! no weighting, no exclusion of the clip that just played). A finished clip's LAST sampled pose is
+//! frozen and cross-faded into the new clip's freshly sampled pose over
+//! [`crate::model::pose::Clip::blend_duration`] (`sub_455510`/`sub_4566E0`, typically requested as
+//! `0.5` seconds) -- except the very first clip a body ever plays, which cuts in with no blend at
+//! all (the original's own initialization passes a `0` blend request). See [`Instance::update`].
 //!
-//! `crate::model::skin_mesh`'s own module doc: `sub_4567C0` never touches a normal (there is no
-//! normal field anywhere below a skinned mesh) and every vertex color is `0xFFFFFFFF`. So
-//! [`SkinVertex`] carries no color attribute at all, and `skin.wgsl`'s fragment shader is a bare
-//! texture sample -- there is nothing to multiply it by.
+//! A body's [`crate::model::skin_mesh::BoneBinding`] is rebuilt every time its current clip
+//! switches (not just once at creation, unlike M4.5's single always-looping clip): different clips
+//! are not guaranteed to carry the same bone list (`crate::model::skin_mesh`'s own doc, the
+//! `women_army` case), so a binding resolved against the outgoing clip's bone order would silently
+//! misindex the incoming one.
 //!
-//! # Winding / culling
+//! # Rotation about the world's `+Z` axis
 //!
-//! Every pipeline here uses `cull_mode: None` (M4.5 scope): the port has not yet established a
-//! measured front-face convention for skinned character geometry the way `winding.rs` did for
-//! level geometry, and drawing both winding orders is the same "ignore cull for object-like
-//! geometry" call the D3D7 render-state recon already made for placed level objects. See
-//! `oracle/KNOWN_DIVERGENCES.md`.
+//! [`super::gpu::PlacedCharacterInstance::facing_degrees`] rotates the body's already-deformed,
+//! model-space vertices about world `+Z` BEFORE translating by [`Instance::position`]
+//! (`world = rotation * deformed_local + position`) -- see that field's own doc for why this is a
+//! documented assumption (degrees), not a measured fact.
+//!
+//! # Only the base stage draws; no lighting, no vertex color; cull_mode: None
+//!
+//! Unchanged from M4.5 -- see `oracle/KNOWN_DIVERGENCES.md`'s M4.5 entry for the full reasoning
+//! (no lightmap UV set exists on a `.SKIN` at all; `tcGen reflection` is out of scope; a normal/
+//! vertex-color attribute does not exist post-skinning; no measured front-face convention exists
+//! for deformed character geometry the way `winding.rs` established one for level geometry).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use wgpu::util::DeviceExt;
 
-use crate::model::pose::{Clip, DEFAULT_ANISPEED};
+use super::assets::DecodedTexture;
+use super::gpu::{blend_state, pipeline_blend};
+use super::shader::BlendMode;
+use crate::logic::rng::Lehmer;
+use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
 
-use super::assets::DecodedTexture;
-
-/// One vertex of a skinned character's deformed mesh. Position is already in world space
-/// ([`SkinPass::update`] adds the character's placement offset); there is no color attribute (see
-/// the module doc's "No lighting, no vertex color" section).
+/// One vertex of a skinned body's deformed mesh. Position is already in world space
+/// ([`Instance::update`] applies the body's rotation and placement); there is no color attribute
+/// (see the module doc's "no lighting" section).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct SkinVertex {
@@ -83,11 +94,31 @@ pub struct SkinMaterialSetup<'a> {
     pub name: &'a str,
     /// The piece's base-stage texture, already decoded to RGBA8.
     pub texture: &'a DecodedTexture,
-    /// From the material's own `blendfunc`, resolved through the same `blend_state` helper the
-    /// level's stage pipelines and the particle/halo passes use.
-    pub blend: Option<wgpu::BlendState>,
+    /// From the material's own `blendfunc`, in the SAME un-resolved form the level's own stage
+    /// pipelines key on (`crate::level::gpu::pipeline_blend`/`blend_state`) -- kept un-resolved
+    /// (rather than an already-built `wgpu::BlendState`, M4.5's shape) so [`SkinPass::create`] can
+    /// use it directly as a pipeline-dedup key (`BlendMode` is `Hash`/`Eq`; a `wgpu::BlendState`
+    /// is neither).
+    pub blend: BlendMode,
     /// `alphaFunc`'s threshold in "keep when `alpha > threshold`" form.
     pub alpha_test: Option<f32>,
+}
+
+/// One [`super::gpu::CharacterKind`], reduced to GPU terms.
+pub struct SkinKindSetup<'a> {
+    pub mesh: Arc<SkinMesh>,
+    /// Parallel to `mesh.pieces()`.
+    pub materials: Vec<SkinMaterialSetup<'a>>,
+}
+
+/// One [`super::gpu::PlacedCharacterInstance`], reduced to GPU terms.
+pub struct SkinInstanceSetup {
+    /// Index into the `kinds` slice [`SkinPass::create`] was given.
+    pub kind: usize,
+    pub clip_pool: Arc<[Arc<Clip>]>,
+    pub position: [f32; 3],
+    pub facing_degrees: f32,
+    pub rng_seed: u32,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -97,38 +128,86 @@ pub struct SkinPassSetup<'a> {
     pub depth_format: wgpu::TextureFormat,
 }
 
-/// Everything needed to draw one `.SKIN` piece: its own pipeline/material bind group, its static
-/// index buffer, and its per-frame vertex buffer plus the CPU staging [`Vec`] that fills it (reused
-/// across frames, matching [`super::particle_pass::MaterialGroup`]'s "a frame allocates nothing"
-/// convention).
-struct PieceGroup {
-    pipeline: wgpu::RenderPipeline,
+/// One `(kind, piece)`'s shared GPU resources: the bind group (texture + sampler + alpha-test
+/// uniform) and index buffer every body of this kind reuses unchanged, plus which
+/// [`SkinPass::pipelines`] entry to draw it with. `vertex_count` is this piece's STATIC topology
+/// vertex count (`crate::model::skin_mesh::SkinMesh::vertex_count`), used for stats reporting --
+/// unlike an [`InstancePiece`]'s own staging buffer, this is meaningful even before the first
+/// [`SkinPass::update`] ever runs.
+struct KindPiece {
+    pipeline_key: BlendMode,
     bind_group: wgpu::BindGroup,
-    vertex: wgpu::Buffer,
     index: wgpu::Buffer,
     index_count: u32,
     vertex_count: usize,
+}
+
+/// One [`SkinKindSetup`]'s GPU resources: everything every [`Instance`] of this kind reuses.
+struct Kind {
+    mesh: Arc<SkinMesh>,
+    /// Parallel to `mesh.pieces()`.
+    pieces: Vec<KindPiece>,
+}
+
+/// One piece's per-body vertex buffer -- the one thing that cannot be shared across bodies of the
+/// same kind, since every body deforms independently.
+struct InstancePiece {
+    vertex: wgpu::Buffer,
+    /// Reused every frame ([`super::particle_pass::MaterialGroup`]'s "a frame allocates nothing"
+    /// convention).
     vertices: Vec<SkinVertex>,
 }
 
-/// Everything needed to draw one placed, animated character.
-pub struct SkinPass {
-    mesh: Arc<SkinMesh>,
-    clip: Arc<Clip>,
-    /// Resolved once at [`Self::create`] time: a [`BoneBinding`] only depends on bone NAMES, which
-    /// are fixed for the whole lifetime of one [`Clip`] (`crate::model::skin_mesh`'s own doc), so
-    /// there is no need to re-resolve it every frame the same clip keeps playing.
+/// One placed, animated body's runtime state: which clip it is playing, its own cross-fade/re-pick
+/// RNG stream, and its per-piece vertex buffers. See the module doc's "Per-body clip re-pick and
+/// cross-fade" section.
+struct Instance {
+    kind: usize,
+    clip_pool: Arc<[Arc<Clip>]>,
+    rng: Lehmer,
+    /// Index into `clip_pool` of the clip currently (or about to start) playing.
+    current_clip: usize,
+    /// `clock_seconds` at which `current_clip` began -- `Clip::sample`'s time argument is always
+    /// `(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`, never raw `clock_seconds`.
+    clip_start_clock: f32,
+    /// Resolved against `clip_pool[current_clip]` -- rebuilt every time `current_clip` changes
+    /// (module doc: a binding is only valid for the clip it was resolved against).
     binding: BoneBinding,
-    /// Reused every frame ([`crate::model::skin_mesh::DeformedMesh`]'s own doc: allocates nothing).
     deformed: DeformedMesh,
-    /// World-space placement, added to every deformed vertex position in [`Self::update`].
+    /// The outgoing clip's pose, frozen at the instant of the last switch, cross-faded into the
+    /// new clip's freshly sampled pose (module doc). `None` for a body still on its very first
+    /// clip (no previous pose exists to blend from) or once the cross-fade has completed.
+    previous_pose: Option<Pose>,
+    /// This switch's cross-fade length, in the same already-`anispeed`-scaled time domain as
+    /// `Clip::sample` (`Clip::blend_duration`'s own doc). `0.0` for the very first clip (instant
+    /// cut, module doc).
+    blend_duration: f32,
     position: Vec3,
-    /// One entry per `mesh.pieces()` entry, same order.
-    groups: Vec<PieceGroup>,
+    rotation: Quat,
+    /// Parallel to `Kind::pieces` (via `Self::kind`).
+    pieces: Vec<InstancePiece>,
+}
+
+/// A body's clip switches at most this many times in one [`SkinPass::update`] call before giving up
+/// and drawing whatever pose that leaves it at. Guards against a pathological (modded, never
+/// shipped) zero- or near-zero-duration clip turning one frame's update into an infinite loop; every
+/// shipped clip runs well over a second, so this is never reached on real data.
+const MAX_CLIP_SWITCHES_PER_UPDATE: u32 = 64;
+
+/// Everything needed to draw the level's whole population.
+pub struct SkinPass {
+    /// One [`wgpu::RenderPipeline`] per distinct [`BlendMode`] any kind's any piece resolved to --
+    /// see the module doc's "Kind-level GPU resource sharing" section. Never empty when
+    /// `instances` is not (every piece has a material, every material has a `BlendMode`).
+    pipelines: HashMap<BlendMode, wgpu::RenderPipeline>,
+    /// Parallel to the `kinds` slice [`Self::create`] was given.
+    kinds: Vec<Kind>,
+    /// Parallel to the `instances` slice [`Self::create`] was given.
+    instances: Vec<Instance>,
 }
 
 impl SkinPass {
-    /// Builds the pass for one placed character.
+    /// Builds the pass for the level's whole population.
     ///
     /// Depth is tested AND written: unlike halos/particles this is ordinary opaque geometry (see
     /// the module doc), so later opaque draws must be occluded by it and it must be occluded by
@@ -137,10 +216,8 @@ impl SkinPass {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         setup: SkinPassSetup<'_>,
-        mesh: Arc<SkinMesh>,
-        clip: Arc<Clip>,
-        materials: &[SkinMaterialSetup<'_>],
-        position: [f32; 3],
+        kinds: Vec<SkinKindSetup<'_>>,
+        instances: Vec<SkinInstanceSetup>,
     ) -> Self {
         let SkinPassSetup {
             camera_layout,
@@ -185,7 +262,8 @@ impl SkinPass {
         // Repeat addressing, matching the level's own base-texture convention
         // (`base_texture.wgsl`'s sampler): a `.SKIN` piece samples its whole own texture, not a
         // shared atlas patch, so there is no cross-patch bleed risk that would call for clamping
-        // (unlike the particle/halo sprite atlases, which clamp for exactly that reason).
+        // (unlike the particle/halo sprite atlases, which clamp for exactly that reason). Built
+        // ONCE per pass (module doc), not once per kind or per body.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("skin sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -202,139 +280,166 @@ impl SkinPass {
             push_constant_ranges: &[],
         });
 
-        // `time_seconds = 0.0`: only bone NAMES matter for a binding (see `Self::binding`'s doc),
-        // so any pose sampled from this clip resolves the identical binding.
-        let initial_pose = clip.sample(0.0);
-        let binding = mesh.bind_to(&initial_pose);
-        let deformed = DeformedMesh::for_mesh(&mesh);
-
-        let groups = mesh
-            .pieces()
-            .iter()
-            .zip(materials)
-            .map(|(piece, material)| {
-                PieceGroup::create(
+        let mut pipelines: HashMap<BlendMode, wgpu::RenderPipeline> = HashMap::new();
+        let mut gpu_kinds = Vec::with_capacity(kinds.len());
+        for kind in kinds {
+            let mut pieces = Vec::with_capacity(kind.materials.len());
+            for (piece, material) in kind.mesh.pieces().iter().zip(kind.materials.iter()) {
+                pipelines.entry(material.blend).or_insert_with(|| {
+                    build_pipeline(
+                        device,
+                        &shader,
+                        &pipeline_layout,
+                        color_format,
+                        depth_format,
+                        blend_state(pipeline_blend(material.blend)),
+                    )
+                });
+                pieces.push(KindPiece::create(
                     device,
                     queue,
-                    &shader,
-                    &pipeline_layout,
                     &material_layout,
                     &sampler,
                     piece.indices.clone(),
                     piece.uvs.len(),
-                    PieceGroupSetup {
-                        material,
-                        color_format,
-                        depth_format,
-                    },
-                )
-            })
+                    material,
+                ));
+            }
+            gpu_kinds.push(Kind {
+                mesh: kind.mesh,
+                pieces,
+            });
+        }
+
+        let gpu_instances = instances
+            .into_iter()
+            .map(|instance| Instance::create(device, &gpu_kinds[instance.kind], instance))
             .collect();
 
         Self {
-            mesh,
-            clip,
-            binding,
-            deformed,
-            position: Vec3::from(position),
-            groups,
+            pipelines,
+            kinds: gpu_kinds,
+            instances: gpu_instances,
         }
     }
 
-    /// How many `.SKIN` pieces this character has.
+    /// The population size and, summed across every body's every piece, the total vertex count
+    /// and total index count (`crate::level::gpu::GpuLevel::character_stats`'s own doc). The
+    /// index-count total is what a test can use to catch an index buffer silently truncated to
+    /// fewer triangles than the source `.SKIN` piece actually has: `vertices` alone cannot, since
+    /// [`crate::model::skin_mesh::MeshPiece::uvs`]'s length (what `vertex_count` reports) never
+    /// changes when only the INDEX list is cut short.
     #[must_use]
-    pub fn piece_count(&self) -> usize {
-        self.groups.len()
-    }
-
-    /// Total vertex count across every piece -- diagnostic, mirrors
-    /// [`super::halo_pass::HaloPass::visible_count`]'s role of telling a test the pass is actually
-    /// producing geometry.
-    #[must_use]
-    pub fn vertex_count(&self) -> usize {
-        self.groups.iter().map(|group| group.vertex_count).sum()
-    }
-
-    /// Samples the clip at the current animation time, re-deforms the mesh, and uploads the
-    /// result.
-    ///
-    /// `clock_seconds * `[`DEFAULT_ANISPEED`] is the same already-scaled time domain
-    /// [`Clip::sample`] expects (`crate::model::pose`'s own "Playback speed" doc section).
-    ///
-    /// TODO(M4.5): looping the single clip on its own duration is a stand-in for the original's
-    /// upper layer, which re-picks a random clip from the same stance/weapon-class/action cell
-    /// every time one finishes (`sub_44A000`, `rand() % count`) rather than replaying the same one
-    /// -- see `crate::level::scene::load_character`'s doc comment.
-    pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
-        let duration = self.clip.duration();
-        let raw_time = clock_seconds * DEFAULT_ANISPEED;
-        // `rem_euclid`, not `%`: `raw_time` is never negative in practice (`clock_seconds` only
-        // ever increases), but this keeps a NaN-free non-negative result even if a caller pins a
-        // negative clock for a test.
-        let time = if duration > 0.0 {
-            raw_time.rem_euclid(duration)
-        } else {
-            0.0
-        };
-        let pose = self.clip.sample(time);
-        self.mesh.deform(&pose, &self.binding, &mut self.deformed);
-        for (piece_index, group) in self.groups.iter_mut().enumerate() {
-            let positions = self.deformed.piece(piece_index);
-            let uvs = &self.mesh.pieces()[piece_index].uvs;
-            group.vertices.clear();
-            for (position, uv) in positions.iter().zip(uvs) {
-                group.vertices.push(SkinVertex {
-                    position: (self.position + *position).to_array(),
-                    uv: *uv,
-                });
+    pub fn stats(&self) -> (usize, usize, usize) {
+        let mut vertices = 0usize;
+        let mut indices = 0usize;
+        for instance in &self.instances {
+            for piece in &self.kinds[instance.kind].pieces {
+                vertices += piece.vertex_count;
+                indices += piece.index_count as usize;
             }
-            queue.write_buffer(&group.vertex, 0, bytemuck::cast_slice(&group.vertices));
+        }
+        (self.instances.len(), vertices, indices)
+    }
+
+    /// Advances every body's clip-switch/cross-fade state to `clock_seconds`, re-deforms it, and
+    /// uploads the result.
+    pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
+        for instance in &mut self.instances {
+            let kind = &self.kinds[instance.kind];
+            instance.update(queue, kind, clock_seconds);
         }
     }
 
-    /// Draws every piece, one indexed draw call each.
+    /// Draws every body's every piece, one indexed draw call each.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
         camera_bind_group: &'pass wgpu::BindGroup,
     ) {
-        for group in &self.groups {
-            pass.set_pipeline(&group.pipeline);
-            pass.set_bind_group(0, camera_bind_group, &[]);
-            pass.set_bind_group(1, &group.bind_group, &[]);
-            pass.set_vertex_buffer(0, group.vertex.slice(..));
-            pass.set_index_buffer(group.index.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..group.index_count, 0, 0..1);
+        pass.set_bind_group(0, camera_bind_group, &[]);
+        for instance in &self.instances {
+            let kind = &self.kinds[instance.kind];
+            for (kind_piece, instance_piece) in kind.pieces.iter().zip(instance.pieces.iter()) {
+                let Some(pipeline) = self.pipelines.get(&kind_piece.pipeline_key) else {
+                    // Every `BlendMode` a kind's piece carries was inserted into `pipelines` at
+                    // `create` time (the same loop that built `kind_piece` itself); unreachable in
+                    // practice, but this stays panic-free on data paths rather than `.expect`ing.
+                    continue;
+                };
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(1, &kind_piece.bind_group, &[]);
+                pass.set_vertex_buffer(0, instance_piece.vertex.slice(..));
+                pass.set_index_buffer(kind_piece.index.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..kind_piece.index_count, 0, 0..1);
+            }
         }
     }
 }
 
-/// The per-piece half of [`PieceGroup::create`]'s arguments, grouped so the constructor keeps a
-/// readable signature (mirrors [`super::particle_pass`]'s own `MaterialGroupSetup`).
-struct PieceGroupSetup<'a> {
-    material: &'a SkinMaterialSetup<'a>,
+fn build_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("skin pipeline"),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: "vs_main",
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<SkinVertex>() as wgpu::BufferAddress,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x3,
+                    1 => Float32x2,
+                ],
+            }],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: "fs_main",
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            // M4.5/M4.6 scope: see the module doc's "cull_mode: None" section.
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
-impl PieceGroup {
-    #[allow(clippy::too_many_arguments)]
+impl KindPiece {
     fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        shader: &wgpu::ShaderModule,
-        pipeline_layout: &wgpu::PipelineLayout,
         material_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         indices: Vec<u16>,
         vertex_count: usize,
-        setup: PieceGroupSetup<'_>,
+        material: &SkinMaterialSetup<'_>,
     ) -> Self {
-        let PieceGroupSetup {
-            material,
-            color_format,
-            depth_format,
-        } = setup;
         let texture = material.texture;
         let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("skin piece {}", material.name)),
@@ -398,49 +503,6 @@ impl PieceGroup {
                 },
             ],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(&format!("skin pipeline {}", material.name)),
-            layout: Some(pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: "vs_main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<SkinVertex>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x2,
-                    ],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: material.blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                // M4.5 scope: see the module doc's "Winding / culling" section.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
         let index_count = indices.len() as u32;
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("skin indices {}", material.name)),
@@ -451,19 +513,125 @@ impl PieceGroup {
             }),
             usage: wgpu::BufferUsages::INDEX,
         });
-        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!("skin vertices {}", material.name)),
-            contents: bytemuck::cast_slice(&vec![SkinVertex::default(); vertex_count.max(1)]),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
         Self {
-            pipeline,
+            pipeline_key: material.blend,
             bind_group,
-            vertex,
             index,
             index_count,
             vertex_count,
-            vertices: Vec::with_capacity(vertex_count),
+        }
+    }
+}
+
+impl Instance {
+    /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc) and
+    /// allocates its per-piece vertex buffers. The first clip never blends: there is no previous
+    /// pose to blend from (`blend_duration: 0.0`, `previous_pose: None`).
+    fn create(device: &wgpu::Device, kind: &Kind, setup: SkinInstanceSetup) -> Self {
+        let mut rng = Lehmer::new(setup.rng_seed);
+        let clip_count = u32::try_from(setup.clip_pool.len()).unwrap_or(u32::MAX);
+        let current_clip = rng.next_below(clip_count) as usize;
+        // `time_seconds = 0.0`: only bone NAMES matter for a binding (module doc), so any pose
+        // sampled from this clip resolves the identical binding.
+        let initial_pose = setup.clip_pool[current_clip].sample(0.0);
+        let binding = kind.mesh.bind_to(&initial_pose);
+        let deformed = DeformedMesh::for_mesh(&kind.mesh);
+
+        let pieces = kind
+            .mesh
+            .pieces()
+            .iter()
+            .map(|piece| {
+                let vertex_count = piece.uvs.len();
+                let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("skin instance vertices"),
+                    contents: bytemuck::cast_slice(&vec![
+                        SkinVertex::default();
+                        vertex_count.max(1)
+                    ]),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                });
+                InstancePiece {
+                    vertex,
+                    vertices: Vec::with_capacity(vertex_count),
+                }
+            })
+            .collect();
+
+        Self {
+            kind: setup.kind,
+            clip_pool: setup.clip_pool,
+            rng,
+            current_clip,
+            clip_start_clock: 0.0,
+            binding,
+            deformed,
+            previous_pose: None,
+            blend_duration: 0.0,
+            position: Vec3::from(setup.position),
+            rotation: Quat::from_rotation_z(setup.facing_degrees.to_radians()),
+            pieces,
+        }
+    }
+
+    /// Advances this body's clip-switch/cross-fade state to `clock_seconds` (module doc), then
+    /// re-deforms and re-uploads it.
+    fn update(&mut self, queue: &wgpu::Queue, kind: &Kind, clock_seconds: f32) {
+        let clip_count = u32::try_from(self.clip_pool.len()).unwrap_or(u32::MAX);
+        let mut raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let mut duration = self.clip_pool[self.current_clip].duration();
+        // `sub_44A000`: when the current clip finishes, freeze its last pose and draw a new one
+        // from the SAME pool uniformly at random (module doc). Bounded so a pathological
+        // (never-shipped) zero-duration clip cannot spin this into an infinite loop.
+        for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
+            if duration <= 0.0 || raw_time < duration {
+                break;
+            }
+            let finished_pose = self.clip_pool[self.current_clip].sample(duration);
+            self.current_clip = self.rng.next_below(clip_count) as usize;
+            // Advance the reference point by the finished clip's own (already-scaled) duration,
+            // converted back to the clock's own unscaled seconds, so `raw_time` above is
+            // recomputed against the NEW clip's start on the next loop iteration.
+            self.clip_start_clock += duration / DEFAULT_ANISPEED;
+            self.previous_pose = Some(finished_pose);
+            self.blend_duration = self.clip_pool[self.current_clip].blend_duration(0.5);
+            // A binding only stays valid for the clip it was resolved against (module doc) -- the
+            // new clip may not share the outgoing one's exact bone list/order.
+            let rebind_pose = self.clip_pool[self.current_clip].sample(0.0);
+            self.binding = kind.mesh.bind_to(&rebind_pose);
+            raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+            duration = self.clip_pool[self.current_clip].duration();
+        }
+        let time = raw_time.clamp(0.0, duration.max(0.0));
+        let pose = self.clip_pool[self.current_clip].sample(time);
+        let final_pose = match &self.previous_pose {
+            Some(previous) if self.blend_duration > 0.0 && raw_time < self.blend_duration => {
+                let weight = (raw_time / self.blend_duration).clamp(0.0, 1.0);
+                pose.blend_from(previous, weight)
+            }
+            _ => pose,
+        };
+        kind.mesh
+            .deform(&final_pose, &self.binding, &mut self.deformed);
+        for (piece_index, (kind_piece, instance_piece)) in
+            kind.pieces.iter().zip(self.pieces.iter_mut()).enumerate()
+        {
+            let positions = self.deformed.piece(piece_index);
+            let uvs = &kind.mesh.pieces()[piece_index].uvs;
+            instance_piece.vertices.clear();
+            for (position, uv) in positions.iter().zip(uvs) {
+                let world = self.rotation * *position + self.position;
+                instance_piece.vertices.push(SkinVertex {
+                    position: world.to_array(),
+                    uv: *uv,
+                });
+            }
+            queue.write_buffer(
+                &instance_piece.vertex,
+                0,
+                bytemuck::cast_slice(&instance_piece.vertices),
+            );
+            debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
     }
 }
@@ -471,6 +639,10 @@ impl PieceGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::assets::DecodedTexture;
+    use crate::level::shader::BlendMode;
+    use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
+    use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
 
     /// The vertex struct is what the pipeline's `array_stride` and `vertex_attr_array` claim it
     /// is; a padded or reordered struct would silently shear every triangle.
@@ -478,5 +650,175 @@ mod tests {
     fn the_vertex_layout_is_tightly_packed() {
         assert_eq!(std::mem::size_of::<SkinVertex>(), 5 * 4);
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
+    }
+
+    fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::default();
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::HighPerformance,
+                    force_fallback_adapter: false,
+                    compatible_surface: None,
+                })
+                .await?;
+            adapter
+                .request_device(
+                    &wgpu::DeviceDescriptor {
+                        label: Some("skin-pass-test"),
+                        required_features: wgpu::Features::empty(),
+                        required_limits: adapter.limits(),
+                        memory_hints: wgpu::MemoryHints::MemoryUsage,
+                    },
+                    None,
+                )
+                .await
+                .ok()
+        })
+    }
+
+    /// One piece, one vertex, bound entirely (weight `1.0`) to a bone named `"bone"` with a local
+    /// offset of `(1, 0, 0)` -- just enough for [`update_moves_the_deformed_vertex_when_the_clock_advances`]
+    /// to tell two different sampled times apart. The index list is a degenerate single (0,0,0)
+    /// "triangle" -- fine for this fixture, which only exercises deformation, never a real draw.
+    fn one_bone_one_vertex_mesh() -> SkinMesh {
+        let piece = SkinPiece {
+            name: "test_material".to_owned(),
+            vertices: vec![SknVertex {
+                position: [0.0; 3],
+                normal: [0.0; 3],
+                uv: [0.0, 0.0],
+            }],
+            indices: vec![0, 0, 0],
+        };
+        let mut bone_slots: [String; 5] = Default::default();
+        bone_slots[0] = "bone".to_owned();
+        let bind = BoneBind {
+            bone_slots,
+            pad0: 0,
+            pad1: 0,
+        };
+        let skinning = Skinning {
+            bucket_counts: [1, 0, 0, 0, 0],
+            block_b: [0; 5],
+            aux: 0,
+            weight_blocks: [
+                vec![vec![1.0, 0.0, 0.0, 1.0, 0.0]],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds: vec![bind],
+        };
+        let skin = Skin {
+            payload_size: 0,
+            version: 0x8001,
+            pieces: vec![piece],
+            skinning,
+        };
+        SkinMesh::build(&skin).expect("valid fixture mesh")
+    }
+
+    /// A clip whose one bone (`"bone"`) moves in a straight line from `(0,0,0)` at `t=0` to
+    /// `(20,0,0)` at `t=10` (identity rotation throughout) -- a visibly different position at any
+    /// two distinct sample times in `[0, 10]`.
+    fn moving_clip() -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "bone".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![
+                        PositionKey {
+                            time: 0.0,
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        PositionKey {
+                            time: 10.0,
+                            x: 20.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                    ],
+                },
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
+    /// Mutation coverage (Part C of the M4.6 task): a mutation that hardcodes `update`'s sampled
+    /// `time` to `0.0` (freezing every body's pose) leaves `at_zero == at_one` here; the real
+    /// computation (`(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`) does not.
+    #[test]
+    fn update_moves_the_deformed_vertex_when_the_clock_advances() {
+        let Some((device, queue)) = test_device() else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("test camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let mesh = Arc::new(one_bone_one_vertex_mesh());
+        let clip = Arc::new(moving_clip());
+        let texture = DecodedTexture::checkerboard();
+        let kinds = vec![SkinKindSetup {
+            mesh: Arc::clone(&mesh),
+            materials: vec![SkinMaterialSetup {
+                name: "test_material",
+                texture: &texture,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }];
+        let instances = vec![SkinInstanceSetup {
+            kind: 0,
+            clip_pool: Arc::from(vec![Arc::clone(&clip)]),
+            position: [0.0, 0.0, 0.0],
+            facing_degrees: 0.0,
+            rng_seed: 1,
+        }];
+        let mut pass = SkinPass::create(
+            &device,
+            &queue,
+            SkinPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+            },
+            kinds,
+            instances,
+        );
+
+        pass.update(&queue, 0.0);
+        let at_zero = pass.instances[0].pieces[0].vertices[0].position;
+        pass.update(&queue, 1.0);
+        let at_one = pass.instances[0].pieces[0].vertices[0].position;
+
+        assert_ne!(
+            at_zero, at_one,
+            "the deformed vertex must move as the clock advances -- a frozen `time` would leave \
+             both equal"
+        );
     }
 }

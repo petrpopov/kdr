@@ -6,8 +6,9 @@ use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
-    Floor, FloorVisibility, GpuError, GpuLevel, HaloMaterial, ParticleMaterial, PlacedCharacter,
-    PlacedParticles, PreparedLevel, SkinPieceMaterial, StageInput, StageTextureInput,
+    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
+    HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel,
+    StageInput, StageTextureInput,
 };
 use super::halo::{HaloCollection, HaloInstance};
 use super::particles::ParticleSystem;
@@ -20,6 +21,9 @@ use crate::core::config::SystemConfig;
 use crate::logic::grid::Grid;
 use crate::logic::levels::LevelTable;
 use crate::logic::people::PeopleTables;
+use crate::logic::rng::Lehmer;
+use crate::logic::spawn::{load_spawn_table, Section};
+use crate::logic::spawn_runtime::populate;
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
@@ -172,11 +176,19 @@ pub struct GameScene {
     /// the same way `lightmaps_enabled` above is; [`Self::set_gamma`] lets a capture/test override
     /// it, matching the pattern [`Self::set_clock_seconds`] already established.
     gamma: f32,
-    /// `-phase N` (`LaunchOptions::phase`), carried onto the scene so it is not dropped between
-    /// parsing and the M9 consumer that will read it (`context(level, phase)`,
-    /// `docs/roadmap.md`'s M9 section). Nothing in M3 reads this field back; it exists to prove the
-    /// value survives boot rather than to drive behaviour yet.
+    /// `-phase N` (`LaunchOptions::phase`). M4.6: this now DOES drive behaviour -- it selects which
+    /// phase-tagged `Scripts/Spawn/<level>.txt` entries join the level-load population (see
+    /// [`load_population`]) -- but the stored value itself is unchanged from M3: `None` when no
+    /// `-phase` flag was given (population then defaults to phase `0`, see [`load_population`]'s
+    /// call site), `Some(n)` otherwise.
     campaign_phase: Option<u32>,
+    /// The level's `.grid`, parsed once at load time and kept around so [`Self::aim_camera_at_entry`]
+    /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
+    /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
+    grid: Option<Grid>,
+    /// Why [`Self::grid`] is `None`, for [`Self::aim_camera_at_entry`] to report; `None` alongside a
+    /// present [`Self::grid`].
+    grid_diagnostic: Option<String>,
 }
 
 struct StaticAssembly {
@@ -198,32 +210,83 @@ impl GameScene {
     }
 
     /// Loads a complete level document and render preparation without touching a wgpu device.
+    /// Population resolves as if no `-phase` flag had been given -- see [`Self::load_with_phase`].
     pub fn load(assets: Rc<Assets>, level_name: &str) -> Result<Self, GameLoadError> {
+        Self::load_with_phase(assets, level_name, None)
+    }
+
+    /// [`Self::load`] plus the campaign phase the level's population should resolve against
+    /// (`crate::core::cli::LaunchOptions::phase`) -- `None` behaves exactly like [`Self::load`]
+    /// always did (population then defaults to phase `0`, [`load_population`]'s own doc).
+    pub fn load_with_phase(
+        assets: Rc<Assets>,
+        level_name: &str,
+        phase: Option<u32>,
+    ) -> Result<Self, GameLoadError> {
         let level_bytes = assets
             .level_bytes(level_name)
             .map_err(GameLoadError::Asset)?;
-        Self::load_from_bytes(assets, level_name, &level_bytes)
+        Self::load_from_bytes_with_phase(assets, level_name, &level_bytes, phase)
     }
 
     /// Builds CPU-only scene data from caller-supplied level bytes. Shader and texture
     /// resources still resolve through `assets`; this permits corpus callers to validate
-    /// a specific mounted map file without a same-name asset reread.
+    /// a specific mounted map file without a same-name asset reread. Population resolves as if no
+    /// `-phase` flag had been given -- see [`Self::load_from_bytes_with_phase`].
     pub fn load_from_bytes(
         assets: Rc<Assets>,
         level_name: &str,
         level_bytes: &[u8],
     ) -> Result<Self, GameLoadError> {
+        Self::load_from_bytes_with_phase(assets, level_name, level_bytes, None)
+    }
+
+    /// [`Self::load_from_bytes`] plus the campaign phase override -- see [`Self::load_with_phase`].
+    pub fn load_from_bytes_with_phase(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+        phase: Option<u32>,
+    ) -> Result<Self, GameLoadError> {
         let mut load_trace = LevelTrace::default();
-        Self::load_from_bytes_with_trace(assets, level_name, level_bytes, &mut load_trace)
+        Self::load_from_bytes_with_trace_and_phase(
+            assets,
+            level_name,
+            level_bytes,
+            &mut load_trace,
+            phase,
+        )
     }
 
     /// Builds CPU-only scene data and records the original-relative progress phases at the points
     /// this loader reaches them.  Deferred M2 sections deliberately complete immediately.
+    /// Population resolves as if no `-phase` flag had been given -- see
+    /// [`Self::load_from_bytes_with_trace_and_phase`].
     pub fn load_from_bytes_with_trace(
         assets: Rc<Assets>,
         level_name: &str,
         level_bytes: &[u8],
         load_trace: &mut LevelTrace,
+    ) -> Result<Self, GameLoadError> {
+        Self::load_from_bytes_with_trace_and_phase(
+            assets,
+            level_name,
+            level_bytes,
+            load_trace,
+            None,
+        )
+    }
+
+    /// [`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase used to
+    /// resolve [`load_population`]'s SECOND spawn pass (module doc: the first pass always runs at
+    /// the level-load sentinel `phase == -1`, regardless of this argument). `None` behaves exactly
+    /// like the pre-M4.6 loader always did: population resolves against phase `0`.
+    pub fn load_from_bytes_with_trace_and_phase(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+        load_trace: &mut LevelTrace,
+        phase: Option<u32>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -354,14 +417,27 @@ impl GameScene {
                 .with_particles(effects.particles, effects.particle_materials)
                 .map_err(GameLoadError::Prepare)?;
         }
-        // M4.5: the level's one placed, animated character. Every reason this can legitimately
-        // resolve to nothing is tolerated by `load_character` itself (diagnosed, not failed).
-        if let Some(character) = load_character(&assets, level_name, &mut diagnostics) {
-            character_summary = format!("{} pieces", character.mesh.pieces().len());
-            assembly.prepared = assembly
-                .prepared
-                .with_character(character)
-                .map_err(GameLoadError::Prepare)?;
+        // M4.6: the level's whole population. `grid` is kept around on `Self` afterward so
+        // `-entry N` (`Self::aim_camera_at_entry`) never has to re-read/re-parse the same `.grid`
+        // a second time. Every reason population can legitimately resolve to nothing (no grid, no
+        // spawn table, a body's skin/species/clip data failing to resolve) is tolerated by
+        // `load_population` itself (diagnosed, not failed) -- mirrors `load_effects`'s own "every
+        // gap is reported, none of them fails the level" contract.
+        let (grid, grid_diagnostic) = load_grid(&assets, level_name);
+        if let Some(reason) = &grid_diagnostic {
+            diagnostics.insert(format!("no population: {reason}"));
+        }
+        if let Some(grid) = grid.as_ref() {
+            let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
+            let population =
+                load_population(&assets, level_name, grid, effective_phase, &mut diagnostics);
+            character_summary = population.summary;
+            if !population.characters.is_empty() {
+                assembly.prepared = assembly
+                    .prepared
+                    .with_characters(population.kinds, population.characters)
+                    .map_err(GameLoadError::Prepare)?;
+            }
         }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
@@ -420,7 +496,9 @@ impl GameScene {
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
             gamma: video_config.gamma,
-            campaign_phase: None,
+            campaign_phase: phase,
+            grid,
+            grid_diagnostic,
         })
     }
 
@@ -533,10 +611,12 @@ impl GameScene {
         entry: Option<u8>,
         phase: Option<u32>,
     ) -> Result<Self, GameLoadError> {
-        let mut scene = Self::load(assets, level_name)?;
-        scene.campaign_phase = phase;
+        let mut scene = Self::load_with_phase(assets, level_name, phase)?;
         if let Some(phase) = phase {
-            eprintln!("kdr level {level_name}: -phase {phase} recorded (no consumer until M9)");
+            eprintln!(
+                "kdr level {level_name}: -phase {phase}: population resolved against this \
+                 phase, plus the level-load defaults (M4.6)"
+            );
         }
         if let Some(pose) = pose {
             scene.set_camera_pose(pose);
@@ -564,21 +644,24 @@ impl GameScene {
     /// Aims the camera at crossing-point slot `point` (1..=8) for `-entry N`
     /// ([`crate::core::cli::LaunchOptions::entry`]), instead of requiring the exact coordinates
     /// `-pose` does. The slot's hexes come from `Models/<level>.grid`
-    /// (`logic::transitions::CrossingPoints`), and are framed the same way
-    /// [`Camera::from_bounds`] frames the whole level at startup, so a missing or degenerate patch
-    /// degrades to the same conservative fallback that gives a level with empty bounds.
+    /// (`logic::transitions::CrossingPoints`), read from [`Self::grid`] -- parsed once at load
+    /// time (M4.6 needs it for population anyway), not re-read/re-parsed here -- and framed the
+    /// same way [`Camera::from_bounds`] frames the whole level at startup, so a missing or
+    /// degenerate patch degrades to the same conservative fallback that gives a level with empty
+    /// bounds.
     ///
     /// On any failure — no grid file, a grid that fails to parse, or a level that simply has no
     /// such slot — this reports why and leaves the camera exactly as `load` set it, rather than
     /// failing the whole level load over a debug convenience.
     pub fn aim_camera_at_entry(&mut self, point: u8) -> Result<(), String> {
-        let bytes = self
-            .assets
-            .grid_bytes(&self.level_name)
-            .map_err(|error| format!("-entry {point}: cannot read grid: {error}"))?;
-        let grid = Grid::parse(&self.level_name, &bytes)
-            .map_err(|error| format!("-entry {point}: cannot parse grid: {error}"))?;
-        let crossing_points = CrossingPoints::from_grid(&grid);
+        let Some(grid) = self.grid.as_ref() else {
+            let reason = self
+                .grid_diagnostic
+                .as_deref()
+                .unwrap_or("no grid available");
+            return Err(format!("-entry {point}: {reason}"));
+        };
+        let crossing_points = CrossingPoints::from_grid(grid);
         let hexes = crossing_points.hexes(point);
         if hexes.is_empty() {
             return Err(format!(
@@ -1396,133 +1479,234 @@ fn load_skybox(
 /// level it stands on, same reasoning as [`EFFECT_SHADER_PATH`].
 const UNITS_SHADER_PATH: &str = "shaders.sys/units.shader";
 
-/// Resolves the level's one placed character (M4.5 scope, `docs/superpowers/plans/...`): hardcoded
-/// to `people.txt`'s `player` row, standing at the center of the `.grid`'s own `player` zone. The
-/// clip played is the first entry of `(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy)`
-/// (`f_st_lazy_02` on the shipped `armyuser.txt`), looped -- see
-/// [`super::skin_pass::SkinPass::update`]'s own `TODO(M4.5)` for why looping a single clip is a
-/// stand-in for the original's per-cell random re-pick, not the real behavior.
+/// Reads and parses `Models/<level>.grid`, once, into the shape both [`load_population`] and
+/// [`GameScene::aim_camera_at_entry`] need. Every failure is reported through the returned
+/// `String` rather than propagated: a level with no usable grid places nobody and cannot answer
+/// `-entry N`, but still loads (mirrors [`load_effects`]'s own "every gap is diagnosed, none of
+/// them fails the level" contract). The `String` always starts with either `"cannot read grid"`
+/// or `"cannot parse grid"`, matched verbatim by `tests/debug_flags.rs`.
+fn load_grid(assets: &Assets, level_name: &str) -> (Option<Grid>, Option<String>) {
+    let bytes = match assets.grid_bytes(level_name) {
+        Ok(bytes) => bytes,
+        Err(error) => return (None, Some(format!("cannot read grid: {error}"))),
+    };
+    match Grid::parse(level_name, &bytes) {
+        Ok(grid) => (Some(grid), None),
+        Err(error) => (None, Some(format!("cannot parse grid: {error}"))),
+    }
+}
+
+/// Result of [`load_population`]: every distinct skin+material set the level's population needs,
+/// every placed body, and a one-line human summary for the load report.
+struct PopulationAssembly {
+    kinds: Vec<CharacterKindInput>,
+    characters: Vec<PlacedCharacterInstance>,
+    summary: String,
+}
+
+/// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
+/// generator's own domain (`crate::logic::rng`'s private modulus, `2^31 - 2`), so the draw can
+/// never reach `next_below`'s rejection loop pathologically. [`Lehmer::new`] folds any `u32` seed
+/// into its valid range regardless, so this only needs to spread seeds widely, not cover the full
+/// `u32` space.
+const SEED_DRAW_RANGE: u32 = 1_000_000_000;
+
+/// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
+/// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
+/// at level load is unresolved (`Lehmer::new`'s own doc); this port picks a stable per-level seed
+/// purely so a given map's population -- including which clip each body starts on -- is
+/// reproducible run to run (needed for captures/tests), not a claim about the original's real
+/// seed. FNV-1a 32-bit over the level name's bytes; any stable hash would do equally well.
+fn level_population_seed(level_name: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in level_name.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`
+/// places, turned into drawable [`PlacedCharacterInstance`]s against deduplicated
+/// [`CharacterKindInput`]s.
 ///
-/// Every reason this can legitimately produce nothing -- no `.grid` at all, no `player` zone in
-/// it, `people.txt`/`species/*.txt`/the skin/clip/material data not resolving -- is diagnosed and
-/// tolerated: a level with none of this renders exactly as it did before characters existed
-/// (mirrors [`load_effects`]'s own "every gap is reported, none of them fails the level" contract).
-fn load_character(
+/// Two spawn passes, combined (`crate::logic::spawn_runtime`'s own module doc, and the task brief
+/// this milestone implements): first `phase == -1` (the level-load sentinel -- entries with an
+/// EMPTY phase list), then `phase` itself (the caller's current campaign phase, `0` when no
+/// `-phase` override was given). Both passes draw from the SAME [`Lehmer`] stream
+/// ([`level_population_seed`]), in that order, so the result is deterministic per level+phase.
+///
+/// Only [`Section::People`] bodies are drawn: [`Section::Vehicles`] (`tech.txt` has no `animations`
+/// column at all -- there is no clip pool to resolve) and [`Section::Traders`] (no skin/species
+/// data exists for a trader identity, `spawn_runtime`'s own module doc) are counted and skipped,
+/// reported in [`PopulationAssembly::summary`]. A [`Section::People`] body whose skin/species/clip
+/// chain does not resolve is likewise skipped and diagnosed, never fails the level.
+///
+/// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
+/// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
+/// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
+/// read as-is (an explicit assumption, see that field's own doc and `KNOWN_DIVERGENCES.md`).
+fn load_population(
     assets: &Assets,
     level_name: &str,
+    grid: &Grid,
+    phase: i32,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<PlacedCharacter> {
-    let grid_bytes = match assets.grid_bytes(level_name) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("no character: {error}"));
-            return None;
-        }
+) -> PopulationAssembly {
+    let empty = || PopulationAssembly {
+        kinds: Vec::new(),
+        characters: Vec::new(),
+        summary: "none".to_owned(),
     };
-    let grid = match Grid::parse(level_name, &grid_bytes) {
-        Ok(grid) => grid,
-        Err(error) => {
-            diagnostics.insert(format!("no character: {error}"));
-            return None;
-        }
-    };
-    let regions = grid.regions();
-    let Some(hexes) = regions.get("player").filter(|hexes| !hexes.is_empty()) else {
-        diagnostics.insert("no character: level's .grid has no 'player' zone".to_owned());
-        return None;
-    };
-    let position = region_center(&grid, hexes);
-
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
         Err(error) => {
-            diagnostics.insert(format!("no character: {error}"));
-            return None;
+            diagnostics.insert(format!("no population: {error}"));
+            return empty();
         }
     };
-    let Some(person) = people.people.get("player") else {
-        diagnostics.insert("no character: people.txt has no 'player' row".to_owned());
-        return None;
+    let table = match load_spawn_table(assets, level_name) {
+        Ok(table) => table,
+        Err(error) => {
+            diagnostics.insert(format!("no population: cannot read spawn table: {error}"));
+            return empty();
+        }
     };
-
-    let species_logical = person.animations.clone();
-    let species_bytes = match assets.asset_bytes(&species_logical) {
+    let units_shader_bytes = match assets.environment_shader_bytes(UNITS_SHADER_PATH) {
         Ok(bytes) => bytes,
         Err(error) => {
-            diagnostics.insert(format!(
-                "no character: species {species_logical:?}: {error}"
-            ));
-            return None;
+            diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
+            return empty();
         }
     };
-    let species = match Species::parse(&species_logical, &species_bytes) {
-        Ok(species) => species,
+    let units_shader = match ShaderFile::parse_bytes(&units_shader_bytes) {
+        Ok(shader) => shader,
         Err(error) => {
-            diagnostics.insert(format!(
-                "no character: species {species_logical:?}: {error}"
-            ));
-            return None;
+            diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
+            return empty();
         }
-    };
-    let clips = species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy);
-    let Some(clip_reference) = clips.first() else {
-        diagnostics.insert(format!(
-            "no character: species {species_logical:?} has no SimpleStand/Freehands/Lazy clip"
-        ));
-        return None;
     };
 
-    let skin_logical = skin_logical_path(&person.skin);
+    let mut rng = Lehmer::new(level_population_seed(level_name));
+    let initial = populate(&table, grid, &people, -1, &mut rng);
+    let this_phase = populate(&table, grid, &people, phase, &mut rng);
+    for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
+        diagnostics.insert(format!("population: {problem}"));
+    }
+
+    let mut kinds: Vec<CharacterKindInput> = Vec::new();
+    let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
+    let mut clip_pool_cache: BTreeMap<String, Arc<[Arc<Clip>]>> = BTreeMap::new();
+    let mut clip_cache: BTreeMap<String, Arc<Clip>> = BTreeMap::new();
+    let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
+    let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
+
+    for placed in initial.placed.into_iter().chain(this_phase.placed) {
+        match placed.section {
+            // `tech.txt` carries no `animations` column at all (module doc) -- there is no clip
+            // pool to resolve, so vehicles/robots never render as skinned bodies in this port yet.
+            Section::Vehicles => {
+                tech_skipped += 1;
+                continue;
+            }
+            // No skin/species table backs a trader identity (`spawn_runtime`'s own module doc).
+            Section::Traders => {
+                trader_skipped += 1;
+                continue;
+            }
+            Section::People => {}
+        }
+        let Some(person) = people.people.get(&placed.person) else {
+            // Defensive: `populate` already checked this name against `people.people` before
+            // placing the body, so this is unreachable on real data -- kept as a diagnosed skip
+            // rather than a panic/`.expect`, matching this crate's panic-free data paths.
+            people_skipped += 1;
+            diagnostics.insert(format!(
+                "population: record {}: {:?} vanished from people.txt after placement",
+                placed.record, placed.person
+            ));
+            continue;
+        };
+        let Some(kind) = resolve_character_kind(
+            assets,
+            &units_shader,
+            &person.skin,
+            &mut kinds,
+            &mut kind_cache,
+            diagnostics,
+        ) else {
+            people_skipped += 1;
+            continue;
+        };
+        let Some(clip_pool) = resolve_clip_pool(
+            assets,
+            &person.animations,
+            &mut clip_pool_cache,
+            &mut clip_cache,
+            diagnostics,
+        ) else {
+            people_skipped += 1;
+            continue;
+        };
+        let rng_seed = rng.next_below(SEED_DRAW_RANGE);
+        characters.push(PlacedCharacterInstance {
+            kind,
+            clip_pool,
+            position: placed.position,
+            facing_degrees: placed.facing,
+            rng_seed,
+        });
+    }
+
+    let summary = format!(
+        "{} bodies ({} kinds), {tech_skipped} tech skipped, {trader_skipped} traders skipped, \
+         {people_skipped} people skipped",
+        characters.len(),
+        kinds.len()
+    );
+    PopulationAssembly {
+        kinds,
+        characters,
+        summary,
+    }
+}
+
+/// Resolves (and caches, by normalized skin path) one [`CharacterKindInput`] for `skin_name`
+/// (`people.txt`'s `skin` column). Several bodies sharing a skin resolve to the SAME kind index --
+/// see `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry for why this dedup matters. `None` on any
+/// unresolved step (skin bytes missing, `.SKIN` parse/mesh-build failure); every step is
+/// diagnosed.
+fn resolve_character_kind(
+    assets: &Assets,
+    units_shader: &ShaderFile,
+    skin_name: &str,
+    kinds: &mut Vec<CharacterKindInput>,
+    cache: &mut BTreeMap<String, usize>,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<usize> {
+    let skin_logical = skin_logical_path(skin_name);
+    let cache_key = skin_logical.to_lowercase();
+    if let Some(&index) = cache.get(&cache_key) {
+        return Some(index);
+    }
     let skin_bytes = match assets.asset_bytes(&skin_logical) {
         Ok(bytes) => bytes,
         Err(error) => {
-            diagnostics.insert(format!("no character: skin {skin_logical:?}: {error}"));
+            diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
             return None;
         }
     };
     let skin = match Skin::parse(&skin_logical, &skin_bytes) {
         Ok(skin) => skin,
         Err(error) => {
-            diagnostics.insert(format!("no character: skin {skin_logical:?}: {error}"));
+            diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
             return None;
         }
     };
     let mesh = match SkinMesh::build(&skin) {
         Ok(mesh) => mesh,
         Err(error) => {
-            diagnostics.insert(format!("no character: skin mesh {skin_logical:?}: {error}"));
-            return None;
-        }
-    };
-
-    let clip_logical = clip_logical_path(clip_reference);
-    let clip_bytes = match assets.asset_bytes(&clip_logical) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("no character: clip {clip_logical:?}: {error}"));
-            return None;
-        }
-    };
-    let skel = match Skel::parse(&clip_logical, &clip_bytes) {
-        Ok(skel) => skel,
-        Err(error) => {
-            diagnostics.insert(format!("no character: clip {clip_logical:?}: {error}"));
-            return None;
-        }
-    };
-    let clip = Clip::from_skel(skel);
-
-    let units_shader_bytes = match assets.environment_shader_bytes(UNITS_SHADER_PATH) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("no character: {UNITS_SHADER_PATH}: {error}"));
-            return None;
-        }
-    };
-    let units_shader = match ShaderFile::parse_bytes(&units_shader_bytes) {
-        Ok(shader) => shader,
-        Err(error) => {
-            diagnostics.insert(format!("no character: {UNITS_SHADER_PATH}: {error}"));
+            diagnostics.insert(format!("population: skin mesh {skin_logical:?}: {error}"));
             return None;
         }
     };
@@ -1533,15 +1717,18 @@ fn load_character(
         let material_state =
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
         let base = definition.and_then(ShaderDef::base_material);
-        let texture = match base {
+        let (texture_key, texture) = match base {
             Some(base) => match assets.texture_rgba(&base.texture) {
-                Ok(texture) => texture,
+                Ok(texture) => (base.texture.clone(), texture),
                 Err(error) => {
                     diagnostics.insert(format!(
                         "character material {:?}: texture {:?}: {error}",
                         piece.material, base.texture
                     ));
-                    DecodedTexture::checkerboard()
+                    (
+                        "__kdr_checkerboard__".to_owned(),
+                        DecodedTexture::checkerboard(),
+                    )
                 }
             },
             None => {
@@ -1549,37 +1736,105 @@ fn load_character(
                     "character material {:?}: no usable base stage in {UNITS_SHADER_PATH}",
                     piece.material
                 ));
-                DecodedTexture::checkerboard()
+                (
+                    "__kdr_checkerboard__".to_owned(),
+                    DecodedTexture::checkerboard(),
+                )
             }
         };
-        materials.push(SkinPieceMaterial {
+        materials.push(CharacterKindMaterialInput {
+            texture_key,
             texture,
             blend: material_state.blend,
             alpha_test: material_state.alpha_test,
         });
     }
 
-    Some(PlacedCharacter {
+    let index = kinds.len();
+    kinds.push(CharacterKindInput {
         mesh: Arc::new(mesh),
-        clip: Arc::new(clip),
         materials,
-        position,
-    })
+    });
+    cache.insert(cache_key, index);
+    Some(index)
 }
 
-/// The arithmetic mean of a `.grid` zone's hex centers -- "the center of the zone" the task asks
-/// for, not any one particular hex's own center (`h_house`'s own `player` zone spans two separate
-/// property blocks over several hexes, `Grid::regions`'s own doc comment).
-fn region_center(grid: &Grid, hexes: &[usize]) -> [f32; 3] {
-    let mut sum = [0.0f32; 3];
-    for &index in hexes {
-        let center = grid.hexes[index].center;
-        for axis in 0..3 {
-            sum[axis] += center[axis];
-        }
+/// Resolves (and caches, by normalized species path) the clip pool for `species_path`
+/// (`people.txt`'s `animations` column): every clip
+/// `Species::clips(SimpleStand, Freehands, Lazy)` names, individually cached by normalized clip
+/// path too (a clip referenced by several species files loads once). `TODO(M5)`: the weapon class
+/// is always [`WeaponClass::Freehands`] -- no equipment-derived resolution exists yet, see
+/// `oracle/KNOWN_DIVERGENCES.md`. `None` when the species file itself does not resolve, or its
+/// cell resolves to no usable clip at all; a clip within the cell that fails to load is skipped
+/// individually (diagnosed) rather than discarding the whole pool.
+fn resolve_clip_pool(
+    assets: &Assets,
+    species_path: &str,
+    pool_cache: &mut BTreeMap<String, Arc<[Arc<Clip>]>>,
+    clip_cache: &mut BTreeMap<String, Arc<Clip>>,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<Arc<[Arc<Clip>]>> {
+    let cache_key = species_path.to_lowercase();
+    if let Some(pool) = pool_cache.get(&cache_key) {
+        return Some(Arc::clone(pool));
     }
-    let count = hexes.len().max(1) as f32;
-    [sum[0] / count, sum[1] / count, sum[2] / count]
+    let species_bytes = match assets.asset_bytes(species_path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
+            return None;
+        }
+    };
+    let species = match Species::parse(species_path, &species_bytes) {
+        Ok(species) => species,
+        Err(error) => {
+            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
+            return None;
+        }
+    };
+    let references = species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy);
+    if references.is_empty() {
+        diagnostics.insert(format!(
+            "population: species {species_path:?} has no SimpleStand/Freehands/Lazy clip"
+        ));
+        return None;
+    }
+    let mut clips = Vec::with_capacity(references.len());
+    for reference in references {
+        let clip_logical = clip_logical_path(reference);
+        let clip_key = clip_logical.to_lowercase();
+        if let Some(existing) = clip_cache.get(&clip_key) {
+            clips.push(Arc::clone(existing));
+            continue;
+        }
+        let clip_bytes = match assets.asset_bytes(&clip_logical) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                diagnostics.insert(format!("population: clip {clip_logical:?}: {error}"));
+                continue;
+            }
+        };
+        let skel = match Skel::parse(&clip_logical, &clip_bytes) {
+            Ok(skel) => skel,
+            Err(error) => {
+                diagnostics.insert(format!("population: clip {clip_logical:?}: {error}"));
+                continue;
+            }
+        };
+        let clip = Arc::new(Clip::from_skel(skel));
+        clip_cache.insert(clip_key, Arc::clone(&clip));
+        clips.push(clip);
+    }
+    if clips.is_empty() {
+        diagnostics.insert(format!(
+            "population: species {species_path:?}: no clip in its SimpleStand/Freehands/Lazy \
+             cell resolved"
+        ));
+        return None;
+    }
+    let pool: Arc<[Arc<Clip>]> = Arc::from(clips);
+    pool_cache.insert(cache_key, Arc::clone(&pool));
+    Some(pool)
 }
 
 impl GpuScene for GameScene {

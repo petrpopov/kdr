@@ -528,7 +528,12 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     );
     assert_eq!(
         texture_fallbacks.len(),
-        20,
+        // M4.6: population resolution now reads a `.tga` reference for every distinct character
+        // skin material across all 32 maps (`Shaders.sys/units.shader`'s `hacker_*`/`boevik_*`/
+        // etc. materials), not just the one M4.5 hardcoded `player` character used to -- most of
+        // those resolve through the same `.dds`-sibling fallback level geometry already did,
+        // raising this count from the pre-M4.6 20.
+        56,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
     for (logical, resolved) in &texture_fallbacks {
