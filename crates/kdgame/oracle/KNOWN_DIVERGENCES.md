@@ -1250,3 +1250,84 @@ one recon fact worth flagging on its own:
   `skin_pass.rs` otherwise has access to); and `VideoConfig::shadow_rate`
   (`core/config.rs`) reads `system.video.shadowrate` the same way its `lightmaps`/`gamma`/
   `effects_quality` neighbors already do.
+
+## M4 (final piece) — party transfer (`logic::squad`, `level/scene.rs`)
+
+The last M4 gap: the player's squad now survives a level transition instead of being silently
+re-created (or simply absent) on the destination. Recon status and the resulting design, in full,
+in `logic::squad`'s own module doc; the divergences worth recording here:
+
+- **What survives a crossing is not recovered from the binary at all** -- the task brief's own
+  budget ran out on the abstract `PoL::Persistent` hierarchy (12 unopened constructors near
+  `0x62xxxx`) before it could say which fields of a body outlive a level switch. Every shape
+  decision below is this port's own engineering call, not a measured fact: what a squad member
+  carries (`sys_name`, `label`, item lists -- no stats/HP yet, a placeholder for a future
+  milestone), how many bodies form the squad, how arrival hex assignment works, and what happens on
+  overflow.
+- **The landing high-level "interactive, not automatic" recon finding (`HumanLandingManager`/
+  `LandingCursorMgr` etc., already in this file's Milestone-boundary section from before M4 started)
+  still applies, unchanged**: the original almost certainly lets the PLAYER place arriving bodies by
+  mouse. This port places them deterministically instead, one squad member per crossing hex in grid
+  order (`logic::squad::land`) -- the same "no UI yet, so deterministic placement" scope cut the
+  ordinary spawn-table population (`spawn_runtime::populate`) already made for its own zones, now
+  applied to the squad too, for the same reason (M8's UI does not exist yet).
+- **`team == "player"` marks more than the one obvious protagonist.** Measured directly over the
+  shipped `Scripts/Spawn/*.txt` corpus: only 3 of 31 tables carry ANY `team == "player"` row at all
+  -- `h_house` (1: `player`), `cybercenter` (3: `player`/`job`/`tony`), `prison` (3:
+  `jerom`/`tony`/`job`, the exact zone-contention losers `spawn_runtime`'s own corpus entry above
+  already measures). `logic::squad::Squad::is_member`/`Squad::form` treat every one of these
+  uniformly -- there is no shipped signal that distinguishes "the" protagonist from a
+  companion-recruitment row. **Consequence, and the real cost of this divergence:** a level is only
+  ever seen with its OWN `team == "player"` roster when NO squad is being carried in (a fresh
+  `GameScene::load`/`-level` jump). Arrive at `cybercenter` or `prison` via a real transition instead
+  (carrying, say, h_house's 1-member squad), and their own `job`/`tony`/`jerom` rows are suppressed
+  in favor of the smaller carried squad -- this port does not model incremental companion
+  recruitment (a body joining the squad mid-campaign), so "arriving with the party you already had"
+  and "this level's own local roster" cannot both render at once with the data available.
+- **How a "fresh" load differs from an "arriving" one is structural, not level-name-based.**
+  `GameScene::load`/`load_with_phase`/`load_from_bytes*` (every existing public entry point) never
+  carry a squad in -- they all resolve to the new private
+  `load_from_bytes_with_trace_and_phase_and_incoming(.., incoming: None)`, preserving their exact
+  pre-existing behavior byte for byte (this milestone changed no existing test). Only
+  `GameScene::go_through_exit`'s `ExitOutcome::Arrives` arm ever constructs an `IncomingSquad` and
+  calls the new private `GameScene::load_arriving`. This means the distinction is "was a squad
+  carried in", not "is this level named in `startlevel.txt`" -- deliberate, since a debug `-level`
+  jump onto any map behaves exactly like a fresh session start (forms its own squad from its own
+  `team == "player"` rows, however many that is, including zero).
+- **No duplicate rendering, by construction:** `level/scene.rs::load_population` drops every
+  `team == "player"` row from the ordinary spawn-table population WHENEVER a squad was carried in
+  (`Squad::is_member`), then folds `squad::land`'s output into the SAME per-body kind/clip
+  resolution loop the ordinary population already uses -- not a second rendering path. When no
+  squad was carried in, nothing changes: `team == "player"` rows render exactly as any other
+  spawn-table row always has, and `Squad::form` reads the squad back out of that same result
+  afterward.
+- **Arrival hex assignment is first-squad-member-to-first-patch-hex, in grid order** -- `.grid`'s
+  `Joint` bitmask carries no per-slot "who goes where" information, so there is no data-driven
+  alternative. **Facing is always a fixed `0.0`** (world `+Z`) for the same reason: unlike an
+  ordinary `SpawnEntry::direction` cell, nothing about a crossing point carries a heading at all.
+  Neither is verified against a live original capture -- recon budget for `HumanLandingManager`'s
+  actual placement algorithm was not spent (see the "interactive, not automatic" note above).
+- **Overflow (squad larger than the landing patch) is never exercised by the shipped corpus** -- the
+  smallest measured patch is 6 hexes (`transitions.rs`'s own module doc), the largest squad this
+  port ever forms is 3 -- but the task brief requires it not lose anybody regardless, so
+  `logic::squad::land` falls back to the grid's own nearest still-UNCLAIMED hexes to the landing
+  patch's centroid (ties broken by ascending grid index for determinism). This ignores hexes any
+  ordinary spawned NPC might already occupy: `spawn_runtime::populate`'s own hex-occupancy
+  bookkeeping is a separate set `land` never sees, a scope cut rather than an oversight, since the
+  corpus never exercises squad overflow at all (measured over all 87 shipped-to-shipped transitions
+  in `tests/logic_squad.rs`: `SQUAD_SIZES` up to 9 is enough to force the overflow path against every
+  patch smaller than that, and it always lands every member on its own distinct hex regardless).
+- **A one-way crossing (no declared `entry_N` back, 7 of the corpus's 87 shipped-to-shipped exits)
+  still lands the squad SOMEWHERE**: `squad::land` receives an empty `landing_hexes` slice in this
+  case (`IncomingSquad::landing_point: None`) and falls back to the WHOLE destination grid's own
+  centroid as the search anchor, rather than dropping the squad because the exact patch is unknown.
+  Never measured against the original (no crossing exists there to compare against by construction).
+- **A level whose `.grid` fails to read or parse loses no squad member either** -- the squad that
+  was handed in carries through unrendered (`GameScene`'s own `squad` field stays the incoming one)
+  rather than being reset to empty, so a transient grid problem cannot silently disband the party;
+  it simply cannot be drawn on that particular level until a later one with a usable grid loads.
+- **No stats, HP, or growth model exists yet.** A `SquadMember` carries exactly `person`/`label`/
+  `items` -- the same identity/loadout data `PlacedCharacter` already carries for an ordinary spawned
+  body, nothing more. Recruiting a companion mid-campaign, losing a squad member, or any state that
+  would change between two visits to the same level are all out of scope for this milestone and
+  unimplemented.

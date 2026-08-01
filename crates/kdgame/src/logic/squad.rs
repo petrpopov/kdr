@@ -1,0 +1,435 @@
+//! The player's squad: the bodies that persist across a level transition instead of being
+//! re-created from scratch out of every level's own `Scripts/Spawn/<level>.txt`
+//! (`logic::transitions`, `level::scene::GameScene::go_through_exit`).
+//!
+//! # What is (and is not) recovered from the original
+//!
+//! **What survives a crossing is not recovered from the binary.** The task brief's own recon
+//! budget ran out on the abstract `PoL::Persistent` hierarchy (12 constructors near `0x62xxxx`,
+//! never opened) before it could say which fields of a body actually outlive a level switch. Every
+//! shape decision in this module — what a [`SquadMember`] carries, how [`land`] assigns hexes, what
+//! happens on overflow — is therefore this port's own engineering choice, called out as such rather
+//! than presented as a measured fact. What IS a corpus fact: `SpawnEntry::team == "player"`
+//! (`sub_549160`'s faction encoding: `player`/`p` → 4) marks a body as belonging to the squad, the
+//! same marker the task brief points at.
+//!
+//! # Not just the one protagonist
+//!
+//! `team == "player"` is carried by more than the obvious solo `player` row: `cybercenter.txt` and
+//! `prison.txt` each carry THREE (`player`/`job`/`tony`, and `jerom`/`tony`/`job` respectively; the
+//! `prison` three are the exact zone-contention losers `logic::spawn_runtime`'s own
+//! `oracle/KNOWN_DIVERGENCES.md` entry already measures). These read like companion-recruitment
+//! points rather than a second protagonist, but this module treats every `team == "player"` row
+//! uniformly — there is no shipped signal this port can use to tell "the" protagonist apart from a
+//! recruitable companion. See `oracle/KNOWN_DIVERGENCES.md`'s squad entry for what that costs: a
+//! level's own roster is only ever seen when NO squad is being carried in.
+//!
+//! # How a "fresh" load differs from an "arriving" one
+//!
+//! This module itself does not know which level started a session. [`Squad::form`] is called
+//! exactly when [`level::scene::GameScene`](super) loads WITHOUT an already-carried squad — in
+//! practice that is the very first level of a run, but structurally it is true of any level loaded
+//! that way (a debug `-level` jump included), and that is what tells the two cases apart, not the
+//! level's name.
+
+use super::grid::Grid;
+use super::spawn::Section;
+use super::spawn_runtime::PlacedCharacter;
+use std::collections::BTreeSet;
+
+/// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
+/// faction constant `4`).
+pub const PLAYER_TEAM: &str = "player";
+
+/// Everything about one squad member this port carries across a level transition. Deliberately
+/// smaller than [`PlacedCharacter`]: `section` is always [`Section::People`] (see [`Squad::form`]'s
+/// own doc for why), and `hex`/`position`/`facing`/`team`/`record` are all either re-derived at
+/// arrival ([`land`]) or meaningless once a body is no longer tied to one `SpawnEntry` row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SquadMember {
+    /// `sys_name` into `people.txt`, matching [`PlacedCharacter::person`].
+    pub person: String,
+    pub label: String,
+    /// Copied verbatim from the [`PlacedCharacter`] this member was formed from, or from `land`'s
+    /// caller. See [`crate::logic::spawn_runtime`]'s module doc for the slot names.
+    pub items: Vec<(&'static str, Vec<String>)>,
+}
+
+impl SquadMember {
+    fn from_placed(placed: &PlacedCharacter) -> Self {
+        SquadMember {
+            person: placed.person.clone(),
+            label: placed.label.clone(),
+            items: placed.items.clone(),
+        }
+    }
+}
+
+/// The player's whole squad — a body list that outlives any one [`level::scene::GameScene`](super)
+/// load.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Squad {
+    pub members: Vec<SquadMember>,
+}
+
+impl Squad {
+    /// Whether `placed` belongs to the squad rather than the level's ordinary population —
+    /// `SpawnEntry::team == `[`PLAYER_TEAM`], matching `sub_549160`'s `player`/`p` branch.
+    #[must_use]
+    pub fn is_member(placed: &PlacedCharacter) -> bool {
+        placed.team == PLAYER_TEAM
+    }
+
+    /// Forms a squad from a level's OWN spawn-table population — called exactly once per session,
+    /// on whichever level loads WITHOUT an already-carried squad (see the module doc). Only
+    /// [`Section::People`] bodies can join: no skin/species table backs a `Vehicles`/`Traders`
+    /// identity at all (`spawn_runtime`'s own module doc), so a squad member sourced from either
+    /// could never be drawn regardless — restricting at formation time means [`land`] never has to
+    /// re-check this later.
+    #[must_use]
+    pub fn form(placed: &[PlacedCharacter]) -> Self {
+        let members = placed
+            .iter()
+            .filter(|body| body.section == Section::People && Self::is_member(body))
+            .map(SquadMember::from_placed)
+            .collect();
+        Squad { members }
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.members.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+}
+
+/// Places the squad on `grid`, one member per hex of `landing_hexes` (the destination's
+/// crossing-point hexes, in grid order — `transitions::CrossingPoints::hexes`), in ORDER: squad
+/// member `i` takes `landing_hexes[i]`. There is no shipped signal that prefers one member for one
+/// particular hex over another, so first-to-first is the least-arbitrary rule available.
+///
+/// `landing_hexes` is empty when the crossing has no known arrival point at all
+/// (`transitions::arrival` returning `None` for a one-way stub, or the grid simply not carrying the
+/// requested point number) — the squad still has to land SOMEWHERE, so every member falls back to
+/// [`nearest_unclaimed_hexes`] anchored on the whole grid's own centroid.
+///
+/// # Overflow
+///
+/// When the squad is LARGER than `landing_hexes` — never observed in the shipped corpus: the
+/// smallest crossing patch measured is 6 hexes, and the largest shipped squad this module ever
+/// forms is 3 (`cybercenter`/`prison`, this module's own doc) — the shortfall is filled by the
+/// grid's own nearest still-unclaimed hexes to the landing patch's centroid
+/// ([`nearest_unclaimed_hexes`]), so nobody is silently dropped just because the patch ran out.
+/// This ignores hexes any OTHER placed body (an ordinary `SpawnEntry`) might already occupy — a
+/// documented scope cut, not an oversight: `populate`'s own hex bookkeeping is a separate occupancy
+/// set this module never sees, and the corpus never exercises squad overflow at all.
+///
+/// # Facing
+///
+/// Every arriving member faces `0.0` (world `+Z`) — a fixed, explicit default, not a measured fact.
+/// Unlike an ordinary `SpawnEntry::direction` cell, `.grid`'s `Joint` bitmask carries no heading
+/// information whatsoever, so there is nothing data-driven to read here at all.
+#[must_use]
+pub fn land(squad: &Squad, grid: &Grid, landing_hexes: &[usize]) -> Vec<PlacedCharacter> {
+    if squad.is_empty() {
+        return Vec::new();
+    }
+    let mut claimed: BTreeSet<usize> = BTreeSet::new();
+    let mut hexes: Vec<usize> = Vec::with_capacity(squad.len());
+    for &hex in landing_hexes.iter().take(squad.len()) {
+        claimed.insert(hex);
+        hexes.push(hex);
+    }
+    if hexes.len() < squad.len() {
+        let anchor = centroid(grid, landing_hexes);
+        hexes.extend(nearest_unclaimed_hexes(
+            grid,
+            anchor,
+            &claimed,
+            squad.len() - hexes.len(),
+        ));
+    }
+    squad
+        .members
+        .iter()
+        .zip(hexes)
+        .map(|(member, hex)| PlacedCharacter {
+            person: member.person.clone(),
+            section: Section::People,
+            hex,
+            position: grid.hexes[hex].center,
+            facing: 0.0,
+            team: PLAYER_TEAM.to_owned(),
+            label: member.label.clone(),
+            record: 0,
+            items: member.items.clone(),
+        })
+        .collect()
+}
+
+/// The centre of `hexes`' world-space positions, or the WHOLE grid's centre when `hexes` is empty
+/// (see [`land`]'s own doc for when that happens). `[0.0; 3]` only for a grid with no hexes at all —
+/// never shipped, but a real value beats dividing by zero.
+fn centroid(grid: &Grid, hexes: &[usize]) -> [f32; 3] {
+    if hexes.is_empty() {
+        return centroid_of(grid.hexes.iter().map(|hex| hex.center));
+    }
+    centroid_of(hexes.iter().map(|&index| grid.hexes[index].center))
+}
+
+fn centroid_of(points: impl ExactSizeIterator<Item = [f32; 3]>) -> [f32; 3] {
+    let count = points.len();
+    if count == 0 {
+        return [0.0, 0.0, 0.0];
+    }
+    let mut sum = [0.0f32; 3];
+    for point in points {
+        for (axis, value) in point.into_iter().enumerate() {
+            sum[axis] += value;
+        }
+    }
+    let count = count as f32;
+    [sum[0] / count, sum[1] / count, sum[2] / count]
+}
+
+/// The `need` hexes of `grid` NOT in `claimed`, nearest to `anchor` first (squared distance), ties
+/// broken by ascending grid index so the result is deterministic regardless of float rounding.
+/// Fewer than `need` hexes come back only when the WHOLE grid has fewer free hexes than that — never
+/// observed in the corpus (every shipped grid is far larger than the largest squad this module ever
+/// forms) — in which case [`land`]'s `zip` simply leaves the members that could not get a hex
+/// without one, rather than panicking or fabricating a hex that does not exist.
+fn nearest_unclaimed_hexes(
+    grid: &Grid,
+    anchor: [f32; 3],
+    claimed: &BTreeSet<usize>,
+    need: usize,
+) -> Vec<usize> {
+    let mut candidates: Vec<(f32, usize)> = grid
+        .hexes
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !claimed.contains(index))
+        .map(|(index, hex)| (squared_distance(hex.center, anchor), index))
+        .collect();
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    candidates
+        .into_iter()
+        .take(need)
+        .map(|(_, index)| index)
+        .collect()
+}
+
+fn squared_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|axis| (a[axis] - b[axis]).powi(2)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::grid::{Hex, EDGES};
+
+    fn hex(x: f32, y: f32, z: f32) -> Hex {
+        Hex {
+            center: [x, y, z],
+            costs: [100; EDGES],
+            property: None,
+        }
+    }
+
+    /// A grid of `count` hexes on a line, `10.0` apart -- distinct enough that nearest-hex search
+    /// has an unambiguous answer.
+    fn line_grid(count: usize) -> Grid {
+        Grid {
+            level: "test".to_owned(),
+            width: count,
+            height: 1,
+            hex_size: 1.0,
+            hexes: (0..count).map(|i| hex(i as f32 * 10.0, 0.0, 0.0)).collect(),
+            properties: Vec::new(),
+        }
+    }
+
+    fn placed(person: &str, team: &str, section: Section) -> PlacedCharacter {
+        PlacedCharacter {
+            person: person.to_owned(),
+            section,
+            hex: 0,
+            position: [0.0; 3],
+            facing: 12.0,
+            team: team.to_owned(),
+            label: "lbl".to_owned(),
+            record: 7,
+            items: vec![("hands", vec!["gun".to_owned()])],
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // is_member / form -- mutation: must key on team, not on section or anything else
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn is_member_is_exactly_the_player_team_string() {
+        assert!(Squad::is_member(&placed("hero", "player", Section::People)));
+        assert!(!Squad::is_member(&placed("hero", "enemy", Section::People)));
+        assert!(!Squad::is_member(&placed(
+            "hero",
+            "civilian",
+            Section::People
+        )));
+        assert!(!Squad::is_member(&placed("hero", "", Section::People)));
+    }
+
+    #[test]
+    fn form_takes_every_player_team_people_body_and_nothing_else() {
+        let bodies = vec![
+            placed("player", "player", Section::People),
+            placed("job", "player", Section::People),
+            placed("loris", "enemy", Section::People),
+            // A `Vehicles`/`Traders` body can never be drawn (no skin/species data), so even a
+            // (never-shipped) `team == "player"` one must not join the squad.
+            placed("patrol_drone", "player", Section::Vehicles),
+            placed("samlee", "player", Section::Traders),
+        ];
+        let squad = Squad::form(&bodies);
+        assert_eq!(
+            squad
+                .members
+                .iter()
+                .map(|member| member.person.as_str())
+                .collect::<Vec<_>>(),
+            ["player", "job"]
+        );
+    }
+
+    #[test]
+    fn form_preserves_label_and_items_but_not_position_or_record() {
+        let bodies = vec![placed("player", "player", Section::People)];
+        let squad = Squad::form(&bodies);
+        assert_eq!(squad.members[0].label, "lbl");
+        assert_eq!(
+            squad.members[0].items,
+            vec![("hands", vec!["gun".to_owned()])]
+        );
+    }
+
+    #[test]
+    fn an_empty_placed_list_forms_an_empty_squad() {
+        assert!(Squad::form(&[]).is_empty());
+        assert_eq!(Squad::form(&[]).len(), 0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // land -- mutation: N members must take N DISTINCT hexes, in squad order
+    // -----------------------------------------------------------------------------------------
+
+    fn squad_of(names: &[&str]) -> Squad {
+        Squad {
+            members: names
+                .iter()
+                .map(|name| SquadMember {
+                    person: (*name).to_owned(),
+                    label: "lbl".to_owned(),
+                    items: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn each_member_lands_on_its_own_hex_in_order() {
+        let grid = line_grid(6);
+        let squad = squad_of(&["a", "b", "c"]);
+        let placed = land(&squad, &grid, &[3, 4, 5]);
+        assert_eq!(
+            placed.iter().map(|body| body.hex).collect::<Vec<_>>(),
+            [3, 4, 5]
+        );
+        assert_eq!(
+            placed
+                .iter()
+                .map(|body| body.person.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+    }
+
+    #[test]
+    fn landing_a_body_sets_team_and_the_hexs_own_position() {
+        let grid = line_grid(2);
+        let squad = squad_of(&["a"]);
+        let placed = land(&squad, &grid, &[1]);
+        assert_eq!(placed[0].team, PLAYER_TEAM);
+        assert_eq!(placed[0].position, grid.hexes[1].center);
+        assert_eq!(placed[0].section, Section::People);
+        assert_eq!(placed[0].facing, 0.0, "no data-driven heading exists");
+    }
+
+    #[test]
+    fn an_empty_squad_lands_nobody() {
+        let grid = line_grid(3);
+        assert!(land(&Squad::default(), &grid, &[0, 1]).is_empty());
+    }
+
+    #[test]
+    fn more_hexes_than_the_squad_leaves_the_extra_hexes_unused() {
+        let grid = line_grid(6);
+        let squad = squad_of(&["a"]);
+        let placed = land(&squad, &grid, &[2, 3, 4, 5]);
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].hex, 2, "only the first landing hex is taken");
+    }
+
+    #[test]
+    fn overflow_fills_the_shortfall_with_distinct_nearby_hexes() {
+        // 5 hexes on a line 10 apart; a 4-member squad against a 2-hex patch [0, 1] must borrow 2
+        // more, and the nearest unclaimed ones (by distance to the patch's own centroid, 5.0) are
+        // 2 and then 3 or 4 -- whichever, they must be DISTINCT from each other and from [0, 1].
+        let grid = line_grid(5);
+        let squad = squad_of(&["a", "b", "c", "d"]);
+        let placed = land(&squad, &grid, &[0, 1]);
+        let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
+        assert_eq!(hexes.len(), 4, "no member may share a hex with another");
+        assert!(hexes.contains(&0) && hexes.contains(&1));
+    }
+
+    #[test]
+    fn overflow_prefers_the_hex_nearest_the_landing_patchs_centroid() {
+        // Patch centroid is at x=5.0 (hex 0 at x=0 alone). The nearest UNCLAIMED hex is index 1
+        // (x=10), not index 4 (x=40).
+        let grid = line_grid(5);
+        let squad = squad_of(&["a", "b"]);
+        let placed = land(&squad, &grid, &[0]);
+        assert_eq!(placed[1].hex, 1);
+    }
+
+    #[test]
+    fn a_distance_tie_is_broken_by_ascending_grid_index() {
+        // Hex 1 (x=10) is the landing patch; hexes 0 (x=0) and 2 (x=20) are EXACTLY equidistant
+        // from it. The lower index must win, deterministically.
+        let grid = line_grid(3);
+        let squad = squad_of(&["a", "b"]);
+        let placed = land(&squad, &grid, &[1]);
+        assert_eq!(placed[1].hex, 0, "hex 0 must win the tie over hex 2");
+    }
+
+    #[test]
+    fn no_landing_hexes_at_all_falls_back_to_the_whole_grids_centroid() {
+        let grid = line_grid(5); // centroid x = 20.0 -> nearest hex is index 2 (x=20)
+        let squad = squad_of(&["a"]);
+        let placed = land(&squad, &grid, &[]);
+        assert_eq!(placed[0].hex, 2);
+    }
+
+    #[test]
+    fn landing_is_deterministic_across_repeated_calls() {
+        let grid = line_grid(9);
+        let squad = squad_of(&["a", "b", "c", "d", "e"]);
+        let first = land(&squad, &grid, &[0, 1]);
+        let second = land(&squad, &grid, &[0, 1]);
+        assert_eq!(first, second);
+    }
+}

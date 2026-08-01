@@ -15,6 +15,7 @@ pub mod people;
 pub mod rng;
 pub mod spawn;
 pub mod spawn_runtime;
+pub mod squad;
 pub mod table;
 pub mod tables;
 pub mod things;

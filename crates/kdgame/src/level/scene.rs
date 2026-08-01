@@ -23,7 +23,8 @@ use crate::logic::levels::LevelTable;
 use crate::logic::people::PeopleTables;
 use crate::logic::rng::Lehmer;
 use crate::logic::spawn::{load_spawn_table, Section};
-use crate::logic::spawn_runtime::populate;
+use crate::logic::spawn_runtime::{populate, PlacedCharacter};
+use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
@@ -189,6 +190,25 @@ pub struct GameScene {
     /// Why [`Self::grid`] is `None`, for [`Self::aim_camera_at_entry`] to report; `None` alongside a
     /// present [`Self::grid`].
     grid_diagnostic: Option<String>,
+    /// The player's squad (`crate::logic::squad`). Formed from this level's OWN `team == "player"`
+    /// spawn-table rows when this load carried none in (in practice the first level of a run, but
+    /// see that module's doc for why this is a structural distinction, not a level-name check);
+    /// otherwise the SAME [`Squad`] the caller arrived with, unchanged -- see
+    /// [`Self::go_through_exit`] and [`load_population`]'s own doc for exactly where each case
+    /// applies.
+    squad: Squad,
+}
+
+/// A squad carried into a load from a previous level, instead of [`Squad::form`]ing a fresh one out
+/// of this level's own spawn table (see [`GameScene::squad`]'s own doc for how the two cases are
+/// told apart). `landing_point` is the destination's own crossing-point slot the squad should
+/// appear on ([`crate::logic::transitions::Crossing::point`]); `None` when the crossing declares no
+/// arrival point at all (`transitions::arrival` returning `None` for the shipped one-way stubs) --
+/// [`squad::land`]'s own whole-grid-centroid fallback applies then, rather than losing the squad
+/// over an unresolvable landing spot.
+struct IncomingSquad {
+    squad: Squad,
+    landing_point: Option<u8>,
 }
 
 struct StaticAssembly {
@@ -281,12 +301,61 @@ impl GameScene {
     /// resolve [`load_population`]'s SECOND spawn pass (module doc: the first pass always runs at
     /// the level-load sentinel `phase == -1`, regardless of this argument). `None` behaves exactly
     /// like the pre-M4.6 loader always did: population resolves against phase `0`.
+    ///
+    /// No squad is ever carried in through this entry point -- [`Self::squad`] always forms fresh
+    /// from THIS level's own spawn table (see that field's own doc). Only
+    /// [`Self::go_through_exit`] ever constructs an [`IncomingSquad`], through the private
+    /// [`Self::load_from_bytes_with_trace_and_phase_and_incoming`] this delegates to with `None`.
     pub fn load_from_bytes_with_trace_and_phase(
         assets: Rc<Assets>,
         level_name: &str,
         level_bytes: &[u8],
         load_trace: &mut LevelTrace,
         phase: Option<u32>,
+    ) -> Result<Self, GameLoadError> {
+        Self::load_from_bytes_with_trace_and_phase_and_incoming(
+            assets,
+            level_name,
+            level_bytes,
+            load_trace,
+            phase,
+            None,
+        )
+    }
+
+    /// Reads `level_name`'s bytes off `assets` and loads it as the destination of a real level
+    /// transition (`Self::go_through_exit`'s `ExitOutcome::Arrives` arm): the ONLY caller that ever
+    /// constructs an [`IncomingSquad`], and therefore the only path where [`Self::squad`] carries
+    /// through unchanged instead of being formed fresh (see that field's own doc).
+    fn load_arriving(
+        assets: Rc<Assets>,
+        level_name: &str,
+        incoming: IncomingSquad,
+    ) -> Result<Self, GameLoadError> {
+        let level_bytes = assets
+            .level_bytes(level_name)
+            .map_err(GameLoadError::Asset)?;
+        let mut load_trace = LevelTrace::default();
+        Self::load_from_bytes_with_trace_and_phase_and_incoming(
+            assets,
+            level_name,
+            &level_bytes,
+            &mut load_trace,
+            None,
+            Some(incoming),
+        )
+    }
+
+    /// [`Self::load_from_bytes_with_trace_and_phase`]'s real body, plus the squad-carry-over
+    /// argument neither it nor any other public loader ever supplies (they all pass `None`,
+    /// preserving their exact pre-existing behavior) -- only [`Self::load_arriving`] passes `Some`.
+    fn load_from_bytes_with_trace_and_phase_and_incoming(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+        load_trace: &mut LevelTrace,
+        phase: Option<u32>,
+        incoming: Option<IncomingSquad>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -428,11 +497,23 @@ impl GameScene {
         if let Some(reason) = &grid_diagnostic {
             diagnostics.insert(format!("no population: {reason}"));
         }
+        // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
+        // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
+        // land anybody against (a level whose grid fails to parse loses no squad member that was
+        // never rendered here in the first place; it simply carries nothing forward either).
+        let mut squad = Squad::default();
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
-            let population =
-                load_population(&assets, level_name, grid, effective_phase, &mut diagnostics);
+            let population = load_population(
+                &assets,
+                level_name,
+                grid,
+                effective_phase,
+                incoming.as_ref(),
+                &mut diagnostics,
+            );
             character_summary = population.summary;
+            squad = population.squad;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -457,6 +538,11 @@ impl GameScene {
                     None => shadow_summary = "unresolved".to_owned(),
                 }
             }
+        } else if let Some(carried) = incoming.as_ref() {
+            // No grid to land anybody against, but the squad itself is not this level's fault to
+            // lose: it carries through unrendered rather than being silently dropped, the same way
+            // `population.summary` already stays `"none"` here without that being an error.
+            squad = carried.squad.clone();
         }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
         // progress callbacks remain part of the compatibility contract and complete in order.
@@ -518,6 +604,7 @@ impl GameScene {
             campaign_phase: phase,
             grid,
             grid_diagnostic,
+            squad,
         })
     }
 
@@ -570,6 +657,13 @@ impl GameScene {
     #[must_use]
     pub fn campaign_phase(&self) -> Option<u32> {
         self.campaign_phase
+    }
+
+    /// The player's squad -- see the `squad` field's own doc comment on [`GameScene`] for how a
+    /// "fresh" load's squad differs from an "arriving" one.
+    #[must_use]
+    pub fn squad(&self) -> &Squad {
+        &self.squad
     }
 
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
@@ -743,12 +837,24 @@ impl GameScene {
                 crossing,
             } => {
                 let from = self.level_name.clone();
-                let mut next = match GameScene::load(self.assets.clone(), &destination) {
+                // M4 (party transfer): the squad this level ended up with -- carried in unchanged,
+                // or formed fresh from `from`'s own spawn table -- rides along into `destination`,
+                // landing on the SAME crossing point the camera aims at below (or, for a one-way
+                // stub declaring none, `squad::land`'s whole-grid-centroid fallback).
+                let incoming = IncomingSquad {
+                    squad: self.squad.clone(),
+                    landing_point: crossing.map(|point| point.point),
+                };
+                let mut next = match GameScene::load_arriving(
+                    self.assets.clone(),
+                    &destination,
+                    incoming,
+                ) {
                     Ok(scene) => scene,
                     Err(error) => {
                         eprintln!(
-                            "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
-                        );
+                                "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
+                            );
                         return SceneCmd::Redraw;
                     }
                 };
@@ -1574,11 +1680,13 @@ fn load_grid(assets: &Assets, level_name: &str) -> (Option<Grid>, Option<String>
 }
 
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
-/// every placed body, and a one-line human summary for the load report.
+/// every placed body, a one-line human summary for the load report, and the squad this load ends
+/// up with (see [`GameScene`]'s own `squad` field doc for how that is decided).
 struct PopulationAssembly {
     kinds: Vec<CharacterKindInput>,
     characters: Vec<PlacedCharacterInstance>,
     summary: String,
+    squad: Squad,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -1623,44 +1731,65 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
 /// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
 /// read as-is (an explicit assumption, see that field's own doc and `KNOWN_DIVERGENCES.md`).
+///
+/// # Squad carry-over (M4's last piece)
+///
+/// `incoming` is `Some` on every load [`GameScene::go_through_exit`] performs, `None` everywhere
+/// else (see [`GameScene`]'s own `squad` field doc). When it is `Some`:
+///
+/// * this level's OWN `team == "player"` spawn-table rows are dropped from the ordinary population
+///   ([`Squad::is_member`]) -- rendering them too would duplicate the carried squad on screen, the
+///   task brief's own "no duplicates" requirement;
+/// * the carried squad is placed on the destination's crossing hexes instead
+///   ([`crate::logic::squad::land`]), then folded into the SAME per-body kind/clip resolution loop
+///   below, rather than a second one;
+/// * [`PopulationAssembly::squad`] is the SAME [`Squad`] handed in, unchanged.
+///
+/// When `incoming` is `None`, nothing about the ordinary population changes at all --
+/// `team == "player"` rows render exactly as any other spawn-table row always has -- and
+/// [`PopulationAssembly::squad`] is FORMED from them ([`Squad::form`]) so a later transition out of
+/// THIS level has a squad to carry.
 fn load_population(
     assets: &Assets,
     level_name: &str,
     grid: &Grid,
     phase: i32,
+    incoming: Option<&IncomingSquad>,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
-    let empty = || PopulationAssembly {
+    let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
+    let empty = |squad: Squad| PopulationAssembly {
         kinds: Vec::new(),
         characters: Vec::new(),
         summary: "none".to_owned(),
+        squad,
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
         Err(error) => {
             diagnostics.insert(format!("no population: {error}"));
-            return empty();
+            return empty(carried_or_empty());
         }
     };
     let table = match load_spawn_table(assets, level_name) {
         Ok(table) => table,
         Err(error) => {
             diagnostics.insert(format!("no population: cannot read spawn table: {error}"));
-            return empty();
+            return empty(carried_or_empty());
         }
     };
     let units_shader_bytes = match assets.environment_shader_bytes(UNITS_SHADER_PATH) {
         Ok(bytes) => bytes,
         Err(error) => {
             diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
-            return empty();
+            return empty(carried_or_empty());
         }
     };
     let units_shader = match ShaderFile::parse_bytes(&units_shader_bytes) {
         Ok(shader) => shader,
         Err(error) => {
             diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
-            return empty();
+            return empty(carried_or_empty());
         }
     };
 
@@ -1670,6 +1799,34 @@ fn load_population(
     for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
         diagnostics.insert(format!("population: {problem}"));
     }
+    let all_placed: Vec<PlacedCharacter> = initial
+        .placed
+        .into_iter()
+        .chain(this_phase.placed)
+        .collect();
+
+    let squad = match incoming {
+        Some(value) => value.squad.clone(),
+        None => Squad::form(&all_placed),
+    };
+    let mut squad_landed = 0usize;
+    let placed_bodies: Vec<PlacedCharacter> = match incoming {
+        Some(value) => {
+            let mut bodies: Vec<PlacedCharacter> = all_placed
+                .into_iter()
+                .filter(|body| !Squad::is_member(body))
+                .collect();
+            let landing_hexes = value
+                .landing_point
+                .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
+                .unwrap_or_default();
+            let landed = squad::land(&value.squad, grid, &landing_hexes);
+            squad_landed = landed.len();
+            bodies.extend(landed);
+            bodies
+        }
+        None => all_placed,
+    };
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
@@ -1678,7 +1835,7 @@ fn load_population(
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
 
-    for placed in initial.placed.into_iter().chain(this_phase.placed) {
+    for placed in placed_bodies {
         match placed.section {
             // `tech.txt` carries no `animations` column at all (module doc) -- there is no clip
             // pool to resolve, so vehicles/robots never render as skinned bodies in this port yet.
@@ -1737,14 +1894,16 @@ fn load_population(
 
     let summary = format!(
         "{} bodies ({} kinds), {tech_skipped} tech skipped, {trader_skipped} traders skipped, \
-         {people_skipped} people skipped",
+         {people_skipped} people skipped, squad={} ({squad_landed} landed)",
         characters.len(),
-        kinds.len()
+        kinds.len(),
+        squad.len(),
     );
     PopulationAssembly {
         kinds,
         characters,
         summary,
+        squad,
     }
 }
 
@@ -2810,6 +2969,97 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.go_through_exit(1),
             SceneCmd::Switch(SceneNode::Gpu(_))
         ));
+    }
+
+    /// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
+    /// `logic::squad`'s own doc and `tests/logic_squad.rs`'s corpus measurement) actually arrives on
+    /// `china_town`'s crossing point 3 -- a level whose OWN `Scripts/Spawn/china_town.txt` ships
+    /// ZERO `team == "player"` rows (measured directly, `grep -c player china_town.txt` on the
+    /// shipped corpus), so this position match can only be the carried squad, not a coincidence with
+    /// china_town's own roster. Exercises the private [`GameScene::load_arriving`] directly rather
+    /// than through `go_through_exit`'s opaque `SceneCmd`, which -- deliberately, see
+    /// `exit_1_switches_the_scene_away_from_h_house`'s own comment -- cannot be inspected from
+    /// outside `GameScene` at all.
+    #[test]
+    fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
+        let Some(from) = real_h_house() else {
+            return;
+        };
+        assert_eq!(
+            from.squad().len(),
+            1,
+            "h_house names exactly one player-team body"
+        );
+
+        let incoming = IncomingSquad {
+            squad: from.squad().clone(),
+            landing_point: Some(3),
+        };
+        let next = GameScene::load_arriving(from.assets.clone(), "china_town", incoming)
+            .expect("china_town must load");
+        assert_eq!(
+            next.squad().len(),
+            1,
+            "the squad carries through unchanged, not re-formed from china_town's own table"
+        );
+
+        // Independently recomputed crossing-3 hex centers, the same technique
+        // `tests/logic_transitions.rs`'s own h_house/china_town test uses.
+        let grid = next
+            .grid
+            .as_ref()
+            .expect("china_town.grid must have loaded");
+        let landing_hexes = CrossingPoints::from_grid(grid).hexes(3).to_vec();
+        assert!(
+            !landing_hexes.is_empty(),
+            "china_town must have crossing point 3"
+        );
+        let landing_positions: Vec<[f32; 3]> = landing_hexes
+            .iter()
+            .map(|&index| grid.hexes[index].center)
+            .collect();
+
+        let squad_rendered = next
+            .prepared()
+            .characters
+            .iter()
+            .any(|character| landing_positions.contains(&character.position));
+        assert!(
+            squad_rendered,
+            "no rendered body sits on china_town's crossing-3 patch -- the squad did not land"
+        );
+    }
+
+    /// The other half of "no duplicates": unlike china_town, `prison.txt` ships its OWN
+    /// `team == "player"` row (`jerom`, `oracle/KNOWN_DIVERGENCES.md`'s squad entry and
+    /// `spawn_runtime`'s zone-contention entry -- `tony`/`job` lose the same zone's one hex to it).
+    /// A fresh, squad-less load of `prison` therefore renders `jerom`; arriving with h_house's
+    /// carried squad must render the SAME total body count, not one more -- `jerom` suppressed,
+    /// the carried member landed in its place -- which a "forgot to filter this level's own
+    /// `team == player` rows" regression would not.
+    #[test]
+    fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
+        let Some(from) = real_h_house() else {
+            return;
+        };
+        let base = game_dir();
+        let assets = Rc::new(Assets::new(base));
+        let fresh =
+            GameScene::load(assets.clone(), "prison").expect("prison must load stand-alone");
+
+        let incoming = IncomingSquad {
+            squad: from.squad().clone(),
+            landing_point: Some(1),
+        };
+        let arrived = GameScene::load_arriving(assets, "prison", incoming)
+            .expect("prison must load as an arrival destination");
+
+        assert_eq!(
+            arrived.prepared().characters.len(),
+            fresh.prepared().characters.len(),
+            "arriving must not add the carried squad ON TOP OF prison's own team==player row \
+             (jerom) -- the two carried/local single bodies must trade places, not add up"
+        );
     }
 
     #[test]
