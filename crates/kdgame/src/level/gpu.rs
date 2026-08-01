@@ -18,7 +18,7 @@ use super::shader::{
 };
 use super::shadow_pass::{ShadowPass, ShadowPassSetup};
 use super::skin_pass::{
-    SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
+    IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
@@ -425,11 +425,18 @@ pub struct CharacterKind {
 pub struct PlacedCharacterInstance {
     /// Index into [`PreparedLevel::character_kinds`].
     pub kind: usize,
-    /// Every clip this body's `(Stance, WeaponClass, Action)` cell can play. One is picked
+    /// This body's `(SimpleStand, Freehands, Stay)` cell -- the default idle action (M4.9,
+    /// `crate::level::skin_pass`'s module doc's "Idle dispatch" section). One clip is picked
     /// uniformly at random when the body is created, and again every time the currently-playing
-    /// one finishes (`sub_44A000`, see `crate::level::skin_pass`'s module doc) -- never empty:
-    /// [`PreparedLevel::validate`] rejects an instance with nothing to play.
+    /// one finishes (`sub_44A000`) -- never empty: [`PreparedLevel::validate`] rejects an instance
+    /// with nothing to play (`crate::level::scene::load_population` falls back to
+    /// [`Self::lazy_clip_pool`] first, when a species' own `Stay` cell is blank in the data).
     pub clip_pool: Arc<[Arc<Clip>]>,
+    /// This body's `(SimpleStand, Freehands, Lazy)` cell -- the occasional fidget
+    /// `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into. May be empty (a species
+    /// whose `Lazy` cell is blank in the data); unlike [`Self::clip_pool`] this is never validated
+    /// non-empty, since a body that never fidgets is still a fully playable body.
+    pub lazy_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
@@ -2666,18 +2673,21 @@ impl GpuLevel {
                     }
                 })
                 .collect();
-            let instances: Vec<SkinInstanceSetup> = prepared
+            let instances: Vec<IdleInstanceSetup> = prepared
                 .characters
                 .iter()
-                .map(|character| SkinInstanceSetup {
-                    kind: character.kind,
-                    clip_pool: Arc::clone(&character.clip_pool),
-                    position: character.position,
-                    facing_degrees: character.facing_degrees,
-                    rng_seed: character.rng_seed,
+                .map(|character| IdleInstanceSetup {
+                    base: SkinInstanceSetup {
+                        kind: character.kind,
+                        clip_pool: Arc::clone(&character.clip_pool),
+                        position: character.position,
+                        facing_degrees: character.facing_degrees,
+                        rng_seed: character.rng_seed,
+                    },
+                    lazy_pool: Arc::clone(&character.lazy_clip_pool),
                 })
                 .collect();
-            SkinPass::create(
+            SkinPass::create_with_idle_pools(
                 frame.device,
                 frame.queue,
                 SkinPassSetup {
@@ -4388,6 +4398,10 @@ mod tests {
         PlacedCharacterInstance {
             kind,
             clip_pool: tiny_clip_pool(),
+            // Empty: nothing in `PreparedLevel`'s own methods reads it either (`tiny_clip_pool`'s
+            // own doc), and `EmptyClipPool` is only ever checked against `clip_pool`
+            // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
+            lazy_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,

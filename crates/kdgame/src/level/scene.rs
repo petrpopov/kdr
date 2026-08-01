@@ -1847,7 +1847,10 @@ fn load_population(
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
-    let mut clip_pool_cache: BTreeMap<String, Arc<[Arc<Clip>]>> = BTreeMap::new();
+    // Keyed by `"<species_path>\0<Stance/WeaponClass/Action tag>"` (module doc's
+    // `idle_pool_cache_key`) so `Stay` and `Lazy` pools for the SAME species file are cached
+    // separately, even though they come from one parse of that file.
+    let mut idle_pool_cache: BTreeMap<String, Arc<[Arc<Clip>]>> = BTreeMap::new();
     let mut clip_cache: BTreeMap<String, Arc<Clip>> = BTreeMap::new();
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
@@ -1889,10 +1892,10 @@ fn load_population(
             people_skipped += 1;
             continue;
         };
-        let Some(clip_pool) = resolve_clip_pool(
+        let Some(idle_pools) = resolve_idle_pools(
             assets,
             &person.animations,
-            &mut clip_pool_cache,
+            &mut idle_pool_cache,
             &mut clip_cache,
             diagnostics,
         ) else {
@@ -1902,7 +1905,8 @@ fn load_population(
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
         characters.push(PlacedCharacterInstance {
             kind,
-            clip_pool,
+            clip_pool: idle_pools.stay,
+            lazy_clip_pool: idle_pools.lazy,
             position: placed.position,
             facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
             rng_seed,
@@ -2012,25 +2016,36 @@ fn resolve_character_kind(
     Some(index)
 }
 
-/// Resolves (and caches, by normalized species path) the clip pool for `species_path`
-/// (`people.txt`'s `animations` column): every clip
-/// `Species::clips(SimpleStand, Freehands, Lazy)` names, individually cached by normalized clip
-/// path too (a clip referenced by several species files loads once). `TODO(M5)`: the weapon class
+/// Both idle pools one placed body needs (M4.9, `crate::level::skin_pass`'s module doc's "Idle
+/// dispatch" section): the default `Action::Stay` pool and the occasional `Action::Lazy` fidget
+/// `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into.
+struct IdlePools {
+    stay: Arc<[Arc<Clip>]>,
+    /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
+    lazy: Arc<[Arc<Clip>]>,
+}
+
+/// Resolves (and caches, by normalized species path + action) both idle pools for `species_path`
+/// (`people.txt`'s `animations` column): `Species::clips(SimpleStand, Freehands, Stay)` and
+/// `..Lazy)`, individually cached by normalized clip path too (a clip referenced by several
+/// species files, or by both actions of the SAME file, loads once). `TODO(M5)`: the weapon class
 /// is always [`WeaponClass::Freehands`] -- no equipment-derived resolution exists yet, see
-/// `oracle/KNOWN_DIVERGENCES.md`. `None` when the species file itself does not resolve, or its
-/// cell resolves to no usable clip at all; a clip within the cell that fails to load is skipped
-/// individually (diagnosed) rather than discarding the whole pool.
-fn resolve_clip_pool(
+/// `oracle/KNOWN_DIVERGENCES.md`.
+///
+/// A species whose `Stay` cell is blank in the data (`Species::clips` returns empty -- the module
+/// doc's `-` marker) falls back to its OWN `Lazy` pool for `Stay` too (diagnosed, not silent) --
+/// see `oracle/KNOWN_DIVERGENCES.md`'s M4.9 entry for why: a body's default action always needs
+/// SOMETHING to play, and `Lazy` is the only other pool this cell resolution ever has on hand.
+/// `None` only when the species file itself does not resolve, or BOTH cells resolve to nothing
+/// playable; a clip within either cell that individually fails to load is skipped (diagnosed)
+/// rather than discarding the whole pool.
+fn resolve_idle_pools(
     assets: &Assets,
     species_path: &str,
     pool_cache: &mut BTreeMap<String, Arc<[Arc<Clip>]>>,
     clip_cache: &mut BTreeMap<String, Arc<Clip>>,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<Arc<[Arc<Clip>]>> {
-    let cache_key = species_path.to_lowercase();
-    if let Some(pool) = pool_cache.get(&cache_key) {
-        return Some(Arc::clone(pool));
-    }
+) -> Option<IdlePools> {
     let species_bytes = match assets.asset_bytes(species_path) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -2045,13 +2060,63 @@ fn resolve_clip_pool(
             return None;
         }
     };
-    let references = species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy);
-    if references.is_empty() {
+    let lazy = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        Action::Lazy,
+        pool_cache,
+        clip_cache,
+        diagnostics,
+    );
+    let stay_own = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        Action::Stay,
+        pool_cache,
+        clip_cache,
+        diagnostics,
+    );
+    let stay = if stay_own.is_empty() {
+        if !lazy.is_empty() {
+            diagnostics.insert(format!(
+                "population: species {species_path:?}: SimpleStand/Freehands/Stay cell is empty, \
+                 falling back to its Lazy pool as the default idle action too"
+            ));
+        }
+        Arc::clone(&lazy)
+    } else {
+        stay_own
+    };
+    if stay.is_empty() {
         diagnostics.insert(format!(
-            "population: species {species_path:?} has no SimpleStand/Freehands/Lazy clip"
+            "population: species {species_path:?}: neither its SimpleStand/Freehands/Stay nor \
+             Lazy cell resolved any clip"
         ));
         return None;
     }
+    Some(IdlePools { stay, lazy })
+}
+
+/// Resolves (and caches, by normalized species path + `action`) one `(SimpleStand, Freehands,
+/// action)` cell's clip pool -- shared by [`resolve_idle_pools`]'s `Stay` and `Lazy` fetches. May
+/// return an empty pool (the cell reads `-`/blank in the data, or every named clip individually
+/// failed to load); the caller decides what an empty result means for that action.
+fn resolve_action_pool(
+    assets: &Assets,
+    species_path: &str,
+    species: &Species,
+    action: Action,
+    pool_cache: &mut BTreeMap<String, Arc<[Arc<Clip>]>>,
+    clip_cache: &mut BTreeMap<String, Arc<Clip>>,
+    diagnostics: &mut BTreeSet<String>,
+) -> Arc<[Arc<Clip>]> {
+    let cache_key = format!("{}\0{action:?}", species_path.to_lowercase());
+    if let Some(pool) = pool_cache.get(&cache_key) {
+        return Arc::clone(pool);
+    }
+    let references = species.clips(Stance::SimpleStand, WeaponClass::Freehands, action);
     let mut clips = Vec::with_capacity(references.len());
     for reference in references {
         let clip_logical = clip_logical_path(reference);
@@ -2078,16 +2143,9 @@ fn resolve_clip_pool(
         clip_cache.insert(clip_key, Arc::clone(&clip));
         clips.push(clip);
     }
-    if clips.is_empty() {
-        diagnostics.insert(format!(
-            "population: species {species_path:?}: no clip in its SimpleStand/Freehands/Lazy \
-             cell resolved"
-        ));
-        return None;
-    }
     let pool: Arc<[Arc<Clip>]> = Arc::from(clips);
     pool_cache.insert(cache_key, Arc::clone(&pool));
-    Some(pool)
+    pool
 }
 
 impl GpuScene for GameScene {

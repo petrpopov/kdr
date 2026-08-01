@@ -298,12 +298,17 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
     // e.g. a wrong `LIGHT_DIR` sign that both this test and `ShadowPass` happened to use). A looser
     // tolerance than the self-consistency check above, since this one is only meant to catch a
     // change an order of magnitude bigger than `f32` noise.
+    //
+    // Re-measured for M4.9 (`fix/kdgame-idle-behaviour`): `character.clip_pool` used to be
+    // `h_house`'s first placed body's `Lazy` cell (M4.6's shape); it is now that body's `Stay`
+    // cell instead (`crate::level::gpu::PlacedCharacterInstance::clip_pool`'s own doc) -- a
+    // genuinely different real clip, so a genuinely different real silhouette, not a bug.
     assert!(
-        (half_u - 0.5208).abs() < 0.01,
+        (half_u - 0.5368).abs() < 0.01,
         "half_u drifted from its measured value: {half_u}"
     );
     assert!(
-        (half_v - 0.4389).abs() < 0.01,
+        (half_v - 0.4311).abs() < 0.01,
         "half_v drifted from its measured value: {half_v}"
     );
 

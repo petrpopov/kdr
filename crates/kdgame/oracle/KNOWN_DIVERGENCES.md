@@ -1393,3 +1393,88 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
   body, nothing more. Recruiting a companion mid-campaign, losing a squad member, or any state that
   would change between two visits to the same level are all out of scope for this milestone and
   unimplemented.
+
+## M4.9 — idle-body dispatcher (`logic::idle`, `level::skin_pass`, `level::scene`)
+
+Fixes a live play-test symptom: standing bodies re-picked a variant of their `Lazy` cell every time
+its short clip finished (M4.5/M4.6's shape) -- with `f_st_lazy_01`-style clips typically ~2s long,
+this looked like the whole population fidgeting every ~3 real seconds, nowhere near the original's
+"almost never" feel. **SUPERSEDES M4.5/M4.6's "clip re-pick" entries above**: `crate::logic::idle`
+(`sub_443880`/`sub_448B40`/`sub_44AF50`, see that module's own doc for the full disassembly-derived
+state machine) is now what decides what a standing body plays next, not a blind same-cell re-pick.
+
+- **Default idle action is now `Action::Stay`, not `Action::Lazy`.** `Stay`'s own
+  `(SimpleStand, Freehands, Stay)` cell is typically a SINGLE clip (`f_st_stay_01`); `Lazy` is now
+  only an occasional fidget a `Stay`-clip-finish rolls into (`idle::dispatch`'s `rand() < 2000`
+  out of `32768`, ~6.1%), never the default. **Measured consequence for the play-test symptom**:
+  `Data_unpacked/datavz/Animations/Anims/characters/f_st_stay_01.SKEL`'s real shipped duration is
+  `3.9` (already-`anispeed`-scaled) `= 1.95` real seconds (measured directly with
+  `Skel::parse`/`Clip::duration`, not assumed). The geometric mean number of `Stay`-clip-finishes
+  before one finally rolls `Lazy` is `1 / (2000/32768) ~ 16.4`, so the expected real-time interval
+  between two fidgets is `~16.4 * 1.95s ~ 32` real seconds -- an order of magnitude less frequent
+  than the ~3s the bug report described, matching "the crowd barely fidgets" rather than "the crowd
+  fidgets constantly". (`f_st_lazy_01`/`f_st_lazy_02`, the two `Lazy` variants, measure `3.32`/`3.02`
+  real seconds respectively -- not relevant to the interval ABOVE the fidget itself, only to how
+  long each fidget, once entered, lasts on screen.)
+- **`Lazy -> Lazy` is impossible by construction, not just unlikely.** `idle::dispatch` only rolls
+  when the FINISHING action is `Stay`; every other one-shot action (`Lazy` included) always
+  resolves to `Stay`. A body can only reach `Lazy` again after at least one intervening `Stay` clip.
+- **A species whose `Stay` cell is blank in the data (`Species::clips` returns empty -- the shipped
+  `-` marker) borrows its own `Lazy` pool for `Stay` too** (`level::scene::resolve_idle_pools`,
+  diagnosed via `diagnostics.insert`, not silent). Not observed to actually happen on the shipped
+  corpus (not checked against every species file), but the data format permits it (the same `-`
+  convention `Species::clips` already treats as "no clip" elsewhere), so this port needed an answer
+  rather than an unhandled case; `Lazy` is the only other pool this cell resolution ever has on
+  hand, so falling back to it (rather than failing the whole body) was the least-invented option.
+  Covered by `logic::idle`'s pure-logic tests plus a dedicated `level/skin_pass.rs` integration test
+  proving the WIRING (not just the pure logic) falls back correctly when a body's `lazy_pool` is
+  empty.
+- **`Person::update`'s own throttle (at most ~3 times/second per body, `idle::
+  UPDATE_THROTTLE_SECONDS = 0.333333`, jittered per body by `idle::throttle_jitter_seconds`) now
+  gates ONLY the "has the clip finished, what plays next" check** -- sampling/blending/uploading the
+  CURRENT pose for rendering happens every `SkinPass::update` call regardless, so a still-playing
+  clip never visibly stutters between two throttle checks. A body whose clip finishes between two
+  throttle checks visibly HOLDS its last frame until the next check fires, rather than restarting
+  the instant the clip ends -- an intentional, measured consequence of `sub_44AF50`'s own gating,
+  not a bug, and directly exercised by
+  `level::skin_pass::tests::a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check`.
+- **`set_action`'s early-exit mask (`idle::RETRIGGERABLE_MASK`/`idle::should_restart`,
+  `sub_448B40`'s `0x1C052`) is implemented and unit-tested as a general-purpose primitive, but is
+  currently a DEAD BRANCH in this crate's own dispatch table**: every one-shot transition
+  `idle::dispatch` ever actually requests either changes action (`Lazy`/`Hurt`/`Fall`/`Use`/
+  `Knockout`/`Reload` finishing, always -> `Stay`, a genuinely different action, which always
+  restarts regardless of the mask) or requests `Stay` while already on `Stay` (`Stay`'s own bit IS
+  in `RETRIGGERABLE_MASK`, so it always restarts too) -- so `should_restart` never actually returns
+  `false` for any call `Instance::update` makes today. It exists now because the task explicitly
+  asked for it and because M5's `Walk -> Turn -> Walk`-style transitions (once wired) are exactly
+  where a `false` result would first matter for real.
+- **The original's "action locked" flag (`this + 596`, cleared specifically on a successful
+  `Stay -> Lazy` roll) has no counterpart in this port.** Nothing in this crate currently reads or
+  writes an analogous lock, so there is nothing to clear; noted here rather than silently dropped,
+  since a future milestone modeling combat interruption may need to reconstruct what this flag
+  actually gated (recon budget was not spent on it for this task).
+- **The `Stay -> Lazy` roll and the throttle jitter both draw from `crate::logic::rng::Lehmer`, the
+  SAME single-stream approximation of the original's `rand()` already documented as a divergence in
+  `logic::rng`'s own module doc** (two probably-independent original generator instances,
+  approximated here by one honest, uniform stream). Nothing new here, restated because `idle.rs` is
+  a new, heavier consumer of that approximation than anything before it.
+- **`Walk`/`Turn`/`Run` (the looping group, `idle::LOOPING_MASK`) and the "freeze" group
+  (`Shoot`/`ShootRecoil`/`Death`/`AimShoot`/`AimShootRecoil`) are implemented structurally in
+  `idle::dispatch` and unit-tested directly, but are UNREACHABLE through this crate's own dispatch
+  table today** -- nothing anywhere sets a body's `current_action` to any of these 8 actions, since
+  no transition into them is wired yet (M5: movement and combat). Not invented: the task explicitly
+  asked for these branches to exist ahead of M5 needing them, without inventing when a body would
+  actually enter them.
+- **`PlacedCharacterInstance::clip_pool` now means the body's `Stay` cell, not `Lazy`'s** (a new
+  `lazy_clip_pool` field carries `Lazy`'s own pool alongside it) -- this silently changes which REAL
+  clip two existing integration tests read off a live corpus level (`tests/level_character.rs`,
+  `tests/level_shadows.rs`), since `Stay` and `Lazy` are usually genuinely different shipped clips.
+  `tests/level_shadows.rs`'s pinned shadow-silhouette regression values were re-measured against the
+  new `Stay` clip (documented at the assertion itself) -- a real data-driven change, not a bug.
+- **`SkinPass::create`'s public signature is unchanged** (this crate's shadow/mutation test fixtures
+  construct `SkinInstanceSetup`/call `SkinPass::create` directly, so neither could be extended
+  without breaking them) -- a body built through it always has an empty `Lazy` pool, so
+  `idle::dispatch`'s `Stay -> Lazy` roll always falls back to `Stay` for it, matching M4.6's
+  "spin one pool" shape exactly. The real population path
+  (`level::gpu::GpuLevel::create`/`level::scene::load_population`) uses the new, additive
+  `SkinPass::create_with_idle_pools`/`IdleInstanceSetup` instead.

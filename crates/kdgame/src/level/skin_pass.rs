@@ -23,22 +23,38 @@
 //!
 //! # Per-body clip re-pick and cross-fade (`sub_44A000` / `sub_455510`)
 //!
-//! [`super::gpu::PlacedCharacterInstance::clip_pool`] is every clip this body's
-//! `(Stance, WeaponClass, Action)` cell can play; [`Instance`] owns a private
-//! [`crate::logic::rng::Lehmer`] stream (seeded from
-//! [`super::gpu::PlacedCharacterInstance::rng_seed`]) that draws which one plays, uniformly, both
-//! for the very first clip and every time the current one finishes (`sub_44A000`: `rand() % count`,
-//! no weighting, no exclusion of the clip that just played). A finished clip's LAST sampled pose is
-//! frozen and cross-faded into the new clip's freshly sampled pose over
-//! [`crate::model::pose::Clip::blend_duration`] (`sub_455510`/`sub_4566E0`, typically requested as
-//! `0.5` seconds) -- except the very first clip a body ever plays, which cuts in with no blend at
-//! all (the original's own initialization passes a `0` blend request). See [`Instance::update`].
-//!
 //! A body's [`crate::model::skin_mesh::BoneBinding`] is rebuilt every time its current clip
 //! switches (not just once at creation, unlike M4.5's single always-looping clip): different clips
 //! are not guaranteed to carry the same bone list (`crate::model::skin_mesh`'s own doc, the
 //! `women_army` case), so a binding resolved against the outgoing clip's bone order would silently
 //! misindex the incoming one.
+//!
+//! # Idle dispatch (M4.9, `crate::logic::idle`)
+//!
+//! [`Instance`] no longer just spins one clip pool: it plays [`crate::model::species::Action::Stay`]
+//! by default (species/*.txt's `SimpleStand`/`Freehands`/`Stay` cell -- typically ONE clip,
+//! `f_st_stay_01`) and occasionally switches to `Action::Lazy`'s own pool (the SAME cell M4.6 used
+//! exclusively) for a fidget, per `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll -- see that
+//! module's doc for the full state machine (`sub_443880`/`sub_448B40`/`sub_44AF50`), which this
+//! module's [`Instance::update`] implements almost verbatim. [`IdleInstanceSetup::lazy_pool`] may be
+//! empty (a species whose `Lazy` cell is blank in the data); [`Instance`] then never actually enters
+//! `Lazy` (`Instance::resolved_next_action` falls back to `Stay`) rather than picking from nothing.
+//!
+//! Both pools share ONE [`crate::logic::rng::Lehmer`] stream per body (seeded from
+//! [`super::gpu::PlacedCharacterInstance::rng_seed`]), for the very first clip, every roll, and
+//! every variant re-pick within whichever pool is current (`sub_44A000`: `rand() % count`, no
+//! weighting, no exclusion of the clip that just played) -- except the very first clip a body ever
+//! plays, which cuts in with no blend at all (the original's own initialization passes a `0` blend
+//! request). A finished clip's LAST sampled pose is frozen and cross-faded into the new clip's
+//! freshly sampled pose over [`crate::model::pose::Clip::blend_duration`]
+//! (`sub_455510`/`sub_4566E0`, `crate::logic::idle::requested_blend_seconds`'s `0.9`s for
+//! `Lazy`/`Stay`). See [`Instance::update`].
+//!
+//! [`SkinPass::create`] (unchanged signature -- this crate's shadow/mutation test fixtures still
+//! call it directly) builds every body with an empty `Lazy` pool, so those fixtures keep spinning a
+//! single pool exactly as M4.6 left it, just now labeled `Stay`; the real population path
+//! (`crate::level::gpu`) calls [`SkinPass::create_with_idle_pools`] instead, supplying each body's
+//! real `Lazy` pool alongside its [`SkinInstanceSetup`].
 //!
 //! # Rotation about the world's `+Z` axis
 //!
@@ -65,9 +81,11 @@ use wgpu::util::DeviceExt;
 use super::assets::DecodedTexture;
 use super::gpu::{blend_state, pipeline_blend};
 use super::shader::BlendMode;
+use crate::logic::idle::{self, DispatchOutcome};
 use crate::logic::rng::Lehmer;
 use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
+use crate::model::species::Action;
 
 /// One vertex of a skinned body's deformed mesh. Position is already in world space
 /// ([`Instance::update`] applies the body's rotation and placement); there is no color attribute
@@ -112,7 +130,11 @@ pub struct SkinKindSetup<'a> {
     pub materials: Vec<SkinMaterialSetup<'a>>,
 }
 
-/// One [`super::gpu::PlacedCharacterInstance`], reduced to GPU terms.
+/// One [`super::gpu::PlacedCharacterInstance`], reduced to GPU terms. Frozen at exactly this shape
+/// (this crate's shadow/mutation test fixtures construct it by field-literal, so no field can be
+/// added or renamed here without breaking them): `clip_pool` is the body's default-action pool
+/// (`Action::Stay` for anything built through [`SkinPass::create_with_idle_pools`]; still just "the
+/// one pool" for anything built through plain [`SkinPass::create`] -- module doc).
 pub struct SkinInstanceSetup {
     /// Index into the `kinds` slice [`SkinPass::create`] was given.
     pub kind: usize,
@@ -120,6 +142,16 @@ pub struct SkinInstanceSetup {
     pub position: [f32; 3],
     pub facing_degrees: f32,
     pub rng_seed: u32,
+}
+
+/// [`SkinInstanceSetup`] plus the ONE extra idle-dispatch input it does not carry (module doc): the
+/// body's separate `Action::Lazy` pool. A new, additive struct rather than a new field on
+/// [`SkinInstanceSetup`] itself, precisely so that struct's shape stays frozen.
+pub struct IdleInstanceSetup {
+    pub base: SkinInstanceSetup,
+    /// May be empty (module doc: a species whose `Lazy` cell is blank in the data never actually
+    /// enters `Lazy`, falling back to `Stay` instead of picking from nothing).
+    pub lazy_pool: Arc<[Arc<Clip>]>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -161,18 +193,33 @@ struct InstancePiece {
 
 /// One placed, animated body's runtime state: which clip it is playing, its own cross-fade/re-pick
 /// RNG stream, and its per-piece vertex buffers. See the module doc's "Per-body clip re-pick and
-/// cross-fade" section.
+/// cross-fade" and "Idle dispatch" sections.
 struct Instance {
     kind: usize,
-    clip_pool: Arc<[Arc<Clip>]>,
+    /// The body's `Action::Stay` pool (module doc: `SkinInstanceSetup::clip_pool`, possibly the
+    /// only pool this body ever has -- see [`Self::pool_for`]).
+    stay_pool: Arc<[Arc<Clip>]>,
+    /// The body's `Action::Lazy` pool -- may be empty ([`IdleInstanceSetup::lazy_pool`]'s own doc).
+    lazy_pool: Arc<[Arc<Clip>]>,
     rng: Lehmer,
-    /// Index into `clip_pool` of the clip currently (or about to start) playing.
+    /// Which action's pool [`Self::current_clip`] indexes into -- always `Action::Stay` for a body
+    /// built through plain [`SkinPass::create`] (module doc: those never see a non-empty
+    /// `lazy_pool`, so [`crate::logic::idle::dispatch`]'s `Stay -> Lazy` roll always falls back).
+    current_action: Action,
+    /// Index into `Self::pool_for(current_action)` of the clip currently (or about to start)
+    /// playing.
     current_clip: usize,
     /// `clock_seconds` at which `current_clip` began -- `Clip::sample`'s time argument is always
     /// `(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`, never raw `clock_seconds`.
     clip_start_clock: f32,
-    /// Resolved against `clip_pool[current_clip]` -- rebuilt every time `current_clip` changes
-    /// (module doc: a binding is only valid for the clip it was resolved against).
+    /// `clock_seconds` at which this body's clip-FINISHED check (module doc: "Idle dispatch") was
+    /// last allowed to run -- `update` only re-evaluates whether the current clip has finished once
+    /// `clock_seconds - last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS`; sampling the CURRENT
+    /// pose for rendering happens every call regardless (`Self::update`'s own split).
+    last_dispatch_clock: f32,
+    /// Resolved against `pool_for(current_action)[current_clip]` -- rebuilt every time
+    /// `current_clip`/`current_action` changes (module doc: a binding is only valid for the clip it
+    /// was resolved against).
     binding: BoneBinding,
     deformed: DeformedMesh,
     /// The outgoing clip's pose, frozen at the instant of the last switch, cross-faded into the
@@ -213,17 +260,42 @@ pub struct SkinPass {
 }
 
 impl SkinPass {
-    /// Builds the pass for the level's whole population.
-    ///
-    /// Depth is tested AND written: unlike halos/particles this is ordinary opaque geometry (see
-    /// the module doc), so later opaque draws must be occluded by it and it must be occluded by
-    /// them, in whichever order the level main pass submits them.
+    /// Builds the pass for the level's whole population, with every body's `Lazy` pool empty
+    /// (module doc: `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll then always falls back to
+    /// `Stay`, so a body built through this constructor just spins its one pool, unchanged from
+    /// M4.6's shape). Kept at exactly this signature for this crate's shadow/mutation test
+    /// fixtures, which call it directly; the real population path is
+    /// [`Self::create_with_idle_pools`].
     pub fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         setup: SkinPassSetup<'_>,
         kinds: Vec<SkinKindSetup<'_>>,
         instances: Vec<SkinInstanceSetup>,
+    ) -> Self {
+        let empty_lazy_pool: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+        let instances = instances
+            .into_iter()
+            .map(|base| IdleInstanceSetup {
+                base,
+                lazy_pool: Arc::clone(&empty_lazy_pool),
+            })
+            .collect();
+        Self::create_with_idle_pools(device, queue, setup, kinds, instances)
+    }
+
+    /// Builds the pass for the level's whole population (module doc's "Idle dispatch" section):
+    /// each [`IdleInstanceSetup`] carries both idle pools a body needs.
+    ///
+    /// Depth is tested AND written: unlike halos/particles this is ordinary opaque geometry (see
+    /// the module doc), so later opaque draws must be occluded by it and it must be occluded by
+    /// them, in whichever order the level main pass submits them.
+    pub fn create_with_idle_pools(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        setup: SkinPassSetup<'_>,
+        kinds: Vec<SkinKindSetup<'_>>,
+        instances: Vec<IdleInstanceSetup>,
     ) -> Self {
         let SkinPassSetup {
             camera_layout,
@@ -319,7 +391,7 @@ impl SkinPass {
 
         let gpu_instances = instances
             .into_iter()
-            .map(|instance| Instance::create(device, &gpu_kinds[instance.kind], instance))
+            .map(|instance| Instance::create(device, &gpu_kinds[instance.base.kind], instance))
             .collect();
 
         Self {
@@ -561,16 +633,45 @@ impl KindPiece {
 }
 
 impl Instance {
-    /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc) and
-    /// allocates its per-piece vertex buffers. The first clip never blends: there is no previous
-    /// pose to blend from (`blend_duration: 0.0`, `previous_pose: None`).
-    fn create(device: &wgpu::Device, kind: &Kind, setup: SkinInstanceSetup) -> Self {
-        let mut rng = Lehmer::new(setup.rng_seed);
-        let clip_count = u32::try_from(setup.clip_pool.len()).unwrap_or(u32::MAX);
+    /// Which pool `action` plays from (module doc's "Idle dispatch" section): `Action::Lazy` falls
+    /// back to [`Self::stay_pool`] when [`Self::lazy_pool`] is empty (a species without `Lazy`
+    /// clips never actually enters it -- `Self::resolved_next_action` is what actually enforces
+    /// this fallback for a NEWLY chosen action; this helper just has to agree with it for whichever
+    /// action is already current). Every other [`Action`] has no pool of its own yet (M5:
+    /// `Walk`/`Turn`/`Run` will) and is defensively mapped to [`Self::stay_pool`] too, though
+    /// nothing in this crate's dispatch table can make `current_action` anything other than `Stay`
+    /// or (a non-empty-`lazy_pool`) `Lazy`.
+    fn pool_for(&self, action: Action) -> &Arc<[Arc<Clip>]> {
+        match action {
+            Action::Lazy if !self.lazy_pool.is_empty() => &self.lazy_pool,
+            _ => &self.stay_pool,
+        }
+    }
+
+    /// Applies the module doc's "empty `Lazy` cell" fallback to a freshly [`idle::dispatch`]ed
+    /// action: `Lazy` with nothing in [`Self::lazy_pool`] becomes `Stay` instead, so
+    /// `current_action`/`current_clip` are always resolved against a pool that actually has that
+    /// clip in it.
+    fn resolved_next_action(&self, action: Action) -> Action {
+        if action == Action::Lazy && self.lazy_pool.is_empty() {
+            Action::Stay
+        } else {
+            action
+        }
+    }
+
+    /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc),
+    /// always from [`Action::Stay`] (the default idle action), and allocates its per-piece vertex
+    /// buffers. The first clip never blends: there is no previous pose to blend from
+    /// (`blend_duration: 0.0`, `previous_pose: None`).
+    fn create(device: &wgpu::Device, kind: &Kind, setup: IdleInstanceSetup) -> Self {
+        let IdleInstanceSetup { base, lazy_pool } = setup;
+        let mut rng = Lehmer::new(base.rng_seed);
+        let clip_count = u32::try_from(base.clip_pool.len()).unwrap_or(u32::MAX);
         let current_clip = rng.next_below(clip_count) as usize;
         // `time_seconds = 0.0`: only bone NAMES matter for a binding (module doc), so any pose
         // sampled from this clip resolves the identical binding.
-        let initial_pose = setup.clip_pool[current_clip].sample(0.0);
+        let initial_pose = base.clip_pool[current_clip].sample(0.0);
         let binding = kind.mesh.bind_to(&initial_pose);
         let deformed = DeformedMesh::for_mesh(&kind.mesh);
 
@@ -596,51 +697,81 @@ impl Instance {
             .collect();
 
         Self {
-            kind: setup.kind,
-            clip_pool: setup.clip_pool,
+            kind: base.kind,
+            stay_pool: base.clip_pool,
+            lazy_pool,
             rng,
+            current_action: Action::Stay,
             current_clip,
             clip_start_clock: 0.0,
+            last_dispatch_clock: 0.0,
             binding,
             deformed,
             previous_pose: None,
             blend_duration: 0.0,
-            position: Vec3::from(setup.position),
-            rotation: Quat::from_rotation_z(setup.facing_degrees.to_radians()),
+            position: Vec3::from(base.position),
+            rotation: Quat::from_rotation_z(base.facing_degrees.to_radians()),
             pieces,
         }
     }
 
     /// Advances this body's clip-switch/cross-fade state to `clock_seconds` (module doc), then
-    /// re-deforms and re-uploads it.
+    /// re-deforms and re-uploads it. Splits into two halves, per the module doc's "Idle dispatch"
+    /// section: the throttled half decides whether the current clip has finished and, if so, what
+    /// plays next (at most every [`idle::UPDATE_THROTTLE_SECONDS`], jittered per body); the
+    /// unthrottled half samples/blends/uploads the CURRENT pose every single call regardless, so a
+    /// still-playing clip always animates smoothly even between two dispatch checks.
     fn update(&mut self, queue: &wgpu::Queue, kind: &Kind, clock_seconds: f32) {
-        let clip_count = u32::try_from(self.clip_pool.len()).unwrap_or(u32::MAX);
-        let mut raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
-        let mut duration = self.clip_pool[self.current_clip].duration();
-        // `sub_44A000`: when the current clip finishes, freeze its last pose and draw a new one
-        // from the SAME pool uniformly at random (module doc). Bounded so a pathological
-        // (never-shipped) zero-duration clip cannot spin this into an infinite loop.
-        for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
-            if duration <= 0.0 || raw_time < duration {
-                break;
+        if clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
+            self.last_dispatch_clock = clock_seconds + idle::throttle_jitter_seconds(&mut self.rng);
+            // `sub_44A000`/`sub_443880`: when the current clip finishes, freeze its last pose and
+            // ask `crate::logic::idle::dispatch` what plays next (module doc). Bounded so a
+            // pathological (never-shipped) zero-duration clip, or a dispatch loop that never
+            // stabilizes, cannot spin this into an infinite loop.
+            for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
+                let pool = Arc::clone(self.pool_for(self.current_action));
+                let duration = pool[self.current_clip].duration();
+                let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+                if duration <= 0.0 || raw_time < duration {
+                    break;
+                }
+                let finished_pose = pool[self.current_clip].sample(duration);
+                let outcome = idle::dispatch(self.current_action, &mut self.rng);
+                let (next_action, blend_seconds) = match outcome {
+                    DispatchOutcome::Switch { action } => {
+                        let action = self.resolved_next_action(action);
+                        (action, idle::requested_blend_seconds(action))
+                    }
+                    DispatchOutcome::Reroll => {
+                        (self.current_action, idle::LOOP_REROLL_BLEND_SECONDS)
+                    }
+                    // Module doc: not reachable through this crate's dispatch table today (nothing
+                    // ever sets `current_action` to a combat action) -- kept as a real branch,
+                    // matching `crate::logic::idle::DispatchOutcome::Freeze`'s own doc, rather than
+                    // assumed unreachable, since M5 will make it reachable.
+                    DispatchOutcome::Freeze => break,
+                };
+                self.current_action = next_action;
+                let next_pool = Arc::clone(self.pool_for(next_action));
+                let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
+                self.current_clip = self.rng.next_below(clip_count) as usize;
+                // Advance the reference point by the finished clip's own (already-scaled)
+                // duration, converted back to the clock's own unscaled seconds, so `raw_time` above
+                // is recomputed against the NEW clip's start on the next loop iteration.
+                self.clip_start_clock += duration / DEFAULT_ANISPEED;
+                self.previous_pose = Some(finished_pose);
+                self.blend_duration = next_pool[self.current_clip].blend_duration(blend_seconds);
+                // A binding only stays valid for the clip it was resolved against (module doc) --
+                // the new clip may not share the outgoing one's exact bone list/order.
+                let rebind_pose = next_pool[self.current_clip].sample(0.0);
+                self.binding = kind.mesh.bind_to(&rebind_pose);
             }
-            let finished_pose = self.clip_pool[self.current_clip].sample(duration);
-            self.current_clip = self.rng.next_below(clip_count) as usize;
-            // Advance the reference point by the finished clip's own (already-scaled) duration,
-            // converted back to the clock's own unscaled seconds, so `raw_time` above is
-            // recomputed against the NEW clip's start on the next loop iteration.
-            self.clip_start_clock += duration / DEFAULT_ANISPEED;
-            self.previous_pose = Some(finished_pose);
-            self.blend_duration = self.clip_pool[self.current_clip].blend_duration(0.5);
-            // A binding only stays valid for the clip it was resolved against (module doc) -- the
-            // new clip may not share the outgoing one's exact bone list/order.
-            let rebind_pose = self.clip_pool[self.current_clip].sample(0.0);
-            self.binding = kind.mesh.bind_to(&rebind_pose);
-            raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
-            duration = self.clip_pool[self.current_clip].duration();
         }
+        let pool = self.pool_for(self.current_action);
+        let duration = pool[self.current_clip].duration();
+        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
         let time = raw_time.clamp(0.0, duration.max(0.0));
-        let pose = self.clip_pool[self.current_clip].sample(time);
+        let pose = pool[self.current_clip].sample(time);
         let final_pose = match &self.previous_pose {
             Some(previous) if self.blend_duration > 0.0 && raw_time < self.blend_duration => {
                 let weight = (raw_time / self.blend_duration).clamp(0.0, 1.0);
@@ -841,11 +972,103 @@ mod tests {
         Clip::from_skel(skel)
     }
 
+    /// A clip whose one bone (`"bone"`) sits at the fixed `(x, 0, 0)` for its whole NON-zero
+    /// `duration` (two identical-position keys, one at `t = 0` and one at `t = duration`) -- unlike
+    /// [`constant_position_clip`], this one DOES finish and dispatch (`Instance::update`'s loop
+    /// only ever breaks on `duration <= 0.0`, module doc), while still sampling to the same trivial
+    /// constant position throughout its whole life, so a test using it can reason about WHEN a
+    /// switch happens without also having to hand-compute a moving position at that instant.
+    fn finishing_clip(x: f32, duration: f32) -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "bone".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![
+                        PositionKey {
+                            time: 0.0,
+                            x,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        PositionKey {
+                            time: duration,
+                            x,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                    ],
+                },
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
+    /// A clip whose one bone (`"bone"`) moves in a straight line from `(0,0,0)` at `t=0` to
+    /// `(end_x,0,0)` at `t=duration` -- like [`moving_clip`] but with a caller-chosen, short
+    /// `duration` so a test can make it finish quickly without waiting out `moving_clip`'s own
+    /// 10-unit (5 real second) length.
+    fn moving_clip_of_duration(end_x: f32, duration: f32) -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "bone".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![
+                        PositionKey {
+                            time: 0.0,
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        PositionKey {
+                            time: duration,
+                            x: end_x,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                    ],
+                },
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
     /// Builds a one-kind, one-instance [`SkinPass`] over [`one_bone_one_vertex_mesh`], for the
     /// mutation-coverage tests below that only vary `clip_pool`/`position`/`facing_degrees`/
     /// `rng_seed`. Returns `None` (caller should skip) exactly like [`test_device`] itself.
     fn build_test_pass(
         clip_pool: Vec<Arc<Clip>>,
+        position: [f32; 3],
+        facing_degrees: f32,
+        rng_seed: u32,
+    ) -> Option<(wgpu::Queue, SkinPass)> {
+        let (queue, pass) =
+            build_test_pass_with_lazy(clip_pool, Vec::new(), position, facing_degrees, rng_seed)?;
+        Some((queue, pass))
+    }
+
+    /// Like [`build_test_pass`], but through [`SkinPass::create_with_idle_pools`] with an
+    /// explicit, possibly non-empty, `lazy_pool` -- for the idle-dispatch integration tests below.
+    fn build_test_pass_with_lazy(
+        stay_pool: Vec<Arc<Clip>>,
+        lazy_pool: Vec<Arc<Clip>>,
         position: [f32; 3],
         facing_degrees: f32,
         rng_seed: u32,
@@ -875,14 +1098,17 @@ mod tests {
                 alpha_test: None,
             }],
         }];
-        let instances = vec![SkinInstanceSetup {
-            kind: 0,
-            clip_pool: Arc::from(clip_pool),
-            position,
-            facing_degrees,
-            rng_seed,
+        let instances = vec![IdleInstanceSetup {
+            base: SkinInstanceSetup {
+                kind: 0,
+                clip_pool: Arc::from(stay_pool),
+                position,
+                facing_degrees,
+                rng_seed,
+            },
+            lazy_pool: Arc::from(lazy_pool),
         }];
-        let pass = SkinPass::create(
+        let pass = SkinPass::create_with_idle_pools(
             &device,
             &queue,
             SkinPassSetup {
@@ -975,15 +1201,20 @@ mod tests {
             .character_world_vertices(0)
             .next()
             .expect("one instance, one vertex");
-        // Hand-computed expectation (module doc's own numbers): the finished loop's last pose froze
-        // at bone position (20, 0, 0); the new loop resumed at raw_time=0.2 (scaled), sampling bone
-        // position (0.4, 0, 0); blend weight = 0.2 / 0.5 = 0.4, so the blended bone position is
-        // `20 * (1 - 0.4) + 0.4 * 0.4 = 12.16`. The fixture's fixed `(1, 0, 0)` bind offset (module
-        // doc) adds on top: `13.16`. An unblended read would instead land at `0.4 + 1 = 1.4`.
+        // Hand-computed expectation (module doc's own numbers): a single `update` jump from
+        // creation straight to `5.1` still clears the idle-dispatch throttle (`5.1 - 0.0 >=
+        // idle::UPDATE_THROTTLE_SECONDS`), so the switch still happens on this one call. The
+        // finished loop's last pose froze at bone position (20, 0, 0); `Stay`'s pool has only this
+        // one clip (a length-one pool, `lazy_pool` empty, so `dispatch`'s `Stay -> Lazy` roll always
+        // falls back to `Stay` too), so the SAME clip restarts: the new loop resumed at
+        // raw_time=0.2 (scaled), sampling bone position (0.4, 0, 0); blend weight = 0.2 / 0.9 =
+        // 2/9, so the blended bone position is `20 * (7/9) + 0.4 * (2/9) = 15.6444...`. The
+        // fixture's fixed `(1, 0, 0)` bind offset (module doc) adds on top: `16.6444...`. An
+        // unblended read would instead land at `0.4 + 1 = 1.4`.
         assert!(
-            (vertex.x - 13.16).abs() < 1e-2,
+            (vertex.x - 16.6444).abs() < 1e-2,
             "the cross-fade must still be blending in the previous clip's frozen pose at this \
-             instant: got {vertex:?}, expected x near 13.16 (an unblended `1.4` would mean the \
+             instant: got {vertex:?}, expected x near 16.6444 (an unblended `1.4` would mean the \
              cross-fade never ran)"
         );
     }
@@ -1129,6 +1360,157 @@ mod tests {
             "the fixture's one vertex deforms to (1, 0, 0) in local space at t=0, so its UPLOADED \
              world position must be exactly the body's placement offset by that -- dropping `+ \
              self.position` from `update` would leave this at (1, 0, 0) instead"
+        );
+    }
+
+    /// Mutation coverage (M4.9): a mutation that made [`Instance::create`] pick its very first clip
+    /// from `Action::Lazy` instead of `Action::Stay` (or that swapped which field
+    /// [`IdleInstanceSetup`] feeds into `stay_pool`/`lazy_pool`) would read the `Lazy` pool's
+    /// distinguishing position (`999`) here instead of `Stay`'s (`100`). Both pools are zero
+    /// duration (`constant_position_clip`), so nothing ever switches during this test -- it isolates
+    /// exactly which pool a fresh body starts on.
+    #[test]
+    fn a_fresh_body_defaults_to_the_stay_pool_not_lazy() {
+        let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
+        let lazy_pool = vec![Arc::new(constant_position_clip(999.0))];
+        let Some((queue, mut pass)) =
+            build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, 1)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 101.0).abs() < 1e-4,
+            "a fresh body must default to Action::Stay's pool (bone at x=100, +1 bind offset = \
+             101), not Lazy's (x=999): got {vertex:?}"
+        );
+    }
+
+    /// Mutation coverage (M4.9, task's "троттлинг 1/3с" requirement): a mutation that dropped
+    /// `Instance::update`'s throttle guard entirely (running the clip-finished check every frame,
+    /// M4.6's shape) would already have switched/restarted the clip by the SECOND assertion below,
+    /// changing the sampled position away from the frozen end-of-clip value this test expects.
+    ///
+    /// The fixture's `Stay` clip finishes (real time) at `0.1 / 2.0 = 0.05`s; `idle::
+    /// UPDATE_THROTTLE_SECONDS` is `~0.333`, so a call at `clock = 0.3` is well past the clip's own
+    /// end but still short of the FIRST time the throttle is even allowed to check for it (module
+    /// doc's "own throttle" section) -- the render must simply hold the clip's last frame, not
+    /// advance past it or restart.
+    #[test]
+    fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
+        // A MOVING clip, not a constant one (unlike `finishing_clip`/`constant_position_clip`):
+        // restarting it samples a visibly different position than freezing on its last frame does,
+        // which is exactly what lets this test tell "still frozen" apart from "silently switched"
+        // -- a clip that always resamples to the same constant value could not (a mutation dropping
+        // the throttle guard entirely still passed against a constant-position fixture, since
+        // freezing on it and restarting it look identical).
+        // `0.137` (not a round `0.1`): the throttle-catch-up loop below restarts this clip several
+        // times before the final assertion's `clock_seconds`, and a duration that evenly divides
+        // that clock would land the final restart EXACTLY on its own boundary (`raw_time == 0`,
+        // matching the frozen end value by coincidence, the same trap `sub_44AF50`'s real jitter
+        // exists to avoid at the population level -- module doc's "own throttle" section).
+        let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
+        let Some((queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        // Past the clip's own end (raw_time = 0.28 * 2.0 = 0.56 > duration 0.1) but the throttle
+        // has NEVER fired yet (0.28 - 0.0 = 0.28 < idle::UPDATE_THROTTLE_SECONDS): the render must
+        // hold the clip's LAST frame (bone x=100, +1 bind offset = 101), not restart it.
+        pass.update(&queue, 0.28);
+        let frozen = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (frozen.x - 101.0).abs() < 1e-3,
+            "a finished clip must freeze at its own last frame (bone x=100, +1 bind offset = 101) \
+             until the throttle allows a dispatch check: got {frozen:?}"
+        );
+
+        // Now past the throttle (0.9 - 0.0 = 0.9 >= idle::UPDATE_THROTTLE_SECONDS): the dispatch
+        // check finally runs (possibly several times, catching up on every cycle the clip
+        // completed while frozen -- module doc's `MAX_CLIP_SWITCHES_PER_UPDATE` bound), landing
+        // partway through a freshly restarted (and still cross-fading) clip rather than pinned to
+        // the frozen end value -- proving the freeze above was not simply a permanently stuck body.
+        pass.update(&queue, 0.9);
+        let after_dispatch = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (after_dispatch.x - frozen.x).abs() > 1.0,
+            "once the throttle allows it, the body must actually resume (a mid-cycle/blended \
+             position, not still pinned to the frozen {frozen:?}): got {after_dispatch:?}"
+        );
+    }
+
+    /// Integration coverage for the WIRING between [`Instance`] and `crate::logic::idle` (the
+    /// probability itself, and the impossibility of `Lazy -> Lazy`, are covered directly and
+    /// statistically in `crate::logic::idle`'s own tests): a body whose `Stay` clip finishes and
+    /// whose roll succeeds must actually start playing its DISTINCT `Lazy` pool. Mutation coverage:
+    /// a mutation that swapped `Action::Lazy`/`Action::Stay` in [`Instance::pool_for`], or that fed
+    /// `idle::dispatch` a stale `current_action`, would read the `Stay` pool's position (`0`) here
+    /// instead of `Lazy`'s (`500`).
+    #[test]
+    fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
+        // Finds a seed whose FIRST clip-finish roll succeeds -- mirrors exactly the three draws
+        // `Instance` itself makes before reaching that roll: one to pick the very first clip out of
+        // a length-one `Stay` pool (`Instance::create`'s own `rng.next_below(clip_count)`, always
+        // `0` here regardless of its value, so simulated with a throwaway draw of the same shape);
+        // one for the throttle firing's own jitter draw (`Instance::update`'s
+        // `idle::throttle_jitter_seconds` call, BEFORE the dispatch loop even starts); then
+        // `idle::dispatch`'s own `Stay -> Lazy` roll.
+        let seed = (1u32..10_000)
+            .find(|&seed| {
+                let mut rng = Lehmer::new(seed);
+                let _ = rng.next_below(1);
+                let _ = idle::throttle_jitter_seconds(&mut rng);
+                matches!(
+                    idle::dispatch(Action::Stay, &mut rng),
+                    DispatchOutcome::Switch {
+                        action: Action::Lazy
+                    }
+                )
+            })
+            .expect("~6.1% of seeds succeed; 10_000 seeds must contain at least one");
+
+        // Duration 0.1 (scaled): finishes in real time at 0.1 / 2.0 = 0.05s, well before the
+        // throttle even allows a check, so the actual switch happens on the FIRST call past
+        // `idle::UPDATE_THROTTLE_SECONDS`. Duration 2.0 (scaled) for `Lazy`: long enough that it has
+        // not ALSO finished (and dispatched back to `Stay`, `Lazy`'s own one-shot rule) by the time
+        // this test samples it.
+        let stay_pool = vec![Arc::new(finishing_clip(0.0, 0.1))];
+        let lazy_pool = vec![Arc::new(finishing_clip(500.0, 2.0))];
+        let Some((queue, mut pass)) =
+            build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        // Past the throttle (0.4 - 0.0 = 0.4 >= idle::UPDATE_THROTTLE_SECONDS): the Stay clip has
+        // long finished (raw_time = 0.8 > duration 0.1), so the dispatch check runs, rolls (this
+        // seed's guaranteed success), and switches to Lazy.
+        pass.update(&queue, 0.4);
+        // Comfortably past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`,
+        // capped by `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the
+        // UNCAPPED request of `0.9` applies directly): raw_time since the switch is
+        // `(0.7 - clip_start_after_switch) * 2.0`, comfortably over `0.9`, so the blend has fully
+        // settled on Lazy's own pose, not still averaging in Stay's frozen one.
+        pass.update(&queue, 0.7);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 501.0).abs() < 1e-2,
+            "a successful Stay -> Lazy roll must actually play the Lazy pool (bone x=500, +1 bind \
+             offset = 501), not remain on Stay's (x=0): got {vertex:?}"
         );
     }
 }
