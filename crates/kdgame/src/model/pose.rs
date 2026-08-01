@@ -63,10 +63,11 @@
 //! SLERP; position: LERP, both via the same [`sub_4B0B70`]-derived primitive keyframe sampling
 //! uses — the original does not appear to have a second interpolation routine, and reusing one
 //! avoids inventing new numerics for the untested claim that it differs).
-//! `blend_duration = min(requested, 0.9 * clip_length)`; a typical requested duration is `0.5`s,
-//! and character initialization requests `0`s (an instant cut). [`Pose::blend_from`] takes the
-//! weight of `self` (the new pose) as its second argument — get the argument order backwards and
-//! the character visibly snaps toward the *old* animation instead of easing into the new one.
+//! `blend_duration = min(requested, 0.9 * clip_length)` — [`Clip::blend_duration`] computes this
+//! cap ([`BLEND_DURATION_CAP_FRACTION`] is the `0.9`); a typical requested duration is `0.5`s, and
+//! character initialization requests `0`s (an instant cut). [`Pose::blend_from`] takes the weight
+//! of `self` (the new pose) as its second argument — get the argument order backwards and the
+//! character visibly snaps toward the *old* animation instead of easing into the new one.
 //!
 //! Bones present in the new pose but absent from the frozen previous one (case-insensitive name
 //! match — the shipped corpus has stray capitalization) blend at full new-pose weight: there is no
@@ -111,6 +112,10 @@ use super::skel::{PositionKey, RotationKey, Skel, Track};
 /// full in-game range is `0.5..=5.0`; this is only the value nothing else has touched yet.
 pub const DEFAULT_ANISPEED: f32 = 2.0;
 
+/// `sub_4566E0`'s blend-duration cap, as a fraction of the *new* clip's length: see
+/// [`Clip::blend_duration`].
+pub const BLEND_DURATION_CAP_FRACTION: f32 = 0.9;
+
 /// One bone's sampled transform: translation, rotation, and the bone matrix built from them in
 /// the row-vector/transpose convention the module doc's "Bone matrix convention" section pins.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,9 +144,15 @@ impl BonePose {
 
     /// Applies this bone's transform to a point given in the bone's local space, spelling out
     /// `sub_4567C0`'s literal row-vector formula (`out[c] = Σ_r local[r] * row_r[c] +
-    /// position[c]`) instead of leaning on `glam`'s column-vector multiplication convention at the
-    /// call site. Equivalent to `self.rotation.conjugate() * local + self.position` — rotating by
-    /// the quaternion's **conjugate**, not the quaternion itself; see the module doc for why.
+    /// position[c]`, with `row_r` from `sub_4B0EA0`'s quaternion assembly — see the module doc's
+    /// "Bone matrix convention" section) instead of leaning on `glam`'s column-vector
+    /// multiplication convention at the call site.
+    ///
+    /// For a **unit** `rotation` this happens to equal `rotation.conjugate() * local +
+    /// position` — but `rotation` is not always unit: [`slerp`]'s near-parallel fallback
+    /// deliberately returns an un-normalized quaternion (see the module doc), and that identity
+    /// silently diverges from the formula above once it isn't (up to ~0.19 for a `rotation` of
+    /// magnitude 0.97 measured while writing this). Don't substitute the identity for the formula.
     #[must_use]
     pub fn transform_point(&self, local: Vec3) -> Vec3 {
         self.matrix.transform_point3(local)
@@ -203,6 +214,12 @@ impl Pose {
 
     /// Finds a bone by name, case-insensitively — the shipped corpus has stray capitalization in
     /// otherwise-matching bone names across companion files.
+    ///
+    /// A clip's bone list is not guaranteed to have unique names: 21 of the 2461 shipped `.SKEL`
+    /// files repeat a name (case-insensitively) across two bones, e.g. two `Bip01 Tail1` entries
+    /// in `datavz/Animations/Anims/Vehicles/bb_*.SKEL`. This returns the index of the **first**
+    /// matching bone in the clip's file order; a duplicate past the first is only reachable
+    /// through its numeric [`Pose::bone`] index, never by name.
     #[must_use]
     pub fn index_of(&self, bone_name: &str) -> Option<usize> {
         self.names
@@ -303,6 +320,15 @@ impl Clip {
         }
     }
 
+    /// Caps a requested blend duration at `0.9 * self.duration()` (`sub_4566E0`, see the module
+    /// doc's "Blending" section) — a caller asking to blend for longer than that is instead given
+    /// as much of the new clip's length as it can spare. Returns `requested` unchanged whenever it
+    /// is already at or under the cap, including the common `0.0` "instant cut" request.
+    #[must_use]
+    pub fn blend_duration(&self, requested: f32) -> f32 {
+        requested.min(BLEND_DURATION_CAP_FRACTION * self.duration())
+    }
+
     /// Samples only the root track's *position* at `time_seconds` — root motion, per the module
     /// doc's "Root motion" section. The root track's rotation is never read anywhere in the
     /// decompiled image, so there is deliberately no `root_rotation`.
@@ -329,14 +355,38 @@ fn quat_from_disk(key: &RotationKey) -> Quat {
     Quat::from_xyzw(key.x, key.y, key.z, key.w)
 }
 
+/// Locates the two keys straddling an interior `time` and the fraction between them, for a
+/// `keys` slice already known (by both callers, before they get here) to have at least two
+/// entries with `first.time < time < last.time`.
+///
+/// The returned `span` (`keys[next].time - keys[prev].time`) is provably `> 0.0`, so callers don't
+/// need a zero-span fallback: `next` is `partition_point`'s first index whose key time is `>
+/// time` (by definition of the predicate `key.time <= time`), so `keys[next].time > time`; `prev =
+/// next - 1` is the last index whose key time is `<= time`, so `keys[prev].time <= time`. If
+/// `keys[prev].time` equalled `keys[next].time`, transitivity would force `keys[next].time <=
+/// time`, contradicting `keys[next].time > time` — so `keys[next].time` is strictly greater than
+/// `keys[prev].time`, regardless of whether some *other* pair of keys elsewhere in the track
+/// shares a timestamp.
+fn straddle<T>(keys: &[T], time: f32, time_of: impl Fn(&T) -> f32) -> (usize, usize, f32) {
+    let next = keys.partition_point(|key| time_of(key) <= time);
+    let prev = next - 1;
+    let fraction = (time - time_of(&keys[prev])) / (time_of(&keys[next]) - time_of(&keys[prev]));
+    (prev, next, fraction)
+}
+
 /// `sub_440100`/`KeyAnimation::getTranslation`: manual `upper_bound` + LERP, clamped at both ends,
 /// no looping. An empty track (not observed in the shipped corpus, but not assumed) samples to
-/// zero rather than panicking.
+/// zero rather than panicking; a `NaN` `time` (also not observed, but reachable if a caller's own
+/// `anispeed` math ever divides by zero upstream) clamps to the first key rather than underflowing
+/// [`straddle`]'s index arithmetic — `NaN <= x` and `NaN >= x` are both `false`, so neither
+/// end-of-track clamp below would otherwise catch it. `+-inf` don't need this: `+inf >= last.time`
+/// and `-inf <= first.time` are both `true`, so the existing clamps already handle them correctly
+/// (to the last and first key respectively).
 fn sample_position(keys: &[PositionKey], time: f32) -> Vec3 {
     let Some(first) = keys.first() else {
         return Vec3::ZERO;
     };
-    if keys.len() == 1 || time <= first.time {
+    if keys.len() == 1 || time.is_nan() || time <= first.time {
         return vec3_from_disk(first);
     }
     let last = keys.last().expect("checked non-empty above");
@@ -344,28 +394,19 @@ fn sample_position(keys: &[PositionKey], time: f32) -> Vec3 {
         return vec3_from_disk(last);
     }
 
-    let next_index = keys.partition_point(|key| key.time <= time);
-    let prev = &keys[next_index - 1];
-    let next = &keys[next_index];
-    let span = next.time - prev.time;
-    // Guards a division by zero for two keys that (validly, per the format) share a timestamp;
-    // not measured against the original, but the alternative is producing NaN out of a track that
-    // parsed cleanly.
-    let f = if span > 0.0 {
-        (time - prev.time) / span
-    } else {
-        0.0
-    };
-    vec3_from_disk(prev) * (1.0 - f) + vec3_from_disk(next) * f
+    let (prev, next, f) = straddle(keys, time, |key| key.time);
+    vec3_from_disk(&keys[prev]) * (1.0 - f) + vec3_from_disk(&keys[next]) * f
 }
 
 /// `sub_440010`/`KeyAnimation::getRotation`: manual `upper_bound` + SLERP via [`slerp`], clamped
-/// at both ends, no looping. An empty track samples to [`Quat::IDENTITY`] rather than panicking.
+/// at both ends, no looping. An empty track samples to [`Quat::IDENTITY`] rather than panicking; a
+/// `NaN` `time` clamps to the first key — see [`sample_position`]'s doc for why that clamp is
+/// needed at all.
 fn sample_rotation(keys: &[RotationKey], time: f32) -> Quat {
     let Some(first) = keys.first() else {
         return Quat::IDENTITY;
     };
-    if keys.len() == 1 || time <= first.time {
+    if keys.len() == 1 || time.is_nan() || time <= first.time {
         return quat_from_disk(first);
     }
     let last = keys.last().expect("checked non-empty above");
@@ -373,16 +414,8 @@ fn sample_rotation(keys: &[RotationKey], time: f32) -> Quat {
         return quat_from_disk(last);
     }
 
-    let next_index = keys.partition_point(|key| key.time <= time);
-    let prev = &keys[next_index - 1];
-    let next = &keys[next_index];
-    let span = next.time - prev.time;
-    let f = if span > 0.0 {
-        (time - prev.time) / span
-    } else {
-        0.0
-    };
-    slerp(quat_from_disk(prev), quat_from_disk(next), f)
+    let (prev, next, f) = straddle(keys, time, |key| key.time);
+    slerp(quat_from_disk(&keys[prev]), quat_from_disk(&keys[next]), f)
 }
 
 /// `sub_4B0B70`: the SLERP primitive shared by keyframe rotation sampling and clip blending (see
@@ -473,26 +506,56 @@ mod tests {
 
     // --- Bone matrix convention --------------------------------------------------------------
 
+    /// Independent transcription of `sub_4B0EA0`'s row formula (see the module doc's "Bone matrix
+    /// convention" section), typed fresh here rather than calling the production `bone_matrix` —
+    /// this is the oracle [`bone_matrix_applies_the_row_vector_formula_from_the_disassembly`]
+    /// checks against, not the quaternion-conjugate identity (which only agrees with this for a
+    /// *unit* quaternion; see [`BonePose::transform_point`]'s doc for why that identity isn't
+    /// trustworthy as an oracle in general).
+    fn disassembly_rows(q: Quat) -> (Vec3, Vec3, Vec3) {
+        let (x, y, z, w) = (q.x, q.y, q.z, q.w);
+        (
+            Vec3::new(
+                1.0 - 2.0 * (y * y + z * z),
+                2.0 * x * y - 2.0 * w * z,
+                2.0 * x * z + 2.0 * w * y,
+            ),
+            Vec3::new(
+                2.0 * x * y + 2.0 * w * z,
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * y * z - 2.0 * w * x,
+            ),
+            Vec3::new(
+                2.0 * x * z - 2.0 * w * y,
+                2.0 * y * z + 2.0 * w * x,
+                1.0 - 2.0 * (x * x + y * y),
+            ),
+        )
+    }
+
     #[test]
-    fn bone_matrix_applies_the_conjugate_rotation_row_vector_convention() {
-        // Same 90-degree-about-Z rotation, plus a translation, so both parts of the formula are
-        // exercised at once.
-        let half = std::f32::consts::FRAC_PI_4;
-        let rotation = Quat::from_xyzw(0.0, 0.0, half.sin(), half.cos());
+    fn bone_matrix_applies_the_row_vector_formula_from_the_disassembly() {
+        // A generic-axis rotation (not axis-aligned) and a point with three distinct nonzero
+        // components: every one of `row0`/`row1`/`row2` contributes a distinguishable amount to
+        // the result, so a row swap or a single flipped sign in any row changes the answer. (A
+        // Z-axis rotation applied to `(1, 0, 0)`, tried first, only ever exercises `row0`.)
+        let rotation = Quat::from_axis_angle(Vec3::new(1.0, 2.0, 3.0).normalize(), 1.1);
         let position = Vec3::new(1.0, 2.0, 3.0);
         let bone = BonePose::new(position, rotation);
+        let local = Vec3::new(2.0, -3.0, 5.0);
 
-        let local = Vec3::new(1.0, 0.0, 0.0);
-        let expected = position + rotation.conjugate() * local;
-        let wrong_naive = position + rotation * local;
+        let (row0, row1, row2) = disassembly_rows(rotation);
+        let expected = local.x * row0 + local.y * row1 + local.z * row2 + position;
 
         let got = bone.transform_point(local);
         assert!(
-            got.distance(expected) < 1.0e-5,
-            "expected the conjugate-rotation reading {expected:?}, got {got:?}"
+            got.distance(expected) < 1.0e-4,
+            "expected the disassembled row-vector formula's result {expected:?}, got {got:?}"
         );
-        // The two candidate readings must actually disagree here, or this test would pass no
-        // matter which convention `transform_point` used.
+
+        // Sanity check that this fixture would actually catch the naive (non-transposed)
+        // reading, so a passing assertion above means something.
+        let wrong_naive = position + rotation * local;
         assert!(expected.distance(wrong_naive) > 0.5);
     }
 
@@ -534,6 +597,25 @@ mod tests {
         assert_eq!(sample_position(&[], 0.0), Vec3::ZERO);
     }
 
+    #[test]
+    fn a_nan_position_time_clamps_to_the_first_key_without_panicking() {
+        // `NaN` fails *both* `time <= first.time` and `time >= last.time` (every `NaN`
+        // comparison is `false`), so without an explicit guard it falls through to `straddle`
+        // and underflows `next - 1` there, since `partition_point` returns `0` when nothing
+        // satisfies its predicate. `+-inf` don't need the same guard: `+inf >= last.time` and
+        // `-inf <= first.time` are both `true`, so the existing end clamps already catch them.
+        let keys = vec![key_pos(1.0, 10.0, 0.0, 0.0), key_pos(2.0, 20.0, 0.0, 0.0)];
+        assert_eq!(sample_position(&keys, f32::NAN), Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(
+            sample_position(&keys, f32::NEG_INFINITY),
+            Vec3::new(10.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            sample_position(&keys, f32::INFINITY),
+            Vec3::new(20.0, 0.0, 0.0)
+        );
+    }
+
     // --- Rotation sampling: shortest-arc flip + SLERP + un-normalized fallback ----------------
 
     #[test]
@@ -568,6 +650,44 @@ mod tests {
     }
 
     #[test]
+    fn slerp_threshold_switches_between_unnormalized_fallback_and_true_slerp() {
+        // Unit quaternions' straight-line (fallback) LERP is a chord strictly inside the unit
+        // sphere for any two *different* rotations, while the true trigonometric SLERP stays on
+        // it analytically -- so the resulting length, not the weight formula, is what tells the
+        // two branches apart at a `dot` this close to `1.0`.
+        let identity = Quat::IDENTITY;
+
+        // dot = cos(angle / 2); solving for `angle` places `dot` just inside the `1e-3` cutoff
+        // (`1.0 - dot == 5e-4`).
+        let inside = Quat::from_axis_angle(Vec3::Z, 2.0 * 0.9995_f32.acos());
+        assert!(
+            (identity.dot(inside) - 0.9995).abs() < 1.0e-4,
+            "fixture drifted: dot = {}",
+            identity.dot(inside)
+        );
+        let inside_result = slerp(identity, inside, 0.5);
+        assert!(
+            (inside_result.length() - 1.0).abs() > 5.0e-5,
+            "expected the un-normalized fallback (measurably non-unit length), got length {}",
+            inside_result.length()
+        );
+
+        // dot = 0.998, just outside the cutoff (`1.0 - dot == 2e-3`).
+        let outside = Quat::from_axis_angle(Vec3::Z, 2.0 * 0.998_f32.acos());
+        assert!(
+            (identity.dot(outside) - 0.998).abs() < 1.0e-4,
+            "fixture drifted: dot = {}",
+            identity.dot(outside)
+        );
+        let outside_result = slerp(identity, outside, 0.5);
+        assert!(
+            (outside_result.length() - 1.0).abs() < 1.0e-5,
+            "expected the true SLERP (unit length), got length {}",
+            outside_result.length()
+        );
+    }
+
+    #[test]
     fn rotation_between_two_keys_slerps() {
         let q0 = Quat::IDENTITY;
         let q1 = Quat::from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_2);
@@ -583,6 +703,14 @@ mod tests {
     #[test]
     fn an_empty_rotation_track_samples_to_identity_without_panicking() {
         assert_eq!(sample_rotation(&[], 0.0), Quat::IDENTITY);
+    }
+
+    #[test]
+    fn a_nan_rotation_time_clamps_to_the_first_key_without_panicking() {
+        let q0 = Quat::from_axis_angle(Vec3::Z, 0.4);
+        let q1 = Quat::from_axis_angle(Vec3::Z, 1.2);
+        let keys = vec![key_rot(1.0, q0), key_rot(2.0, q1)];
+        assert_eq!(sample_rotation(&keys, f32::NAN), q0);
     }
 
     // --- Independent rotation/position key counts --------------------------------------------
@@ -626,6 +754,38 @@ mod tests {
         assert_eq!(clip.duration(), 20.0);
     }
 
+    // --- Blend duration cap ----------------------------------------------------------------
+
+    #[test]
+    fn blend_duration_returns_the_request_unchanged_when_already_under_the_cap() {
+        let skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(10.0, Quat::IDENTITY)],
+                position: vec![],
+            },
+        );
+        let clip = Clip::from_skel(skel);
+        assert_eq!(clip.duration(), 10.0);
+        // 0.5s is well under 0.9 * 10.0 == 9.0.
+        assert_eq!(clip.blend_duration(0.5), 0.5);
+        // The character-initialization "instant cut" case.
+        assert_eq!(clip.blend_duration(0.0), 0.0);
+    }
+
+    #[test]
+    fn blend_duration_caps_at_ninety_percent_of_the_clip_length() {
+        let skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(10.0, Quat::IDENTITY)],
+                position: vec![],
+            },
+        );
+        let clip = Clip::from_skel(skel);
+        assert_eq!(clip.blend_duration(20.0), 9.0);
+    }
+
     // --- Root motion is position-only ---------------------------------------------------------
 
     #[test]
@@ -640,6 +800,33 @@ mod tests {
         };
         let clip = Clip::from_skel(skel);
         assert_eq!(clip.root_offset(0.0), Vec3::new(1.0, 2.0, 3.0));
+        // The root track carries no bones of its own.
+        assert_eq!(clip.bone_names().count(), 0);
+    }
+
+    #[test]
+    fn the_root_track_never_becomes_an_extra_bone_in_the_sampled_pose() {
+        // A root track with values that would be obviously wrong if it ever leaked into the
+        // bone list, alongside one real named bone -- so a "root becomes bone N+1" mutation
+        // changes both the bone count *and* what ends up at index 0.
+        let skel = Skel {
+            version: 0x8001,
+            root: Track {
+                rotation: vec![key_rot(0.0, Quat::from_axis_angle(Vec3::Z, 1.0))],
+                position: vec![key_pos(0.0, 100.0, 200.0, 300.0)],
+            },
+            bones: vec![Bone {
+                name: "only_named_bone".to_owned(),
+                track: Track {
+                    rotation: vec![key_rot(0.0, Quat::IDENTITY)],
+                    position: vec![key_pos(0.0, 1.0, 2.0, 3.0)],
+                },
+            }],
+        };
+        let clip = Clip::from_skel(skel);
+        assert_eq!(clip.bone_names().count(), 1);
+        let pose = clip.sample(0.0);
+        assert_eq!(pose.bone(0).position, Vec3::new(1.0, 2.0, 3.0));
     }
 
     // --- Bone name lookup ------------------------------------------------------------------
@@ -652,6 +839,30 @@ mod tests {
         assert_eq!(pose.index_of("bip01 head"), Some(0));
         assert_eq!(pose.index_of("BIP01 HEAD"), Some(0));
         assert_eq!(pose.index_of("nonexistent"), None);
+    }
+
+    #[test]
+    fn index_of_a_duplicate_name_returns_the_first_matching_bone() {
+        // 21 of the 2461 shipped `.SKEL` files repeat a bone name (case-insensitively) --
+        // see `Pose::index_of`'s doc. `Skel` itself doesn't forbid it, so this builds one
+        // directly rather than needing a real duplicate-name file on disk.
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![
+                Bone {
+                    name: "Bip01 Tail1".to_owned(),
+                    track: Track::default(),
+                },
+                Bone {
+                    name: "bip01 tail1".to_owned(),
+                    track: Track::default(),
+                },
+            ],
+        };
+        let clip = Clip::from_skel(skel);
+        let pose = clip.sample(0.0);
+        assert_eq!(pose.index_of("BIP01 TAIL1"), Some(0));
     }
 
     // --- Blending ------------------------------------------------------------------------------
@@ -726,5 +937,49 @@ mod tests {
 
         let blended = new_pose.blend_from(&previous_pose, 0.0);
         assert_eq!(blended.bone(0).position, new_pose.bone(0).position);
+    }
+
+    #[test]
+    fn blend_from_slerps_between_two_distinct_nontrivial_rotations() {
+        // Two rotations about *different* axes, and a weight away from both `0.0`/`1.0`/`0.5`:
+        // `Quat::IDENTITY` or an empty rotation track (used by every other blend test above)
+        // would survive a swapped slerp argument order, a `weight`/`1.0 - weight` mixup, or
+        // "just return the new rotation outright" -- this fixture doesn't.
+        let q_previous = Quat::from_axis_angle(Vec3::Z, 0.2);
+        let q_new = Quat::from_axis_angle(Vec3::Y, 1.3);
+        let previous_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(0.0, q_previous)],
+                position: vec![],
+            },
+        );
+        let new_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(0.0, q_new)],
+                position: vec![],
+            },
+        );
+        let previous_pose = Clip::from_skel(previous_skel).sample(0.0);
+        let new_pose = Clip::from_skel(new_skel).sample(0.0);
+
+        let weight_of_new = 0.3;
+        let blended = new_pose.blend_from(&previous_pose, weight_of_new);
+
+        let expected = slerp(q_previous, q_new, weight_of_new);
+        // The fixture must actually be asymmetric, or a swapped argument order would agree with
+        // it by accident.
+        let swapped_arguments = slerp(q_new, q_previous, weight_of_new);
+        assert!(
+            expected.angle_between(swapped_arguments) > 0.05,
+            "fixture isn't discriminating: swapped-argument slerp agrees with the expected one"
+        );
+
+        assert!(
+            blended.bone(0).rotation.angle_between(expected) < 1.0e-4,
+            "expected slerp(previous, new, weight_of_new) == {expected:?}, got {:?}",
+            blended.bone(0).rotation
+        );
     }
 }

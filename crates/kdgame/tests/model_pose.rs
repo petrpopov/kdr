@@ -11,10 +11,13 @@
 //! `items/Bone.SKEL`, `vehicles/train_stay_01.SKEL`) carry exactly one rotation key and one
 //! position key per track, all timestamped `0.0` — genuinely static single-pose "clips" (idle
 //! props, parked vehicles), not truncated or corrupt data. `Clip::duration` reports `0.0` for
-//! these, which is correct, not a bug to work around.
+//! these, which is correct, not a bug to work around. The sweep below pins that count at exactly
+//! `28`, not just `>= 0`, so a regression that made *more* clips report zero duration (e.g. a
+//! `track_max_time` that stopped reading one of the two key arrays) wouldn't quietly slip by.
 
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::Skel;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const DEFAULT_DATA_UNPACKED: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked";
@@ -22,6 +25,10 @@ const DEFAULT_DATA_UNPACKED: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/D
 /// Same measured total as `tests/model_skel.rs`: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294).
 const SHIPPED_SKEL_FILES: usize = 2461;
+
+/// Measured while pinning `Clip::duration`'s "genuinely static single-pose clip" behavior — see
+/// this file's module doc.
+const SHIPPED_ZERO_DURATION_CLIPS: usize = 28;
 
 fn data_unpacked_dir() -> PathBuf {
     std::env::var_os("KDR_DATA_UNPACKED")
@@ -67,6 +74,7 @@ fn every_shipped_clip_samples_finitely_across_its_whole_time_range() {
     assert_eq!(files.len(), SHIPPED_SKEL_FILES);
 
     let mut failures: Vec<String> = Vec::new();
+    let mut zero_duration_clips = 0usize;
     for path in &files {
         let name = path
             .file_stem()
@@ -90,6 +98,9 @@ fn every_shipped_clip_samples_finitely_across_its_whole_time_range() {
                 path.display()
             ));
             continue;
+        }
+        if duration == 0.0 {
+            zero_duration_clips += 1;
         }
 
         // Before the first key, several points spanning the clip, exactly at the end, and past
@@ -142,6 +153,11 @@ fn every_shipped_clip_samples_finitely_across_its_whole_time_range() {
         files.len(),
         failures.join("\n")
     );
+    assert_eq!(
+        zero_duration_clips, SHIPPED_ZERO_DURATION_CLIPS,
+        "expected exactly {SHIPPED_ZERO_DURATION_CLIPS} genuinely static single-pose clips \
+         (see this file's module doc), found {zero_duration_clips}"
+    );
 }
 
 #[test]
@@ -150,6 +166,12 @@ fn bone_names_round_trip_through_pose_index_of() {
     // reports must be findable in its own freshly sampled pose, confirming `Clip::bone_names`'
     // order and `Pose::index_of`'s case-insensitive lookup agree for real shipped data, not just
     // the synthetic fixtures in `pose.rs`'s own unit tests.
+    //
+    // 21 of the 2461 shipped files repeat a bone name (case-insensitively) across two bones --
+    // see `Pose::index_of`'s doc. This picks whichever file happens to sort first, so it must
+    // tolerate landing on one of those 21: the expected index for each name is computed as its
+    // *first* case-insensitive occurrence (matching `index_of`'s documented behavior), not
+    // blindly as that name's own position in `Clip::bone_names`' order.
     let files = skel_files();
     let Some(path) = files.into_iter().find(|path| {
         let bytes = std::fs::read(path).unwrap_or_default();
@@ -172,11 +194,20 @@ fn bone_names_round_trip_through_pose_index_of() {
     let clip = Clip::from_skel(skel);
     let pose = clip.sample(0.0);
 
-    for (expected_index, bone_name) in clip.bone_names().enumerate() {
+    let mut first_index_by_lowercase_name: HashMap<String, usize> = HashMap::new();
+    for (index, bone_name) in clip.bone_names().enumerate() {
+        first_index_by_lowercase_name
+            .entry(bone_name.to_ascii_lowercase())
+            .or_insert(index);
+    }
+
+    for bone_name in clip.bone_names() {
+        let expected_index = first_index_by_lowercase_name[&bone_name.to_ascii_lowercase()];
         assert_eq!(
             pose.index_of(bone_name),
             Some(expected_index),
-            "bone {bone_name:?} did not round-trip through Pose::index_of"
+            "bone {bone_name:?} did not round-trip through Pose::index_of to its first \
+             case-insensitive occurrence"
         );
     }
 }
