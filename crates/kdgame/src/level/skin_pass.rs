@@ -342,6 +342,37 @@ impl SkinPass {
         (self.instances.len(), vertices, indices)
     }
 
+    /// How many bodies this pass is animating. `level/shadow_pass.rs` iterates `0..character_count()`
+    /// to walk the SAME index space `Self::update` just populated, without needing its own copy of
+    /// the population list.
+    #[must_use]
+    pub fn character_count(&self) -> usize {
+        self.instances.len()
+    }
+
+    /// World-space vertex positions of body `index`'s CURRENT pose, across every piece, in
+    /// [`Instance::update`]'s own append order (piece 0's vertices, then piece 1's, ...).
+    ///
+    /// This exists for `level/shadow_pass.rs`'s own silhouette bound (`sub_451F10`): a shadow's
+    /// world-space footprint needs the SAME per-frame deformed positions [`Self::update`] already
+    /// computed and uploaded, so the shadow pass reads them back here rather than deforming the
+    /// body's mesh a second time from its clip/pose state (which `Instance`/`InstancePiece` do not
+    /// expose at all -- only this module drives a body's clip playback). [`SkinVertex::position`]
+    /// is already documented to be world space (rotation and placement both already applied), so no
+    /// further transform is needed here.
+    ///
+    /// # Panics
+    /// If `index >= self.character_count()`. Every caller in this crate drives this with
+    /// `0..character_count()`, so this is a programming-error guard, not a data-path condition.
+    pub fn character_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
+        self.instances[index].pieces.iter().flat_map(|piece| {
+            piece
+                .vertices
+                .iter()
+                .map(|vertex| Vec3::from(vertex.position))
+        })
+    }
+
     /// Advances every body's clip-switch/cross-fade state to `clock_seconds`, re-deforms it, and
     /// uploads the result.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {

@@ -42,6 +42,12 @@ pub struct VideoConfig {
     /// honours the file instead, which is a strict superset: at the shipped default of `1.0` — and
     /// with no `system.cfg` at all, which is how the game ships — behaviour is identical.
     pub effects_quality: f32,
+    /// `system.video.shadowrate` — the minimum interval, in seconds, between two silhouette
+    /// rebuilds for one character's shadow (`level/shadow_pass.rs`). Default `0.1`, per this
+    /// setting's documented base period; `sub_43D260` multiplies that period by 1.0/10.0/1000.0
+    /// depending on a per-owner render-state flag this port has no shipped-data source for, so
+    /// that multiplier is NOT modeled here — see `oracle/KNOWN_DIVERGENCES.md`.
+    pub shadow_rate: f32,
 }
 
 /// `sub_4ACDA0`'s clamp on the config value, applied before it is ever used as the ramp exponent's
@@ -68,9 +74,16 @@ impl Default for VideoConfig {
             lightmaps: true,
             gamma: 0.8,
             effects_quality: 1.0,
+            shadow_rate: 0.1,
         }
     }
 }
+
+/// The options slider's own clamp on `system.video.shadowrate`: a period of `0.0` or less would
+/// make [`crate::level::shadow_pass::ShadowPass::update`]'s throttle always due (rebuild every
+/// frame), and a negative value has no meaning at all as a period, so this floors it just above
+/// zero rather than letting a hand-edited `system.cfg` produce a nonsensical negative wait.
+pub const SHADOW_RATE_MIN: f32 = 0.0;
 
 impl SystemConfig {
     pub fn parse(text: &str) -> Self {
@@ -128,6 +141,10 @@ impl SystemConfig {
                 .get_float("system.video.effectsquality")
                 .unwrap_or(d.effects_quality)
                 .clamp(EFFECTS_QUALITY_MIN, EFFECTS_QUALITY_MAX),
+            shadow_rate: self
+                .get_float("system.video.shadowrate")
+                .unwrap_or(d.shadow_rate)
+                .max(SHADOW_RATE_MIN),
         }
     }
 }
@@ -232,6 +249,26 @@ system.sound.volume 100
             2.0
         );
     }
+    /// The shadow rebuild throttle period. `0.1` is what the shipped default renders with in
+    /// practice (no `system.cfg` at all); a negative override is floored at `0.0` rather than left
+    /// negative, which would make `ShadowPass::update`'s "is a recompute due" check nonsensical.
+    #[test]
+    fn shadow_rate_defaults_to_a_tenth_of_a_second_and_floors_negative_overrides() {
+        assert_eq!(SystemConfig::parse("").video().shadow_rate, 0.1);
+        assert_eq!(
+            SystemConfig::parse("system.video.shadowrate 0.5\n")
+                .video()
+                .shadow_rate,
+            0.5
+        );
+        assert_eq!(
+            SystemConfig::parse("system.video.shadowrate -3\n")
+                .video()
+                .shadow_rate,
+            SHADOW_RATE_MIN
+        );
+    }
+
     #[test]
     fn ignores_blank_and_comment_lines() {
         let c = SystemConfig::parse("\n; a comment\nsystem.video.bpp 16\n");

@@ -1190,3 +1190,63 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
 - **`Assets::environment_shader_bytes` now delegates to `Assets::asset_bytes`** (both were the
   exact same `read_logical` call under two names); kept as a separate named method since callers
   reach for it under a different mental model (a shader path vs. arbitrary character data).
+
+## M4.7 — character shadows (`level/shadow_pass.rs`)
+
+Every placed body now casts a shadow. Recon: `sub_450F50`/`sub_43CF30` (which of `SimpleShadow`/
+`ComplexShadow` an owner builds), `sub_451F10` (the silhouette bound), `sub_43D2E0` (the
+light-perpendicular basis), `sub_451990` (light direction, empty-list fallback), `sub_451BB0`
+(opacity, empty-list fallback), `sub_43D260` (rebuild throttle). Two deliberate scope cuts, plus
+one recon fact worth flagging on its own:
+
+- **`ComplexShadow` is not implemented, even though it is the shipped default.**
+  `system.video.shadowquality`'s shipped default is `6`, which selects `ComplexShadow` — the branch
+  that RASTERIZES the projected silhouette into a dynamic texture every rebuild (even-odd fill,
+  alpha `0xAF` modulated by the vertex alpha) rather than sampling a fixed sprite.
+  `SimpleShadow`/`textures.sys/simpleshadow.tga` is only what the original draws at
+  `shadowquality == 1`. This port always draws the `SimpleShadow` branch regardless of any quality
+  setting — a genuine fidelity gap (silhouette shape vs. a fixed radial-gradient blob sized to the
+  silhouette's bounding rectangle), not merely a missing quality tier. Building a dynamic
+  even-odd-fill rasterizer was judged out of scope for landing shadows at all; revisit if the
+  simple-blob shape becomes a visible problem on an actual capture.
+- **Geometry is a flat quad in the ground plane, not the original's own (unresolved) vertex
+  source.** `sub_450F50` gets its shadow's world-space vertices from an indirect call through
+  `mgr->vt[17]`, a vtable slot with no RTTI name recon could resolve to a real class or method —
+  UNRESOLVED, not merely unread. Given the projection math (`sub_451F10`) measures a bound
+  perpendicular to the light direction, that call almost certainly returns a decal clipped against
+  the actual ground polygons under the owner, tilted into the light-perpendicular plane, not a
+  ground-flat rectangle. This port instead places a flat quad at the owner's own hex height
+  (`PlacedCharacterInstance::position.z`, established by `skin_pass.rs`'s own doc to be exactly the
+  owner's feet height in world space) — the quad's SIZE comes from the real `sub_451F10`
+  projection, and its edge directions come from those same light-basis axes projected onto the
+  horizontal plane (`shadow_pass.rs`'s `ground_axes`) so it stays flat instead of tilting out of the
+  ground plane. On the mostly-flat hex ground this reads the same; on a slope, a stairway, or a
+  raised platform it will not — the quad will float above or sink below the actual ground surface
+  there, and will never wrap around a step the way a real ground-clipped decal would.
+- **The `sub_43D260` shadow-rebuild-rate multiplier (×10 / ×1000 depending on an owner render-state
+  flag) is not modeled.** Only the BASE period (`system.video.shadowrate`, default `0.1` s,
+  `VideoConfig::shadow_rate`) is reproduced (`ShadowPass::update`'s throttle). The flag `sub_43D260`
+  reads (`this+24`'s `+344` field, bits `&3` / `&0x80`) has no shipped-data source this pass
+  resolved, so every shadow rebuilds on the same fixed `0.1` s cadence regardless of whatever that
+  flag would have selected on a given owner in the original.
+- **Light direction and shadow opacity are the engine's own EMPTY-LIST FALLBACK, not this port's
+  invention, and this is a corpus fact, not an assumption.** `sub_451990`/`sub_451BB0` both walk the
+  same global light list (`dword_70C560`) and only reach their fallback branch when it is empty;
+  measured directly (prior M-series recon, restated here since this milestone depends on it): no
+  node on any of the 32 shipped maps carries a property literally named `light` (the `light(A,B)`
+  strings seen in `.mllev` are a DIFFERENT property, `Effect`, and are inert), so the list is always
+  empty and the fallback ALWAYS runs. `LIGHT_DIR = normalize(0.7, 0.7, -1.0)` and
+  `SHADOW_ALPHA = 0.95` (`0.94999999` in the disassembly, bit-identical to `0.95` at `f32`
+  precision) are read directly off the disassembly rather than Hex-Rays's pseudocode, since this
+  binary's decompiler has already been caught misreading float immediates three times elsewhere in
+  this project (`level/halo.rs`'s `SIZE_SCALE`, `2.199` vs. the wrong `3.638` reading, is the prior
+  case). See `shadow_pass.rs`'s own module doc for the exact instruction sequence this was read
+  from.
+- **Small incidental additions outside `shadow_pass.rs` itself, both minimal and additive:**
+  `SkinPass::character_count`/`character_world_vertices` (`level/skin_pass.rs`) expose the
+  ALREADY-deformed, already-world-space per-body vertex positions `SkinPass::update` computes every
+  frame, so the shadow pass can measure a silhouette bound against the CURRENT pose without
+  deforming the same mesh a second time from its clip/pose state (which nothing outside
+  `skin_pass.rs` otherwise has access to); and `VideoConfig::shadow_rate`
+  (`core/config.rs`) reads `system.video.shadowrate` the same way its `lightmaps`/`gamma`/
+  `effects_quality` neighbors already do.

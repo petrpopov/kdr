@@ -8,7 +8,7 @@ use super::effect_table::EffectTable;
 use super::gpu::{
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
     HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel,
-    StageInput, StageTextureInput,
+    ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::halo::{HaloCollection, HaloInstance};
 use super::particles::ParticleSystem;
@@ -349,6 +349,7 @@ impl GameScene {
         let mut halo_summary = "none".to_owned();
         let mut particle_summary = "none".to_owned();
         let mut character_summary = "none".to_owned();
+        let mut shadow_summary = "none".to_owned();
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
                 lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
@@ -432,11 +433,29 @@ impl GameScene {
             let population =
                 load_population(&assets, level_name, grid, effective_phase, &mut diagnostics);
             character_summary = population.summary;
-            if !population.characters.is_empty() {
+            let placed_anyone = !population.characters.is_empty();
+            if placed_anyone {
                 assembly.prepared = assembly
                     .prepared
                     .with_characters(population.kinds, population.characters)
                     .map_err(GameLoadError::Prepare)?;
+            }
+            // Character shadows (`level/shadow_pass.rs`): only worth resolving at all when there is
+            // a population to cast one -- an empty `population.characters` (no grid entries
+            // resolved, or a level whose whole roster failed to load) leaves nothing for
+            // `with_character_shadows` to attach to, so this stays "none" rather than resolving a
+            // material and texture nobody will ever draw with.
+            if placed_anyone {
+                match resolve_shadow_material(&assets, video_config.shadow_rate, &mut diagnostics) {
+                    Some(material) => {
+                        shadow_summary = format!("simple(rate={}s)", material.shadow_rate);
+                        assembly.prepared = assembly
+                            .prepared
+                            .with_character_shadows(material)
+                            .map_err(GameLoadError::Prepare)?;
+                    }
+                    None => shadow_summary = "unresolved".to_owned(),
+                }
             }
         }
         // The original pass/object/light/effect/sound consumers are inactive in M2, but their
@@ -470,7 +489,7 @@ impl GameScene {
             );
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} character={character_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
+            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} character={character_summary} shadow={shadow_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -1402,6 +1421,64 @@ fn resolve_effect_material(
 /// Where the halo and particle materials live. Not a per-level `.shader`: effect sprites are
 /// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
 const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
+
+/// Where `person_simple_shadow`/`person_complex_shadow` live (`level/shadow_pass.rs`'s module doc).
+/// Engine-wide content like [`EFFECT_SHADER_PATH`]/[`UNITS_SHADER_PATH`], not a per-level `.shader`.
+const SHADOW_SHADER_PATH: &str = "shaders.sys/shaders.shader";
+
+/// `SimpleShadow`'s sprite (`level/shadow_pass.rs`'s module doc): a pre-baked radial alpha gradient,
+/// supplied by CODE rather than by the material's own (placeholder `map _absent_`) stage.
+const SHADOW_TEXTURE_PATH: &str = "textures.sys/simpleshadow.tga";
+
+/// Resolves the `person_simple_shadow` material this port always draws (`level/shadow_pass.rs`'s
+/// module doc item 1: `ComplexShadow` is not modeled, regardless of `system.video.shadowquality`).
+/// `None` -- with a diagnostic -- when the shader file, the material definition, or the sprite
+/// texture do not resolve; a level's population then simply renders with no shadows, the same
+/// tolerant contract [`resolve_effect_material`] already has for halos/particles.
+fn resolve_shadow_material(
+    assets: &Assets,
+    shadow_rate: f32,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<ShadowMaterial> {
+    let bytes = match assets.environment_shader_bytes(SHADOW_SHADER_PATH) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!("no shadows: {SHADOW_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+    let shader = match ShaderFile::parse_bytes(&bytes) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!("no shadows: {SHADOW_SHADER_PATH}: {error}"));
+            return None;
+        }
+    };
+    const MATERIAL_NAME: &str = "person_simple_shadow";
+    let Some(definition) = shader.definition(MATERIAL_NAME) else {
+        diagnostics.insert(format!(
+            "no shadows: material {MATERIAL_NAME:?} missing from {SHADOW_SHADER_PATH}"
+        ));
+        return None;
+    };
+    // Deliberately NOT `definition.base_material()`: the shipped stage's own texture is the
+    // placeholder `_absent_` (`level/shadow_pass.rs`'s module doc) -- only the blend/alpha-test
+    // state is read off the material here, and the real sprite is loaded separately below.
+    let state = definition.material_state();
+    match assets.texture_rgba(SHADOW_TEXTURE_PATH) {
+        Ok(texture) => Some(ShadowMaterial {
+            texture,
+            blend: state.blend,
+            shadow_rate,
+        }),
+        Err(error) => {
+            diagnostics.insert(format!(
+                "no shadows: sprite {SHADOW_TEXTURE_PATH:?}: {error}"
+            ));
+            None
+        }
+    }
+}
 
 /// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
 /// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for

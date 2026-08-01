@@ -16,6 +16,7 @@ use super::particles::ParticleSystem;
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
+use super::shadow_pass::{ShadowPass, ShadowPassSetup};
 use super::skin_pass::{
     SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
 };
@@ -324,6 +325,12 @@ pub struct PreparedLevel {
     /// (`crate::logic::spawn_runtime::populate`, see `crate::level::scene::load_population`).
     /// Empty under the same conditions as [`Self::character_kinds`].
     pub characters: Arc<[PlacedCharacterInstance]>,
+    /// The `person_simple_shadow` material (`Shaders.sys/shaders.shader`) every placed character's
+    /// shadow draws with (`level/shadow_pass.rs`). Like [`Self::halo_material`], `None` whenever
+    /// there is nothing to attach it to (an empty [`Self::characters`]) or the material/texture did
+    /// not resolve -- a level then renders its population with no shadows rather than failing to
+    /// load.
+    pub shadow_material: Option<Arc<ShadowMaterial>>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -331,6 +338,20 @@ pub struct PreparedLevel {
 pub struct HaloMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
+}
+
+/// The shipped `person_simple_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
+/// to what [`super::shadow_pass::ShadowPass`] needs. `texture` is `textures.sys/simpleshadow.tga`
+/// -- resolved separately from the `.shader` definition's own (placeholder `map _absent_`) stage,
+/// since the original supplies this texture from CODE, not from the material (see the module doc).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShadowMaterial {
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+    /// `system.video.shadowrate` (`crate::core::config::VideoConfig::shadow_rate`), carried here
+    /// rather than as a separate [`PreparedLevel`] field since it is only ever consumed alongside
+    /// this material, by the one pass this material is for.
+    pub shadow_rate: f32,
 }
 
 /// One placed particle system and the material its sprites draw with.
@@ -718,6 +739,7 @@ impl PreparedLevel {
             particle_materials: Arc::from(Vec::new()),
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
+            shadow_material: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -831,6 +853,7 @@ impl PreparedLevel {
             particle_materials: Arc::from(Vec::new()),
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
+            shadow_material: None,
         };
         prepared.validate()?;
         Ok(prepared)
@@ -951,6 +974,19 @@ impl PreparedLevel {
         Ok(self)
     }
 
+    /// Attach the `person_simple_shadow` material every placed character's shadow draws with
+    /// (`level/shadow_pass.rs`). Unlike [`Self::with_characters`] this carries no per-character
+    /// data of its own -- every character in [`Self::characters`] shares this ONE material, so
+    /// there is nothing here to index or deduplicate.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if the sprite texture's buffer and dimensions disagree.
+    pub fn with_character_shadows(mut self, material: ShadowMaterial) -> Result<Self, GpuError> {
+        validate_texture("__kdr_shadow__", &material.texture)?;
+        self.shadow_material = Some(Arc::new(material));
+        Ok(self)
+    }
+
     /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
     /// textures by their already-normalized key and remapping every texture reference in `other`'s
     /// draws into the combined index space. Level assembly uses this to combine materials that take
@@ -1032,6 +1068,13 @@ impl PreparedLevel {
             characters.push(character);
         }
         self.characters = Arc::from(characters);
+        // The shadow material is level-wide, shared by every character regardless of which half
+        // placed them (module doc's own reasoning for `with_character_shadows`), so the same
+        // "whichever side has one wins" rule as halos/particles applies -- there is no per-side
+        // data to combine, only a single material to keep.
+        if self.shadow_material.is_none() && other.shadow_material.is_some() {
+            self.shadow_material = other.shadow_material;
+        }
         self.validate()?;
         Ok(self)
     }
@@ -2244,6 +2287,26 @@ pub struct GpuLevel {
     prepared_character_kinds: Arc<[CharacterKind]>,
     /// Identity check for [`PreparedLevel::characters`], as for halos/particles above.
     prepared_characters: Arc<[PlacedCharacterInstance]>,
+    /// The level's population's shadows (`level/shadow_pass.rs`), drawn after every character and
+    /// before halos (that module's own doc). `None` when the level places no characters, or its
+    /// shadow material did not resolve -- the population then simply renders with no shadows.
+    shadow_pass: Option<ShadowPass>,
+    /// Identity check for [`PreparedLevel::shadow_material`], as for halos/particles/characters
+    /// above -- `Arc::ptr_eq` when both sides carry one, otherwise a plain `is_none()` match.
+    prepared_shadow_material: Option<Arc<ShadowMaterial>>,
+}
+
+/// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
+/// (`Arc::ptr_eq`) rather than by value -- matching every other prepared-snapshot guard in
+/// [`GpuLevel::render`], which exists to catch a caller swapping in a whole different
+/// [`PreparedLevel`] without recreating the [`GpuLevel`], not to detect two structurally-equal but
+/// separately-allocated materials.
+fn same_shadow_material(a: Option<&Arc<ShadowMaterial>>, b: Option<&Arc<ShadowMaterial>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 impl GpuLevel {
@@ -2552,6 +2615,36 @@ impl GpuLevel {
                 instances,
             )
         });
+        // Same rule as halos/particles/the character pass itself: built only when the level placed
+        // a population AND its shadow material resolved. `ground_positions` is every character's
+        // OWN placement (`PlacedCharacterInstance::position`, already established to be exactly the
+        // owner's feet height in world space -- `skin_pass.rs`'s own module doc), in the SAME order
+        // `character_pass` above indexes its instances, since `ShadowPass::update` reads the
+        // deformed vertices back out of that same [`SkinPass`] by index (`level/shadow_pass.rs`'s
+        // own doc on `Self::update`).
+        let shadow_pass = match (
+            prepared.characters.is_empty(),
+            prepared.shadow_material.as_ref(),
+        ) {
+            (false, Some(material)) => Some(ShadowPass::create(
+                frame.device,
+                frame.queue,
+                ShadowPassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                },
+                prepared
+                    .characters
+                    .iter()
+                    .map(|character| character.position)
+                    .collect(),
+                material.shadow_rate,
+            )),
+            _ => None,
+        };
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -2584,6 +2677,8 @@ impl GpuLevel {
             character_pass,
             prepared_character_kinds: Arc::clone(&prepared.character_kinds),
             prepared_characters: Arc::clone(&prepared.characters),
+            shadow_pass,
+            prepared_shadow_material: prepared.shadow_material.clone(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2631,6 +2726,14 @@ impl GpuLevel {
         self.character_pass.as_ref().map(SkinPass::stats)
     }
 
+    /// How many characters have a drawn shadow (always the whole population -- `ShadowPass` does
+    /// not fade or cull any of them, unlike halos). `None` when the level has no shadow pass at
+    /// all (no population, or the shadow material did not resolve).
+    #[must_use]
+    pub fn shadow_stats(&self) -> Option<usize> {
+        self.shadow_pass.as_ref().map(ShadowPass::len)
+    }
+
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -2653,6 +2756,10 @@ impl GpuLevel {
             || !Arc::ptr_eq(&self.prepared_particles, &prepared.particles)
             || !Arc::ptr_eq(&self.prepared_character_kinds, &prepared.character_kinds)
             || !Arc::ptr_eq(&self.prepared_characters, &prepared.characters)
+            || !same_shadow_material(
+                self.prepared_shadow_material.as_ref(),
+                prepared.shadow_material.as_ref(),
+            )
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -2785,6 +2892,15 @@ impl GpuLevel {
         if let Some(characters) = self.character_pass.as_mut() {
             characters.update(frame.queue, clock_seconds);
         }
+        // Shadows read back the population's JUST-updated deformed vertices (`ShadowPass::update`'s
+        // own doc), so this runs after the population update above, on the same clock. `shadow_pass`
+        // only ever exists alongside a `character_pass` (`Self::create`'s own gating), so this
+        // pattern match is defensive rather than a real "one without the other" case.
+        if let (Some(shadows), Some(characters)) =
+            (self.shadow_pass.as_mut(), self.character_pass.as_ref())
+        {
+            shadows.update(frame.queue, characters, clock_seconds);
+        }
         {
             let mut pass = frame
                 .encoder
@@ -2825,6 +2941,15 @@ impl GpuLevel {
             }
             if let Some(characters) = self.character_pass.as_ref() {
                 characters.draw(&mut pass, &self.camera_bind_group);
+            }
+            // Shadows right after the bodies that cast them and before the transparent bucket
+            // (`level/shadow_pass.rs`'s own "Order in the frame" note): a blended ground decal reads
+            // the depth buffer everything opaque so far has written (`depth_write: false`, so a
+            // shadow never itself occludes anything), and drawing it here -- rather than after
+            // transparent, or intermixed with halos/particles -- keeps it grouped with the solid
+            // geometry it visually belongs to instead of the level's decorative effect layers.
+            if let Some(shadows) = self.shadow_pass.as_ref() {
+                shadows.draw(&mut pass, &self.camera_bind_group);
             }
             for index in transparent {
                 self.draw_one(&mut pass, prepared, index)?;
