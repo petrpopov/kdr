@@ -1,0 +1,730 @@
+//! Samples a `.SKEL` animation clip ([`crate::model::skel::Skel`]) into a skeleton pose.
+//!
+//! A `.SKEL` is a clip, not a skeleton: every track (root + one per bone) already stores its
+//! bone's transform in model (absolute) space, and the engine never accumulates a parent
+//! transform while sampling one (`sub_455510` walks the bone list flat, calling
+//! `KeyAnimation::getTranslation`/`getRotation` per bone with no matrix chaining at all). This
+//! module mirrors that: there is deliberately no bone hierarchy or bind pose anywhere below.
+//!
+//! # Quaternion component order
+//!
+//! [`crate::model::skel::RotationKey`] keeps the on-disk field order (`x, y, z, w`) by design —
+//! see that type's doc. `kdgame.exe`'s `sub_440200` reorders every loaded array from that on-disk
+//! order to `(w, x, y, z)` immediately after reading it. Reproducing that is NOT a byte shuffle:
+//! [`glam::Quat::from_xyzw`] already takes its arguments as `(x, y, z, w)` regardless of the
+//! engine's in-memory layout, so passing the disk fields straight through
+//! (`Quat::from_xyzw(key.x, key.y, key.z, key.w)`) lands on exactly the same quaternion the engine
+//! ends up holding. The only failure mode worth guarding against is swapping which field is `w`.
+//!
+//! # Keyframe sampling (`sub_440100`/`sub_440010` + `sub_4B0B70`)
+//!
+//! Both position and rotation use a manual `upper_bound` over ascending key times, then:
+//! - position: LERP between the straddling keys.
+//! - rotation: SLERP (`sub_4B0B70`) — shortest-arc sign flip when the dot product is negative,
+//!   then either a genuine SLERP or, when the two keys are within `1e-3` of parallel (division by
+//!   `sin(omega)` would blow up), a componentwise LERP fallback that is **not** renormalized
+//!   afterward. The original never renormalizes there, and "fixing" that would silently produce
+//!   different poses than the original for near-identical consecutive keys — which is common,
+//!   since many tracks hold long runs of nearly-static keys.
+//!
+//! Both samplers clamp to the first/last key outside their time range; there is no looping. A
+//! track with zero keys of a kind (not observed in the shipped corpus, but not assumed either;
+//! see [`crate::model::skel`]'s corpus notes) samples to identity rotation / zero position rather
+//! than panicking.
+//!
+//! Rotation and position keys are counted and sampled **independently** per track — 4.9% of the
+//! shipped corpus's tracks have different rotation and position key counts (see
+//! [`crate::model::skel`]'s doc), so nothing here assumes they line up index-for-index.
+//!
+//! # Root motion
+//!
+//! The unnamed root track is **not** a 25th bone. `sub_455920` (root sampling) reads only its
+//! *position* — root rotation is read nowhere in the decompiled image — so [`Pose`] never
+//! includes it; callers who want root motion call [`Clip::root_offset`] separately.
+//!
+//! # Playback speed (`game.anispeed`)
+//!
+//! Game time is multiplied by a global speed multiplier (read straight out of the shipped exe's
+//! `.data`, `0x40000000` = [`DEFAULT_ANISPEED`], `2.0`) before it reaches [`Clip::sample`] — the
+//! settings slider maps its own `0.0..=1.0` range to that multiplier via `x*4.5+0.5`, i.e.
+//! `0.5..=5.0`. **This module does not do that multiplication**: `sample`'s `time_seconds`
+//! argument is already-scaled clip time, matching the `sub_440100`/`sub_440010` call site, which
+//! never sees raw wall-clock time either. [`Clip::duration`] is the raw maximum key time across
+//! every track (root included), i.e. it is in the *same* time domain as `sample`'s argument —
+//! converting it to real elapsed seconds (for UI or scheduling) means dividing by whatever
+//! `anispeed` is actually in effect, the same division `sub_455510`'s blend-duration cap applies
+//! (see below).
+//!
+//! # Blending (`sub_455510` + `sub_4566E0`)
+//!
+//! Switching clips does not cross-fade two *playing* clips — it freezes the outgoing clip's pose
+//! at the instant of the switch and blends that snapshot into the new clip's freshly sampled pose:
+//! `weight = elapsed / blend_duration`, where `weight` is the **new** pose's weight (rotation:
+//! SLERP; position: LERP, both via the same [`sub_4B0B70`]-derived primitive keyframe sampling
+//! uses — the original does not appear to have a second interpolation routine, and reusing one
+//! avoids inventing new numerics for the untested claim that it differs).
+//! `blend_duration = min(requested, 0.9 * clip_length)`; a typical requested duration is `0.5`s,
+//! and character initialization requests `0`s (an instant cut). [`Pose::blend_from`] takes the
+//! weight of `self` (the new pose) as its second argument — get the argument order backwards and
+//! the character visibly snaps toward the *old* animation instead of easing into the new one.
+//!
+//! Bones present in the new pose but absent from the frozen previous one (case-insensitive name
+//! match — the shipped corpus has stray capitalization) blend at full new-pose weight: there is no
+//! previous data to blend *from*, so falling back to the new pose is the only defined answer.
+//!
+//! # Bone matrix convention — DO NOT "fix" this
+//!
+//! `sub_4B0EA0` assembles a bone's 3×3 rotation **in column-vector convention**
+//! (quaternion `(w, x, y, z)`):
+//!
+//! ```text
+//! row0 = [1-2(y²+z²),  2xy-2wz,     2xz+2wy   ]
+//! row1 = [2xy+2wz,     1-2(x²+z²),  2yz-2wx   ]
+//! row2 = [2xz-2wy,     2yz+2wx,     1-2(x²+y²)]
+//! ```
+//!
+//! but its consumer, `sub_4567C0`, applies it to a point as a **row vector**:
+//! `out[c] = Σ_r point[r] * row_r[c] + translation[c]`. The net, measured effect is that the
+//! *transpose* of the naive quaternion-to-matrix rotation gets applied — equivalently, a point is
+//! rotated by the bone's quaternion **conjugate**, not the quaternion itself. This was checked
+//! numerically against `hacker_base.SKIN` (mean triangle edge length 0.0269, max 0.16 with the
+//! row-vector/transpose reading; 0.0315/0.51 — visibly torn apart — with the naive column-vector
+//! reading). It is not a bug to correct: the future skinning consumer has to reproduce this exact
+//! arithmetic to skin shipped meshes correctly.
+//!
+//! [`BonePose::matrix`] stores this pre-transposed for `glam`: `glam::Mat4 * Vec4` multiplies as a
+//! *column* vector, so placing the engine's row-vector rows directly as `glam` matrix *columns*
+//! (the same numeric-transpose idiom [`crate::level::camera::engine_matrix3_to_glam`] uses for an
+//! identical row-vector/column-vector mismatch) makes `matrix * point.extend(1.0)` compute exactly
+//! `Σ_r point[r] * row_r[c] + translation[c]` with no further work. [`BonePose::transform_point`]
+//! is the explicit, literal form of that formula for callers who would rather not reason about
+//! `glam`'s multiplication convention at every call site.
+
+use std::sync::Arc;
+
+use glam::{Mat4, Quat, Vec3};
+
+use super::skel::{PositionKey, RotationKey, Skel, Track};
+
+/// `game.anispeed`'s shipped default, read directly from `kdgame.exe`'s `.data` (`0x40000000` as
+/// an `f32` bit pattern). The settings slider maps its own `0.0..=1.0` onto `x*4.5+0.5`, i.e. the
+/// full in-game range is `0.5..=5.0`; this is only the value nothing else has touched yet.
+pub const DEFAULT_ANISPEED: f32 = 2.0;
+
+/// One bone's sampled transform: translation, rotation, and the bone matrix built from them in
+/// the row-vector/transpose convention the module doc's "Bone matrix convention" section pins.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BonePose {
+    pub position: Vec3,
+    pub rotation: Quat,
+    matrix: Mat4,
+}
+
+impl BonePose {
+    fn new(position: Vec3, rotation: Quat) -> Self {
+        Self {
+            position,
+            rotation,
+            matrix: bone_matrix(position, rotation),
+        }
+    }
+
+    /// The bone matrix, already in the convention a skinning consumer must multiply by (see the
+    /// module doc). Exposed directly for callers uploading a per-bone matrix palette rather than
+    /// transforming points one at a time.
+    #[must_use]
+    pub const fn matrix(&self) -> Mat4 {
+        self.matrix
+    }
+
+    /// Applies this bone's transform to a point given in the bone's local space, spelling out
+    /// `sub_4567C0`'s literal row-vector formula (`out[c] = Σ_r local[r] * row_r[c] +
+    /// position[c]`) instead of leaning on `glam`'s column-vector multiplication convention at the
+    /// call site. Equivalent to `self.rotation.conjugate() * local + self.position` — rotating by
+    /// the quaternion's **conjugate**, not the quaternion itself; see the module doc for why.
+    #[must_use]
+    pub fn transform_point(&self, local: Vec3) -> Vec3 {
+        self.matrix.transform_point3(local)
+    }
+}
+
+/// Builds a bone matrix already in `glam`'s column-vector convention such that
+/// `matrix * point.extend(1.0)` reproduces `sub_4567C0`'s row-vector arithmetic exactly. See the
+/// module doc's "Bone matrix convention" section for the row formula this transcribes and why the
+/// engine's rows become `glam` *columns* rather than `glam` rows.
+fn bone_matrix(position: Vec3, rotation: Quat) -> Mat4 {
+    // `Quat`'s SIMD backends store components behind a `Deref`, not as a plain named-field
+    // struct, so this reads through it rather than pattern-matching `rotation` directly.
+    let (x, y, z, w) = (rotation.x, rotation.y, rotation.z, rotation.w);
+    let row0 = Vec3::new(
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * x * y - 2.0 * w * z,
+        2.0 * x * z + 2.0 * w * y,
+    );
+    let row1 = Vec3::new(
+        2.0 * x * y + 2.0 * w * z,
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * y * z - 2.0 * w * x,
+    );
+    let row2 = Vec3::new(
+        2.0 * x * z - 2.0 * w * y,
+        2.0 * y * z + 2.0 * w * x,
+        1.0 - 2.0 * (x * x + y * y),
+    );
+    Mat4::from_cols(
+        row0.extend(0.0),
+        row1.extend(0.0),
+        row2.extend(0.0),
+        position.extend(1.0),
+    )
+}
+
+/// A full skeleton pose: one [`BonePose`] per bone, in the owning [`Clip`]'s bone order. Never
+/// includes the root track — see the module doc's "Root motion" section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pose {
+    /// Shared with the [`Clip`] that produced this pose (and with any [`Pose`] blended from it),
+    /// so repeated sampling and blending doesn't re-clone every bone name every frame.
+    names: Arc<[String]>,
+    bones: Vec<BonePose>,
+}
+
+impl Pose {
+    /// The bone at `index`, in the owning `Clip`'s bone order (same order as
+    /// [`Clip::bone_names`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= ` the bone count, exactly like indexing a slice out of bounds.
+    #[must_use]
+    pub fn bone(&self, index: usize) -> &BonePose {
+        &self.bones[index]
+    }
+
+    /// Finds a bone by name, case-insensitively — the shipped corpus has stray capitalization in
+    /// otherwise-matching bone names across companion files.
+    #[must_use]
+    pub fn index_of(&self, bone_name: &str) -> Option<usize> {
+        self.names
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(bone_name))
+    }
+
+    /// Blends this pose (the "new" one) with a frozen `previous` snapshot, per the module doc's
+    /// "Blending" section: `weight_of_self` is this pose's weight (rotation SLERP, position LERP).
+    /// Bones this pose has that `previous` doesn't (by case-insensitive name) blend at full weight
+    /// toward `self`, since there is no previous data to blend from.
+    #[must_use]
+    pub fn blend_from(&self, previous: &Pose, weight_of_self: f32) -> Pose {
+        let bones = self
+            .names
+            .iter()
+            .zip(&self.bones)
+            .map(|(name, new_bone)| match previous.index_of(name) {
+                Some(previous_index) => {
+                    blend_bone_pose(previous.bone(previous_index), new_bone, weight_of_self)
+                }
+                None => *new_bone,
+            })
+            .collect();
+        Pose {
+            names: Arc::clone(&self.names),
+            bones,
+        }
+    }
+}
+
+fn blend_bone_pose(previous: &BonePose, new: &BonePose, weight_of_new: f32) -> BonePose {
+    let weight_of_previous = 1.0 - weight_of_new;
+    let position = previous.position * weight_of_previous + new.position * weight_of_new;
+    let rotation = slerp(previous.rotation, new.rotation, weight_of_new);
+    BonePose::new(position, rotation)
+}
+
+/// One parsed `.SKEL` file, wrapped for sampling. See the module doc for what an animation clip
+/// is (and, notably, is not: no hierarchy, no bind pose).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    skel: Skel,
+    /// Maximum last-key time across every track (root included) — see the module doc's "Playback
+    /// speed" section for the time domain this is measured in.
+    duration: f32,
+    /// One name per entry in `skel.bones`, in the same order — shared into every [`Pose`] this
+    /// clip samples so blending doesn't need to reach back into the `Clip`.
+    names: Arc<[String]>,
+}
+
+impl Clip {
+    /// Wraps an already-parsed `.SKEL`, precomputing its duration and bone name list once.
+    #[must_use]
+    pub fn from_skel(skel: Skel) -> Self {
+        let mut duration = track_max_time(&skel.root);
+        for bone in &skel.bones {
+            duration = duration.max(track_max_time(&bone.track));
+        }
+        let names = skel.bones.iter().map(|bone| bone.name.clone()).collect();
+        Self {
+            skel,
+            duration,
+            names,
+        }
+    }
+
+    /// Maximum last-key time across every track (root included). Same time domain as
+    /// [`Self::sample`]'s argument — see the module doc's "Playback speed" section for converting
+    /// this to real elapsed seconds.
+    #[must_use]
+    pub const fn duration(&self) -> f32 {
+        self.duration
+    }
+
+    /// Bone names in the clip's file order — the same order [`Pose::bone`] indexes by.
+    pub fn bone_names(&self) -> impl Iterator<Item = &str> {
+        self.skel.bones.iter().map(|bone| bone.name.as_str())
+    }
+
+    /// Samples every named bone's track at `time_seconds` (already `anispeed`-scaled — see the
+    /// module doc). Does **not** include the root track; call [`Self::root_offset`] for that.
+    #[must_use]
+    pub fn sample(&self, time_seconds: f32) -> Pose {
+        let bones = self
+            .skel
+            .bones
+            .iter()
+            .map(|bone| {
+                let position = sample_position(&bone.track.position, time_seconds);
+                let rotation = sample_rotation(&bone.track.rotation, time_seconds);
+                BonePose::new(position, rotation)
+            })
+            .collect();
+        Pose {
+            names: Arc::clone(&self.names),
+            bones,
+        }
+    }
+
+    /// Samples only the root track's *position* at `time_seconds` — root motion, per the module
+    /// doc's "Root motion" section. The root track's rotation is never read anywhere in the
+    /// decompiled image, so there is deliberately no `root_rotation`.
+    #[must_use]
+    pub fn root_offset(&self, time_seconds: f32) -> Vec3 {
+        sample_position(&self.skel.root.position, time_seconds)
+    }
+}
+
+fn track_max_time(track: &Track) -> f32 {
+    let rotation_max = track.rotation.last().map_or(0.0, |key| key.time);
+    let position_max = track.position.last().map_or(0.0, |key| key.time);
+    rotation_max.max(position_max)
+}
+
+fn vec3_from_disk(key: &PositionKey) -> Vec3 {
+    Vec3::new(key.x, key.y, key.z)
+}
+
+fn quat_from_disk(key: &RotationKey) -> Quat {
+    // See the module doc's "Quaternion component order" section: this is NOT a byte reorder, it
+    // is passing the on-disk fields straight through `from_xyzw`'s own `(x, y, z, w)` parameter
+    // order.
+    Quat::from_xyzw(key.x, key.y, key.z, key.w)
+}
+
+/// `sub_440100`/`KeyAnimation::getTranslation`: manual `upper_bound` + LERP, clamped at both ends,
+/// no looping. An empty track (not observed in the shipped corpus, but not assumed) samples to
+/// zero rather than panicking.
+fn sample_position(keys: &[PositionKey], time: f32) -> Vec3 {
+    let Some(first) = keys.first() else {
+        return Vec3::ZERO;
+    };
+    if keys.len() == 1 || time <= first.time {
+        return vec3_from_disk(first);
+    }
+    let last = keys.last().expect("checked non-empty above");
+    if time >= last.time {
+        return vec3_from_disk(last);
+    }
+
+    let next_index = keys.partition_point(|key| key.time <= time);
+    let prev = &keys[next_index - 1];
+    let next = &keys[next_index];
+    let span = next.time - prev.time;
+    // Guards a division by zero for two keys that (validly, per the format) share a timestamp;
+    // not measured against the original, but the alternative is producing NaN out of a track that
+    // parsed cleanly.
+    let f = if span > 0.0 {
+        (time - prev.time) / span
+    } else {
+        0.0
+    };
+    vec3_from_disk(prev) * (1.0 - f) + vec3_from_disk(next) * f
+}
+
+/// `sub_440010`/`KeyAnimation::getRotation`: manual `upper_bound` + SLERP via [`slerp`], clamped
+/// at both ends, no looping. An empty track samples to [`Quat::IDENTITY`] rather than panicking.
+fn sample_rotation(keys: &[RotationKey], time: f32) -> Quat {
+    let Some(first) = keys.first() else {
+        return Quat::IDENTITY;
+    };
+    if keys.len() == 1 || time <= first.time {
+        return quat_from_disk(first);
+    }
+    let last = keys.last().expect("checked non-empty above");
+    if time >= last.time {
+        return quat_from_disk(last);
+    }
+
+    let next_index = keys.partition_point(|key| key.time <= time);
+    let prev = &keys[next_index - 1];
+    let next = &keys[next_index];
+    let span = next.time - prev.time;
+    let f = if span > 0.0 {
+        (time - prev.time) / span
+    } else {
+        0.0
+    };
+    slerp(quat_from_disk(prev), quat_from_disk(next), f)
+}
+
+/// `sub_4B0B70`: the SLERP primitive shared by keyframe rotation sampling and clip blending (see
+/// the module doc's "Keyframe sampling" and "Blending" sections). `weight` is `q1`'s weight.
+///
+/// Three cases, in order:
+/// 1. If the quaternions are more than a right angle apart (`dot < 0`), negate `q1` first so the
+///    interpolation takes the shorter arc — `q` and `-q` represent the same rotation, and without
+///    this a track that happens to flip sign between consecutive keys would visibly spin the long
+///    way around instead of holding still.
+/// 2. If they are within `1e-3` of parallel, `sin(omega)` in the true SLERP formula below is too
+///    close to zero to divide by safely, so this falls back to a plain componentwise LERP —
+///    **deliberately left un-normalized**, matching the original exactly (see the module doc).
+/// 3. Otherwise, the textbook SLERP: weights `sin(omega*(1-t))/sin(omega)` and
+///    `sin(omega*t)/sin(omega)`.
+fn slerp(q0: Quat, q1: Quat, weight: f32) -> Quat {
+    let mut q1 = q1;
+    let mut dot = q0.dot(q1);
+    if dot < 0.0 {
+        q1 = -q1;
+        dot = -dot;
+    }
+    if 1.0 - dot <= 0.001 {
+        return q0 * (1.0 - weight) + q1 * weight;
+    }
+    let omega = dot.acos();
+    let sin_omega = omega.sin();
+    let w0 = (omega * (1.0 - weight)).sin() / sin_omega;
+    let w1 = (omega * weight).sin() / sin_omega;
+    q0 * w0 + q1 * w1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::skel::Bone;
+
+    fn key_pos(time: f32, x: f32, y: f32, z: f32) -> PositionKey {
+        PositionKey { time, x, y, z }
+    }
+
+    fn key_rot(time: f32, q: Quat) -> RotationKey {
+        RotationKey {
+            time,
+            x: q.x,
+            y: q.y,
+            z: q.z,
+            w: q.w,
+        }
+    }
+
+    fn one_bone_skel(name: &str, track: Track) -> Skel {
+        Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![Bone {
+                name: name.to_owned(),
+                track,
+            }],
+        }
+    }
+
+    // --- Quaternion component order --------------------------------------------------------
+
+    #[test]
+    fn rotation_key_fields_are_read_as_x_y_z_w_not_reordered() {
+        // A 90 degree rotation about Z: (x=0, y=0, z=sin45, w=cos45). Misreading the disk fields
+        // as if `w` were first (i.e. treating the stored order as `w, x, y, z`) would instead
+        // build a 90 degree rotation about X, which moves a completely different test point.
+        let half = std::f32::consts::FRAC_PI_4;
+        let z_rotation = Quat::from_xyzw(0.0, 0.0, half.sin(), half.cos());
+        let track = Track {
+            rotation: vec![key_rot(0.0, z_rotation)],
+            position: vec![],
+        };
+        let skel = one_bone_skel("bone", track);
+        let clip = Clip::from_skel(skel);
+
+        let pose = clip.sample(0.0);
+        let rotated = pose.bone(0).rotation * Vec3::X;
+        // A +90deg rotation about Z sends +X to +Y; the mis-parsed X-axis rotation would leave
+        // +X unchanged instead.
+        assert!(
+            rotated.distance(Vec3::Y) < 1.0e-5,
+            "expected +X rotated to +Y, got {rotated:?}"
+        );
+    }
+
+    // --- Bone matrix convention --------------------------------------------------------------
+
+    #[test]
+    fn bone_matrix_applies_the_conjugate_rotation_row_vector_convention() {
+        // Same 90-degree-about-Z rotation, plus a translation, so both parts of the formula are
+        // exercised at once.
+        let half = std::f32::consts::FRAC_PI_4;
+        let rotation = Quat::from_xyzw(0.0, 0.0, half.sin(), half.cos());
+        let position = Vec3::new(1.0, 2.0, 3.0);
+        let bone = BonePose::new(position, rotation);
+
+        let local = Vec3::new(1.0, 0.0, 0.0);
+        let expected = position + rotation.conjugate() * local;
+        let wrong_naive = position + rotation * local;
+
+        let got = bone.transform_point(local);
+        assert!(
+            got.distance(expected) < 1.0e-5,
+            "expected the conjugate-rotation reading {expected:?}, got {got:?}"
+        );
+        // The two candidate readings must actually disagree here, or this test would pass no
+        // matter which convention `transform_point` used.
+        assert!(expected.distance(wrong_naive) > 0.5);
+    }
+
+    // --- Position sampling: clamp + LERP ------------------------------------------------------
+
+    #[test]
+    fn position_before_the_first_key_clamps_to_it() {
+        let track = Track {
+            rotation: vec![],
+            position: vec![key_pos(1.0, 10.0, 0.0, 0.0), key_pos(2.0, 20.0, 0.0, 0.0)],
+        };
+        assert_eq!(
+            sample_position(&track.position, -5.0),
+            Vec3::new(10.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn position_after_the_last_key_clamps_to_it() {
+        let track = Track {
+            rotation: vec![],
+            position: vec![key_pos(1.0, 10.0, 0.0, 0.0), key_pos(2.0, 20.0, 0.0, 0.0)],
+        };
+        assert_eq!(
+            sample_position(&track.position, 50.0),
+            Vec3::new(20.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn position_between_two_keys_lerps() {
+        let keys = vec![key_pos(0.0, 0.0, 0.0, 0.0), key_pos(2.0, 10.0, 20.0, 30.0)];
+        let got = sample_position(&keys, 0.5);
+        assert_eq!(got, Vec3::new(2.5, 5.0, 7.5));
+    }
+
+    #[test]
+    fn an_empty_position_track_samples_to_zero_without_panicking() {
+        assert_eq!(sample_position(&[], 0.0), Vec3::ZERO);
+    }
+
+    // --- Rotation sampling: shortest-arc flip + SLERP + un-normalized fallback ----------------
+
+    #[test]
+    fn rotation_slerp_takes_the_shortest_arc_between_a_key_and_its_negation() {
+        // `q` and `-q` represent the exact same rotation. Halfway between them should land back
+        // on that same rotation (finite, not NaN) -- without the `dot < 0` flip this hits
+        // `acos(-1)` and divides by `sin(pi) == 0`.
+        let q = Quat::IDENTITY;
+        let keys = vec![key_rot(0.0, q), key_rot(1.0, -q)];
+        let got = sample_rotation(&keys, 0.5);
+        assert!(got.is_finite(), "expected a finite quaternion, got {got:?}");
+        let rotated = got * Vec3::X;
+        assert!(
+            rotated.distance(Vec3::X) < 1.0e-4,
+            "expected the identity rotation, got {got:?} (rotates +X to {rotated:?})"
+        );
+    }
+
+    #[test]
+    fn rotation_near_parallel_keys_fall_back_to_un_normalized_lerp() {
+        // Two on-purpose-not-unit-length "keys" close enough (dot > 1 - 1e-3) to hit the fallback
+        // branch. The original never renormalizes there, so the componentwise-lerped result must
+        // keep exactly that magnitude, not snap back to unit length.
+        let q0 = Quat::from_xyzw(0.0, 0.0, 0.0, 1.0);
+        let q1 = Quat::from_xyzw(0.0, 0.0, 0.0, 1.1);
+        let got = slerp(q0, q1, 0.5);
+        assert!(
+            (got.length() - 1.05).abs() < 1.0e-5,
+            "expected an un-normalized lerp of length 1.05, got length {}",
+            got.length()
+        );
+    }
+
+    #[test]
+    fn rotation_between_two_keys_slerps() {
+        let q0 = Quat::IDENTITY;
+        let q1 = Quat::from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_2);
+        let keys = vec![key_rot(0.0, q0), key_rot(1.0, q1)];
+        let got = sample_rotation(&keys, 0.5);
+        let expected = Quat::from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_4);
+        assert!(
+            got.angle_between(expected) < 1.0e-4,
+            "expected the halfway rotation, got {got:?}"
+        );
+    }
+
+    #[test]
+    fn an_empty_rotation_track_samples_to_identity_without_panicking() {
+        assert_eq!(sample_rotation(&[], 0.0), Quat::IDENTITY);
+    }
+
+    // --- Independent rotation/position key counts --------------------------------------------
+
+    #[test]
+    fn rotation_and_position_sample_independently_when_key_counts_differ() {
+        let track = Track {
+            rotation: vec![key_rot(0.0, Quat::IDENTITY)],
+            position: vec![key_pos(0.0, 0.0, 0.0, 0.0), key_pos(4.0, 8.0, 0.0, 0.0)],
+        };
+        let skel = one_bone_skel("bone", track);
+        let clip = Clip::from_skel(skel);
+        let pose = clip.sample(2.0);
+        assert_eq!(pose.bone(0).position, Vec3::new(4.0, 0.0, 0.0));
+        assert_eq!(pose.bone(0).rotation, Quat::IDENTITY);
+    }
+
+    // --- Duration ------------------------------------------------------------------------------
+
+    #[test]
+    fn duration_is_the_maximum_last_key_time_across_every_track() {
+        // The root track deliberately carries the overall maximum here (20.0, well past the
+        // bone's 9.0): if `Clip::from_skel` ever stopped folding the root track into the
+        // maximum, this would still (wrongly) pass with a bones-only fixture, so the fixture is
+        // shaped to make root inclusion load-bearing.
+        let skel = Skel {
+            version: 0x8001,
+            root: Track {
+                rotation: vec![],
+                position: vec![key_pos(20.0, 0.0, 0.0, 0.0)],
+            },
+            bones: vec![Bone {
+                name: "bone".to_owned(),
+                track: Track {
+                    rotation: vec![key_rot(9.0, Quat::IDENTITY)],
+                    position: vec![key_pos(1.0, 0.0, 0.0, 0.0)],
+                },
+            }],
+        };
+        let clip = Clip::from_skel(skel);
+        assert_eq!(clip.duration(), 20.0);
+    }
+
+    // --- Root motion is position-only ---------------------------------------------------------
+
+    #[test]
+    fn root_offset_samples_only_the_root_tracks_position() {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track {
+                rotation: vec![key_rot(0.0, Quat::from_axis_angle(Vec3::Z, 1.0))],
+                position: vec![key_pos(0.0, 1.0, 2.0, 3.0)],
+            },
+            bones: vec![],
+        };
+        let clip = Clip::from_skel(skel);
+        assert_eq!(clip.root_offset(0.0), Vec3::new(1.0, 2.0, 3.0));
+    }
+
+    // --- Bone name lookup ------------------------------------------------------------------
+
+    #[test]
+    fn bone_names_are_looked_up_case_insensitively() {
+        let skel = one_bone_skel("Bip01 Head", Track::default());
+        let clip = Clip::from_skel(skel);
+        let pose = clip.sample(0.0);
+        assert_eq!(pose.index_of("bip01 head"), Some(0));
+        assert_eq!(pose.index_of("BIP01 HEAD"), Some(0));
+        assert_eq!(pose.index_of("nonexistent"), None);
+    }
+
+    // --- Blending ------------------------------------------------------------------------------
+
+    #[test]
+    fn blend_from_weights_self_as_the_new_pose() {
+        let previous_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(0.0, Quat::IDENTITY)],
+                position: vec![key_pos(0.0, 0.0, 0.0, 0.0)],
+            },
+        );
+        let new_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![key_rot(0.0, Quat::IDENTITY)],
+                position: vec![key_pos(0.0, 10.0, 0.0, 0.0)],
+            },
+        );
+        let previous_pose = Clip::from_skel(previous_skel).sample(0.0);
+        let new_clip = Clip::from_skel(new_skel);
+        let new_pose = new_clip.sample(0.0);
+
+        let blended = new_pose.blend_from(&previous_pose, 0.25);
+        assert!(
+            (blended.bone(0).position.x - 2.5).abs() < 1.0e-5,
+            "expected 25% toward the new pose, got {:?}",
+            blended.bone(0).position
+        );
+    }
+
+    #[test]
+    fn blend_from_at_weight_one_is_exactly_the_new_pose() {
+        let previous_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![],
+                position: vec![key_pos(0.0, 99.0, 0.0, 0.0)],
+            },
+        );
+        let new_skel = one_bone_skel(
+            "bone",
+            Track {
+                rotation: vec![],
+                position: vec![key_pos(0.0, 10.0, 0.0, 0.0)],
+            },
+        );
+        let previous_pose = Clip::from_skel(previous_skel).sample(0.0);
+        let new_pose = Clip::from_skel(new_skel).sample(0.0);
+
+        let blended = new_pose.blend_from(&previous_pose, 1.0);
+        assert_eq!(blended.bone(0).position, new_pose.bone(0).position);
+    }
+
+    #[test]
+    fn blend_from_uses_the_new_pose_fully_for_a_bone_the_previous_pose_lacks() {
+        let previous_skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![],
+        };
+        let new_skel = one_bone_skel(
+            "only_in_new",
+            Track {
+                rotation: vec![],
+                position: vec![key_pos(0.0, 5.0, 0.0, 0.0)],
+            },
+        );
+        let previous_pose = Clip::from_skel(previous_skel).sample(0.0);
+        let new_pose = Clip::from_skel(new_skel).sample(0.0);
+
+        let blended = new_pose.blend_from(&previous_pose, 0.0);
+        assert_eq!(blended.bone(0).position, new_pose.bone(0).position);
+    }
+}
