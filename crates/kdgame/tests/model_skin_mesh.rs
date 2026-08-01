@@ -25,10 +25,34 @@ use kdgame::model::skn2::Skin;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+/// Resolves the game install directory used by every real-data test in this file.
+///
+/// `None` means "genuinely no install configured or found" -- the only case a caller may quietly
+/// skip: `KDR_GAME_DIR` was never set AND the hardcoded default path doesn't exist either (e.g. a
+/// CI runner or a contributor's machine with no `/Volumes/T7`). If `KDR_GAME_DIR` IS set, it is a
+/// deliberate instruction to use that install, so a nonexistent path there is a misconfiguration,
+/// not "no install" -- this panics with a clear message instead of silently returning `None`,
+/// which would otherwise make the whole content-bearing part of this test suite vanish with no
+/// visible signal (measured: `KDR_GAME_DIR=/tmp/definitely_absent cargo test` used to print
+/// `2 passed` here).
+fn game_dir() -> Option<PathBuf> {
+    match std::env::var_os("KDR_GAME_DIR") {
+        Some(value) => {
+            let path = PathBuf::from(&value);
+            assert!(
+                path.is_dir(),
+                "KDR_GAME_DIR={} does not exist or is not a directory -- point it at a real \
+                 ParadiseCrackedRemaster install, or unset it to fall back to the default \
+                 ({DEFAULT_GAME_DIR})",
+                path.display()
+            );
+            Some(path)
+        }
+        None => {
+            let default = PathBuf::from(DEFAULT_GAME_DIR);
+            default.is_dir().then_some(default)
+        }
+    }
 }
 
 /// Recursively collects every `.SKIN`-suffixed file (case-insensitive — the shipped tree mixes
@@ -61,11 +85,11 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 /// 1,486,789 influences) — a regression in either direction changes one of these numbers.
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
-    let root = game_dir().join("Data_unpacked");
-    if !root.is_dir() {
-        eprintln!("skip: KDR .SKIN corpus unavailable ({})", root.display());
+    let Some(base) = game_dir() else {
+        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
         return;
-    }
+    };
+    let root = base.join("Data_unpacked");
     let mut files = Vec::new();
     find_skin_files(&root, &mut files);
     files.sort();
@@ -155,7 +179,11 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
 /// reproduced the task's 0.0269/0.16 vs 0.0315/0.51 pair exactly.
 #[test]
 fn hacker_base_posed_by_ac_gs_fall_first_key_is_a_connected_human() {
-    let base = game_dir().join("Data_unpacked");
+    let Some(game_dir) = game_dir() else {
+        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
+        return;
+    };
+    let base = game_dir.join("Data_unpacked");
     let skin_path = base.join("kdr_animations/Animations/Skins/Characters/hacker_base.SKIN");
     let skel_path = base.join("datavz/Animations/Anims/characters/ac_gs_fall.SKEL");
     let (Ok(skin_bytes), Ok(skel_bytes)) = (std::fs::read(&skin_path), std::fs::read(&skel_path))
