@@ -1112,6 +1112,23 @@ divergences worth recording separately here:
   alternate-NPC spawn point with more candidates than seats), not a port bug. Of the 118 bodies the
   94 empty-phase (load-time) entries across all 31 levels request, 114 place; the 4 that do not are
   exactly these losers.
+- **The phase `-1` pass and the caller's own phase pass keep INDEPENDENT hex-occupancy bookkeeping
+  (`load_population` runs `populate` twice, each call starting from an empty occupied-hex set), so a
+  body the second pass places CAN land on a hex the first pass already used — measured directly
+  (`tests/logic_population.rs::the_two_spawn_passes_hex_collisions_across_the_shipped_corpus_are_
+  pinned`), this is **not** the "0 collisions" a prior review pass assumed: it is exactly **2**
+  across the whole corpus.** `h_house` hex 1476 (`patrol_drone_1`, phase `-1`, `Section::Vehicles`
+  vs. `player`, phase `0`, `Section::People`) and `lift` hex 1143 (`tom_1`, phase `-1`, resolves,
+  vs. `tom`, phase `0`, does not exist in `people.txt` at all). Both are currently invisible on
+  screen for a reason UNRELATED to the occupancy bug itself — tech never renders at all (this
+  milestone's own scope cut) and `"tom"` fails to resolve as a `person` name before it ever reaches
+  a `PlacedCharacterInstance` — so this is a real, latent double-occupancy bug that two independent,
+  unrelated scope cuts currently happen to paper over, not a non-issue. Left uncorrected (fixing
+  `populate`/`load_population` to share one occupancy set across both calls is a change to
+  `logic::spawn_runtime`, outside the M4.7 follow-up's editable perimeter); pinned as a measured
+  regression gate instead so a THIRD collision appearing is caught, and so either scope cut being
+  lifted later (tech starting to render, or `people.txt` gaining a `tom` entry) has a documented
+  reason to look here first.
 
 ## M4.6 — the whole level population (`level/scene.rs::load_population`, `level/skin_pass.rs`, `level/gpu.rs`)
 
@@ -1133,6 +1150,16 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   with `--nocapture`). Every one of the 735 people bodies' skin/species/clip chain resolves on the
   real corpus — `rendered_population_matches_populate_across_every_shipped_level` found zero
   mismatches between `populate`'s count and what actually renders, across all 31 levels.
+  **Correction (M4.7 review): "every body resolves" is true at the BODY level, not the PIECE
+  level.** `resolve_character_kind`'s per-piece loop (`level/scene.rs`) falls back to a checkerboard
+  texture whenever a `.SKIN` piece's material has no usable base stage in
+  `Shaders.sys/units.shader` — measured directly over the 32-map corpus
+  (`level_corpus.rs`'s captured diagnostics): **6 of the 32 maps** — `china_town` (`material__41`),
+  `club_out`/`freezone` (`material__39`), `energy`/`science`/`suburbia` (`material__25`) — place at
+  least one body wearing a skin with an unresolved piece material, so that PIECE of that body's mesh
+  renders as the checkerboard fallback instead of its real texture. The body itself still renders
+  (position, other pieces, animation all unaffected) and still counts toward the 735/rendered-count
+  match above — only that one piece's appearance is wrong, which the body-level count cannot see.
 - **`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**
   `tech.txt` has no `animations` column at all — there is no clip-cell table to resolve a robot's
   pose from — and no skin/species table backs a trader identity either
@@ -1142,13 +1169,29 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   class resolution exists yet, so every body plays its `(SimpleStand, Freehands, Lazy)` cell
   regardless of what `ItemCell` its `hands` slot resolved to. A body actually holding a rifle will
   visibly stand in its bare-handed idle clip until M5 wires this up.
-- **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` read as DEGREES, about
-  world `+Z` — an explicit assumption, not a measured fact.** The shipped `direction` cell's unit
-  was never established in the corpus or the disassembly
-  (`logic::spawn_runtime::resolve_direction`'s own doc, carried through unconverted); this port
-  picks degrees because the alternative (radians) would put every body within roughly a 57×
-  smaller arc than the shipped clock-face-style numbers (`"12-1, 4-6"`, etc.) suggest they are
-  meant to span. Not verified against a live original capture.
+- **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
+  turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
+  one anchored to a measured data range, not the self-contradicting argument this replaces.**
+  **Corrected in the M4.7 review** (`level/scene.rs`'s `CLOCK_HOUR_DEGREES`): a direct scan of
+  every `direction` cell across all 31 shipped `Scripts/Spawn/*.txt` tables (1377 raw arc
+  endpoints, once each `a`/`a-b` group is split) measures the value range as **exactly
+  `[1.00, 12.00]`, with no exceptions** — the port's own "clock face" name for the shape
+  (`spawn_runtime.rs`'s module doc, `tests::parse_direction_arcs_reads_the_shipped_clock_face_shape`)
+  was already naming this correctly; only the CONSUMER of the number was not honoring it. The
+  previous entry read the raw `[1, 12]` value directly as degrees, which puts the level's entire
+  population inside one 12-degree sector instead of spanning a full circle — visibly wrong on a
+  live frame (every body facing roughly the same way). Its own stated reason for not trying radians
+  instead ("the alternative would put every body within roughly a 57x smaller arc") is not actually
+  an argument for degrees specifically: reading `[1, 12]` as RADIANS is narrower still (`[1, 12]`
+  radians wraps almost twice around the circle non-uniformly, nowhere near the shipped ranges'
+  apparent intent either), but a THIRD option -- treating the number as an hour on a 12-hour dial
+  and multiplying by `30°` -- was never considered at all, and is the one that actually turns the
+  measured `[1, 12]` domain into the full `[30°, 360°]` (⁠≡ `[30°, 0°]`) a clock face implies. The
+  shipped unit is still not established anywhere in the corpus or the disassembly
+  (`logic::spawn_runtime::resolve_direction`'s own doc, still carried through unconverted at the
+  point of measurement) -- this is the measured DATA RANGE ruling out the two units already
+  considered and picking a third that fits it, not proof of what the original's renderer actually
+  did with the number. Not verified against a live original capture.
 - **Per-body clip re-pick is now real (`sub_44A000`), replacing M4.5's always-looping single clip.**
   Every body owns a private `Lehmer` stream (seeded once, at population time, by drawing from the
   SAME shared spawn RNG) that picks uniformly among its `(Stance, WeaponClass, Action)` cell's
@@ -1164,8 +1207,27 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   by `BlendMode`, shared even across different kinds). The shader module, sampler and pipeline
   layout are built exactly once per `SkinPass`, not once per body or per kind. Textures fold into
   the SAME normalized-key pool `PreparedLevel`'s own level-geometry draws dedupe into
-  (`PreparedLevel::with_characters`), so a texture a character skin happens to share with another
-  skin — or with level geometry — is never uploaded twice either.
+  (`PreparedLevel::with_characters`) **on the CPU side** — one shared `DecodedTexture` byte buffer,
+  not 34 copies of it in host memory.
+  **Correction (M4.7 review): that CPU-side sharing does NOT mean "never uploaded twice" on the
+  GPU — measured false on `h_house`.** Before this fix, `GpuLevel::create` built a full,
+  mip-chained `wgpu::Texture` + two bind groups for EVERY entry of the shared pool regardless of
+  whether any level draw actually sampled it, and `SkinPass::create` separately uploaded its OWN
+  (base-level-only) copy for every `(kind, piece)` slot — so all 34 character-only textures (of
+  `h_house`'s 121-entry pool; 87 are sampled by a real level draw) were GPU-resident TWICE, and the
+  level array's copy (with mips) was pure waste, since nothing ever samples it there. Measured on
+  `h_house`: the level array's own upload was **145.28 MB** (83.13 MB legitimately sampled by level
+  draws + **62.15 MB** for the 34 character-only entries, uploaded and immediately unused) on top of
+  `SkinPass`'s own separate **63.81 MB** (36 base-level-only `(kind, piece)` slots) — **209.09 MB**
+  of level-population-related texture memory total, of which 62.15 MB was never sampled by anything
+  at all. Fixed by skipping the level array's own GPU upload for any texture index no
+  `PreparedDraw`'s stage actually references (`GpuLevel::create`'s texture-creation loop, backed by
+  a tiny 2x2 checkerboard placeholder so `self.textures` stays index-parallel to
+  `prepared.textures`): the level array now uploads **83.13 MB** (down from 145.28 MB, a **43%**
+  reduction of that array, **~30%** of the population's total texture footprint), `SkinPass`'s own
+  63.81 MB is unchanged (it still needs its own bind groups; this fix does not attempt the OTHER
+  option of routing `SkinPass` through the level's shared GPU textures instead), and the double
+  residency for those 34 textures is gone.
 - **The population draws between the opaque and transparent buckets, not after both.** M4.5 drew
   the one character after everything, including transparent draws; a body standing behind a glass
   pane therefore always won against it. `GpuLevel::draw_order` now returns the two buckets

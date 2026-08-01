@@ -1696,6 +1696,20 @@ struct PopulationAssembly {
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 
+/// Degrees per clock-face hour (`360.0 / 12.0`), the M4.8 review's fix for
+/// [`crate::logic::spawn_runtime::PlacedCharacter::facing`]: measured directly over every shipped
+/// `direction` cell in all 31 levels' `Scripts/Spawn/*.txt` (1377 raw arc endpoints, min `1.0`, max
+/// `12.0`, no exceptions) -- a 12-hour dial, not a bare angle. Reading the raw reading as DEGREES
+/// (the M4.6 shape this replaces) put the whole population's facing inside one 12-degree sector;
+/// reading it as RADIANS (considered and rejected at the time, `KNOWN_DIVERGENCES.md`'s M4.6 entry)
+/// would have been narrower still (roughly 1/57th as wide), so neither previous argument singled
+/// out "hour times 30" as the one alternative that actually spans a full 360 degrees the way the
+/// shipped `"12-1, 4-6"`-style ranges suggest they are meant to. Still an assumption, not a
+/// recovered fact: the renderer-side unit is nowhere in the corpus or the disassembly
+/// (`spawn_runtime::resolve_direction`'s own doc) -- this is the measured DATA RANGE ruling out the
+/// two units this port could otherwise have picked, not proof of which one the original used.
+pub(super) const CLOCK_HOUR_DEGREES: f32 = 360.0 / 12.0;
+
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
 /// at level load is unresolved (`Lehmer::new`'s own doc); this port picks a stable per-level seed
@@ -1730,7 +1744,10 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
 /// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
-/// read as-is (an explicit assumption, see that field's own doc and `KNOWN_DIVERGENCES.md`).
+/// (a clock-face reading, `1.0..=12.0` measured across every shipped `direction` cell in all 31
+/// levels -- see that field's own doc) turned into world degrees by [`CLOCK_HOUR_DEGREES`] (an
+/// explicit assumption, see `KNOWN_DIVERGENCES.md`'s M4.6 entry for why "hour * 30" rather than the
+/// raw reading itself).
 ///
 /// # Squad carry-over (M4's last piece)
 ///
@@ -1887,7 +1904,7 @@ fn load_population(
             kind,
             clip_pool,
             position: placed.position,
-            facing_degrees: placed.facing,
+            facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
             rng_seed,
         });
     }

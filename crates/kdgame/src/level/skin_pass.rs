@@ -45,7 +45,8 @@
 //! [`super::gpu::PlacedCharacterInstance::facing_degrees`] rotates the body's already-deformed,
 //! model-space vertices about world `+Z` BEFORE translating by [`Instance::position`]
 //! (`world = rotation * deformed_local + position`) -- see that field's own doc for why this is a
-//! documented assumption (degrees), not a measured fact.
+//! documented assumption (already converted from a clock-face reading via
+//! `crate::level::scene::CLOCK_HOUR_DEGREES`, not the raw shipped number), not a measured fact.
 //!
 //! # Only the base stage draws; no lighting, no vertex color; cull_mode: None
 //!
@@ -175,8 +176,13 @@ struct Instance {
     binding: BoneBinding,
     deformed: DeformedMesh,
     /// The outgoing clip's pose, frozen at the instant of the last switch, cross-faded into the
-    /// new clip's freshly sampled pose (module doc). `None` for a body still on its very first
-    /// clip (no previous pose exists to blend from) or once the cross-fade has completed.
+    /// new clip's freshly sampled pose (module doc). `None` only for a body still on its very
+    /// first clip (no previous pose exists to blend from yet). **Not** reset to `None` once a
+    /// cross-fade completes (M4.7 review correction: a prior version of this doc comment claimed
+    /// it was) -- `update`'s own blend guard (`raw_time < self.blend_duration`) already stops a
+    /// finished cross-fade from being read again, and the field is simply overwritten with a fresh
+    /// `Some` the next time a switch happens, so the stale value between those two points is
+    /// harmless, just not `None`.
     previous_pose: Option<Pose>,
     /// This switch's cross-fade length, in the same already-`anispeed`-scaled time domain as
     /// `Clip::sample` (`Clip::blend_duration`'s own doc). `0.0` for the very first clip (instant
@@ -788,6 +794,200 @@ mod tests {
         Clip::from_skel(skel)
     }
 
+    /// A clip whose one bone (`"bone"`) never moves: an empty track samples to `(0,0,0)`/identity
+    /// at any time (`crate::model::pose::sample_position`/`sample_rotation`'s own doc), so this
+    /// clip's DURATION is also `0.0` -- `Instance::update`'s loop breaks on `duration <= 0.0`
+    /// before ever trying to switch, which is exactly the point: a single-clip pool built from this
+    /// never re-picks or blends, so a test using it isolates whatever else `update` is doing (the
+    /// placement/rotation transform) from clip-switch/cross-fade behavior entirely.
+    fn static_clip() -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "bone".to_owned(),
+                track: Track::default(),
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
+    /// A clip whose one bone (`"bone"`) sits at the fixed `(x, 0, 0)` for its whole (zero) duration
+    /// -- like [`static_clip`] but at a caller-chosen, non-zero position, so two clips built from
+    /// this with different `x` are trivially distinguishable by which one a test observes played.
+    fn constant_position_clip(x: f32) -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "bone".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![PositionKey {
+                        time: 0.0,
+                        x,
+                        y: 0.0,
+                        z: 0.0,
+                    }],
+                },
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
+    /// Builds a one-kind, one-instance [`SkinPass`] over [`one_bone_one_vertex_mesh`], for the
+    /// mutation-coverage tests below that only vary `clip_pool`/`position`/`facing_degrees`/
+    /// `rng_seed`. Returns `None` (caller should skip) exactly like [`test_device`] itself.
+    fn build_test_pass(
+        clip_pool: Vec<Arc<Clip>>,
+        position: [f32; 3],
+        facing_degrees: f32,
+        rng_seed: u32,
+    ) -> Option<(wgpu::Queue, SkinPass)> {
+        let (device, queue) = test_device()?;
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("test camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let mesh = Arc::new(one_bone_one_vertex_mesh());
+        let texture = DecodedTexture::checkerboard();
+        let kinds = vec![SkinKindSetup {
+            mesh: Arc::clone(&mesh),
+            materials: vec![SkinMaterialSetup {
+                name: "test_material",
+                texture: &texture,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }];
+        let instances = vec![SkinInstanceSetup {
+            kind: 0,
+            clip_pool: Arc::from(clip_pool),
+            position,
+            facing_degrees,
+            rng_seed,
+        }];
+        let pass = SkinPass::create(
+            &device,
+            &queue,
+            SkinPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+            },
+            kinds,
+            instances,
+        );
+        Some((queue, pass))
+    }
+
+    /// Mutation coverage (M4.7 review, part 5(c) of the follow-up task): a mutation hardcoding
+    /// `Instance::create`'s `rotation` to [`Quat::IDENTITY`] (ignoring `facing_degrees` entirely)
+    /// leaves every EXISTING test green -- none of them used a nonzero facing with an offset bind
+    /// pose that would visibly rotate. [`one_bone_one_vertex_mesh`]'s fixed local-space offset
+    /// `(1, 0, 0)` rotated 90 degrees about `+Z` must land at `(0, 1, 0)`, not stay at `(1, 0, 0)`.
+    #[test]
+    fn instance_create_applies_facing_degrees_as_a_real_rotation_about_z() {
+        let Some((queue, mut pass)) =
+            build_test_pass(vec![Arc::new(static_clip())], [0.0, 0.0, 0.0], 90.0, 1)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        let expected = Vec3::new(0.0, 1.0, 0.0);
+        assert!(
+            (vertex - expected).length() < 1e-4,
+            "a 90 degree facing must rotate the fixture's (1, 0, 0) offset to (0, 1, 0): got \
+             {vertex:?}"
+        );
+    }
+
+    /// Mutation coverage (M4.7 review, part 5(b) of the follow-up task): a mutation that replaces
+    /// `Instance::create`'s `rng.next_below(clip_count)` with a hardcoded `0` (always playing
+    /// `clip_pool[0]`, the M4.5 shape `TODO(M4.5)` marked for replacement) leaves every existing
+    /// test green -- all of them either use a length-one pool or don't check WHICH clip played.
+    /// `rng_seed: 2` is chosen so `Lehmer::new(2).next_below(2) == 1` (hand-verified against the
+    /// generator's own Park-Miller step, `logic::rng`'s own module doc) -- the FIRST draw
+    /// `Instance::create` makes picks `clip_pool[1]`, never `clip_pool[0]`.
+    #[test]
+    fn instance_create_picks_its_first_clip_from_the_rng_not_always_index_zero() {
+        let clip_pool = vec![
+            Arc::new(constant_position_clip(0.0)),
+            Arc::new(constant_position_clip(100.0)),
+        ];
+        let Some((queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 2) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        // The fixture's fixed `(1, 0, 0)` bind offset (module doc) rides along on top of whichever
+        // clip's bone position was picked.
+        assert!(
+            (vertex.x - 101.0).abs() < 1e-4,
+            "rng_seed 2's first `next_below(2)` draw is 1, so `clip_pool[1]` (bone at x=100) must \
+             have played, not `clip_pool[0]` (bone at x=0): got {vertex:?}"
+        );
+    }
+
+    /// Mutation coverage (M4.7 review, part 5(a) of the follow-up task): a mutation that always
+    /// takes `update`'s unblended `pose` (dropping the `previous_pose`/`blend_duration` cross-fade
+    /// branch entirely) leaves every existing test green -- none of them samples a point inside an
+    /// active cross-fade window. A single-clip pool built from [`moving_clip`] (bone moving `(0,0,0)`
+    /// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 2.0` so one real playthrough
+    /// takes `10.0 / 2.0 = 5.0` wall-clock seconds) always re-picks the SAME clip on loop (a
+    /// length-one pool has nothing else to draw), so `clock_seconds = 5.1` lands `0.2` (scaled) past
+    /// a deterministic switch, inside the default `0.5`-scaled blend window `Clip::blend_duration`
+    /// caps this clip's request to.
+    #[test]
+    fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch() {
+        let Some((queue, mut pass)) =
+            build_test_pass(vec![Arc::new(moving_clip())], [0.0, 0.0, 0.0], 0.0, 1)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 5.1);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        // Hand-computed expectation (module doc's own numbers): the finished loop's last pose froze
+        // at bone position (20, 0, 0); the new loop resumed at raw_time=0.2 (scaled), sampling bone
+        // position (0.4, 0, 0); blend weight = 0.2 / 0.5 = 0.4, so the blended bone position is
+        // `20 * (1 - 0.4) + 0.4 * 0.4 = 12.16`. The fixture's fixed `(1, 0, 0)` bind offset (module
+        // doc) adds on top: `13.16`. An unblended read would instead land at `0.4 + 1 = 1.4`.
+        assert!(
+            (vertex.x - 13.16).abs() < 1e-2,
+            "the cross-fade must still be blending in the previous clip's frozen pose at this \
+             instant: got {vertex:?}, expected x near 13.16 (an unblended `1.4` would mean the \
+             cross-fade never ran)"
+        );
+    }
+
     /// Mutation coverage (Part C of the M4.6 task): a mutation that hardcodes `update`'s sampled
     /// `time` to `0.0` (freezing every body's pose) leaves `at_zero == at_one` here; the real
     /// computation (`(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`) does not.
@@ -850,6 +1050,85 @@ mod tests {
             at_zero, at_one,
             "the deformed vertex must move as the clock advances -- a frozen `time` would leave \
              both equal"
+        );
+    }
+
+    /// Mutation coverage (M4.7 review, part 2 of the follow-up task): the existing "postured
+    /// correctly" tests all validate [`super::gpu::PlacedCharacterInstance::position`] (a CPU
+    /// field, unrelated to what actually got written to a vertex buffer), so a mutation that
+    /// changes `Instance::update`'s `world = self.rotation * *position + self.position` to just
+    /// `self.rotation * *position` (dropping the placement entirely) left every one of them green.
+    /// This asserts against `character_world_vertices`'s own UPLOADED output instead: with an
+    /// identity rotation (`facing_degrees: 0.0`) and the single fixture bone sitting at its clip's
+    /// local origin at `t = 0.0` (`moving_clip`'s own doc), the fixture's one vertex deforms to its
+    /// bind offset `(1, 0, 0)` (`one_bone_one_vertex_mesh`'s own doc) in LOCAL space, so the
+    /// UPLOADED world vertex must be exactly [`Instance::position`] plus that fixed offset --
+    /// [`Instance::position`] alone (`[0.0; 3]` with the offset only) would mean the placement
+    /// never made it into the buffer at all.
+    #[test]
+    fn update_applies_the_body_s_world_placement_to_the_uploaded_vertex() {
+        let Some((device, queue)) = test_device() else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("test camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let mesh = Arc::new(one_bone_one_vertex_mesh());
+        let clip = Arc::new(moving_clip());
+        let texture = DecodedTexture::checkerboard();
+        let kinds = vec![SkinKindSetup {
+            mesh: Arc::clone(&mesh),
+            materials: vec![SkinMaterialSetup {
+                name: "test_material",
+                texture: &texture,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }];
+        let placement = [10.0, 5.0, -3.0];
+        let instances = vec![SkinInstanceSetup {
+            kind: 0,
+            clip_pool: Arc::from(vec![Arc::clone(&clip)]),
+            position: placement,
+            facing_degrees: 0.0,
+            rng_seed: 1,
+        }];
+        let mut pass = SkinPass::create(
+            &device,
+            &queue,
+            SkinPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+            },
+            kinds,
+            instances,
+        );
+
+        pass.update(&queue, 0.0);
+        let world_vertices: Vec<Vec3> = pass.character_world_vertices(0).collect();
+        // `one_bone_one_vertex_mesh`'s own doc: the fixture's bind offset is `(1, 0, 0)`, and the
+        // bone sits at its clip's local origin at `t = 0.0` (`moving_clip`'s own doc), so the
+        // deformed LOCAL vertex is `(1, 0, 0)` -- the body's world placement is added on top of it.
+        let expected = Vec3::from(placement) + Vec3::new(1.0, 0.0, 0.0);
+
+        assert_eq!(
+            world_vertices,
+            vec![expected],
+            "the fixture's one vertex deforms to (1, 0, 0) in local space at t=0, so its UPLOADED \
+             world position must be exactly the body's placement offset by that -- dropping `+ \
+             self.position` from `update` would leave this at (1, 0, 0) instead"
         );
     }
 }

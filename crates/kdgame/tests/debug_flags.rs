@@ -207,6 +207,52 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
     assert_eq!(
         scene.camera().pose(),
         without_phase.camera().pose(),
-        "-phase has no M9 consumer yet and must not perturb the camera"
+        // `-phase` drives POPULATION now (M4.6: `load_population`'s second `populate` pass), not
+        // the camera -- there is no camera-side consumer to perturb, which is a different claim
+        // from "no consumer at all" (`phase_flag_changes_which_bodies_populate_places_on_club_out`
+        // below is that consumer's own regression gate).
+        "-phase changes which bodies populate places (M4.6), never the camera pose"
+    );
+}
+
+/// M4.7 review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale
+/// the moment M4.6 wired `-phase` into [`load_population`]'s second `populate` pass, and nothing in
+/// the test suite exercised the flag's actual EFFECT (only that it round-trips onto
+/// [`GameScene::campaign_phase`] and leaves the camera alone, both still true and still checked
+/// above). `club_out` is a real level whose population visibly reshuffles across phases --
+/// measured directly (`GameScene::load_debug`'s own `prepared().characters.len()`, not `populate`
+/// re-derived independently, since this is exactly what a `-phase` command-line run would show):
+/// pinned as a regression gate, not read off `HANDOFF.md`.
+#[test]
+fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
+    let assets_dir = game_dir();
+    let map_path = assets_dir.join("Data_unpacked/kdr_maps/Maps/club_out.mllev");
+    if !map_path.is_file() {
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            assets_dir.display()
+        );
+        return;
+    }
+
+    let mut counts = Vec::new();
+    for phase in 0..=5u32 {
+        let assets = Rc::new(Assets::new(assets_dir.clone()));
+        let scene = GameScene::load_debug(assets, "club_out", None, None, Some(phase))
+            .expect("club_out must load");
+        assert_eq!(scene.campaign_phase(), Some(phase));
+        counts.push(scene.prepared().characters.len());
+    }
+    println!("club_out population by phase 0..=5: {counts:?}");
+    assert_eq!(
+        counts,
+        vec![47, 35, 25, 14, 28, 28],
+        "club_out's rendered population per phase drifted from its measured value"
+    );
+    let distinct: std::collections::BTreeSet<_> = counts.iter().collect();
+    assert!(
+        distinct.len() > 1,
+        "-phase must actually change which spawn-table entries join the population, not just be \
+         recorded and ignored"
     );
 }

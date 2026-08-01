@@ -526,6 +526,17 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         texture_fallbacks.len(),
         texture_fallbacks,
     );
+    // M4.7 review: this used to only be printed, never asserted -- a real texture-resolution
+    // regression (a path this whole 32-map corpus previously resolved silently starting to
+    // report `AssetError::Missing`) could have landed unnoticed. Measured `0` across the real
+    // corpus (every reference either resolves directly or through the `texture_fallbacks` count
+    // asserted below), so this is a genuine regression gate, not a newly-invented requirement.
+    assert_eq!(
+        missing_textures.len(),
+        0,
+        "every texture the shipped 32-map corpus references (level geometry AND M4.6's \
+         character skins) must resolve, directly or through the `.tga` -> `.dds` fallback: {missing_textures:?}"
+    );
     assert_eq!(
         texture_fallbacks.len(),
         // M4.6: population resolution now reads a `.tga` reference for every distinct character

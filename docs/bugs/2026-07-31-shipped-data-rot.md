@@ -37,6 +37,7 @@
 | шипнутая карта без строки в `levels.txt` (`suburbia_night`) | **1** из 32 | там же |
 | `tech.txt`: `skin=` называет `.SKIN`, которого нет вообще | **8** различных имён / **16** из 59 строк | `tests/logic_people.rs::tech_skin_references_resolve_except_the_measured_shipped_gaps` |
 | `shot_bone`/`view_bone` называют кость, которой нет на СВОЁМ скине персонажа (но она есть где-то в корпусе `.SKIN`) | **7** из 499 (`people.txt`) + **22** из 106 (`tech.txt`) | `tests/logic_people.rs::shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_exceptions` + `tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exceptions` |
+| `Scripts/species/bardrinker.txt`: точка вместо запятой в списке клипов (`Lazy`, строки 5 и 21) | **2** строки, **3** резолвящихся клипа из **5** шипнутых `.SKEL` | `tests/logic_population.rs::bardrinker_lazy_clip_typo_is_diagnosed_and_the_body_still_gets_three_of_five_clips` |
 
 ### 1. Мёртвые `ManObjName` — 168 из 2162
 
@@ -135,6 +136,24 @@
 с отсутствующей костью (скорее всего просто не находит её и не крепит эффект/камеру), и порт не
 имеет права додумывать это поведение без оракула — см. правило реестра «воспроизводить, а не
 чинить».
+
+### 11. `bardrinker.txt`: точка вместо запятой склеивает два имени клипа — 2 строки
+
+Строки 5 и 21 (обе колонки `Freehands`/`Pistol` строки `Lazy`, под заголовками `Simple Stand:` и
+`Guard Stand:`) пишут `drinker_lazy_01,drinker_lazy_02,drinker_lazy_03.drinker_lazy_04,drinker_lazy_05`
+— запятая между третьим и четвёртым именем подменена точкой. Реестр парсит клипы по запятой, поэтому
+третий и четвёртый токены склеиваются в одну ссылку `drinker_lazy_03.drinker_lazy_04`: **4 ссылки
+вместо 5**, а не «опечатка в одном имени».
+
+Оба шипнутых файла существуют по отдельности (`Animations/anims/characters/drinker_lazy_03.SKEL` и
+`drinker_lazy_04.SKEL`), но склеенное имя `drinker_lazy_03.drinker_lazy_04.skel` не резолвится ни в
+один из них — порт корректно диагностирует одну ненайденную ссылку
+(`population: clip "animations/anims/characters/drinker_lazy_03.drinker_lazy_04.skel": asset not
+found: ...`) и продолжает, а не падает. Итог для тела: пул клипов на `(SimpleStand, Freehands,
+Lazy)` остаётся с **3 резолвящимися клипами** (`drinker_lazy_01`, `drinker_lazy_02`,
+`drinker_lazy_05`) вместо всех **5** шипнутых `drinker_lazy_0{1..5}.SKEL` — `03` и `04` пропадают
+оба разом, поскольку это ОДНА неразрешённая ссылка, а не две. Затрагивает оба шипнутых уровня,
+использующих `bardrinker`: `bar` и `redhot`.
 
 ## Проверено и опровергнуто
 

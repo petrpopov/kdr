@@ -432,10 +432,15 @@ pub struct PlacedCharacterInstance {
     pub clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
-    /// World-space rotation about the world's `+Z` axis, in DEGREES. **Assumption, not a measured
-    /// fact**: the shipped `direction` cell's unit is not established anywhere in the corpus or
-    /// the disassembly (`crate::logic::spawn_runtime::resolve_direction`'s own doc); this port
-    /// reads the raw arithmetic result as degrees. See `oracle/KNOWN_DIVERGENCES.md`.
+    /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
+    /// shipped `direction` cell's clock-face reading (`crate::level::scene::CLOCK_HOUR_DEGREES`,
+    /// "hour times 30"), not that raw reading itself. **Still an assumption, not a measured fact**:
+    /// the shipped cell's unit is not established anywhere in the corpus or the disassembly
+    /// (`crate::logic::spawn_runtime::resolve_direction`'s own doc), but the measured data range
+    /// (`1.0..=12.0` over all 31 levels' `direction` cells, no exceptions) is what rules out reading
+    /// it as bare degrees or radians -- both of those would leave the whole population facing one
+    /// narrow sector instead of spanning a full circle. See `oracle/KNOWN_DIVERGENCES.md`'s M4.6
+    /// entry.
     pub facing_degrees: f32,
     /// Deterministic per-body seed for [`Self::clip_pool`]'s re-picks (`crate::logic::rng::Lehmer`)
     /// -- drawn once, at population time, from the SAME stream that placed this body, so a
@@ -2175,6 +2180,25 @@ fn texture_no_mipmap_flags(draws: &[PreparedDraw], texture_count: usize) -> Vec<
     flags
 }
 
+/// Which [`PreparedLevel::textures`] indices [`GpuLevel::render`]'s `draw_one` (`self.textures[stage.texture]`)
+/// can ever look up -- every [`StageSource::Texture`] any [`PreparedDraw`]'s any stage carries,
+/// nothing else. (M4.7 review: [`PreparedLevel::with_characters`] folds a body's skin textures
+/// into this SAME pool by normalized key -- `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry -- so a
+/// character-only texture (sampled only by `crate::level::skin_pass::SkinPass`'s own, separate GPU
+/// upload, never by a level draw) still occupies a slot here; see the texture-creation loop in
+/// [`GpuLevel::create`] for what this set is used to skip.)
+fn texture_indices_sampled_by_draws(draws: &[PreparedDraw]) -> std::collections::HashSet<usize> {
+    draws
+        .iter()
+        .flat_map(|draw| {
+            draw.stages.iter().filter_map(|stage| match stage.source {
+                StageSource::Texture(index) => Some(index),
+                StageSource::Lightmap => None,
+            })
+        })
+        .collect()
+}
+
 /// Task B6: the transparent (back-to-front) bucket is a real alpha blend on ANY of the draw's
 /// stages, or an explicit `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] renders opaque
 /// this milestone and does not by itself move a draw into the transparent bucket. A multi-stage
@@ -2309,6 +2333,35 @@ fn same_shadow_material(a: Option<&Arc<ShadowMaterial>>, b: Option<&Arc<ShadowMa
     }
 }
 
+/// One of the three groups [`GpuLevel::render`]'s main pass submits, in [`SUBMISSION_ORDER`]. Exists
+/// (M4.7 review) so the population-between-the-buckets rule (module doc on `SUBMISSION_ORDER`'s own
+/// use site) is a plain data fact a test can assert directly, rather than only visible by reading
+/// past a live pixel capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubmissionGroup {
+    /// The opaque bucket (`GpuLevel::draw_order`'s first list): ordinary depth-writing level
+    /// geometry, in material-grouped order.
+    Opaque,
+    /// The level's whole population (`SkinPass::draw`) and its shadows (`ShadowPass::draw`) --
+    /// both ordinary depth-writing/depth-tested-not-written geometry, same as opaque draws for
+    /// blending purposes.
+    Population,
+    /// The transparent bucket (`GpuLevel::draw_order`'s second list), sorted back-to-front.
+    Transparent,
+}
+
+/// The fixed order [`GpuLevel::render`]'s main pass submits [`SubmissionGroup`]s in: the population
+/// must already be in the depth buffer before the transparent bucket's blended fragments decide
+/// what shows through them (a body seen through a window must render dimmed/tinted behind the
+/// glass, not popped in front of it -- `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry, the regression
+/// this fixes). `render` iterates this constant directly rather than three separate inline blocks,
+/// so reordering it here is the same code change as reordering the real submission.
+const SUBMISSION_ORDER: [SubmissionGroup; 3] = [
+    SubmissionGroup::Opaque,
+    SubmissionGroup::Population,
+    SubmissionGroup::Transparent,
+];
+
 impl GpuLevel {
     pub fn create(frame: &GpuFrame<'_>, prepared: &PreparedLevel) -> Result<Self, GpuError> {
         let limits = frame.device.limits();
@@ -2419,17 +2472,38 @@ impl GpuLevel {
         // the whole 3603-definition corpus.
         let no_mipmap_by_texture =
             texture_no_mipmap_flags(&prepared.draws, prepared.textures.len());
+        // M4.7 review (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry previously claimed a character
+        // texture is "never uploaded twice either" -- measured false on `h_house`: 34 of its 121
+        // pooled textures are sampled by NO `PreparedDraw` at all, only by
+        // `crate::level::skin_pass::SkinPass`'s own separate per-`(kind, piece)` upload, so building
+        // a full mip-chained GPU texture and two bind groups for them here was a second, never-
+        // sampled residency of the same bytes -- ~62.1 MB of it on that one map). Those indices
+        // still need a slot (`self.textures[stage.texture]` in `draw_one` indexes this `Vec`
+        // parallel to `prepared.textures`), but a slot no draw will ever look up costs nothing to
+        // fill with the tiny checkerboard placeholder instead of the real (possibly large,
+        // possibly mip-chained) decoded bytes.
+        let sampled_by_draws = texture_indices_sampled_by_draws(&prepared.draws);
+        let placeholder = DecodedTexture::checkerboard();
         let textures = prepared
             .textures
             .iter()
             .enumerate()
             .map(|(index, texture)| {
+                let (key, texture, no_mipmap) = if sampled_by_draws.contains(&index) {
+                    (
+                        &*prepared.texture_keys[index],
+                        texture,
+                        no_mipmap_by_texture[index],
+                    )
+                } else {
+                    ("__kdr_character_only__", &placeholder, true)
+                };
                 create_texture(
                     frame.device,
                     frame.queue,
-                    &prepared.texture_keys[index],
+                    key,
                     texture,
-                    no_mipmap_by_texture[index],
+                    no_mipmap,
                     &sampler,
                     &clamp_sampler,
                     &layouts.texture,
@@ -2935,24 +3009,42 @@ impl GpuLevel {
             // the transparent bucket's own stages never write depth, so a body standing behind a
             // transparent surface (a glass pane, e.g.) must already be in the depth buffer before
             // that surface's fragment shader decides what shows through it.
+            //
+            // This loop drives [`SUBMISSION_ORDER`] rather than three separate inline blocks (M4.7
+            // review, mutation coverage for part 5(d) of the follow-up task): a mutation moving the
+            // population group after the transparent one is now a one-array-literal change a cheap,
+            // GPU-device-free test (`tests::submission_order_draws_the_population_between_the_
+            // opaque_and_transparent_buckets`) catches directly, instead of only being visible in a
+            // live pixel capture nothing in the test suite ever ran.
             let (opaque, transparent) = self.draw_order(prepared, camera, floors);
-            for index in opaque {
-                self.draw_one(&mut pass, prepared, index)?;
-            }
-            if let Some(characters) = self.character_pass.as_ref() {
-                characters.draw(&mut pass, &self.camera_bind_group);
-            }
-            // Shadows right after the bodies that cast them and before the transparent bucket
-            // (`level/shadow_pass.rs`'s own "Order in the frame" note): a blended ground decal reads
-            // the depth buffer everything opaque so far has written (`depth_write: false`, so a
-            // shadow never itself occludes anything), and drawing it here -- rather than after
-            // transparent, or intermixed with halos/particles -- keeps it grouped with the solid
-            // geometry it visually belongs to instead of the level's decorative effect layers.
-            if let Some(shadows) = self.shadow_pass.as_ref() {
-                shadows.draw(&mut pass, &self.camera_bind_group);
-            }
-            for index in transparent {
-                self.draw_one(&mut pass, prepared, index)?;
+            for group in SUBMISSION_ORDER {
+                match group {
+                    SubmissionGroup::Opaque => {
+                        for &index in &opaque {
+                            self.draw_one(&mut pass, prepared, index)?;
+                        }
+                    }
+                    SubmissionGroup::Population => {
+                        if let Some(characters) = self.character_pass.as_ref() {
+                            characters.draw(&mut pass, &self.camera_bind_group);
+                        }
+                        // Shadows right after the bodies that cast them and before the transparent
+                        // bucket (`level/shadow_pass.rs`'s own "Order in the frame" note): a blended
+                        // ground decal reads the depth buffer everything opaque so far has written
+                        // (`depth_write: false`, so a shadow never itself occludes anything), and
+                        // drawing it here -- rather than after transparent, or intermixed with
+                        // halos/particles -- keeps it grouped with the solid geometry it visually
+                        // belongs to instead of the level's decorative effect layers.
+                        if let Some(shadows) = self.shadow_pass.as_ref() {
+                            shadows.draw(&mut pass, &self.camera_bind_group);
+                        }
+                    }
+                    SubmissionGroup::Transparent => {
+                        for &index in &transparent {
+                            self.draw_one(&mut pass, prepared, index)?;
+                        }
+                    }
+                }
             }
             // Halos last: they are additive, depth-tested but not depth-writing, so they must see
             // the finished depth buffer of everything solid in front of them. Their own vertex
@@ -4245,6 +4337,352 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    // --- M4.7 review: the whole population (`with_characters`/`merge`/`validate`) had zero unit
+    // tests of its own -- `PreparedLevel::with_characters`'s dedup, `merge`'s kind/texture
+    // remapping, and all four `GpuError` variants a bad `CharacterKind`/`PlacedCharacterInstance`
+    // can trigger were exercised only by whichever real shipped level happened to be well-formed.
+    // These need no `wgpu::Device` (every one of these methods is CPU-only), so they run exactly
+    // like the particle tests above them. ---
+
+    /// A tiny [`SkinMesh`] with `piece_count` pieces, each with zero vertices and zero bind
+    /// records -- valid input (`SkinMesh::build`'s own doc: an unbound vertex, and here a piece
+    /// with none at all, is not an error), and everything these tests need: a real
+    /// `mesh.pieces().len()` to check a [`CharacterKind`]'s material count against.
+    fn tiny_skin_mesh(piece_count: usize) -> Arc<SkinMesh> {
+        let pieces = (0..piece_count)
+            .map(|index| crate::model::skn2::SkinPiece {
+                name: format!("piece_{index}"),
+                vertices: Vec::new(),
+                indices: Vec::new(),
+            })
+            .collect();
+        let skin = crate::model::skn2::Skin {
+            payload_size: 0,
+            version: 0x8001,
+            pieces,
+            skinning: crate::model::skn2::Skinning {
+                bucket_counts: [0; 5],
+                block_b: [0; 5],
+                aux: 0,
+                weight_blocks: [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+                binds: Vec::new(),
+            },
+        };
+        Arc::new(SkinMesh::build(&skin).expect("valid fixture mesh"))
+    }
+
+    /// A one-clip pool with a zero-bone `.SKEL` -- nothing in `PreparedLevel`'s own methods ever
+    /// samples a clip, so this only needs to be non-empty and valid to construct.
+    fn tiny_clip_pool() -> Arc<[Arc<Clip>]> {
+        let skel = crate::model::skel::Skel {
+            version: 0,
+            root: crate::model::skel::Track::default(),
+            bones: Vec::new(),
+        };
+        Arc::from(vec![Arc::new(Clip::from_skel(skel))])
+    }
+
+    fn tiny_character(kind: usize) -> PlacedCharacterInstance {
+        PlacedCharacterInstance {
+            kind,
+            clip_pool: tiny_clip_pool(),
+            position: [1.0, 2.0, 3.0],
+            facing_degrees: 90.0,
+            rng_seed: 7,
+        }
+    }
+
+    fn empty_prepared_level() -> PreparedLevel {
+        PreparedLevel::from_pieces(
+            Vec::<(
+                RenderPiece,
+                &str,
+                DecodedTexture,
+                [f32; 2],
+                MaterialState,
+                Floor,
+            )>::new(),
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn with_characters_dedupes_a_texture_two_kinds_share_into_one_pool_slot() {
+        let kinds = vec![
+            CharacterKindInput {
+                mesh: tiny_skin_mesh(1),
+                materials: vec![CharacterKindMaterialInput {
+                    texture_key: "characters/head.tga".to_owned(),
+                    texture: DecodedTexture::checkerboard(),
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            },
+            CharacterKindInput {
+                mesh: tiny_skin_mesh(1),
+                // Same normalized texture key as the first kind (mirrors the module doc's
+                // `hacker_head_shad`/`hacker_eye_shad` case) -- both must resolve to the SAME
+                // `textures` index, not two copies of the same bytes.
+                materials: vec![CharacterKindMaterialInput {
+                    texture_key: "Characters/Head.tga".to_owned(),
+                    texture: DecodedTexture::checkerboard(),
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            },
+        ];
+        let characters = vec![tiny_character(0), tiny_character(1)];
+        let prepared = empty_prepared_level()
+            .with_characters(kinds, characters)
+            .expect("two kinds sharing one texture key is valid");
+
+        assert_eq!(prepared.character_kinds.len(), 2);
+        assert_eq!(prepared.characters.len(), 2);
+        assert_eq!(
+            prepared.textures.len(),
+            1,
+            "both kinds' materials name the same normalized key, so they must dedupe into one \
+             pooled texture, the same pool `PreparedLevel`'s own draws share (module doc)"
+        );
+        assert_eq!(
+            prepared.character_kinds[0].materials[0].texture,
+            prepared.character_kinds[1].materials[0].texture,
+            "both kinds' one material must point at the SAME texture index after dedup"
+        );
+    }
+
+    /// M4.7 review (GPU-memory regression, `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry correction):
+    /// `GpuLevel::create`'s texture-upload loop only skips a pool entry's full GPU upload when
+    /// NOTHING in `sampled_by_draws` names it -- this pins the pure helper that decision is built
+    /// on, independent of any `wgpu::Device`. One ordinary draw samples texture 0
+    /// (`"wall.tga"`); a character kind's one material names a DIFFERENT texture (`"skin.tga"`)
+    /// that no draw ever samples, in miniature the same shape `h_house`'s real 34 unsampled
+    /// entries have.
+    #[test]
+    fn texture_indices_sampled_by_draws_excludes_character_only_pool_entries() {
+        let piece = RenderPiece {
+            name: "wall".into(),
+            positions: vec![
+                Point3([0.0, 0.0, 0.0]),
+                Point3([1.0, 0.0, 0.0]),
+                Point3([0.0, 1.0, 0.0]),
+            ],
+            normals: Vec::new(),
+            tex_coords: vec![Point2([0.0, 0.0]); 3],
+            lightmap_uv: Vec::new(),
+            indices: vec![0, 1, 2],
+            material_name: None,
+            world: Matrix3([
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ]),
+        };
+        let prepared = PreparedLevel::from_pieces(
+            [(
+                piece,
+                "wall.tga",
+                DecodedTexture::checkerboard(),
+                [1.0, 1.0],
+                MaterialState::default(),
+                Floor::Unassigned,
+            )],
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap()
+        .with_characters(
+            vec![CharacterKindInput {
+                mesh: tiny_skin_mesh(1),
+                materials: vec![CharacterKindMaterialInput {
+                    texture_key: "skin.tga".to_owned(),
+                    texture: DecodedTexture::checkerboard(),
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            }],
+            vec![tiny_character(0)],
+        )
+        .expect("a draw's own texture plus an unrelated character texture is valid");
+
+        assert_eq!(
+            prepared.textures.len(),
+            2,
+            "\"wall.tga\" and \"skin.tga\" are distinct keys, so both get their own pool slot"
+        );
+        let sampled = texture_indices_sampled_by_draws(&prepared.draws);
+        assert_eq!(
+            sampled,
+            [0].into_iter().collect(),
+            "only index 0 (\"wall.tga\", the draw's own texture) is sampled by any draw -- index \
+             1 (\"skin.tga\") is a character-only pool entry no draw ever references, and must be \
+             excluded so `GpuLevel::create` skips its full GPU upload"
+        );
+    }
+
+    #[test]
+    fn merge_combines_both_halves_populations_and_remaps_kind_and_texture_indices() {
+        let left = empty_prepared_level()
+            .with_characters(
+                vec![CharacterKindInput {
+                    mesh: tiny_skin_mesh(1),
+                    materials: vec![CharacterKindMaterialInput {
+                        texture_key: "shared.tga".to_owned(),
+                        texture: DecodedTexture::checkerboard(),
+                        blend: BlendMode::Opaque,
+                        alpha_test: None,
+                    }],
+                }],
+                vec![tiny_character(0)],
+            )
+            .expect("left half is valid on its own");
+        let right = empty_prepared_level()
+            .with_characters(
+                vec![CharacterKindInput {
+                    // Same normalized key as `left`'s one kind -- `merge` must remap this into the
+                    // SAME combined texture index as `left`'s, not a second copy.
+                    mesh: tiny_skin_mesh(1),
+                    materials: vec![CharacterKindMaterialInput {
+                        texture_key: "shared.tga".to_owned(),
+                        texture: DecodedTexture::checkerboard(),
+                        blend: BlendMode::Opaque,
+                        alpha_test: None,
+                    }],
+                }],
+                vec![tiny_character(0)],
+            )
+            .expect("right half is valid on its own");
+
+        let merged = left.merge(right).expect("both halves merge cleanly");
+
+        assert_eq!(
+            merged.character_kinds.len(),
+            2,
+            "merge combines BOTH halves' populations (module doc), unlike halos/particles' \
+             whichever-side-has-one-wins rule"
+        );
+        assert_eq!(merged.characters.len(), 2);
+        assert_eq!(
+            merged.characters[0].kind, 0,
+            "the left half's own character kept its original kind index"
+        );
+        assert_eq!(
+            merged.characters[1].kind, 1,
+            "the right half's character's kind index is offset by the left half's kind count \
+             (1), landing on the right half's own (remapped) kind entry"
+        );
+        assert_eq!(
+            merged.textures.len(),
+            1,
+            "both halves' one kind names the same normalized texture key, so merge's texture \
+             `remap` must fold them into one pooled entry, not two"
+        );
+        assert_eq!(
+            merged.character_kinds[0].materials[0].texture,
+            merged.character_kinds[1].materials[0].texture,
+            "both kinds' material must reference the SAME (remapped) texture index post-merge"
+        );
+        assert!(merged.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_a_character_kind_whose_material_count_disagrees_with_its_mesh() {
+        let mut prepared = empty_prepared_level();
+        // Two mesh pieces, only one material -- `with_characters`/`load_population` always build
+        // these parallel; only a hand-assembled (or `merge`-derived) mismatch can produce this.
+        prepared.character_kinds = Arc::from(vec![CharacterKind {
+            mesh: tiny_skin_mesh(2),
+            materials: vec![SkinPieceMaterial {
+                texture: 0,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }]);
+        prepared.textures = Arc::from(vec![DecodedTexture::checkerboard()]);
+        prepared.texture_keys = Arc::from(vec!["checker".to_owned()]);
+
+        assert!(matches!(
+            prepared.validate(),
+            Err(GpuError::CharacterKindMaterialCount {
+                kind: 0,
+                pieces: 2,
+                materials: 1,
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_rejects_a_character_kind_material_naming_a_missing_texture() {
+        let mut prepared = empty_prepared_level();
+        prepared.character_kinds = Arc::from(vec![CharacterKind {
+            mesh: tiny_skin_mesh(1),
+            materials: vec![SkinPieceMaterial {
+                // `prepared.textures` is empty -- index 0 names nothing.
+                texture: 0,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }]);
+
+        assert!(matches!(
+            prepared.validate(),
+            Err(GpuError::CharacterTextureReference {
+                kind: 0,
+                texture: 0,
+                textures: 0,
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_rejects_a_character_naming_a_missing_kind() {
+        let mut prepared = empty_prepared_level();
+        // `prepared.character_kinds` is empty -- kind index 0 names nothing.
+        prepared.characters = Arc::from(vec![tiny_character(0)]);
+
+        assert!(matches!(
+            prepared.validate(),
+            Err(GpuError::CharacterKindReference {
+                character: 0,
+                kind: 0,
+                kinds: 0,
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_rejects_a_character_with_an_empty_clip_pool() {
+        let mut prepared = empty_prepared_level();
+        prepared.character_kinds = Arc::from(vec![CharacterKind {
+            mesh: tiny_skin_mesh(0),
+            materials: Vec::new(),
+        }]);
+        let mut character = tiny_character(0);
+        character.clip_pool = Arc::from(Vec::<Arc<Clip>>::new());
+        prepared.characters = Arc::from(vec![character]);
+
+        assert!(matches!(
+            prepared.validate(),
+            Err(GpuError::EmptyClipPool { character: 0 })
+        ));
+    }
+
+    /// Mutation coverage (M4.7 review, part 5(d) of the follow-up task): `render` used to submit
+    /// opaque -> population -> transparent as three separate inline blocks, and a mutation moving
+    /// the population block after the transparent one (reintroducing the M4.5 "a body always wins
+    /// against a window pane" bug) left every existing test green -- nothing exercised the ORDER,
+    /// only individual pass outputs. `render` now drives this literal array, so this is a direct,
+    /// GPU-device-free check of the real submission order rather than a pixel-level capture.
+    #[test]
+    fn submission_order_draws_the_population_between_the_opaque_and_transparent_buckets() {
+        assert_eq!(
+            SUBMISSION_ORDER,
+            [
+                SubmissionGroup::Opaque,
+                SubmissionGroup::Population,
+                SubmissionGroup::Transparent,
+            ]
+        );
     }
 
     #[test]
