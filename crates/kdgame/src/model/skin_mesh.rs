@@ -537,8 +537,18 @@ impl SkinMesh {
     /// one `[Vis.Shape]` per `SKN2` piece bound to it, and one `[Vis.Material]` per piece named
     /// after that piece's material — which is exactly the shape of every shipped mesh.
     ///
-    /// Normals are deliberately absent: `sub_4567C0` never skins them (module doc), so there are
-    /// none to write, and the tracer does not read them.
+    /// Normals are deliberately absent — and this is the ONE structural difference from a shipped
+    /// mesh, so it is spelled out rather than left implicit: all **7324** `[Vis.Shape]`s inside the
+    /// 32 shipped `.mllev` maps carry four channels (`indices`/`uv`/`xyz`/`normal`), while this
+    /// conversion emits three. The original's loader accepts the result and traces it identically
+    /// (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md` §5), so "engine-valid" holds; "byte-structurally
+    /// like a shipped mesh" does not.
+    ///
+    /// Writing the channel would mean inventing its contents: `sub_4567C0` (the skinning loop)
+    /// never touches the normal, leaving it zeroed (the module doc's "Normals and vertex color"
+    /// section), so the only faithful value available is a zero vector per vertex — a channel of
+    /// degenerate normals, which claims more than "absent" does while carrying no more
+    /// information. `traceRay` reads neither.
     ///
     /// `deformed` must have been produced from THIS mesh (see [`DeformedMesh::for_mesh`]);
     /// `name` labels the root node and prefixes the per-shape names, mirroring the shipped

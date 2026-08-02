@@ -153,7 +153,25 @@ hacker_base.SKIN + ac_gs_fall.SKEL @ t=0  ->  106 236 bytes, 6 pieces, 3536 vert
 ```
 
 The **original `vis_mesh.dll` accepts a mesh converted from `SKN2` by this port and traces it
-identically.** That is the end-to-end proof the conversion produces engine-valid `MASCEV04`.
+identically.** That is the end-to-end proof the conversion produces `MASCEV04` the engine's own
+loader ACCEPTS AND TRACES.
+
+**What it is not (M4-review correction): proof of structural equivalence with the shipped meshes.**
+`SkinMesh::to_vis_mesh` writes `normals: Vec::new()`, so `to_masce` emits three channels
+(`indices`/`uv`/`xyz`) where every one of the **7324** shipped `[Vis.Shape]`s has four — all 7324
+carry a `normal` channel (§1's channel-name table). The conversion is therefore engine-valid and
+trace-equivalent, but a byte-level structural comparison against a shipped repository would show a
+missing channel, and any future consumer that reads normals (lighting, not `traceRay`) would find
+none.
+
+Emitting the channel anyway was considered and rejected: the values would be fabricated. The
+original never skins normals — `sub_4567C0`, kdgame's skinning loop, leaves the normal zeroed
+(`crates/kdgame/src/model/skin_mesh.rs`'s "Normals and vertex color" section) — so the only honest
+content this port could write is a zero vector per vertex, which is a channel full of degenerate
+normals rather than information. Absent says
+"unknown"; all-zero would say "known to be zero". Nothing in the tracer reads either
+(`Mesh::to_masce`'s own doc, and the 104/104 corpus agreement above), so the choice is the
+documentation, not the geometry. Revisit if a lit path ever loads a converted `SKN2`.
 
 ## 6. The divergence the oracle found — and it was ours
 

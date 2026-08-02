@@ -15,7 +15,9 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::populate;
 use kdgame::model::attachment::HELD_ITEM_BONE;
-use kdgame::model::skin_mesh::{weapon_skin_logical_path, DeformedMesh, SkinMesh};
+use kdgame::model::skin_mesh::{
+    vehicle_skin_logical_path, weapon_skin_logical_path, DeformedMesh, SkinMesh,
+};
 use kdgame::model::skn2::Skin;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
@@ -530,6 +532,87 @@ fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
         &problems[..problems.len().min(10)]
     );
     println!("{checked} weapon props, all one-bone `{HELD_ITEM_BONE}`, all weight 1.0");
+}
+
+/// Builds the `SkinMesh` a shipped vehicle `.SKIN` produces, for identity comparison against the
+/// mesh a placed body actually got. Comparing whole meshes (not vertex counts) makes the
+/// assertion say "this is that model", not "this is a model of about that size".
+fn vehicle_mesh(assets: &Assets, name: &str) -> SkinMesh {
+    let logical = vehicle_skin_logical_path(name);
+    let bytes = assets
+        .asset_bytes(&logical)
+        .unwrap_or_else(|error| panic!("{logical}: {error}"));
+    let skin =
+        Skin::parse(&logical, &bytes).unwrap_or_else(|error| panic!("{logical}: parse: {error}"));
+    SkinMesh::build(&skin).unwrap_or_else(|error| panic!("{logical}: build: {error}"))
+}
+
+/// The trap `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` describes,
+/// checked where it can actually bite: on the mesh a PLACED `Section::Vehicles` body was given by
+/// `level::scene::resolve_vehicle_body`. That other test derives the join itself, so it stays
+/// green no matter what the renderer does; this one reads the renderer's own output.
+///
+/// `science` places both traps at phase 0 (measured over all 31 shipped spawn tables: `mini_bus`
+/// x1 and `armored_vechicle` x1 here, 10 such bodies corpus-wide across `gigamarket`, `h_house`,
+/// `police_dept`, `prison`, `science`, `suburbia`). Their `tech.skin` cells (`mini_bus`,
+/// `armored_bus`) are BOTH real shipped `.SKIN` basenames under `Animations/Skins/vehicles/`, so
+/// a basename resolver silently draws a different, much smaller model:
+///
+/// | tech row | `skin` key | basename decoy | species `Skin` |
+/// |---|---|---|---|
+/// | `mini_bus` | `mini_bus` | `mini_bus.skin`, 73 vertices | `minibus.skin`, 226 vertices |
+/// | `armored_vechicle` | `armored_bus` | `armored_bus.skin`, 109 vertices | `police_bus_kdr.skin`, 234 |
+///
+/// Neither decoy can appear on this level legitimately: no `tech.txt` row draws as
+/// `armored_bus.skin` at all, and the one species row naming `mini_bus` as its `Skin`
+/// (`city_car_5`) is referenced by no `tech.txt` row (measured). So "the decoy mesh is absent" is
+/// a sound assertion, not a coincidence.
+///
+/// Mutation this catches (and the reason it exists): resolving `vehicle_skin_logical_path(
+/// &tech.skin)` in `resolve_vehicle_body` whenever that file happens to ship. The whole suite
+/// stayed green under exactly that mutation before this test existed.
+#[test]
+fn a_placed_tech_body_draws_the_model_its_species_row_names() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("science.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets.clone(), "science", &bytes).expect("load");
+    let prepared = scene.prepared();
+    let meshes: Vec<&SkinMesh> = prepared
+        .character_kinds
+        .iter()
+        .map(|kind| kind.mesh.as_ref())
+        .collect();
+
+    for (tech_row, decoy, real) in [
+        ("mini_bus", "mini_bus", "minibus"),
+        ("armored_vechicle", "armored_bus", "police_bus_kdr"),
+    ] {
+        let real_mesh = vehicle_mesh(&assets, real);
+        let decoy_mesh = vehicle_mesh(&assets, decoy);
+        assert_ne!(
+            real_mesh, decoy_mesh,
+            "{tech_row}: the two candidate models must be genuinely different files, or this \
+             test proves nothing"
+        );
+        assert!(
+            meshes.iter().any(|mesh| **mesh == real_mesh),
+            "{tech_row}: no kind on `science` carries {real}.skin ({} vertices) -- the placed \
+             body was given some other model",
+            (0..real_mesh.pieces().len())
+                .map(|piece| real_mesh.vertex_count(piece))
+                .sum::<usize>()
+        );
+        assert!(
+            !meshes.iter().any(|mesh| **mesh == decoy_mesh),
+            "{tech_row}: a kind on `science` carries the basename decoy {decoy}.skin -- the \
+             `tech.skin` cell was resolved as a filename instead of as a `vehicle name` key"
+        );
+    }
 }
 
 /// `h_house` actually arms its population: bodies carry a resolved `held_kind`, and those props are

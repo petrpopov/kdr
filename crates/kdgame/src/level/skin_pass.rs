@@ -73,17 +73,35 @@
 //!   prop's vertices are transformed by that one matrix.
 //!
 //! The prop is drawn in the SAME pass, with the same pipelines/bind groups/index buffers as
-//! bodies, immediately after the body that holds it: it is ordinary opaque textured geometry with
-//! nothing special about its material, so a separate pass would only buy a second set of pipelines
-//! and a second chance for the two to disagree about depth state. Because the whole prop moves as
+//! bodies, immediately after the body that holds it, so a separate pass would only buy a second
+//! set of pipelines and a second chance for the two to disagree about depth state.
+//!
+//! **A prop is USUALLY, not always, opaque geometry (M4-review correction).** Measured over all 31
+//! shipped levels, the held props resolve to 149 `(kind, piece)` material slots: **147**
+//! `BlendMode::Opaque`, **1** `Blend { SrcAlpha, InvSrcAlpha }` and **1**
+//! `ModulateOpaqueFallback { DstColor, One }` -- both on the same prop, `energy`'s `mark21`
+//! (`mark21shad`, which is also the single alpha-tested slot in the corpus, and `mark21gridshad`).
+//! Those two pieces are drawn interleaved with opaque bodies under `depth_write_enabled: true`
+//! with no back-to-front sort, which is not correct blending. It is also not a REGRESSION: BODY
+//! pieces on the same maps already blend under exactly the same rule (measured: **139** of the
+//! **1077** non-prop character `(kind, piece)` slots corpus-wide are non-`Opaque`), so ordering is
+//! a pass-wide question (`oracle/KNOWN_DIVERGENCES.md`), not something the held-prop decision
+//! introduced.
+//!
+//! Because the whole prop moves as
 //! one rigid piece, the transform is applied on the CPU into the same per-body staging vertex
 //! buffer bodies already use, rather than through a new per-instance model-matrix uniform (which
 //! would need its own bind-group layout, shader and pipeline set); the mesh, textures and index
 //! buffers themselves are still shared per KIND, so a weapon carried by 20 bodies is loaded once.
 //!
-//! `held_item_world` is `None` for a body whose current clip has no `Bip01 R Hand` track at all --
-//! the shipped `mor_*` (monster) clips are exactly that case -- and such a body simply does not
-//! draw its prop for that frame rather than drawing it at the body's origin.
+//! `held_item_world` is `None` for a body whose current clip has no `Bip01 R Hand` track at all,
+//! and such a body simply does not draw its prop for that frame rather than drawing it at the
+//! body's origin. **This branch is a guard, not an observed case (M4-review correction):** on the
+//! shipped corpus it never fires -- of the 434 armed bodies across all 31 levels, every clip in
+//! every body's `Stay` and `Lazy` pool carries a `Bip01 R Hand` track (measured: 0 without). The
+//! `mor_*` (monster) clips are the only shipped ones that lack the bone, and nothing that carries
+//! a weapon plays them, so the correct reading is "the port refuses to guess where an unbound prop
+//! goes", not "some bodies drop their weapon".
 //!
 //! # Rotation about the world's `+Z` axis
 //!

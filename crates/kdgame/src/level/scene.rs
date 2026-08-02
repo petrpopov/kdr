@@ -2044,8 +2044,12 @@ fn load_population(
 ///
 /// The `.skin` cell is a KEY, never a filename -- resolving it as a filename picks a real but
 /// WRONG model for three shipped identities (`mini_bus`, `armored_vechicle`,
-/// `armored_vechicle_2`), which is what `tests/logic_people.rs`'s
-/// `tech_skin_is_a_species_key_not_a_skin_basename` pins down.
+/// `armored_vechicle_2`). What holds that down is
+/// `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names`, which
+/// compares the MESH a placed body was given against both candidate files;
+/// `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` only measures the trap
+/// in the data (it re-derives the join itself, so it cannot see this function at all -- it stayed
+/// green under a mutation that resolved the basename here).
 #[allow(clippy::too_many_arguments)]
 fn resolve_vehicle_body(
     assets: &Assets,
@@ -2092,6 +2096,20 @@ fn resolve_vehicle_body(
         return false;
     };
     let rng_seed = rng.next_below(SEED_DRAW_RANGE);
+    // M4-review correction: a vehicle drawing no prop is a decision of THIS function, not a shape
+    // guaranteed by the data. Every `PlacedCharacter` carries all seven `ITEM_SLOTS` regardless of
+    // its section (`logic::spawn_runtime::ITEM_SLOTS`), so a spawn row CAN put an item in a tech
+    // body's `hands` -- no shipped one does (measured: all 194 tech bodies across the 31 shipped
+    // tables have every slot empty at phase 0), and `tech.txt` has no `hold_type`/`hold_model`
+    // wiring for one to be drawn with. So the answer stays `None`, but a modded table that arms a
+    // vehicle is now told its items are being ignored instead of being dropped in silence.
+    for slot in ignored_vehicle_item_slots(placed) {
+        diagnostics.insert(format!(
+            "population: tech {:?} (record {}): item slot {slot:?} is not drawn -- a tech.txt body \
+             has no prop path (no hold_type/hold_model columns exist for it)",
+            tech.sys_name, placed.record
+        ));
+    }
     characters.push(PlacedCharacterInstance {
         kind,
         clip_pool: idle_pools.stay,
@@ -2099,11 +2117,23 @@ fn resolve_vehicle_body(
         position: placed.position,
         facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
         rng_seed,
-        // A `tech.txt` body has no `hands` slot at all (`logic::spawn_runtime`'s equipment columns
-        // are a `people.txt` shape), so a vehicle never carries a prop.
         held_kind: None,
     });
     true
+}
+
+/// The equipment slots a [`Section::Vehicles`] body carries something in -- i.e. exactly what
+/// [`resolve_vehicle_body`]'s `held_kind: None` throws away. Empty on every one of the 194 tech
+/// bodies the 31 shipped spawn tables place (measured at phase 0, both passes), which is why this
+/// costs nothing on real data and exists only so that a modded table arming a vehicle produces a
+/// diagnostic rather than silence.
+fn ignored_vehicle_item_slots(placed: &PlacedCharacter) -> Vec<&'static str> {
+    placed
+        .items
+        .iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(slot, _)| *slot)
+        .collect()
 }
 
 /// Resolves (and caches, by normalized skin path) one [`CharacterKindInput`] for an already-built
@@ -2322,9 +2352,16 @@ fn resolve_action_pool(
 ///
 /// `None` only when neither cell resolves a single playable clip. A clip that individually fails
 /// to load is dropped and diagnosed, never fatal to the row -- that is what `sub_447200` does:
-/// it splits the cell, skips any token starting with `-`, loads each remaining one, and increments
-/// its clip counter ONLY when the resource handle came back non-null, so a `.SKEL` the data names
-/// but the tree never shipped simply leaves the vehicle with one clip fewer.
+/// it splits the cell on `", .;\t"` ([`crate::model::species`]'s `CLIP_CELL_DELIMITERS`, where the
+/// splitting half of this now lives), skips any token whose first byte is `-`, loads each
+/// remaining one, and increments its clip counter ONLY when the resource handle came back non-null
+/// -- stopping at nine loaded clips ([`MAX_CLIPS_PER_CELL`]). So a `.SKEL` the data names but the
+/// tree never shipped simply leaves the vehicle with one clip fewer.
+///
+/// **Corrected in the M4 review:** this paragraph used to describe the original's tokenizer while
+/// the port split on `,` alone, ignored the `-` prefix rule (it dropped only a token that WAS `-`)
+/// and had no bound at all. All three now match, and the first of them was not cosmetic -- see
+/// [`crate::model::species::parse_cell`] for the four shipped cells it was silently mangling.
 fn resolve_vehicle_idle_pools(
     assets: &Assets,
     tech_skin: &str,
@@ -2365,11 +2402,25 @@ fn resolve_vehicle_idle_pools(
     Some(IdlePools { stay, lazy })
 }
 
+/// How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders
+/// (`sub_446FC0` for a bipedal `species/*.txt` cell, `sub_447200` for a `vehicle.txt` action cell)
+/// end their tokenizer loop on `while (next != -1 && v4 < 9)`, where `v4` counts only the tokens
+/// whose resource handle came back NON-NULL -- so the bound is nine LOADED clips, not nine tokens,
+/// and a token that fails to load costs the cell nothing. Read off the decompilation of both
+/// functions, not inferred.
+///
+/// Inert on the shipped corpus (measured: the widest cell anywhere is 8 clips in a bipedal file
+/// and 6 in a vehicle row), so this is faithfulness, not behaviour -- but it is the difference
+/// between reproducing the original's array bound and hoping no data ever reaches it.
+const MAX_CLIPS_PER_CELL: usize = 9;
+
 /// The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip
 /// `references` names under `logical_path`'s prefix, caching the pool under `cache_key` and each
 /// individual clip under its own normalized path (a clip named by two cells, or by a species file
 /// and a vehicle row, loads once). A clip that fails to read or parse is diagnosed and skipped --
-/// see [`resolve_vehicle_idle_pools`] for the `sub_447200` behaviour this reproduces.
+/// see [`resolve_vehicle_idle_pools`] for the `sub_447200` behaviour this reproduces -- and the
+/// pool stops growing at [`MAX_CLIPS_PER_CELL`] successfully loaded clips, exactly where the
+/// original's own loop stops.
 fn resolve_clip_pool(
     assets: &Assets,
     cache_key: String,
@@ -2383,6 +2434,10 @@ fn resolve_clip_pool(
     }
     let mut clips = Vec::with_capacity(references.len());
     for reference in references {
+        // `v4 < 9`: the original stops consuming tokens once nine of them have LOADED.
+        if clips.len() == MAX_CLIPS_PER_CELL {
+            break;
+        }
         let clip_logical = logical_path(reference);
         let clip_key = clip_logical.to_lowercase();
         if let Some(existing) = caches.clips.get(&clip_key) {
@@ -3497,6 +3552,122 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             positions.contains(&grid.hexes[1].center),
             "the squad member must land on the crossing patch's remaining free hex (hex 1)"
+        );
+    }
+
+    /// A `tech.txt` body never draws a prop -- but that is this port's decision, not something the
+    /// data shape prevents: `PlacedCharacter` carries all seven equipment slots whatever section it
+    /// came from. No shipped table arms a vehicle (measured: 0 of 194 tech bodies), so the only way
+    /// to check the branch is to build such a body by hand, exactly as a mod could.
+    ///
+    /// Mutation this catches: dropping the `ignored_vehicle_item_slots` diagnostic (back to
+    /// silently ignoring the items), or having it report nothing.
+    #[test]
+    fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+        let people = PeopleTables::load(&assets).expect("people.txt + tech.txt");
+        let shader_bytes = assets
+            .environment_shader_bytes(UNITS_SHADER_PATH)
+            .expect("units.shader");
+        let units_shader = ShaderFile::parse_bytes(&shader_bytes).expect("units.shader parses");
+        // A real shipped tech identity (`h_house` places two of these), handed the loadout a
+        // modded spawn row could give it.
+        let placed = PlacedCharacter {
+            person: "armored_vechicle".to_owned(),
+            section: Section::Vehicles,
+            hex: 0,
+            position: [1.0, 2.0, 3.0],
+            facing: 3.0,
+            team: "army".to_owned(),
+            label: "lbl".to_owned(),
+            record: 7,
+            items: vec![
+                ("hands", vec!["pistol_9mm".to_owned()]),
+                ("body", Vec::new()),
+            ],
+        };
+        let mut kinds = Vec::new();
+        let mut kind_cache = BTreeMap::new();
+        let mut clip_caches = ClipCaches {
+            pools: BTreeMap::new(),
+            clips: BTreeMap::new(),
+        };
+        let mut rng = Lehmer::new(1);
+        let mut characters = Vec::new();
+        let mut diagnostics = BTreeSet::new();
+        let drawn = resolve_vehicle_body(
+            &assets,
+            &units_shader,
+            &people,
+            &placed,
+            &mut kinds,
+            &mut kind_cache,
+            &mut clip_caches,
+            &mut rng,
+            &mut characters,
+            &mut diagnostics,
+        );
+        assert!(drawn, "the body itself must still render: {diagnostics:?}");
+        assert_eq!(characters.len(), 1);
+        assert_eq!(
+            characters[0].held_kind, None,
+            "a tech body has no prop path at all, armed or not"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|line| line.contains("armored_vechicle")
+                    && line.contains("\"hands\"")
+                    && line.contains("not drawn")),
+            "the ignored `hands` item must be diagnosed, not silently dropped: {diagnostics:?}"
+        );
+        assert_eq!(
+            ignored_vehicle_item_slots(&placed),
+            ["hands"],
+            "only the slots that actually carry something are reported"
+        );
+    }
+
+    /// `sub_446FC0`/`sub_447200` stop consuming a clip cell after NINE clips have loaded
+    /// (`while (… && v4 < 9)`, `v4` counting only non-null resource handles) --
+    /// [`MAX_CLIPS_PER_CELL`]. No shipped cell is that wide (the widest is 8), so the only way to
+    /// exercise the bound is to hand the resolver a cell that is: twelve references to one REAL
+    /// shipped clip, which the per-clip cache makes twelve distinct pool entries, not one.
+    #[test]
+    fn a_clip_cell_stops_at_nine_loaded_clips() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+        let references: Vec<String> = std::iter::repeat_n("f_st_stay_01".to_owned(), 12).collect();
+        let mut caches = ClipCaches {
+            pools: BTreeMap::new(),
+            clips: BTreeMap::new(),
+        };
+        let mut diagnostics = BTreeSet::new();
+        let pool = resolve_clip_pool(
+            &assets,
+            "test\0cap".to_owned(),
+            &references,
+            clip_logical_path,
+            &mut caches,
+            &mut diagnostics,
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "f_st_stay_01 is a real shipped clip: {diagnostics:?}"
+        );
+        assert_eq!(
+            pool.len(),
+            MAX_CLIPS_PER_CELL,
+            "a 12-clip cell must yield the original's nine, not all twelve"
         );
     }
 

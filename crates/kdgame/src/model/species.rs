@@ -14,7 +14,9 @@
 //!   vehicle/robot, columns are actions directly (no weapon-class dimension: a turret has one
 //!   gun, not eight). Same clip-list cell syntax, so [`VehicleAnim::from_table`] reuses
 //!   [`crate::logic::table::Table`] directly — this shape fits that reader's one-header-per-file
-//!   model with no adjustment.
+//!   model with no adjustment. Both are of this SHAPE, but only `vehicle.txt` is ever joined to
+//!   `tech.txt`: the original's record loader opens that one path and nothing else, and no shipped
+//!   `tech.txt` row names `small_rat` (`crate::logic::people::VEHICLE_SPECIES_FILES`).
 //! * **1 sound-scheme file** (`sounds.txt`) — a character-name × sound-category grid of *audio*
 //!   references (`"2d: hacker/rs_01, hacker/rs_02 =600"`), not animation clips at all. It also
 //!   fits [`crate::logic::table::Table`] as-is (114 columns, one header, no oversized record —
@@ -574,15 +576,50 @@ impl VehicleAnim {
     }
 }
 
-/// Splits a comma-separated clip-list cell into trimmed clip names, dropping `-` (no animation)
-/// and blank pieces. A clip name may itself be a relative path (`"dwarf/rl_st_lazy_01"`,
-/// `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL` on disk) — kept whole here; a caller
-/// checking `.SKEL` existence is the one that decides how to resolve a path-shaped name (see
-/// `tests/model_species.rs`).
+/// The delimiter set both of the original's clip-cell tokenizers are initialized with, byte for
+/// byte: comma, SPACE, DOT, semicolon and tab (`sub_446FC0` @ `0x446FC0` for the bipedal matrix,
+/// `sub_447200` @ `0x447200` for the vehicle rows — both build the same `", .;\t"` string into
+/// their own lazily-initialized `_STL::basic_string` global, `unk_70C44C` and `unk_70C474`, and
+/// walk the cell with `find_first_of`/`find_first_not_of` over it).
+///
+/// **Proven by disassembly, not inferred**: the port used to split on `,` alone, which is what
+/// merged `bardrinker.txt`'s `drinker_lazy_03.drinker_lazy_04` into one unresolvable name — see
+/// [`parse_cell`].
+const CLIP_CELL_DELIMITERS: [char; 5] = [',', ' ', '.', ';', '\t'];
+
+/// Splits one clip-list cell into clip names exactly the way the original's two tokenizers do
+/// (`sub_446FC0` / `sub_447200`, whose bodies are identical apart from the path prefix global they
+/// build afterwards):
+///
+/// * cut on any of [`CLIP_CELL_DELIMITERS`], collapsing runs of them (`find_first_not_of`);
+/// * drop an empty piece, and drop any piece whose FIRST byte is `-` (`0x2D`) — the original tests
+///   `token[0] != 45`, so `-` and `-anything` are both skipped, and a name is never trimmed to a
+///   bare `-` first;
+/// * everything else is a clip name.
+///
+/// The original's third rule — stop after 9 SUCCESSFULLY LOADED clips (`while (… && v4 < 9)`,
+/// where `v4` only advances when the resource handle came back non-null) — cannot live here: this
+/// function does not load anything. It is reproduced at the one place that does know whether a
+/// clip loaded, `crate::level::scene::resolve_clip_pool` (`MAX_CLIPS_PER_CELL`).
+///
+/// Whitespace is no longer trimmed separately because a space IS a delimiter here; a clip name may
+/// still be a relative path (`"dwarf/rl_st_lazy_01"`,
+/// `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL` on disk) — `/` is not a delimiter, so
+/// such a name is still kept whole, and a caller checking `.SKEL` existence is the one that decides
+/// how to resolve it (see `tests/model_species.rs`).
+///
+/// **What this changes on the shipped corpus, measured over all 37 files and all 16 388 bipedal
+/// cells + 392 vehicle cells:** exactly FOUR cells tokenize differently, all of them
+/// `bardrinker.txt`'s `Lazy` cell under `Freehands`/`Pistol` in the `Simple Stand:` and
+/// `Guard Stand:` blocks, where a shipped `.` in place of a `,` used to merge `drinker_lazy_03`
+/// and `drinker_lazy_04` into one name that resolves to nothing. No shipped token starts with `-`
+/// (0), and no cell reaches 9 clips (max 8 bipedal, 6 vehicle) — so the other two rules are inert
+/// on this data and exist for faithfulness, not for effect. See
+/// `docs/bugs/2026-07-31-shipped-data-rot.md` §11 (retracted: that entry was this port's defect,
+/// not shipped rot).
 fn parse_cell(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|clip| !clip.is_empty() && *clip != "-")
+    raw.split(CLIP_CELL_DELIMITERS)
+        .filter(|clip| !clip.is_empty() && !clip.starts_with('-'))
         .map(str::to_owned)
         .collect()
 }
@@ -719,10 +756,10 @@ mod tests {
                     "grenade",
                     "cannon",
                 ] {
-                    row.push(format!(
-                        "{}_{class_key}_{}",
+                    row.push(expected_cell(
                         stance_keys[block_index],
-                        action_names(block_index)[action_index].to_ascii_lowercase()
+                        class_key,
+                        action_names(block_index)[action_index],
                     ));
                 }
                 if block_index == 0 && action_index == 0 {
@@ -742,10 +779,14 @@ mod tests {
         text.into_bytes()
     }
 
+    /// The fixture's per-cell clip name. Spaces in an action LABEL (`"Shoot Recoil"`) collapse to
+    /// `_` here: a space is a real cell delimiter for the original's tokenizer
+    /// ([`CLIP_CELL_DELIMITERS`]), so a fixture name containing one would be two clips, not one --
+    /// and no shipped clip name contains a space either (measured over all 37 files).
     fn expected_cell(stance_key: &str, class_key: &str, action_label: &str) -> String {
         format!(
             "{stance_key}_{class_key}_{}",
-            action_label.to_ascii_lowercase()
+            action_label.to_ascii_lowercase().replace(' ', "_")
         )
     }
 
@@ -785,6 +826,52 @@ mod tests {
             species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy),
             ["a", "b", "c"]
         );
+    }
+
+    /// The original cuts a clip cell on ALL of `", .;\t"`, not on the comma alone
+    /// (`sub_446FC0`/`sub_447200`, see [`CLIP_CELL_DELIMITERS`]). The `.` is the one that matters
+    /// on shipped data: `bardrinker.txt` writes a dot between two clip names, and a comma-only
+    /// split turns those two shipped clips into one name that resolves to nothing
+    /// (`docs/bugs/2026-07-31-shipped-data-rot.md` §11, retracted).
+    #[test]
+    fn a_cell_splits_on_every_delimiter_the_original_uses_not_just_the_comma() {
+        assert_eq!(
+            parse_cell(
+                "drinker_lazy_01,drinker_lazy_02,drinker_lazy_03.drinker_lazy_04,drinker_lazy_05"
+            ),
+            [
+                "drinker_lazy_01",
+                "drinker_lazy_02",
+                "drinker_lazy_03",
+                "drinker_lazy_04",
+                "drinker_lazy_05"
+            ],
+            "a shipped `.` between two names must cut, not merge them"
+        );
+        assert_eq!(parse_cell("a b"), ["a", "b"], "space is a delimiter");
+        assert_eq!(parse_cell("a;b"), ["a", "b"], "semicolon is a delimiter");
+        assert_eq!(parse_cell("a\tb"), ["a", "b"], "tab is a delimiter");
+        assert_eq!(
+            parse_cell("a, ,;.b"),
+            ["a", "b"],
+            "a run of delimiters collapses (`find_first_not_of`), it does not yield empty clips"
+        );
+        assert_eq!(
+            parse_cell("dwarf/rl_st_lazy_01"),
+            ["dwarf/rl_st_lazy_01"],
+            "`/` is NOT a delimiter: a path-shaped clip name stays whole"
+        );
+    }
+
+    /// `sub_446FC0`/`sub_447200` skip a token whose FIRST byte is `-` (`token[0] != 45`), which is
+    /// wider than the port's old "the token is exactly `-`" test. No shipped cell exercises the
+    /// difference (measured: 0 tokens start with `-` across all 37 files), so this is a
+    /// faithfulness guard, not a fix.
+    #[test]
+    fn a_clip_token_starting_with_a_dash_is_skipped_whole() {
+        assert!(parse_cell("-").is_empty());
+        assert_eq!(parse_cell("a,-b,c"), ["a", "c"]);
+        assert_eq!(parse_cell("-only").len(), 0);
     }
 
     #[test]

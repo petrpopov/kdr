@@ -393,7 +393,16 @@ pub struct SkinPieceMaterial {
     /// Index into [`PreparedLevel::textures`] -- the SAME deduplicated pool the level's own draws
     /// index into (`PreparedLevel::with_characters`'s doc), not an owned copy: several bodies
     /// sharing a [`CharacterKind`], or a skin whose own pieces reuse one texture file, never hold
-    /// more than one copy of that texture's bytes.
+    /// more than one copy of that texture's bytes **on the CPU**.
+    ///
+    /// **That is a statement about host memory only (M4-review correction).** On the GPU,
+    /// `super::skin_pass::KindPiece::create` calls `create_texture` + `write_texture` once per
+    /// `(kind, piece)` pair, so two pieces resolving to the SAME index here still upload two
+    /// copies. Today that costs nothing measurable -- on every one of the 31 shipped levels the
+    /// held-prop `(kind, piece)` pairs map to exactly as many DISTINCT texture indices as there
+    /// are pairs (149 pairs corpus-wide, no level with a repeat) -- but that is a property of the
+    /// shipped data, not of this design, and a skin whose pieces shared one texture would pay for
+    /// it twice.
     pub texture: usize,
     pub blend: BlendMode,
     /// `alphaFunc`'s discard threshold, same convention as [`ParticleMaterial::alpha_test`].
@@ -459,8 +468,13 @@ pub struct PlacedCharacterInstance {
     /// is why it indexes the same list and needs the same offsetting in
     /// [`PreparedLevel::with_characters`]/[`PreparedLevel::merge`].
     ///
-    /// `None` for empty hands, for a `hands` cell nothing resolves, and for every `tech.txt` body
-    /// (`crate::level::scene::resolve_vehicle_body`: a vehicle has no `hands` slot at all).
+    /// `None` for empty hands, for a `hands` cell nothing resolves, and for every `tech.txt` body.
+    /// That last one is a DECISION of `crate::level::scene::resolve_vehicle_body`, not a property
+    /// of the data: a `PlacedCharacter` carries all seven equipment slots whatever section placed
+    /// it, so a spawn row can arm a vehicle even though `tech.txt` has no `hold_type`/`hold_model`
+    /// columns to draw one from. No shipped row does (measured: 0 of 194 tech bodies across the 31
+    /// shipped tables carry anything in any slot), and one that did is now diagnosed rather than
+    /// silently ignored (`scene::ignored_vehicle_item_slots`).
     pub held_kind: Option<usize>,
 }
 

@@ -1211,11 +1211,54 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   renders as the checkerboard fallback instead of its real texture. The body itself still renders
   (position, other pieces, animation all unaffected) and still counts toward the 735/rendered-count
   match above — only that one piece's appearance is wrong, which the body-level count cannot see.
-- **`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**
-  `tech.txt` has no `animations` column at all — there is no clip-cell table to resolve a robot's
-  pose from — and no skin/species table backs a trader identity either
-  (`logic::spawn_runtime`'s own module doc). Both are counted and skipped with a diagnostic; 194
-  tech bodies and 15 traders across the corpus are the measured cost of this scope cut.
+- ~~**`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**~~
+  **HALF-CLOSED by the M4 remainder** (`level/scene.rs::resolve_vehicle_body`): the premise for
+  vehicles was wrong. `tech.txt` needs no `animations` column because its `skin` cell IS the join —
+  a key into `Scripts/species/vehicle.txt`'s `vehicle name` column, whose row supplies both the
+  real `.SKIN` and the seven action cells (`logic::people`'s module doc). All **194** tech bodies
+  now draw. `Section::Traders` still does not (no skin/species table backs a trader identity at
+  all): **15** traders across the corpus remain the measured cost of that scope cut.
+  - **A tech body never carries a prop, by decision.** `resolve_vehicle_body` writes
+    `held_kind: None` outright. That is not forced by the data — every `PlacedCharacter` carries all
+    seven equipment slots whatever section placed it — but `tech.txt` has no `hold_type`/`hold_model`
+    columns for a prop to come from, and no shipped table arms a vehicle anyway (measured: 0 of 194
+    tech bodies carry anything in any of their seven slots, at phase 0, across all 31 shipped
+    tables). A modded table that armed one used to be ignored in complete silence; it now produces a
+    diagnostic per slot (`scene::ignored_vehicle_item_slots`).
+  - **The `skin` cell is a KEY, and the port is now tested on the mesh, not on the join.** Three
+    shipped identities (`mini_bus`, `armored_vechicle`, `armored_vechicle_2`, 10 placed bodies)
+    have a `skin` key that is ALSO a real shipped `.SKIN` basename naming a different, smaller
+    model (73 vs 226 vertices; 109 vs 234). Until the M4 review the only guard re-derived the join
+    itself, so a mutation that resolved the basename inside `resolve_vehicle_body` left all 821
+    tests green;
+    `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names` now
+    compares the mesh a PLACED body received against both candidates and fails on it.
+  - **The join reads one species file, because the original opens one.** `sub_444980` resolves the
+    single path global `unk_70C3D0` (`"scripts/species/vehicle.txt"`, set by `sub_67A380`). This
+    port also loaded `datavz/Scripts/species/small_rat.txt` and described the union as "56 rows,
+    exactly the set of keys `tech.txt` indexes into" — wrong twice: the 59 rows use **41 distinct**
+    keys of `vehicle.txt`'s own 55 (14 vehicle rows are referenced by nothing), and **no** row names
+    `small_rat`. The extra file is gone from the join (`logic::people::VEHICLE_SPECIES_FILES`);
+    nothing downstream changes and `PeopleTables::vehicles` holds 55 rows instead of 56. The file
+    itself is still parsed by `model::species`'s 37-file corpus gate — it is shipped data, just not
+    data this loader reads.
+- **Clip cells are now tokenized the way the engine tokenizes them (M4 review), and one registry
+  entry died of it.** Both of the original's clip-cell readers — `sub_446FC0` (`0x446FC0`, the
+  bipedal `species/*.txt` matrix, called once per cell by `sub_444640`'s nested
+  stance/class/action loops: `while (action < 17)` inside `while (class < 8)` inside a stance-block
+  stride) and `sub_447200`
+  (`0x447200`, the `vehicle.txt` action cells, called by `sub_444980`) — are the same routine up to
+  the path prefix they build: cut the cell on any of `", .;\t"`, skip a piece whose first byte is
+  `-`, load the rest, and stop once NINE have loaded (`while (next != -1 && v4 < 9)`, `v4` counting
+  only non-null handles). This port split on `,` alone, dropped only a piece that was exactly `-`,
+  and had no bound. Now: `model::species::parse_cell` does the splitting and the `-` rule,
+  `level/scene.rs`'s `MAX_CLIPS_PER_CELL` does the bound. Two of the three corrections are inert on
+  shipped data (0 tokens start with `-`; the widest cell is 8 clips bipedal / 6 vehicle) — the
+  third is not: `docs/bugs/2026-07-31-shipped-data-rot.md` **§11 is retracted**, since
+  `bardrinker.txt`'s `drinker_lazy_03.drinker_lazy_04` was never a shipped typo eating two clips.
+  The `.` is a delimiter; the original reads five clip names there and now so does this port, all
+  five shipped and resolving. Corpus totals move by exactly that much: 14 799 -> **14 803** clip
+  references, 24 -> **23** unreferenceable clip names.
 - ~~**Weapon class is always `WeaponClass::Freehands`.**~~ **CLOSED by M4 phase A**
   (`logic/hold.rs`): the `hands` slot now selects the species-matrix column. Measured over all 31
   levels at phase 0 (`examples/dump_hold.rs`), the population moved from `Freehands=735` to
@@ -1251,18 +1294,51 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   - **The prop is transformed on the CPU into a per-body staging buffer, not by a GPU model-matrix
     uniform.** Both spell the same `objWorld ∘ boneMatrix ∘ localPoint`; the CPU variant reuses the
     body pipelines, bind groups and index buffers verbatim (no second shader, no second depth
-    state), at the cost of one vertex buffer per ARMED BODY. Measured on `h_house`: prop textures
-    **5.062 MB** + index buffers **0.010 MB**, both shared per kind, plus **0.135 MB** of per-body
-    staging — **5.208 MB** total, against **16.235 MB** the same 17 props would cost with no
-    kind-level sharing.
+    state), at the cost of one vertex buffer per ARMED BODY.
+    **Cost, quoted as the corpus MAXIMUM (M4-review correction: the figure this bullet used to
+    carry, `h_house`'s 5.208 MB, is the corpus MINIMUM among maps that arm anybody at all, and
+    reading it as "what the feature costs" understated it by 3.1x).** Measured over all 31 shipped
+    levels at phase 0 (`tests/level_character.rs::the_prop_budget_is_quoted_at_its_corpus_maximum`,
+    printed per level with `--nocapture`):
+
+    | map | bodies | armed | prop kinds | prop textures | + indices | + per-body staging | total | naive (no kind sharing) |
+    |---|---|---|---|---|---|---|---|---|
+    | `police_dept` | 65 | 37 | 17 | 16.062 MB (17 distinct) | 0.038 MB | 0.275 MB | **16.375 MB** | 36.415 MB |
+    | `prison` | 56 | 37 | 13 | 11.094 MB | 0.031 MB | 0.316 MB | 11.440 MB | 35.503 MB |
+    | `china_town` | 71 | 30 | 8 | 8.000 MB | 0.017 MB | 0.218 MB | 8.235 MB | 30.271 MB |
+    | `h_house` | 31 | 17 | 6 | 5.062 MB | 0.010 MB | 0.135 MB | 5.208 MB | 16.235 MB |
+
+    The number is almost entirely prop TEXTURES, and they are almost entirely `512x512` RGBA8
+    (1 MiB each, no mip chain in `SkinPass`): a map's bill is ~1 MB per distinct weapon model it
+    places, which is why it tracks the prop-KIND count (17 on `police_dept`) and not the armed-body
+    count (37 there, 37 on `prison` too, for 5 MB less). Kind-level sharing is what keeps it there:
+    the same props with one texture+index set per BODY would cost 36.415 MB on `police_dept`.
+    For scale, every character texture the same map decodes (all kinds, props included) already
+    costs **131.59 MB** on `police_dept`, **113.59 MB** on `china_town` and **75.12 MB** on
+    `h_house` — the held props are **12.4 % / 7.2 % / 6.9 %** of that, a line item on an existing
+    cost rather than a new class of expense.
   - **A held prop casts no shadow.** `level/shadow_pass.rs`'s silhouette is built from
     `SkinPass::character_world_triangles`, which yields the BODY's triangles only; the prop is not
     folded in. The original's `ComplexShadow` rasterizes the owner's mesh, and whether that mesh
     included the held item is unmeasured, so this is a scope cut rather than a decided difference.
   - **A body whose current clip has no `Bip01 R Hand` track draws no prop at all.** The shipped
     `mor_*` (monster) clips are the only ones like that on the character tree, and nothing carrying
-    a weapon uses them, so the branch is never taken on real data — but it is a real branch, not a
-    defensive one.
+    a weapon uses them, so the branch is never taken on real data — now measured rather than
+    asserted: across all 31 levels, **0 of the 434 armed bodies** have a clip without that track in
+    either their `Stay` or `Lazy` pool, i.e. `HeldProp::visible = false` never fires on shipped
+    data. It is a guard against posing a prop off a bone that is not there, not an observed
+    behaviour (`level/skin_pass.rs`'s "Held item" section says so too, as of the M4 review).
+  - **Held props are not always opaque, and nothing sorts them (M4 review).** The design note
+    "ordinary opaque geometry, nothing special about its material" was false as written: of the 149
+    prop `(kind, piece)` material slots across the corpus, 147 are `Opaque`, one is
+    `Blend { SrcAlpha, InvSrcAlpha }` and one `ModulateOpaqueFallback { DstColor, One }` (both on
+    `energy`'s `mark21`; that same blended slot is also the corpus's only alpha-tested prop slot).
+    They draw interleaved with opaque geometry, `depth_write_enabled: true`, no back-to-front pass
+    — the same treatment the **139** blended slots among the **1077** NON-prop character
+    `(kind, piece)` slots already get (measured over the same 31 levels). Recorded as a known
+    divergence of the character pass as a whole (a real back-to-front pass over transparent
+    character pieces does not exist in this port yet), not as a defect the held-prop work
+    introduced.
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
   turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
   one anchored to a measured data range, not the self-contradicting argument this replaces.**
