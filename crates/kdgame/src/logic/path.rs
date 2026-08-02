@@ -70,11 +70,13 @@
 //!    argument to [`PassField::accessible`] rather than computed. Recon has a working HYPOTHESIS,
 //!    not a confirmed finding: the note at `0x557150` cites the string
 //!    `all_visible_when_moves_unlimited` and a class named `VisMapDetails::UnlimitedMovesSpectator`
-//!    near the same code, and `0x585BB0` (the `mark_wave_front` rendering entry point — see
-//!    [`PassField::border`]'s own doc) appears to read the SAME flag to decide whether to gate the
-//!    zone highlight at all. Neither citation has been traced instruction-by-instruction back to
-//!    `sub_5C3800` itself, so this stays a documented lead for the next session, not an
-//!    implementation.
+//!    near the same code, and the tactical hex overlay's per-frame draw entry point
+//!    (`sub_585D60` — **not** `sub_585BB0`, which a previous draft of this doc mislabelled; that
+//!    address is only the overlay MANAGER's constructor, see `crate::level::grid_pass`'s own doc
+//!    for the M5.3 recon pass that caught the mix-up) appears to read the SAME flag to decide
+//!    whether to gate the `front_grid` zone highlight at all. Neither citation has been traced
+//!    instruction-by-instruction back to `sub_5C3800` itself, so this stays a documented lead for
+//!    the next session, not an implementation.
 //! 3. **A second flood entry point for multi-hex trails (vehicles).** `sub_55D4C0` calls into
 //!    `sub_55A3D0`, reached through the same vtable slot family as the flood (`0x6935B8`) but
 //!    building a footprint bigger than one hex per step. Vehicles enter the port's own scope in
@@ -429,9 +431,23 @@ impl PassField {
     /// [`PassField::start`] that is NOT a fully-interior hex of the reachable zone — either it
     /// sits EXACTLY on the limit (`dist == limit_hexes`), or at least one of its six directions is
     /// off-grid or blocked by the same `canStep` rule the flood itself uses (edge passability AND
-    /// occupancy — `sub_55AC80`, matching the original's own `passable < 6` per-hex counter). This
-    /// is what `mark_wave_front` (`0x585BB0`) draws as the zone's highlighted edge — M5.3's job to
-    /// consume, this module's job only to compute.
+    /// occupancy — `sub_55AC80`, matching the original's own `passable < 6` per-hex counter).
+    ///
+    /// **This is `front_grid`'s own data source, now confirmed by a fully disassembled call
+    /// chain** (a follow-up M5.3 recon pass, not the earlier Hex-Rays-only guess this doc used to
+    /// carry): `sub_5C1E80` pushes `a4=3`, `a3=0` and a local output vector, calls `sub_55C270`,
+    /// then `sub_546870`(slot 1) and `sub_5478C0` to hand the result to the overlay manager
+    /// (`crate::level::grid_pass`'s own doc — the manager's ctor is `sub_585BB0`, its per-frame
+    /// draw is `sub_585D60`). Inside `sub_55D3B0`, the pushes at `0x55d3fe`/`0x55d401` put
+    /// `calcer+12` into `a9` and `calcer+8` into `a8` — and `a8` (the border vector this method
+    /// computes) is what actually reaches the layer; `a9` ("every hex the wave touched") is passed
+    /// as `NULL` on this path and never populated. `sub_527060` is a second, structurally
+    /// identical feeder of the same slot. `a4` turned out to be a BITMASK, not a plain count
+    /// (Hex-Rays had only shown `v4 & 1`): bit 0 selects "record blocked entities into the
+    /// `dword_70FFD0` table", bit 1 selects "an occupied hex only blocks if
+    /// `*(byte*)(sub_5164E0(occupant)+8) != 0`" (a visibility/active filter on the occupant). Across
+    /// all 48 call sites of `sub_55C270` in the binary, the value passed is only ever `0` (AI
+    /// pathing) or `3` (player/UI paths, `sub_5C1E80` included) — never a bare `1`.
     ///
     /// Computed as a post-pass over the ALREADY-FINISHED field rather than collected incrementally
     /// during [`PassField::compute`] (the original's own approach): every fact this depends on —

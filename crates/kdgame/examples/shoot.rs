@@ -9,13 +9,20 @@
 //!
 //! Usage:
 //!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
-//!       [width height] [all|ground] [gamma]
+//!       [width height] [all|ground] [gamma] [clock] [grid]
+//!
+//! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
+//! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
+//! never drives `on_event`'s `KeyG`. A dedicated `shoot_grid` example used to carry this instead;
+//! it was ~85% identical to this file (device setup, readback, PNG encode, pose parsing), so a
+//! review folded it into one optional flag here rather than keeping two near-duplicate examples.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
+use kdgame::level::grid_pass::GridOverlayLayers;
 use kdgame::level::scene::GameScene;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
@@ -47,6 +54,7 @@ fn render(
     gamma: f32,
     width: u32,
     height: u32,
+    grid_overlay: Option<&GridOverlayLayers>,
 ) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shoot-color"),
@@ -76,6 +84,12 @@ fn render(
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
+    // Pushed once, before the first `render` call: `GpuLevel::set_grid_overlay`'s own doc --
+    // `render` uploads/consumes it on its NEXT call and the pass keeps drawing it on every call
+    // after that, so there is nothing to repeat here per frame.
+    if let Some(overlay) = grid_overlay {
+        gpu.set_grid_overlay(overlay.clone());
+    }
     for (index, clock) in clocks.iter().enumerate() {
         if index > 0 {
             queue.submit([encoder.finish()]);
@@ -152,6 +166,7 @@ fn main() {
     // The final clock value. Particles animate, so the same pose at two clocks is two different
     // frames; a measurement has to know how much of its number is that.
     let clock: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+    let show_grid = args.next().as_deref() == Some("grid");
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
     assert_eq!(parts.len(), 5, "pose is x,y,z,yawDeg,pitchDeg");
 
@@ -163,6 +178,16 @@ fn main() {
     let assets = Rc::new(Assets::new(base));
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
     let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    let grid_overlay = show_grid.then(|| scene.grid_overlay_layers());
+    if let Some(overlay) = &grid_overlay {
+        eprintln!(
+            "grid overlay: path={} front={} joint={} land={}",
+            overlay.path.len(),
+            overlay.front.len(),
+            overlay.joint.len(),
+            overlay.land.len()
+        );
+    }
     let prepared = scene.prepared();
     let camera = Camera::from_pose(
         &prepared.bounds,
@@ -180,7 +205,16 @@ fn main() {
         clocks.push(clock);
     }
     let pixels = render(
-        &device, &queue, prepared, &camera, floors, &clocks, gamma, width, height,
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        floors,
+        &clocks,
+        gamma,
+        width,
+        height,
+        grid_overlay.as_ref(),
     );
 
     let file = std::fs::File::create(&out).expect("create png");

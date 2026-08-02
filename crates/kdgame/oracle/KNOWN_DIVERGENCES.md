@@ -1755,3 +1755,61 @@ state machine) is now what decides what a standing body plays next, not a blind 
   "spin one pool" shape exactly. The real population path
   (`level::gpu::GpuLevel::create`/`level::scene::load_population`) uses the new, additive
   `SkinPass::create_with_idle_pools`/`IdleInstanceSetup` instead.
+
+## M5.3 — tactical hex overlay (`level::grid_pass`, `level::scene`)
+
+The four-layer hex rasterizer (`sub_585BB0`'s ctor, `sub_585D60`'s per-frame draw) is faithfully
+reconstructed for GEOMETRY/UV/draw order (see `level::grid_pass`'s own module doc for the
+disassembled formulas and the corpus measurements behind its dedup threshold), but the SURROUNDING
+control flow -- which layers are visible, and from what data -- is this milestone's own debug
+scaffolding, not a recovered behaviour. Recorded here per this crate's own convention (see the
+M4.6/M4.7 entries above) rather than left to be discovered by diffing against a live capture.
+
+- **The four config-key gates (`game.mark_path`/`game.mark_wave_front`/`game.mark_exit_zone`/
+  `game.mark_lands`) are not implemented at all.** In the original, `joint` (exit zones) and `land`
+  (landing zones) cannot be switched off by the player and are presumably visible under whatever
+  rule the campaign UI drives them by; in this port all four layers default to HIDDEN and are shown
+  or hidden together by one debug key (`KeyG`, `level::scene::GameScene`), with no per-layer control
+  and no notion of "always on" for `joint`/`land`.
+- **`front_grid`'s own gate (`sub_5C3800`, `AccessibilityCalcer`'s `globalFlag`) is not
+  reproduced.** `crate::logic::path::PassField::border`'s own doc already flags this as an open
+  recon lead; this port draws `front` unconditionally whenever `KeyG` is on, rather than only when
+  the original's still-unrecovered flag would have shown it.
+- **`land_grid` is never populated.** Transport/landing-zone assignment is out of scope for M5.3;
+  the material resolves (so a level always reports all four `grid_materials` slots present -- see
+  `tests/level_grid_pass.rs`'s `h_house_resolves_all_four_grid_overlay_materials`) but
+  `GridOverlayLayers::land` is always `Vec::new()`.
+- **`path` targets "the single farthest reachable hex from the squad anchor", not a cursor.**
+  There is no mouse-picking yet (M5.4); `GameScene::grid_overlay_layers` picks a deterministic but
+  arbitrary target instead of a player-chosen one, purely to exercise `path_grid`'s rendering before
+  route selection exists.
+- **The anchor itself (`GameScene::squad_anchor_hex`) is this port's own choice of "which body",
+  not a recovered fact.** `crate::logic::squad::Squad` retains no position once formed (that
+  module's own doc), so this reads the FIRST placed body matching `team == PLAYER_TEAM && section
+  == Section::People` out of `GameScene::population_placements`, in placement order -- deterministic
+  across runs of the same level, but arbitrary relative to whatever the original's own selection
+  state would have been (there is no "selected unit" concept in this port at all yet).
+- **The draw-order interleave with the level's own transparent bucket is this port's own choice.**
+  `sub_585D60` is a wholly separate legacy render call in the original with no documented
+  interleaving against the 3D world's transparent geometry; this port draws the overlay in the
+  `Population` submission group (grouped with character shadows, before the transparent bucket) --
+  see `GpuLevel::render`'s own comment at the draw call for the reasoning.
+- **`occupant = |_| None` on both `PassField` queries feeding the overlay.** No turn/MP/occupancy
+  state exists yet to decide who is "in the way" of a debug preview -- `crate::logic::
+  spawn_runtime::Occupancy` (built once per level load for spawn placement) is never threaded
+  through to `grid_overlay_layers`, so the zone-of-reach edge and route both currently ignore every
+  placed body, including the squad's own other members. A real occupancy-aware overlay is M5.4/M5.5
+  work, not attempted here.
+- **The tiling `path_grid`/`front_grid`/`joint_grid`/`land_grid` textures have no mip chain**
+  (matching every other sprite/decal pass in this renderer -- halo/particle/shadow textures are
+  likewise mip-less), but unlike those, this decal is drawn essentially flat in the world plane and
+  can be viewed from well above a level (the `shoot --grid` capture in this milestone's own report
+  used exactly such a pose) -- at grazing minification the hex contour can alias/shimmer visibly.
+  `level::mipmap` (already used elsewhere in this renderer, see `gpu.rs`'s own texture upload path)
+  would fix this if it becomes a real visual problem; not applied here since M5.3's own capture did
+  not show it at typical play distance.
+- **The four `.tga` materials are ordinary Targa files, not headerless** (an earlier draft of this
+  milestone's own task brief called them headerless): 262,188 bytes = an 18-byte type-2 header +
+  `256*256*4` pixel bytes + a 26-byte footer, 32bpp, bottom-left origin. Corrected in
+  `level::grid_pass`'s own module doc; noted here too since the task brief itself is not part of
+  this crate's source and cannot carry its own correction.

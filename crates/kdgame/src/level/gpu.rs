@@ -375,6 +375,29 @@ impl GridMaterials {
     fn is_empty(&self) -> bool {
         self.path.is_none() && self.front.is_none() && self.joint.is_none() && self.land.is_none()
     }
+
+    /// The four layers in [`super::grid_pass`]'s own SLOT order (`SLOT_PATH`, `SLOT_FRONT`,
+    /// `SLOT_JOINT`, `SLOT_LAND`), paired with each layer's shader name -- the ONE place slot-index
+    /// <-> field correspondence is written down for the MATERIAL side, mirroring
+    /// [`GridOverlayLayers::slots`] on the content side. `GpuLevel::create` goes through this
+    /// instead of hand-writing `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` four times --
+    /// review found that repetition (this method, `GpuLevel::create`'s old body, and
+    /// `GridPass::update`'s own array literal) was three UNENFORCED copies of the same mapping,
+    /// where transposing two lines in any one of them would silently draw `front`'s texture on
+    /// `path`'s hexes with no test failing.
+    fn slots(&self) -> [(&Option<GridLayerMaterial>, &'static str); 4] {
+        let mut slots: [(&Option<GridLayerMaterial>, &'static str); 4] = [
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+        ];
+        slots[SLOT_PATH] = (&self.path, "path_grid");
+        slots[SLOT_FRONT] = (&self.front, "front_grid");
+        slots[SLOT_JOINT] = (&self.joint, "joint_grid");
+        slots[SLOT_LAND] = (&self.land, "land_grid");
+        slots
+    }
 }
 
 /// The shipped `person_complex_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
@@ -2429,13 +2452,21 @@ pub struct GpuLevel {
     /// M5.3: the tactical hex overlay (`level/grid_pass.rs`). `None` when
     /// [`PreparedLevel::grid_materials`] resolved no layer at all. Unlike halos/particles/the
     /// population, this pass carries no PLACEMENT data from [`PreparedLevel`] -- its per-frame hex
-    /// lists come from [`Self::update_grid_overlay`], called from outside `render` (in practice by
-    /// `crate::level::scene::GameScene`), since which hexes are highlighted is live gameplay state
-    /// no [`PreparedLevel`] snapshot could see.
+    /// lists are pushed from OUTSIDE `render` (in practice by `crate::level::scene::GameScene`, via
+    /// [`Self::set_grid_overlay`]) since which hexes are highlighted is live gameplay state no
+    /// [`PreparedLevel`] snapshot could see.
     grid_pass: Option<GridPass>,
     /// Identity check for [`PreparedLevel::grid_materials`], as for halos/particles/characters
     /// above -- by `Arc::ptr_eq`.
     prepared_grid_materials: Arc<GridMaterials>,
+    /// The overlay content [`Self::set_grid_overlay`] most recently received but [`Self::render`]
+    /// has not yet uploaded -- consumed (and cleared) at the START of the next `render` call, the
+    /// same "caller sets, `render` uploads using `frame.device`/`frame.queue`" contract
+    /// [`SkinPass::update`]/[`ShadowPass::update`] already follow for the population/shadows. This
+    /// is what lets [`Self::set_grid_overlay`] take only `layers` -- no `device`/`queue` -- while
+    /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
+    /// carries.
+    pending_grid_overlay: Option<GridOverlayLayers>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2462,6 +2493,10 @@ fn grid_layer_setup<'a>(
         name,
         texture: &material.texture,
         blend: blend_state(pipeline_blend(material.blend)),
+        // Every shipped layer's UV scale is `super::grid_pass::UV_SCALE` (`1.0`) -- the original's
+        // own per-layer struct carries this as a field, not a shared constant, so this port
+        // threads it the same way rather than hardcoding it inside `GridLayer`.
+        uv_scale: super::grid_pass::UV_SCALE,
     })
 }
 
@@ -2860,10 +2895,10 @@ impl GpuLevel {
         // other optional pass in this renderer has for the level as a whole.
         let grid_pass = (!prepared.grid_materials.is_empty()).then(|| {
             let mut layers: [Option<GridLayerSetup<'_>>; 4] = [None, None, None, None];
-            layers[SLOT_PATH] = grid_layer_setup(&prepared.grid_materials.path, "path_grid");
-            layers[SLOT_FRONT] = grid_layer_setup(&prepared.grid_materials.front, "front_grid");
-            layers[SLOT_JOINT] = grid_layer_setup(&prepared.grid_materials.joint, "joint_grid");
-            layers[SLOT_LAND] = grid_layer_setup(&prepared.grid_materials.land, "land_grid");
+            for (slot, (material, name)) in prepared.grid_materials.slots().into_iter().enumerate()
+            {
+                layers[slot] = grid_layer_setup(material, name);
+            }
             GridPass::create(
                 frame.device,
                 frame.queue,
@@ -2911,6 +2946,7 @@ impl GpuLevel {
             prepared_shadow_material: prepared.shadow_material.clone(),
             grid_pass,
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
+            pending_grid_overlay: None,
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3134,6 +3170,17 @@ impl GpuLevel {
         {
             shadows.update(frame.queue, characters, clock_seconds);
         }
+        // M5.3: consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
+        // see that method's own doc for the "caller sets, `render` uploads" contract this follows.
+        // `take()` so a frame with nothing new pending (the common case: `GameScene` only calls
+        // `set_grid_overlay` when its own cached content actually changed) does no work here at
+        // all; `GridPass::update` has its own, separate, content-equality skip on top of this for a
+        // caller that pushes the SAME layers again anyway.
+        if let Some(layers) = self.pending_grid_overlay.take() {
+            if let Some(grid) = self.grid_pass.as_mut() {
+                grid.update(frame.device, frame.queue, &layers);
+            }
+        }
         {
             let mut pass = frame
                 .encoder
@@ -3253,24 +3300,30 @@ impl GpuLevel {
         Ok(())
     }
 
-    /// M5.3: rebuilds and uploads the tactical hex overlay's geometry from `layers`, for
-    /// [`Self::render`]'s main pass to draw on its NEXT call. A no-op when the level resolved no
-    /// grid overlay material at all (`self.grid_pass` is `None`).
+    /// M5.3: records `layers` as the tactical hex overlay content [`Self::render`] should upload
+    /// and draw on its NEXT call -- it does not touch the GPU itself (no `device`/`queue`
+    /// parameter at all), matching the "caller sets, `render` uploads" contract every other mutable
+    /// pass in this renderer already follows (`SkinPass::update`/`ShadowPass::update`, both called
+    /// from inside `render` where `frame.device`/`frame.queue` are already in scope). A caller that
+    /// calls this several times before the next `render` only pays for the LAST one: each call
+    /// simply overwrites [`Self::pending_grid_overlay`].
     ///
     /// Deliberately NOT part of [`Self::render`]'s own signature: which hexes are highlighted is
     /// live gameplay/UI state (`crate::level::scene::GameScene`'s squad/grid/toggle), not anything
     /// [`PreparedLevel`] -- an immutable, possibly-shared level snapshot -- could carry, and adding
     /// a parameter to `render` would have forced every existing caller (the corpus capture tests,
     /// `examples/shoot.rs`) to thread one through even though none of them care about this overlay.
-    pub fn update_grid_overlay(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        layers: &GridOverlayLayers,
-    ) {
-        if let Some(pass) = self.grid_pass.as_mut() {
-            pass.update(device, queue, layers);
-        }
+    pub fn set_grid_overlay(&mut self, layers: GridOverlayLayers) {
+        self.pending_grid_overlay = Some(layers);
+    }
+
+    /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
+    /// [`super::grid_pass::GridOverlayLayers::slots`]'s own order) -- `[0, 0, 0, 0]` when the level
+    /// resolved no grid overlay material at all. Diagnostic and device-test seam, the role
+    /// [`Self::shadow_stats`]-equivalent accessors play for every other pass in this renderer.
+    #[must_use]
+    pub fn grid_stats(&self) -> [usize; 4] {
+        self.grid_pass.as_ref().map_or([0; 4], GridPass::stats)
     }
 
     #[must_use]
