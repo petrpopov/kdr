@@ -8,6 +8,7 @@
 //! mutates one to match the loader's own post-load normalization pass; [`path`] runs the tactical
 //! wave search (`PassFieldCalcer`/`PathCalcer`/`AccessibilityCalcer`) over the result.
 
+pub mod cursor_manager;
 pub mod grid;
 pub mod hex;
 pub mod hold;
@@ -20,6 +21,7 @@ pub mod objects;
 pub mod params;
 pub mod path;
 pub mod people;
+pub mod pick;
 pub mod rng;
 pub mod spawn;
 pub mod spawn_runtime;

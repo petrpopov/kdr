@@ -79,7 +79,14 @@ fn route_scene(assets: Rc<Assets>, route: &Route, options: &LaunchOptions) -> Sc
     match route {
         Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
         Route::IntoGame(GameRoute::DirectLevel(level)) => {
-            GameScene::load_node_debug(assets, level, options.pose, options.entry, options.phase)
+            GameScene::load_node_debug_with_possession(
+                assets,
+                level,
+                options.pose,
+                options.entry,
+                options.phase,
+                options.possess_any,
+            )
         }
         Route::IntoGame(GameRoute::DeferredLoad(save)) => {
             GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
@@ -119,10 +126,24 @@ pub fn run() -> i32 {
                 Route::IntoGame(GameRoute::DirectLevel(level)) => {
                     let assets = assets.clone();
                     let level = level.clone();
-                    let (pose, entry, phase) = (options.pose, options.entry, options.phase);
+                    let (pose, entry, phase, possess_any) = (
+                        options.pose,
+                        options.entry,
+                        options.phase,
+                        options.possess_any,
+                    );
                     SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
                         sources,
-                        move || GameScene::load_node_debug(assets, &level, pose, entry, phase),
+                        move || {
+                            GameScene::load_node_debug_with_possession(
+                                assets,
+                                &level,
+                                pose,
+                                entry,
+                                phase,
+                                possess_any,
+                            )
+                        },
                     )))
                 }
                 _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(

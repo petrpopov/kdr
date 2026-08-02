@@ -40,6 +40,22 @@ use super::spawn_runtime::{Occupancy, PlacedCharacter};
 /// faction constant `4`).
 pub const PLAYER_TEAM: &str = "player";
 
+/// M5.4: whether a body on `team` can be SELECTED by the tactical cursor -- `sub_56ED30`'s cursor
+/// choice and `SelectCursorMgr::test` (`level/scene.rs`'s task brief) each independently gate this
+/// on `team == 4` (i.e. `team == `[`PLAYER_TEAM`]); `possess_any` is the M5.4 debug flag
+/// (`-possess-any` / live `KeyP`, `crate::core::cli::LaunchOptions::possess_any`) the
+/// 2026-08-01 overlapping-characters investigation asked for, and is EXACTLY what removes both of
+/// those checks at once -- there is deliberately only one place this predicate lives, so a review
+/// can see the whole gate in one function rather than trusting two call sites to agree by hand.
+///
+/// `sub_56B0E0` (the actual selection setter) is itself team-agnostic -- it does the same work for
+/// any body regardless of team (task brief) -- so this predicate is a GATE a caller checks before
+/// calling that setter, not a change to what the setter itself does.
+#[must_use]
+pub fn can_select(team: &str, possess_any: bool) -> bool {
+    possess_any || team == PLAYER_TEAM
+}
+
 /// Everything about one squad member this port carries across a level transition. Deliberately
 /// smaller than [`PlacedCharacter`]: `section` is always [`Section::People`] (see [`Squad::form`]'s
 /// own doc for why), and `hex`/`position`/`facing`/`team`/`record` are all either re-derived at
@@ -293,6 +309,45 @@ mod tests {
             Section::People
         )));
         assert!(!Squad::is_member(&placed("hero", "", Section::People)));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // can_select -- M5.4's selection gate, the direct user requirement this is a regression test
+    // for: a non-player body must not be selectable by default, and MUST become selectable the
+    // moment the debug flag is on.
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_non_player_team_cannot_be_selected_by_default() {
+        for team in ["enemy", "civilian", "specops", "mercenaries", ""] {
+            assert!(
+                !can_select(team, false),
+                "{team:?} must not be selectable without possess_any"
+            );
+        }
+    }
+
+    #[test]
+    fn possess_any_makes_every_team_selectable() {
+        for team in [
+            "enemy",
+            "civilian",
+            "specops",
+            "mercenaries",
+            "",
+            PLAYER_TEAM,
+        ] {
+            assert!(
+                can_select(team, true),
+                "{team:?} must be selectable under possess_any"
+            );
+        }
+    }
+
+    #[test]
+    fn the_player_team_is_always_selectable_regardless_of_the_flag() {
+        assert!(can_select(PLAYER_TEAM, false));
+        assert!(can_select(PLAYER_TEAM, true));
     }
 
     #[test]

@@ -9,13 +9,21 @@
 //!
 //! Usage:
 //!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
-//!       [width height] [all|ground] [gamma] [clock] [grid]
+//!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess]
 //!
 //! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
 //! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
 //! never drives `on_event`'s `KeyG`. A dedicated `shoot_grid` example used to carry this instead;
 //! it was ~85% identical to this file (device setup, readback, PNG encode, pose parsing), so a
 //! review folded it into one optional flag here rather than keeping two near-duplicate examples.
+//!
+//! `select=HEX`/`cursor=HEX`/`possess` are M5.4's own debug-capture hooks
+//! (`GameScene::debug_select_by_hex`/`debug_set_cursor_hex`/`set_possess_any`) -- there is no
+//! window here to click through, so this is how a reproducible screenshot of "a body selected,
+//! its move zone drawn" gets made at all. `select=HEX` selects whoever stands on that hex (subject
+//! to `crate::logic::squad::can_select` unless `possess` is also given); `cursor=HEX` pins the
+//! `path` layer's route target the way a hovering mouse would. Either implies `grid` (there is no
+//! point selecting a body without also asking to see the overlay it drives).
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -166,7 +174,20 @@ fn main() {
     // The final clock value. Particles animate, so the same pose at two clocks is two different
     // frames; a measurement has to know how much of its number is that.
     let clock: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
-    let show_grid = args.next().as_deref() == Some("grid");
+    // Remaining tokens can appear in any order/combination -- see this file's own module doc for
+    // what each means.
+    let rest: Vec<String> = args.collect();
+    let possess_any = rest.iter().any(|token| token == "possess");
+    let select_hex: Option<usize> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("select="))
+        .and_then(|value| value.parse().ok());
+    let cursor_hex: Option<usize> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("cursor="))
+        .and_then(|value| value.parse().ok());
+    let show_grid =
+        rest.iter().any(|token| token == "grid") || select_hex.is_some() || cursor_hex.is_some();
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
     assert_eq!(parts.len(), 5, "pose is x,y,z,yawDeg,pitchDeg");
 
@@ -177,7 +198,42 @@ fn main() {
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
-    let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    if possess_any {
+        scene.set_possess_any(true);
+    }
+    if let Some(hex) = select_hex {
+        let selected = scene.debug_select_by_hex(hex);
+        eprintln!(
+            "select=hex {hex}: {}",
+            if selected {
+                "selected"
+            } else {
+                "nobody there, or the possession gate refused it (try `possess`)"
+            }
+        );
+    }
+    if let Some(hex) = cursor_hex {
+        scene.debug_set_cursor_hex(Some(hex));
+    }
+    if select_hex.is_none() {
+        // A discovery aid, not required output -- `select=HEX` needs SOME hex to name, and this
+        // is the cheapest way to find one that actually has a body on it without a window to
+        // click through.
+        if let Some(first_player) = scene
+            .population_placements()
+            .iter()
+            .find(|placement| placement.team == "player")
+        {
+            eprintln!(
+                "hint: population has {} bodies; first team=player one stands on hex {} \
+                 (try `select={}`)",
+                scene.population_placements().len(),
+                first_player.hex,
+                first_player.hex,
+            );
+        }
+    }
     let grid_overlay = show_grid.then(|| scene.grid_overlay_layers());
     if let Some(overlay) = &grid_overlay {
         eprintln!(

@@ -1,0 +1,508 @@
+//! M5.4 screen-to-world picking: what the tactical cursor's single ray actually hits.
+//!
+//! `kdgame.exe:sub_570DA0` rebuilds a `CursorDeviceImp` every frame and, when the cursor is not
+//! over the GUI, unprojects the mouse into a world-space ray (`sub_494840`,
+//! [`super::super::level::camera::Camera::cursor_ray`]) and traces it with the SAME `ShotTracer`
+//! class the line-of-fire uses (`sub_4993C0`/`sub_5208F0`), only with a different trace mask
+//! (`103 = 0x67`). Recon settled FIVE possible outcomes of that one trace (M5.4 task brief's own
+//! table); this module reproduces the two that matter for a tactical cursor -- hitting a BODY
+//! (kind 3, no hex computed at all) and hitting STATIC LEVEL GEOMETRY (kind 2, hex read off the
+//! hit point's `(x, y)`, `z` ignored, [`crate::logic::hex::world_to_hex_coords`]'s own domain
+//! note) -- plus the "hit nothing" fallback (kind 1, `point = origin + dir * `[`MISS_DISTANCE`]).
+//! Named objects (kind 4) and point sprites (kind 5, masked off for the cursor per the task
+//! brief) are out of scope: this port has no named-object placement registry a ray could hit.
+//!
+//! # Two simplifications, both open divergences (`oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry)
+//!
+//! * **Bodies are picked as vertical cylinders, not their posed mesh/OBB.** A faithful port would
+//!   trace against each body's `Vis::MeshState` the way `vis_mesh`'s own `traceRay` already does
+//!   for line-of-fire -- but that needs a POSED skeleton per candidate body, rebuilt from
+//!   whichever clip it is currently playing, which this module does not have (and re-posing every
+//!   placed body on every mouse-move tick would not be free either). [`BODY_PICK_RADIUS`]/
+//!   [`BODY_PICK_HEIGHT`] are a fixed stand-in cylinder, sized off the overlapping-characters bug
+//!   investigation's OWN corpus measurement (`docs/bugs/2026-08-01-overlapping-characters.md`:
+//!   the worst measured silhouette radius across every idle clip is `0.435`; [`BODY_PICK_RADIUS`]
+//!   rounds that up to `0.5` rather than trying to read a real bounding radius nothing in this
+//!   crate currently exposes per-body).
+//! * **Level geometry is picked against the GRID's own height field, not the triangle mesh.** A
+//!   faithful port would trace the same `general/basis` triangles the renderer draws
+//!   ([`crate::level::scene::project_basis_geometry`]) -- but that geometry is only ever
+//!   assembled into GPU-ready pieces, not kept around in a triangle-soup shape a CPU ray tracer
+//!   can walk, and building one is out of scope for this milestone (the aim-bug investigation
+//!   that would most want triangle-exact tracing is explicitly deprioritized, per `CLAUDE.md`).
+//!   [`ground_hit`] instead ray-marches (step [`GROUND_TRACE_STEP`]) and, at each sample, asks
+//!   which hex the sample's `(x, y)` falls in and whether the sample has reached-or-passed that
+//!   hex's OWN recorded floor height ([`crate::logic::grid::Hex::center`]'s `z`) -- a height-field
+//!   trace, not a real raycast against walls/ceilings. This is enough to answer "which hex is the
+//!   cursor over" (the ONLY thing [`world_to_hex_coords`] can even use, since it takes `(x, y)`
+//!   alone) faithfully, but a ray that grazes a wall or looks through a doorway onto a farther
+//!   floor can pick a different hex than the real engine's triangle trace would.
+//!
+//! # Priority is nearest-hit, not "body always wins"
+//!
+//! The task brief phrases the M5.4 spec as "body outranks hex" ("тело приоритетнее гекса"), but
+//! the ORIGINAL only has ONE ray with mutually exclusive outcomes -- whichever surface the trace
+//! actually reaches first. [`pick_ray`] reproduces that directly: it compares the two candidate
+//! distances and returns whichever is nearer, which happens to give "body wins" in EVERY case a
+//! body sits between the camera and the floor beneath it (a cylinder never has a positive-distance
+//! floor hit closer than its own surface, from any external viewpoint), without hard-coding an
+//! unconditional preference that would misbehave the moment a body is BEHIND the hex under the
+//! cursor (looking past a body at a nearer, unrelated floor tile). See this module's own
+//! `a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex` test for the specific case that
+//! would break if this became "prefer body whenever one exists".
+//!
+//! [`world_to_hex_coords`]: super::hex::world_to_hex_coords
+
+use super::grid::Grid;
+use glam::Vec3;
+
+/// `sub_570DA0`'s kind-1 literal: when the trace hits nothing at all, the reported world point is
+/// `origin + dir * 50`, not a null/sentinel value. Also this module's own trace cutoff -- neither
+/// [`ground_hit`] nor a body candidate is considered past this distance, matching the original's
+/// own "the ray effectively ends here" behaviour.
+pub const MISS_DISTANCE: f32 = 50.0;
+
+/// [`ground_hit`]'s ray-march step, in world units -- see the module doc's height-field
+/// simplification. A tenth of a hex's own `1.0`-unit pitch keeps the march from stepping clean
+/// over a real floor transition on every shipped grid's spacing while staying cheap enough to run
+/// on every mouse-move tick (500 samples worst case, at [`MISS_DISTANCE`]).
+pub const GROUND_TRACE_STEP: f32 = 0.1;
+
+/// A placed body's pick cylinder radius, in world units -- see the module doc's body-picking
+/// simplification for the corpus measurement this rounds up from (`0.435`, the overlapping-
+/// characters bug investigation's own worst-case idle-clip silhouette radius).
+pub const BODY_PICK_RADIUS: f32 = 0.5;
+
+/// A placed body's pick cylinder height, in world units, measured up from
+/// [`BodyCandidate::base`] (a body's own `Grid::hexes[hex].center`, i.e. FEET level, matching
+/// [`crate::level::gpu::PlacedCharacterInstance::position`]'s own doc). Not a measured fact --
+/// there is no recovered "character height" anywhere in this crate's corpus -- just a generous
+/// human-scale upper bound so a click anywhere on a standing body's visible silhouette hits the
+/// cylinder rather than sailing over its head.
+pub const BODY_PICK_HEIGHT: f32 = 1.9;
+
+/// One candidate body [`pick_ray`] can hit -- deliberately just an id and a base position, not a
+/// borrow of whatever richer type the caller's own placement list uses
+/// ([`crate::level::scene::PopulationPlacement`], in practice), so this module stays free of a
+/// dependency on `level::scene` (the reverse dependency already exists: `level::scene` will import
+/// FROM `logic::pick`, not the other way around).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyCandidate {
+    /// Caller-chosen identity -- in practice an index into the caller's own placement list, per
+    /// [`crate::level::scene::GameScene`]'s own doc on how it resolves this back to a body.
+    pub id: u32,
+    /// World-space FEET position -- see [`BODY_PICK_HEIGHT`]'s own doc for why the cylinder
+    /// extends only upward from this.
+    pub base: [f32; 3],
+}
+
+/// What one cursor ray hit -- the reduced, port-relevant shape of `sub_570DA0`'s five-outcome
+/// table (module doc). `distance` is always the ray parameter `t` the hit point sits at
+/// (`origin + direction * distance`), so a caller wanting the point back can always recompute it
+/// without this module needing to also carry `point` on every variant that already implies one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pick {
+    /// Kind 3: a body's pick cylinder was hit nearest. No hex is reported here, matching the
+    /// original ("гекс НЕ вычисляется") -- a caller that still wants "the hex under the cursor"
+    /// while hovering a body must ask [`ground_hit`] separately if it needs that, same as the
+    /// original simply does not offer it on this path either.
+    Body {
+        id: u32,
+        point: [f32; 3],
+        distance: f32,
+    },
+    /// Kind 2: static level geometry (this module's height-field approximation, see the module
+    /// doc) was hit nearest, and its `(x, y)` resolved to a real hex on `grid`.
+    Hex {
+        hex: usize,
+        point: [f32; 3],
+        distance: f32,
+    },
+    /// Kind 1: nothing within [`MISS_DISTANCE`] -- `point` is `origin + direction * MISS_DISTANCE`
+    /// verbatim, the original's own fallback.
+    Miss { point: [f32; 3] },
+}
+
+impl Pick {
+    /// The world point this pick reports, whichever variant it is -- `sub_570DA0`'s `+116..124`
+    /// slot, populated on every outcome including the miss fallback.
+    #[must_use]
+    pub fn point(&self) -> [f32; 3] {
+        match self {
+            Pick::Body { point, .. } | Pick::Hex { point, .. } | Pick::Miss { point } => *point,
+        }
+    }
+
+    /// The hex this pick resolved, if any -- `Some` only for [`Pick::Hex`], matching the
+    /// original's own "hex and entity are mutually exclusive outcomes" rule (module doc).
+    #[must_use]
+    pub fn hex(&self) -> Option<usize> {
+        match self {
+            Pick::Hex { hex, .. } => Some(*hex),
+            _ => None,
+        }
+    }
+
+    /// The body id this pick resolved, if any -- `Some` only for [`Pick::Body`].
+    #[must_use]
+    pub fn body(&self) -> Option<u32> {
+        match self {
+            Pick::Body { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+}
+
+/// Traces `origin + direction * t` (`direction` need not be normalized, but every caller in this
+/// crate hands [`crate::level::camera::Camera::cursor_ray`]'s already-normalized output) against
+/// `bodies` and `grid`'s own height field, returning whichever surface is hit NEAREST -- see the
+/// module doc for why this is nearest-hit rather than an unconditional body preference.
+#[must_use]
+pub fn pick_ray(origin: Vec3, direction: Vec3, grid: &Grid, bodies: &[BodyCandidate]) -> Pick {
+    let body_hit = bodies
+        .iter()
+        .filter_map(|body| {
+            ray_vs_vertical_cylinder(
+                origin,
+                direction,
+                Vec3::from_array(body.base),
+                BODY_PICK_RADIUS,
+                BODY_PICK_HEIGHT,
+            )
+            .filter(|&distance| (0.0..=MISS_DISTANCE).contains(&distance))
+            .map(|distance| (body.id, distance))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b));
+
+    let ground = ground_hit(origin, direction, grid, GROUND_TRACE_STEP, MISS_DISTANCE);
+
+    match (body_hit, ground) {
+        (Some((id, body_distance)), Some((ground_distance, _hex))) => {
+            if body_distance <= ground_distance {
+                Pick::Body {
+                    id,
+                    point: (origin + direction * body_distance).to_array(),
+                    distance: body_distance,
+                }
+            } else {
+                let (distance, hex) = (ground_distance, _hex);
+                Pick::Hex {
+                    hex,
+                    point: (origin + direction * distance).to_array(),
+                    distance,
+                }
+            }
+        }
+        (Some((id, distance)), None) => Pick::Body {
+            id,
+            point: (origin + direction * distance).to_array(),
+            distance,
+        },
+        (None, Some((distance, hex))) => Pick::Hex {
+            hex,
+            point: (origin + direction * distance).to_array(),
+            distance,
+        },
+        (None, None) => Pick::Miss {
+            point: (origin + direction * MISS_DISTANCE).to_array(),
+        },
+    }
+}
+
+/// Ray-marches `origin + direction * t` in steps of `step` up to `max_distance`, looking for the
+/// first sample that has reached or passed the floor height of whichever hex its `(x, y)` falls
+/// in -- see the module doc's height-field simplification. Returns `(distance, hex)` of the first
+/// such sample, or `None` if the march never finds one (the ray never crosses `grid`'s bounds, or
+/// only ever samples above every hex's own floor).
+///
+/// `t = 0` (the ray's own origin) is checked too -- a camera whose eye already sits at or below
+/// its current hex's floor (looking distinctly upward from ground level) must not silently miss
+/// the very first sample.
+#[must_use]
+pub fn ground_hit(
+    origin: Vec3,
+    direction: Vec3,
+    grid: &Grid,
+    step: f32,
+    max_distance: f32,
+) -> Option<(f32, usize)> {
+    if !step.is_finite() || step <= 0.0 || !max_distance.is_finite() || max_distance < 0.0 {
+        return None;
+    }
+    let mut t = 0.0_f32;
+    while t <= max_distance {
+        let p = origin + direction * t;
+        if let Some(hex) = grid.world_to_hex(p.x, p.y) {
+            let floor_z = grid.hexes[hex].center[2];
+            if p.z <= floor_z {
+                return Some((t, hex));
+            }
+        }
+        t += step;
+    }
+    None
+}
+
+/// Nearest positive intersection distance of `origin + direction * t` with the vertical cylinder
+/// of `radius` standing on `base`, from `base.z` to `base.z + height` -- the SIDE wall and both
+/// end caps are all tested, so a steeply-downward ray (a tactical camera looking down at a body
+/// from above, the common case) still finds the TOP cap rather than sailing past a cylinder whose
+/// side wall it never crosses. `direction` need not be normalized; the returned `t` is in
+/// `direction`'s own units either way (every caller in this crate hands a normalized direction).
+#[must_use]
+pub fn ray_vs_vertical_cylinder(
+    origin: Vec3,
+    direction: Vec3,
+    base: Vec3,
+    radius: f32,
+    height: f32,
+) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    let mut consider = |t: f32| {
+        if t >= 0.0 && best.is_none_or(|current| t < current) {
+            best = Some(t);
+        }
+    };
+
+    // Side wall: an infinite cylinder along Z through `base.xy`, clipped to the Z band.
+    let ox = origin.x - base.x;
+    let oy = origin.y - base.y;
+    let (dx, dy) = (direction.x, direction.y);
+    let a = dx * dx + dy * dy;
+    if a > f32::EPSILON {
+        let b = 2.0 * (ox * dx + oy * dy);
+        let c = ox * ox + oy * oy - radius * radius;
+        let discriminant = b * b - 4.0 * a * c;
+        if discriminant >= 0.0 {
+            let sqrt_d = discriminant.sqrt();
+            for t in [(-b - sqrt_d) / (2.0 * a), (-b + sqrt_d) / (2.0 * a)] {
+                if t >= 0.0 {
+                    let z = origin.z + direction.z * t;
+                    if z >= base.z && z <= base.z + height {
+                        consider(t);
+                    }
+                }
+            }
+        }
+    }
+
+    // Top/bottom caps: intersect the ray with each Z plane, keep it if the hit point is within
+    // `radius` of the axis.
+    if direction.z.abs() > f32::EPSILON {
+        for cap_z in [base.z, base.z + height] {
+            let t = (cap_z - origin.z) / direction.z;
+            if t >= 0.0 {
+                let p = origin + direction * t;
+                let (px, py) = (p.x - base.x, p.y - base.y);
+                if px * px + py * py <= radius * radius {
+                    consider(t);
+                }
+            }
+        }
+    }
+
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::grid::Hex;
+
+    fn hex_grid(width: usize, height: usize, z: impl Fn(usize, usize) -> f32) -> Grid {
+        let mut hexes = Vec::with_capacity(width * height);
+        for x in 0..width {
+            for y in 0..height {
+                hexes.push(Hex {
+                    center: crate::logic::hex::hex_to_world(x, y, z(x, y)),
+                    costs: [0; 6],
+                    property: None,
+                });
+            }
+        }
+        Grid {
+            level: "test".to_owned(),
+            width,
+            height,
+            hex_size: 1.0,
+            hexes,
+            properties: Vec::new(),
+        }
+    }
+
+    fn flat_grid(width: usize, height: usize, z: f32) -> Grid {
+        hex_grid(width, height, |_, _| z)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ground_hit
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn straight_down_ray_hits_the_hex_directly_beneath_it() {
+        let grid = flat_grid(6, 6, 0.0);
+        let target = crate::logic::hex::hex_to_world(2, 2, 0.0);
+        let origin = Vec3::new(target[0], target[1], 10.0);
+        let (distance, hex) =
+            ground_hit(origin, Vec3::new(0.0, 0.0, -1.0), &grid, 0.1, MISS_DISTANCE)
+                .expect("ray must hit the floor");
+        assert!((distance - 10.0).abs() < 0.15, "distance {distance}");
+        assert_eq!(Some(hex), grid.index(2, 2));
+    }
+
+    #[test]
+    fn a_ray_that_only_climbs_never_hits_the_ground() {
+        let grid = flat_grid(6, 6, 0.0);
+        let origin = Vec3::new(1.0, 1.0, 2.0);
+        assert_eq!(
+            ground_hit(origin, Vec3::new(0.0, 0.0, 1.0), &grid, 0.1, MISS_DISTANCE),
+            None
+        );
+    }
+
+    #[test]
+    fn a_ray_pointed_off_the_grid_entirely_never_hits() {
+        let grid = flat_grid(4, 4, 0.0);
+        let origin = Vec3::new(-50.0, -50.0, 10.0);
+        assert_eq!(
+            ground_hit(origin, Vec3::new(0.0, 0.0, -1.0), &grid, 0.1, MISS_DISTANCE),
+            None
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ray_vs_vertical_cylinder
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_ray_straight_at_the_cylinders_side_hits_it() {
+        let base = Vec3::new(5.0, 5.0, 0.0);
+        let origin = Vec3::new(5.0, 0.0, 0.9);
+        let direction = Vec3::new(0.0, 1.0, 0.0);
+        let distance = ray_vs_vertical_cylinder(origin, direction, base, BODY_PICK_RADIUS, 1.9)
+            .expect("must hit the side wall");
+        assert!(
+            (distance - (5.0 - BODY_PICK_RADIUS)).abs() < 1e-4,
+            "{distance}"
+        );
+    }
+
+    #[test]
+    fn a_downward_ray_hits_the_cylinders_top_cap() {
+        let base = Vec3::new(0.0, 0.0, 0.0);
+        let origin = Vec3::new(0.0, 0.0, 10.0);
+        let direction = Vec3::new(0.0, 0.0, -1.0);
+        let distance =
+            ray_vs_vertical_cylinder(origin, direction, base, BODY_PICK_RADIUS, BODY_PICK_HEIGHT)
+                .expect("must hit the top cap");
+        assert!(
+            (distance - (10.0 - BODY_PICK_HEIGHT)).abs() < 1e-4,
+            "{distance}"
+        );
+    }
+
+    #[test]
+    fn a_ray_that_passes_wide_of_the_cylinder_misses() {
+        let base = Vec3::new(0.0, 0.0, 0.0);
+        let origin = Vec3::new(10.0, 0.0, 0.9);
+        let direction = Vec3::new(0.0, 1.0, 0.0);
+        assert_eq!(
+            ray_vs_vertical_cylinder(origin, direction, base, BODY_PICK_RADIUS, 1.9),
+            None
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // pick_ray -- priority and the miss fallback
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_body_standing_between_the_camera_and_the_floor_wins_over_the_hex_beneath_it() {
+        let grid = flat_grid(6, 6, 0.0);
+        let body_hex = grid.index(3, 3).unwrap();
+        let base = Vec3::from_array(grid.hexes[body_hex].center);
+        let origin = Vec3::new(base.x, base.y, 10.0);
+        let bodies = [BodyCandidate {
+            id: 7,
+            base: base.to_array(),
+        }];
+        let pick = pick_ray(origin, Vec3::new(0.0, 0.0, -1.0), &grid, &bodies);
+        assert_eq!(pick.body(), Some(7), "{pick:?}");
+        assert_eq!(
+            pick.hex(),
+            None,
+            "hex must not be computed when a body is hit"
+        );
+    }
+
+    /// Nearest-hit is the correctness property, not "a body is always preferred" -- a body placed
+    /// FAR from the ray, with an unrelated hex genuinely nearer, must lose to that hex. A mutation
+    /// that changes the comparison to unconditionally prefer `Some(body_hit)` whenever one exists
+    /// (dropping the `body_distance <= ground_distance` test) would return the far body here
+    /// instead, breaking this test.
+    #[test]
+    fn a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex() {
+        let grid = flat_grid(20, 20, 0.0);
+        let near_hex = grid.index(2, 2).unwrap();
+        let near_center = Vec3::from_array(grid.hexes[near_hex].center);
+        let origin = Vec3::new(near_center.x, near_center.y, 5.0);
+        // A body far away in X, well outside this ray's path.
+        let far_body_hex = grid.index(15, 15).unwrap();
+        let bodies = [BodyCandidate {
+            id: 99,
+            base: grid.hexes[far_body_hex].center,
+        }];
+        let pick = pick_ray(origin, Vec3::new(0.0, 0.0, -1.0), &grid, &bodies);
+        assert_eq!(pick.hex(), Some(near_hex), "{pick:?}");
+        assert_eq!(pick.body(), None);
+    }
+
+    #[test]
+    fn a_ray_that_hits_nothing_reports_the_miss_distance_fallback_point() {
+        let grid = flat_grid(4, 4, -1000.0); // push the floor far out of reach
+        let origin = Vec3::new(1.0, 1.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, 0.0); // horizontal: never crosses the (distant) floor
+        let pick = pick_ray(origin, direction, &grid, &[]);
+        match pick {
+            Pick::Miss { point } => {
+                let expected = origin + direction * MISS_DISTANCE;
+                assert!(
+                    (Vec3::from_array(point) - expected).length() < 1e-4,
+                    "{point:?} != {expected:?}"
+                );
+            }
+            other => panic!("expected a miss, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pick_point_and_hex_and_body_accessors_agree_with_the_variant() {
+        let grid = flat_grid(4, 4, 0.0);
+        let hex = grid.index(1, 1).unwrap();
+        let center = grid.hexes[hex].center;
+        let pick = Pick::Hex {
+            hex,
+            point: center,
+            distance: 3.0,
+        };
+        assert_eq!(pick.point(), center);
+        assert_eq!(pick.hex(), Some(hex));
+        assert_eq!(pick.body(), None);
+
+        let pick = Pick::Body {
+            id: 4,
+            point: [1.0, 2.0, 3.0],
+            distance: 1.0,
+        };
+        assert_eq!(pick.point(), [1.0, 2.0, 3.0]);
+        assert_eq!(pick.hex(), None);
+        assert_eq!(pick.body(), Some(4));
+
+        let pick = Pick::Miss {
+            point: [9.0, 8.0, 7.0],
+        };
+        assert_eq!(pick.point(), [9.0, 8.0, 7.0]);
+        assert_eq!(pick.hex(), None);
+        assert_eq!(pick.body(), None);
+    }
+}

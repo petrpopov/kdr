@@ -1813,3 +1813,65 @@ M4.6/M4.7 entries above) rather than left to be discovered by diffing against a 
   `256*256*4` pixel bytes + a 26-byte footer, 32bpp, bottom-left origin. Corrected in
   `level::grid_pass`'s own module doc; noted here too since the task brief itself is not part of
   this crate's source and cannot carry its own correction.
+
+## M5.4 — tactical cursor: picking, selection, possession (`logic::pick`, `logic::cursor_manager`,
+`level::camera`, `level::scene`)
+
+Screen-to-world picking and click-to-select now exist; this milestone's own simplifications, all
+open (not planned to be revisited unless a future milestone specifically needs the fidelity):
+
+- **Bodies are picked as fixed vertical cylinders, not their posed mesh/OBB.** `crate::logic::pick`
+  module doc has the full reasoning: a faithful port would trace each candidate body's posed
+  `Vis::MeshState` the way `vis_mesh::traceRay` already does for line-of-fire, but that needs a
+  re-posed skeleton per candidate on every mouse move, which nothing in this crate currently
+  builds outside the render path. `logic::pick::BODY_PICK_RADIUS` (`0.5`) is rounded up from the
+  2026-08-01 overlapping-characters investigation's own corpus measurement (worst-case idle-clip
+  silhouette radius `0.435`); `BODY_PICK_HEIGHT` (`1.9`) is not a measured fact at all, just a
+  generous human-scale upper bound.
+- **Level geometry is picked against the grid's own height field, not the `general/basis` triangle
+  mesh.** `logic::pick::ground_hit` ray-marches in `0.1`-unit steps and asks, at each sample,
+  whether the sample has reached-or-passed the floor height of whichever hex its `(x, y)` falls in
+  -- correct enough to answer "which hex is under the cursor" (all `world_to_hex_coords` can even
+  use is `(x, y)`), but a ray that grazes a wall or looks through a doorway onto a farther floor can
+  resolve a different hex than the real engine's triangle trace would. Building a real CPU
+  triangle-soup tracer against the renderer's own assembled `general/basis` pieces is out of scope
+  for this milestone (and the aim-bug investigation that would most want triangle-exact tracing is
+  explicitly deprioritized per `CLAUDE.md`'s 2026-07-21 note).
+- **`TargetSide::Enemy` is unreachable from live data.** `logic::cursor_manager`'s own module doc:
+  no team-string -> side-integer table (`sub_549160`'s `player`/`p` -> `4`, generalised to every
+  OTHER team) has been recovered anywhere in this crate's corpus. `GameScene::cursor_target` maps
+  `team == "player"` to `TargetSide::Player` and every other team to `TargetSide::Other`, never
+  `TargetSide::Enemy` -- so `CursorManager::Attack` is exercised by `logic::cursor_manager`'s own
+  unit tests but not reachable through a live session yet. `CursorManager::Select`/`::Use` both
+  currently do the same thing (select the hovered body, gated by `squad::can_select`) since this
+  port has no separate "use" interaction system either.
+- **Selection diagnostics print to stderr, not an on-screen overlay.** `GameScene` is a direct-wgpu
+  `GpuScene` with no text-compositing path of its own (unlike the Canvas-based `DiagnosticScene` in
+  the same file, a completely different CPU-raster code path) -- building one only for this single
+  diagnostic line was judged out of scope. `GameScene::select`'s own doc has the full reasoning;
+  the printed line carries exactly what the 2026-08-01 overlapping-characters investigation's
+  closing checklist asked for (`sys_name`, `record`, hex, world position, nearest-neighbour
+  distance).
+- **`click on a hex never moves anybody, even a reachable one`** -- task brief requirement 7,
+  reproduced literally: `GameScene::handle_tactical_click`'s `CursorManager::Move` arm is an
+  explicit `TODO(M5.5)`, not a partial implementation. Hovering already shows the route/cost
+  (`grid_overlay_layers`'s `path`), a click just does not act on it yet.
+- **The occupancy id fed to `PassField::compute`/`PassField::border` is a placement-list INDEX,
+  not a recovered entity id.** `GameScene::occupancy_by_hex`'s own doc: the original's blocker
+  table keys on an engine-side entity id this port never recovered (`logic::path`'s own module
+  doc); a `population_placements` index uniquely identifies a body for exactly as long as one
+  `PassField` computation needs it, which is everything `PassField::compute`'s `occupant` contract
+  requires, but it is not the SAME id space the original's own blocker table would report if
+  inspected directly.
+- **No sticky cursor-mode chain exists to "extinguish" before `Escape` clears a selection.** The
+  task brief describes `Escape` as clearing sticky modes FIRST, selection second; this port models
+  none of the original's sticky modes (only 6 of 13 cursor managers exist at all,
+  `logic::cursor_manager`'s own module doc), so `Escape` clearing the selection first, then
+  releasing the mouse, then opening the menu, IS the whole chain -- there is no earlier stage to
+  add once a future milestone recovers one.
+- **`Shift+1..8` selects a squad slot; bare `1..8` still leaves through `exit_N`.** The original
+  binds squad-slot selection to the bare digit row; this port's digit row was already `exit_N`
+  since M3, so M5.4 added the `Shift` modifier rather than reassign an existing, tested binding.
+  `KeyT` toggles the tactical cursor mode itself (mouse free + picking) against the pre-M5.4
+  free-look inspection mode (mouse captured on any click) -- neither binding exists in the
+  original, which has no such mode switch at all (the mouse is always the tactical cursor).
