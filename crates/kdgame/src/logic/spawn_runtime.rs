@@ -516,6 +516,9 @@ mod tests {
         PeopleTables {
             people: BTreeMap::from([("loris".to_owned(), person("loris"))]),
             tech: BTreeMap::from([("patrol_drone".to_owned(), tech("patrol_drone"))]),
+            // Placement never reads the animation join -- `person_is_known` only checks
+            // `people`/`tech` -- so these unit tests need no `vehicle.txt` rows.
+            vehicles: BTreeMap::new(),
         }
     }
 

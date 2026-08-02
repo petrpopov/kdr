@@ -544,7 +544,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // etc. materials), not just the one M4.5 hardcoded `player` character used to -- most of
         // those resolve through the same `.dds`-sibling fallback level geometry already did,
         // raising this count from the pre-M4.6 20.
-        56,
+        //
+        // M4 phase 3 added the `Section::Vehicles` bodies' own skins on top of that (the
+        // `tech.txt` -> `species/vehicle.txt` join), whose materials contribute 3 more `.tga`
+        // references resolving through the same `.dds` sibling: 56 -> 59.
+        59,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
     for (logical, resolved) in &texture_fallbacks {

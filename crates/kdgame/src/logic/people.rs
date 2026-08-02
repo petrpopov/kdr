@@ -12,11 +12,32 @@
 //!
 //! `people.txt` is who: soldiers, civilians, the player, and a handful of stat-free stand-ins used
 //! purely as scriptable props (`speaker`, a health-1 loudspeaker; see the bone-check note below).
-//! `tech.txt` is what moves without a skeleton of stats: turrets, drones, cars, buses, gates — it
-//! has no `animations` column at all, because 44 of its 59 rows do not name a row in
-//! `species/vehicle.txt`/`species/small_rat.txt` either (measured: only 15 do); wiring a `tech.txt`
-//! row to its animation set is therefore a `sys_name`-keyed lookup this module does not attempt —
-//! out of scope for the data layer, and not needed for the cross-reference checks below.
+//! `tech.txt` is what moves without a skeleton of stats: turrets, drones, cars, buses, gates.
+//!
+//! # `tech.txt` has no `animations` column because its `skin` column IS the join
+//!
+//! A `people.txt` row carries two independent references — `animations` (a `species/*.txt` file)
+//! and `skin` (a `.SKIN` basename). A `tech.txt` row carries only `skin`, and **that cell is not a
+//! filename at all**: it is a key into the `vehicle name` column of `Scripts/species/vehicle.txt`
+//! (plus `small_rat.txt`), whose row then supplies BOTH the real `.SKIN` name (its `Skin` column)
+//! and the seven action cells. `sub_444980`, the original's `tech.txt`-record loader, does exactly
+//! this: it opens `scripts/species/vehicle.txt`, looks the record's own name up in it
+//! (`sub_4B7560`), walks columns 2..8 through `sub_447200` (seven actions — `Lazy`, `Stay`,
+//! `Hurt`, `Walk`, `Turn`, `Shoot`, `Shoot Recoil`), and builds the skin path from column 1 under
+//! the `animations/skins/vehicles/` prefix (`unk_70C3C4`), never `characters/`.
+//!
+//! ```text
+//! tech.txt[skin] -> species/vehicle.txt["vehicle name"] -> ["Skin"]      -> .SKIN
+//!                                                       -> Lazy/Stay/... -> .SKEL
+//! ```
+//!
+//! Measured on the shipped corpus: **all 59 `tech.txt` rows** hit a `vehicle name` key
+//! byte-for-byte (no case folding needed), and **all 59** of the `Skin` values those rows point at
+//! resolve to a shipped file under `Animations/Skins/vehicles/`. The join is exposed as
+//! [`PeopleTables::vehicles`]. An earlier reading of this schema treated `tech.skin` as a filename
+//! directly; it produced 8 "missing" skins and 3 silently WRONG models (`mini_bus` resolving to
+//! `mini_bus.SKIN`, 6.8 KB, instead of the `minibus.SKIN` its species row names, 20.5 KB) — see
+//! `docs/bugs/2026-07-31-shipped-data-rot.md` §9.
 //!
 //! # Why this module exists: the cross-reference checks
 //!
@@ -81,8 +102,20 @@
 use super::items::DamageType;
 use super::table::{Row, Table, TableError, TableErrorKind};
 use super::tables::{load_logic_table, LogicError};
+use crate::model::species::VehicleAnim;
 use crate::shell::Assets;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// The two `Scripts/species/` files that carry the vehicle/robot shape (one row per vehicle,
+/// columns are actions directly — `crate::model::species`'s module doc). `vehicle.txt` ships 55
+/// rows in the `kdr_scripts` overlay, `small_rat.txt` 1 row in `datavz`; 56 together, which is
+/// exactly the set of keys `tech.txt`'s `skin` column indexes into. Both are required: a
+/// `tech.txt` row whose animation set is missing has nothing to draw.
+pub const VEHICLE_SPECIES_FILES: [&str; 2] = [
+    "Scripts/species/vehicle.txt",
+    "Scripts/species/small_rat.txt",
+];
 
 /// `people.txt`'s `type` column. Measured across all 166 rows: exactly these four spellings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,22 +332,51 @@ pub struct TechInfo {
     pub view_bone: Option<String>,
 }
 
-/// Both tables, read and typed together.
+/// Both tables, read and typed together, plus the vehicle animation sets `tech.txt` indexes into.
 #[derive(Debug, Clone, Default)]
 pub struct PeopleTables {
     pub people: BTreeMap<String, PersonInfo>,
     pub tech: BTreeMap<String, TechInfo>,
+    /// `Scripts/species/vehicle.txt` + `small_rat.txt`, keyed by their `vehicle name` column —
+    /// the key [`TechInfo::skin`] holds. Kept here rather than resolved lazily by the renderer
+    /// because the original does the same join in its `tech.txt`-record loader (`sub_444980`,
+    /// which opens `scripts/species/vehicle.txt` itself), and because nothing downstream can use
+    /// a `TechInfo` for drawing without it.
+    ///
+    /// Keys are stored EXACTLY as shipped (`Gorn5`, not `gorn5`): all 59 `tech.txt` rows hit a
+    /// key byte-for-byte, so no case folding is needed to reproduce the original's
+    /// `sub_4B7560` string lookup. `crate::model::species::VehicleAnim::name` holds the same
+    /// text.
+    pub vehicles: BTreeMap<String, VehicleAnim>,
 }
 
 impl PeopleTables {
-    /// Reads and types every shipped row of `people.txt` and `tech.txt`.
+    /// Reads and types every shipped row of `people.txt`, `tech.txt` and the two vehicle
+    /// `Scripts/species/` files ([`VEHICLE_SPECIES_FILES`]).
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         Ok(PeopleTables {
             people: read(&load_logic_table(assets, "people")?, read_person)?,
             tech: read(&load_logic_table(assets, "tech")?, read_tech)?,
+            vehicles: read_vehicles(assets)?,
         })
     }
 
+    /// The `species/vehicle.txt` row that supplies `tech`'s real `.SKIN` name and its seven action
+    /// cells — the join `sub_444980` performs, keyed by [`TechInfo::skin`] (a `vehicle name`, not a
+    /// filename; see the module doc). Compose with
+    /// [`crate::model::skin_mesh::vehicle_skin_logical_path`] to get the model a `tech.txt` row
+    /// actually draws as; going through [`TechInfo::skin`] instead silently picks a DIFFERENT
+    /// shipped file for `mini_bus`, `armored_vechicle` and `armored_vechicle_2`.
+    ///
+    /// `None` would mean a `tech.txt` row naming a `vehicle name` that neither species file has;
+    /// no shipped row does (59/59 resolve, measured by `tests/logic_people.rs`).
+    #[must_use]
+    pub fn vehicle_of(&self, tech: &TechInfo) -> Option<&VehicleAnim> {
+        self.vehicles.get(&tech.skin)
+    }
+
+    /// `people.txt` + `tech.txt` records. Deliberately NOT counting [`Self::vehicles`]: this is the
+    /// pair of catalogues the two tables define, and `tests/logic_people.rs` pins it at 166 + 59.
     #[must_use]
     pub fn len(&self) -> usize {
         self.people.len() + self.tech.len()
@@ -324,6 +386,22 @@ impl PeopleTables {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// Reads both [`VEHICLE_SPECIES_FILES`] into one `vehicle name` → row map. A name appearing in
+/// both files would be the later file's row; none does on the shipped corpus (55 + 1 = 56 rows,
+/// 56 distinct names — measured).
+fn read_vehicles(assets: &Assets) -> Result<BTreeMap<String, VehicleAnim>, LogicError> {
+    let mut rows: BTreeMap<String, VehicleAnim> = BTreeMap::new();
+    for logical in VEHICLE_SPECIES_FILES {
+        let path: PathBuf = assets.asset(logical);
+        let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
+        let table = Table::parse(logical, &bytes)?;
+        for row in VehicleAnim::from_table(&table) {
+            rows.insert(row.name.clone(), row);
+        }
+    }
+    Ok(rows)
 }
 
 fn read<T>(

@@ -202,9 +202,15 @@ fn population_across_every_shipped_level() {
 
 /// The Part-C brief's own gate, run across every shipped level rather than only `h_house`:
 /// `GameScene`'s actually-rendered body count (`PreparedLevel::characters`) must equal how many
-/// `Section::People` bodies `populate` placed for that level, UNLESS a body's own skin/species/
-/// clip data failed to resolve (never observed on the shipped corpus, per this test's own
-/// assertion) -- printed per level so a real loss would be visible, not silently averaged away.
+/// DRAWN-section bodies `populate` placed for that level, UNLESS a body's own skin/species/clip
+/// data failed to resolve (never observed on the shipped corpus, per this test's own assertion) --
+/// printed per level so a real loss would be visible, not silently averaged away.
+///
+/// Since M4 phase 3 the drawn sections are `Section::People` **and** `Section::Vehicles` (the
+/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc); only
+/// `Section::Traders` still has no renderable identity. Both counts are compared per level rather
+/// than only their sum, so a regression that drops all tech and gains an equal number of ghost
+/// people cannot pass.
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
@@ -220,6 +226,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     }
 
     let mut mismatches: Vec<String> = Vec::new();
+    let mut total_vehicles = 0usize;
     for level in &levels {
         let Some(expected) = population_for(&Assets::new(base.clone()), level, 0) else {
             continue;
@@ -232,21 +239,30 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             }
         };
         let rendered = scene.prepared().characters.len();
+        let drawn_sections = expected.people + expected.vehicles;
+        total_vehicles += expected.vehicles;
         println!(
-            "{level:24} rendered={rendered:<5} populate(People)={:<5}",
-            expected.people
+            "{level:24} rendered={rendered:<5} populate(People)={:<5} populate(Vehicles)={:<5}",
+            expected.people, expected.vehicles
         );
-        if rendered != expected.people {
+        if rendered != drawn_sections {
             mismatches.push(format!(
-                "{level}: rendered {rendered}, populate(People) said {}",
-                expected.people
+                "{level}: rendered {rendered}, populate said {} People + {} Vehicles",
+                expected.people, expected.vehicles
             ));
         }
     }
     assert!(
         mismatches.is_empty(),
-        "every People body populate() places should render on the shipped corpus (skin/species \
-         data all resolves): {mismatches:?}"
+        "every People AND Vehicles body populate() places should render on the shipped corpus \
+         (skin/species data all resolves): {mismatches:?}"
+    );
+    // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
+    // Pinned so "all vehicles silently stopped rendering again" cannot pass this gate by making
+    // both sides zero.
+    assert_eq!(
+        total_vehicles, 194,
+        "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
 
@@ -255,9 +271,11 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
 /// occupancy, so the second pass could claim a hex the first pass already gave to somebody else.
 /// A prior review pinned this as exactly 2 known collisions, `h_house` hex 1476
 /// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`), both judged currently
-/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never renders: tech
-/// has no clip data, and the second `tom` is a never-resolving `Traders` row) -- but that review
-/// only ever checked phase 0.
+/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never rendered at the
+/// time: tech was believed to have no clip data, and the second `tom` is a never-resolving
+/// `Traders` row) -- but that review only ever checked phase 0. The tech half of that reasoning no
+/// longer holds: since M4 phase 3 a `Section::Vehicles` body renders like any other, so `h_house`
+/// hex 1476 would have been visible too had the shared-`Occupancy` fix not landed first.
 ///
 /// **Sweeping every phase a shipped table actually references (`0..=`[`MAX_SHIPPED_PHASE`]) finds
 /// a THIRD collision that review missed, and this one is genuinely visible:** `h_house`'s own

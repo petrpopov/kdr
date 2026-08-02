@@ -56,6 +56,35 @@
 //! (`crate::level::gpu`) calls [`SkinPass::create_with_idle_pools`] instead, supplying each body's
 //! real `Lazy` pool alongside its [`SkinInstanceSetup`].
 //!
+//! # Held item (M4 phase B, `sub_444CB0`)
+//!
+//! A body may also carry a prop in its right hand ([`IdleInstanceSetup::held_kind`]). The original
+//! draws it as a separate mesh placed by `world = objWorld ∘ boneMatrix ∘ localPoint` off the
+//! hardcoded bone `"Bip01 R Hand"` -- see [`crate::model::attachment`] for the disassembly and for
+//! why there is no extra rotation in that chain. This module reproduces exactly that:
+//!
+//! * a prop's own geometry is built ONCE per kind, unposed, by
+//!   [`crate::model::skin_mesh::SkinMesh::rest_positions`] ([`Kind::rest`]). That is not a
+//!   shortcut: all 49 shipped weapon `.SKIN`s carry exactly one bone, named `Bip01 R Hand`, one
+//!   influence per vertex, weight `1.0` -- measured, see that function's own doc -- so their
+//!   vertices already live in the wielder's hand-bone space and there is nothing per-body to skin;
+//! * per frame, the body's CURRENT pose (the same blended [`Pose`] its own vertices were deformed
+//!   with, never a second sample) gives [`crate::model::attachment::held_item_world`], and the
+//!   prop's vertices are transformed by that one matrix.
+//!
+//! The prop is drawn in the SAME pass, with the same pipelines/bind groups/index buffers as
+//! bodies, immediately after the body that holds it: it is ordinary opaque textured geometry with
+//! nothing special about its material, so a separate pass would only buy a second set of pipelines
+//! and a second chance for the two to disagree about depth state. Because the whole prop moves as
+//! one rigid piece, the transform is applied on the CPU into the same per-body staging vertex
+//! buffer bodies already use, rather than through a new per-instance model-matrix uniform (which
+//! would need its own bind-group layout, shader and pipeline set); the mesh, textures and index
+//! buffers themselves are still shared per KIND, so a weapon carried by 20 bodies is loaded once.
+//!
+//! `held_item_world` is `None` for a body whose current clip has no `Bip01 R Hand` track at all --
+//! the shipped `mor_*` (monster) clips are exactly that case -- and such a body simply does not
+//! draw its prop for that frame rather than drawing it at the body's origin.
+//!
 //! # Rotation about the world's `+Z` axis
 //!
 //! [`super::gpu::PlacedCharacterInstance::facing_degrees`] rotates the body's already-deformed,
@@ -75,7 +104,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
@@ -83,6 +112,7 @@ use super::gpu::{blend_state, pipeline_blend};
 use super::shader::BlendMode;
 use crate::logic::idle::{self, DispatchOutcome};
 use crate::logic::rng::Lehmer;
+use crate::model::attachment;
 use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
 use crate::model::species::Action;
@@ -152,6 +182,14 @@ pub struct IdleInstanceSetup {
     /// May be empty (module doc: a species whose `Lazy` cell is blank in the data never actually
     /// enters `Lazy`, falling back to `Stay` instead of picking from nothing).
     pub lazy_pool: Arc<[Arc<Clip>]>,
+    /// Index into the SAME `kinds` slice [`SkinInstanceSetup::kind`] indexes, naming the prop this
+    /// body holds in its right hand (M4 phase B, module doc's "Held item" section). `None` for
+    /// empty hands, for an unresolvable item, and for every `tech.txt` body.
+    ///
+    /// A prop is an ordinary kind — same `.SKIN` reader, same `units.shader` material path, same
+    /// per-`(kind, piece)` bind group and index buffer — so two bodies carrying the same weapon,
+    /// and a body whose weapon skin is also somebody's body skin, all share one entry.
+    pub held_kind: Option<usize>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -180,6 +218,10 @@ struct Kind {
     mesh: Arc<SkinMesh>,
     /// Parallel to `mesh.pieces()`.
     pieces: Vec<KindPiece>,
+    /// This kind's unposed, bone-local vertices (position + uv, per piece), built once and shared
+    /// by every body that HOLDS this kind as a prop -- see the module doc's "Held item" section.
+    /// `None` for a kind nothing holds, so an ordinary body kind costs nothing extra.
+    rest: Option<Vec<Vec<SkinVertex>>>,
 }
 
 /// One piece's per-body vertex buffer -- the one thing that cannot be shared across bodies of the
@@ -189,6 +231,19 @@ struct InstancePiece {
     /// Reused every frame ([`super::particle_pass::MaterialGroup`]'s "a frame allocates nothing"
     /// convention).
     vertices: Vec<SkinVertex>,
+}
+
+/// One body's held prop (module doc's "Held item" section): which [`Kind`] it is, and the
+/// per-body world-space staging buffers its rigid transform writes into.
+struct HeldProp {
+    /// Index into [`SkinPass::kinds`] -- the prop's own kind, not its holder's.
+    kind: usize,
+    /// Parallel to that kind's `pieces`.
+    pieces: Vec<InstancePiece>,
+    /// Whether the last [`Instance::update`] found a `Bip01 R Hand` in the body's current pose.
+    /// `false` leaves the staging buffers untouched and skips the draw entirely, rather than
+    /// drawing a stale (or origin-collapsed) prop -- module doc's `mor_*` case.
+    visible: bool,
 }
 
 /// One placed, animated body's runtime state: which clip it is playing, its own cross-fade/re-pick
@@ -237,8 +292,17 @@ struct Instance {
     blend_duration: f32,
     position: Vec3,
     rotation: Quat,
+    /// `sub_444CB0`'s `this+404` for this body -- the SAME placement `position`/`rotation` apply
+    /// per vertex, in one matrix, so the prop and the hand holding it cannot drift apart by using
+    /// two different spellings of one transform. Built by
+    /// [`crate::model::attachment::object_world`] from the same two inputs `rotation`/`position`
+    /// are; `tests/model_attachment.rs`'s `object_world_matches_the_skin_pass_placement_formula`
+    /// is what pins the two spellings equal.
+    object_world: Mat4,
     /// Parallel to `Kind::pieces` (via `Self::kind`).
     pieces: Vec<InstancePiece>,
+    /// What this body holds in its right hand, if anything (module doc's "Held item" section).
+    held: Option<HeldProp>,
 }
 
 /// A body's clip switches at most this many times in one [`SkinPass::update`] call before giving up
@@ -279,6 +343,7 @@ impl SkinPass {
             .map(|base| IdleInstanceSetup {
                 base,
                 lazy_pool: Arc::clone(&empty_lazy_pool),
+                held_kind: None,
             })
             .collect();
         Self::create_with_idle_pools(device, queue, setup, kinds, instances)
@@ -386,12 +451,31 @@ impl SkinPass {
             gpu_kinds.push(Kind {
                 mesh: kind.mesh,
                 pieces,
+                rest: None,
             });
+        }
+
+        // Every kind somebody HOLDS gets its unposed, bone-local geometry built once, here, rather
+        // than once per body (module doc's "Held item" section). A kind nobody holds keeps `None`
+        // and pays nothing.
+        for instance in &instances {
+            if let Some(held) = instance.held_kind {
+                if gpu_kinds[held].rest.is_none() {
+                    gpu_kinds[held].rest = Some(rest_vertices(&gpu_kinds[held].mesh));
+                }
+            }
         }
 
         let gpu_instances = instances
             .into_iter()
-            .map(|instance| Instance::create(device, &gpu_kinds[instance.base.kind], instance))
+            .map(|instance| {
+                Instance::create(
+                    device,
+                    &gpu_kinds[instance.base.kind],
+                    instance.held_kind.map(|held| (held, &gpu_kinds[held])),
+                    instance,
+                )
+            })
             .collect();
 
         Self {
@@ -451,12 +535,109 @@ impl SkinPass {
         })
     }
 
+    /// World-space TRIANGLES of body `index`'s current pose: the same deformed positions
+    /// [`Self::character_world_vertices`] yields, but assembled through each piece's own index
+    /// list, so a consumer sees the mesh's actual surface rather than a point cloud.
+    ///
+    /// This exists for `level/shadow_pass.rs`'s `ComplexShadow` silhouette rasterizer
+    /// (`sub_43EA80`), which needs the surface's TOPOLOGY, not just its extent: its scanline fill
+    /// accumulates a per-triangle winding delta along every triangle edge, and interior edges only
+    /// cancel out (leaving the silhouette outline) if the triangles that share them are actually
+    /// known.
+    ///
+    /// Yields nothing for a body whose [`Self::update`] has not run yet (an `InstancePiece`'s
+    /// staging vertices start empty), and silently skips any triangle whose indices fall outside
+    /// the piece's current vertex staging -- both are startup-ordering conditions rather than data
+    /// errors, and neither should be a panic in a per-frame render path.
+    ///
+    /// # Panics
+    /// If `index >= self.character_count()`, exactly as [`Self::character_world_vertices`] does.
+    pub fn character_world_triangles(&self, index: usize) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        let instance = &self.instances[index];
+        let mesh = &self.kinds[instance.kind].mesh;
+        // `Kind::pieces` (and therefore `Instance::pieces`) is built by zipping `mesh.pieces()`
+        // with the kind's material list, so it is a PREFIX of `mesh.pieces()` -- zipping here
+        // again re-establishes exactly that pairing without assuming the two are equal length.
+        instance
+            .pieces
+            .iter()
+            .zip(mesh.pieces())
+            .flat_map(|(piece, mesh_piece)| {
+                mesh_piece
+                    .indices
+                    .chunks_exact(3)
+                    .filter_map(move |triangle| {
+                        let vertex = |slot: usize| {
+                            piece
+                                .vertices
+                                .get(triangle[slot] as usize)
+                                .map(|vertex| Vec3::from(vertex.position))
+                        };
+                        Some([vertex(0)?, vertex(1)?, vertex(2)?])
+                    })
+            })
+    }
+
+    /// How many bodies carry a held prop, and the total vertex count across every one of those
+    /// props' pieces (module doc's "Held item" section).
+    ///
+    /// Counts the ALLOCATION, not this frame's visibility: a body whose current clip has no
+    /// `Bip01 R Hand` still owns its prop's staging buffers, so it still costs what this reports.
+    ///
+    /// The vertex total is per BODY, not per kind: it is the size of the per-body staging this
+    /// feature costs, which is the number worth reporting, since the props' meshes, textures and
+    /// index buffers themselves are shared per kind and cost nothing per body.
+    #[must_use]
+    pub fn held_prop_stats(&self) -> (usize, usize) {
+        let mut bodies = 0usize;
+        let mut vertices = 0usize;
+        for instance in &self.instances {
+            let Some(held) = instance.held.as_ref() else {
+                continue;
+            };
+            bodies += 1;
+            vertices += self.kinds[held.kind]
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.uvs.len())
+                .sum::<usize>();
+        }
+        (bodies, vertices)
+    }
+
+    /// World-space vertex positions of body `index`'s HELD PROP, in the same per-piece append
+    /// order [`Self::character_world_vertices`] uses for the body itself. Empty for a body holding
+    /// nothing, and for one whose current clip has no `Bip01 R Hand` (module doc).
+    ///
+    /// Exists so a test can check where a prop actually landed relative to its wielder's hand
+    /// without a framebuffer.
+    ///
+    /// # Panics
+    /// If `index >= self.character_count()`, exactly as [`Self::character_world_vertices`] does.
+    pub fn held_prop_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
+        self.instances[index]
+            .held
+            .as_ref()
+            .filter(|held| held.visible)
+            .into_iter()
+            .flat_map(|held| {
+                held.pieces.iter().flat_map(|piece| {
+                    piece
+                        .vertices
+                        .iter()
+                        .map(|vertex| Vec3::from(vertex.position))
+                })
+            })
+    }
+
     /// Advances every body's clip-switch/cross-fade state to `clock_seconds`, re-deforms it, and
     /// uploads the result.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
         for instance in &mut self.instances {
             let kind = &self.kinds[instance.kind];
-            instance.update(queue, kind, clock_seconds);
+            let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
+            instance.update(queue, kind, held_kind, clock_seconds);
         }
     }
 
@@ -469,21 +650,83 @@ impl SkinPass {
         pass.set_bind_group(0, camera_bind_group, &[]);
         for instance in &self.instances {
             let kind = &self.kinds[instance.kind];
-            for (kind_piece, instance_piece) in kind.pieces.iter().zip(instance.pieces.iter()) {
-                let Some(pipeline) = self.pipelines.get(&kind_piece.pipeline_key) else {
-                    // Every `BlendMode` a kind's piece carries was inserted into `pipelines` at
-                    // `create` time (the same loop that built `kind_piece` itself); unreachable in
-                    // practice, but this stays panic-free on data paths rather than `.expect`ing.
-                    continue;
-                };
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, &kind_piece.bind_group, &[]);
-                pass.set_vertex_buffer(0, instance_piece.vertex.slice(..));
-                pass.set_index_buffer(kind_piece.index.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..kind_piece.index_count, 0, 0..1);
+            self.draw_pieces(pass, kind, &instance.pieces);
+            // Immediately after its holder (module doc's "Held item" section) -- same pipelines,
+            // same depth state, so the ordering is only a matter of locality.
+            if let Some(held) = instance.held.as_ref().filter(|held| held.visible) {
+                self.draw_pieces(pass, &self.kinds[held.kind], &held.pieces);
             }
         }
     }
+
+    /// One kind's pieces drawn against one set of already-uploaded per-body vertex buffers -- the
+    /// body's own or its held prop's; nothing below this point can tell the two apart.
+    fn draw_pieces<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        kind: &'pass Kind,
+        pieces: &'pass [InstancePiece],
+    ) {
+        for (kind_piece, instance_piece) in kind.pieces.iter().zip(pieces.iter()) {
+            let Some(pipeline) = self.pipelines.get(&kind_piece.pipeline_key) else {
+                // Every `BlendMode` a kind's piece carries was inserted into `pipelines` at
+                // `create` time (the same loop that built `kind_piece` itself); unreachable in
+                // practice, but this stays panic-free on data paths rather than `.expect`ing.
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &kind_piece.bind_group, &[]);
+            pass.set_vertex_buffer(0, instance_piece.vertex.slice(..));
+            pass.set_index_buffer(kind_piece.index.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..kind_piece.index_count, 0, 0..1);
+        }
+    }
+}
+
+/// One empty, GPU-resident staging vertex buffer per piece of `mesh`, sized to that piece's vertex
+/// count. Shared by a body's own deformed pieces and by its held prop's rigidly-placed ones -- both
+/// upload the same [`SkinVertex`] layout every frame, only the transform differs.
+fn staging_pieces(device: &wgpu::Device, mesh: &SkinMesh, label: &str) -> Vec<InstancePiece> {
+    mesh.pieces()
+        .iter()
+        .map(|piece| {
+            let vertex_count = piece.uvs.len();
+            let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::cast_slice(&vec![SkinVertex::default(); vertex_count.max(1)]),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            });
+            InstancePiece {
+                vertex,
+                vertices: Vec::with_capacity(vertex_count),
+            }
+        })
+        .collect()
+}
+
+/// One kind's unposed, bone-local vertices, per piece -- [`Kind::rest`]'s content.
+///
+/// Position comes from [`SkinMesh::rest_positions`] (every bone taken as identity), uv straight
+/// off the piece. Held props are the only consumer: their vertices are already authored in the
+/// wielder's hand-bone space, so this plus one matrix is the whole placement (module doc).
+fn rest_vertices(mesh: &SkinMesh) -> Vec<Vec<SkinVertex>> {
+    let mut deformed = DeformedMesh::for_mesh(mesh);
+    mesh.rest_positions(&mut deformed);
+    mesh.pieces()
+        .iter()
+        .enumerate()
+        .map(|(index, piece)| {
+            deformed
+                .piece(index)
+                .iter()
+                .zip(&piece.uvs)
+                .map(|(position, uv)| SkinVertex {
+                    position: position.to_array(),
+                    uv: *uv,
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn build_pipeline(
@@ -664,8 +907,17 @@ impl Instance {
     /// always from [`Action::Stay`] (the default idle action), and allocates its per-piece vertex
     /// buffers. The first clip never blends: there is no previous pose to blend from
     /// (`blend_duration: 0.0`, `previous_pose: None`).
-    fn create(device: &wgpu::Device, kind: &Kind, setup: IdleInstanceSetup) -> Self {
-        let IdleInstanceSetup { base, lazy_pool } = setup;
+    fn create(
+        device: &wgpu::Device,
+        kind: &Kind,
+        held_kind: Option<(usize, &Kind)>,
+        setup: IdleInstanceSetup,
+    ) -> Self {
+        let IdleInstanceSetup {
+            base,
+            lazy_pool,
+            held_kind: _,
+        } = setup;
         let mut rng = Lehmer::new(base.rng_seed);
         let clip_count = u32::try_from(base.clip_pool.len()).unwrap_or(u32::MAX);
         let current_clip = rng.next_below(clip_count) as usize;
@@ -675,26 +927,18 @@ impl Instance {
         let binding = kind.mesh.bind_to(&initial_pose);
         let deformed = DeformedMesh::for_mesh(&kind.mesh);
 
-        let pieces = kind
-            .mesh
-            .pieces()
-            .iter()
-            .map(|piece| {
-                let vertex_count = piece.uvs.len();
-                let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("skin instance vertices"),
-                    contents: bytemuck::cast_slice(&vec![
-                        SkinVertex::default();
-                        vertex_count.max(1)
-                    ]),
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                });
-                InstancePiece {
-                    vertex,
-                    vertices: Vec::with_capacity(vertex_count),
-                }
+        let pieces = staging_pieces(device, &kind.mesh, "skin instance vertices");
+        // Only a kind whose `rest` geometry was actually built gets a prop -- `create_with_idle_pools`
+        // fills that in for exactly the kinds some instance holds, so a `None` here would mean the
+        // two loops disagreed, and drawing nothing is the safe reading of that.
+        let held = held_kind.and_then(|(index, prop)| {
+            prop.rest.as_ref()?;
+            Some(HeldProp {
+                kind: index,
+                pieces: staging_pieces(device, &prop.mesh, "held prop instance vertices"),
+                visible: false,
             })
-            .collect();
+        });
 
         Self {
             kind: base.kind,
@@ -711,7 +955,9 @@ impl Instance {
             blend_duration: 0.0,
             position: Vec3::from(base.position),
             rotation: Quat::from_rotation_z(base.facing_degrees.to_radians()),
+            object_world: attachment::object_world(Vec3::from(base.position), base.facing_degrees),
             pieces,
+            held,
         }
     }
 
@@ -721,7 +967,13 @@ impl Instance {
     /// plays next (at most every [`idle::UPDATE_THROTTLE_SECONDS`], jittered per body); the
     /// unthrottled half samples/blends/uploads the CURRENT pose every single call regardless, so a
     /// still-playing clip always animates smoothly even between two dispatch checks.
-    fn update(&mut self, queue: &wgpu::Queue, kind: &Kind, clock_seconds: f32) {
+    fn update(
+        &mut self,
+        queue: &wgpu::Queue,
+        kind: &Kind,
+        held_kind: Option<&Kind>,
+        clock_seconds: f32,
+    ) {
         if clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
             self.last_dispatch_clock = clock_seconds + idle::throttle_jitter_seconds(&mut self.rng);
             // `sub_44A000`/`sub_443880`: when the current clip finishes, freeze its last pose and
@@ -800,6 +1052,42 @@ impl Instance {
                 bytemuck::cast_slice(&instance_piece.vertices),
             );
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
+        }
+        self.update_held(queue, held_kind, &final_pose);
+    }
+
+    /// Places this body's held prop for the frame `update` just posed it for (module doc's "Held
+    /// item" section): `sub_444CB0`'s `world = objWorld ∘ boneMatrix ∘ localPoint`, with the bone
+    /// matrix read out of the SAME blended pose the body's own vertices were deformed with.
+    ///
+    /// `pose` deliberately comes in as an argument rather than being re-sampled here: a prop placed
+    /// off a second, independently sampled pose would lag or lead the hand holding it by exactly
+    /// one cross-fade.
+    fn update_held(&mut self, queue: &wgpu::Queue, held_kind: Option<&Kind>, pose: &Pose) {
+        let (Some(held), Some(prop)) = (self.held.as_mut(), held_kind) else {
+            return;
+        };
+        let Some(rest) = prop.rest.as_ref() else {
+            return;
+        };
+        // `None` = this body's current clip has no `Bip01 R Hand` track at all (module doc's
+        // `mor_*` case): draw nothing this frame rather than collapsing the prop onto the origin.
+        let Some(world) = attachment::held_item_world(self.object_world, pose) else {
+            held.visible = false;
+            return;
+        };
+        held.visible = true;
+        for (piece, local) in held.pieces.iter_mut().zip(rest) {
+            piece.vertices.clear();
+            for vertex in local {
+                piece.vertices.push(SkinVertex {
+                    position: world
+                        .transform_point3(Vec3::from(vertex.position))
+                        .to_array(),
+                    uv: vertex.uv,
+                });
+            }
+            queue.write_buffer(&piece.vertex, 0, bytemuck::cast_slice(&piece.vertices));
         }
     }
 }
@@ -1107,6 +1395,7 @@ mod tests {
                 rng_seed,
             },
             lazy_pool: Arc::from(lazy_pool),
+            held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
             &device,
@@ -1512,5 +1801,286 @@ mod tests {
             "a successful Stay -> Lazy roll must actually play the Lazy pool (bone x=500, +1 bind \
              offset = 501), not remain on Stay's (x=0): got {vertex:?}"
         );
+    }
+
+    // --- held item (M4 phase B, `sub_444CB0`) --------------------------------------------------
+
+    /// The prop fixture's one vertex, in `Bip01 R Hand`'s local space -- non-zero on more than one
+    /// axis so no axis-dropping mutation can pass by coincidence.
+    const PROP_LOCAL: Vec3 = Vec3::new(0.5, 0.0, 0.0);
+    /// Where the fixture body's `Bip01 R Hand` sits in model space. Deliberately NOT on the `+Z`
+    /// axis: an off-axis bone position is what makes `objWorld ∘ bone` and `bone ∘ objWorld` give
+    /// different answers under a rotation about `+Z` (they commute for a purely vertical offset,
+    /// which would let a swapped-order mutation slip through).
+    const HAND_BONE_POSITION: Vec3 = Vec3::new(0.3, 0.0, 1.2);
+    /// Where the fixture body's OTHER bone sits -- far from [`HAND_BONE_POSITION`], so attaching
+    /// the prop to the wrong bone is unmistakable.
+    const OTHER_BONE_POSITION: Vec3 = Vec3::new(0.0, 0.0, -7.0);
+
+    /// One piece, one vertex, weight `1.0` on a bone the caller names, at local offset
+    /// [`PROP_LOCAL`] -- [`one_bone_one_vertex_mesh`] with the bone name and offset parameterized,
+    /// which is exactly the shape every shipped weapon `.SKIN` has (one bone, `Bip01 R Hand`, one
+    /// influence per vertex, weight 1.0 -- see `SkinMesh::rest_positions`' own doc).
+    fn prop_mesh(bone: &str) -> SkinMesh {
+        let piece = SkinPiece {
+            name: "prop_material".to_owned(),
+            vertices: vec![SknVertex {
+                position: [0.0; 3],
+                normal: [0.0; 3],
+                uv: [0.0, 0.0],
+            }],
+            indices: vec![0, 0, 0],
+        };
+        let mut bone_slots: [String; 5] = Default::default();
+        bone_slots[0] = bone.to_owned();
+        let skinning = Skinning {
+            bucket_counts: [1, 0, 0, 0, 0],
+            block_b: [0; 5],
+            aux: 0,
+            weight_blocks: [
+                vec![vec![PROP_LOCAL.x, PROP_LOCAL.y, PROP_LOCAL.z, 1.0, 0.0]],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            binds: vec![BoneBind {
+                bone_slots,
+                pad0: 0,
+                pad1: 0,
+            }],
+        };
+        let skin = Skin {
+            payload_size: 0,
+            version: 0x8001,
+            pieces: vec![piece],
+            skinning,
+        };
+        SkinMesh::build(&skin).expect("valid prop fixture mesh")
+    }
+
+    /// A zero-duration clip carrying the body fixture's own bone (`"bone"`, at
+    /// [`OTHER_BONE_POSITION`]) plus, when `with_hand` is set, a `Bip01 R Hand` bone at
+    /// [`HAND_BONE_POSITION`]. Both have identity rotation, so a bone's `transform_point` is a
+    /// plain `local + position` and the expected value below can be written out by hand.
+    ///
+    /// `with_hand: false` is the shipped `mor_*` case (a clip with no hand track at all).
+    fn body_clip_with_hand(with_hand: bool) -> Clip {
+        let identity_track = |position: Vec3| Track {
+            rotation: vec![RotationKey {
+                time: 0.0,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                w: 1.0,
+            }],
+            position: vec![PositionKey {
+                time: 0.0,
+                x: position.x,
+                y: position.y,
+                z: position.z,
+            }],
+        };
+        let mut bones = vec![SkelBone {
+            name: "bone".to_owned(),
+            track: identity_track(OTHER_BONE_POSITION),
+        }];
+        if with_hand {
+            bones.push(SkelBone {
+                // Deliberately not the exact capitalization `HELD_ITEM_BONE` spells: the lookup is
+                // case-insensitive on purpose (`Pose::index_of`), and the shipped corpus needs it.
+                name: "BIP01 R HAND".to_owned(),
+                track: identity_track(HAND_BONE_POSITION),
+            });
+        }
+        Clip::from_skel(Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones,
+        })
+    }
+
+    /// A two-kind, one-instance [`SkinPass`]: kind 0 is the body ([`one_bone_one_vertex_mesh`]),
+    /// kind 1 the prop, held by the single instance.
+    fn build_held_test_pass(
+        prop_bone: &str,
+        with_hand: bool,
+        position: [f32; 3],
+        facing_degrees: f32,
+    ) -> Option<(wgpu::Queue, SkinPass)> {
+        let (device, queue) = test_device()?;
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("test camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let texture = DecodedTexture::checkerboard();
+        let kinds = vec![
+            SkinKindSetup {
+                mesh: Arc::new(one_bone_one_vertex_mesh()),
+                materials: vec![SkinMaterialSetup {
+                    name: "test_material",
+                    texture: &texture,
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            },
+            SkinKindSetup {
+                mesh: Arc::new(prop_mesh(prop_bone)),
+                materials: vec![SkinMaterialSetup {
+                    name: "prop_material",
+                    texture: &texture,
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            },
+        ];
+        let instances = vec![IdleInstanceSetup {
+            base: SkinInstanceSetup {
+                kind: 0,
+                clip_pool: Arc::from(vec![Arc::new(body_clip_with_hand(with_hand))]),
+                position,
+                facing_degrees,
+                rng_seed: 1,
+            },
+            lazy_pool: Arc::from(Vec::new()),
+            held_kind: Some(1),
+        }];
+        let pass = SkinPass::create_with_idle_pools(
+            &device,
+            &queue,
+            SkinPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+            },
+            kinds,
+            instances,
+        );
+        Some((queue, pass))
+    }
+
+    /// `sub_444CB0`'s whole chain, end to end: a held prop's world position is
+    /// `objWorld ∘ boneMatrix ∘ localPoint`, with nothing else in it.
+    ///
+    /// Every factor is non-trivial and non-commuting, which is the point -- this one assertion is
+    /// what the three mutations in the tests' own names would each break:
+    /// * dropping the bone matrix (placing the prop by `objWorld` alone) loses the `1.2` in `z`;
+    /// * swapping the composition order (`bone ∘ objWorld`) leaves `x` at `10.3` instead of `10.0`,
+    ///   because [`HAND_BONE_POSITION`] is off the rotation axis;
+    /// * reading the on-disk vertex position instead of the influence offsets loses
+    ///   [`PROP_LOCAL`], i.e. `0.5` of `y` after the 90-degree facing.
+    #[test]
+    fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
+        let position = [10.0, 20.0, 30.0];
+        let facing_degrees = 90.0;
+        let Some((queue, mut pass)) =
+            build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+
+        // Written out from the fixture's own numbers rather than by calling the code under test:
+        // identity bone rotation makes `transform_point` a plain add, and the object matrix is a
+        // rotation about `+Z` then a translation.
+        let expected = Quat::from_rotation_z(facing_degrees.to_radians())
+            * (HAND_BONE_POSITION + PROP_LOCAL)
+            + Vec3::from(position);
+        let got = pass
+            .held_prop_world_vertices(0)
+            .next()
+            .expect("the one instance holds the one-vertex prop");
+        assert!(
+            (got - expected).length() < 1e-4,
+            "held prop must land at objWorld * bone * local = {expected:?}, got {got:?}"
+        );
+    }
+
+    /// The bone is `"Bip01 R Hand"` and nothing else. The prop's OWN bone name is irrelevant to
+    /// where it lands (`sub_444CB0` hardcodes the wielder's bone; the prop mesh is only ever
+    /// unposed geometry here), so naming it something else must not move the result -- a mutation
+    /// that "helpfully" bound the prop mesh to the body's pose by name would send this fixture's
+    /// prop to [`OTHER_BONE_POSITION`] instead.
+    #[test]
+    fn a_held_props_own_bone_name_does_not_choose_the_attachment_bone() {
+        let position = [10.0, 20.0, 30.0];
+        let facing_degrees = 90.0;
+        let Some((queue, mut pass)) = build_held_test_pass("bone", true, position, facing_degrees)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        let expected = Quat::from_rotation_z(facing_degrees.to_radians())
+            * (HAND_BONE_POSITION + PROP_LOCAL)
+            + Vec3::from(position);
+        let got = pass
+            .held_prop_world_vertices(0)
+            .next()
+            .expect("the one instance holds the one-vertex prop");
+        assert!(
+            (got - expected).length() < 1e-4,
+            "a prop whose own bone is called \"bone\" must still hang off the WIELDER's \
+             {HELD_ITEM_BONE_FIXTURE:?}: expected {expected:?}, got {got:?}"
+        );
+    }
+
+    /// A body whose current clip carries no `Bip01 R Hand` track (the shipped `mor_*` clips) draws
+    /// no prop at all, rather than one collapsed onto the body's own origin.
+    #[test]
+    fn a_body_whose_clip_has_no_hand_bone_draws_no_prop() {
+        let Some((queue, mut pass)) =
+            build_held_test_pass(HELD_ITEM_BONE_FIXTURE, false, [10.0, 20.0, 30.0], 90.0)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        assert_eq!(
+            pass.held_prop_world_vertices(0).count(),
+            0,
+            "a clip with no {HELD_ITEM_BONE_FIXTURE:?} must leave the prop undrawn"
+        );
+        // The BODY itself still draws -- the missing hand bone is not a reason to drop its owner.
+        assert_eq!(pass.character_world_vertices(0).count(), 1);
+    }
+
+    /// The prop mesh, textures and index buffers are per KIND, never per body: `held_prop_stats`
+    /// counts per-body staging (which is genuinely per body) while `stats` keeps reporting only the
+    /// bodies. Guards the "49 models for 434 bodies" budget from a future edit that gave each body
+    /// its own copy of the mesh.
+    #[test]
+    fn held_prop_stats_count_bodies_and_their_prop_vertices() {
+        let Some((queue, mut pass)) =
+            build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, [0.0, 0.0, 0.0], 0.0)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        assert_eq!(pass.held_prop_stats(), (1, 1));
+        // The prop's own kind is NOT an extra body: `stats` counts instances, and there is one.
+        assert_eq!(pass.stats().0, 1);
+    }
+
+    /// Spelled differently from [`crate::model::attachment::HELD_ITEM_BONE`] on purpose: the tests
+    /// above assert on the bone the ENGINE hardcodes, and importing the constant would make a
+    /// mutation that changed it invisible here. Kept equal by
+    /// [`the_fixture_names_the_same_bone_the_engine_hardcodes`].
+    const HELD_ITEM_BONE_FIXTURE: &str = "Bip01 R Hand";
+
+    #[test]
+    fn the_fixture_names_the_same_bone_the_engine_hardcodes() {
+        assert_eq!(HELD_ITEM_BONE_FIXTURE, attachment::HELD_ITEM_BONE);
     }
 }

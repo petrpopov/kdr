@@ -340,13 +340,12 @@ pub struct HaloMaterial {
     pub blend: BlendMode,
 }
 
-/// The shipped `person_simple_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
-/// to what [`super::shadow_pass::ShadowPass`] needs. `texture` is `textures.sys/simpleshadow.tga`
-/// -- resolved separately from the `.shader` definition's own (placeholder `map _absent_`) stage,
-/// since the original supplies this texture from CODE, not from the material (see the module doc).
+/// The shipped `person_complex_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
+/// to what [`super::shadow_pass::ShadowPass`] needs -- which is only its blend state: the shipped
+/// stage's own map is the placeholder `_absent_`, and `ComplexShadow` rasterizes each body's
+/// silhouette texture itself every rebuild rather than sampling a shipped sprite.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShadowMaterial {
-    pub texture: DecodedTexture,
     pub blend: BlendMode,
     /// `system.video.shadowrate` (`crate::core::config::VideoConfig::shadow_rate`), carried here
     /// rather than as a separate [`PreparedLevel`] field since it is only ever consumed alongside
@@ -454,6 +453,15 @@ pub struct PlacedCharacterInstance {
     /// capture/test reproduces which clip plays without needing to replay the whole spawn RNG
     /// sequence.
     pub rng_seed: u32,
+    /// Index into [`PreparedLevel::character_kinds`] naming the prop this body holds in its right
+    /// hand (M4 phase B) -- `crate::logic::hold::held_item`'s `skin_logical`, resolved through the
+    /// SAME `resolve_character_kind` path (and therefore the same dedup) a body skin takes, which
+    /// is why it indexes the same list and needs the same offsetting in
+    /// [`PreparedLevel::with_characters`]/[`PreparedLevel::merge`].
+    ///
+    /// `None` for empty hands, for a `hands` cell nothing resolves, and for every `tech.txt` body
+    /// (`crate::level::scene::resolve_vehicle_body`: a vehicle has no `hands` slot at all).
+    pub held_kind: Option<usize>,
 }
 
 /// One [`CharacterKind`] piece's material, before texture dedup -- the caller-supplied input
@@ -976,6 +984,9 @@ impl PreparedLevel {
         let mut all_characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
         for mut character in characters {
             character.kind += kind_offset;
+            // A held prop is an ordinary kind in the same list, so it needs the same offset --
+            // missing this would silently point every armed body at somebody else's mesh.
+            character.held_kind = character.held_kind.map(|held| held + kind_offset);
             all_characters.push(character);
         }
         self.textures = Arc::from(textures);
@@ -986,17 +997,13 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the `person_simple_shadow` material every placed character's shadow draws with
+    /// Attach the `person_complex_shadow` material every placed character's shadow draws with
     /// (`level/shadow_pass.rs`). Unlike [`Self::with_characters`] this carries no per-character
     /// data of its own -- every character in [`Self::characters`] shares this ONE material, so
     /// there is nothing here to index or deduplicate.
-    ///
-    /// # Errors
-    /// [`GpuError::InvalidTexture`] if the sprite texture's buffer and dimensions disagree.
-    pub fn with_character_shadows(mut self, material: ShadowMaterial) -> Result<Self, GpuError> {
-        validate_texture("__kdr_shadow__", &material.texture)?;
+    pub fn with_character_shadows(mut self, material: ShadowMaterial) -> Self {
         self.shadow_material = Some(Arc::new(material));
-        Ok(self)
+        self
     }
 
     /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
@@ -1077,6 +1084,8 @@ impl PreparedLevel {
         let mut characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
         for mut character in other.characters.iter().cloned() {
             character.kind += kind_offset;
+            // Same reasoning as `with_characters`: a held prop indexes the same kind list.
+            character.held_kind = character.held_kind.map(|held| held + kind_offset);
             characters.push(character);
         }
         self.characters = Arc::from(characters);
@@ -1150,6 +1159,17 @@ impl PreparedLevel {
                     kind: character.kind,
                     kinds: self.character_kinds.len(),
                 });
+            }
+            // Checked for the same reason `kind` is: a held prop names an entry of the SAME kind
+            // list, and `merge`/struct-update syntax can leave that index pointing past its end.
+            if let Some(held) = character.held_kind {
+                if held >= self.character_kinds.len() {
+                    return Err(GpuError::CharacterKindReference {
+                        character: character_index,
+                        kind: held,
+                        kinds: self.character_kinds.len(),
+                    });
+                }
             }
             if character.clip_pool.is_empty() {
                 return Err(GpuError::EmptyClipPool {
@@ -2685,6 +2705,7 @@ impl GpuLevel {
                         rng_seed: character.rng_seed,
                     },
                     lazy_pool: Arc::clone(&character.lazy_clip_pool),
+                    held_kind: character.held_kind,
                 })
                 .collect();
             SkinPass::create_with_idle_pools(
@@ -2717,7 +2738,6 @@ impl GpuLevel {
                     camera_layout: &layouts.camera,
                     color_format: LEVEL_COLOR_FORMAT,
                     depth_format: wgpu::TextureFormat::Depth32Float,
-                    texture: &material.texture,
                     blend: blend_state(pipeline_blend(material.blend)),
                 },
                 prepared
@@ -4405,6 +4425,7 @@ mod tests {
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,
+            held_kind: None,
         }
     }
 
@@ -4531,6 +4552,84 @@ mod tests {
             "only index 0 (\"wall.tga\", the draw's own texture) is sampled by any draw -- index \
              1 (\"skin.tga\") is a character-only pool entry no draw ever references, and must be \
              excluded so `GpuLevel::create` skips its full GPU upload"
+        );
+    }
+
+    /// A held prop (M4 phase B) is an ordinary entry of the SAME `character_kinds` list, so
+    /// [`PreparedLevel::with_characters`] must offset `held_kind` exactly the way it offsets
+    /// `kind`. Mutation coverage: dropping the `held_kind` offset leaves the second half's armed
+    /// body pointing at the FIRST half's kind 0 -- a real weapon mesh, just the wrong one, which no
+    /// existing count- or validity-based assertion can see.
+    #[test]
+    fn with_characters_offsets_held_kind_the_same_way_it_offsets_kind() {
+        let kind_input = |key: &str| CharacterKindInput {
+            mesh: tiny_skin_mesh(1),
+            materials: vec![CharacterKindMaterialInput {
+                texture_key: key.to_owned(),
+                texture: DecodedTexture::checkerboard(),
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        };
+        let first = empty_prepared_level()
+            .with_characters(
+                vec![kind_input("body_a.tga"), kind_input("prop_a.tga")],
+                vec![PlacedCharacterInstance {
+                    held_kind: Some(1),
+                    ..tiny_character(0)
+                }],
+            )
+            .expect("one armed body over its own two kinds is valid");
+        let both = first
+            .with_characters(
+                vec![kind_input("body_b.tga"), kind_input("prop_b.tga")],
+                vec![PlacedCharacterInstance {
+                    held_kind: Some(1),
+                    ..tiny_character(0)
+                }],
+            )
+            .expect("a second population attaches onto the first");
+
+        assert_eq!(both.character_kinds.len(), 4);
+        assert_eq!(both.characters[0].kind, 0);
+        assert_eq!(both.characters[0].held_kind, Some(1));
+        assert_eq!(both.characters[1].kind, 2);
+        assert_eq!(
+            both.characters[1].held_kind,
+            Some(3),
+            "the second call's `held_kind` names ITS OWN kind 1, which is combined kind 3"
+        );
+    }
+
+    /// `validate` rejects a `held_kind` past the end of the kind list, for the same reason it
+    /// rejects an out-of-range `kind`: struct-update syntax and `merge` can both produce one, and
+    /// it would be an out-of-bounds index inside `SkinPass` rather than a diagnosable error.
+    #[test]
+    fn validate_rejects_a_held_kind_index_nothing_backs() {
+        let error = empty_prepared_level()
+            .with_characters(
+                vec![CharacterKindInput {
+                    mesh: tiny_skin_mesh(1),
+                    materials: vec![CharacterKindMaterialInput {
+                        texture_key: "body.tga".to_owned(),
+                        texture: DecodedTexture::checkerboard(),
+                        blend: BlendMode::Opaque,
+                        alpha_test: None,
+                    }],
+                }],
+                vec![PlacedCharacterInstance {
+                    held_kind: Some(7),
+                    ..tiny_character(0)
+                }],
+            )
+            .expect_err("a held prop naming kind 7 of a one-kind level must not validate");
+        assert_eq!(
+            error,
+            GpuError::CharacterKindReference {
+                character: 0,
+                kind: 7,
+                kinds: 1,
+            }
         );
     }
 

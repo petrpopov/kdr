@@ -141,7 +141,9 @@ const STANCE_LABELS: [&str; 4] = ["Simple Stand:", "Guard Stand:", "Sit:", "Suit
 /// The 8 weapon classes a stance block lists as columns, in shipped column order. Read
 /// positionally (column `1 + index`), never by matching the header text — see the module doc's
 /// `destroyer.txt` backtick example.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+// `Ord` follows [`WeaponClass::ALL`] (= the shipped column order), so a `BTreeMap` keyed by class
+// iterates left to right across a stance block rather than alphabetically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WeaponClass {
     Freehands,
     Pistol,
@@ -164,6 +166,62 @@ impl WeaponClass {
         WeaponClass::Grenade,
         WeaponClass::Cannon,
     ];
+
+    /// Which stance-block column an item's `hold_type` cell selects
+    /// (`weapons.txt`/`grenades.txt`/`equipment.txt` all carry the column).
+    ///
+    /// **The column is the BIT NUMBER of a mask, not the value of the string's enum.** The
+    /// original walks three hops, and only the third one names a column:
+    ///
+    /// 1. `sub_535B70` — string to a 9-valued enum: `none=0 rifle=1 pistol=2 cannon=3
+    ///    autocannon=4 rocket=5 special=6 grenade=7 freehands=8`;
+    /// 2. `sub_547A50` — `switch` on that enum, passing a one-bit MASK on to `sub_449850`;
+    /// 3. `sub_449850` — `_BitScanForward(mask)`, storing the resulting bit number at `this+85`.
+    ///
+    /// That bit number indexes [`WeaponClass::ALL`] (= the shipped column order of every
+    /// `species/*.txt` stance block, read positionally). The enum's own numbering is NOT the
+    /// column order and must not be substituted for it — `cannon` is enum 3 but mask `0x80`,
+    /// i.e. column 7, the LAST column, and that reshuffle is exactly what the mask exists for:
+    ///
+    /// | `hold_type` | enum (`0x535B70`) | mask (`0x547A50`) | bit = column |
+    /// |-------------|-------------------|-------------------|--------------|
+    /// | `freehands` | 8                 | `0x01`            | 0 `Freehands`|
+    /// | `pistol`    | 2                 | `0x02`            | 1 `Pistol`   |
+    /// | `rifle`     | 1                 | `0x04`            | 2 `Rifle`    |
+    /// | `autocannon`| 4                 | `0x08`            | 3 `Autocannon`|
+    /// | `rocket`    | 5                 | `0x10`            | 4 `Rocket`   |
+    /// | `special`   | 6                 | `0x20`            | 5 `Special`  |
+    /// | `grenade`   | 7                 | `0x40`            | 6 `Grenade`  |
+    /// | `cannon`    | 3                 | `0x80`            | 7 `Cannon`   |
+    ///
+    /// `None` means **the class does not change**, not "Freehands": `sub_547A50`'s `switch` has
+    /// no `case 0`, so a `none`/blank cell (and, since `sub_535B70` maps anything it does not
+    /// recognise to `0`, any unknown spelling) never reaches `sub_449850` at all and the holder
+    /// keeps whatever class it already had. The caller decides what a fresh body starts as —
+    /// see [`crate::logic::hold::weapon_class_of`], which starts bodies at `Freehands` because
+    /// `sub_548020` gives empty hands mask `0x01`.
+    #[must_use]
+    pub fn from_hold_type(hold_type: &str) -> Option<WeaponClass> {
+        // `sub_547A50`'s switch, written as the mask it passes on rather than as a column index,
+        // so the "bit number, not enum value" step above stays visible in the code.
+        let mask: u8 = match hold_type.trim().to_ascii_lowercase().as_str() {
+            "freehands" => 0x01,
+            "pistol" => 0x02,
+            "rifle" => 0x04,
+            "autocannon" => 0x08,
+            "rocket" => 0x10,
+            "special" => 0x20,
+            "grenade" => 0x40,
+            "cannon" => 0x80,
+            // `none`, blank (`items.rs` normalises the table's `-` to an empty string), and any
+            // spelling `sub_535B70` does not know all land on enum 0 — no `sub_449850` call.
+            _ => return None,
+        };
+        // `sub_449850`'s `_BitScanForward`.
+        WeaponClass::ALL
+            .get(mask.trailing_zeros() as usize)
+            .copied()
+    }
 }
 
 /// The 15 actions every stance block lists as rows, in shipped row order. Read positionally
