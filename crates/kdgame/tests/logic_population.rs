@@ -202,9 +202,15 @@ fn population_across_every_shipped_level() {
 
 /// The Part-C brief's own gate, run across every shipped level rather than only `h_house`:
 /// `GameScene`'s actually-rendered body count (`PreparedLevel::characters`) must equal how many
-/// `Section::People` bodies `populate` placed for that level, UNLESS a body's own skin/species/
-/// clip data failed to resolve (never observed on the shipped corpus, per this test's own
-/// assertion) -- printed per level so a real loss would be visible, not silently averaged away.
+/// DRAWN-section bodies `populate` placed for that level, UNLESS a body's own skin/species/clip
+/// data failed to resolve (never observed on the shipped corpus, per this test's own assertion) --
+/// printed per level so a real loss would be visible, not silently averaged away.
+///
+/// Since M4 phase 3 the drawn sections are `Section::People` **and** `Section::Vehicles` (the
+/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc); only
+/// `Section::Traders` still has no renderable identity. Both counts are compared per level rather
+/// than only their sum, so a regression that drops all tech and gains an equal number of ghost
+/// people cannot pass.
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
@@ -220,6 +226,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     }
 
     let mut mismatches: Vec<String> = Vec::new();
+    let mut total_vehicles = 0usize;
     for level in &levels {
         let Some(expected) = population_for(&Assets::new(base.clone()), level, 0) else {
             continue;
@@ -232,21 +239,30 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             }
         };
         let rendered = scene.prepared().characters.len();
+        let drawn_sections = expected.people + expected.vehicles;
+        total_vehicles += expected.vehicles;
         println!(
-            "{level:24} rendered={rendered:<5} populate(People)={:<5}",
-            expected.people
+            "{level:24} rendered={rendered:<5} populate(People)={:<5} populate(Vehicles)={:<5}",
+            expected.people, expected.vehicles
         );
-        if rendered != expected.people {
+        if rendered != drawn_sections {
             mismatches.push(format!(
-                "{level}: rendered {rendered}, populate(People) said {}",
-                expected.people
+                "{level}: rendered {rendered}, populate said {} People + {} Vehicles",
+                expected.people, expected.vehicles
             ));
         }
     }
     assert!(
         mismatches.is_empty(),
-        "every People body populate() places should render on the shipped corpus (skin/species \
-         data all resolves): {mismatches:?}"
+        "every People AND Vehicles body populate() places should render on the shipped corpus \
+         (skin/species data all resolves): {mismatches:?}"
+    );
+    // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
+    // Pinned so "all vehicles silently stopped rendering again" cannot pass this gate by making
+    // both sides zero.
+    assert_eq!(
+        total_vehicles, 194,
+        "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
 
@@ -255,9 +271,11 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
 /// occupancy, so the second pass could claim a hex the first pass already gave to somebody else.
 /// A prior review pinned this as exactly 2 known collisions, `h_house` hex 1476
 /// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`), both judged currently
-/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never renders: tech
-/// has no clip data, and the second `tom` is a never-resolving `Traders` row) -- but that review
-/// only ever checked phase 0.
+/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never rendered at the
+/// time: tech was believed to have no clip data, and the second `tom` is a never-resolving
+/// `Traders` row) -- but that review only ever checked phase 0. The tech half of that reasoning no
+/// longer holds: since M4 phase 3 a `Section::Vehicles` body renders like any other, so `h_house`
+/// hex 1476 would have been visible too had the shared-`Occupancy` fix not landed first.
 ///
 /// **Sweeping every phase a shipped table actually references (`0..=`[`MAX_SHIPPED_PHASE`]) finds
 /// a THIRD collision that review missed, and this one is genuinely visible:** `h_house`'s own
@@ -330,18 +348,20 @@ fn the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_level_and_ph
     );
 }
 
-/// Registry entry for `docs/bugs/2026-07-31-shipped-data-rot.md`'s bardrinker.txt row: a shipped
-/// punctuation typo (a `.` where the file needs a `,`) between the third and fourth clip names on
-/// the `Lazy`/`Freehands` and `Lazy`/`Pistol` cells (lines 5 and 21) merges `drinker_lazy_03` and
-/// `drinker_lazy_04` into ONE unresolvable reference (`drinker_lazy_03.drinker_lazy_04`) instead of
-/// two real ones -- **4** parsed references instead of **5**, of which only **3** resolve to a real
-/// `.SKEL` (both shipped separately: `drinker_lazy_03.SKEL`/`drinker_lazy_04.SKEL` both exist under
-/// `Animations/anims/characters/`, just never reached by this merged name). The port must diagnose
-/// the one missing reference and continue with the 3 that resolve, not fail the whole species or
-/// silently invent a 4th/5th clip -- fixing the shipped file is against project rules (registry
-/// doc's own "reproduce, don't fix" rule).
+/// RETRACTION guard for `docs/bugs/2026-07-31-shipped-data-rot.md` §11. The `.` between
+/// `drinker_lazy_03` and `drinker_lazy_04` on `bardrinker.txt`'s `Lazy` cells (file lines 5 and
+/// 21, columns `Freehands` and `Pistol`, i.e. 4 cells) was recorded as shipped rot that cost the
+/// species 2 of its 5 clips. It is not rot: `.` is one of the five bytes the ORIGINAL's clip-cell
+/// tokenizers cut on (`", .;\t"`, `sub_446FC0` for a bipedal file / `sub_447200` for a vehicle
+/// row), so the original reads five clip names here and so does this port now
+/// (`model::species::CLIP_CELL_DELIMITERS`). What used to merge them was the port's own comma-only
+/// split.
+///
+/// The assertion is therefore the opposite of what it used to be: all **5** names parse, and all
+/// **5** resolve to a shipped `.SKEL`. A regression back to comma-only splitting produces the old
+/// 4-token / 3-resolving reading and fails here.
 #[test]
-fn bardrinker_lazy_clip_typo_is_diagnosed_and_the_body_still_gets_three_of_five_clips() {
+fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_sees() {
     let base = game_dir();
     if !corpus_available(&base) {
         eprintln!("skip: KDR corpus not mounted");
@@ -354,37 +374,47 @@ fn bardrinker_lazy_clip_typo_is_diagnosed_and_the_body_still_gets_three_of_five_
     };
     let species = Species::parse("scripts/species/bardrinker.txt", &species_bytes)
         .expect("bardrinker.txt must parse as a species table");
-    let references: Vec<&str> = species
-        .clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Lazy)
-        .iter()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        references,
-        [
-            "drinker_lazy_01",
-            "drinker_lazy_02",
-            "drinker_lazy_03.drinker_lazy_04",
-            "drinker_lazy_05",
-        ],
-        "the shipped cell's typo must parse as exactly these 4 comma-separated tokens (not 5) -- \
-         if this ever changes, the shipped file's typo was fixed and this registry entry (and \
-         `docs/bugs/2026-07-31-shipped-data-rot.md`) must be retired, not silently updated"
-    );
+    // All four affected cells: the `Lazy` row's `Freehands`/`Pistol` columns under both
+    // `Simple Stand:` and `Guard Stand:` (the only 4 cells in the whole 37-file corpus whose
+    // tokenization differs between the two splits -- measured).
+    for (stance, class) in [
+        (Stance::SimpleStand, WeaponClass::Freehands),
+        (Stance::SimpleStand, WeaponClass::Pistol),
+        (Stance::GuardStand, WeaponClass::Freehands),
+        (Stance::GuardStand, WeaponClass::Pistol),
+    ] {
+        let references: Vec<&str> = species
+            .clips(stance, class, Action::Lazy)
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            references,
+            [
+                "drinker_lazy_01",
+                "drinker_lazy_02",
+                "drinker_lazy_03",
+                "drinker_lazy_04",
+                "drinker_lazy_05",
+            ],
+            "{stance:?}/{class:?}: the shipped `.` must CUT (as `\", .;\\t\"` says), not merge \
+             `drinker_lazy_03` and `drinker_lazy_04` into one name"
+        );
 
-    let resolved: Vec<&str> = references
-        .iter()
-        .copied()
-        .filter(|reference| {
-            let logical = clip_logical_path(reference);
-            assets.asset_bytes(&logical).is_ok()
-        })
-        .collect();
-    assert_eq!(
-        resolved,
-        ["drinker_lazy_01", "drinker_lazy_02", "drinker_lazy_05"],
-        "exactly 3 of the 4 parsed references must resolve to a real .SKEL -- the merged \
-         `drinker_lazy_03.drinker_lazy_04` name must stay unresolvable (both halves exist \
-         SEPARATELY under Animations/anims/characters/, just never reached by this merged name)"
-    );
+        let resolved: Vec<&str> = references
+            .iter()
+            .copied()
+            .filter(|reference| {
+                let logical = clip_logical_path(reference);
+                assets.asset_bytes(&logical).is_ok()
+            })
+            .collect();
+        assert_eq!(
+            resolved.len(),
+            5,
+            "{stance:?}/{class:?}: all five names are shipped `.SKEL` files, so all five must \
+             resolve -- the two that used to vanish (`drinker_lazy_03`, `drinker_lazy_04`) were \
+             lost to the port's tokenizer, not to the data"
+        );
+    }
 }

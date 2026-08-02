@@ -11,11 +11,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kdgame::level::assets::DecodedTexture;
-use kdgame::level::gpu::GpuLevel;
+use kdgame::level::gpu::{GpuLevel, PreparedLevel};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
 use kdgame::level::shadow_pass::{
-    light_basis, ShadowPass, ShadowPassSetup, LIGHT_DIR, SHADOW_ALPHA,
+    light_basis, ShadowPass, ShadowPassSetup, LIGHT_DIR, SHADOW_ALPHA, SILHOUETTE_EDGE,
 };
 use kdgame::level::skin_pass::{
     SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
@@ -97,6 +97,75 @@ fn test_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
+/// Builds the two passes a whole real population's shadows need -- the same pair, wired the same
+/// way round, `GpuLevel::create` builds for a live frame. Every piece is textured with the same
+/// checkerboard placeholder: nothing here looks at a body's colours, only at its silhouette.
+fn population_passes<'a>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    camera_layout: &wgpu::BindGroupLayout,
+    prepared: &'a PreparedLevel,
+    texture: &'a DecodedTexture,
+) -> (SkinPass, ShadowPass) {
+    let kinds: Vec<SkinKindSetup<'a>> = prepared
+        .character_kinds
+        .iter()
+        .map(|kind| SkinKindSetup {
+            mesh: Arc::clone(&kind.mesh),
+            materials: kind
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| SkinMaterialSetup {
+                    name: &piece.material,
+                    texture,
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                })
+                .collect(),
+        })
+        .collect();
+    let instances: Vec<SkinInstanceSetup> = prepared
+        .characters
+        .iter()
+        .map(|character| SkinInstanceSetup {
+            kind: character.kind,
+            clip_pool: Arc::clone(&character.clip_pool),
+            position: character.position,
+            facing_degrees: character.facing_degrees,
+            rng_seed: character.rng_seed,
+        })
+        .collect();
+    let skin_pass = SkinPass::create(
+        device,
+        queue,
+        SkinPassSetup {
+            camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+        },
+        kinds,
+        instances,
+    );
+    let shadows = ShadowPass::create(
+        device,
+        queue,
+        ShadowPassSetup {
+            camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+            blend: None,
+        },
+        prepared
+            .characters
+            .iter()
+            .map(|character| character.position)
+            .collect(),
+        0.1,
+    );
+    (skin_pass, shadows)
+}
+
 /// A real level's whole population, through a real [`GpuLevel`]: the shadow pass must draw
 /// exactly one quad per placed body, neither more (a stray extra instance) nor fewer (a body
 /// silently dropped between `PreparedLevel::characters` and `ShadowPass`).
@@ -117,7 +186,7 @@ fn h_house_shadow_count_matches_the_placed_population() {
     );
     assert!(
         prepared.shadow_material.is_some(),
-        "h_house's population must resolve `person_simple_shadow` on a real install"
+        "h_house's population must resolve `person_complex_shadow` on a real install"
     );
 
     let Some((device, queue)) = test_device() else {
@@ -264,7 +333,6 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
             rng_seed: 1,
         }],
     );
-    let shadow_texture = DecodedTexture::checkerboard();
     let mut shadows = ShadowPass::create(
         &device,
         &queue,
@@ -272,7 +340,6 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
             camera_layout: &camera_layout,
             color_format: wgpu::TextureFormat::Rgba8Unorm,
             depth_format: wgpu::TextureFormat::Depth32Float,
-            texture: &shadow_texture,
             blend: None,
         },
         vec![[0.0, 0.0, 0.0]],
@@ -328,6 +395,203 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
     eprintln!(
         "h_house first body shadow: half_u={half_u} half_v={half_v} (expected {expected_half_u}, \
          {expected_half_v})"
+    );
+}
+
+/// Every placed body of several real maps, through the real `ComplexShadow` rasterizer: nobody may
+/// panic, produce a `NaN` quad, or come out with a blank silhouette. Blankness is the interesting
+/// half -- a silhouette that rasterizes to nothing is exactly what a broken projection, a wrong
+/// winding rule or an empty triangle stream produces, and it would be invisible to the
+/// quad-geometry assertions the tests above make.
+#[test]
+fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let camera_layout = test_camera_layout(&device);
+    let maps = maps_dir();
+    // A deliberately mixed sample: a house interior, an outdoor block, an industrial map and a
+    // night map, so the bodies are not all the same species/pose family.
+    let sampled = ["h_house", "china_town", "factory", "suburbia_night", "bar"];
+    let mut checked_bodies = 0usize;
+    let mut checked_maps = 0usize;
+    for level in sampled {
+        let Ok(bytes) = fs::read(maps.join(format!("{level}.mllev"))) else {
+            eprintln!("skip {level}: not in this corpus");
+            continue;
+        };
+        let assets = Rc::new(Assets::new(game_dir()));
+        let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load map");
+        let prepared = scene.prepared();
+        if prepared.characters.is_empty() {
+            eprintln!("skip {level}: places nobody at phase 0");
+            continue;
+        }
+        checked_maps += 1;
+
+        let texture = DecodedTexture::checkerboard();
+        let (mut skin_pass, mut shadows) =
+            population_passes(&device, &queue, &camera_layout, prepared, &texture);
+        // The rasterized texels are not kept on the CPU by default (`ShadowPass::silhouette`'s own
+        // doc): a rendering frame uploads each layer and forgets it. This test reads them, so it
+        // has to ask for them BEFORE the update that rasterizes them.
+        shadows.capture_silhouettes(true);
+        skin_pass.update(&queue, 0.0);
+        shadows.update(&queue, &skin_pass, 0.0);
+
+        for index in 0..shadows.len() {
+            let silhouette = shadows.silhouette(index);
+            let opaque = silhouette
+                .chunks_exact(4)
+                .filter(|texel| texel[3] != 0)
+                .count();
+            assert!(
+                opaque > 32,
+                "{level} body {index}: silhouette covers only {opaque} texels"
+            );
+            assert!(
+                opaque < silhouette.len() / 4,
+                "{level} body {index}: silhouette covers the WHOLE texture, which means the fill \
+                 ran away instead of tracing an outline"
+            );
+            for texel in silhouette.chunks_exact(4) {
+                assert_eq!(
+                    &texel[..3],
+                    &[0, 0, 0],
+                    "{level} body {index}: coloured texel"
+                );
+                assert!(texel[3] == 0 || texel[3] == 0xAF, "{level} body {index}");
+            }
+            let (half_u, half_v) = shadows.quad_half_extents(index);
+            assert!(
+                half_u.is_finite() && half_v.is_finite() && half_u > 0.0 && half_v > 0.0,
+                "{level} body {index}: degenerate extents {half_u}, {half_v}"
+            );
+            checked_bodies += 1;
+        }
+        for vertex in shadows.vertices() {
+            assert!(
+                vertex
+                    .position
+                    .iter()
+                    .all(|component| component.is_finite()),
+                "{level}: a shadow quad corner is not finite: {:?}",
+                vertex.position
+            );
+            assert_eq!(vertex.color[3], SHADOW_ALPHA);
+        }
+    }
+    assert!(
+        checked_maps >= 2,
+        "expected at least two maps with a population"
+    );
+    assert!(checked_bodies >= 10, "expected a real population to check");
+    eprintln!("rasterized {checked_bodies} silhouettes across {checked_maps} maps");
+}
+
+/// `ShadowPass::update` writes ONE array layer per rebuilt body instead of re-uploading the whole
+/// array (`shadow_pass.rs`'s `upload_layer`), which is only correct if each of those writes
+/// addresses the right LAYER -- something no CPU-side assertion can see, since the staging buffer
+/// is the same 16 KiB for every body. This copies the real texture back off the device and holds
+/// every layer to the body whose silhouette was rasterized into it; getting the layer index wrong
+/// (e.g. writing every body into layer 0) leaves every layer but one blank, and every body but one
+/// shadowless on screen.
+#[test]
+fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let bytes = fs::read(maps_dir().join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let (mut skin_pass, mut shadows) =
+        population_passes(&device, &queue, &camera_layout, prepared, &texture);
+    shadows.capture_silhouettes(true);
+    skin_pass.update(&queue, 0.0);
+    shadows.update(&queue, &skin_pass, 0.0);
+
+    let bodies = shadows.len();
+    assert!(bodies >= 2, "h_house places a whole population");
+    // Every body was due on this first update, so every layer travelled -- one write each, not one
+    // write of the whole array.
+    let layer_bytes = (SILHOUETTE_EDGE * SILHOUETTE_EDGE * 4) as u64;
+    assert_eq!(
+        shadows.silhouette_uploads(),
+        (bodies as u64, bodies as u64 * layer_bytes, 0),
+        "one single-layer upload per rebuilt body"
+    );
+
+    // `64 * 4 = 256` bytes per row, already `COPY_BYTES_PER_ROW_ALIGNMENT`, so no row padding.
+    let row_bytes = SILHOUETTE_EDGE * 4;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("shadow silhouette readback"),
+        size: layer_bytes * bodies as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: shadows.silhouette_texture(),
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &readback,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(SILHOUETTE_EDGE),
+            },
+        },
+        wgpu::Extent3d {
+            width: SILHOUETTE_EDGE,
+            height: SILHOUETTE_EDGE,
+            depth_or_array_layers: bodies as u32,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let mapped = slice.get_mapped_range();
+
+    let mut distinct = std::collections::HashSet::new();
+    for index in 0..bodies {
+        let start = index * layer_bytes as usize;
+        let on_device = &mapped[start..start + layer_bytes as usize];
+        assert_eq!(
+            on_device,
+            shadows.silhouette(index),
+            "layer {index} does not hold body {index}'s own rasterized silhouette"
+        );
+        distinct.insert(on_device.to_vec());
+    }
+    // Without this the assertion above would still pass if every body happened to rasterize the
+    // same image (and a layer mix-up would then be undetectable in principle, not just here).
+    assert!(
+        distinct.len() >= 2,
+        "h_house's bodies must not all rasterize the same silhouette"
+    );
+    drop(mapped);
+    readback.unmap();
+    eprintln!(
+        "checked {bodies} silhouette layers, {} distinct",
+        distinct.len()
     );
 }
 

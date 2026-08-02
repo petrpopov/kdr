@@ -10,6 +10,8 @@
 use kdgame::logic::items::DamageType;
 use kdgame::logic::people::{PeopleTables, PersonRole, TechKind, TechSize};
 use kdgame::logic::tables::load_logic_table;
+use kdgame::model::skel::Skel;
+use kdgame::model::skin_mesh::{vehicle_clip_logical_path, vehicle_skin_logical_path, SkinMesh};
 use kdgame::model::skn2::Skin;
 use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,8 +232,8 @@ fn every_people_animations_reference_resolves_to_a_shipped_species_file() {
 }
 
 // -------------------------------------------------------------------------------------------
-// Gate 3: `skin`/`Suit1..4`/`Scuba` (people.txt) and `skin` (tech.txt) resolve to a shipped
-// `.SKIN` file — except tech.txt's measured, named gaps.
+// Gate 3: `skin`/`Suit1..4`/`Scuba` (people.txt) resolve to a shipped `.SKIN` file directly;
+// `skin` (tech.txt) is a `vehicle name` KEY that resolves to one through `species/vehicle.txt`.
 // -------------------------------------------------------------------------------------------
 
 #[test]
@@ -267,43 +269,227 @@ fn every_people_skin_reference_resolves_to_a_shipped_skin_file() {
     );
 }
 
+/// `tech.txt`'s `skin` cell is a KEY into `Scripts/species/vehicle.txt`'s `vehicle name` column,
+/// not a `.SKIN` basename (`src/logic/people.rs`'s module doc, from `sub_444980`). Read the right
+/// way round, the shipped corpus has no gap at all: every one of the 59 rows finds a species row
+/// (byte-for-byte, no case folding) whose `Skin` names a shipped file under
+/// `Animations/Skins/vehicles/` that this port can build a mesh from.
 #[test]
-fn tech_skin_references_resolve_except_the_measured_shipped_gaps() {
+fn every_tech_row_joins_a_species_row_and_a_shipped_vehicle_skin() {
+    let Some(assets) = assets() else { return };
+    let tables = PeopleTables::load(&assets).expect("load");
+    assert_eq!(
+        tables.vehicles.len(),
+        55,
+        "vehicle.txt's 55 rows, keyed by `vehicle name` -- and ONLY vehicle.txt, which is the one \
+         file `sub_444980` opens (`kdgame::logic::people::VEHICLE_SPECIES_FILES`)"
+    );
+
+    let mut no_species_row: Vec<String> = Vec::new();
+    let mut unbuildable: Vec<String> = Vec::new();
+    let mut distinct_models: BTreeSet<String> = BTreeSet::new();
+    for tech in tables.tech.values() {
+        let Some(vehicle) = tables.vehicle_of(tech) else {
+            no_species_row.push(format!("{}: skin({})", tech.sys_name, tech.skin));
+            continue;
+        };
+        let logical = vehicle_skin_logical_path(&vehicle.skin);
+        distinct_models.insert(logical.clone());
+        let built = assets.asset_bytes(&logical).is_ok_and(|bytes| {
+            Skin::parse(&logical, &bytes).is_ok_and(|skin| SkinMesh::build(&skin).is_ok())
+        });
+        if !built {
+            unbuildable.push(format!("{}: {logical}", tech.sys_name));
+        }
+    }
+    assert!(
+        no_species_row.is_empty(),
+        "tech.txt skin key(s) with no `vehicle name` row: {no_species_row:?}"
+    );
+    assert!(
+        unbuildable.is_empty(),
+        "tech.txt row(s) whose species `Skin` does not build a mesh: {unbuildable:?}"
+    );
+    assert_eq!(
+        distinct_models.len(),
+        41,
+        "distinct .SKIN models the 59 tech.txt rows draw as"
+    );
+}
+
+/// The `tech.txt` join reads exactly the ONE file the original's record loader opens
+/// (`sub_444980` -> `unk_70C3D0` = `"scripts/species/vehicle.txt"`, initialized by `sub_67A380`).
+/// This port used to also fold in `datavz/Scripts/species/small_rat.txt` — a file of the same
+/// shape that the original's loader never reads, contributing a `vehicle name` key
+/// (`small_rat`) that **no** shipped `tech.txt` row asks for. Measured here rather than argued:
+/// 41 distinct keys of the 55 available are used, `small_rat` is not among the table at all, and
+/// the row count is 55.
+///
+/// Mutation this catches: putting `small_rat.txt` back into
+/// `kdgame::logic::people::VEHICLE_SPECIES_FILES` (56 rows, `small_rat` present).
+#[test]
+fn the_vehicle_join_reads_only_the_file_the_original_opens() {
+    let Some(assets) = assets() else { return };
+    let tables = PeopleTables::load(&assets).expect("load");
+    assert!(
+        !tables.vehicles.contains_key("small_rat"),
+        "`small_rat.txt` is not part of the `tech.txt` join: the original opens one path and it \
+         is not that one"
+    );
+    let keys: BTreeSet<&str> = tables
+        .tech
+        .values()
+        .map(|tech| tech.skin.as_str())
+        .collect();
+    assert_eq!(
+        keys.len(),
+        41,
+        "distinct `vehicle name` keys the 59 tech.txt rows use"
+    );
+    assert!(
+        keys.iter().all(|key| tables.vehicles.contains_key(*key)),
+        "every key a tech row uses must exist in vehicle.txt alone"
+    );
+    let unused: Vec<&str> = tables
+        .vehicles
+        .keys()
+        .map(String::as_str)
+        .filter(|name| !keys.contains(name))
+        .collect();
+    assert_eq!(
+        unused.len(),
+        14,
+        "vehicle.txt rows no tech.txt row references (animation sets nothing spawns): {unused:?}"
+    );
+}
+
+/// The trap the old reading of this schema fell into, measured **on the tables**: three shipped
+/// identities have a `tech.skin` key that ALSO happens to be a real `.SKIN` basename under
+/// `Animations/Skins/vehicles/` — a different, smaller model than the one their species row names.
+/// A basename resolver finds a file and draws the wrong vehicle, silently.
+///
+/// **What this test does NOT do (M4-review correction):** it does not watch the production path.
+/// It calls `vehicle_of` + `vehicle_skin_logical_path` itself, so it proves the shipped DATA has
+/// this trap in it and that the join, when used, avoids it — it cannot notice
+/// `level::scene::resolve_vehicle_body` resolving the skin some other way, and it did not: the
+/// exact mutation (resolve `tech.skin` as a basename wherever such a file ships) left the whole
+/// suite green. The gate that fails on that mutation is
+/// `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names`, which
+/// inspects the mesh a real placed body actually got.
+#[test]
+fn tech_skin_is_a_species_key_not_a_skin_basename() {
     let Some(assets) = assets() else { return };
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
 
+    // (tech sys_name, its `skin` KEY, the file a basename resolver would pick and its size, the
+    // file the species join picks and its size). Sizes measured with `wc -c` on the shipped tree.
+    let traps = [
+        (
+            "mini_bus",
+            "mini_bus",
+            "mini_bus.skin",
+            7011,
+            "minibus",
+            21025,
+        ),
+        (
+            "armored_vechicle",
+            "armored_bus",
+            "armored_bus.skin",
+            10500,
+            "police_bus_kdr",
+            21907,
+        ),
+        (
+            "armored_vechicle_2",
+            "armored_bus",
+            "armored_bus.skin",
+            10500,
+            "police_bus_kdr",
+            21907,
+        ),
+    ];
+    for (sys_name, key, decoy_file, decoy_size, real_name, real_size) in traps {
+        let tech = tables.tech.get(sys_name).expect("tech row");
+        assert_eq!(tech.skin, key, "{sys_name}: tech.txt skin cell");
+
+        // What a basename resolver would have found: a real, shipped, WRONG file.
+        let decoy = resolve_skin(&index, key).expect("the decoy really does ship");
+        assert_eq!(
+            decoy.file_name().and_then(|name| name.to_str()),
+            Some(decoy_file),
+            "{sys_name}: the basename trap"
+        );
+        assert_eq!(
+            std::fs::metadata(decoy).expect("stat").len(),
+            decoy_size,
+            "{sys_name}: decoy size"
+        );
+
+        // What the join picks instead. NOTE: this is this test's own call, not an observation of
+        // the renderer -- see the doc comment above.
+        let vehicle = tables.vehicle_of(tech).expect("species row");
+        assert_eq!(vehicle.skin, real_name, "{sys_name}: species Skin column");
+        let logical = vehicle_skin_logical_path(&vehicle.skin);
+        assert_eq!(
+            logical,
+            format!("animations/skins/vehicles/{real_name}.skin")
+        );
+        let bytes = assets.asset_bytes(&logical).expect("shipped");
+        assert_eq!(bytes.len() as u64, real_size, "{sys_name}: real model size");
+        assert!(
+            Skin::parse(&logical, &bytes).is_ok(),
+            "{sys_name}: the real model must parse"
+        );
+    }
+}
+
+/// Every clip the 56 vehicle rows name must be a shipped `.SKEL` under
+/// `Animations/Anims/vehicles/` — except two rotten cells, reproduced rather than repaired. The
+/// original drops an unloadable clip silently (`sub_447200` counts a clip only when the resource
+/// handle came back non-null), so these cost their rows one animation each and nothing more;
+/// neither is an idle cell, so neither affects what M4 draws.
+#[test]
+fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
+    let Some(assets) = assets() else { return };
+    let tables = PeopleTables::load(&assets).expect("load");
+
+    let mut total = 0usize;
     let mut missing: Vec<String> = Vec::new();
-    for tech in tables.tech.values() {
-        if resolve_skin(&index, &tech.skin).is_none() {
-            missing.push(format!("{}: skin({})", tech.sys_name, tech.skin));
+    for vehicle in tables.vehicles.values() {
+        for clip in vehicle.clip_references() {
+            total += 1;
+            let logical = vehicle_clip_logical_path(clip);
+            if assets
+                .asset_bytes(&logical)
+                .is_ok_and(|bytes| Skel::parse(&logical, &bytes).is_ok())
+            {
+                continue;
+            }
+            missing.push(format!("{}: {clip}", vehicle.name));
         }
     }
+    // 404 across 55 rows, not the 417 across 56 this gate used to assert: `small_rat.txt`'s one
+    // row (13 clip references) is no longer part of the join, because the original's loader opens
+    // only `vehicle.txt` -- see `the_vehicle_join_reads_only_the_file_the_original_opens`.
+    assert_eq!(
+        total, 404,
+        "clip references across the 7 action columns of all 55 vehicle rows"
+    );
     missing.sort();
-    // Real shipped data rot, reproduced rather than fixed: 8 distinct skin names tech.txt asks
-    // for do not exist under any casing, across 16 of the 59 rows. The asymmetry is exact:
-    // `city_bus_01` resolves to the shipped `bus2.SKIN`, but every `city_bus_02*` row asks for
-    // `city_bus_2`, which was never shipped.
+    missing.dedup();
     assert_eq!(
         missing,
         [
-            "car_01: skin(city_car_1)",
-            "car_02: skin(city_car_2)",
-            "car_03: skin(city_car_3)",
-            "car_04: skin(city_car_4)",
-            "city_bus_02: skin(city_bus_2)",
-            "city_bus_02_2: skin(city_bus_2)",
-            "city_bus_02_2a: skin(city_bus_2)",
-            "city_bus_02_2b: skin(city_bus_2)",
-            "city_bus_02a: skin(city_bus_2)",
-            "city_bus_02b: skin(city_bus_2)",
-            "gate_1: skin(gate)",
-            "gate_2: skin(gate)",
-            "gate_3: skin(gate)",
-            "spaceship_01: skin(spaceship)",
-            "walking_death: skin(walking_death)",
-            "walking_death_w: skin(walking_death)",
+            // `adverbot`'s Hurt cell: the shipped files are `adverbot_hurt_0*`, the cell says
+            // `avderbot_hurt_0*` (transposed `d`/`v`).
+            "adverbot: avderbot_hurt_01",
+            "adverbot: avderbot_hurt_02",
+            "adverbot: avderbot_hurt_03",
+            // `hcyber`'s Shoot Recoil cell: the shipped file is `home_cyber_attack_rec`.
+            "hcyber: home_cyber_attack_recoil",
         ]
     );
 }
@@ -412,7 +598,13 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
     let mut total_refs = 0usize;
     let mut own_skin_failures: Vec<String> = Vec::new();
     for (sys_name, info) in &tables.tech {
-        let own_bones = resolve_skin(&index, &info.skin).and_then(|path| bone_names_of(path));
+        // A tech row's OWN skin is the one its species row names, NOT the `skin` cell itself —
+        // see `tech_skin_is_a_species_key_not_a_skin_basename`. Reading the cell as a basename is
+        // what used to make this gate report 22 failures instead of 2.
+        let own_bones = tables
+            .vehicle_of(info)
+            .and_then(|vehicle| resolve_skin(&index, &vehicle.skin))
+            .and_then(|path| bone_names_of(path));
         let mut bones: Vec<&str> = info.shot_bones.iter().map(String::as_str).collect();
         if let Some(view_bone) = &info.view_bone {
             bones.push(view_bone.as_str());
@@ -429,13 +621,20 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
         total_refs, 106,
         "shot_bone + view_bone references across all 59 tech.txt rows"
     );
-    // 22 references fail the own-skin check: 17 of them belong to rows whose `skin` itself is
-    // one of Gate 3's 8 measured missing names (car_01..04, city_bus_02*, spaceship_01,
-    // walking_death/_w — the "own skin" is simply unresolvable), and 5 more belong to rows whose
-    // skin DOES exist but genuinely lacks the named bone (`guard_bot`'s `drone_observer.SKIN`
-    // has no `Drone_head`; `mini_bus`/`armored_vechicle`/`armored_vechicle_2`'s skins have no
-    // `Bone01`). Gate 6 below confirms every one is a real bone name elsewhere in the corpus.
-    assert_eq!(own_skin_failures.len(), 22);
+    own_skin_failures.sort();
+    // Exactly TWO references fail once the skin is resolved the way `sub_444980` resolves it, and
+    // both are `guard_bot`'s (its `shot_bone` and its `view_bone` are the same name): the shipped
+    // `drone_observer.SKIN` has no bone called `Drone_head`. Gate 6 below confirms it is a real
+    // bone name elsewhere in the corpus, so this is a per-model naming mismatch like the
+    // `people.txt` ones above, not a typo. The other 20 failures this gate used to report were
+    // artefacts of resolving `tech.skin` as a filename, not shipped data rot.
+    assert_eq!(
+        own_skin_failures,
+        [
+            "guard_bot: Drone_head (skin=drone_observer)",
+            "guard_bot: Drone_head (skin=drone_observer)",
+        ]
+    );
 }
 
 // -------------------------------------------------------------------------------------------
@@ -478,7 +677,10 @@ fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_sk
         }
     }
     for (sys_name, info) in &tables.tech {
-        let own_bones = resolve_skin(&index, &info.skin).and_then(|path| bone_names_of(path));
+        let own_bones = tables
+            .vehicle_of(info)
+            .and_then(|vehicle| resolve_skin(&index, &vehicle.skin))
+            .and_then(|path| bone_names_of(path));
         let mut bones: Vec<&str> = info.shot_bones.iter().map(String::as_str).collect();
         if let Some(view_bone) = &info.view_bone {
             bones.push(view_bone.as_str());

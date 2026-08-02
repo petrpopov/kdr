@@ -1,22 +1,22 @@
 {
   "module": "vis_mesh",
-  "source_of_truth": "vis_mesh.dll = the runtime mesh + geometry-tracing layer that consumes the serialized [Vis.*] objects (vis.dll) and turns them into a posable, ray-traceable runtime model. NOT a renderer (imports no DDRAW/D3D/GDI). 114 exports group (via the check_exports Vis branch, first @Vis@@ owner) into 8 classes, disjoint from vis.dll's class names. The mesh/anim loaders are pure reuse of storage+vis (restore a MASCEV04 Repository of [Vis.*] objects). Verified by hermetic unit + synthetic-MASCEV04 load/pose/trace tests; the differential-vs-original oracle is DEFERRED to the kdgame port (no MASCEV04 mesh ships to feed the original DLL — the shipped .SKIN is kdgame's).",
+  "source_of_truth": "vis_mesh.dll = the runtime mesh + geometry-tracing layer that consumes the serialized [Vis.*] objects (vis.dll) and turns them into a posable, ray-traceable runtime model. NOT a renderer (imports no DDRAW/D3D/GDI). 114 exports group (via the check_exports Vis branch, first @Vis@@ owner) into 8 classes, disjoint from vis.dll's class names. The mesh/anim loaders are pure reuse of storage+vis (restore a MASCEV04 Repository of [Vis.*] objects). Verified by unit + synthetic-MASCEV04 tests AND by real data: 3162 MASCEV04 mesh repositories ship, embedded in the .mllev maps at root/general/shared/mesh/<n> (they are not standalone .masce files, which is why an earlier note believed none shipped). The differential-vs-original traceRay oracle is LIVE against the original vis_mesh.dll under wine.",
   "image_base": "0x10000000",
-  "status": "ported: geometry primitives (Ray3/Obb3/slab/tri/matrix), MASCEV04 mesh loader (reuse storage+vis), MeshPiece tracing, MeshState pose+traceRay/traceRayWithGroup, MeshStateAnim playback, MeshMgr/AnimMgr. Oracle: differential-vs-original DEFERRED to the kdgame port (see oracle/DEFERRED-ORACLE.md).",
+  "status": "ported: geometry primitives (Ray3/Obb3/slab/tri/matrix), MASCEV04 mesh loader (reuse storage+vis), MeshPiece tracing, MeshState pose+traceRay/traceRayWithGroup, MeshStateAnim playback, MeshMgr/AnimMgr. MASCEV04 writer (masce.rs, the loader's inverse; what kdgame's SKN2->MASCEV04 conversion emits). Oracle: differential-vs-original is LIVE -- traceRay diffed against the original vis_mesh.dll under wine (LoadLibrary direct-call) on the 3162 MASCEV04 mesh repositories embedded in the shipped .mllev maps; 98/104 h_house meshes identical, max |delta| ~1e-6 (see oracle/DEFERRED-ORACLE.md).",
   "classes": [
     {
       "class": "MeshState",
       "ours": "vis_mesh::state::MeshState",
       "exports": "31: ctor(MlObjHandle<Mesh>)/copy/dtor, constructTreeFromMesh, initMatrices/initMatrix, getWorld/setWorld, calcObb/getObb, getNodeTree/getHandler, reset, updateFromNode, traceRay(+TraceType), traceRayWithGroup(+TraceType), RTTI shims, vtable",
       "ours_detail": "state::{MeshState, StateNode, TraceResult}: Rc<Mesh> + world matrix + per-bone StateNode tree (local rot/trans + world matrix) + cached world OBB. set_world -> init_matrices -> calc_obb; trace_ray/_typed/_with_group walk bones->pieces->triangles.",
-      "oracle": "hermetic unit (pose + trace synthetic-MASCEV04 mesh); differential oracle deferred to kdgame",
+      "oracle": "unit (pose + trace synthetic-MASCEV04 mesh) + LIVE differential traceRay oracle vs the original DLL under wine on shipped MASCEV04 meshes (98/104 h_house meshes identical, max |delta| ~1e-6; the 6 others are KNOWN_DIVERGENCES item 10)",
       "status": "done"
     },
     {
       "class": "Mesh",
       "ours": "vis_mesh::mesh::Mesh",
       "exports": "18: ctor(name,istream&,AppFront*,handle) [MASCEV04 Repository::restore], buildTree, initGroups, initPieces, getStorage, getPolyGroups/getPolyGroup, begin/end, RTTI, vtable",
-      "ours_detail": "mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup, RawPiece} + from_masce (Repository::restore via vis::register_all, then buildTree/initGroups/initPieces over the typed [Vis.*] objects) + pieces() (traceable MeshPiece build). Pure reuse of storage+vis; the shipped SKN2 .SKIN is kdgame's, deferred.",
+      "ours_detail": "mesh::{Mesh, MeshNode, MeshMaterial, MeshPolyGroup, RawPiece} + from_masce (Repository::restore via vis::register_all, then buildTree/initGroups/initPieces over the typed [Vis.*] objects) + pieces() (traceable MeshPiece build). Pure reuse of storage+vis; masce.rs adds the inverse writer Mesh::to_masce, gated on all 3162 shipped MASCEV04 repositories (tests/masce_corpus.rs). The shipped SKN2 .SKIN is kdgame's; kdgame's SkinMesh::to_vis_mesh converts it into this model.",
       "oracle": "hermetic synthetic-MASCEV04 load test (build a [Vis.*] mesh repo with the vis crate)",
       "status": "done"
     },
@@ -25,7 +25,7 @@
       "ours": "vis_mesh::anim::MeshStateAnim",
       "exports": "16: ctor(MlObjHandle<MeshState>,MlObjHandle<MeshAnim>)/copy/dtor, update(time), makeNodeData, getCurrentTime/getDuration/getMeshAnim, RTTI, vtable",
       "ours_detail": "anim::MeshStateAnim (Rc<MeshAnim> + time) drives MeshState::apply_anim: sample tracks -> per-bone local rot/trans -> init_matrices (NO calc_obb, faithful stale OBB).",
-      "oracle": "hermetic unit (animate synthetic-MASCEV04 state, bone matrix changes); differential oracle deferred to kdgame",
+      "oracle": "unit (animate synthetic-MASCEV04 state, bone matrix changes); the differential anim oracle is still open -- MeshAnim needs a MASCEV04 animation repository and the shipped clips are kdgame .SKEL",
       "status": "done"
     },
     {

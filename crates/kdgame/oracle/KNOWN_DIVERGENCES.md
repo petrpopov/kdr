@@ -1211,15 +1211,134 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   renders as the checkerboard fallback instead of its real texture. The body itself still renders
   (position, other pieces, animation all unaffected) and still counts toward the 735/rendered-count
   match above — only that one piece's appearance is wrong, which the body-level count cannot see.
-- **`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**
-  `tech.txt` has no `animations` column at all — there is no clip-cell table to resolve a robot's
-  pose from — and no skin/species table backs a trader identity either
-  (`logic::spawn_runtime`'s own module doc). Both are counted and skipped with a diagnostic; 194
-  tech bodies and 15 traders across the corpus are the measured cost of this scope cut.
-- **Weapon class is always `WeaponClass::Freehands`.** `TODO(M5)`: no equipment-derived weapon
-  class resolution exists yet, so every body plays its `(SimpleStand, Freehands, Lazy)` cell
-  regardless of what `ItemCell` its `hands` slot resolved to. A body actually holding a rifle will
-  visibly stand in its bare-handed idle clip until M5 wires this up.
+- ~~**`Section::Vehicles` (tech) and `Section::Traders` never render, by design, not by a bug.**~~
+  **HALF-CLOSED by the M4 remainder** (`level/scene.rs::resolve_vehicle_body`): the premise for
+  vehicles was wrong. `tech.txt` needs no `animations` column because its `skin` cell IS the join —
+  a key into `Scripts/species/vehicle.txt`'s `vehicle name` column, whose row supplies both the
+  real `.SKIN` and the seven action cells (`logic::people`'s module doc). All **194** tech bodies
+  now draw. `Section::Traders` still does not (no skin/species table backs a trader identity at
+  all): **15** traders across the corpus remain the measured cost of that scope cut.
+  - **A tech body never carries a prop, by decision.** `resolve_vehicle_body` writes
+    `held_kind: None` outright. That is not forced by the data — every `PlacedCharacter` carries all
+    seven equipment slots whatever section placed it — but `tech.txt` has no `hold_type`/`hold_model`
+    columns for a prop to come from, and no shipped table arms a vehicle anyway (measured: 0 of 194
+    tech bodies carry anything in any of their seven slots, at phase 0, across all 31 shipped
+    tables). A modded table that armed one used to be ignored in complete silence; it now produces a
+    diagnostic per slot (`scene::ignored_vehicle_item_slots`).
+  - **The `skin` cell is a KEY, and the port is now tested on the mesh, not on the join.** Three
+    shipped identities (`mini_bus`, `armored_vechicle`, `armored_vechicle_2`, 10 placed bodies)
+    have a `skin` key that is ALSO a real shipped `.SKIN` basename naming a different, smaller
+    model (73 vs 226 vertices; 109 vs 234). Until the M4 review the only guard re-derived the join
+    itself, so a mutation that resolved the basename inside `resolve_vehicle_body` left all 821
+    tests green;
+    `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names` now
+    compares the mesh a PLACED body received against both candidates and fails on it.
+  - **The join reads one species file, because the original opens one.** `sub_444980` resolves the
+    single path global `unk_70C3D0` (`"scripts/species/vehicle.txt"`, set by `sub_67A380`). This
+    port also loaded `datavz/Scripts/species/small_rat.txt` and described the union as "56 rows,
+    exactly the set of keys `tech.txt` indexes into" — wrong twice: the 59 rows use **41 distinct**
+    keys of `vehicle.txt`'s own 55 (14 vehicle rows are referenced by nothing), and **no** row names
+    `small_rat`. The extra file is gone from the join (`logic::people::VEHICLE_SPECIES_FILES`);
+    nothing downstream changes and `PeopleTables::vehicles` holds 55 rows instead of 56. The file
+    itself is still parsed by `model::species`'s 37-file corpus gate — it is shipped data, just not
+    data this loader reads.
+- **Clip cells are now tokenized the way the engine tokenizes them (M4 review), and one registry
+  entry died of it.** Both of the original's clip-cell readers — `sub_446FC0` (`0x446FC0`, the
+  bipedal `species/*.txt` matrix, called once per cell by `sub_444640`'s nested
+  stance/class/action loops: `while (action < 17)` inside `while (class < 8)` inside a stance-block
+  stride) and `sub_447200`
+  (`0x447200`, the `vehicle.txt` action cells, called by `sub_444980`) — are the same routine up to
+  the path prefix they build: cut the cell on any of `", .;\t"`, skip a piece whose first byte is
+  `-`, load the rest, and stop once NINE have loaded (`while (next != -1 && v4 < 9)`, `v4` counting
+  only non-null handles). This port split on `,` alone, dropped only a piece that was exactly `-`,
+  and had no bound. Now: `model::species::parse_cell` does the splitting and the `-` rule,
+  `level/scene.rs`'s `MAX_CLIPS_PER_CELL` does the bound. Two of the three corrections are inert on
+  shipped data (0 tokens start with `-`; the widest cell is 8 clips bipedal / 6 vehicle) — the
+  third is not: `docs/bugs/2026-07-31-shipped-data-rot.md` **§11 is retracted**, since
+  `bardrinker.txt`'s `drinker_lazy_03.drinker_lazy_04` was never a shipped typo eating two clips.
+  The `.` is a delimiter; the original reads five clip names there and now so does this port, all
+  five shipped and resolving. Corpus totals move by exactly that much: 14 799 -> **14 803** clip
+  references, 24 -> **23** unreferenceable clip names.
+- ~~**Weapon class is always `WeaponClass::Freehands`.**~~ **CLOSED by M4 phase A**
+  (`logic/hold.rs`): the `hands` slot now selects the species-matrix column. Measured over all 31
+  levels at phase 0 (`examples/dump_hold.rs`), the population moved from `Freehands=735` to
+  **`Freehands=301 Pistol=173 Rifle=225 Autocannon=30 Cannon=6`** (`Rocket`/`Special`/`Grenade`
+  stay at 0 — no shipped `hands` cell yields one). Zero data rot on the way:
+  `docs/bugs/2026-07-31-shipped-data-rot.md` §12. Two deliberate divergences remain inside it:
+  - **Non-weapon items branch on the item TABLE, not the item VIEW FLAGS.** `sub_548020` reads
+    view flags `4`/`256`/`512` (-> `Grenade`) and `1024` (-> `Freehands`) off the item; this port
+    has not modelled view flags at all, so it takes `ItemKind::Grenade` -> `Grenade` directly and
+    reads `hold_type` for every other table. On the shipped data the two rules cannot be told
+    apart: all 9 `grenades.txt` rows spell `hold_type = grenade` anyway.
+  - **A name that lives in two tables is resolved from the `item_sets.txt` CALL, not by lookup.**
+    `fiery_grenade` is in both `ammunition.txt` and `grenades.txt`; `ItemTables::kind_of` reports
+    the ammo row (no `hold_type`, no `hold_model`). `hold::resolve_hands` therefore keeps the kind
+    the script's own keyword named (`hold::resolve_as`). What the ORIGINAL does when the name is
+    looked up bare is still unmeasured — it was already an open question in the data-rot registry.
+- ~~**Phase A stops before drawing the prop.**~~ **CLOSED by M4 phase B**
+  (`level/skin_pass.rs`'s "Held item" section, `PlacedCharacterInstance::held_kind`): the resolved
+  `hold::HeldItem::skin_logical` now becomes an ordinary `CharacterKind` (same `.SKIN` reader, same
+  `Shaders.sys/units.shader` material path, same dedup by normalized path), and every frame the
+  prop's vertices are placed by `model::attachment::held_item_world` off the SAME blended pose the
+  body's own vertices were deformed with. Measured on `h_house` at phase 0: **17 of 31 bodies
+  armed, sharing 6 distinct prop kinds**; over all 31 levels the population's 434 armed bodies draw
+  from 49 distinct `hold_model` meshes.
+  - **The prop's geometry is built unposed, not skinned per body.** All 49 shipped weapon `.SKIN`s
+    carry exactly ONE bone, named `Bip01 R Hand` — the same bone `sub_444CB0` hardcodes — with one
+    influence per vertex at weight `1.0` (measured over every `hold_model` cell,
+    `tests/level_character.rs`'s `every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh`). So a
+    weapon's vertices already live in the wielder's hand-bone space, and
+    `SkinMesh::rest_positions` + one matrix is the complete placement. This is a measurement about
+    the shipped data, not an assumption: a prop with several bones, or with its own clips, would
+    need a different design and would fail that test rather than render subtly wrong.
+  - **The prop is transformed on the CPU into a per-body staging buffer, not by a GPU model-matrix
+    uniform.** Both spell the same `objWorld ∘ boneMatrix ∘ localPoint`; the CPU variant reuses the
+    body pipelines, bind groups and index buffers verbatim (no second shader, no second depth
+    state), at the cost of one vertex buffer per ARMED BODY.
+    **Cost, quoted as the corpus MAXIMUM (M4-review correction: the figure this bullet used to
+    carry, `h_house`'s 5.208 MB, is the corpus MINIMUM among maps that arm anybody at all, and
+    reading it as "what the feature costs" understated it by 3.1x).** Measured over all 31 shipped
+    levels at phase 0 (`tests/level_character.rs::the_prop_budget_is_quoted_at_its_corpus_maximum`,
+    printed per level with `--nocapture`):
+
+    | map | bodies | armed | prop kinds | prop textures | + indices | + per-body staging | total | naive (no kind sharing) |
+    |---|---|---|---|---|---|---|---|---|
+    | `police_dept` | 65 | 37 | 17 | 16.062 MB (17 distinct) | 0.038 MB | 0.275 MB | **16.375 MB** | 36.415 MB |
+    | `prison` | 56 | 37 | 13 | 11.094 MB | 0.031 MB | 0.316 MB | 11.440 MB | 35.503 MB |
+    | `china_town` | 71 | 30 | 8 | 8.000 MB | 0.017 MB | 0.218 MB | 8.235 MB | 30.271 MB |
+    | `h_house` | 31 | 17 | 6 | 5.062 MB | 0.010 MB | 0.135 MB | 5.208 MB | 16.235 MB |
+
+    The number is almost entirely prop TEXTURES, and they are almost entirely `512x512` RGBA8
+    (1 MiB each, no mip chain in `SkinPass`): a map's bill is ~1 MB per distinct weapon model it
+    places, which is why it tracks the prop-KIND count (17 on `police_dept`) and not the armed-body
+    count (37 there, 37 on `prison` too, for 5 MB less). Kind-level sharing is what keeps it there:
+    the same props with one texture+index set per BODY would cost 36.415 MB on `police_dept`.
+    For scale, every character texture the same map decodes (all kinds, props included) already
+    costs **131.59 MB** on `police_dept`, **113.59 MB** on `china_town` and **75.12 MB** on
+    `h_house` — the held props are **12.4 % / 7.2 % / 6.9 %** of that, a line item on an existing
+    cost rather than a new class of expense.
+  - **A held prop casts no shadow.** `level/shadow_pass.rs`'s silhouette is built from
+    `SkinPass::character_world_triangles`, which yields the BODY's triangles only; the prop is not
+    folded in. The original's `ComplexShadow` rasterizes the owner's mesh, and whether that mesh
+    included the held item is unmeasured, so this is a scope cut rather than a decided difference.
+  - **A body whose current clip has no `Bip01 R Hand` track draws no prop at all.** The shipped
+    `mor_*` (monster) clips are the only ones like that on the character tree, and nothing carrying
+    a weapon uses them, so the branch is never taken on real data — now measured rather than
+    asserted: across all 31 levels, **0 of the 434 armed bodies** have a clip without that track in
+    either their `Stay` or `Lazy` pool, i.e. `HeldProp::visible = false` never fires on shipped
+    data. It is a guard against posing a prop off a bone that is not there, not an observed
+    behaviour (`level/skin_pass.rs`'s "Held item" section says so too, as of the M4 review).
+  - **Held props are not always opaque, and nothing sorts them (M4 review).** The design note
+    "ordinary opaque geometry, nothing special about its material" was false as written: of the 149
+    prop `(kind, piece)` material slots across the corpus, 147 are `Opaque`, one is
+    `Blend { SrcAlpha, InvSrcAlpha }` and one `ModulateOpaqueFallback { DstColor, One }` (both on
+    `energy`'s `mark21`; that same blended slot is also the corpus's only alpha-tested prop slot).
+    They draw interleaved with opaque geometry, `depth_write_enabled: true`, no back-to-front pass
+    — the same treatment the **139** blended slots among the **1077** NON-prop character
+    `(kind, piece)` slots already get (measured over the same 31 levels). Recorded as a known
+    divergence of the character pass as a whole (a real back-to-front pass over transparent
+    character pieces does not exist in this port yet), not as a defect the held-prop work
+    introduced.
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
   turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
   one anchored to a measured data range, not the self-contradicting argument this replaces.**
@@ -1312,30 +1431,90 @@ light-perpendicular basis), `sub_451990` (light direction, empty-list fallback),
 (opacity, empty-list fallback), `sub_43D260` (rebuild throttle). Two deliberate scope cuts, plus
 one recon fact worth flagging on its own:
 
-- **`ComplexShadow` is not implemented, even though it is the shipped default.**
-  `system.video.shadowquality`'s shipped default is `6`, which selects `ComplexShadow` — the branch
-  that RASTERIZES the projected silhouette into a dynamic texture every rebuild (even-odd fill,
-  alpha `0xAF` modulated by the vertex alpha) rather than sampling a fixed sprite.
-  `SimpleShadow`/`textures.sys/simpleshadow.tga` is only what the original draws at
-  `shadowquality == 1`. This port always draws the `SimpleShadow` branch regardless of any quality
-  setting — a genuine fidelity gap (silhouette shape vs. a fixed radial-gradient blob sized to the
-  silhouette's bounding rectangle), not merely a missing quality tier. Building a dynamic
-  even-odd-fill rasterizer was judged out of scope for landing shadows at all; revisit if the
-  simple-blob shape becomes a visible problem on an actual capture.
+- **`ComplexShadow` IS now implemented** (M4.10, closing this milestone's largest remaining
+  fidelity gap; the text below replaces the earlier "not implemented, even though it is the shipped
+  default" entry). `system.video.shadowquality`'s shipped default is `6`, which selects
+  `ComplexShadow` (`sub_4516E0`/`sub_451270`) — the branch that RASTERIZES the projected silhouette
+  into a dynamic texture every rebuild rather than sampling `textures.sys/simpleshadow.tga` (which
+  is only what the original loads at `shadowquality == 1`, and which this port no longer reads at
+  all). Reproduced from `sub_43F230` and its callees: `1 << shadowquality` = **64x64** texels per
+  shadow (`sub_43DE80` @ `0x43DE80` / `sub_43E140` @ `0x43E140`, which also throw `CasusImprovisus`
+  above quality `8`), the light-space bound stretched to fill that texture exactly with `+v` UP the
+  image (`sub_43EA80`), an `i16`-per-texel coverage buffer scored one texel per scanline per
+  silhouette edge (`sub_451500`, transcribed branch for branch and held to that transcription by
+  `the_scanline_walker_matches_the_originals_special_cased_branches`), and a nonzero-winding run
+  fill writing `RGB = 0` with alpha exactly `0xAF` (`sub_43F230`'s `v22 ^= 0xAF000000`, seeded from
+  the literal `-1358954496`), modulated by the unchanged vertex alpha `0.95`. Remaining differences
+  inside this branch, all deliberate:
+  - **The silhouette-edge scoring is computed differently — to the same answer on a CLOSED,
+    consistently wound mesh, and to a strictly larger one otherwise.** The original keeps a
+    precomputed edge-adjacency table (`sub_43E5A0`) and scores each edge every rebuild by which side
+    each adjacent face's opposite vertex projects to, leaving `0` on interior edges and `±2` on
+    silhouette edges. The port flips every projected triangle to a positive signed area and adds
+    `±1` per directed edge instead, which cancels interior edges exactly and doubles silhouette
+    edges to the same `±2` — same coverage buffer, no adjacency table to build or keep
+    (`interior_edges_cancel_and_silhouette_edges_double`; a triangle that projects to exactly zero
+    area is skipped, matching the original's own `if (v54 != 0)` guard). **That equality holds only
+    where every edge has exactly two adjacent faces wound in agreement.** Where it does not — a
+    boundary edge with one face, a pair of faces wound against each other — the two rules genuinely
+    part company: the adjacency table can leave such an edge unscored, while the port's flip makes
+    every projected triangle contribute its own outline, so the filled region is the strict UNION of
+    the projected triangles. That is the more correct silhouette of the two, but it is not "the same
+    answer".
+    **And the shipped `.SKIN` bodies are NOT closed — measured, not assumed.** Removing the flip
+    (mutating `SilhouetteRaster::add_triangle` to keep every triangle's own winding, which is what a
+    closed mesh's front and back faces would cancel to nothing) and re-rasterizing the real
+    populations of `h_house`/`china_town`/`factory`/`bar` leaves a residue on **every one of the 165
+    bodies, not one of them cancelling to zero**: 9 texels on `h_house`'s tightest body, median 95
+    (`h_house`) / 202 (`china_town`) / 224 (`factory`) / 264 (`bar`), up to 2339. On this data the
+    flip is not an optimisation of the original's rule, it is the reason a body's shadow is a body
+    and not a scatter of loose edges.
+  - **`system.video.shadowquality` is not configurable.** Nothing in `core::config::VideoConfig`
+    parses the key, so the texture edge is pinned to the shipped default's `64`
+    (`shadow_pass.rs`'s `SHADOW_QUALITY`). Every shipped `system.cfg` uses the default, so this is
+    unobservable on shipped data.
+  - **One texture ARRAY layer per body, not one dynamic surface per shadow object.** The original
+    allocates a surface per `ComplexShadow` (`sub_4B4EC0(w, h, 32)`); the port allocates one
+    `64x64` array layer per placed body inside a single texture, so the whole population still
+    draws in one call. Same 16 KiB per body either way.
 - **Geometry is a flat quad in the ground plane, not the original's own (unresolved) vertex
   source.** `sub_450F50` gets its shadow's world-space vertices from an indirect call through
   `mgr->vt[17]`, a vtable slot with no RTTI name recon could resolve to a real class or method —
-  UNRESOLVED, not merely unread. Given the projection math (`sub_451F10`) measures a bound
-  perpendicular to the light direction, that call almost certainly returns a decal clipped against
-  the actual ground polygons under the owner, tilted into the light-perpendicular plane, not a
-  ground-flat rectangle. This port instead places a flat quad at the owner's own hex height
-  (`PlacedCharacterInstance::position.z`, established by `skin_pass.rs`'s own doc to be exactly the
-  owner's feet height in world space) — the quad's SIZE comes from the real `sub_451F10`
-  projection, and its edge directions come from those same light-basis axes projected onto the
-  horizontal plane (`shadow_pass.rs`'s `ground_axes`) so it stays flat instead of tilting out of the
-  ground plane. On the mostly-flat hex ground this reads the same; on a slope, a stairway, or a
-  raised platform it will not — the quad will float above or sink below the actual ground surface
-  there, and will never wrap around a step the way a real ground-clipped decal would.
+  UNRESOLVED, not merely unread. Given the projection math measures a bound perpendicular to the
+  light direction, that call almost certainly returns a decal clipped against the actual ground
+  polygons under the owner. This port instead builds ONE parallelogram per shadow: the four corners
+  of the light-space `(u, v)` bound `sub_43EA80` measured (i.e. exactly the rectangle the silhouette
+  texture covers), each projected ALONG `LIGHT_DIR` onto the horizontal plane at the owner's own hex
+  height (`PlacedCharacterInstance::position.z`, established by `skin_pass.rs`'s own doc to be
+  exactly the owner's feet height in world space). So the shadow is correctly skewed and correctly
+  thrown away from the body; but on a slope, a stairway or a raised platform the quad will float
+  above or sink below the actual ground surface, and will never wrap around a step the way a real
+  ground-clipped decal would. That hex height is also snapshotted at placement time
+  (`ShadowPass::ground_positions`, which carries a `TODO(M5, movement)` saying so): harmless while
+  M4 never walks a body, wrong by `Δheight / |LIGHT_DIR.z|` ≈ 1.4 world units of horizontal slip per
+  unit climbed the moment M5 does.
+  (Superseded here: M4.7 originally flattened the light basis into the ground plane with a
+  `ground_axes` helper and centred a rectangle under the body. That was invisible while the texture
+  was a radially symmetric blob; with a real silhouette it would have mirrored every shadow, so the
+  helper is gone.)
+- **The quad's UVs sample TEXEL CENTRES, not the texture's `0.0`/`1.0` border — a correction, and
+  one the original cannot arbitrate.** `sub_43EA80` maps the light-space bound onto texel INDICES
+  `0 ..= 63`, so the bound's own corner is the CENTRE of the corner texel, half a texel inside the
+  texture border. The quad was originally textured `0.0`/`1.0` anyway, which stretched every
+  silhouette by `64/63` (`+1.6 %`) and shifted it half a texel — the port's two own mappings
+  disagreeing with each other, not with the engine. `SHADOW_TRIANGLE_UVS` now spells `0.5/64` and
+  `63.5/64` (`the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into` holds the two
+  mappings together). What the ORIGINAL's quad does here is unmeasurable from the binary: its
+  vertices come from the unresolved `sub_450F50` -> `vt[17]` call above, so there is no UV of its
+  own to compare against — this is the port made self-consistent, not the port made faithful.
+- **`mag_filter`/`min_filter` are `Linear`, and the original's sampler state was NOT measured.**
+  The shipped `person_complex_shadow` stage carries no filter directive, and no recon covers the
+  D3D7 `SetTextureStageState` calls behind the `ComplexShadow` surface, so the choice is this
+  port's. It is visible rather than academic: the silhouette's alpha is hard `0x00` or `0xAF`, so a
+  linear tap across the contour produces intermediate alphas that the stage's `alphafunc gt0` lets
+  through — a soft edge one 64th of the quad wide, where `Nearest` would give a hard, visibly
+  blocky contour of exactly the rasterized texels. Whichever the original did, this is a divergence
+  until somebody measures it.
 - **The `sub_43D260` shadow-rebuild-rate multiplier (×10 / ×1000 depending on an owner render-state
   flag) is not modeled.** Only the BASE period (`system.video.shadowrate`, default `0.1` s,
   `VideoConfig::shadow_rate`) is reproduced (`ShadowPass::update`'s throttle). The flag `sub_43D260`
@@ -1355,14 +1534,46 @@ one recon fact worth flagging on its own:
   this project (`level/halo.rs`'s `SIZE_SCALE`, `2.199` vs. the wrong `3.638` reading, is the prior
   case). See `shadow_pass.rs`'s own module doc for the exact instruction sequence this was read
   from.
-- **Small incidental additions outside `shadow_pass.rs` itself, both minimal and additive:**
-  `SkinPass::character_count`/`character_world_vertices` (`level/skin_pass.rs`) expose the
-  ALREADY-deformed, already-world-space per-body vertex positions `SkinPass::update` computes every
-  frame, so the shadow pass can measure a silhouette bound against the CURRENT pose without
-  deforming the same mesh a second time from its clip/pose state (which nothing outside
-  `skin_pass.rs` otherwise has access to); and `VideoConfig::shadow_rate`
+- **Small incidental additions outside `shadow_pass.rs` itself, all minimal and additive:**
+  `SkinPass::character_count`/`character_world_vertices`/`character_world_triangles`
+  (`level/skin_pass.rs`) expose the ALREADY-deformed, already-world-space per-body vertex positions
+  (and, for the `ComplexShadow` rasterizer, the same positions assembled through each piece's index
+  list) that `SkinPass::update` computes every frame, so the shadow pass can measure and rasterize
+  the CURRENT pose without deforming the same mesh a second time from its clip/pose state (which
+  nothing outside `skin_pass.rs` otherwise has access to); and `VideoConfig::shadow_rate`
   (`core/config.rs`) reads `system.video.shadowrate` the same way its `lightmaps`/`gamma`/
   `effects_quality` neighbors already do.
+- **`PreparedLevel::with_character_shadows` no longer returns a `Result`** (M4.10): the only error
+  it could produce was an invalid shadow SPRITE, and `ComplexShadow` has no sprite. For the same
+  reason `ShadowMaterial` lost its `texture` field and `level/scene.rs` now resolves
+  `person_complex_shadow` rather than `person_simple_shadow` — the two shipped stages are byte for
+  byte identical (`map _absent_ / blendfunc blend / alphagen vertex / alphafunc gt0`), so no
+  pipeline state changed with the rename.
+- **Cost of the change, re-measured on the current tree (2026-08-02).** Per placed body: `+16 KiB`
+  of texture (one 64x64 `Rgba8Unorm` array layer), `-64 KiB` once for the no-longer-loaded 128x128
+  `simpleshadow.tga`, and `+4` bytes per shadow vertex for the array-layer index. **The count of
+  "placed bodies" is not stable across milestones and neither is this number**: a body here is
+  anything `PreparedLevel::characters` carries, which since the tech-rendering work means people
+  AND vehicles. At the time of measurement `h_house` places **31** (26 people + 5 tech) and
+  `china_town` **71** (53 people + 18 tech) — the same maps read `26`/`53` before tech bodies drew,
+  which is what the superseded figures in this bullet's earlier version were counting.
+  - **GPU texture:** `h_house` `31 x 16 KiB = 0.48 MiB`, `china_town` `71 x 16 KiB = 1.11 MiB`.
+  - **CPU:** one shared 16 KiB staging layer for the whole population, plus 8 bytes per body of
+    upload hashes — not the `n x 16 KiB` second copy the first cut of this pass kept resident
+    (`+1.11 MiB` on `china_town`, i.e. the real host cost was double the figure quoted above).
+    `ShadowPass::capture_silhouettes` re-allocates that copy on demand, for tests only.
+  - **Upload traffic**, measured over one simulated second (60 frames, shipped `shadowrate = 0.1`,
+    `ShadowPass::silhouette_uploads`): the whole-array upload this replaces sent **5.08 MB/s**
+    (`h_house`) / **11.63 MB/s** (`china_town`); per-layer uploads that skip an unchanged silhouette
+    send **4.62 MB/s** / **10.26 MB/s** (-9 % / -12 %; 12 % of rebuilds on `china_town` re-produce
+    the byte-identical image of an idle pose). The bulk is irreducible at this design: every body
+    rebuilds on the same frame (this port's throttle is uniform, `sub_43D260`'s per-owner multiplier
+    being unmodelled — see the entry above), and each rebuilt silhouette is genuinely 16 KiB of new
+    bytes. What the per-layer write buys today is that a body that did NOT rebuild costs nothing,
+    which is worth exactly zero while the throttle keeps every body in lockstep and worth
+    `(n-1)/n` of the traffic the moment it does not. A 4x cut is available for the taking whenever
+    it matters — the layer is `Rgba8Unorm` carrying a 1-bit mask in its alpha channel, and an `R8`
+    layer would be byte-for-byte as expressive.
 
 ## M4 (final piece) — party transfer (`logic::squad`, `level/scene.rs`)
 

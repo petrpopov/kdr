@@ -122,8 +122,27 @@ pub fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
+
+// f64 forms of the same three products, for `ray_vs_triangle`'s intermediates only — see the note
+// on that function for why its arithmetic is widened.
 #[inline]
-fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+fn f64_3(a: [f32; 3]) -> [f64; 3] {
+    [a[0] as f64, a[1] as f64, a[2] as f64]
+}
+#[inline]
+fn dot3d(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+#[inline]
+fn sub3d(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+#[inline]
+fn len3d(a: [f64; 3]) -> f64 {
+    dot3d(a, a).sqrt()
+}
+#[inline]
+fn cross3d(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -176,33 +195,72 @@ pub fn ray_vs_obb(obb: &Obb3, ray: &Ray3) -> [f32; 2] {
 
 /// Ray-vs-triangle (Möller–Trumbore). Returns the hit distance `t` along `ray.dir` (in ray-dir
 /// units), or `None` on a miss. Culls back faces off (double-sided, like the engine's opaque test).
+///
+/// # The parallel guard is scale-RELATIVE, on purpose
+///
+/// The Möller–Trumbore determinant is `det = (d × e2) · e1 = -d · (e1 × e2)`, so it carries the
+/// units of `|d| · |e1| · |e2|` — it is a **dimensional** quantity, not a dimensionless "how
+/// parallel is this ray" measure. Comparing it against an ABSOLUTE epsilon is therefore a category
+/// error: the same geometry expressed in centimetres instead of metres, or the same ray with its
+/// direction scaled, moves `det` by orders of magnitude while the ray/plane angle is unchanged.
+/// Dividing by `|d|·|e1|·|e2|` first makes the test what it claims to be — a bound on the sine of
+/// the angle between the ray and the triangle's plane.
+///
+/// This is a first-principles correction, NOT a fit to the oracle: the constant is the same
+/// `1e-7` the absolute form used, only the quantity it is compared against changed. It
+/// specifically does **not** require reading the original's own ray-vs-triangle epsilon out of the
+/// octree traversal (`sub_1000F2E0` / `sub_1000E420`, `recon/RECON.md` open question 6), which is
+/// still unread.
+///
+/// Measured consequence (the divergence that motivated it, `oracle/KNOWN_DIVERGENCES.md` §10): on
+/// `h_house`'s zero-thickness 2-triangle decal quads, the 13 rays lying in the quad's own plane
+/// have `|det| ≈ 2.14e-7` — *above* the old absolute `1e-7`, so the old guard let them through and
+/// we returned a hit where the original returns `-1` on all 67 such rays — but
+/// `|det| / (|d|·|e1|·|e2|) ≈ 5.2e-8`, i.e. coplanar to within f32's noise floor. With the
+/// relative form the guard fires and the oracle converges 104/104.
+///
+/// # The intermediates are f64
+///
+/// Inputs and result stay f32 (the geometry is f32 and `traceRay` returns a float); only the
+/// products in between are widened. That is not extra precision for its own sake — the ORIGINAL is
+/// a 32-bit x86 build, so its intermediates live in x87 registers at **80-bit** extended precision.
+/// Computing this in f32 is the port artifact, not the fidelity choice.
+///
+/// It is measurable, because `1/det` amplifies input noise by `1/sin(incidence)`: on a shipped
+/// `h_house` triangle met at ~0.004° the f32 form computed `u + v ≤ 1` and reported a hit on a
+/// triangle the ray genuinely misses (`u + v = 1.000317` computed in f64 — and the original
+/// misses it too). Widening removed 8 of the 11 divergent meshes an incidence-rich ray set had
+/// exposed.
 pub fn ray_vs_triangle(ray: &Ray3, v0: Point3, v1: Point3, v2: Point3) -> Option<f32> {
-    const EPS: f32 = 1e-7;
-    let d = ray.dir.0;
-    let o = ray.origin.0;
-    let e1 = sub3(v1.0, v0.0);
-    let e2 = sub3(v2.0, v0.0);
-    let p = cross3(d, e2);
-    let det = dot3(e1, p);
-    if det.abs() < EPS {
-        return None; // ray parallel to triangle plane
+    /// Bound on |sin(angle between the ray and the triangle plane)| below which the ray counts as
+    /// lying IN the plane. Dimensionless — see the scale-relative note on the function.
+    const EPS: f64 = 1e-7;
+    let d = f64_3(ray.dir.0);
+    let o = f64_3(ray.origin.0);
+    let e1 = sub3d(f64_3(v1.0), f64_3(v0.0));
+    let e2 = sub3d(f64_3(v2.0), f64_3(v0.0));
+    let p = cross3d(d, e2);
+    let det = dot3d(e1, p);
+    let scale = len3d(d) * len3d(e1) * len3d(e2);
+    if det.abs() < EPS * scale {
+        return None; // ray lies in the triangle's plane (or the triangle is degenerate)
     }
     let inv = 1.0 / det;
-    let t_vec = sub3(o, v0.0);
-    let u = dot3(t_vec, p) * inv;
+    let t_vec = sub3d(o, f64_3(v0.0));
+    let u = dot3d(t_vec, p) * inv;
     if !(0.0..=1.0).contains(&u) {
         return None;
     }
-    let q = cross3(t_vec, e1);
-    let v = dot3(d, q) * inv;
+    let q = cross3d(t_vec, e1);
+    let v = dot3d(d, q) * inv;
     if v < 0.0 || u + v > 1.0 {
         return None;
     }
-    let t = dot3(e2, q) * inv;
+    let t = dot3d(e2, q) * inv;
     if t < 0.0 {
         return None;
     }
-    Some(t)
+    Some(t as f32)
 }
 
 /// An axis-aligned OBB (identity axes) enclosing a point cloud. Empty cloud -> `Obb3::empty()`.
@@ -494,6 +552,90 @@ mod tests {
         // Pointing away.
         let away = Ray3::new(Vector3([0.0, 0.0, -1.0]), Point3([0.25, 0.25, -1.0]));
         assert!(ray_vs_triangle(&away, a, b, c).is_none());
+    }
+
+    /// `oracle/KNOWN_DIVERGENCES.md` §10, reproduced as a unit test. `h_house` ships zero-thickness
+    /// 2-triangle decal quads (~2 units on a side, `z` spread ~`2e-7`); a `+X` ray whose origin sits
+    /// inside that band lies IN the quad's plane, and the original DLL answers `miss` on all 67 such
+    /// rays. The numbers below reproduce the measured determinant: `|det| ≈ 2e-7` (ABOVE the old
+    /// absolute `1e-7` guard, which is why we used to report a hit), `|det|/(|d|·|e1|·|e2|) ≈ 5e-8`
+    /// (below it, so the scale-relative guard fires).
+    #[test]
+    fn a_ray_lying_in_a_zero_thickness_quads_plane_is_a_miss() {
+        let (a, b, c) = (
+            Point3([0.0, 0.0, 0.0]),
+            Point3([2.0, 0.0, 1.0e-7]),
+            Point3([0.0, 2.0, 0.0]),
+        );
+        let coplanar = Ray3::new(Vector3([1.0, 0.0, 0.0]), Point3([-1.0, 0.5, 5.0e-8]));
+        assert_eq!(ray_vs_triangle(&coplanar, a, b, c), None);
+        // The same quad is still hit by a ray that actually crosses its plane.
+        let across = Ray3::new(Vector3([0.0, 0.0, 1.0]), Point3([0.5, 0.5, -1.0]));
+        assert!(ray_vs_triangle(&across, a, b, c).is_some());
+    }
+
+    /// Real geometry and a real ray out of `h_house` mesh 56 (the oracle's ray 127), on which the
+    /// f32-intermediate form of this function reported a hit at `t = 6.5242` and the original DLL
+    /// did not. The ray meets this triangle at ~0.004°, where `1/det` amplifies rounding by ~1.4e4;
+    /// evaluated in f64 the barycentric sum is `u + v = 1.000317`, i.e. the ray passes OUTSIDE the
+    /// triangle and the original is right. Nothing about the case is a tie — only the arithmetic
+    /// width decides it, and the original's x87 intermediates are wider than f32.
+    #[test]
+    fn a_grazing_ray_that_misses_by_3e_4_of_a_triangle_is_not_rounded_into_a_hit() {
+        let ray = Ray3::new(
+            Vector3([0.396_838_78, 0.682_754_16, -0.140_470_62]),
+            Point3([-2.622_602_5, -4.435_464, 4.170_036_3]),
+        );
+        let (a, b, c) = (
+            Point3([-0.043_901_42, 0.076_040_484, 0.193_489_98]),
+            Point3([-0.022_253_081, 0.038_544_465, 3.252_6]),
+            Point3([-0.044_508_24, -1.042_206_6e-7, 3.252_6]),
+        );
+        assert_eq!(ray_vs_triangle(&ray, a, b, c), None);
+        // The neighbouring triangle the original DOES hit, at 6.5529, is unaffected.
+        let (a2, b2, c2) = (
+            Point3([0.043_902_896, 0.076_040_83, 0.193_489_98]),
+            Point3([0.022_254_683, 0.038_544_673, 3.252_6]),
+            Point3([-0.022_253_081, 0.038_544_465, 3.252_6]),
+        );
+        let t = ray_vs_triangle(&ray, a2, b2, c2).expect("the neighbour is a real hit");
+        assert!((t - 6.552_937_5).abs() < 1e-4, "t = {t}");
+    }
+
+    /// The parallel guard must depend on the ray/plane ANGLE, not on the units the model happens to
+    /// be expressed in. An absolute epsilon on the determinant fails both halves of this: a
+    /// millimetre-scale mesh becomes untraceable (`det` shrinks as `|d|·|e1|·|e2|`), and a
+    /// kilometre-scale one stops rejecting rays that lie in its own faces.
+    #[test]
+    fn the_parallel_guard_is_invariant_to_model_and_direction_scale() {
+        let head_on = |s: f32| {
+            let (a, b, c) = (
+                Point3([0.0, 0.0, 0.0]),
+                Point3([s, 0.0, 0.0]),
+                Point3([0.0, s, 0.0]),
+            );
+            let ray = Ray3::new(Vector3([0.0, 0.0, s]), Point3([0.25 * s, 0.25 * s, -s]));
+            ray_vs_triangle(&ray, a, b, c)
+        };
+        // A clean head-on hit at t == 1 stays a hit across six orders of magnitude of scale.
+        for scale in [1.0e-3, 1.0, 1.0e3] {
+            let t = head_on(scale).unwrap_or_else(|| panic!("head-on hit at scale {scale}"));
+            assert!((t - 1.0).abs() < 1e-4, "scale {scale}: t = {t}");
+        }
+
+        // ...and a coplanar ray stays a miss across the same range.
+        let coplanar = |s: f32| {
+            let (a, b, c) = (
+                Point3([0.0, 0.0, 0.0]),
+                Point3([2.0 * s, 0.0, 1.0e-7 * s]),
+                Point3([0.0, 2.0 * s, 0.0]),
+            );
+            let ray = Ray3::new(Vector3([s, 0.0, 0.0]), Point3([-s, 0.5 * s, 5.0e-8 * s]));
+            ray_vs_triangle(&ray, a, b, c)
+        };
+        for scale in [1.0, 1.0e3] {
+            assert_eq!(coplanar(scale), None, "scale {scale}");
+        }
     }
 
     #[test]

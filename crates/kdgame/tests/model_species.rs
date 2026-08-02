@@ -198,18 +198,24 @@ fn all_37_species_files_parse_with_measured_coverage() {
         dash_cells, 8_657,
         "cells reading '-' (no animation) or blank"
     );
+    // 14_803, not the 14_799 this gate carried until the M4 review: the reader now cuts a cell on
+    // all five bytes the original's own tokenizers cut on (`", .;\t"`), which turns
+    // `bardrinker.txt`'s four `drinker_lazy_03.drinker_lazy_04` cells into five references each
+    // instead of four -- `+4` references, `+1` unique string (`drinker_lazy_03.drinker_lazy_04`
+    // disappears, `drinker_lazy_03`/`drinker_lazy_04` appear). See
+    // `docs/bugs/2026-07-31-shipped-data-rot.md` §11 (retracted).
     assert_eq!(
         references.len(),
-        14_799,
+        14_803,
         "non-dash clip references, duplicates included (a cell may list up to 8 variants)"
     );
 
     let unique: BTreeSet<&str> = references.iter().map(String::as_str).collect();
-    assert_eq!(unique.len(), 1_832, "unique clip strings referenced");
+    assert_eq!(unique.len(), 1_833, "unique clip strings referenced");
     let unique_basenames: BTreeSet<&str> = unique.iter().copied().map(basename_of).collect();
     assert_eq!(
         unique_basenames.len(),
-        1_631,
+        1_632,
         "unique clip basenames referenced"
     );
 }
@@ -278,11 +284,14 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
 
     let missing: Vec<String> = missing.into_iter().collect();
     // Shipped data rot, reproduced rather than fixed (`docs/bugs/2026-07-31-shipped-data-rot.md`):
-    // 24 clip names no `.SKEL` file backs under any casing, so the original cannot play them
-    // either. `drinker_lazy_03.drinker_lazy_04` is a shipped typo in `bardrinker.txt` -- a period
-    // where the cell separator should be a comma, which fuses two real clip names into one name
-    // that does not exist. The number is asserted by name so a reader regression shows up as a
-    // longer list rather than as a plausible-looking one.
+    // 23 clip names no `.SKEL` file backs under any casing, so the original cannot play them
+    // either. The number is asserted by name so a reader regression shows up as a longer list
+    // rather than as a plausible-looking one.
+    //
+    // 23, not the 24 this list carried until the M4 review: `drinker_lazy_03.drinker_lazy_04` was
+    // never a shipped-data gap at all. The `.` is one of the five bytes the original's own cell
+    // tokenizers cut on, so it names two real, shipped clips; only the port's comma-only split
+    // fused them. Registry §11 is retracted accordingly.
     assert_eq!(
         missing,
         [
@@ -301,7 +310,6 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
             "bigrat_rl_st_death01",
             "bigrat_sit_crash",
             "d_ac_st_hurt_03",
-            "drinker_lazy_03.drinker_lazy_04",
             "home_cyber_attack_recoil",
             "prost_smoke",
             "si_run_f",

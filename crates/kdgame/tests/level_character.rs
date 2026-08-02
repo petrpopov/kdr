@@ -9,11 +9,16 @@
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
+use kdgame::logic::items::ItemTables;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::populate;
-use kdgame::model::skin_mesh::DeformedMesh;
+use kdgame::model::attachment::HELD_ITEM_BONE;
+use kdgame::model::skin_mesh::{
+    vehicle_skin_logical_path, weapon_skin_logical_path, DeformedMesh, SkinMesh,
+};
+use kdgame::model::skn2::Skin;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 use std::fs;
@@ -153,18 +158,31 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
     let mut rng = Lehmer::new(0xC0FF_EE42);
     let initial = populate(&table, &grid, &people, -1, &mut rng);
     let phase_zero = populate(&table, &grid, &people, 0, &mut rng);
-    let expected_people_bodies = initial
+    let all_placed: Vec<_> = initial
         .placed
         .iter()
         .chain(phase_zero.placed.iter())
+        .collect();
+    let expected_people_bodies = all_placed
+        .iter()
         .filter(|body| body.section == Section::People)
         .count();
+    // M4 phase 3: `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
+    // -> `species/vehicle.txt` join (`logic::people`'s module doc). h_house ships 5 of them; the
+    // count is asserted separately so a regression that silently drops tech again cannot hide
+    // inside the combined total.
+    let expected_vehicle_bodies = all_placed
+        .iter()
+        .filter(|body| body.section == Section::Vehicles)
+        .count();
+    assert_eq!(expected_vehicle_bodies, 5, "h_house's own tech roster");
 
     assert_eq!(
         prepared.characters.len(),
-        expected_people_bodies,
-        "every `Section::People` body `populate` places at phase 0 must render, assuming its \
-         skin/species/clip data resolves on the real corpus (h_house's own roster does)"
+        expected_people_bodies + expected_vehicle_bodies,
+        "every `Section::People` AND `Section::Vehicles` body `populate` places at phase 0 must \
+         render, assuming its skin/species/clip data resolves on the real corpus (h_house's own \
+         roster does)"
     );
 
     // Every placed body's position: a real `.grid` hex center (verbatim, not just "nearby"), and
@@ -209,9 +227,11 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
 ///
 /// `GameScene` now shares one `Occupancy` across both spawn passes AND the squad-landing call
 /// (`level::scene::load_population`), so `mercenaries` finds its zone already fully claimed by
-/// `specops` and reports `NoSpace` instead of overlapping it -- **25** bodies render, 4 fewer than
-/// before, matching the task's own "a body that no longer fits does not appear at all" rule rather
-/// than standing on top of somebody else.
+/// `specops` and reports `NoSpace` instead of overlapping it -- **25** `Section::People` bodies
+/// render, 4 fewer than before, matching the task's own "a body that no longer fits does not
+/// appear at all" rule rather than standing on top of somebody else. Since M4 phase 3 the level's
+/// 5 `Section::Vehicles` bodies render as well, drawn from the SAME `Occupancy`, which is exactly
+/// what the distinct-position assertion below now also covers.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     if !corpus_available() {
@@ -224,10 +244,11 @@ fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     let prepared = scene.prepared();
     assert_eq!(
         prepared.characters.len(),
-        25,
-        "measured post-fix count: `mercenaries` (4 bodies) now loses its zone to `specops` \
-         entirely instead of overlapping it -- if this drifts, re-measure and update, do not just \
-         widen the assertion"
+        30,
+        "measured count: 25 `Section::People` bodies (`mercenaries`, 4 of them, loses its zone to \
+         `specops` entirely instead of overlapping it) plus the 5 `Section::Vehicles` bodies M4 \
+         phase 3 started drawing -- if this drifts, re-measure and update, do not just widen the \
+         assertion"
     );
 
     let mut distinct_positions = std::collections::BTreeSet::new();
@@ -429,4 +450,294 @@ fn h_house_reports_kind_level_texture_and_pipeline_dedup_savings() {
         "h_house must share at least one kind across several bodies"
     );
     assert!(actual_piece_slots <= naive_piece_slots);
+}
+
+/// The measurement M4 phase B's whole placement rests on: **every** prop a `weapons.txt`
+/// `hold_model` names is a ONE-BONE mesh whose bone is `Bip01 R Hand` -- the same bone `sub_444CB0`
+/// hardcodes as the attachment point -- with a single, full-weight influence per vertex.
+///
+/// That is what makes `SkinMesh::rest_positions` the right unposed geometry for a prop: the
+/// vertices are already authored in the wielder's hand-bone space, so `objWorld ∘ boneMatrix`
+/// applied to them is the entire chain, with no prop skeleton to pose and no bind pose to invert.
+/// Measured over the shipped tree (all 49 distinct `hold_model` cells, resolved through the overlay
+/// index): 49/49 parse, 49/49 one bone, 49/49 that bone. A shipped file that broke any of those
+/// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
+#[test]
+fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Assets::new(game_dir());
+    let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
+
+    let mut hold_models: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for weapon in tables.weapons.values() {
+        if !weapon.hold_model.is_empty() {
+            hold_models.insert(weapon.hold_model.clone());
+        }
+    }
+    assert!(
+        !hold_models.is_empty(),
+        "weapons.txt must carry hold_model cells"
+    );
+
+    let mut checked = 0usize;
+    let mut problems: Vec<String> = Vec::new();
+    for hold_model in &hold_models {
+        let logical = weapon_skin_logical_path(hold_model);
+        let Ok(bytes) = assets.asset_bytes(&logical) else {
+            problems.push(format!("{logical}: not shipped"));
+            continue;
+        };
+        let skin = match Skin::parse(&logical, &bytes) {
+            Ok(skin) => skin,
+            Err(error) => {
+                problems.push(format!("{logical}: parse: {error}"));
+                continue;
+            }
+        };
+        let mesh = match SkinMesh::build(&skin) {
+            Ok(mesh) => mesh,
+            Err(error) => {
+                problems.push(format!("{logical}: build: {error}"));
+                continue;
+            }
+        };
+        if mesh.bone_names().len() != 1
+            || !mesh.bone_names()[0].eq_ignore_ascii_case(HELD_ITEM_BONE)
+        {
+            problems.push(format!("{logical}: bones {:?}", mesh.bone_names()));
+            continue;
+        }
+        for (piece_index, piece) in mesh.pieces().iter().enumerate() {
+            for vertex in 0..piece.uvs.len() {
+                let influences = mesh.influences(piece_index, vertex);
+                if influences.len() != 1 || (influences[0].weight - 1.0).abs() > 1.0e-5 {
+                    problems.push(format!(
+                        "{logical}: piece {piece_index} vertex {vertex}: {} influences",
+                        influences.len()
+                    ));
+                    break;
+                }
+            }
+        }
+        checked += 1;
+    }
+    assert!(
+        problems.is_empty(),
+        "{} of {} weapon props are not one-bone `{HELD_ITEM_BONE}` meshes: {:?}",
+        problems.len(),
+        hold_models.len(),
+        &problems[..problems.len().min(10)]
+    );
+    println!("{checked} weapon props, all one-bone `{HELD_ITEM_BONE}`, all weight 1.0");
+}
+
+/// Builds the `SkinMesh` a shipped vehicle `.SKIN` produces, for identity comparison against the
+/// mesh a placed body actually got. Comparing whole meshes (not vertex counts) makes the
+/// assertion say "this is that model", not "this is a model of about that size".
+fn vehicle_mesh(assets: &Assets, name: &str) -> SkinMesh {
+    let logical = vehicle_skin_logical_path(name);
+    let bytes = assets
+        .asset_bytes(&logical)
+        .unwrap_or_else(|error| panic!("{logical}: {error}"));
+    let skin =
+        Skin::parse(&logical, &bytes).unwrap_or_else(|error| panic!("{logical}: parse: {error}"));
+    SkinMesh::build(&skin).unwrap_or_else(|error| panic!("{logical}: build: {error}"))
+}
+
+/// The trap `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` describes,
+/// checked where it can actually bite: on the mesh a PLACED `Section::Vehicles` body was given by
+/// `level::scene::resolve_vehicle_body`. That other test derives the join itself, so it stays
+/// green no matter what the renderer does; this one reads the renderer's own output.
+///
+/// `science` places both traps at phase 0 (measured over all 31 shipped spawn tables: `mini_bus`
+/// x1 and `armored_vechicle` x1 here, 10 such bodies corpus-wide across `gigamarket`, `h_house`,
+/// `police_dept`, `prison`, `science`, `suburbia`). Their `tech.skin` cells (`mini_bus`,
+/// `armored_bus`) are BOTH real shipped `.SKIN` basenames under `Animations/Skins/vehicles/`, so
+/// a basename resolver silently draws a different, much smaller model:
+///
+/// | tech row | `skin` key | basename decoy | species `Skin` |
+/// |---|---|---|---|
+/// | `mini_bus` | `mini_bus` | `mini_bus.skin`, 73 vertices | `minibus.skin`, 226 vertices |
+/// | `armored_vechicle` | `armored_bus` | `armored_bus.skin`, 109 vertices | `police_bus_kdr.skin`, 234 |
+///
+/// Neither decoy can appear on this level legitimately: no `tech.txt` row draws as
+/// `armored_bus.skin` at all, and the one species row naming `mini_bus` as its `Skin`
+/// (`city_car_5`) is referenced by no `tech.txt` row (measured). So "the decoy mesh is absent" is
+/// a sound assertion, not a coincidence.
+///
+/// Mutation this catches (and the reason it exists): resolving `vehicle_skin_logical_path(
+/// &tech.skin)` in `resolve_vehicle_body` whenever that file happens to ship. The whole suite
+/// stayed green under exactly that mutation before this test existed.
+#[test]
+fn a_placed_tech_body_draws_the_model_its_species_row_names() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("science.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets.clone(), "science", &bytes).expect("load");
+    let prepared = scene.prepared();
+    let meshes: Vec<&SkinMesh> = prepared
+        .character_kinds
+        .iter()
+        .map(|kind| kind.mesh.as_ref())
+        .collect();
+
+    for (tech_row, decoy, real) in [
+        ("mini_bus", "mini_bus", "minibus"),
+        ("armored_vechicle", "armored_bus", "police_bus_kdr"),
+    ] {
+        let real_mesh = vehicle_mesh(&assets, real);
+        let decoy_mesh = vehicle_mesh(&assets, decoy);
+        assert_ne!(
+            real_mesh, decoy_mesh,
+            "{tech_row}: the two candidate models must be genuinely different files, or this \
+             test proves nothing"
+        );
+        assert!(
+            meshes.iter().any(|mesh| **mesh == real_mesh),
+            "{tech_row}: no kind on `science` carries {real}.skin ({} vertices) -- the placed \
+             body was given some other model",
+            (0..real_mesh.pieces().len())
+                .map(|piece| real_mesh.vertex_count(piece))
+                .sum::<usize>()
+        );
+        assert!(
+            !meshes.iter().any(|mesh| **mesh == decoy_mesh),
+            "{tech_row}: a kind on `science` carries the basename decoy {decoy}.skin -- the \
+             `tech.skin` cell was resolved as a filename instead of as a `vehicle name` key"
+        );
+    }
+}
+
+/// `h_house` actually arms its population: bodies carry a resolved `held_kind`, and those props are
+/// DEDUPLICATED into far fewer kinds than there are armed bodies -- the "49 models for 434 bodies"
+/// budget, in miniature, on a level that can be checked without loading all 31.
+///
+/// The dedup half is the load-bearing assertion: nothing else in this suite would notice a
+/// regression that gave every armed body its own copy of the same weapon mesh and texture.
+#[test]
+fn h_house_arms_its_population_from_deduplicated_prop_kinds() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+
+    let armed: Vec<usize> = prepared
+        .characters
+        .iter()
+        .filter_map(|character| character.held_kind)
+        .collect();
+    let distinct: std::collections::BTreeSet<usize> = armed.iter().copied().collect();
+
+    // What the feature actually costs on the GPU, split the way it is paid: everything except the
+    // per-body staging buffer is shared per KIND. `cargo test -p kdgame --release --test
+    // level_character -- --nocapture` prints it.
+    let prop_textures: std::collections::BTreeSet<usize> = distinct
+        .iter()
+        .flat_map(|kind| {
+            prepared.character_kinds[*kind]
+                .materials
+                .iter()
+                .map(|material| material.texture)
+        })
+        .collect();
+    let texture_bytes: usize = prop_textures
+        .iter()
+        .map(|index| prepared.textures[*index].rgba.len())
+        .sum();
+    let index_bytes: usize = distinct
+        .iter()
+        .map(|kind| {
+            prepared.character_kinds[*kind]
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.indices.len() * 2)
+                .sum::<usize>()
+        })
+        .sum();
+    // 20 bytes per `level::skin_pass::SkinVertex` (position + uv), one buffer per ARMED BODY.
+    let staging_bytes: usize = armed
+        .iter()
+        .map(|kind| {
+            prepared.character_kinds[*kind]
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.uvs.len() * 20)
+                .sum::<usize>()
+        })
+        .sum();
+    // What the same 17 props would have cost with no kind-level sharing at all -- one texture and
+    // one index buffer per BODY, the shape this feature deliberately does not have.
+    let naive_bytes: usize = armed
+        .iter()
+        .map(|kind| {
+            let kind = &prepared.character_kinds[*kind];
+            let textures: usize = kind
+                .materials
+                .iter()
+                .map(|material| prepared.textures[material.texture].rgba.len())
+                .sum();
+            let indices: usize = kind
+                .mesh
+                .pieces()
+                .iter()
+                .map(|piece| piece.indices.len() * 2)
+                .sum();
+            textures + indices
+        })
+        .sum();
+    let megabytes = |bytes: usize| bytes as f64 / (1024.0 * 1024.0);
+    println!(
+        "h_house: {} of {} bodies armed, {} distinct prop kinds\n\
+         prop GPU cost: textures {:.3} MB ({} distinct) + indices {:.3} MB (per KIND) + \
+         per-body vertex staging {:.3} MB = {:.3} MB\n\
+         same props with no kind sharing (per-body textures+indices): {:.3} MB",
+        armed.len(),
+        prepared.characters.len(),
+        distinct.len(),
+        megabytes(texture_bytes),
+        prop_textures.len(),
+        megabytes(index_bytes),
+        megabytes(staging_bytes),
+        megabytes(texture_bytes + index_bytes + staging_bytes),
+        megabytes(naive_bytes + staging_bytes),
+    );
+    assert!(
+        armed.len() >= 15,
+        "h_house's spawn table arms most of its population (17 at phase 0 when this was written); \
+         got {}",
+        armed.len()
+    );
+    assert!(
+        distinct.len() < armed.len(),
+        "several bodies carry the same weapon, so the prop kinds must dedupe: {} kinds for {} \
+         armed bodies",
+        distinct.len(),
+        armed.len()
+    );
+    for kind in &distinct {
+        assert!(
+            *kind < prepared.character_kinds.len(),
+            "a held kind index must name a real kind"
+        );
+        let mesh = &prepared.character_kinds[*kind].mesh;
+        assert_eq!(
+            mesh.bone_names().len(),
+            1,
+            "every prop h_house places is a one-bone mesh"
+        );
+    }
 }

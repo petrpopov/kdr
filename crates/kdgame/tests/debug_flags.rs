@@ -244,9 +244,12 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
         counts.push(scene.prepared().characters.len());
     }
     println!("club_out population by phase 0..=5: {counts:?}");
+    // Re-measured after M4 phase 3 started drawing `Section::Vehicles` bodies too (the
+    // `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc): phases 0..=2 each
+    // gained the tech the level places (+4, +9, +4), phases 3..=5 place none.
     assert_eq!(
         counts,
-        vec![47, 35, 25, 14, 28, 28],
+        vec![51, 44, 29, 14, 28, 28],
         "club_out's rendered population per phase drifted from its measured value"
     );
     let distinct: std::collections::BTreeSet<_> = counts.iter().collect();

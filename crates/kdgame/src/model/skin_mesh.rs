@@ -89,6 +89,9 @@ use std::error::Error;
 use std::fmt;
 
 use glam::Vec3;
+use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
+use vis::optionset::OptionSet;
+use vis_mesh::mesh::{Mesh as VisMesh, MeshMaterial, MeshNode, RawPiece};
 
 use super::pose::Pose;
 use super::skn2::Skin;
@@ -448,6 +451,38 @@ impl SkinMesh {
     /// the hot path; a debug build catches a mismatch via the slice index bounds check instead of
     /// silently writing the wrong shape.
     pub fn deform(&self, pose: &Pose, binding: &BoneBinding, out: &mut DeformedMesh) {
+        self.accumulate(out, |influence| match binding.pose_index[influence.bone] {
+            Some(pose_bone) => pose.bone(pose_bone).transform_point(influence.offset),
+            None => influence.offset,
+        });
+    }
+
+    /// [`Self::deform`] with EVERY bone taken as the identity transform: `position =
+    /// Σ_i weight_i · offset_i`, leaving each vertex in its influencing bone's own local space.
+    ///
+    /// This is the only meaningful "unposed" geometry a `.SKIN` has (the module doc: the on-disk
+    /// vertex positions are all bit-exact zero), and it is meaningful precisely when a mesh's
+    /// influences all name ONE bone — then the result is that bone's local-space mesh, ready to be
+    /// placed by a single matrix instead of re-skinned per frame.
+    ///
+    /// That is the shape every held prop ships in. Measured over the 49 distinct `hold_model`
+    /// values in `Scripts/Logic/weapons.txt`, resolved through the overlay tree: **49/49 parse,
+    /// 49/49 carry exactly ONE bone, and that bone is named `Bip01 R Hand`** — the same bone
+    /// `sub_444CB0` hardcodes as the attachment point ([`crate::model::attachment::HELD_ITEM_BONE`])
+    /// — with exactly one influence per vertex and weight `1.0` on every one of them. So a weapon's
+    /// vertices are authored directly in the wielder's right-hand bone space, and
+    /// `objWorld ∘ boneMatrix` applied to these positions is the whole placement chain.
+    ///
+    /// Same `out` contract as [`Self::deform`], and allocation-free for the same reason.
+    pub fn rest_positions(&self, out: &mut DeformedMesh) {
+        self.accumulate(out, |influence| influence.offset);
+    }
+
+    /// The weighted-sum walk both [`Self::deform`] and [`Self::rest_positions`] are: one pass over
+    /// the flattened per-vertex influence ranges, with only the per-influence transform differing.
+    /// Split out so the two cannot drift apart in accumulation order, weighting or output layout —
+    /// the only difference between them is the closure.
+    fn accumulate(&self, out: &mut DeformedMesh, transform: impl Fn(&Influence) -> Vec3) {
         let mut flat_vertex = 0usize;
         for out_piece in &mut out.pieces {
             for out_slot in out_piece.iter_mut() {
@@ -455,15 +490,114 @@ impl SkinMesh {
                 let start = start as usize;
                 let mut position = Vec3::ZERO;
                 for influence in &self.influences[start..start + len as usize] {
-                    let transformed = match binding.pose_index[influence.bone] {
-                        Some(pose_bone) => pose.bone(pose_bone).transform_point(influence.offset),
-                        None => influence.offset,
-                    };
-                    position += transformed * influence.weight;
+                    position += transform(influence) * influence.weight;
                 }
                 *out_slot = position;
                 flat_vertex += 1;
             }
+        }
+    }
+}
+
+/// Identity `base_matrix3` (the engine's 4x4, row-vector convention — see
+/// [`vis_mesh::mesh::MeshNode`]).
+const IDENTITY_MATRIX: Matrix3 = Matrix3([
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+]);
+/// Identity rotation in [`vis::algebra::Quaternion`]'s in-memory `[x, y, z, w]` order (the stream
+/// stores `(w, x, y, z)`; that reorder is that type's own business).
+const IDENTITY_ROTATION: Quaternion = Quaternion([0.0, 0.0, 0.0, 1.0]);
+
+impl SkinMesh {
+    /// Converts this skinned mesh — **in the one concrete pose already baked into `deformed`** —
+    /// into the runtime mesh model `vis_mesh` loads, ready for
+    /// [`vis_mesh::mesh::Mesh::to_masce`] to serialize as the `MASCEV04` stream the original
+    /// `Vis::MeshMgr::embedMesh(name, istream&)` accepts.
+    ///
+    /// # Why the conversion is of a POSED mesh, and cannot be anything else
+    ///
+    /// Two measurements decide this, neither of them a preference:
+    ///
+    /// 1. **A `.SKIN` has no unposed geometry to convert.** All 1 122 778 shipped vertex positions
+    ///    are bit-exact `(0, 0, 0)` (see the module doc); the geometry exists only as per-influence
+    ///    offsets expressed in each influence's *bone-local* space. An "unposed" conversion would
+    ///    therefore emit a mesh of coincident origin vertices — every triangle degenerate, every
+    ///    `traceRay` a miss — which would make the differential oracle compare `-1` against `-1`
+    ///    and prove nothing.
+    /// 2. **A `MASCEV04` mesh cannot express smooth skinning at all.** Its unit of geometry is a
+    ///    `[Vis.Shape]` bound to exactly ONE `[Vis.Node]`; a vertex cannot be shared between bones.
+    ///    Across the shipped `SKN2` corpus **26.4% of vertices are influenced by more than one
+    ///    bone** (296 336 of 1 122 778: 21.9% by two, 3.3% by three, 0.8% by four, 0.3% by five),
+    ///    spread over 263 of the 540 files — so splitting pieces per bone to keep a skeleton is not
+    ///    available either. Independently, all 3162 `MASCEV04` repositories that actually ship
+    ///    (inside the `.mllev` maps) carry **exactly one `[Vis.Node]` each**: the format is used as
+    ///    a rigid, already-posed mesh in the original engine too.
+    ///
+    /// So the conversion bakes the deformation into model space and emits one identity root node,
+    /// one `[Vis.Shape]` per `SKN2` piece bound to it, and one `[Vis.Material]` per piece named
+    /// after that piece's material — which is exactly the shape of every shipped mesh.
+    ///
+    /// Normals are deliberately absent — and this is the ONE structural difference from a shipped
+    /// mesh, so it is spelled out rather than left implicit: all **7324** `[Vis.Shape]`s inside the
+    /// 32 shipped `.mllev` maps carry four channels (`indices`/`uv`/`xyz`/`normal`), while this
+    /// conversion emits three. The original's loader accepts the result and traces it identically
+    /// (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md` §5), so "engine-valid" holds; "byte-structurally
+    /// like a shipped mesh" does not.
+    ///
+    /// Writing the channel would mean inventing its contents: `sub_4567C0` (the skinning loop)
+    /// never touches the normal, leaving it zeroed (the module doc's "Normals and vertex color"
+    /// section), so the only faithful value available is a zero vector per vertex — a channel of
+    /// degenerate normals, which claims more than "absent" does while carrying no more
+    /// information. `traceRay` reads neither.
+    ///
+    /// `deformed` must have been produced from THIS mesh (see [`DeformedMesh::for_mesh`]);
+    /// `name` labels the root node and prefixes the per-shape names, mirroring the shipped
+    /// `DynObj` / `DynObj_0` convention.
+    #[must_use]
+    pub fn to_vis_mesh(&self, deformed: &DeformedMesh, name: &str) -> VisMesh {
+        let materials = self
+            .pieces
+            .iter()
+            .map(|piece| MeshMaterial {
+                name: piece.material.clone(),
+                options: OptionSet::new(),
+            })
+            .collect();
+        let raw_pieces = self
+            .pieces
+            .iter()
+            .enumerate()
+            .map(|(index, piece)| RawPiece {
+                name: format!("{name}_{index}"),
+                node_index: 0,
+                material_index: index as u32,
+                vertices: deformed
+                    .piece(index)
+                    .iter()
+                    .map(|position| Point3([position.x, position.y, position.z]))
+                    .collect(),
+                normals: Vec::new(),
+                tex_coords: piece.uvs.iter().map(|&[u, v]| Point2([u, v])).collect(),
+                indices: piece.indices.clone(),
+            })
+            .collect::<Vec<RawPiece>>();
+        VisMesh {
+            name: raw_pieces
+                .first()
+                .map(|piece| piece.name.clone())
+                .unwrap_or_default(),
+            nodes: vec![MeshNode {
+                name: name.to_owned(),
+                parent: None,
+                rest_rotation: IDENTITY_ROTATION,
+                rest_translation: Vector3([0.0, 0.0, 0.0]),
+                pre_rotate: IDENTITY_MATRIX,
+                pre_translate: IDENTITY_MATRIX,
+                post_transform: IDENTITY_MATRIX,
+            }],
+            materials,
+            poly_groups: Vec::new(),
+            raw_pieces,
         }
     }
 }
@@ -517,6 +651,66 @@ impl DeformedMesh {
 #[must_use]
 pub fn skin_logical_path(name: &str) -> String {
     format!("animations/skins/characters/{name}.skin")
+}
+
+/// Logical archive path of the `.SKIN` a WEAPON is held by, from its `weapons.txt` `hold_model`
+/// cell.
+///
+/// `sub_449850` builds `"animations/skins/items/weapons/" + hold_model + ".skin"` literally
+/// (`sub_404050` on `unk_70C3AC`, then `sub_404100` appending the extension). `hold_model` — NOT
+/// `item_model`: the two are byte-indistinguishable on the shipped corpus (KDR's `hold_model` is
+/// `basename(item_model)` on all 49 rows, and both resolve 49/49), so only the code tells them
+/// apart. `item_model` lives next to `item_shader`/`item_width`/`item_height` in `WeaponInfo` and
+/// is the INVENTORY icon; `hold_model` is `WeaponInfo+0xDC`, fetched by `sub_537BA0` and handed to
+/// `sub_547A50` -> `sub_449850`. See `recon/annotations/kdgame.jsonl` `0x5401D0`.
+///
+/// A `hold_model` cell may itself carry a subdirectory (`grenades.txt` writes
+/// `shells_new/grenade`), so this appends the cell verbatim, the same way
+/// [`clip_logical_path`] does.
+#[must_use]
+pub fn weapon_skin_logical_path(hold_model: &str) -> String {
+    format!("animations/skins/items/weapons/{hold_model}.skin")
+}
+
+/// Logical archive path of the `.SKIN` a NON-weapon item is held by (grenades, equipment).
+///
+/// Same `sub_449850` call, one directory up: the `weapons/` component belongs to the weapon
+/// branch only. Measured on the shipped tables: all 9 `grenades.txt` rows
+/// (`shells_new/grenade`) and all 50 `equipment.txt` rows (`equipment/…`) resolve to a shipped
+/// file under `Animations/Skins/items/`.
+#[must_use]
+pub fn item_skin_logical_path(hold_model: &str) -> String {
+    format!("animations/skins/items/{hold_model}.skin")
+}
+
+/// Logical archive path of a VEHICLE/robot `.SKIN` — `Scripts/species/vehicle.txt`'s (and
+/// `small_rat.txt`'s) `Skin` cell, NOT `tech.txt`'s own `skin` cell (that one is the *key* into
+/// `vehicle name`; see [`crate::logic::people::PeopleTables::vehicles`]).
+///
+/// The engine has FOUR of these prefixes, not one, each a separate global built at startup:
+/// `unk_70C3C4 = "animations/skins/vehicles/"` (`sub_67A310`), `unk_70C3B8 =
+/// "animations/anims/vehicles/"` (`sub_67A2A0`), `unk_70C3A0 = "animations/skins/characters/"`
+/// (`sub_67A1F0`), `unk_70C394 = "animations/anims/characters/"` (`sub_67A180`). `sub_444980`, the
+/// `tech.txt`-record loader, builds its skin path from `unk_70C3C4` specifically (`sub_404050`
+/// concatenates the prefix with the species row's column 1, `sub_404100` appends `".skin"`), which
+/// is what this function reproduces.
+///
+/// The split is load-bearing on the shipped tree, not cosmetic. Measured over
+/// `Data_unpacked/**/Animations/` against the 56 species rows: all 56 distinct `Skin` values
+/// resolve under `vehicles/`, exactly 1 (`prison_gate`) ALSO exists under `characters/`, and of
+/// the 314 distinct clip tokens those rows name, 310 resolve under `vehicles/` and **0** under
+/// `characters/`. Resolving a vehicle under the character prefix therefore finds nothing at all.
+#[must_use]
+pub fn vehicle_skin_logical_path(name: &str) -> String {
+    format!("animations/skins/vehicles/{name}.skin")
+}
+
+/// Logical archive path of a VEHICLE/robot animation clip `.SKEL` — `unk_70C3B8` (`sub_67A2A0`),
+/// the prefix `sub_447200` prepends to each clip token it cuts out of a `vehicle.txt` action cell.
+/// Appends `reference` verbatim under the prefix for the same reason [`clip_logical_path`] does.
+#[must_use]
+pub fn vehicle_clip_logical_path(reference: &str) -> String {
+    format!("animations/anims/vehicles/{reference}.skel")
 }
 
 /// Logical archive path of an animation clip `.SKEL`, in the same normalized form. `reference` may
@@ -763,6 +957,103 @@ mod tests {
         assert!(
             got.distance(expected) < 1.0e-5,
             "expected {expected:?}, got {got:?}"
+        );
+    }
+
+    /// [`SkinMesh::rest_positions`] is `deform` with every bone taken as identity: the SAME
+    /// weighted sum, of the raw bone-local offsets. Reuses `deform_blends_multiple_influences_by_weight`'s
+    /// two-influence layout so the only difference between the two expectations is the bone
+    /// transform, not the mesh.
+    ///
+    /// Mutation coverage: dropping `* influence.weight` from `accumulate` (summing the offsets
+    /// outright) gives `(1, 1, 0)` here, and returning the on-disk `SkinVertex::position` instead
+    /// of the influences gives `(0, 0, 0)` -- both far outside the tolerance.
+    #[test]
+    fn rest_positions_are_the_weighted_sum_of_the_raw_bone_local_offsets() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["a", "b"], 0, 0);
+        let weights = skinning(
+            [
+                vec![],
+                vec![vec![
+                    // influence 0: bone "a", offset (1,0,0), weight 0.25
+                    1.0, 0.0, 0.0, 0.25,
+                    0.0, // influence 1: bone "b", offset (0,1,0), weight 0.75
+                    0.0, 1.0, 0.0, 0.75, 0.0,
+                ]],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.rest_positions(&mut deformed);
+
+        let expected = Vec3::new(1.0, 0.0, 0.0) * 0.25 + Vec3::new(0.0, 1.0, 0.0) * 0.75;
+        let got = deformed.piece(0)[0];
+        assert!(
+            got.distance(expected) < 1.0e-5,
+            "expected {expected:?}, got {got:?}"
+        );
+    }
+
+    /// The same mesh, deformed against a pose that names NONE of its bones, must land on exactly
+    /// what [`SkinMesh::rest_positions`] produces -- `bind_to`'s "unresolved bone = identity
+    /// transform" branch and `rest_positions` are the same rule, and a future edit that made one of
+    /// them (say) drop the influence instead of passing it through would show up here.
+    #[test]
+    fn rest_positions_agree_with_deform_against_a_pose_naming_none_of_the_bones() {
+        let one_piece = piece("mat", 1, vec![]);
+        let bone_bind = bind(&["a", "b"], 0, 0);
+        let weights = skinning(
+            [
+                vec![],
+                vec![vec![1.0, 0.0, 0.0, 0.25, 0.0, 0.0, 1.0, 0.0, 0.75, 0.0]],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            vec![bone_bind],
+        );
+        let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
+
+        let unrelated = Skel {
+            version: 0x8001,
+            root: Track::default(),
+            bones: vec![SkelBone {
+                name: "not_a_or_b".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![PositionKey {
+                        time: 0.0,
+                        x: 100.0,
+                        y: 200.0,
+                        z: 300.0,
+                    }],
+                },
+            }],
+        };
+        let pose = Clip::from_skel(unrelated).sample(0.0);
+        let binding = mesh.bind_to(&pose);
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.deform(&pose, &binding, &mut deformed);
+        let mut rest = DeformedMesh::for_mesh(&mesh);
+        mesh.rest_positions(&mut rest);
+
+        assert!(
+            deformed.piece(0)[0].distance(rest.piece(0)[0]) < 1.0e-6,
+            "deform {:?} vs rest {:?}",
+            deformed.piece(0)[0],
+            rest.piece(0)[0]
         );
     }
 
@@ -1165,5 +1456,29 @@ mod tests {
             clip_logical_path("dwarf/rl_st_lazy_01"),
             "animations/anims/characters/dwarf/rl_st_lazy_01.skel"
         );
+    }
+
+    /// The vehicle tree is a DIFFERENT pair of prefixes, not the character one with a suffix --
+    /// `sub_444980` reads `unk_70C3C4`/`unk_70C3B8`, never `unk_70C3A0`/`unk_70C394`. `prison_gate`
+    /// is the one name that ships under BOTH trees, so it is the case where mixing the two up
+    /// still finds a file and would be caught by nothing else.
+    #[test]
+    fn the_vehicle_path_builders_never_reuse_the_character_prefixes() {
+        assert_eq!(
+            vehicle_skin_logical_path("police_bus_kdr"),
+            "animations/skins/vehicles/police_bus_kdr.skin"
+        );
+        assert_eq!(
+            vehicle_skin_logical_path("prison_gate"),
+            "animations/skins/vehicles/prison_gate.skin"
+        );
+        assert_eq!(
+            vehicle_clip_logical_path("drone_lazy_01"),
+            "animations/anims/vehicles/drone_lazy_01.skel"
+        );
+        for name in ["police_bus_kdr", "prison_gate", "minibus"] {
+            assert_ne!(vehicle_skin_logical_path(name), skin_logical_path(name));
+            assert_ne!(vehicle_clip_logical_path(name), clip_logical_path(name));
+        }
     }
 }

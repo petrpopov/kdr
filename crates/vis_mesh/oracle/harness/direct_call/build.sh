@@ -9,8 +9,10 @@ GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
 OUT="${1:-/tmp/vis_mesh_dcall}"
 
 i686-w64-mingw32-gcc -O2 -o load_spike.exe load_spike.c
+# The VERIFYING agent of the differential oracle (see trace_oracle.c + ../../DEFERRED-ORACLE.md).
+i686-w64-mingw32-gcc -O2 -o trace_oracle.exe trace_oracle.c
 rm -rf "$OUT"; mkdir -p "$OUT"
-cp load_spike.exe "$OUT/"
+cp load_spike.exe trace_oracle.exe "$OUT/"
 # vis_mesh's import table: stlport, mutual, mll_fs, Storage, vis (+ MSVCR110 CRT redist if present);
 # mll_fs pulls in boost_regex + zlib transitively, so stage those too.
 for d in stlport mutual mll_fs Storage vis vis_mesh boost_regex zlib MSVCR110; do

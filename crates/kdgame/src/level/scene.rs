@@ -19,6 +19,9 @@ use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::grid::Grid;
+use crate::logic::hold;
+use crate::logic::item_sets::ItemSets;
+use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
 use crate::logic::people::PeopleTables;
 use crate::logic::rng::Lehmer;
@@ -28,9 +31,12 @@ use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
-use crate::model::skin_mesh::{clip_logical_path, skin_logical_path, SkinMesh};
+use crate::model::skin_mesh::{
+    clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
+    SkinMesh,
+};
 use crate::model::skn2::Skin;
-use crate::model::species::{Action, Species, Stance, WeaponClass};
+use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
@@ -529,11 +535,8 @@ impl GameScene {
             if placed_anyone {
                 match resolve_shadow_material(&assets, video_config.shadow_rate, &mut diagnostics) {
                     Some(material) => {
-                        shadow_summary = format!("simple(rate={}s)", material.shadow_rate);
-                        assembly.prepared = assembly
-                            .prepared
-                            .with_character_shadows(material)
-                            .map_err(GameLoadError::Prepare)?;
+                        shadow_summary = format!("complex(rate={}s)", material.shadow_rate);
+                        assembly.prepared = assembly.prepared.with_character_shadows(material);
                     }
                     None => shadow_summary = "unresolved".to_owned(),
                 }
@@ -1532,15 +1535,12 @@ const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
 /// Engine-wide content like [`EFFECT_SHADER_PATH`]/[`UNITS_SHADER_PATH`], not a per-level `.shader`.
 const SHADOW_SHADER_PATH: &str = "shaders.sys/shaders.shader";
 
-/// `SimpleShadow`'s sprite (`level/shadow_pass.rs`'s module doc): a pre-baked radial alpha gradient,
-/// supplied by CODE rather than by the material's own (placeholder `map _absent_`) stage.
-const SHADOW_TEXTURE_PATH: &str = "textures.sys/simpleshadow.tga";
-
-/// Resolves the `person_simple_shadow` material this port always draws (`level/shadow_pass.rs`'s
-/// module doc item 1: `ComplexShadow` is not modeled, regardless of `system.video.shadowquality`).
-/// `None` -- with a diagnostic -- when the shader file, the material definition, or the sprite
-/// texture do not resolve; a level's population then simply renders with no shadows, the same
-/// tolerant contract [`resolve_effect_material`] already has for halos/particles.
+/// Resolves the `person_complex_shadow` material this port draws (`level/shadow_pass.rs`'s module
+/// doc: `system.video.shadowquality`'s shipped default of `6` selects `ComplexShadow`, and
+/// `person_simple_shadow` -- otherwise a byte-identical stage -- is only what the original picks at
+/// quality `1`). `None` -- with a diagnostic -- when the shader file or the material definition do
+/// not resolve; a level's population then simply renders with no shadows, the same tolerant
+/// contract [`resolve_effect_material`] already has for halos/particles.
 fn resolve_shadow_material(
     assets: &Assets,
     shadow_rate: f32,
@@ -1560,7 +1560,7 @@ fn resolve_shadow_material(
             return None;
         }
     };
-    const MATERIAL_NAME: &str = "person_simple_shadow";
+    const MATERIAL_NAME: &str = "person_complex_shadow";
     let Some(definition) = shader.definition(MATERIAL_NAME) else {
         diagnostics.insert(format!(
             "no shadows: material {MATERIAL_NAME:?} missing from {SHADOW_SHADER_PATH}"
@@ -1569,21 +1569,13 @@ fn resolve_shadow_material(
     };
     // Deliberately NOT `definition.base_material()`: the shipped stage's own texture is the
     // placeholder `_absent_` (`level/shadow_pass.rs`'s module doc) -- only the blend/alpha-test
-    // state is read off the material here, and the real sprite is loaded separately below.
+    // state is read off the material here, and the texture each shadow samples is rasterized at
+    // runtime from its owner's own pose.
     let state = definition.material_state();
-    match assets.texture_rgba(SHADOW_TEXTURE_PATH) {
-        Ok(texture) => Some(ShadowMaterial {
-            texture,
-            blend: state.blend,
-            shadow_rate,
-        }),
-        Err(error) => {
-            diagnostics.insert(format!(
-                "no shadows: sprite {SHADOW_TEXTURE_PATH:?}: {error}"
-            ));
-            None
-        }
-    }
+    Some(ShadowMaterial {
+        blend: state.blend,
+        shadow_rate,
+    })
 }
 
 /// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
@@ -1737,11 +1729,13 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// deterministic per level+phase and the second pass can never claim a hex the first pass already
 /// gave to somebody else (`oracle/KNOWN_DIVERGENCES.md`'s hex-occupancy entry).
 ///
-/// Only [`Section::People`] bodies are drawn: [`Section::Vehicles`] (`tech.txt` has no `animations`
-/// column at all -- there is no clip pool to resolve) and [`Section::Traders`] (no skin/species
-/// data exists for a trader identity, `spawn_runtime`'s own module doc) are counted and skipped,
-/// reported in [`PopulationAssembly::summary`]. A [`Section::People`] body whose skin/species/clip
-/// chain does not resolve is likewise skipped and diagnosed, never fails the level.
+/// [`Section::People`] and [`Section::Vehicles`] bodies are both drawn, by the same skinned-mesh
+/// path -- a car, drone or gate is a full skinned model with a seven-action clip set in the
+/// original too, only joined through `Scripts/species/vehicle.txt` instead of a `people.txt`
+/// `animations` column ([`resolve_vehicle_body`]). Only [`Section::Traders`] is skipped outright
+/// (no skin/species data exists for a trader identity, `spawn_runtime`'s own module doc). A body
+/// of either drawn section whose skin/species/clip chain does not resolve is skipped and
+/// diagnosed, never fails the level; the counts land in [`PopulationAssembly::summary`].
 ///
 /// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
@@ -1814,6 +1808,36 @@ fn load_population(
         }
     };
 
+    // M4 phase A: what a body holds decides which `species/*.txt` COLUMN its clips come from
+    // (`crate::logic::hold`). A table that will not load is diagnosed and replaced with an empty
+    // one rather than failing the level -- every body then resolves to
+    // `hold::EMPTY_HANDS_CLASS`, exactly the behavior this port had before the class existed.
+    let item_tables = match ItemTables::load(assets) {
+        Ok(tables) => tables,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "population: item tables unreadable ({error}); every body falls back to \
+                 {:?} animations",
+                hold::EMPTY_HANDS_CLASS
+            ));
+            ItemTables::default()
+        }
+    };
+    // A spawn table's `hands` cell names an `item_sets.txt` SET, never an item directly
+    // (`crate::logic::hold::hands_item_name`'s own doc measures this) -- without the sets no body
+    // resolves a weapon at all, so an unreadable file is diagnosed the same way.
+    let item_sets = match ItemSets::load(assets) {
+        Ok(sets) => sets,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "population: item_sets.txt unreadable ({error}); every body falls back to \
+                 {:?} animations",
+                hold::EMPTY_HANDS_CLASS
+            ));
+            ItemSets::default()
+        }
+    };
+
     let mut rng = Lehmer::new(level_population_seed(level_name));
     // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
     // campaign-phase pass never claims a hex the level-load sentinel pass already gave to
@@ -1858,20 +1882,39 @@ fn load_population(
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
-    // Keyed by `"<species_path>\0<Stance/WeaponClass/Action tag>"` (module doc's
-    // `idle_pool_cache_key`) so `Stay` and `Lazy` pools for the SAME species file are cached
-    // separately, even though they come from one parse of that file.
-    let mut idle_pool_cache: BTreeMap<String, Arc<[Arc<Clip>]>> = BTreeMap::new();
-    let mut clip_cache: BTreeMap<String, Arc<Clip>> = BTreeMap::new();
+    let mut clip_caches = ClipCaches {
+        pools: BTreeMap::new(),
+        clips: BTreeMap::new(),
+    };
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
+    // Which species-matrix column each body ended up in, for the load summary -- the one place
+    // the equipment-derived class is visible without a renderer attached.
+    let mut class_counts: BTreeMap<WeaponClass, usize> = BTreeMap::new();
 
+    let mut tech_drawn = 0usize;
     for placed in placed_bodies {
         match placed.section {
-            // `tech.txt` carries no `animations` column at all (module doc) -- there is no clip
-            // pool to resolve, so vehicles/robots never render as skinned bodies in this port yet.
+            // M4 phase 3: a `tech.txt` body is a full skinned model animated by the same
+            // seven-action mechanism a person is, only joined through `species/vehicle.txt`
+            // rather than through an `animations` column (`logic::people`'s module doc).
             Section::Vehicles => {
-                tech_skipped += 1;
+                if resolve_vehicle_body(
+                    assets,
+                    &units_shader,
+                    &people,
+                    &placed,
+                    &mut kinds,
+                    &mut kind_cache,
+                    &mut clip_caches,
+                    &mut rng,
+                    &mut characters,
+                    diagnostics,
+                ) {
+                    tech_drawn += 1;
+                } else {
+                    tech_skipped += 1;
+                }
                 continue;
             }
             // No skin/species table backs a trader identity (`spawn_runtime`'s own module doc).
@@ -1895,7 +1938,7 @@ fn load_population(
         let Some(kind) = resolve_character_kind(
             assets,
             &units_shader,
-            &person.skin,
+            &skin_logical_path(&person.skin),
             &mut kinds,
             &mut kind_cache,
             diagnostics,
@@ -1903,11 +1946,41 @@ fn load_population(
             people_skipped += 1;
             continue;
         };
+        // `sub_548020`: the item in this body's `hands` slot picks the species-matrix column AND
+        // the prop drawn in that hand -- both come off the ONE `hold::held_item` resolution
+        // (`logic::hold`'s module doc: the two halves are the same `sub_548020` call), so it runs
+        // once here instead of once per consumer. Bodies with empty hands (or an item whose
+        // `hold_type` selects nothing) stay in `Freehands`, which is what the whole population
+        // used to be hardcoded to -- `hold::weapon_class_of`'s own fallback, spelled out.
+        let held_item = hold::held_item(&item_sets, &item_tables, &placed);
+        let class = held_item
+            .as_ref()
+            .and_then(|item| item.class)
+            .unwrap_or(hold::EMPTY_HANDS_CLASS);
+        *class_counts.entry(class).or_default() += 1;
+        // M4 phase B: the prop is an ordinary character kind (same `.SKIN` reader, same
+        // `units.shader` materials, same dedup by normalized path), so 20 bodies carrying one
+        // weapon share ONE mesh/texture/index buffer. A prop whose skin does not resolve is
+        // diagnosed by `resolve_character_kind` and leaves the body empty-handed on screen rather
+        // than failing it.
+        let held_kind = held_item
+            .as_ref()
+            .and_then(|item| item.skin_logical.as_deref())
+            .and_then(|skin_logical| {
+                resolve_character_kind(
+                    assets,
+                    &units_shader,
+                    skin_logical,
+                    &mut kinds,
+                    &mut kind_cache,
+                    diagnostics,
+                )
+            });
         let Some(idle_pools) = resolve_idle_pools(
             assets,
             &person.animations,
-            &mut idle_pool_cache,
-            &mut clip_cache,
+            class,
+            &mut clip_caches,
             diagnostics,
         ) else {
             people_skipped += 1;
@@ -1921,15 +1994,32 @@ fn load_population(
             position: placed.position,
             facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
             rng_seed,
+            held_kind,
         });
     }
 
+    // How many bodies actually got a prop resolved into their hand (M4 phase B) -- the load
+    // summary's only visible handle on the feature without a framebuffer. Counted off the
+    // COMMITTED bodies, not incremented while resolving: a body whose clip pool fails to resolve
+    // after its prop did is skipped entirely, and must not show up here.
+    let held_drawn = characters
+        .iter()
+        .filter(|character| character.held_kind.is_some())
+        .count();
+
+    // In `WeaponClass::ALL` (shipped column) order, since `WeaponClass: Ord` follows it.
+    let classes: Vec<String> = class_counts
+        .iter()
+        .map(|(class, count)| format!("{class:?}={count}"))
+        .collect();
     let summary = format!(
-        "{} bodies ({} kinds), {tech_skipped} tech skipped, {trader_skipped} traders skipped, \
-         {people_skipped} people skipped, squad={} ({squad_landed} landed)",
+        "{} bodies ({} kinds), {held_drawn} armed, {tech_drawn} tech drawn, \
+         {tech_skipped} tech skipped, {trader_skipped} traders skipped, \
+         {people_skipped} people skipped, squad={} ({squad_landed} landed), classes[{}]",
         characters.len(),
         kinds.len(),
         squad.len(),
+        classes.join(" "),
     );
     PopulationAssembly {
         kinds,
@@ -1939,32 +2029,140 @@ fn load_population(
     }
 }
 
-/// Resolves (and caches, by normalized skin path) one [`CharacterKindInput`] for `skin_name`
-/// (`people.txt`'s `skin` column). Several bodies sharing a skin resolve to the SAME kind index --
-/// see `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry for why this dedup matters. `None` on any
-/// unresolved step (skin bytes missing, `.SKIN` parse/mesh-build failure); every step is
-/// diagnosed.
+/// Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],
+/// pushing it onto `characters`. `true` when the body was placed, `false` when any step of the
+/// join failed (every failure is diagnosed; none is fatal to the level).
+///
+/// The chain is the original's, from `sub_444980` (see `crate::logic::people`'s module doc for the
+/// disassembly this reads off):
+///
+/// ```text
+/// spawn row -> tech.txt[sys_name] -> .skin cell -> species/vehicle.txt["vehicle name"]
+///                                              -> ["Skin"]      -> animations/skins/vehicles/*.skin
+///                                              -> Stay / Lazy   -> animations/anims/vehicles/*.skel
+/// ```
+///
+/// The `.skin` cell is a KEY, never a filename -- resolving it as a filename picks a real but
+/// WRONG model for three shipped identities (`mini_bus`, `armored_vechicle`,
+/// `armored_vechicle_2`). What holds that down is
+/// `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names`, which
+/// compares the MESH a placed body was given against both candidate files;
+/// `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` only measures the trap
+/// in the data (it re-derives the join itself, so it cannot see this function at all -- it stayed
+/// green under a mutation that resolved the basename here).
+#[allow(clippy::too_many_arguments)]
+fn resolve_vehicle_body(
+    assets: &Assets,
+    units_shader: &ShaderFile,
+    people: &PeopleTables,
+    placed: &PlacedCharacter,
+    kinds: &mut Vec<CharacterKindInput>,
+    kind_cache: &mut BTreeMap<String, usize>,
+    clip_caches: &mut ClipCaches,
+    rng: &mut Lehmer,
+    characters: &mut Vec<PlacedCharacterInstance>,
+    diagnostics: &mut BTreeSet<String>,
+) -> bool {
+    let Some(tech) = people.tech.get(&placed.person) else {
+        // Defensive, same reasoning as [`load_population`]'s own `people.people` lookup:
+        // `populate` already checked this name against `people.tech` before placing the body.
+        diagnostics.insert(format!(
+            "population: record {}: {:?} vanished from tech.txt after placement",
+            placed.record, placed.person
+        ));
+        return false;
+    };
+    let Some(vehicle) = people.vehicle_of(tech) else {
+        diagnostics.insert(format!(
+            "population: tech {:?}: skin key {:?} is no `vehicle name` in \
+             Scripts/species/vehicle.txt or small_rat.txt",
+            tech.sys_name, tech.skin
+        ));
+        return false;
+    };
+    let Some(kind) = resolve_character_kind(
+        assets,
+        units_shader,
+        &vehicle_skin_logical_path(&vehicle.skin),
+        kinds,
+        kind_cache,
+        diagnostics,
+    ) else {
+        return false;
+    };
+    let Some(idle_pools) =
+        resolve_vehicle_idle_pools(assets, &tech.skin, vehicle, clip_caches, diagnostics)
+    else {
+        return false;
+    };
+    let rng_seed = rng.next_below(SEED_DRAW_RANGE);
+    // M4-review correction: a vehicle drawing no prop is a decision of THIS function, not a shape
+    // guaranteed by the data. Every `PlacedCharacter` carries all seven `ITEM_SLOTS` regardless of
+    // its section (`logic::spawn_runtime::ITEM_SLOTS`), so a spawn row CAN put an item in a tech
+    // body's `hands` -- no shipped one does (measured: all 194 tech bodies across the 31 shipped
+    // tables have every slot empty at phase 0), and `tech.txt` has no `hold_type`/`hold_model`
+    // wiring for one to be drawn with. So the answer stays `None`, but a modded table that arms a
+    // vehicle is now told its items are being ignored instead of being dropped in silence.
+    for slot in ignored_vehicle_item_slots(placed) {
+        diagnostics.insert(format!(
+            "population: tech {:?} (record {}): item slot {slot:?} is not drawn -- a tech.txt body \
+             has no prop path (no hold_type/hold_model columns exist for it)",
+            tech.sys_name, placed.record
+        ));
+    }
+    characters.push(PlacedCharacterInstance {
+        kind,
+        clip_pool: idle_pools.stay,
+        lazy_clip_pool: idle_pools.lazy,
+        position: placed.position,
+        facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
+        rng_seed,
+        held_kind: None,
+    });
+    true
+}
+
+/// The equipment slots a [`Section::Vehicles`] body carries something in -- i.e. exactly what
+/// [`resolve_vehicle_body`]'s `held_kind: None` throws away. Empty on every one of the 194 tech
+/// bodies the 31 shipped spawn tables place (measured at phase 0, both passes), which is why this
+/// costs nothing on real data and exists only so that a modded table arming a vehicle produces a
+/// diagnostic rather than silence.
+fn ignored_vehicle_item_slots(placed: &PlacedCharacter) -> Vec<&'static str> {
+    placed
+        .items
+        .iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(slot, _)| *slot)
+        .collect()
+}
+
+/// Resolves (and caches, by normalized skin path) one [`CharacterKindInput`] for an already-built
+/// logical `.SKIN` path. Callers pick the prefix: [`skin_logical_path`] for a `people.txt` body,
+/// [`vehicle_skin_logical_path`] for a `tech.txt` one -- the engine keeps those two trees strictly
+/// apart (see [`vehicle_skin_logical_path`]'s own doc for the four prefix globals and which
+/// loader uses which). Several bodies sharing a skin resolve to the SAME kind index -- see
+/// `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry for why this dedup matters. `None` on any unresolved
+/// step (skin bytes missing, `.SKIN` parse/mesh-build failure); every step is diagnosed.
 fn resolve_character_kind(
     assets: &Assets,
     units_shader: &ShaderFile,
-    skin_name: &str,
+    skin_logical: &str,
     kinds: &mut Vec<CharacterKindInput>,
     cache: &mut BTreeMap<String, usize>,
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<usize> {
-    let skin_logical = skin_logical_path(skin_name);
     let cache_key = skin_logical.to_lowercase();
     if let Some(&index) = cache.get(&cache_key) {
         return Some(index);
     }
-    let skin_bytes = match assets.asset_bytes(&skin_logical) {
+    let skin_bytes = match assets.asset_bytes(skin_logical) {
         Ok(bytes) => bytes,
         Err(error) => {
             diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
             return None;
         }
     };
-    let skin = match Skin::parse(&skin_logical, &skin_bytes) {
+    let skin = match Skin::parse(skin_logical, &skin_bytes) {
         Ok(skin) => skin,
         Err(error) => {
             diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
@@ -2030,18 +2228,29 @@ fn resolve_character_kind(
 /// Both idle pools one placed body needs (M4.9, `crate::level::skin_pass`'s module doc's "Idle
 /// dispatch" section): the default `Action::Stay` pool and the occasional `Action::Lazy` fidget
 /// `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into.
+/// The two caches [`resolve_idle_pools`] and [`resolve_action_pool`] thread through the whole
+/// population loop: resolved clip POOLS keyed by `"<species path>\0<class>\0<action>"`, and the
+/// individual `Clip`s those pools are made of keyed by normalized clip path (a clip named by
+/// several species files, or by two cells of the SAME file, loads once). Bundled into one struct
+/// rather than passed as two parameters purely to keep the call sites' arity readable.
+struct ClipCaches {
+    pools: BTreeMap<String, Arc<[Arc<Clip>]>>,
+    clips: BTreeMap<String, Arc<Clip>>,
+}
+
 struct IdlePools {
     stay: Arc<[Arc<Clip>]>,
     /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
     lazy: Arc<[Arc<Clip>]>,
 }
 
-/// Resolves (and caches, by normalized species path + action) both idle pools for `species_path`
-/// (`people.txt`'s `animations` column): `Species::clips(SimpleStand, Freehands, Stay)` and
-/// `..Lazy)`, individually cached by normalized clip path too (a clip referenced by several
-/// species files, or by both actions of the SAME file, loads once). `TODO(M5)`: the weapon class
-/// is always [`WeaponClass::Freehands`] -- no equipment-derived resolution exists yet, see
-/// `oracle/KNOWN_DIVERGENCES.md`.
+/// Resolves (and caches, by normalized species path + weapon class + action) both idle pools for
+/// `species_path` (`people.txt`'s `animations` column): `Species::clips(SimpleStand, class, Stay)`
+/// and `..Lazy)`, individually cached by normalized clip path too (a clip referenced by several
+/// species files, or by both actions of the SAME file, loads once).
+///
+/// `class` is the column [`crate::logic::hold::weapon_class_of`] derived from what the body is
+/// holding (M4 phase A) -- it used to be hardcoded to [`WeaponClass::Freehands`] here.
 ///
 /// A species whose `Stay` cell is blank in the data (`Species::clips` returns empty -- the module
 /// doc's `-` marker) falls back to its OWN `Lazy` pool for `Stay` too (diagnosed, not silent) --
@@ -2053,8 +2262,8 @@ struct IdlePools {
 fn resolve_idle_pools(
     assets: &Assets,
     species_path: &str,
-    pool_cache: &mut BTreeMap<String, Arc<[Arc<Clip>]>>,
-    clip_cache: &mut BTreeMap<String, Arc<Clip>>,
+    class: WeaponClass,
+    caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<IdlePools> {
     let species_bytes = match assets.asset_bytes(species_path) {
@@ -2075,24 +2284,24 @@ fn resolve_idle_pools(
         assets,
         species_path,
         &species,
+        class,
         Action::Lazy,
-        pool_cache,
-        clip_cache,
+        caches,
         diagnostics,
     );
     let stay_own = resolve_action_pool(
         assets,
         species_path,
         &species,
+        class,
         Action::Stay,
-        pool_cache,
-        clip_cache,
+        caches,
         diagnostics,
     );
     let stay = if stay_own.is_empty() {
         if !lazy.is_empty() {
             diagnostics.insert(format!(
-                "population: species {species_path:?}: SimpleStand/Freehands/Stay cell is empty, \
+                "population: species {species_path:?}: SimpleStand/{class:?}/Stay cell is empty, \
                  falling back to its Lazy pool as the default idle action too"
             ));
         }
@@ -2102,7 +2311,7 @@ fn resolve_idle_pools(
     };
     if stay.is_empty() {
         diagnostics.insert(format!(
-            "population: species {species_path:?}: neither its SimpleStand/Freehands/Stay nor \
+            "population: species {species_path:?}: neither its SimpleStand/{class:?}/Stay nor \
              Lazy cell resolved any clip"
         ));
         return None;
@@ -2110,29 +2319,128 @@ fn resolve_idle_pools(
     Some(IdlePools { stay, lazy })
 }
 
-/// Resolves (and caches, by normalized species path + `action`) one `(SimpleStand, Freehands,
-/// action)` cell's clip pool -- shared by [`resolve_idle_pools`]'s `Stay` and `Lazy` fetches. May
-/// return an empty pool (the cell reads `-`/blank in the data, or every named clip individually
-/// failed to load); the caller decides what an empty result means for that action.
+/// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
+/// class, action)` cell's clip pool -- shared by [`resolve_idle_pools`]'s `Stay` and `Lazy`
+/// fetches. May return an empty pool (the cell reads `-`/blank in the data, or every named clip
+/// individually failed to load); the caller decides what an empty result means for that action.
+///
+/// `class` is part of the cache key, not just the lookup: the same species file feeds a
+/// rifle-carrying body and a bare-handed one on the same level, and they must not share a pool.
 fn resolve_action_pool(
     assets: &Assets,
     species_path: &str,
     species: &Species,
+    class: WeaponClass,
     action: Action,
-    pool_cache: &mut BTreeMap<String, Arc<[Arc<Clip>]>>,
-    clip_cache: &mut BTreeMap<String, Arc<Clip>>,
+    caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
 ) -> Arc<[Arc<Clip>]> {
-    let cache_key = format!("{}\0{action:?}", species_path.to_lowercase());
-    if let Some(pool) = pool_cache.get(&cache_key) {
+    resolve_clip_pool(
+        assets,
+        format!("{}\0{class:?}\0{action:?}", species_path.to_lowercase()),
+        species.clips(Stance::SimpleStand, class, action),
+        clip_logical_path,
+        caches,
+        diagnostics,
+    )
+}
+
+/// Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the
+/// same `Stay`-empty -> `Lazy` fallback [`resolve_idle_pools`] applies to people (M4.9). A vehicle
+/// row has no weapon-class dimension at all (`VehicleAnim`'s own doc), so unlike the bipedal
+/// resolver this one takes no [`WeaponClass`] and reads the action columns directly.
+///
+/// `None` only when neither cell resolves a single playable clip. A clip that individually fails
+/// to load is dropped and diagnosed, never fatal to the row -- that is what `sub_447200` does:
+/// it splits the cell on `", .;\t"` ([`crate::model::species`]'s `CLIP_CELL_DELIMITERS`, where the
+/// splitting half of this now lives), skips any token whose first byte is `-`, loads each
+/// remaining one, and increments its clip counter ONLY when the resource handle came back non-null
+/// -- stopping at nine loaded clips ([`MAX_CLIPS_PER_CELL`]). So a `.SKEL` the data names but the
+/// tree never shipped simply leaves the vehicle with one clip fewer.
+///
+/// **Corrected in the M4 review:** this paragraph used to describe the original's tokenizer while
+/// the port split on `,` alone, ignored the `-` prefix rule (it dropped only a token that WAS `-`)
+/// and had no bound at all. All three now match, and the first of them was not cosmetic -- see
+/// [`crate::model::species::parse_cell`] for the four shipped cells it was silently mangling.
+fn resolve_vehicle_idle_pools(
+    assets: &Assets,
+    tech_skin: &str,
+    vehicle: &VehicleAnim,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<IdlePools> {
+    let pool = |action: Action, clips: &[String], caches: &mut ClipCaches, diagnostics: &mut _| {
+        resolve_clip_pool(
+            assets,
+            format!("vehicle\0{}\0{action:?}", vehicle.name.to_lowercase()),
+            clips,
+            vehicle_clip_logical_path,
+            caches,
+            diagnostics,
+        )
+    };
+    let lazy = pool(Action::Lazy, &vehicle.lazy, caches, diagnostics);
+    let stay_own = pool(Action::Stay, &vehicle.stay, caches, diagnostics);
+    let stay = if stay_own.is_empty() {
+        if !lazy.is_empty() {
+            diagnostics.insert(format!(
+                "population: vehicle {tech_skin:?}: Stay cell is empty, falling back to its Lazy \
+                 pool as the default idle action too"
+            ));
+        }
+        Arc::clone(&lazy)
+    } else {
+        stay_own
+    };
+    if stay.is_empty() {
+        diagnostics.insert(format!(
+            "population: vehicle {tech_skin:?}: neither its Stay nor its Lazy cell resolved any \
+             clip"
+        ));
+        return None;
+    }
+    Some(IdlePools { stay, lazy })
+}
+
+/// How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders
+/// (`sub_446FC0` for a bipedal `species/*.txt` cell, `sub_447200` for a `vehicle.txt` action cell)
+/// end their tokenizer loop on `while (next != -1 && v4 < 9)`, where `v4` counts only the tokens
+/// whose resource handle came back NON-NULL -- so the bound is nine LOADED clips, not nine tokens,
+/// and a token that fails to load costs the cell nothing. Read off the decompilation of both
+/// functions, not inferred.
+///
+/// Inert on the shipped corpus (measured: the widest cell anywhere is 8 clips in a bipedal file
+/// and 6 in a vehicle row), so this is faithfulness, not behaviour -- but it is the difference
+/// between reproducing the original's array bound and hoping no data ever reaches it.
+const MAX_CLIPS_PER_CELL: usize = 9;
+
+/// The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip
+/// `references` names under `logical_path`'s prefix, caching the pool under `cache_key` and each
+/// individual clip under its own normalized path (a clip named by two cells, or by a species file
+/// and a vehicle row, loads once). A clip that fails to read or parse is diagnosed and skipped --
+/// see [`resolve_vehicle_idle_pools`] for the `sub_447200` behaviour this reproduces -- and the
+/// pool stops growing at [`MAX_CLIPS_PER_CELL`] successfully loaded clips, exactly where the
+/// original's own loop stops.
+fn resolve_clip_pool(
+    assets: &Assets,
+    cache_key: String,
+    references: &[String],
+    logical_path: fn(&str) -> String,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> Arc<[Arc<Clip>]> {
+    if let Some(pool) = caches.pools.get(&cache_key) {
         return Arc::clone(pool);
     }
-    let references = species.clips(Stance::SimpleStand, WeaponClass::Freehands, action);
     let mut clips = Vec::with_capacity(references.len());
     for reference in references {
-        let clip_logical = clip_logical_path(reference);
+        // `v4 < 9`: the original stops consuming tokens once nine of them have LOADED.
+        if clips.len() == MAX_CLIPS_PER_CELL {
+            break;
+        }
+        let clip_logical = logical_path(reference);
         let clip_key = clip_logical.to_lowercase();
-        if let Some(existing) = clip_cache.get(&clip_key) {
+        if let Some(existing) = caches.clips.get(&clip_key) {
             clips.push(Arc::clone(existing));
             continue;
         }
@@ -2151,11 +2459,11 @@ fn resolve_action_pool(
             }
         };
         let clip = Arc::new(Clip::from_skel(skel));
-        clip_cache.insert(clip_key, Arc::clone(&clip));
+        caches.clips.insert(clip_key, Arc::clone(&clip));
         clips.push(clip);
     }
     let pool: Arc<[Arc<Clip>]> = Arc::from(clips);
-    pool_cache.insert(cache_key, Arc::clone(&pool));
+    caches.pools.insert(cache_key, Arc::clone(&pool));
     pool
 }
 
@@ -3244,6 +3552,122 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             positions.contains(&grid.hexes[1].center),
             "the squad member must land on the crossing patch's remaining free hex (hex 1)"
+        );
+    }
+
+    /// A `tech.txt` body never draws a prop -- but that is this port's decision, not something the
+    /// data shape prevents: `PlacedCharacter` carries all seven equipment slots whatever section it
+    /// came from. No shipped table arms a vehicle (measured: 0 of 194 tech bodies), so the only way
+    /// to check the branch is to build such a body by hand, exactly as a mod could.
+    ///
+    /// Mutation this catches: dropping the `ignored_vehicle_item_slots` diagnostic (back to
+    /// silently ignoring the items), or having it report nothing.
+    #[test]
+    fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+        let people = PeopleTables::load(&assets).expect("people.txt + tech.txt");
+        let shader_bytes = assets
+            .environment_shader_bytes(UNITS_SHADER_PATH)
+            .expect("units.shader");
+        let units_shader = ShaderFile::parse_bytes(&shader_bytes).expect("units.shader parses");
+        // A real shipped tech identity (`h_house` places two of these), handed the loadout a
+        // modded spawn row could give it.
+        let placed = PlacedCharacter {
+            person: "armored_vechicle".to_owned(),
+            section: Section::Vehicles,
+            hex: 0,
+            position: [1.0, 2.0, 3.0],
+            facing: 3.0,
+            team: "army".to_owned(),
+            label: "lbl".to_owned(),
+            record: 7,
+            items: vec![
+                ("hands", vec!["pistol_9mm".to_owned()]),
+                ("body", Vec::new()),
+            ],
+        };
+        let mut kinds = Vec::new();
+        let mut kind_cache = BTreeMap::new();
+        let mut clip_caches = ClipCaches {
+            pools: BTreeMap::new(),
+            clips: BTreeMap::new(),
+        };
+        let mut rng = Lehmer::new(1);
+        let mut characters = Vec::new();
+        let mut diagnostics = BTreeSet::new();
+        let drawn = resolve_vehicle_body(
+            &assets,
+            &units_shader,
+            &people,
+            &placed,
+            &mut kinds,
+            &mut kind_cache,
+            &mut clip_caches,
+            &mut rng,
+            &mut characters,
+            &mut diagnostics,
+        );
+        assert!(drawn, "the body itself must still render: {diagnostics:?}");
+        assert_eq!(characters.len(), 1);
+        assert_eq!(
+            characters[0].held_kind, None,
+            "a tech body has no prop path at all, armed or not"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|line| line.contains("armored_vechicle")
+                    && line.contains("\"hands\"")
+                    && line.contains("not drawn")),
+            "the ignored `hands` item must be diagnosed, not silently dropped: {diagnostics:?}"
+        );
+        assert_eq!(
+            ignored_vehicle_item_slots(&placed),
+            ["hands"],
+            "only the slots that actually carry something are reported"
+        );
+    }
+
+    /// `sub_446FC0`/`sub_447200` stop consuming a clip cell after NINE clips have loaded
+    /// (`while (… && v4 < 9)`, `v4` counting only non-null resource handles) --
+    /// [`MAX_CLIPS_PER_CELL`]. No shipped cell is that wide (the widest is 8), so the only way to
+    /// exercise the bound is to hand the resolver a cell that is: twelve references to one REAL
+    /// shipped clip, which the per-clip cache makes twelve distinct pool entries, not one.
+    #[test]
+    fn a_clip_cell_stops_at_nine_loaded_clips() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+        let references: Vec<String> = std::iter::repeat_n("f_st_stay_01".to_owned(), 12).collect();
+        let mut caches = ClipCaches {
+            pools: BTreeMap::new(),
+            clips: BTreeMap::new(),
+        };
+        let mut diagnostics = BTreeSet::new();
+        let pool = resolve_clip_pool(
+            &assets,
+            "test\0cap".to_owned(),
+            &references,
+            clip_logical_path,
+            &mut caches,
+            &mut diagnostics,
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "f_st_stay_01 is a real shipped clip: {diagnostics:?}"
+        );
+        assert_eq!(
+            pool.len(),
+            MAX_CLIPS_PER_CELL,
+            "a 12-clip cell must yield the original's nine, not all twelve"
         );
     }
 

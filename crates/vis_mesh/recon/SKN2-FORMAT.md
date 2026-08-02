@@ -10,9 +10,26 @@
 > `.SKIN`; `vis_mesh.dll` has no `SKN2`/`.skin` string; `kdgame.exe` owns `SKN2`/`SKEL`/`.skin`/`.skel`).
 > kdgame parses them and converts to `MASCEV04` before feeding `vis_mesh` via `MeshMgr::embedMesh`.
 >
-> **This note is PRESERVED here** — produced during `vis_mesh` recon — **for the FUTURE `kdgame` port**,
-> where the `.SKIN`/`.SKEL` → `MASCEV04` converter (and the `SKN2`/`SKEL` parsers) will live. **Do not
+> **This note is PRESERVED here** — produced during `vis_mesh` recon — **for the `kdgame` port**,
+> where the `.SKIN`/`.SKEL` → `MASCEV04` converter (and the `SKN2`/`SKEL` parsers) live. **Do not
 > delete it.** It is deliberately out of scope for the `vis_mesh` crate itself.
+>
+> **Status, M4 (2026-08-01): the converter now exists.** `kdgame::model::skn2` reads this format,
+> `kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` converts a POSED skin into `vis_mesh`'s model, and
+> `vis_mesh::mesh::Mesh::to_masce` (`crates/vis_mesh/src/masce.rs`) serializes it. The result is
+> accepted by the ORIGINAL `vis_mesh.dll` and traces identically to our port
+> (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md` §5). All **540** `SKN2`-magic files convert
+> (1 107 pieces, 1 122 778 vertices, 1 679 229 triangles — `crates/kdgame/tests/model_skn2_masce.rs`).
+> **Re-measuring the layout below against the whole corpus during that work found NO discrepancy**
+> with this document: an independent byte-follower using exactly these offsets consumed all 540
+> `SKN2` files and reproduced the vertex total to the unit.
+>
+> One thing this document does NOT say, and that the conversion had to decide: a `MASCEV04` mesh
+> binds each `[Vis.Shape]` to exactly ONE `[Vis.Node]`, but **26.4% of `SKN2` vertices are influenced
+> by more than one bone** (245 827 by two, 37 200 by three, 9 452 by four, 3 857 by five, out of
+> 1 122 778; 263 of the 540 files contain at least one). A skinned `.SKIN` therefore cannot be
+> converted into a `MASCEV04` skeleton at all — the conversion bakes one concrete pose. See
+> `SkinMesh::to_vis_mesh`'s doc.
 
 # `SKN2` `.SKIN` on-disk format — PINNED (idalib + byte-validated)
 

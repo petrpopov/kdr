@@ -10,6 +10,7 @@
 
 pub mod anim;
 pub mod geometry;
+pub mod masce;
 pub mod mesh;
 pub mod mgr;
 pub mod piece;
