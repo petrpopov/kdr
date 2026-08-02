@@ -2,7 +2,10 @@
 //!
 //! Almost every subsystem of the original is an interpreter of its own table, so M3 starts here:
 //! the readers for `Scripts/Logic/*.txt`, the tactical `.grid` files and the level graph. Nothing
-//! in this module renders or simulates — it turns shipped data into typed values.
+//! in this module renders or simulates — most of it turns shipped data into typed values as-is;
+//! [`hex`] is the one exception, deriving neighbour/passability/world-coordinate facts from a parsed
+//! [`grid::Grid`] and, via [`hex::seal_solid_hexes`]/[`hex::SealedGrid`], mutating one to match the
+//! loader's own post-load normalization pass.
 
 pub mod grid;
 pub mod hex;

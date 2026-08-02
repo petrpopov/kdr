@@ -6,7 +6,7 @@
 //! says" with "what the loader derives from it" in one file would make a future diff ambiguous
 //! about which stage disagreed.
 //!
-//! # The two thresholds
+//! # The two thresholds, and why an edge cost is a flag, not a scale
 //!
 //! The corpus's edge costs run `0..=100`; **`0` is free passage, `100` is a wall** — the opposite of
 //! what this crate's own [`super::grid`] doc comment and `docs/inventory-game-data.md` used to claim
@@ -17,9 +17,27 @@
 //!   right now" (`sub_55C3F0`, `sub_55AC80`; the x86 literal is `0x50`, i.e. decimal 80, in a
 //!   *signed* `cmp …, 50h; jge reject`).
 //! * **[`SEAL_SOLID_THRESHOLD`] = 50**, checked exactly once, by the loader, to decide whether a hex
-//!   is "solid" at all (`sub_43A950`) — see [`seal_solid_hexes`]. Roughly 1500 hexes in the shipped
-//!   corpus carry an edge in `50..80`, so the two rules genuinely disagree on those edges; this is
-//!   not a typo repeated twice.
+//!   is "solid" at all (`sub_43A950`) — see [`seal_solid_hexes`]. **1,052 hexes / 1,820 edges** in the
+//!   shipped corpus carry a value in `50..80` (measured directly, not "roughly" — see
+//!   `logic_hex.rs`'s corpus gate), so the two rules genuinely disagree on those edges; this is not a
+//!   typo repeated twice.
+//!
+//! **A cost is a boolean, not a graded scale, and this module deliberately has no `edge_cost()` that
+//! returns the raw number.** 12% of the corpus's edges sit in `1..99`, which looks like a movement
+//! penalty an incremental-cost pathfinder should weigh — but the disassembly shows the ONLY operation
+//! ever performed on this field is the threshold compare above; the wave search itself
+//! (`sub_55A080`) advances every step by a flat `nd = dist + 1`, unconditionally. Whatever gradient
+//! the level editor recorded, the shipped engine throws away at runtime. A future pathfinder
+//! (M5.2) must reproduce that — a graded cost would "fix" data the original never honoured, and
+//! would silently diverge from every faithful replay this port is trying to build. If a future
+//! session is tempted to add `edge_cost()` for a "smarter" pathfinder, this paragraph is why not to.
+//!
+//! **Passability looks at the LEAVING hex only, never an AND of both sides.** [`edge_passable`]
+//! reads `hex.costs[dir]`, nothing about the hex `dir` leads to — matching `sub_55C3F0`'s own single
+//! read. After [`seal_solid_hexes`], roughly 0.19% of edges (≈1,600 of 837,640, this module's own
+//! measurement) still disagree with their return edge on the neighbour's side. That is not a bug to
+//! chase: the shipped data really does encode one-way edges (an editor placing a one-directional
+//! drop, say), and treating passability as symmetric would silently remove them.
 //!
 //! # Six directions (`dword_703FB0` @ `0x703FB0`)
 //!
@@ -28,22 +46,27 @@
 //! (odd rows are shifted `+0.5` in world X — see [`hex_to_world`]), so a neighbour's `(dx, dy)`
 //! depends on whether the CURRENT hex sits on an even or odd row, even though the `costs` array
 //! itself only ever has 6 slots addressed by the raw `dir`. The opposite of direction `d` is always
-//! `(d + 3) % 6` ([`opposite`]) — this table is read directly out of the PE image
-//! (`dword_703FB0`), not inferred, so it is trusted over any consistency measurement below.
+//! `(d + 3) % 6` ([`opposite`]).
 //!
-//! A recon agent independently cross-checked it with a full corpus consistency scan
-//! (`blocked(costs[d] @ P) == blocked(costs[(d+3)%6] @ neighbour(P, d))`), reporting 97.13%
-//! corpus-wide with 22/31 maps at exactly 100% and a next-best candidate layout of only 83.85% —
-//! strong evidence this table (not some rotation/reflection of it) is the right one. **This port
-//! could not reproduce that number on the RAW parsed grids** (own measurement: ~88.9% overall, every
-//! map between 80% and 94%, nowhere near 22 maps at 100%) — but running the identical check AFTER
-//! [`seal_solid_hexes`] lands at 99.81% corpus-wide (836,042 / 837,640 edges) with every map at 98%
-//! or better, which is the shape the recon figure describes even if the exact percentage and the
-//! four named maps (`energy`/`factory`/`Freezone`/`lift`) don't line up digit-for-digit (this port's
-//! own worst map post-seal is `final` at 98.14%, not one of those four). The likely explanation:
-//! sealing is the step actually meant to produce this pairwise agreement, and the recon check ran
-//! post-seal without saying so. `logic_hex.rs`'s corpus gate asserts this port's own sealed-grid
-//! numbers, not the raw recon figure, since only the former is reproducible from this crate's code.
+//! **This table is read directly out of the PE image, byte for byte** — confirmed independently by a
+//! second reviewer extracting `dword_703FB0` straight from the binary and comparing it to
+//! [`NEIGHBOUR_OFFSETS`] below: exact match. It is also corroborated by data: interpreting the file
+//! x-major (as [`super::grid::Grid::index`] does) and reading every hex centre back through
+//! [`hex_to_world`]/[`world_to_hex_coords`] recovers 142,325 of 142,333 real centres (row-major would
+//! instead MISS 142,154 of them) — see `logic_hex.rs`'s corpus gate.
+//!
+//! A recon agent additionally tried to cross-check the direction table with a full corpus
+//! self-consistency scan (`blocked(costs[d] @ P) == blocked(costs[(d+3)%6] @ neighbour(P, d))`),
+//! reporting 97.13% agreement corpus-wide with 22/31 maps at exactly 100%. **This port could not
+//! reproduce that figure under any interpretation tried**: raw data gives ~88.9% (every map between
+//! 80% and 94%); after [`seal_solid_hexes`] (in this module's now-sequential, loader-faithful form)
+//! it gives 99.81% with 11/31 maps at exactly 100%, not 22; alternate thresholds (50, 100, exact
+//! equality, "cost > 0") on raw data give 88.9%, 88.9%, 85.2%, 92.4% respectively; even swapping row
+//! parity gives 86.7%, not the recon note's claimed "next-best candidate" of 83.85%. None of these
+//! land anywhere near 97.13%/22-of-31. The recon check's own methodology was never written down in
+//! enough detail to reproduce, so **that number is carried here as an unverifiable historical claim,
+//! not as evidence** — the table's correctness rests entirely on the byte-identical PE read and the
+//! 142,325-centre corpus match above, both independently reproducible from this crate's own code.
 //!
 //! # World↔hex (`sub_40E9F0`, `0x40E9F0`)
 //!
@@ -57,6 +80,17 @@
 //! `spaceport_temp.grid`, where the SOURCE DATA is off-grid (hex `(8, 25)`'s file centre is
 //! `(5.5, 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an integer row) — data corruption in
 //! that one map, not a formula bug. See `logic_hex.rs`'s corpus gate for the exact reproduction.
+//!
+//! **Domain: `wx >= -0.5`.** [`world_to_hex_coords`] computes `fx = 0.5 + wx` and then reads
+//! `fx.fract()` inside both diagonal-zone branches; `f32::fract`'s sign follows its input, so once
+//! `fx` goes negative (`wx < -0.5`) the two branches read the WRONG side of their own edge test and
+//! the answer becomes unreliable (demonstrated in this module's own tests: a `0.02`-wide step across
+//! `wx = -0.5` jumps the answer a whole column, something no `0.02` step anywhere inside the domain
+//! ever does). Harmless today — every shipped grid's coordinates are `>= 0`, and
+//! [`Grid::world_to_hex`] returns `None` for anything outside the grid's own bounds regardless — but
+//! [`world_to_hex_coords`] is public and "raw", and a future mouse-picking caller (M5.4) WILL hand it
+//! points that miss the map. Callers outside the documented domain get an answer, just not
+//! necessarily the right one.
 use super::grid::{Grid, Hex, EDGES};
 
 /// A step across an edge is blocked once its cost reaches this many "points": `sub_55C3F0` and
@@ -68,6 +102,10 @@ pub const MOVE_BLOCK_THRESHOLD: i32 = 80;
 /// ([`seal_solid_hexes`]) — deliberately lower than [`MOVE_BLOCK_THRESHOLD`], see the module doc.
 pub const SEAL_SOLID_THRESHOLD: i32 = 50;
 
+/// The value [`seal_solid_hexes`] writes into a sealed return edge — `sub_532750`'s own literal,
+/// the same "wall" value the shipped data itself uses (see the module doc's `0`/`100` note).
+const SEALED_COST: i32 = 100;
+
 /// Six neighbour `(dx, dy)` offsets, indexed `[y & 1][dir]` — `dword_703FB0` read out of the PE
 /// image. Row 0 is an even `y`, row 1 an odd one; `dir` is the same index the `costs` array uses.
 /// See the module doc for the odd-r layout this encodes and the corpus check that confirms it.
@@ -78,20 +116,20 @@ const NEIGHBOUR_OFFSETS: [[(i32, i32); EDGES]; 2] = [
     [(1, 0), (1, 1), (0, 1), (-1, 0), (0, -1), (1, -1)],
 ];
 
-/// World-space step of one hex along a column: `HexSize` never enters any of the shipped formulas
-/// (it is `1.0` on every one of the 31 grids, and `sub_40E9F0`/the loader's own placement code do
-/// not reference it at all), so this is a bare literal, not `hex_size * something`.
-pub const HEX_STEP_X: f32 = 1.0;
 /// World-space step of one hex along a row: `sqrt(3)/2`, measured directly off the corpus (every
-/// row is exactly this far from the next).
+/// row is exactly this far from the next). `HexSize` never enters any of the shipped formulas (it is
+/// `1.0` on every one of the 31 grids, and `sub_40E9F0`/the loader's own placement code do not
+/// reference it at all), so this — and the bare `1.0` column step in [`hex_to_world`] — are literals,
+/// not `hex_size * something`.
 pub const HEX_STEP_Y: f32 = 0.866_025_4;
 
 /// `sub_40E9F0`'s own constants (all hardcoded literals in the binary, `HexSize` plays no part):
-/// `R = 1/sqrt(3)`, `HR = R/2`, `RP = HR + R` (which is exactly [`HEX_STEP_Y`]), `DP = 2*RP`,
+/// `R = 1/sqrt(3)`, `HR = R/2`, `RP = HR + R` — which is [`HEX_STEP_Y`] exactly, tied to it by
+/// definition below rather than left as a second literal that happens to agree — `DP = 2*RP`,
 /// `IDP = 1/DP`.
 const R: f32 = 0.577_350_26;
 const HR: f32 = 0.5 * R;
-const RP: f32 = HR + R;
+const RP: f32 = HEX_STEP_Y;
 const DP: f32 = 2.0 * RP;
 const IDP: f32 = 1.0 / DP;
 
@@ -116,13 +154,14 @@ pub fn neighbour(x: usize, y: usize, dir: usize) -> Option<(usize, usize)> {
 
 /// Whether `hex` can be LEFT across edge `dir` right now — [`MOVE_BLOCK_THRESHOLD`], the runtime
 /// rule. `dir % 6` so an out-of-range direction wraps rather than panics, matching [`neighbour`].
+/// Reads only `hex`'s own side of the edge — see the module doc's note on one-way edges.
 #[must_use]
 pub fn edge_passable(hex: &Hex, dir: usize) -> bool {
     hex.costs[dir % EDGES] < MOVE_BLOCK_THRESHOLD
 }
 
-/// Whether every one of `hex`'s six edges is `>= `[`SEAL_SOLID_THRESHOLD`] — `sub_43A950`'s "solid"
-/// predicate, the load-time rule [`seal_solid_hexes`] applies.
+/// Whether every one of `hex`'s six edges is at least [`SEAL_SOLID_THRESHOLD`] — `sub_43A950`'s
+/// "solid" predicate, the load-time rule [`seal_solid_hexes`] applies.
 #[must_use]
 pub fn hex_is_solid(hex: &Hex) -> bool {
     hex.costs.iter().all(|&cost| cost >= SEAL_SOLID_THRESHOLD)
@@ -134,14 +173,15 @@ pub fn hex_is_solid(hex: &Hex) -> bool {
 /// than reading [`Hex::center`] back out of an already-parsed [`Grid`].
 #[must_use]
 pub fn hex_to_world(x: usize, y: usize, z: f32) -> [f32; 3] {
-    let odd_row = (y & 1) as u32 as f32 * 0.5;
-    [x as f32 + odd_row, y as f32 * HEX_STEP_Y, z]
+    let odd_row_shift = if y & 1 == 1 { 0.5 } else { 0.0 };
+    [x as f32 + odd_row_shift, y as f32 * HEX_STEP_Y, z]
 }
 
 /// `sub_40E9F0`: the RAW grid coordinates world point `(wx, wy)` falls in — not bounds-checked
 /// against any particular grid's `width`/`height` at all, so the result can be negative or past a
 /// real map's edge; see the module doc for the open `fract`-vs-`modf` risk this carries forward from
-/// Hex-Rays. [`Grid::world_to_hex`] is the bounds-checked, indexed form built on top of this.
+/// Hex-Rays, and for the `wx >= -0.5` domain this function is only known-good over.
+/// [`Grid::world_to_hex`] is the bounds-checked, indexed form built on top of this.
 #[must_use]
 pub fn world_to_hex_coords(wx: f32, wy: f32) -> (i32, i32) {
     let t = R + wy;
@@ -183,36 +223,88 @@ pub fn world_to_hex_coords(wx: f32, wy: f32) -> (i32, i32) {
 }
 
 /// Reproduces `sub_532750`'s post-load pass (Hex-Rays pseudocode, lines ~601–640; **not verified
-/// against the disassembly**). For every hex where [`hex_is_solid`] holds, the original writes `100`
-/// into the return edge — `(d + 3) % 6`, i.e. [`opposite`] — of each of that hex's six neighbours,
-/// sealing every entrance INTO the solid hex from outside even when a neighbour's own recorded cost
-/// into it was lower.
+/// against the disassembly**). For every hex where [`hex_is_solid`] holds, the original writes
+/// [`SEALED_COST`] into the return edge — `(d + 3) % 6`, i.e. [`opposite`] — of each of that hex's
+/// six neighbours, sealing every entrance INTO the solid hex from outside even when a neighbour's own
+/// recorded cost into it was lower.
 ///
-/// **Deliberately NOT applied by [`Grid::parse`].** The parser's own tests, and any future oracle
-/// capture, are written against the file's raw contents; folding this derived step into `parse`
-/// would make "does the reader disagree with the file, or does the file disagree with what the
-/// loader derives from it" ambiguous to a future diff. Call this once, explicitly, wherever
-/// loader-equivalent data is actually needed (pathfinding).
+/// **Traversal order is part of the behaviour, not an implementation detail — this is a single
+/// SEQUENTIAL pass over the live array, not a two-phase snapshot-then-apply.** The original's outer
+/// loop walks `x`, inner loop walks `y` (`v13[1]`/`v13[2]` in the Hex-Rays pseudocode), and its
+/// "is this hex solid" predicate (`sub_43A950`) reads costs directly out of the same array earlier
+/// iterations have already written into. Because [`super::grid::Grid::index`] already stores the
+/// file x-major (`n = x*height + y`), walking file index `0..len` in order performs exactly that
+/// external-x/internal-y traversal, so this function does not need to reconstruct `x`/`y` loops by
+/// hand — it just must NOT collect the "solid" set up front before mutating, or it silently drops a
+/// real cascade: a hex that is only "solid" BECAUSE an earlier hex in traversal order already sealed
+/// one of its edges to `100` still seals ITS OWN neighbours in turn, same as the original. Measured
+/// on the shipped corpus: this cascade changes the result on exactly 9 hexes across 2 maps
+/// (`police_dept`: 2, `radar`: 7) relative to a snapshot-based version — always in the direction of
+/// sealing MORE, i.e. a snapshot implementation leaves real walls open that the original closes. See
+/// `logic_hex.rs`'s `sealing_cascades_the_same_way_a_hex_becoming_solid_mid_pass_does` corpus check.
 ///
 /// A hex whose neighbour lies off the grid entirely (an edge hex) simply has nothing sealed on that
 /// side — matching the loader, which only ever touches hexes that exist.
+///
+/// Prefer [`SealedGrid::seal`] over calling this directly: it returns a value whose TYPE says the
+/// seal has run, so a caller that forgot to seal — and would otherwise silently path through a wall
+/// — cannot type-check. This free function stays available for tests and for callers building their
+/// own wrapper, but [`SealedGrid`] is the one this crate's own pathfinding is meant to consume.
 pub fn seal_solid_hexes(grid: &mut Grid) {
-    let solid: Vec<usize> = grid
-        .hexes
-        .iter()
-        .enumerate()
-        .filter(|(_, hex)| hex_is_solid(hex))
-        .map(|(index, _)| index)
-        .collect();
-    for index in solid {
+    for index in 0..grid.hexes.len() {
+        if !hex_is_solid(&grid.hexes[index]) {
+            continue;
+        }
+        // `grid.coords`/`grid.neighbour` only need `&self`, so this borrow ends before the mutable
+        // write below -- no simultaneous borrow of `grid.hexes` in two modes.
         let Some((x, y)) = grid.coords(index) else {
             continue;
         };
         for dir in 0..EDGES {
             if let Some(neighbour_index) = grid.neighbour(x, y, dir) {
-                grid.hexes[neighbour_index].costs[opposite(dir)] = 100;
+                grid.hexes[neighbour_index].costs[opposite(dir)] = SEALED_COST;
             }
         }
+    }
+}
+
+/// A [`Grid`] that has had [`seal_solid_hexes`] applied — the loader-equivalent form pathfinding (and
+/// any other runtime consumer that cares about passability) should hold onto, rather than a bare
+/// [`Grid`] fresh out of [`Grid::parse`]. The distinction exists so "forgot to seal" is a type error
+/// instead of a silent path through a wall the original engine treats as solid — both reviewers of
+/// this module flagged the raw/sealed ambiguity as the module's biggest remaining risk.
+///
+/// Deliberately `Deref`-only (no `DerefMut`): nothing can reach back into the sealed costs and mutate
+/// them through this handle, so once a `SealedGrid` exists its seal cannot be silently invalidated.
+/// Mutate the source [`Grid`] BEFORE sealing it, not after.
+///
+/// [`Grid::parse`] itself still returns a bare, unsealed [`Grid`] — the parser stays pinned to the
+/// file's raw contents for its own tests and any future oracle capture (see the module doc); wrap the
+/// result in [`SealedGrid::seal`] at the point a caller actually needs loader-equivalent data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SealedGrid(Grid);
+
+impl SealedGrid {
+    /// Applies [`seal_solid_hexes`] to `grid` and returns a handle whose TYPE records that it ran.
+    #[must_use]
+    pub fn seal(mut grid: Grid) -> Self {
+        seal_solid_hexes(&mut grid);
+        SealedGrid(grid)
+    }
+
+    /// Discards the sealed/raw distinction and hands back the plain [`Grid`] — for a caller that
+    /// genuinely needs to store both forms, or hand the sealed data to code that predates this type.
+    #[must_use]
+    pub fn into_inner(self) -> Grid {
+        self.0
+    }
+}
+
+impl std::ops::Deref for SealedGrid {
+    type Target = Grid;
+
+    fn deref(&self) -> &Grid {
+        &self.0
     }
 }
 
@@ -239,7 +331,6 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::grid::Grid;
 
     fn hex(costs: [i32; EDGES]) -> Hex {
         Hex {
@@ -356,10 +447,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hex_solid_only_by_the_move_threshold_is_not_solid_by_the_seal_one() {
-        // 60..79 is >= MOVE_BLOCK_THRESHOLD-ish territory conceptually but well under 80, and it
-        // IS >= 50 -- this hex is solid by the seal rule.
-        assert!(hex_is_solid(&hex([60, 60, 60, 60, 60, 60])));
+    fn a_hex_solid_by_the_seal_threshold_can_still_have_a_passable_edge() {
+        // 60 is >= SEAL_SOLID_THRESHOLD (50) but < MOVE_BLOCK_THRESHOLD (80): this hex is "solid"
+        // for sealing purposes even though every one of its edges is still individually crossable
+        // right now -- the two thresholds are independent, not nested.
+        let sixty = hex([60, 60, 60, 60, 60, 60]);
+        assert!(hex_is_solid(&sixty));
+        assert!(edge_passable(&sixty, 0));
         // Edges of 49 are under BOTH thresholds -- not solid, not blocked.
         assert!(!hex_is_solid(&hex([49, 49, 49, 49, 49, 49])));
         assert!(edge_passable(&hex([49; EDGES]), 0));
@@ -395,11 +489,30 @@ mod tests {
     }
 
     #[test]
-    fn world_to_hex_coords_handles_negative_grid_positions() {
-        // Nothing in the corpus ships a negative grid coordinate, but the function itself must not
-        // silently misbehave near the origin -- it is a pure coordinate map, not clamped to a grid.
+    fn world_to_hex_coords_is_well_behaved_at_the_very_edge_of_its_domain() {
+        // wx = -0.5 is the documented boundary (fx = 0.5 + wx = 0.0, still non-negative); a small
+        // step still inside the domain (wy = 0.0 keeps both cases in the flat middle band, so
+        // neither diagonal branch even runs) behaves like any other one-hex-wide step.
         assert_eq!(world_to_hex_coords(-0.6, 0.0), (-1, 0));
         assert_eq!(world_to_hex_coords(-0.4, 0.0), (0, 0));
+    }
+
+    #[test]
+    fn world_to_hex_coords_is_unreliable_below_the_documented_domain() {
+        // Regression-pin, not a claim of correctness: once wx < -0.5, `fx = 0.5 + wx` goes negative
+        // and `f32::fract`'s sign-follows-input behaviour reads the wrong side of the diagonal-zone
+        // edge test. The signature of this: a 0.02-wide step across wx = -0.5 (a fiftieth of a hex)
+        // jumps the answer a WHOLE column, something no 0.02 step safely inside the domain ever
+        // does (see `world_to_hex_coords_is_well_behaved_at_the_very_edge_of_its_domain` for the
+        // in-domain contrast). If this test's exact numbers ever need to change because the
+        // underlying formula got fixed, that is progress, not a regression -- update the doc's
+        // domain note along with it.
+        assert_eq!(world_to_hex_coords(-0.51, -2.0), (-1, -2));
+        assert_eq!(
+            world_to_hex_coords(-0.49, -2.0),
+            (0, -2),
+            "a 0.02 step must not jump a whole column -- this is the wx < -0.5 domain violation"
+        );
     }
 
     // -----------------------------------------------------------------------------------------
@@ -508,5 +621,70 @@ mod tests {
             grid.hexes[0].costs[0], 100,
             "50 is already solid by the seal rule"
         );
+    }
+
+    #[test]
+    fn sealing_cascades_when_a_hex_only_becomes_solid_mid_pass() {
+        // Three hexes in a row: hex 0 is solid outright. Hex 1 is NOT solid on the raw data (its
+        // west edge, dir 3, is 1 -- well under the seal threshold) but every one of its OTHER five
+        // edges already sits at exactly the seal threshold (50). Processing hex 0 first (traversal
+        // order 0, 1, 2, matching the file's own x-major order) seals hex 1's dir-3 edge to 100,
+        // which makes hex 1 SOLID for the rest of this very pass -- so hex 1 must, in turn, seal
+        // hex 2's return edge. A two-phase "collect solid hexes up front, then apply" implementation
+        // misses this: hex 1 was never solid in the pre-mutation snapshot, so hex 2 stays open.
+        let mut grid = synthetic_grid(3, 1);
+        grid.hexes[0].costs = [100; EDGES];
+        grid.hexes[1].costs = [50, 50, 50, 1, 50, 50];
+        grid.hexes[2].costs = [0; EDGES];
+
+        seal_solid_hexes(&mut grid);
+
+        assert_eq!(
+            grid.hexes[1].costs[3], 100,
+            "hex 0 must seal hex 1's west edge first"
+        );
+        assert_eq!(
+            grid.hexes[2].costs[3], 100,
+            "hex 1, now solid mid-pass, must cascade and seal hex 2's west edge too -- a \
+             snapshot-based seal would leave this at 0"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // SealedGrid
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn sealed_grid_applies_the_same_seal_as_the_free_function() {
+        let mut expected = synthetic_grid(3, 1);
+        expected.hexes[1].costs = [100; EDGES];
+        expected.hexes[0].costs = [0; EDGES];
+        expected.hexes[2].costs = [0; EDGES];
+        seal_solid_hexes(&mut expected);
+
+        let mut raw = synthetic_grid(3, 1);
+        raw.hexes[1].costs = [100; EDGES];
+        raw.hexes[0].costs = [0; EDGES];
+        raw.hexes[2].costs = [0; EDGES];
+        let sealed = SealedGrid::seal(raw);
+
+        assert_eq!(sealed.hexes, expected.hexes);
+    }
+
+    #[test]
+    fn sealed_grid_derefs_to_the_underlying_grid() {
+        let grid = synthetic_grid(2, 1);
+        let sealed = SealedGrid::seal(grid);
+        // Deref gives read access to ordinary Grid methods without unwrapping.
+        assert_eq!(sealed.hexes.len(), 2);
+        assert_eq!(sealed.width, 2);
+    }
+
+    #[test]
+    fn sealed_grid_into_inner_hands_back_a_plain_grid() {
+        let grid = synthetic_grid(2, 1);
+        let sealed = SealedGrid::seal(grid);
+        let plain: Grid = sealed.into_inner();
+        assert_eq!(plain.width, 2);
     }
 }
