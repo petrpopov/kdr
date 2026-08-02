@@ -7,6 +7,7 @@ pub mod dds;
 pub mod document;
 pub mod effect_table;
 pub mod gpu;
+pub mod grid_pass;
 pub mod halo;
 pub mod halo_pass;
 pub mod lightmap;

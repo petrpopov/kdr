@@ -7,9 +7,10 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel,
-    ShadowMaterial, StageInput, StageTextureInput,
+    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
+    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
+use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
 use super::particles::ParticleSystem;
 use super::shader::{
@@ -19,10 +20,12 @@ use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::grid::Grid;
+use crate::logic::hex::SealedGrid;
 use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
+use crate::logic::path::PassField;
 use crate::logic::people::PeopleTables;
 use crate::logic::rng::Lehmer;
 use crate::logic::spawn::{load_spawn_table, Section};
@@ -44,6 +47,7 @@ use skin_ui::scene::{
     CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
     UiWheelDelta,
 };
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
@@ -203,7 +207,31 @@ pub struct GameScene {
     /// [`Self::go_through_exit`] and [`load_population`]'s own doc for exactly where each case
     /// applies.
     squad: Squad,
+    /// M5.3: the hex a squad member currently stands on, used as the anchor for the debug tactical
+    /// overlay's `front_grid`/`path_grid` layers ([`Self::grid_overlay_layers`]). The FIRST
+    /// `team == "player"` body [`load_population`] placed, in placement order -- deterministic, but
+    /// this port's own choice of "which squad member" (`Squad` itself carries no position at all
+    /// once formed, see that type's own doc), not a recovered fact about which body a real
+    /// selection would anchor on. `None` when there is no grid, or nobody on the squad's team was
+    /// placed at all.
+    squad_anchor_hex: Option<usize>,
+    /// M5.3: `KeyG` toggle for the tactical hex overlay debug layers (`level/grid_pass.rs`).
+    grid_overlay_visible: bool,
+    /// M5.3: the overlay's four layers, computed lazily the first time [`Self::grid_overlay_visible`]
+    /// turns on and cached from then on -- [`Self::grid`]/[`Self::squad_anchor_hex`] never change
+    /// after load, so recomputing every frame would just repeat the exact same wave flood
+    /// (`PassField::compute`) for no reason.
+    grid_overlay: Option<GridOverlayLayers>,
 }
+
+/// M5.3: a fixed placeholder move budget for the debug `front_grid`/`path_grid` layers, in hexes.
+///
+/// `TODO(M5.5)`: replace with the real per-turn move budget once movement points exist --
+/// `MP / MP_per_hex`, per `crate::logic::path`'s own module doc (the flood itself is never
+/// bounded; only this LIMIT, fed to [`PassField::border`], decides how far the zone-of-reach edge
+/// extends). Chosen purely to make `front_grid` visible on a typical level without covering the
+/// whole map -- not a measured value.
+const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
 
 /// A squad carried into a load from a previous level, instead of [`Squad::form`]ing a fresh one out
 /// of this level's own spawn table (see [`GameScene::squad`]'s own doc for how the two cases are
@@ -493,6 +521,13 @@ impl GameScene {
                 .with_particles(effects.particles, effects.particle_materials)
                 .map_err(GameLoadError::Prepare)?;
         }
+        // M5.3: the tactical hex overlay's four materials -- engine-wide content, resolved
+        // unconditionally (unlike halos/particles above, this never depends on the level's own
+        // `general/floors/*/effect/*` placements at all).
+        assembly.prepared = assembly
+            .prepared
+            .with_grid_materials(load_grid_materials(&assets, &mut diagnostics))
+            .map_err(GameLoadError::Prepare)?;
         // M4.6: the level's whole population. `grid` is kept around on `Self` afterward so
         // `-entry N` (`Self::aim_camera_at_entry`) never has to re-read/re-parse the same `.grid`
         // a second time. Every reason population can legitimately resolve to nothing (no grid, no
@@ -508,6 +543,7 @@ impl GameScene {
         // land anybody against (a level whose grid fails to parse loses no squad member that was
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
+        let mut squad_anchor_hex = None;
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -520,6 +556,7 @@ impl GameScene {
             );
             character_summary = population.summary;
             squad = population.squad;
+            squad_anchor_hex = population.squad_anchor_hex;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -608,6 +645,9 @@ impl GameScene {
             grid,
             grid_diagnostic,
             squad,
+            squad_anchor_hex,
+            grid_overlay_visible: false,
+            grid_overlay: None,
         })
     }
 
@@ -791,6 +831,85 @@ impl GameScene {
             .collect();
         self.camera = Camera::from_bounds(&obb_from_points(&centers));
         Ok(())
+    }
+
+    /// M5.3: the tactical hex overlay's four layers for THIS scene's current grid/squad, resolved
+    /// fresh every call (a wave flood over a few thousand hexes is sub-millisecond, and neither
+    /// [`Self::grid`] nor [`Self::squad_anchor_hex`] ever change after load) rather than only
+    /// available through the cached, mutable [`Self::grid_overlay`] `KeyG` maintains -- so a
+    /// caller like `examples/shoot_grid.rs` can ask for it without needing `&mut self` or having
+    /// to replay a key press.
+    ///
+    /// * `path`: [`PassField::path_to`] from [`Self::squad_anchor_hex`] to the single FARTHEST
+    ///   reachable hex on the grid (ties broken toward the lowest hex index, for a result that does
+    ///   not depend on hash/iteration order) -- there is no cursor yet (M5.4) to aim a real route
+    ///   at, so this is simply the longest route the anchor could currently walk.
+    /// * `front`: [`PassField::border`] at [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] -- the flood's
+    ///   OWN zone-of-reach edge output, which is what `mark_wave_front` draws in the original (see
+    ///   `crate::logic::path`'s own doc), not the whole `reachable` interior.
+    /// * `joint`: every hex of every crossing point [`CrossingPoints::from_grid`] finds on this
+    ///   level -- there is no notion yet of "which exit the player is about to use", so this shows
+    ///   all of them at once, a simplification worth knowing about before wiring in per-exit
+    ///   highlighting later.
+    /// * `land`: always empty -- landing/transport zones are out of scope for M5.3 (this module's
+    ///   own doc).
+    ///
+    /// Both wave-search queries pass `occupant = |_| None`: nobody blocks movement yet (no turn/MP
+    /// state exists to decide who is "in the way" of a debug preview), a simplification this port
+    /// is choosing here rather than one recon settled.
+    #[must_use]
+    pub fn grid_overlay_layers(&self) -> GridOverlayLayers {
+        let Some(grid) = self.grid.as_ref() else {
+            eprintln!(
+                "kdr level {}: grid overlay: no .grid loaded ({})",
+                self.level_name,
+                self.grid_diagnostic.as_deref().unwrap_or("no grid")
+            );
+            return GridOverlayLayers::default();
+        };
+        let crossings = CrossingPoints::from_grid(grid);
+        let joint: Vec<[f32; 3]> = crossings
+            .numbers()
+            .flat_map(|number| crossings.hexes(number).iter().copied())
+            .map(|index| grid.hexes[index].center)
+            .collect();
+
+        let Some(anchor_hex) = self.squad_anchor_hex else {
+            eprintln!(
+                "kdr level {}: grid overlay: no squad body to anchor front/path on",
+                self.level_name
+            );
+            return GridOverlayLayers {
+                joint,
+                ..GridOverlayLayers::default()
+            };
+        };
+
+        let sealed = SealedGrid::seal(grid.clone());
+        let field = PassField::compute(&sealed, anchor_hex, |_| None);
+
+        let front: Vec<[f32; 3]> = field
+            .border(&sealed, GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES, |_| None)
+            .into_iter()
+            .map(|index| grid.hexes[index].center)
+            .collect();
+
+        let farthest = (0..grid.hexes.len())
+            .filter_map(|index| field.distance(index).map(|distance| (distance, index)))
+            .max_by_key(|&(distance, index)| (distance, Reverse(index)));
+        let path: Vec<[f32; 3]> = farthest
+            .and_then(|(_, target)| field.path_to(&sealed, target))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|index| grid.hexes[index].center)
+            .collect();
+
+        GridOverlayLayers {
+            path,
+            front,
+            joint,
+            land: Vec::new(),
+        }
     }
 
     /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
@@ -1527,6 +1646,44 @@ fn resolve_effect_material(
     }
 }
 
+/// M5.3: the level's four tactical hex overlay materials -- `joint_grid`/`front_grid`/
+/// `path_grid`/`land_grid`, all defined in [`EFFECT_SHADER_PATH`] alongside `halo` and the five
+/// particle materials (`Shaders.sys/effects.shader:1607-1640`, confirmed on disk). Unlike
+/// [`load_effects`] this never depends on the level's own placements -- the overlay exists whether
+/// or not a level places any `general/floors/*/effect/*` record at all -- so it re-reads and
+/// re-parses the shader file rather than threading [`load_effects`]'s already-parsed
+/// [`ShaderFile`] through: a small, one-per-load cost against keeping the two concerns (placed
+/// visual effects vs. this UI overlay) independent.
+fn load_grid_materials(assets: &Assets, diagnostics: &mut BTreeSet<String>) -> GridMaterials {
+    let Some(shader) = load_effect_shader(assets, diagnostics) else {
+        return GridMaterials::default();
+    };
+    GridMaterials {
+        path: resolve_grid_layer_material(assets, &shader, "path_grid", diagnostics),
+        front: resolve_grid_layer_material(assets, &shader, "front_grid", diagnostics),
+        joint: resolve_grid_layer_material(assets, &shader, "joint_grid", diagnostics),
+        land: resolve_grid_layer_material(assets, &shader, "land_grid", diagnostics),
+    }
+}
+
+/// One grid overlay layer's material, through the exact same resolution
+/// [`resolve_effect_material`] gives halos/particles -- these four materials are shaped
+/// identically (`blendfunc blend`, one `map` stage, no `rgbGen`), so there is nothing layer-specific
+/// to add on top.
+fn resolve_grid_layer_material(
+    assets: &Assets,
+    shader: &ShaderFile,
+    material_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<GridLayerMaterial> {
+    resolve_effect_material(assets, shader, material_name, diagnostics).map(|(texture, state)| {
+        GridLayerMaterial {
+            texture,
+            blend: state.blend,
+        }
+    })
+}
+
 /// Where the halo and particle materials live. Not a per-level `.shader`: effect sprites are
 /// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
 const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
@@ -1679,6 +1836,10 @@ struct PopulationAssembly {
     characters: Vec<PlacedCharacterInstance>,
     summary: String,
     squad: Squad,
+    /// M5.3: the hex the FIRST `team == "player"` body placed this load ended up on -- see
+    /// [`GameScene::squad_anchor_hex`]'s own doc for why this, and not something recovered off
+    /// [`Squad`] itself, is the tactical overlay's anchor.
+    squad_anchor_hex: Option<usize>,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -1778,6 +1939,7 @@ fn load_population(
         characters: Vec::new(),
         summary: "none".to_owned(),
         squad,
+        squad_anchor_hex: None,
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -1879,6 +2041,17 @@ fn load_population(
         }
         None => all_placed,
     };
+    // M5.3: the FIRST squad-team body in placement order, by [`squad::PLAYER_TEAM`] -- same
+    // membership test [`Squad::is_member`] uses, read directly off `.team` since a landed squad
+    // member's [`PlacedCharacter`] carries it too (`squad::land`'s own construction). Taken here,
+    // before the loop below consumes `placed_bodies`, rather than tracked from `characters` as it
+    // fills: a body whose skin/species/clip data fails to resolve still occupies a real hex and is
+    // still a fine anchor for a debug overlay, even though it never becomes a drawn
+    // [`PlacedCharacterInstance`].
+    let squad_anchor_hex = placed_bodies
+        .iter()
+        .find(|body| body.team == squad::PLAYER_TEAM)
+        .map(|body| body.hex);
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
@@ -2026,6 +2199,7 @@ fn load_population(
         characters,
         summary,
         squad,
+        squad_anchor_hex,
     }
 }
 
@@ -2506,6 +2680,12 @@ impl GpuScene for GameScene {
                         FloorVisibility::GroundOnly => FloorVisibility::All,
                     };
                 }
+                if pressed && code == KeyCode::KeyG {
+                    // M5.3: toggles the debug tactical hex overlay (`level/grid_pass.rs`). The
+                    // actual layer content is computed lazily, in `render`, the first time this
+                    // turns on -- see `Self::grid_overlay`'s own doc.
+                    self.grid_overlay_visible = !self.grid_overlay_visible;
+                }
                 if pressed && code == KeyCode::Escape {
                     // Escape releases the mouse first and only leaves the level once it is already
                     // free. Going straight to the menu made the pointer feel trapped: the one key
@@ -2577,7 +2757,26 @@ impl GpuScene for GameScene {
                 }
             }
         }
+        // M5.3: computed lazily -- once, the first time the overlay turns on -- rather than every
+        // frame: `Self::grid` and `Self::squad_anchor_hex` never change after load, so every later
+        // toggle just flips visibility rather than re-running the wave flood.
+        if self.grid_overlay_visible && self.grid_overlay.is_none() {
+            self.grid_overlay = Some(self.grid_overlay_layers());
+        }
         if let Some(gpu) = &mut self.gpu {
+            // Always pushed, every frame -- an empty [`GridOverlayLayers`] when hidden, so
+            // toggling `KeyG` off actually clears the pass's own buffers instead of leaving
+            // `GpuLevel::render` drawing whatever the last visible frame uploaded forever. The cost
+            // of doing this every frame is one tiny `write_buffer` call per resolved layer at
+            // worst (`GridLayer::update`'s own buffers never shrink, so an empty upload after the
+            // first real one is just `live_indices = 0`, no allocation).
+            let empty = GridOverlayLayers::default();
+            let overlay = if self.grid_overlay_visible {
+                self.grid_overlay.as_ref().unwrap_or(&empty)
+            } else {
+                &empty
+            };
+            gpu.update_grid_overlay(frame.device, frame.queue, overlay);
             if let Err(error) = gpu.render(
                 frame,
                 &self.prepared,

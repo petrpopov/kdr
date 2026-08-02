@@ -6,6 +6,10 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
+use super::grid_pass::{
+    GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_FRONT, SLOT_JOINT, SLOT_LAND,
+    SLOT_PATH,
+};
 use super::halo::HaloInstance;
 use super::halo_pass::{HaloPass, HaloPassSetup};
 use super::occlusion::OcclusionGeometry;
@@ -331,6 +335,11 @@ pub struct PreparedLevel {
     /// not resolve -- a level then renders its population with no shadows rather than failing to
     /// load.
     pub shadow_material: Option<Arc<ShadowMaterial>>,
+    /// M5.3: the level's four tactical hex overlay materials (`level/grid_pass.rs`). Engine-wide
+    /// content (`Shaders.sys/effects.shader`), not level-placed, so unlike [`Self::halo_material`]
+    /// this is never empty for a level that loaded at all -- but any INDIVIDUAL layer inside it can
+    /// still be `None` if that one material or texture failed to resolve.
+    pub grid_materials: Arc<GridMaterials>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -338,6 +347,34 @@ pub struct PreparedLevel {
 pub struct HaloMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
+}
+
+/// One of the four tactical hex overlay materials (M5.3): `joint_grid`/`path_grid`/`land_grid`/
+/// `front_grid`, all defined in the SAME `Shaders.sys/effects.shader` as [`HaloMaterial`] and
+/// [`ParticleMaterial`] (`level/grid_pass.rs`'s own module doc). Every shipped one is `blendfunc
+/// blend` with no `rgbGen`, so `blend` is the only field this reduces to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GridLayerMaterial {
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+}
+
+/// A level's whole tactical hex overlay material set (M5.3) -- one slot per layer, `None` when
+/// that layer's material or texture did not resolve (the level still renders, just without that
+/// one layer, the same tolerant contract [`HaloMaterial`]/[`ParticleMaterial`] already have).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GridMaterials {
+    pub path: Option<GridLayerMaterial>,
+    pub front: Option<GridLayerMaterial>,
+    pub joint: Option<GridLayerMaterial>,
+    pub land: Option<GridLayerMaterial>,
+}
+
+impl GridMaterials {
+    #[must_use]
+    fn is_empty(&self) -> bool {
+        self.path.is_none() && self.front.is_none() && self.joint.is_none() && self.land.is_none()
+    }
 }
 
 /// The shipped `person_complex_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
@@ -774,6 +811,7 @@ impl PreparedLevel {
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
             shadow_material: None,
+            grid_materials: Arc::new(GridMaterials::default()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -888,6 +926,7 @@ impl PreparedLevel {
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
             shadow_material: None,
+            grid_materials: Arc::new(GridMaterials::default()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -1020,6 +1059,28 @@ impl PreparedLevel {
         self
     }
 
+    /// Attach the level's four tactical hex overlay materials (M5.3, `level/grid_pass.rs`).
+    /// Engine-wide content resolved once per level load, so -- unlike halos/particles/the
+    /// population -- there is no placement list alongside it here; [`GpuLevel::update_grid_overlay`]
+    /// is what supplies the actual hex lists to draw, every frame, from outside [`PreparedLevel`].
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if any resolved layer's texture buffer and dimensions disagree.
+    pub fn with_grid_materials(mut self, materials: GridMaterials) -> Result<Self, GpuError> {
+        for (label, layer) in [
+            ("path", &materials.path),
+            ("front", &materials.front),
+            ("joint", &materials.joint),
+            ("land", &materials.land),
+        ] {
+            if let Some(layer) = layer {
+                validate_texture(&format!("__kdr_grid_{label}__"), &layer.texture)?;
+            }
+        }
+        self.grid_materials = Arc::new(materials);
+        Ok(self)
+    }
+
     /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
     /// textures by their already-normalized key and remapping every texture reference in `other`'s
     /// draws into the combined index space. Level assembly uses this to combine materials that take
@@ -1109,6 +1170,12 @@ impl PreparedLevel {
         // data to combine, only a single material to keep.
         if self.shadow_material.is_none() && other.shadow_material.is_some() {
             self.shadow_material = other.shadow_material;
+        }
+        // The grid overlay materials are engine-wide, same reasoning as the shadow material above:
+        // whichever half already resolved them wins, since level assembly attaches them once
+        // (`level/scene.rs`'s own load function), so in practice at most one side ever carries any.
+        if self.grid_materials.is_empty() && !other.grid_materials.is_empty() {
+            self.grid_materials = other.grid_materials;
         }
         self.validate()?;
         Ok(self)
@@ -2359,6 +2426,16 @@ pub struct GpuLevel {
     /// Identity check for [`PreparedLevel::shadow_material`], as for halos/particles/characters
     /// above -- `Arc::ptr_eq` when both sides carry one, otherwise a plain `is_none()` match.
     prepared_shadow_material: Option<Arc<ShadowMaterial>>,
+    /// M5.3: the tactical hex overlay (`level/grid_pass.rs`). `None` when
+    /// [`PreparedLevel::grid_materials`] resolved no layer at all. Unlike halos/particles/the
+    /// population, this pass carries no PLACEMENT data from [`PreparedLevel`] -- its per-frame hex
+    /// lists come from [`Self::update_grid_overlay`], called from outside `render` (in practice by
+    /// `crate::level::scene::GameScene`), since which hexes are highlighted is live gameplay state
+    /// no [`PreparedLevel`] snapshot could see.
+    grid_pass: Option<GridPass>,
+    /// Identity check for [`PreparedLevel::grid_materials`], as for halos/particles/characters
+    /// above -- by `Arc::ptr_eq`.
+    prepared_grid_materials: Arc<GridMaterials>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2372,6 +2449,20 @@ fn same_shadow_material(a: Option<&Arc<ShadowMaterial>>, b: Option<&Arc<ShadowMa
         (None, None) => true,
         _ => false,
     }
+}
+
+/// One [`GridPassSetup`] slot from a resolved [`GridLayerMaterial`], or `None` when that layer's
+/// material never resolved -- a plain function rather than a closure so its output can genuinely
+/// borrow `material`'s own lifetime (a closure's inferred return type cannot express that).
+fn grid_layer_setup<'a>(
+    material: &'a Option<GridLayerMaterial>,
+    name: &'a str,
+) -> Option<GridLayerSetup<'a>> {
+    material.as_ref().map(|material| GridLayerSetup {
+        name,
+        texture: &material.texture,
+        blend: blend_state(pipeline_blend(material.blend)),
+    })
 }
 
 /// One of the three groups [`GpuLevel::render`]'s main pass submits, in [`SUBMISSION_ORDER`]. Exists
@@ -2763,6 +2854,27 @@ impl GpuLevel {
             )),
             _ => None,
         };
+        // M5.3: built whenever ANY of the four layers resolved a material -- a layer whose own
+        // material stayed `None` (missing shader definition, undecodable texture) simply has
+        // nothing [`GridPass::draw`] ever draws for it, the same tolerant per-layer contract every
+        // other optional pass in this renderer has for the level as a whole.
+        let grid_pass = (!prepared.grid_materials.is_empty()).then(|| {
+            let mut layers: [Option<GridLayerSetup<'_>>; 4] = [None, None, None, None];
+            layers[SLOT_PATH] = grid_layer_setup(&prepared.grid_materials.path, "path_grid");
+            layers[SLOT_FRONT] = grid_layer_setup(&prepared.grid_materials.front, "front_grid");
+            layers[SLOT_JOINT] = grid_layer_setup(&prepared.grid_materials.joint, "joint_grid");
+            layers[SLOT_LAND] = grid_layer_setup(&prepared.grid_materials.land, "land_grid");
+            GridPass::create(
+                frame.device,
+                frame.queue,
+                GridPassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    layers,
+                },
+            )
+        });
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -2797,6 +2909,8 @@ impl GpuLevel {
             prepared_characters: Arc::clone(&prepared.characters),
             shadow_pass,
             prepared_shadow_material: prepared.shadow_material.clone(),
+            grid_pass,
+            prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2878,6 +2992,7 @@ impl GpuLevel {
                 self.prepared_shadow_material.as_ref(),
                 prepared.shadow_material.as_ref(),
             )
+            || !Arc::ptr_eq(&self.prepared_grid_materials, &prepared.grid_materials)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -3082,6 +3197,17 @@ impl GpuLevel {
                         if let Some(shadows) = self.shadow_pass.as_ref() {
                             shadows.draw(&mut pass, &self.camera_bind_group);
                         }
+                        // M5.3: the tactical hex overlay is grouped here, not after the transparent
+                        // bucket -- the original's own `sub_585D60` draw call is a wholly separate
+                        // legacy render pass with no documented interleaving against the 3D world's
+                        // transparent geometry, so this port's own choice is to treat it as another
+                        // blended ground decal alongside shadows (same depth-tested-not-written
+                        // contract, drawn on top of the floor a body's shadow sits on, but still
+                        // under a window pane or other transparent surface it would otherwise bleed
+                        // through).
+                        if let Some(grid) = self.grid_pass.as_ref() {
+                            grid.draw(&mut pass, &self.camera_bind_group);
+                        }
                     }
                     SubmissionGroup::Transparent => {
                         for &index in &transparent {
@@ -3126,6 +3252,27 @@ impl GpuLevel {
         }
         Ok(())
     }
+
+    /// M5.3: rebuilds and uploads the tactical hex overlay's geometry from `layers`, for
+    /// [`Self::render`]'s main pass to draw on its NEXT call. A no-op when the level resolved no
+    /// grid overlay material at all (`self.grid_pass` is `None`).
+    ///
+    /// Deliberately NOT part of [`Self::render`]'s own signature: which hexes are highlighted is
+    /// live gameplay/UI state (`crate::level::scene::GameScene`'s squad/grid/toggle), not anything
+    /// [`PreparedLevel`] -- an immutable, possibly-shared level snapshot -- could carry, and adding
+    /// a parameter to `render` would have forced every existing caller (the corpus capture tests,
+    /// `examples/shoot.rs`) to thread one through even though none of them care about this overlay.
+    pub fn update_grid_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layers: &GridOverlayLayers,
+    ) {
+        if let Some(pass) = self.grid_pass.as_mut() {
+            pass.update(device, queue, layers);
+        }
+    }
+
     #[must_use]
     pub const fn stats(&self) -> GpuStats {
         self.stats
