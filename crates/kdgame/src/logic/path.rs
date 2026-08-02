@@ -56,7 +56,7 @@
 //!   two-buffer structure (mirrored here by `current`/`next`) is not a missing optimisation, it is
 //!   the whole algorithm.
 //!
-//! # Two things this module deliberately does NOT reproduce
+//! # Three things this module deliberately does NOT reproduce
 //!
 //! 1. **The occupancy exception.** `sub_55AC80` lets a step into an occupied hex through anyway
 //!    when the mover's own "side" is 4 (the player) and `sub_576A80(occupant) &&
