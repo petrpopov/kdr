@@ -5,6 +5,7 @@
 //! in this module renders or simulates — it turns shipped data into typed values.
 
 pub mod grid;
+pub mod hex;
 pub mod hold;
 pub mod idle;
 pub mod inventory;

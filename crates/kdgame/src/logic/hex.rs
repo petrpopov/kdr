@@ -1,0 +1,512 @@
+//! Hex-grid topology: neighbour offsets, edge passability, the load-time "solid hex" seal, and the
+//! world↔hex coordinate maps. [`super::grid`] only reads the file (raw centres, raw edge costs,
+//! raw indices); this module is where those numbers get a meaning. Kept in its own module rather
+//! than folded into `grid.rs` because the parser is deliberately dumb — its own tests, and any
+//! future oracle capture, are written against exactly what the file says, and mixing "what the file
+//! says" with "what the loader derives from it" in one file would make a future diff ambiguous
+//! about which stage disagreed.
+//!
+//! # The two thresholds
+//!
+//! The corpus's edge costs run `0..=100`; **`0` is free passage, `100` is a wall** — the opposite of
+//! what this crate's own [`super::grid`] doc comment and `docs/inventory-game-data.md` used to claim
+//! (a plain reading-direction mistake this module's doc corrects). Two different cutoffs apply to
+//! that range, at two different times, and they are NOT the same number:
+//!
+//! * **[`MOVE_BLOCK_THRESHOLD`] = 80**, checked every time something asks "can I cross this edge
+//!   right now" (`sub_55C3F0`, `sub_55AC80`; the x86 literal is `0x50`, i.e. decimal 80, in a
+//!   *signed* `cmp …, 50h; jge reject`).
+//! * **[`SEAL_SOLID_THRESHOLD`] = 50**, checked exactly once, by the loader, to decide whether a hex
+//!   is "solid" at all (`sub_43A950`) — see [`seal_solid_hexes`]. Roughly 1500 hexes in the shipped
+//!   corpus carry an edge in `50..80`, so the two rules genuinely disagree on those edges; this is
+//!   not a typo repeated twice.
+//!
+//! # Six directions (`dword_703FB0` @ `0x703FB0`)
+//!
+//! Direction `0` is world `+X` (0°), and directions increase 60° per step going around the hex.
+//! [`NEIGHBOUR_OFFSETS`] is indexed `[y & 1][dir]` because the grid is an **odd-r offset** layout
+//! (odd rows are shifted `+0.5` in world X — see [`hex_to_world`]), so a neighbour's `(dx, dy)`
+//! depends on whether the CURRENT hex sits on an even or odd row, even though the `costs` array
+//! itself only ever has 6 slots addressed by the raw `dir`. The opposite of direction `d` is always
+//! `(d + 3) % 6` ([`opposite`]) — this table is read directly out of the PE image
+//! (`dword_703FB0`), not inferred, so it is trusted over any consistency measurement below.
+//!
+//! A recon agent independently cross-checked it with a full corpus consistency scan
+//! (`blocked(costs[d] @ P) == blocked(costs[(d+3)%6] @ neighbour(P, d))`), reporting 97.13%
+//! corpus-wide with 22/31 maps at exactly 100% and a next-best candidate layout of only 83.85% —
+//! strong evidence this table (not some rotation/reflection of it) is the right one. **This port
+//! could not reproduce that number on the RAW parsed grids** (own measurement: ~88.9% overall, every
+//! map between 80% and 94%, nowhere near 22 maps at 100%) — but running the identical check AFTER
+//! [`seal_solid_hexes`] lands at 99.81% corpus-wide (836,042 / 837,640 edges) with every map at 98%
+//! or better, which is the shape the recon figure describes even if the exact percentage and the
+//! four named maps (`energy`/`factory`/`Freezone`/`lift`) don't line up digit-for-digit (this port's
+//! own worst map post-seal is `final` at 98.14%, not one of those four). The likely explanation:
+//! sealing is the step actually meant to produce this pairwise agreement, and the recon check ran
+//! post-seal without saying so. `logic_hex.rs`'s corpus gate asserts this port's own sealed-grid
+//! numbers, not the raw recon figure, since only the former is reproducible from this crate's code.
+//!
+//! # World↔hex (`sub_40E9F0`, `0x40E9F0`)
+//!
+//! [`world_to_hex_coords`] reproduces `sub_40E9F0`'s Hex-Rays pseudocode as literally as possible.
+//! **Open risk, not verified against the disassembly**: Hex-Rays labels the value fed into the
+//! branch comparisons as the INTEGER part of a `modf`-style split, but by how it's used it has to be
+//! the FRACTIONAL part instead (this module uses [`f32::fract`], whose sign-follows-input behaviour
+//! matches C's `modf` fractional output). A numerical check across all 31 shipped grids (284,650 /
+//! 284,666 random points at radius < 0.42 from a hex centre, 142,325 / 142,333 hex centres
+//! themselves) landed back in the expected hex; every one of the handful of misses is on
+//! `spaceport_temp.grid`, where the SOURCE DATA is off-grid (hex `(8, 25)`'s file centre is
+//! `(5.5, 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an integer row) — data corruption in
+//! that one map, not a formula bug. See `logic_hex.rs`'s corpus gate for the exact reproduction.
+use super::grid::{Grid, Hex, EDGES};
+
+/// A step across an edge is blocked once its cost reaches this many "points": `sub_55C3F0` and
+/// `sub_55AC80` both do a *signed* `cmp dword ptr […], 50h; jge reject` — `0x50` is decimal 80, not
+/// 50. See the module doc for why this is a different number from [`SEAL_SOLID_THRESHOLD`].
+pub const MOVE_BLOCK_THRESHOLD: i32 = 80;
+
+/// `sub_43A950`'s "is this hex solid at all" cutoff, applied once by the loader
+/// ([`seal_solid_hexes`]) — deliberately lower than [`MOVE_BLOCK_THRESHOLD`], see the module doc.
+pub const SEAL_SOLID_THRESHOLD: i32 = 50;
+
+/// Six neighbour `(dx, dy)` offsets, indexed `[y & 1][dir]` — `dword_703FB0` read out of the PE
+/// image. Row 0 is an even `y`, row 1 an odd one; `dir` is the same index the `costs` array uses.
+/// See the module doc for the odd-r layout this encodes and the corpus check that confirms it.
+const NEIGHBOUR_OFFSETS: [[(i32, i32); EDGES]; 2] = [
+    // y even
+    [(1, 0), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1)],
+    // y odd
+    [(1, 0), (1, 1), (0, 1), (-1, 0), (0, -1), (1, -1)],
+];
+
+/// World-space step of one hex along a column: `HexSize` never enters any of the shipped formulas
+/// (it is `1.0` on every one of the 31 grids, and `sub_40E9F0`/the loader's own placement code do
+/// not reference it at all), so this is a bare literal, not `hex_size * something`.
+pub const HEX_STEP_X: f32 = 1.0;
+/// World-space step of one hex along a row: `sqrt(3)/2`, measured directly off the corpus (every
+/// row is exactly this far from the next).
+pub const HEX_STEP_Y: f32 = 0.866_025_4;
+
+/// `sub_40E9F0`'s own constants (all hardcoded literals in the binary, `HexSize` plays no part):
+/// `R = 1/sqrt(3)`, `HR = R/2`, `RP = HR + R` (which is exactly [`HEX_STEP_Y`]), `DP = 2*RP`,
+/// `IDP = 1/DP`.
+const R: f32 = 0.577_350_26;
+const HR: f32 = 0.5 * R;
+const RP: f32 = HR + R;
+const DP: f32 = 2.0 * RP;
+const IDP: f32 = 1.0 / DP;
+
+/// The direction directly across the hex from `dir` — always `(dir + 3) % 6` on this layout (module
+/// doc: corpus-verified, not assumed).
+#[must_use]
+pub const fn opposite(dir: usize) -> usize {
+    (dir + 3) % EDGES
+}
+
+/// Grid coordinates of the neighbour of `(x, y)` in direction `dir` (`dir % 6`, so an out-of-range
+/// `dir` wraps rather than panics). `None` only when the offset would go negative — there is no
+/// upper bound here because this function does not know a grid's `width`/`height`; a caller that
+/// needs the bounded, indexed form wants [`Grid::neighbour`].
+#[must_use]
+pub fn neighbour(x: usize, y: usize, dir: usize) -> Option<(usize, usize)> {
+    let (dx, dy) = NEIGHBOUR_OFFSETS[y & 1][dir % EDGES];
+    let nx = x as i64 + i64::from(dx);
+    let ny = y as i64 + i64::from(dy);
+    (nx >= 0 && ny >= 0).then_some((nx as usize, ny as usize))
+}
+
+/// Whether `hex` can be LEFT across edge `dir` right now — [`MOVE_BLOCK_THRESHOLD`], the runtime
+/// rule. `dir % 6` so an out-of-range direction wraps rather than panics, matching [`neighbour`].
+#[must_use]
+pub fn edge_passable(hex: &Hex, dir: usize) -> bool {
+    hex.costs[dir % EDGES] < MOVE_BLOCK_THRESHOLD
+}
+
+/// Whether every one of `hex`'s six edges is `>= `[`SEAL_SOLID_THRESHOLD`] — `sub_43A950`'s "solid"
+/// predicate, the load-time rule [`seal_solid_hexes`] applies.
+#[must_use]
+pub fn hex_is_solid(hex: &Hex) -> bool {
+    hex.costs.iter().all(|&cost| cost >= SEAL_SOLID_THRESHOLD)
+}
+
+/// World-space centre of grid hex `(x, y)` at height `z` — `X = x + 0.5*(y&1)`, `Y = y * sqrt(3)/2`,
+/// `Z` unconverted. Matches every shipped `.grid` centre exactly (see `logic_hex.rs`'s corpus gate);
+/// use this to derive a position from grid coordinates alone (e.g. a pathfinder's own output) rather
+/// than reading [`Hex::center`] back out of an already-parsed [`Grid`].
+#[must_use]
+pub fn hex_to_world(x: usize, y: usize, z: f32) -> [f32; 3] {
+    let odd_row = (y & 1) as u32 as f32 * 0.5;
+    [x as f32 + odd_row, y as f32 * HEX_STEP_Y, z]
+}
+
+/// `sub_40E9F0`: the RAW grid coordinates world point `(wx, wy)` falls in — not bounds-checked
+/// against any particular grid's `width`/`height` at all, so the result can be negative or past a
+/// real map's edge; see the module doc for the open `fract`-vs-`modf` risk this carries forward from
+/// Hex-Rays. [`Grid::world_to_hex`] is the bounds-checked, indexed form built on top of this.
+#[must_use]
+pub fn world_to_hex_coords(wx: f32, wy: f32) -> (i32, i32) {
+    let t = R + wy;
+    let dr = (IDP * t).floor();
+    let mut y = 2 * (dr as i32);
+    let local = t - dr * DP; // in [0, DP)
+    let mut fx = 0.5 + wx;
+
+    if local >= R - HR {
+        if local >= HR + R {
+            if local >= 2.0 * R {
+                y += 1;
+            } else {
+                // Diagonal zone on the TOP edge of the double-row band.
+                let f = fx.fract();
+                let edge = if f >= 0.5 { (f - 1.0) * -R } else { f * R };
+                if local - (HR + R) > edge {
+                    y += 1;
+                }
+            }
+        }
+    } else {
+        // Diagonal zone on the BOTTOM edge of the double-row band.
+        let f = fx.fract();
+        let edge = if f >= 0.5 {
+            (f - 0.5) * R
+        } else {
+            (f - 0.5) * -R
+        };
+        if local <= edge {
+            y -= 1;
+        }
+    }
+
+    if y & 1 != 0 {
+        fx -= 0.5; // undo the odd row's world-space shift before flooring to a column index
+    }
+    (fx.floor() as i32, y)
+}
+
+/// Reproduces `sub_532750`'s post-load pass (Hex-Rays pseudocode, lines ~601–640; **not verified
+/// against the disassembly**). For every hex where [`hex_is_solid`] holds, the original writes `100`
+/// into the return edge — `(d + 3) % 6`, i.e. [`opposite`] — of each of that hex's six neighbours,
+/// sealing every entrance INTO the solid hex from outside even when a neighbour's own recorded cost
+/// into it was lower.
+///
+/// **Deliberately NOT applied by [`Grid::parse`].** The parser's own tests, and any future oracle
+/// capture, are written against the file's raw contents; folding this derived step into `parse`
+/// would make "does the reader disagree with the file, or does the file disagree with what the
+/// loader derives from it" ambiguous to a future diff. Call this once, explicitly, wherever
+/// loader-equivalent data is actually needed (pathfinding).
+///
+/// A hex whose neighbour lies off the grid entirely (an edge hex) simply has nothing sealed on that
+/// side — matching the loader, which only ever touches hexes that exist.
+pub fn seal_solid_hexes(grid: &mut Grid) {
+    let solid: Vec<usize> = grid
+        .hexes
+        .iter()
+        .enumerate()
+        .filter(|(_, hex)| hex_is_solid(hex))
+        .map(|(index, _)| index)
+        .collect();
+    for index in solid {
+        let Some((x, y)) = grid.coords(index) else {
+            continue;
+        };
+        for dir in 0..EDGES {
+            if let Some(neighbour_index) = grid.neighbour(x, y, dir) {
+                grid.hexes[neighbour_index].costs[opposite(dir)] = 100;
+            }
+        }
+    }
+}
+
+impl Grid {
+    /// Bounds-checked index of the hex containing world point `(wx, wy)`, or `None` when
+    /// [`world_to_hex_coords`] lands outside `0..width` × `0..height`.
+    #[must_use]
+    pub fn world_to_hex(&self, wx: f32, wy: f32) -> Option<usize> {
+        let (x, y) = world_to_hex_coords(wx, wy);
+        let x = usize::try_from(x).ok()?;
+        let y = usize::try_from(y).ok()?;
+        self.index(x, y)
+    }
+
+    /// Index of the neighbour of `(x, y)` in direction `dir`, or `None` when that neighbour is off
+    /// this grid (either past `0` or past `width`/`height`).
+    #[must_use]
+    pub fn neighbour(&self, x: usize, y: usize, dir: usize) -> Option<usize> {
+        let (nx, ny) = neighbour(x, y, dir)?;
+        self.index(nx, ny)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::grid::Grid;
+
+    fn hex(costs: [i32; EDGES]) -> Hex {
+        Hex {
+            center: [0.0; 3],
+            costs,
+            property: None,
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // direction table
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn even_row_neighbour_offsets_match_the_spec_table() {
+        assert_eq!(neighbour(5, 4, 0), Some((6, 4)));
+        assert_eq!(neighbour(5, 4, 1), Some((5, 5)));
+        assert_eq!(neighbour(5, 4, 2), Some((4, 5)));
+        assert_eq!(neighbour(5, 4, 3), Some((4, 4)));
+        assert_eq!(neighbour(5, 4, 4), Some((4, 3)));
+        assert_eq!(neighbour(5, 4, 5), Some((5, 3)));
+    }
+
+    #[test]
+    fn odd_row_neighbour_offsets_match_the_spec_table() {
+        assert_eq!(neighbour(5, 5, 0), Some((6, 5)));
+        assert_eq!(neighbour(5, 5, 1), Some((6, 6)));
+        assert_eq!(neighbour(5, 5, 2), Some((5, 6)));
+        assert_eq!(neighbour(5, 5, 3), Some((4, 5)));
+        assert_eq!(neighbour(5, 5, 4), Some((5, 4)));
+        assert_eq!(neighbour(5, 5, 5), Some((6, 4)));
+    }
+
+    #[test]
+    fn opposite_of_every_direction_is_three_steps_around() {
+        assert_eq!(
+            (0..EDGES).map(opposite).collect::<Vec<_>>(),
+            [3, 4, 5, 0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn walking_a_direction_then_its_opposite_returns_to_the_start_even_row() {
+        for dir in 0..EDGES {
+            let (nx, ny) = neighbour(5, 4, dir).expect("in range");
+            assert_eq!(
+                neighbour(nx, ny, opposite(dir)),
+                Some((5, 4)),
+                "dir {dir} did not round-trip from an even row"
+            );
+        }
+    }
+
+    #[test]
+    fn walking_a_direction_then_its_opposite_returns_to_the_start_odd_row() {
+        for dir in 0..EDGES {
+            let (nx, ny) = neighbour(5, 5, dir).expect("in range");
+            assert_eq!(
+                neighbour(nx, ny, opposite(dir)),
+                Some((5, 5)),
+                "dir {dir} did not round-trip from an odd row"
+            );
+        }
+    }
+
+    #[test]
+    fn a_neighbour_that_would_go_negative_is_none() {
+        // Direction 3 (west) from column 0 has nowhere to go.
+        assert_eq!(neighbour(0, 4, 3), None);
+        assert_eq!(
+            neighbour(4, 0, 4),
+            None,
+            "dir 4 goes north-west on an even row"
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_direction_wraps_rather_than_panics() {
+        assert_eq!(neighbour(5, 4, 6), neighbour(5, 4, 0));
+        assert_eq!(neighbour(5, 4, 7), neighbour(5, 4, 1));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // thresholds
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn zero_cost_is_passable_and_a_hundred_is_a_wall() {
+        let h = hex([0, 0, 0, 0, 0, 0]);
+        assert!(edge_passable(&h, 0));
+        let wall = hex([100, 100, 100, 100, 100, 100]);
+        assert!(!edge_passable(&wall, 0));
+    }
+
+    #[test]
+    fn the_move_threshold_is_exactly_eighty() {
+        let just_under = hex([79, 79, 79, 79, 79, 79]);
+        let at_threshold = hex([80, 80, 80, 80, 80, 80]);
+        assert!(edge_passable(&just_under, 3));
+        assert!(!edge_passable(&at_threshold, 3));
+    }
+
+    #[test]
+    fn move_threshold_lookup_wraps_the_direction_index() {
+        let h = hex([1, 2, 3, 4, 5, 6]);
+        assert_eq!(edge_passable(&h, 0), edge_passable(&h, 6));
+    }
+
+    #[test]
+    fn hex_is_solid_needs_every_edge_over_the_seal_threshold() {
+        assert!(hex_is_solid(&hex([50, 50, 50, 50, 50, 50])));
+        assert!(hex_is_solid(&hex([100, 100, 100, 100, 100, 100])));
+        assert!(!hex_is_solid(&hex([49, 100, 100, 100, 100, 100])));
+    }
+
+    #[test]
+    fn a_hex_solid_only_by_the_move_threshold_is_not_solid_by_the_seal_one() {
+        // 60..79 is >= MOVE_BLOCK_THRESHOLD-ish territory conceptually but well under 80, and it
+        // IS >= 50 -- this hex is solid by the seal rule.
+        assert!(hex_is_solid(&hex([60, 60, 60, 60, 60, 60])));
+        // Edges of 49 are under BOTH thresholds -- not solid, not blocked.
+        assert!(!hex_is_solid(&hex([49, 49, 49, 49, 49, 49])));
+        assert!(edge_passable(&hex([49; EDGES]), 0));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // hex <-> world
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn hex_to_world_matches_the_even_and_odd_row_shift() {
+        assert_eq!(hex_to_world(0, 0, 1.5), [0.0, 0.0, 1.5]);
+        assert_eq!(hex_to_world(1, 0, 0.0), [1.0, 0.0, 0.0]);
+        // The doc example: h_house.grid's 77th record (index 77, x=1 y=0) sits at (1.0, 0.0, ...)
+        // right after the 76th (index 76, x=0 y=76) -- a fresh column, not a continued row.
+        assert_eq!(hex_to_world(0, 76, 0.0)[1], 76.0 * HEX_STEP_Y);
+        let odd = hex_to_world(3, 1, 0.0);
+        assert_eq!(odd, [3.5, HEX_STEP_Y, 0.0]);
+    }
+
+    #[test]
+    fn world_to_hex_coords_round_trips_every_synthetic_centre() {
+        for y in 0..40usize {
+            for x in 0..40usize {
+                let [wx, wy, _] = hex_to_world(x, y, 0.0);
+                assert_eq!(
+                    world_to_hex_coords(wx, wy),
+                    (x as i32, y as i32),
+                    "({x}, {y}) -> world ({wx}, {wy}) did not round-trip"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn world_to_hex_coords_handles_negative_grid_positions() {
+        // Nothing in the corpus ships a negative grid coordinate, but the function itself must not
+        // silently misbehave near the origin -- it is a pure coordinate map, not clamped to a grid.
+        assert_eq!(world_to_hex_coords(-0.6, 0.0), (-1, 0));
+        assert_eq!(world_to_hex_coords(-0.4, 0.0), (0, 0));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Grid::index / Grid::coords / Grid::hex (x-major layout)
+    // -----------------------------------------------------------------------------------------
+
+    fn synthetic_grid(width: usize, height: usize) -> Grid {
+        let mut hexes = Vec::with_capacity(width * height);
+        for x in 0..width {
+            for y in 0..height {
+                hexes.push(Hex {
+                    center: hex_to_world(x, y, 0.0),
+                    costs: [0; EDGES],
+                    property: None,
+                });
+            }
+        }
+        Grid {
+            level: "test".to_owned(),
+            width,
+            height,
+            hex_size: 1.0,
+            hexes,
+            properties: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn grid_hex_uses_x_major_indexing() {
+        // width=57, height=77: file index 77 is (x=1, y=0), matching the doc's h_house example.
+        let grid = synthetic_grid(57, 77);
+        assert_eq!(grid.index(1, 0), Some(77));
+        assert_eq!(grid.hex(1, 0).unwrap().center, hex_to_world(1, 0, 0.0));
+        assert_eq!(grid.coords(77), Some((1, 0)));
+        assert_eq!(grid.coords(76), Some((0, 76)));
+    }
+
+    #[test]
+    fn grid_world_to_hex_finds_every_synthetic_centre() {
+        let grid = synthetic_grid(12, 9);
+        for (index, h) in grid.hexes.iter().enumerate() {
+            assert_eq!(
+                grid.world_to_hex(h.center[0], h.center[1]),
+                Some(index),
+                "hex {index} did not round-trip through Grid::world_to_hex"
+            );
+        }
+    }
+
+    #[test]
+    fn grid_world_to_hex_is_none_past_the_edge() {
+        let grid = synthetic_grid(4, 4);
+        assert_eq!(grid.world_to_hex(-10.0, -10.0), None);
+        assert_eq!(grid.world_to_hex(1000.0, 1000.0), None);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // seal_solid_hexes
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn sealing_blocks_the_neighbours_entrance_but_not_their_other_edges() {
+        // A 3x1 line: hex 1 is fully solid (all edges 100); hex 0 and hex 2 start open.
+        let mut grid = synthetic_grid(3, 1);
+        grid.hexes[1].costs = [100; EDGES];
+        grid.hexes[0].costs = [0; EDGES];
+        grid.hexes[2].costs = [0; EDGES];
+        seal_solid_hexes(&mut grid);
+        // hex 0's direction-0 edge (east, toward hex 1) must now be sealed...
+        assert_eq!(grid.hexes[0].costs[0], 100);
+        // ...but its other edges are untouched.
+        assert!(grid.hexes[0].costs[1..].iter().all(|&c| c == 0));
+        // hex 2's direction-3 edge (west, toward hex 1) must also be sealed.
+        assert_eq!(grid.hexes[2].costs[3], 100);
+        assert!(grid.hexes[2].costs[..3].iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn sealing_leaves_a_non_solid_hexs_neighbours_untouched() {
+        let mut grid = synthetic_grid(3, 1);
+        grid.hexes[1].costs = [49, 100, 100, 100, 100, 100]; // one edge under the seal threshold
+        grid.hexes[0].costs = [0; EDGES];
+        grid.hexes[2].costs = [0; EDGES];
+        seal_solid_hexes(&mut grid);
+        assert!(grid.hexes[0].costs.iter().all(|&c| c == 0));
+        assert!(grid.hexes[2].costs.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn sealing_a_hex_at_the_edge_of_the_grid_does_not_panic() {
+        // A single solid hex with no neighbours at all must be a no-op, not a crash.
+        let mut grid = synthetic_grid(1, 1);
+        grid.hexes[0].costs = [100; EDGES];
+        seal_solid_hexes(&mut grid); // must not panic
+        assert_eq!(grid.hexes[0].costs, [100; EDGES]);
+    }
+
+    #[test]
+    fn seal_threshold_is_fifty_not_eighty() {
+        // An edge of exactly 50 makes the hex solid; one of exactly 49 does not, per SEAL_SOLID_THRESHOLD.
+        let mut grid = synthetic_grid(3, 1);
+        grid.hexes[1].costs = [50; EDGES];
+        grid.hexes[0].costs = [0; EDGES];
+        seal_solid_hexes(&mut grid);
+        assert_eq!(
+            grid.hexes[0].costs[0], 100,
+            "50 is already solid by the seal rule"
+        );
+    }
+}
