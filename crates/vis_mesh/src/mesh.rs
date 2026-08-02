@@ -4,8 +4,13 @@
 //! (`[Vis.PolyGroup]`). This is PURE REUSE of `crates/storage` + `crates/vis`: `Repository::restore`
 //! through `vis::register_all`'s typed factories, then iterate the typed objects (RECON §3:
 //! buildTree/initGroups/initPieces). It is NOT a bespoke byte parser. The shipped `.SKIN` (`SKN2`) is
-//! kdgame's raw format — kdgame converts it to `MASCEV04` before `vis_mesh` sees it; that conversion +
-//! the `SKN2` parser are deferred to the kdgame port (`recon/SKN2-FORMAT.md`, git-preserved).
+//! kdgame's raw format — kdgame converts it to `MASCEV04` before `vis_mesh` sees it
+//! (`kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` + [`Mesh::to_masce`], `recon/SKN2-FORMAT.md`).
+//!
+//! Real `MASCEV04` meshes DO ship — 3162 of them, embedded in the `.mllev` maps at
+//! `root/general/shared/mesh/<n>`, the very repositories `kdgame.exe` feeds to
+//! `Vis::MeshMgr::embedMesh`. `tests/masce_corpus.rs` gates this loader and the writer on all of
+//! them; `oracle/DEFERRED-ORACLE.md` traces them against the original DLL.
 //!
 //! The runtime `MeshPiece`s (traceable geometry) are built from this in `piece.rs` (Task 6); `Mesh`
 //! holds the raw per-piece tables so the loader stays independent of the tracing code.
