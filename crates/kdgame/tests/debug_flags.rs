@@ -6,7 +6,7 @@
 //! (`logic/grid.rs`'s doc comment) -- the case where `-entry` has nothing to read at all.
 
 use kdgame::core::cli::LaunchOptions;
-use kdgame::level::scene::GameScene;
+use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::grid::Grid;
 use kdgame::logic::transitions::CrossingPoints;
 use kdgame::shell::Assets;
@@ -166,9 +166,7 @@ fn load_debug_wires_the_parsed_cli_entry_flag_through_to_the_camera() {
     let scene = GameScene::load_debug(
         assets,
         "h_house",
-        options.pose,
-        options.entry,
-        options.phase,
+        &DebugOptions::from_launch_options(&options),
     )
     .expect("h_house must load");
     assert_aimed_at(scene.camera(), point_centroid(&grid, 2), 2);
@@ -182,8 +180,16 @@ fn pose_wins_over_entry_when_both_are_given() {
     let assets = Rc::new(Assets::new(game_dir()));
     let pose = [1.0, 2.0, 3.0, 4.0, 5.0];
 
-    let scene = GameScene::load_debug(assets, "h_house", Some(pose), Some(2), None)
-        .expect("h_house must load");
+    let scene = GameScene::load_debug(
+        assets,
+        "h_house",
+        &DebugOptions {
+            pose: Some(pose),
+            entry: Some(2),
+            ..DebugOptions::default()
+        },
+    )
+    .expect("h_house must load");
 
     assert_eq!(
         scene.camera().position(),
@@ -201,8 +207,15 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
     let without_phase = GameScene::load(assets.clone(), "h_house").expect("h_house must load");
     assert_eq!(without_phase.campaign_phase(), None);
 
-    let scene =
-        GameScene::load_debug(assets, "h_house", None, None, Some(5)).expect("h_house must load");
+    let scene = GameScene::load_debug(
+        assets,
+        "h_house",
+        &DebugOptions {
+            phase: Some(5),
+            ..DebugOptions::default()
+        },
+    )
+    .expect("h_house must load");
     assert_eq!(scene.campaign_phase(), Some(5));
     assert_eq!(
         scene.camera().pose(),
@@ -238,8 +251,15 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     let mut counts = Vec::new();
     for phase in 0..=5u32 {
         let assets = Rc::new(Assets::new(assets_dir.clone()));
-        let scene = GameScene::load_debug(assets, "club_out", None, None, Some(phase))
-            .expect("club_out must load");
+        let scene = GameScene::load_debug(
+            assets,
+            "club_out",
+            &DebugOptions {
+                phase: Some(phase),
+                ..DebugOptions::default()
+            },
+        )
+        .expect("club_out must load");
         assert_eq!(scene.campaign_phase(), Some(phase));
         counts.push(scene.prepared().characters.len());
     }

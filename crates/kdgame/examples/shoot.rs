@@ -32,6 +32,7 @@ use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
 use kdgame::level::grid_pass::GridOverlayLayers;
 use kdgame::level::scene::GameScene;
+use kdgame::logic::squad;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
@@ -223,7 +224,7 @@ fn main() {
         if let Some(first_player) = scene
             .population_placements()
             .iter()
-            .find(|placement| placement.team == "player")
+            .find(|placement| placement.team == squad::PLAYER_TEAM)
         {
             eprintln!(
                 "hint: population has {} bodies; first team=player one stands on hex {} \

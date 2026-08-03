@@ -32,6 +32,7 @@
 //! that way (a debug `-level` jump included), and that is what tells the two cases apart, not the
 //! level's name.
 
+use super::cursor_manager::TargetSide;
 use super::grid::Grid;
 use super::spawn::Section;
 use super::spawn_runtime::{Occupancy, PlacedCharacter};
@@ -54,6 +55,26 @@ pub const PLAYER_TEAM: &str = "player";
 #[must_use]
 pub fn can_select(team: &str, possess_any: bool) -> bool {
     possess_any || team == PLAYER_TEAM
+}
+
+/// M5.4: the coarse [`TargetSide`] a raw spawn-table `team` string resolves to --
+/// `crate::logic::cursor_manager::choose_cursor_manager`'s chain branches on this. Lives HERE,
+/// beside [`can_select`] (the other half of the same "what does this team string mean" question),
+/// rather than in `level::scene` where an earlier revision kept it -- `crate::logic::cursor_manager`'s
+/// own module doc promises "a future session that recovers a real side table only has to change
+/// ONE call site"; that promise only holds if team-string resolution has exactly one home, and this
+/// is it.
+///
+/// Always [`TargetSide::Player`] or [`TargetSide::Other`], never [`TargetSide::Enemy`] -- see
+/// `crate::logic::cursor_manager`'s own module doc for why (no team-string -> side-integer table
+/// has been recovered anywhere in this crate's corpus).
+#[must_use]
+pub fn side_of(team: &str) -> TargetSide {
+    if team == PLAYER_TEAM {
+        TargetSide::Player
+    } else {
+        TargetSide::Other
+    }
 }
 
 /// Everything about one squad member this port carries across a level transition. Deliberately
@@ -348,6 +369,26 @@ mod tests {
     fn the_player_team_is_always_selectable_regardless_of_the_flag() {
         assert!(can_select(PLAYER_TEAM, false));
         assert!(can_select(PLAYER_TEAM, true));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // side_of
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn side_of_the_player_team_is_player() {
+        assert_eq!(side_of(PLAYER_TEAM), TargetSide::Player);
+    }
+
+    #[test]
+    fn side_of_every_other_team_is_other_never_enemy() {
+        for team in ["enemy", "civilian", "specops", "mercenaries", ""] {
+            assert_eq!(
+                side_of(team),
+                TargetSide::Other,
+                "{team:?} must resolve to Other, not Enemy -- no side table is recovered yet"
+            );
+        }
     }
 
     #[test]

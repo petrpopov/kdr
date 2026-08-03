@@ -1826,17 +1826,53 @@ open (not planned to be revisited unless a future milestone specifically needs t
   re-posed skeleton per candidate on every mouse move, which nothing in this crate currently
   builds outside the render path. `logic::pick::BODY_PICK_RADIUS` (`0.5`) is rounded up from the
   2026-08-01 overlapping-characters investigation's own corpus measurement (worst-case idle-clip
-  silhouette radius `0.435`); `BODY_PICK_HEIGHT` (`1.9`) is not a measured fact at all, just a
-  generous human-scale upper bound.
+  silhouette radius `0.435`, regular clothing); `BODY_PICK_HEIGHT` (`1.9`) is not a measured fact at
+  all, just a generous human-scale upper bound. **Both re-measured directly, M5.4 review**
+  (`examples/zz_review_body_bounds.rs`, run over 180 shipped skins x 5 idle/lazy clips x 13 time
+  samples): real shipped bodies (excluding one clear non-person outlier, `prison_gate`, a door
+  object that shares the `Characters` skin folder) range `max_z` `1.65..1.84` and `max_r`
+  `0.30..0.54` -- `BODY_PICK_HEIGHT` clears every real body by a comfortable margin, but
+  `BODY_PICK_RADIUS = 0.5` is actually SMALLER than the widest real silhouette measured
+  (`0.544`, the "space suit" skin variants, e.g. `anna_space`/`hacker_space`/`space_marine`): a
+  click at the very outer edge of one of those specific bulky-suited bodies' visible silhouette can
+  miss the pick cylinder. Not fixed here -- `BODY_PICK_RADIUS` was left at its bug-report-derived
+  value rather than bumped to `0.544`, since the wider radius would then risk the OPPOSITE failure
+  mode on adjacent hexes (see the next bullet's own neighbour-stealing measurement). A future
+  session revisiting this should size the cylinder from `logic::spawn_runtime`'s own resolved
+  skin/species (a per-body radius, not one constant), not just raise the one shared constant.
+  **Neighbour-stealing, measured, not merely reasoned about**: adjacent hex centres sit exactly
+  `1.0` apart (`crate::logic::hex`'s own corpus fact) and `BODY_PICK_RADIUS = 0.5` makes two
+  occupied neighbouring hexes' cylinders exactly TANGENT, not overlapping, so aiming a ray at a
+  neighbouring hex's own centre (`examples/zz_review_pick_probe.rs`'s own "neighbour centres stolen"
+  check, straight down from `12` units above each of a body's six neighbour centres) never lands on
+  the body's cylinder instead: `0/6` stolen on `h_house`, `china_town`, and `cybercenter` alike.
+  This does not rule out ambiguity at the exact tangent BOUNDARY between two bodies (a vanishingly
+  unlikely click target in practice), only at the neighbour hex's own centre, which is what a real
+  click aimed at "the hex next door" actually targets.
 - **Level geometry is picked against the grid's own height field, not the `general/basis` triangle
   mesh.** `logic::pick::ground_hit` ray-marches in `0.1`-unit steps and asks, at each sample,
   whether the sample has reached-or-passed the floor height of whichever hex its `(x, y)` falls in
   -- correct enough to answer "which hex is under the cursor" (all `world_to_hex_coords` can even
   use is `(x, y)`), but a ray that grazes a wall or looks through a doorway onto a farther floor can
-  resolve a different hex than the real engine's triangle trace would. Building a real CPU
-  triangle-soup tracer against the renderer's own assembled `general/basis` pieces is out of scope
-  for this milestone (and the aim-bug investigation that would most want triangle-exact tracing is
-  explicitly deprioritized per `CLAUDE.md`'s 2026-07-21 note).
+  resolve a different hex than the real engine's triangle trace would. **Measured, M5.4 review**
+  (`examples/zz_review_pick_probe.rs`, a `4800`-ray sweep of a tactical-height camera over each
+  level): of the rays that hit SOMETHING, the fraction whose reported hex sits behind a solid
+  (wall) hex column the ray crossed FIRST was `50.2%` on `h_house`, `66.0%` on `china_town`, and
+  `30.4%` on `cybercenter` -- this divergence is not a rare edge case, it is common, and a
+  triangle-exact tracer would disagree with this port's own picker on roughly half of all hovers on
+  a typical interior level. Building a real CPU triangle-soup tracer against the renderer's own
+  assembled `general/basis` pieces is out of scope for this milestone (and the aim-bug
+  investigation that would most want triangle-exact tracing is explicitly deprioritized per
+  `CLAUDE.md`'s 2026-07-21 note).
+- **`logic::pick::MISS_DISTANCE` (`50.0`, the disassembled miss-report literal) and the trace's own
+  search CUTOFF are now two independent things, after a CRITICAL fix the M5.4 review found.** An
+  earlier revision reused the one literal for both, which left picking completely dead at this
+  port's own DEFAULT camera pose: `Camera::from_bounds` frames a level from `2.2 * bounds_radius`
+  away, and on `h_house` that is `88.0` units (`bounds_radius = 40.0`) -- already past `50` before
+  the player has moved the camera at all. The search cutoff is now `Camera::far_plane()`
+  (`level::scene::GameScene::update_cursor_pick`'s own doc has the exact numbers, reproduced by
+  `tests::picking_straight_ahead_from_the_scenes_default_camera_does_not_miss`); `MISS_DISTANCE`
+  itself is untouched and still only ever used for the `Pick::Miss` fallback POINT.
 - **`TargetSide::Enemy` is unreachable from live data.** `logic::cursor_manager`'s own module doc:
   no team-string -> side-integer table (`sub_549160`'s `player`/`p` -> `4`, generalised to every
   OTHER team) has been recovered anywhere in this crate's corpus. `GameScene::cursor_target` maps

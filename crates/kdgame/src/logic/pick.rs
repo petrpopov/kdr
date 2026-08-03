@@ -26,7 +26,7 @@
 //!   crate currently exposes per-body).
 //! * **Level geometry is picked against the GRID's own height field, not the triangle mesh.** A
 //!   faithful port would trace the same `general/basis` triangles the renderer draws
-//!   ([`crate::level::scene::project_basis_geometry`]) -- but that geometry is only ever
+//!   (`crate::level::scene::project_basis_geometry`) -- but that geometry is only ever
 //!   assembled into GPU-ready pieces, not kept around in a triangle-soup shape a CPU ray tracer
 //!   can walk, and building one is out of scope for this milestone (the aim-bug investigation
 //!   that would most want triangle-exact tracing is explicitly deprioritized, per `CLAUDE.md`).
@@ -57,15 +57,27 @@ use super::grid::Grid;
 use glam::Vec3;
 
 /// `sub_570DA0`'s kind-1 literal: when the trace hits nothing at all, the reported world point is
-/// `origin + dir * 50`, not a null/sentinel value. Also this module's own trace cutoff -- neither
-/// [`ground_hit`] nor a body candidate is considered past this distance, matching the original's
-/// own "the ray effectively ends here" behaviour.
+/// `origin + dir * 50`, not a null/sentinel value -- a faithful disassembled fact, reproduced
+/// verbatim in [`pick_ray`]'s `Pick::Miss` arm.
+///
+/// **This is NOT the trace's search cutoff** -- an earlier revision of this module conflated the
+/// two (reusing this same `50.0` as the maximum distance [`ground_hit`]/a body candidate would
+/// even be considered at), which left picking dead on this port's own DEFAULT level camera:
+/// [`crate::level::camera::Camera::from_bounds`] frames a level from `2.2 * bounds_radius` away,
+/// and `h_house`'s own grid alone (77 rows, `76 * HEX_STEP_Y ~= 66` world units) already puts that
+/// well past `50`. The search cutoff is now [`pick_ray`]'s own `max_distance` PARAMETER, supplied
+/// by the caller (`crate::level::scene::GameScene::update_cursor_pick` passes
+/// `Camera::far_plane()`) -- see `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry for the divergence
+/// this now is (the original's own tactical camera sits close enough to the ground that its own
+/// trace mask's implicit range and this literal never disagreed the way a `from_bounds`-framed
+/// free camera does).
 pub const MISS_DISTANCE: f32 = 50.0;
 
 /// [`ground_hit`]'s ray-march step, in world units -- see the module doc's height-field
 /// simplification. A tenth of a hex's own `1.0`-unit pitch keeps the march from stepping clean
 /// over a real floor transition on every shipped grid's spacing while staying cheap enough to run
-/// on every mouse-move tick (500 samples worst case, at [`MISS_DISTANCE`]).
+/// once per render call even at a `max_distance` several times [`MISS_DISTANCE`] (a level's own
+/// `far_plane`, in practice -- see [`MISS_DISTANCE`]'s own doc).
 pub const GROUND_TRACE_STEP: f32 = 0.1;
 
 /// A placed body's pick cylinder radius, in world units -- see the module doc's body-picking
@@ -157,8 +169,21 @@ impl Pick {
 /// crate hands [`crate::level::camera::Camera::cursor_ray`]'s already-normalized output) against
 /// `bodies` and `grid`'s own height field, returning whichever surface is hit NEAREST -- see the
 /// module doc for why this is nearest-hit rather than an unconditional body preference.
+///
+/// `max_distance` is the trace's own search cutoff -- deliberately a PARAMETER, not
+/// [`MISS_DISTANCE`] (see that constant's own doc for why conflating the two left picking dead at
+/// this port's default camera distance). The `Pick::Miss` fallback point is always
+/// `origin + direction * `[`MISS_DISTANCE`] regardless of what `max_distance` the caller passed --
+/// that literal is a disassembled fact about what the ORIGINAL reports on a miss, independent of
+/// how far this port's own trace searched to conclude there was nothing to hit.
 #[must_use]
-pub fn pick_ray(origin: Vec3, direction: Vec3, grid: &Grid, bodies: &[BodyCandidate]) -> Pick {
+pub fn pick_ray(
+    origin: Vec3,
+    direction: Vec3,
+    grid: &Grid,
+    bodies: &[BodyCandidate],
+    max_distance: f32,
+) -> Pick {
     let body_hit = bodies
         .iter()
         .filter_map(|body| {
@@ -169,15 +194,15 @@ pub fn pick_ray(origin: Vec3, direction: Vec3, grid: &Grid, bodies: &[BodyCandid
                 BODY_PICK_RADIUS,
                 BODY_PICK_HEIGHT,
             )
-            .filter(|&distance| (0.0..=MISS_DISTANCE).contains(&distance))
+            .filter(|&distance| (0.0..=max_distance).contains(&distance))
             .map(|distance| (body.id, distance))
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
-    let ground = ground_hit(origin, direction, grid, GROUND_TRACE_STEP, MISS_DISTANCE);
+    let ground = ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance);
 
     match (body_hit, ground) {
-        (Some((id, body_distance)), Some((ground_distance, _hex))) => {
+        (Some((id, body_distance)), Some((ground_distance, hex))) => {
             if body_distance <= ground_distance {
                 Pick::Body {
                     id,
@@ -185,11 +210,10 @@ pub fn pick_ray(origin: Vec3, direction: Vec3, grid: &Grid, bodies: &[BodyCandid
                     distance: body_distance,
                 }
             } else {
-                let (distance, hex) = (ground_distance, _hex);
                 Pick::Hex {
                     hex,
-                    point: (origin + direction * distance).to_array(),
-                    distance,
+                    point: (origin + direction * ground_distance).to_array(),
+                    distance: ground_distance,
                 }
             }
         }
@@ -334,6 +358,12 @@ mod tests {
         hex_grid(width, height, |_, _| z)
     }
 
+    /// The pre-critical-fix search cutoff every synthetic test below was written against -- kept
+    /// as a named test constant (not [`MISS_DISTANCE`] itself) so it stays visually distinct from
+    /// the miss-report literal at every call site, per [`MISS_DISTANCE`]'s own doc on why the two
+    /// must never be silently reunified.
+    const TEST_MAX_DISTANCE: f32 = 50.0;
+
     // -----------------------------------------------------------------------------------------
     // ground_hit
     // -----------------------------------------------------------------------------------------
@@ -412,6 +442,63 @@ mod tests {
         );
     }
 
+    /// A ray exactly TANGENT to the side wall (`discriminant == 0`, both quadratic roots equal) --
+    /// the boundary case between "hits" and "misses wide", pinned so a mutation that turns the
+    /// `discriminant >= 0.0` check into `> 0.0` (rejecting the tangent case as a false miss) fails
+    /// here. Constructed so the closest approach of the ray's LINE to the axis is exactly `radius`:
+    /// origin `(-5, 1, 0.5)`, direction `(1, 0, 0)`, `base` at the world origin, `radius = 1.0` --
+    /// the perpendicular distance from `(0,0)` to the line `y = 1` is exactly `1.0`.
+    #[test]
+    fn a_ray_exactly_tangent_to_the_side_wall_still_registers_a_hit() {
+        let base = Vec3::new(0.0, 0.0, 0.0);
+        let origin = Vec3::new(-5.0, 1.0, 0.5);
+        let direction = Vec3::new(1.0, 0.0, 0.0);
+        let distance = ray_vs_vertical_cylinder(origin, direction, base, 1.0, 2.0)
+            .expect("a tangent ray must still register a hit, not a miss");
+        assert!((distance - 5.0).abs() < 1e-4, "{distance}");
+    }
+
+    /// A ray whose ORIGIN already sits inside the cylinder -- not a documented requirement of the
+    /// task brief, but a real input this function must not panic or return nonsense on (a body
+    /// standing exactly where the cursor ray originates is not impossible). Pins the behaviour this
+    /// implementation actually has: it reports the EXIT point (`t > 0`, where the ray crosses back
+    /// OUT through the side wall or a cap), not `None` and not `t = 0`. A horizontal ray from the
+    /// cylinder's own axis exits through the side wall at exactly `t = radius`.
+    #[test]
+    fn a_ray_starting_inside_the_cylinder_reports_its_exit_point() {
+        let base = Vec3::new(0.0, 0.0, 0.0);
+        let origin = Vec3::new(0.0, 0.0, 1.0); // inside: radius 1, height 2, z=1 is mid-height
+        let direction = Vec3::new(1.0, 0.0, 0.0);
+        let distance = ray_vs_vertical_cylinder(origin, direction, base, 1.0, 2.0)
+            .expect("must report the exit point, not None");
+        assert!((distance - 1.0).abs() < 1e-4, "{distance}");
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ground_hit -- non-finite inputs
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn ground_hit_rejects_non_finite_or_non_positive_step_and_max_distance() {
+        let grid = flat_grid(4, 4, 0.0);
+        let origin = Vec3::new(1.0, 1.0, 10.0);
+        let direction = Vec3::new(0.0, 0.0, -1.0);
+        for (step, max_distance) in [
+            (f32::NAN, TEST_MAX_DISTANCE),
+            (0.0, TEST_MAX_DISTANCE),
+            (-0.1, TEST_MAX_DISTANCE),
+            (0.1, f32::NAN),
+            (0.1, f32::INFINITY),
+            (0.1, -1.0),
+        ] {
+            assert_eq!(
+                ground_hit(origin, direction, &grid, step, max_distance),
+                None,
+                "step={step} max_distance={max_distance}"
+            );
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // pick_ray -- priority and the miss fallback
     // -----------------------------------------------------------------------------------------
@@ -426,7 +513,13 @@ mod tests {
             id: 7,
             base: base.to_array(),
         }];
-        let pick = pick_ray(origin, Vec3::new(0.0, 0.0, -1.0), &grid, &bodies);
+        let pick = pick_ray(
+            origin,
+            Vec3::new(0.0, 0.0, -1.0),
+            &grid,
+            &bodies,
+            TEST_MAX_DISTANCE,
+        );
         assert_eq!(pick.body(), Some(7), "{pick:?}");
         assert_eq!(
             pick.hex(),
@@ -452,7 +545,13 @@ mod tests {
             id: 99,
             base: grid.hexes[far_body_hex].center,
         }];
-        let pick = pick_ray(origin, Vec3::new(0.0, 0.0, -1.0), &grid, &bodies);
+        let pick = pick_ray(
+            origin,
+            Vec3::new(0.0, 0.0, -1.0),
+            &grid,
+            &bodies,
+            TEST_MAX_DISTANCE,
+        );
         assert_eq!(pick.hex(), Some(near_hex), "{pick:?}");
         assert_eq!(pick.body(), None);
     }
@@ -462,13 +561,41 @@ mod tests {
         let grid = flat_grid(4, 4, -1000.0); // push the floor far out of reach
         let origin = Vec3::new(1.0, 1.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, 0.0); // horizontal: never crosses the (distant) floor
-        let pick = pick_ray(origin, direction, &grid, &[]);
+        let pick = pick_ray(origin, direction, &grid, &[], TEST_MAX_DISTANCE);
         match pick {
             Pick::Miss { point } => {
                 let expected = origin + direction * MISS_DISTANCE;
                 assert!(
                     (Vec3::from_array(point) - expected).length() < 1e-4,
                     "{point:?} != {expected:?}"
+                );
+            }
+            other => panic!("expected a miss, got {other:?}"),
+        }
+    }
+
+    /// CRITICAL FIX regression: `MISS_DISTANCE` (the miss fallback POINT) and `max_distance` (the
+    /// trace's own search CUTOFF) are now independent parameters -- an earlier revision reused
+    /// `MISS_DISTANCE` for both, which is exactly what left picking dead at this port's default
+    /// camera distance (`MISS_DISTANCE`'s own doc). Pins that a miss's reported point stays at
+    /// `origin + direction * MISS_DISTANCE` even when `max_distance` is searched far BEYOND that --
+    /// a mutation that reunified the two (e.g. `Pick::Miss { point: origin + direction *
+    /// max_distance }`) would move this point and fail here, while
+    /// `a_ray_that_hits_nothing_reports_the_miss_distance_fallback_point` above alone (which uses
+    /// `max_distance == MISS_DISTANCE`) could not tell the two apart.
+    #[test]
+    fn the_miss_point_stays_at_miss_distance_even_with_a_much_larger_search_cutoff() {
+        let grid = flat_grid(4, 4, -1000.0); // push the floor far out of reach
+        let origin = Vec3::new(1.0, 1.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, 0.0);
+        let much_larger_cutoff = MISS_DISTANCE * 4.0;
+        let pick = pick_ray(origin, direction, &grid, &[], much_larger_cutoff);
+        match pick {
+            Pick::Miss { point } => {
+                let expected = origin + direction * MISS_DISTANCE;
+                assert!(
+                    (Vec3::from_array(point) - expected).length() < 1e-4,
+                    "{point:?} != {expected:?} -- the miss point must not follow max_distance"
                 );
             }
             other => panic!("expected a miss, got {other:?}"),
