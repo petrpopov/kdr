@@ -436,14 +436,33 @@ impl PassField {
     /// **This is `front_grid`'s own data source, now confirmed by a fully disassembled call
     /// chain** (a follow-up M5.3 recon pass, not the earlier Hex-Rays-only guess this doc used to
     /// carry): `sub_5C1E80` pushes `a4=3`, `a3=0` and a local output vector, calls `sub_55C270`,
-    /// then `sub_546870`(slot 1) and `sub_5478C0` to hand the result to the overlay manager
-    /// (`crate::level::grid_pass`'s own doc — the manager's ctor is `sub_585BB0`, its per-frame
-    /// draw is `sub_585D60`). Inside `sub_55D3B0`, the pushes at `0x55d3fe`/`0x55d401` put
+    /// then hands the result to the overlay manager (`crate::level::grid_pass`'s own doc — the
+    /// manager's ctor is `sub_585BB0`, its per-frame draw is `sub_585D60`) as layer `1`:
+    ///
+    /// ```text
+    /// 005c1efe  lea eax, [ebp-0x18]   ; the output vector sub_55C270 just filled
+    /// 005c1f01  push eax              ;   -> sub_5478C0's 2nd stack argument
+    /// 005c1f02  push 1                ;   -> sub_5478C0's 1st: the LAYER SLOT
+    /// 005c1f04  call 0x546870         ; takes NO arguments (see below)
+    /// 005c1f09  mov ecx, eax          ; ...its return value is the `this` of
+    /// 005c1f0b  call 0x5478c0         ;    the __thiscall that follows
+    /// ```
+    ///
+    /// ⚠️ **`sub_546870(1, …)`, as Hex-Rays prints it in `sub_527060`, is a decompiler artefact.**
+    /// The function takes no arguments at all: it is a lazy singleton getter for that overlay
+    /// manager — `if ((dword_70FD5C & 1) == 0) { … dword_70FD58 = sub_585BB0(); … } return
+    /// &dword_70FD54;` — and the arguments Hex-Rays attaches to it are the pushes belonging to the
+    /// `__thiscall` on the NEXT line, which it then shows with undefined locals
+    /// (`sub_5478C0(v5, v7)`). Measured on the shipped bytes, not inferred: at `0x5270ea` the same
+    /// `push <vector>` / `push 1` / `call sub_546870` / `mov ecx, eax` / `call sub_5478C0` shape
+    /// appears, so **`sub_527060` really does publish layer `1`** — a fact the pseudocode alone
+    /// does not show. All six `sub_5478C0` call sites in the image were read this way; the slot
+    /// table is in `crate::level::scene::GameScene::grid_overlay_layers`'s own doc.
+    /// Inside `sub_55D3B0`, the pushes at `0x55d3fe`/`0x55d401` put
     /// `calcer+12` into `a9` and `calcer+8` into `a8` — and `a8` (the border vector this method
     /// computes) is what actually reaches the layer; `a9` ("every hex the wave touched") is passed
-    /// as `NULL` on this path and never populated. `sub_527060` is a second, structurally
-    /// identical feeder of the same slot. `a4` turned out to be a BITMASK, not a plain count
-    /// (Hex-Rays had only shown `v4 & 1`): bit 0 selects "record blocked entities into the
+    /// as `NULL` on this path and never populated. `a4` turned out to be a BITMASK, not a plain
+    /// count (Hex-Rays had only shown `v4 & 1`): bit 0 selects "record blocked entities into the
     /// `dword_70FFD0` table", bit 1 selects "an occupied hex only blocks if
     /// `*(byte*)(sub_5164E0(occupant)+8) != 0`" (a visibility/active filter on the occupant). Across
     /// all 48 call sites of `sub_55C270` in the binary, the value passed is only ever `0` (AI

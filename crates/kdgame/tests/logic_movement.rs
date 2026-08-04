@@ -684,6 +684,116 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     );
 }
 
+/// The OTHER half of the test above, and the one that actually pins the M5.7-followup behaviour
+/// change: while the number comes down hex by hex, **the drawn move-range zone does not move at
+/// all**. Overlay layer `1` is published from exactly two places in the whole image -- `sub_527060`
+/// (selection, `Switch2Run`/`Switch2Sit`/`Switch2Stand`) and `sub_5C1E80` (only from `sub_5C27D0`,
+/// only on the branch that has just unlinked a FINISHED activity and found the list empty) -- so
+/// nothing rebuilds it per hex entered (`GameScene::grid_overlay_layers`'s own "when `front` is
+/// rebuilt" section, which carries the measured slot table behind "exactly two").
+///
+/// **Why this test and not a call counter:** the cache
+/// (`GameScene::anchored_overlay`) is keyed on the ANCHOR HEX, and a body's own
+/// `PopulationPlacement::hex` is not written until it arrives -- so "was `PassField::compute`
+/// called again" and "did the zone change" are the same question here only because the BUDGET fell
+/// meanwhile. That is what makes the mutation "treat the cache as always stale" observable: it
+/// re-runs `border()` against a shrinking `hex_budget` every tick, and the `front` layer visibly
+/// shrinks with it. A version of this port that rebuilt on every hex would fail on the byte
+/// comparison below, and one that never rebuilt at all would fail the after-arrival assertion.
+///
+/// This does NOT say the cache is insensitive to everything else: `GameScene::set_gait` and
+/// `set_stance` drop it outright (`invalidate_move_range`, the original's `0x15` subscription), and
+/// `tests/logic_stance.rs`'s `crouching_shrinks_the_highlighted_move_range` pins exactly that on
+/// the same drawn `front` border. The claim here is narrower, and the two do not collide -- **a
+/// falling BALANCE, on its own, does not republish the layer.**
+#[test]
+fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "radar";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    // The zone as published for the body STANDING STILL, before a single step is taken.
+    let zone_at_rest = scene.grid_overlay_layers().front;
+    assert!(
+        !zone_at_rest.is_empty(),
+        "{level}: this test needs a body with a real, bounded move range to watch"
+    );
+    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: body #{index} must start walking"
+    );
+
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    let mut mp_readings: BTreeSet<i32> = BTreeSet::new();
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+        if !scene.is_moving() {
+            break;
+        }
+        mp_readings.insert(scene.population_placements()[index].current_mp.unwrap());
+        // Read the overlay the way the render loop does, on every tick, mid-walk.
+        let zone_now = scene.grid_overlay_layers().front;
+        assert_eq!(
+            zone_now,
+            zone_at_rest,
+            "{level}: tick {ticks}: the move-range zone was republished mid-walk -- it changed \
+             from {} hexes to {} hexes while the body was still on its route",
+            zone_at_rest.len(),
+            zone_now.len()
+        );
+    }
+    assert!(!scene.is_moving(), "{level}: the walk must finish");
+
+    // The zone only counts as "held still" if the thing it is drawn FROM actually moved meanwhile:
+    // the live balance must have fallen through several distinct values during the loop above, or
+    // the assertion inside it proved nothing.
+    let final_mp = scene.population_placements()[index].current_mp.unwrap();
+    assert!(
+        mp_readings.len() >= 3,
+        "{level}: the balance must have fallen through several values mid-walk for this test to \
+         discriminate, saw {mp_readings:?}"
+    );
+    assert!(final_mp < start_mp, "{level}: the walk must have cost MP");
+
+    // ...and once the activity queue drains (`sub_5C1E80`), it IS republished -- from the hex the
+    // body actually ended on, against the balance it actually has left. Without this the test
+    // above would also pass on a port that never drew a move range at all.
+    scene.debug_set_cursor_hex(Some(target_hex));
+    let zone_after = scene.grid_overlay_layers().front;
+    eprintln!(
+        "{level}: body #{index} over a {route_hexes}-hex route: zone held at {} hexes across \
+         {ticks} ticks and {} distinct balances ({start_mp} -> {final_mp} MP), then rebuilt to {} \
+         hexes on arrival",
+        zone_at_rest.len(),
+        mp_readings.len(),
+        zone_after.len()
+    );
+    assert_ne!(
+        zone_after, zone_at_rest,
+        "{level}: the zone must be rebuilt once the walk is over -- it is only held still WHILE \
+         the activity is running"
+    );
+}
+
 /// M5.8's price SNAPSHOT (`sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv
 /// chain is built), tested against something that can actually change it: `GameScene::set_gait`,
 /// live since M5.8, reprices a body's hex on the spot (`sub_583730`). Flipping the gait halfway

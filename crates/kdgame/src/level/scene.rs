@@ -1855,9 +1855,11 @@ impl GameScene {
     /// (`sub_5478C0(1, …)`), and exactly two functions ever publish that layer:
     ///
     /// * `sub_527060(entity)` -- floods from `entity` (`sub_55C270(…, 0, 3)`) and republishes layer
-    ///   `1`. Its callers are `sub_572720`/`sub_572760` (selection) and
-    ///   `sub_5731D0`/`sub_573240`/`sub_5732F0` (`Switch2Run`/`Switch2Sit`/`Switch2Stand`, which
-    ///   reprice the hex).
+    ///   `1` (the `push 1` at `0x5270ee`, read off the bytes -- Hex-Rays misattributes that push to
+    ///   `sub_546870`, which takes no arguments at all; `crate::logic::path::PassField::border`'s
+    ///   own doc has the artefact written out). Its callers are `sub_572720`/`sub_572760`
+    ///   (selection) and `sub_5731D0`/`sub_573240`/`sub_5732F0`
+    ///   (`Switch2Run`/`Switch2Sit`/`Switch2Stand`, which reprice the hex).
     /// * `sub_5C1E80` -- called from ONE place, `sub_5C27D0`, and only on the branch that has just
     ///   unlinked a FINISHED activity and found the activity list empty
     ///   (`if (**this == *this) sub_5C1E80();`).
@@ -1870,7 +1872,25 @@ impl GameScene {
     /// (`Self::try_select` via the anchor changing, `Self::set_gait`,
     /// `Self::advance_active_movement` on arrival), plus one the original has no counterpart for --
     /// [`Self::refresh_combat_mode`] flipping, since this port's own out-of-combat range is
-    /// unbounded. **Evidence level: Hex-Rays only** for all five functions named above.
+    /// unbounded. `tests/logic_movement.rs`'s
+    /// `the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking` pins the "not per hex
+    /// entered" half of this against a real map, and fails if the cache is treated as always stale.
+    ///
+    /// **Evidence level.** "Exactly two functions publish layer `1`" is MEASURED, not inferred: the
+    /// slot is `sub_5478C0`'s own first stack argument, and all six of its call sites in the image
+    /// were disassembled and read (`push <slot>` immediately before the `call sub_546870` whose
+    /// return becomes `ecx`):
+    ///
+    /// ```text
+    /// sub_5C0190  slot 0 (path)     sub_527060  slot 1 (FRONT)
+    /// sub_5C0300  slot 0 (path)     sub_5C1E80  slot 1 (FRONT)
+    /// sub_526E50  slot 2 (joint)    sub_526FB0  slot 3 (land)
+    /// ```
+    ///
+    /// -- which also confirms `PathShowDrv` (`sub_5C0300`) touches layer `0` and never `1`, and
+    /// independently corroborates `grid_pass`'s own `SLOT_PATH`/`SLOT_FRONT`/`SLOT_JOINT`/
+    /// `SLOT_LAND` numbering. Everything else named here -- WHO calls `sub_527060`, `sub_5C27D0`'s
+    /// drained-queue branch, what `PathShowDrv` pops per step -- is still **Hex-Rays only**.
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
         let Some(grid) = self.grid.as_ref() else {
@@ -2911,7 +2931,34 @@ impl GameScene {
     }
 
     /// [`Self::visible_bodies`] restricted to the targets `keep` accepts, by
-    /// [`Self::population_placements`] index.
+    /// [`Self::population_placements`] index. [`Self::visible_targets`]'s own iterator, collected.
+    #[must_use]
+    fn visible_bodies_matching(
+        &self,
+        index: usize,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<Vec<usize>> {
+        Some(self.visible_targets(index, keep)?.collect())
+    }
+
+    /// [`Self::visible_bodies_matching`]'s question reduced to a yes/no, **and evaluated lazily**:
+    /// stops at the first target that answers `true` instead of tracing every remaining one. The
+    /// one caller that only ever asked `!is_empty()` is [`Self::recompute_combat_mode`], which runs
+    /// once per turn start and per finished walk over every player-vs-enemy PAIR on the map --
+    /// collecting the whole list there paid for a full triangle trace to every hostile body beyond
+    /// the first visible one, all of it discarded by the very next expression.
+    ///
+    /// `false` (not `None`) when there is no grid or no [`Self::spectator_of`] for `index` at all:
+    /// a body that cannot look cannot see anybody, which is the only thing a caller of THIS shape
+    /// can do with the distinction anyway.
+    #[must_use]
+    fn sees_any_matching(&self, index: usize, keep: impl Fn(usize) -> bool) -> bool {
+        self.visible_targets(index, keep)
+            .is_some_and(|mut targets| targets.next().is_some())
+    }
+
+    /// The shared body of the two methods above: every OTHER placement `keep` accepts that the body
+    /// at `index` can currently see, **as a lazy iterator** -- nothing is traced until it is pulled.
     ///
     /// **`keep` runs BEFORE the trace, and that is the whole point of this method existing.** A
     /// `vision::body_visible` call ends in a triangle-level occlusion trace against
@@ -2921,11 +2968,11 @@ impl GameScene {
     /// afterwards, paying for a full occlusion trace to every friendly and civilian body on the map
     /// only to discard it.
     #[must_use]
-    fn visible_bodies_matching(
-        &self,
+    fn visible_targets<'a>(
+        &'a self,
         index: usize,
-        keep: impl Fn(usize) -> bool,
-    ) -> Option<Vec<usize>> {
+        keep: impl Fn(usize) -> bool + 'a,
+    ) -> Option<impl Iterator<Item = usize> + 'a> {
         let grid = self.sealed_grid.as_ref()?;
         let observer = self.population_placements.get(index)?;
         let spectator = self.spectator_of(index)?;
@@ -2940,8 +2987,8 @@ impl GameScene {
             self.population_placements
                 .iter()
                 .enumerate()
-                .filter(|&(other_index, _)| other_index != index && keep(other_index))
-                .filter(|&(_, target)| {
+                .filter(move |&(other_index, _)| other_index != index && keep(other_index))
+                .filter(move |&(_, target)| {
                     vision::body_visible(
                         &spectator,
                         observer_eye,
@@ -2953,8 +3000,7 @@ impl GameScene {
                         Some(&self.world_trace),
                     )
                 })
-                .map(|(other_index, _)| other_index)
-                .collect(),
+                .map(|(other_index, _)| other_index),
         )
     }
 
@@ -3002,10 +3048,10 @@ impl GameScene {
             })
             .any(|(index, _)| {
                 // The hostile filter is handed DOWN, so only player-vs-enemy pairs are ever traced
-                // (`Self::visible_bodies_matching`'s own doc on why filtering afterwards is not the
-                // same thing).
-                self.visible_bodies_matching(index, |other| hostile.contains(&other))
-                    .is_some_and(|seen| !seen.is_empty())
+                // (`Self::visible_targets`'s own doc on why filtering afterwards is not the same
+                // thing), and the trace stops at the FIRST hostile body that is visible
+                // (`Self::sees_any_matching`) rather than building a list nothing reads.
+                self.sees_any_matching(index, |other| hostile.contains(&other))
             })
     }
 

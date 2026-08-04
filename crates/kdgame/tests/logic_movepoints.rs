@@ -300,9 +300,11 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
     );
     // M5.7-followup: named, not just counted -- `movepoints::hex_budget` returns `0` for an
-    // overloaded body (`sub_581A90`'s own first test), so this is the ONE shipped body the
-    // first-step gate (`sub_5BB8B0`) refuses to move at all, and the only real-data case
-    // `tests/logic_movement.rs`'s own overload test can be written against.
+    // overloaded body (`sub_581A90`'s own first test), so this is the only real-data case
+    // `tests/logic_movement.rs`'s own OVERLOAD test can be written against. It is NOT the only body
+    // the first-step gate (`sub_5BB8B0`) refuses -- an earlier revision of this comment said it was,
+    // and three more bodies with a `turn_start_mp` of `0` disprove it; see
+    // `the_bodies_the_first_step_gate_refuses_in_both_modes` below, which measures that list whole.
     assert_eq!(
         overloaded_bodies,
         vec!["police_dept/bik14 (20.4 of 15.2)".to_owned()],
@@ -339,6 +341,133 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         (worst_weight.0 - 43.2).abs() < 1e-3,
         "expected energy/spacemarine's carried_weight to be 43.2, got {}",
         worst_weight.0
+    );
+}
+
+/// **Exactly which shipped bodies `sub_5BB8B0`'s first-step gate refuses before combat is even
+/// asked about** -- `movepoints::hex_budget(turn_start_mp, mp_per_hex, overloaded) == 0`, evaluated
+/// on every `Section::People` body the corpus places, in the state a body is actually loaded in
+/// (`Stance::SimpleStand`/`Gait::Walk`, and a fresh turn's balance -- `PopulationPlacement`'s own
+/// `current_mp` starts on `turn_start_mp`).
+///
+/// The gate has no combat term at all (neither `sub_581A90` nor `sub_5C03E0` consults `sub_5C3800`;
+/// only the DEDUCTION `sub_518DF0` does), so a body on this list cannot be walked in EITHER mode.
+/// The point of naming them: a doc claiming the un-gating "changes nothing on shipped data except
+/// the overloaded body" was three bodies short, and only a measurement can keep such a sentence
+/// honest. Overload is one of the two ways onto this list; **the other, larger one is simply
+/// `turn_start_mp < mp_per_hex`** -- a body whose whole turn does not buy one hex.
+#[test]
+fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
+    let Some(assets) = assets() else { return };
+    let unit_inv = unit_inv::load(&assets)
+        .expect("unit_inv.txt must parse")
+        .inv;
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+    let item_tables = ItemTables::load(&assets).expect("item tables must parse");
+    let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");
+
+    let levels = shipped_levels(&assets);
+    assert_eq!(levels.len(), SHIPPED_LEVELS);
+
+    let mut refused: Vec<String> = Vec::new();
+    let mut refused_crouched = 0usize;
+    let mut total_bodies = 0usize;
+
+    for level in &levels {
+        let table = load_spawn_table(&assets, level)
+            .unwrap_or_else(|error| panic!("{level}: spawn table must parse: {error}"));
+        let grid_bytes = assets
+            .grid_bytes(level)
+            .unwrap_or_else(|error| panic!("{level}.grid must be readable: {error}"));
+        let grid = Grid::parse(level, &grid_bytes)
+            .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+        let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
+            accumulator.wrapping_mul(31).wrapping_add(u32::from(byte))
+        });
+        let mut rng = Lehmer::new(seed);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        let phase0 = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
+
+        for body in initial.placed.iter().chain(phase0.placed.iter()) {
+            if body.section != Section::People {
+                continue;
+            }
+            total_bodies += 1;
+            let movement = movepoints::character_movement(
+                body,
+                &people,
+                &item_tables,
+                &item_sets,
+                &unit_inv,
+                Stance::SimpleStand,
+                Gait::Walk,
+                0,
+            )
+            .expect("a Section::People body must resolve against people.txt");
+            if movepoints::hex_budget(
+                movement.turn_start_mp,
+                movement.mp_per_hex,
+                movement.overloaded,
+            ) == 0
+            {
+                refused.push(format!(
+                    "{level}/{} (turn_start_mp={} mp_per_hex={} overloaded={})",
+                    body.person, movement.turn_start_mp, movement.mp_per_hex, movement.overloaded
+                ));
+            }
+            // The SAME bodies, crouched (`sub_583730` multiplies the hex by
+            // `hex_cost_crouch_factor`) -- reachable in this port through `GameScene::switch_to_sit`,
+            // so this is not a hypothetical state.
+            let crouched = movepoints::character_movement(
+                body,
+                &people,
+                &item_tables,
+                &item_sets,
+                &unit_inv,
+                Stance::Crouch,
+                Gait::Walk,
+                0,
+            )
+            .expect("a Section::People body must resolve against people.txt");
+            if movepoints::hex_budget(
+                crouched.turn_start_mp,
+                crouched.mp_per_hex,
+                crouched.overloaded,
+            ) == 0
+            {
+                refused_crouched += 1;
+            }
+        }
+    }
+    refused.sort();
+
+    eprintln!(
+        "corpus (both spawn passes, {} maps, {total_bodies} Section::People bodies): the \
+         first-step gate refuses {} of them standing, {refused_crouched} crouched: {refused:#?}",
+        levels.len(),
+        refused.len()
+    );
+
+    assert_eq!(
+        refused,
+        vec![
+            "cybercenter/mortimer (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+            "police_dept/bik14 (turn_start_mp=34 mp_per_hex=7 overloaded=true)".to_owned(),
+            "prison/speaker (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+            "reactor/roby_soul (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+        ],
+        "the bodies `MovingBody::start` refuses in BOTH modes must stay named, not just counted"
+    );
+    // Crouching DOUBLES the hex price (`hex_cost_crouch_factor`), so the natural worry is that a
+    // crouched body joins this list -- a state `GameScene::switch_to_sit` really can put a body in.
+    // Measured: it does not, the list is the same 4. The three `turn_start_mp = 0` bodies are
+    // refused at any price at all, and no other shipped body's turn-start balance is small enough
+    // to be refused at double price either.
+    assert_eq!(
+        refused_crouched,
+        refused.len(),
+        "crouching prices a hex at double and must not, on shipped data, refuse anybody new"
     );
 }
 

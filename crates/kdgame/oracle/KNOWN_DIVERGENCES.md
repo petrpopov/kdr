@@ -2330,9 +2330,28 @@ is in `recon/annotations/kdgame.jsonl`.
 - **The first-step gate has no combat term, and this port no longer adds one.** Neither `sub_581A90`
   nor `sub_5C03E0` consults `sub_5C3800`; only the DEDUCTION (`sub_518DF0`) does. An M5.7 revision
   wrote the gate as `mp_accounting_enabled && hex_budget(…) == 0`, which switched the whole
-  pre-check off out of combat. It is now unconditional. On shipped data this changes nothing for a
-  body with MP (out of combat nothing is deducted, so every body always has a full turn's worth) —
-  what it changes is the overloaded case, which the original refuses in both modes.
+  pre-check off out of combat. It is now unconditional.
+  **It changes the behaviour of four shipped bodies, not one** — measured over all 735
+  `Section::People` bodies the 31 maps place, both spawn passes
+  (`tests/logic_movepoints.rs`'s `the_bodies_the_first_step_gate_refuses_in_both_modes`, which names
+  them so this claim cannot rot again):
+
+  | body | `turn_start_mp` | `mp_per_hex` | overloaded |
+  | --- | --- | --- | --- |
+  | `cybercenter/mortimer` | 0 | 12 | no |
+  | `police_dept/bik14` | 34 | 7 | **yes** |
+  | `prison/speaker` | 0 | 12 | no |
+  | `reactor/roby_soul` | 0 | 12 | no |
+
+  Each of them walked its whole route out of combat before this change and now refuses to move in
+  either mode, which is what `sub_581A90` (`MP / price`, no combat term) does too.
+  **The earlier wording here — "on shipped data this changes nothing for a body with MP … every
+  body always has a full turn's worth" — was wrong on its own terms**: a full turn's worth can BE
+  `0`, because `sub_5165F0` is `max(0, strength * 1.5 - carried_weight * 1.1)` and it bottoms out
+  for three shipped story bodies. Overload is one of the two roads onto this list, not the only one.
+  Crouching (which doubles the hex price) adds nobody to the list — also measured, same test: the
+  three `turn_start_mp = 0` bodies are refused at any price at all, and no other shipped body's
+  turn-start balance is small enough to be refused at double price either.
 - **An overloaded body could not be stopped by anything, and now is.** `sub_581A90` tests
   `carriedWeight > maxWeight` before it divides anything and returns `0`. `movepoints::hex_budget`
   used to document a contract — "an overloaded body's caller passes `mp = 0`" — that not one of its

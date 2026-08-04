@@ -149,8 +149,10 @@
 //!   Note this is the DEDUCTION's gate only: the first-step gate above still applies out of combat,
 //!   because `sub_581A90` has no combat gate of its own.
 //!
-//! The number of hexes actually walked is therefore exactly `floor(MP / price)` in combat, and the
-//! whole route out of it.
+//! The number of hexes actually walked is therefore `min(floor(MP / price), route length)` in
+//! combat, and the whole route out of it. (An earlier revision of this line said "exactly
+//! `floor(MP / price)`", which is only the case for a route the body cannot afford whole -- the
+//! common case is a short route it pays for with points to spare.)
 //!
 //! The price itself is a SNAPSHOT: `sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when
 //! the chain is built, so a stance/gait change mid-route cannot reprice a route already under way.
@@ -512,10 +514,28 @@ impl MovingBody {
     ///
     /// **It is deliberately not conditioned on `mp_accounting_enabled`**: `sub_581A90` and
     /// `sub_5C03E0` have no `sub_5C3800` gate at all -- only the deduction does -- so the original
-    /// refuses an unaffordable move out of combat too. In practice this changes nothing on shipped
-    /// data, since out of combat nothing is ever deducted and every body starts its turn on a full
-    /// [`crate::logic::movepoints::turn_start_mp`]; it matters for an overloaded body, which the
-    /// original will not walk in either mode.
+    /// refuses an unaffordable move out of combat too.
+    ///
+    /// **This is observable on FOUR shipped bodies, not one** (measured over all 735
+    /// `Section::People` bodies the 31 shipped maps place, both spawn passes --
+    /// `tests/logic_movepoints.rs`'s `the_bodies_the_first_step_gate_refuses_in_both_modes` names
+    /// every one of them and is the only reason this paragraph can be trusted):
+    ///
+    /// ```text
+    /// cybercenter/mortimer    turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// police_dept/bik14       turn_start_mp=34  mp_per_hex=7   overloaded=TRUE
+    /// prison/speaker          turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// reactor/roby_soul       turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// ```
+    ///
+    /// A previous revision of this doc claimed the un-gating "changes nothing on shipped data,
+    /// since ... every body starts its turn on a full
+    /// [`crate::logic::movepoints::turn_start_mp`]". That reasoning was wrong: a full turn's worth
+    /// can itself be `0` (`sub_5165F0`'s `max(0, strength * 1.5 - weight * 1.1)` bottoms out for
+    /// three shipped story bodies), and `0` MP buys no hex at any price. Those three used to walk
+    /// their whole route out of combat and now do not move in either mode -- which is what the
+    /// original does too, since `sub_581A90` answers `MP / price` with no combat term to skip it.
+    /// Overload is only ONE of the two roads onto that list.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn start(
@@ -697,11 +717,26 @@ impl MovingBody {
         self.mp_per_hex
     }
 
-    /// How many more hexes of [`Self::path`] this mover can still pay for: `StepLimitDrv`'s own
+    /// How many more hexes of [`Self::path`] this mover will actually walk: `StepLimitDrv`'s own
     /// budget ([`crate::logic::movepoints::hex_budget`]) capped by what is left of the route, and
     /// simply the whole remainder out of combat, where nothing is ever deducted. Exists so a caller
     /// that wants to REPORT "this walk will get N of M hexes" reads it off the mover that already
     /// decided, instead of re-running the same arithmetic beside it and risking the two disagreeing.
+    ///
+    /// **The `!mp_accounting_enabled` branch is not redundant, and it does not contradict
+    /// [`Self::advance`]'s "the budget is asked in EVERY mode".** Those are two different
+    /// questions. `advance` asks a PER-HEX one ("can one more be paid for") whose answer out of
+    /// combat never changes, because [`crate::logic::movepoints::spend_mp`] deducted nothing and
+    /// [`Self::start`]'s gate already established it is not `0`. This method asks a WHOLE-ROUTE one
+    /// ("how many of these will be walked"), and out of combat the answer is all of them however
+    /// small the balance is. Dropping the branch would not make the two agree -- it would make this
+    /// method under-report by exactly `route length - MP / price`, which on a real map is most of
+    /// the route: `radar`'s own `agent` holds `119` MP at `2` MP/hex and `hex_budget` answers `59`
+    /// for it, while out of combat it walks every hex it was sent along
+    /// (`tests/logic_movement.rs`'s
+    /// `out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point` is that same
+    /// behaviour on a real map). Pinned at unit level by
+    /// `affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance`.
     #[must_use]
     pub fn affordable_hexes(&self) -> u32 {
         let remaining =
@@ -1239,6 +1274,36 @@ mod tests {
         );
         assert_eq!(body.position(), centers[4]);
         assert_eq!(body.mp_remaining(), 14, "the balance must be untouched");
+    }
+
+    /// [`MovingBody::affordable_hexes`]'s out-of-combat branch, which a review read as unreachable
+    /// by value. It is not: out of combat the mover walks the whole route however small the
+    /// balance, so the number a caller REPORTS has to be the whole remainder -- `hex_budget` alone
+    /// would under-report it. `14` MP at `4` MP/hex divides to `3`, and this body walks all `5`.
+    #[test]
+    fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance() {
+        let (start, centers) = straight_line_centers();
+        let mut out_of_combat =
+            start_pre_aligned_with_accounting(start, &centers, 14, 4, 100.0, false);
+        assert_eq!(
+            movepoints::hex_budget(14, 4, false),
+            3,
+            "the arithmetic this branch deliberately does NOT report out of combat"
+        );
+        assert_eq!(out_of_combat.affordable_hexes(), 5);
+        // ...and the walk it predicts is the walk that actually happens.
+        walk_to_a_stop(&mut out_of_combat);
+        assert_eq!(out_of_combat.hexes_traveled(), 5);
+        assert_eq!(
+            out_of_combat.affordable_hexes(),
+            0,
+            "nothing left of the route"
+        );
+
+        // The same body IN combat is the case `hex_budget` answers, and the two must differ here
+        // or this test would pass on a mover that ignored the mode entirely.
+        let in_combat = start_pre_aligned(start, &centers, 14, 4, 100.0);
+        assert_eq!(in_combat.affordable_hexes(), 3);
     }
 
     /// Every hex of a route is billed at the ONE price the mover was constructed with (`sub_5AD870`
