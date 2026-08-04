@@ -136,6 +136,13 @@ use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
 use crate::model::species::Action;
 
+/// M5.9: the cross-fade a STANCE change plays, in clip seconds — `sub_449800`'s own literal
+/// `0x3F000000` (= `0.5f`) fourth argument to `setAnimation`, read straight off the decompilation
+/// (recon note `0x545FC0`). Deliberately NOT [`idle::requested_blend_seconds`]'s per-action table:
+/// the original hardcodes this one constant for every stance change of every action, and there is
+/// no transition CLIP at all — this half-second blend is the whole of the animation.
+pub const STANCE_BLEND_SECONDS: f32 = 0.5;
+
 /// One vertex of a skinned body's deformed mesh. Position is already in world space
 /// ([`Instance::update`] applies the body's rotation and placement); there is no color attribute
 /// (see the module doc's "no lighting" section).
@@ -237,6 +244,31 @@ pub struct IdleInstanceSetup {
     /// per-`(kind, piece)` bind group and index buffer — so two bodies carrying the same weapon,
     /// and a body whose weapon skin is also somebody's body skin, all share one entry.
     pub held_kind: Option<usize>,
+}
+
+/// M5.9: the five clip pools ONE stance block of a body's `species/*.txt` resolves to — exactly
+/// [`IdleInstanceSetup`]'s own five, extracted so a live stance change
+/// (`crate::level::scene::GameScene::set_stance`, the original's `sub_545FC0` -> `sub_449800`) can
+/// hand a body a whole different matrix ROW without rebuilding the body.
+///
+/// **This IS what `sub_449800` does.** Stance lives at `Person+336` and is nothing but an index
+/// into the clip matrix (`count[136*stance + 8*action + class]`, `clips[1360*stance + ...]`, recon
+/// note `0x449800`): changing it changes which clips every action resolves to, and nothing else.
+/// The port has no single flat matrix — it resolves and loads each cell's pool at level load — so
+/// "change the stance index" becomes "swap the resolved pools", which is the same operation on the
+/// same data.
+///
+/// `stay` must be non-empty: it is every other action's fallback ([`Instance::pool_for`]), and
+/// `crate::level::gpu::GpuError::EmptyClipPool` already validates that invariant at build time.
+/// `crate::level::scene`'s crouch resolver keeps it by falling back to the body's STANDING `Stay`
+/// pool when a species leaves its whole `Sit` block blank (`civilian.txt` does; measured).
+#[derive(Clone)]
+pub struct StancePools {
+    pub stay: Arc<[Arc<Clip>]>,
+    pub lazy: Arc<[Arc<Clip>]>,
+    pub walk: Arc<[Arc<Clip>]>,
+    pub run: Arc<[Arc<Clip>]>,
+    pub turn: Arc<[Arc<Clip>]>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -602,6 +634,23 @@ impl SkinPass {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
             instance.request_action(kind, action, clock_seconds);
+        }
+    }
+
+    /// M5.9: hands body `index` a different stance block's clip pools ([`StancePools`]) and
+    /// re-picks whatever it is currently playing out of the new row, cross-fading over
+    /// [`STANCE_BLEND_SECONDS`] — `sub_449800`, which is the ENTIRE animation side of the
+    /// original's stance change (`sub_545FC0` calls nothing else). Out of range `index` is a silent
+    /// no-op, same convention as [`Self::set_transform`]/[`Self::set_character_action`].
+    pub fn set_character_stance_pools(
+        &mut self,
+        index: usize,
+        pools: StancePools,
+        clock_seconds: f32,
+    ) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            let kind = &self.kinds[instance.kind];
+            instance.set_stance_pools(kind, pools, clock_seconds);
         }
     }
 
@@ -1052,6 +1101,66 @@ impl Instance {
             next_pool[self.current_clip].blend_duration(idle::requested_blend_seconds(resolved));
         // A binding only stays valid for the clip it was resolved against (module doc, same
         // reasoning as `Self::update`'s own auto-dispatch rebind).
+        let rebind_pose = next_pool[self.current_clip].sample(0.0);
+        self.binding = kind.mesh.bind_to(&rebind_pose);
+    }
+
+    /// `sub_449800`: swap this body's whole clip-matrix ROW (its stance block) and re-pick the
+    /// action it is already playing out of the new row, cross-fading from the pose on screen RIGHT
+    /// NOW over [`STANCE_BLEND_SECONDS`].
+    ///
+    /// ```text
+    /// sub_449800(person, mask, a3):
+    ///     person[336] = BitScanForward(mask)          // the stance index -- i.e. the matrix row
+    ///     vtable+116(this, rand(), a3, 0x3F000000)    // = setAnimation(rand(), a3, 0.5f)
+    /// ```
+    ///
+    /// Three details this reproduces literally rather than approximating:
+    ///
+    /// * **The clip is RE-PICKED, not carried over.** `sub_44A000` takes the caller's random value
+    ///   and does `rand() % count` against the NEW row's own count (recon note `0x44A000`), so a
+    ///   body crouching mid-`Stay` does not keep clip 2 of the old row, it draws a fresh one.
+    /// * **The blend is a flat `0.5 f`**, not [`idle::requested_blend_seconds`]'s per-action table
+    ///   — `sub_449800` passes the constant itself. Still capped by the incoming clip's own
+    ///   duration, exactly as every other blend in this module is
+    ///   ([`crate::model::pose::Clip::blend_duration`]).
+    /// * **The ACTION does not change.** A crouching body that was walking keeps walking, out of
+    ///   the `Sit` block's `Walk` cell — the original never touches `Person+86` (the action mask)
+    ///   here at all. [`Self::resolved_next_action`] is still applied, because the new row's cell
+    ///   for that action may be blank where the old one was not (`civilian.txt`'s whole `Sit`
+    ///   block is; measured), and this module's invariant is that `current_clip` always indexes a
+    ///   pool that has it.
+    fn set_stance_pools(&mut self, kind: &Kind, pools: StancePools, clock_seconds: f32) {
+        // Sample what is on screen at this instant, BEFORE the pools move under us -- the same
+        // "the outgoing half is the current pose, not the outgoing clip's last frame" reasoning
+        // `Self::request_action` already documents for an interrupted clip.
+        let current_pool = self.pool_for(self.current_action);
+        let current_duration = current_pool[self.current_clip].duration();
+        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let time = raw_time.clamp(0.0, current_duration.max(0.0));
+        let outgoing_pose = current_pool[self.current_clip].sample(time);
+
+        let StancePools {
+            stay,
+            lazy,
+            walk,
+            run,
+            turn,
+        } = pools;
+        self.stay_pool = stay;
+        self.lazy_pool = lazy;
+        self.walk_pool = walk;
+        self.run_pool = run;
+        self.turn_pool = turn;
+
+        self.current_action = self.resolved_next_action(self.current_action);
+        let next_pool = Arc::clone(self.pool_for(self.current_action));
+        let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
+        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.clip_start_clock = clock_seconds;
+        self.previous_pose = Some(outgoing_pose);
+        self.blend_duration = next_pool[self.current_clip].blend_duration(STANCE_BLEND_SECONDS);
+        // A binding only stays valid for the clip it was resolved against (module doc).
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }

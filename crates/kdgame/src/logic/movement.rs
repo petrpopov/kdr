@@ -765,17 +765,29 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
 /// four STANCE BLOCKS to read that row's `class` column from
 /// ([`crate::model::species::Species::clips`]'s own positional lookup).
 ///
-/// This crate has no LIVE crouch state yet (`crate::logic::movepoints`'s own module doc, "what this
-/// module does NOT track"), so every caller in `crate::level::scene` passes
-/// [`Stance::SimpleStand`] today -- `gait`, unlike `stance`, IS live since M5.8
-/// (`crate::level::scene::PopulationPlacement::gait`). The function still takes `stance` as a real
-/// parameter, not a hardcoded one, because the shipped DATA already gets the crouched case right for
-/// free once a
-/// future milestone starts passing [`Stance::Sit`] here: that block's own `Run` cell resolves to
-/// the IDENTICAL crawl clip its own `Walk` cell does on every species measured (`tests/
-/// logic_movement.rs`'s corpus test, e.g. `dwarf.txt`'s `Sit/Freehands` column: `Run` and `Walk`
-/// both read `dwarf_f_sit_walk`) -- there is no separate "crouched run" clip to invent, only this
-/// same lookup to reuse.
+/// BOTH arguments are live per body since M5.9: `gait` is
+/// `crate::level::scene::PopulationPlacement::gait` (M5.8) and `stance` is
+/// `…::stance` (M5.9, the original's `GraphHuman+48`), so a crouched body really does play its
+/// species' `Sit` block here.
+///
+/// **A previous revision of this doc claimed the `Sit` block's `Run` cell "resolves to the IDENTICAL
+/// crawl clip its own `Walk` cell does on every species measured". That is false, and it was never
+/// backed by a test.** Re-measured over all 34 stance-matrix `species/*.txt` (overlay
+/// `kdr_scripts` above `datavz`), across the 8 weapon-class columns of the `Sit` block:
+///
+/// * **166 of 272 cells leave `Sit`/`Run` blank** — the common case by far;
+/// * **100 name a clip DIFFERENT from the same column's `Sit`/`Walk`**, and almost all of those
+///   name a STANDING run (`f_st_run`, `p_st_run`, `women_army/w_f_st_run`), i.e. a crouched body
+///   asked to run would visibly stand up and sprint;
+/// * **only 6 name the same clip as `Walk`** (`dwarf.txt`'s `Sit`/`Rifle` is one of them, and it
+///   still is not the `Freehands` column the old doc cited).
+///
+/// This is exactly why the original makes crouch+run UNREACHABLE from the UI: `Switch2Sit` forces
+/// a walk and `Switch2Run` forces standing (recon note `0x527930`). This port reproduces that
+/// mutual exclusion in `crate::level::scene::GameScene::switch_to_sit`/`switch_to_run`, so the
+/// `(Sit, Run)` cell is only reachable through the script-level `SetRun`, which does not exist
+/// here. The function still takes both as real parameters — the data lookup itself is correct for
+/// the combination, whether or not any UI can produce it.
 ///
 /// Returns clip NAMES, not loaded [`Clip`]s -- this module (module doc: "Pure logic ... nothing
 /// here loads either from disk") never touches an [`crate::shell::Assets`] handle; resolving a name

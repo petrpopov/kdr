@@ -17,6 +17,7 @@ use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
 };
+use super::skin_pass::StancePools;
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
@@ -260,6 +261,19 @@ pub struct GameScene {
     /// a future selection feature reads the same list by a different rule instead of `load_population`
     /// growing a second bespoke return field for it.
     population_placements: Vec<PopulationPlacement>,
+    /// M5.9: both stance blocks' resolved clip pools per body, parallel to
+    /// [`Self::population_placements`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
+    /// reads the entry for the stance a body just moved to and queues it for the renderer
+    /// ([`Self::pending_stance_pools`]) -- the port's `sub_449800`.
+    stance_pools: Vec<Option<BodyPools>>,
+    /// M5.9: `(placement index, that stance's pools)` waiting for the next [`Self::render`] to hand
+    /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
+    /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
+    /// [`Self::just_stopped_movement`] already uses for a one-shot action push. A `Vec` rather than
+    /// an `Option` purely because nothing structurally limits a frame to one stance change (a
+    /// future AI/script caller could do several), unlike `active_movement`, which really is one
+    /// body at a time.
+    pending_stance_pools: Vec<(usize, StancePools)>,
     /// M5.8: the level's own `Scripts/pol/unit_inv.txt` constants, kept because a gait change has to
     /// REPRICE a body's hex on the spot (`sub_583730`, which is `sub_57EA80`'s formula re-run) and
     /// [`crate::logic::movepoints::mp_per_hex`] needs the file's factors to do that. The only two
@@ -524,10 +538,62 @@ pub struct PopulationPlacement {
     /// not touch it): the original keeps the flag across turns and even across a save/load, where it
     /// is re-validated through `canRun` on the way back in (`0x545F70`'s note).
     pub gait: crate::logic::movepoints::Gait,
+    /// M5.9: this body's LIVE stance -- the original's `GraphHuman+48` (`1` crouching, `2`
+    /// standing; recon note `0x545FC0`). Written ONLY through [`GameScene::set_stance`], which
+    /// applies `sub_527F40`'s MP pre-check and `sub_514AF0`'s scuba veto and bills
+    /// `mps_for_pose_change` (`7`); [`crate::logic::movepoints::Stance::SimpleStand`] at load,
+    /// exactly what the original's own `GraphHuman` constructor writes (`sub_545720`).
+    ///
+    /// Like [`Self::gait`], it survives the end of a turn
+    /// ([`crate::logic::turn::begin_turn_mp_restore`] does not touch it) -- the original keeps both
+    /// fields across turns and writes them to the save.
+    ///
+    /// **`GuardStand` is unreachable in this port.** The original picks between the two standing
+    /// sub-modes with `sub_545FC0`'s `(*(this+13) != 2) + 1`, reading `GraphHuman+52` (alertness),
+    /// which nothing here models; every stand-up therefore lands on `SimpleStand`, the value that
+    /// expression yields for the constructor's own default. Recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    pub stance: crate::logic::movepoints::Stance,
+    /// M5.9: `sub_514AF0`'s (`canCrouch`) only input -- whether this body's `body` slot holds an
+    /// armour whose `armors.txt` `suit` column reads `scuba`
+    /// ([`crate::logic::movepoints::wears_scuba`]). Kept as its own field, rather than recomputed,
+    /// because the tables it is derived from (`item_sets.txt`, `armors.txt`) are dropped when
+    /// [`load_population`] returns -- the same reason [`Self::sight`]/[`Self::movement`] are
+    /// snapshots.
+    ///
+    /// It is ALSO one of [`Self::can_run`]'s three terms, which is why a body carrying it can have
+    /// `can_run` recomputed at a stance change without reopening any table.
+    pub wears_scuba: bool,
+    /// M5.9: [`Self::walk_speed`]'s twin, measured off the **`Sit`** block's `Walk` row instead of
+    /// the standing one -- what a CROUCHING body travels at. `None` when that cell resolves no clip
+    /// (common: whole species leave the `Sit` block blank, `civilian.txt` among them).
+    pub crouch_walk_speed: Option<f32>,
+    /// M5.9: [`Self::run_speed`]'s twin, off the `Sit` block's `Run` row. Reachable only through a
+    /// script-level `SetRun` in the original, never through its UI (`Switch2Sit` forces a walk) --
+    /// and likewise unreachable through this port's own two toggles, so this is measured for
+    /// completeness and for [`Self::can_run`]'s recomputation, not because anything walks on it
+    /// today.
+    pub crouch_run_speed: Option<f32>,
+    /// M5.9: how many `Run` clips each stance block actually RESOLVED for this body --
+    /// `[standing, crouching]`, indexed by [`Self::stance`]`.is_crouching()`. This is
+    /// [`crate::logic::movepoints::can_run`]'s third term, kept per stance so [`Self::can_run`] can
+    /// be recomputed the moment the stance changes without reopening the species file.
+    ///
+    /// **Why this had to become per-stance (M5.9 review finding).** `can_run` was resolved once, at
+    /// `SimpleStand`, and then treated as a property of the BODY -- but its clip-count term is a
+    /// property of the `(stance, class, Run)` CELL. `mortimer.txt` is the shipped counterexample,
+    /// measured: its `Simple Stand` block fills `Run` under seven of the eight weapon classes (all
+    /// but `Cannon`), while its `Sit` block fills it under `Grenade` ALONE -- so a crouched
+    /// Mortimer holding anything but a grenade may not run, even though the standing verdict for
+    /// the very same body says he may.
+    pub run_clips_by_stance: [usize; 2],
     /// M5.8: `sub_514A70`'s verdict for this body, resolved ONCE at load from the three things it
     /// depends on -- the armour worn in the `body` slot, the weapon class the `hands` slot put this
     /// body in, and whether its species/class actually carries a `Run` clip
     /// ([`crate::logic::movepoints::can_run`]'s own doc for all three).
+    ///
+    /// **M5.9: recomputed on every stance change** ([`GameScene::set_stance`]), because the third
+    /// term reads the CURRENT stance's own `Run` cell -- see [`Self::run_clips_by_stance`].
     ///
     /// **The original re-validates this**, because all three inputs can change: `sub_520290` re-runs
     /// `setGait` after an equipment change, and a body already running is walked by the same veto.
@@ -557,6 +623,54 @@ pub struct PopulationPlacement {
     /// stats back a trader at all) or an unresolved `sys_name` -- see
     /// [`crate::logic::vision::spectator_for`]'s own doc for the matching lookup this mirrors.
     pub sight: Option<(f32, f32)>,
+}
+
+impl PopulationPlacement {
+    /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
+    /// now -- picked by BOTH live posture axes, `(stance, gait)`, out of the four measurements this
+    /// struct carries. There is no speed constant and no run/crouch multiplier anywhere in the
+    /// original: `sub_44E1C0` derives every speed from the clip that is playing, so the port
+    /// measures each of the four cells' first clip and reads the right one here
+    /// ([`Self::run_speed`]'s own doc).
+    ///
+    /// The `.or(...)` fallbacks are belt-and-braces, not reachable paths: a body is only ever put
+    /// into [`crate::logic::movepoints::Gait::Run`] when its CURRENT stance's `Run` cell resolved a
+    /// clip ([`Self::can_run`], recomputed per stance), which is the same condition the matching
+    /// speed being `Some` is derived from.
+    #[must_use]
+    pub fn move_speed(&self) -> Option<f32> {
+        let (walk, run) = if self.stance.is_crouching() {
+            (self.crouch_walk_speed, self.crouch_run_speed)
+        } else {
+            (self.walk_speed, self.run_speed)
+        };
+        match self.gait {
+            movepoints::Gait::Run => run.or(walk),
+            movepoints::Gait::Walk => walk,
+        }
+    }
+
+    /// M5.9: `sub_514AF0` (`canCrouch`) for this body -- the scuba check and nothing else
+    /// ([`crate::logic::movepoints::can_crouch`]'s own doc on why it is not `can_run` with terms
+    /// switched off). This is the `enabled` state of the original's own `game.button.sit`.
+    #[must_use]
+    pub fn can_crouch(&self) -> bool {
+        movepoints::can_crouch(self.wears_scuba)
+    }
+
+    /// M5.9: [`crate::logic::movepoints::can_run`] re-evaluated for `stance` -- the SAME three
+    /// terms as at load, with the clip-count one read out of [`Self::run_clips_by_stance`] for the
+    /// stance in question rather than for the one this body happens to be in.
+    /// [`GameScene::set_stance`] writes the result into [`Self::can_run`].
+    #[must_use]
+    fn can_run_in(&self, stance: movepoints::Stance) -> bool {
+        let run_clips = self.run_clips_by_stance[usize::from(stance.is_crouching())];
+        // `weapon_class` is `None` only for a body this port resolved no species/skin for at all,
+        // which is also a body whose `run_clips_by_stance` is `[0, 0]` -- so the verdict is `false`
+        // either way and the fallback never decides anything on its own.
+        let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);
+        movepoints::can_run(self.wears_scuba, class, run_clips)
+    }
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
@@ -1026,6 +1140,7 @@ impl GameScene {
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
         let mut population_placements = Vec::new();
+        let mut stance_pools = Vec::new();
         // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
         // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
         let mut unit_inv = None;
@@ -1043,6 +1158,7 @@ impl GameScene {
             character_summary = population.summary;
             squad = population.squad;
             population_placements = population.placements;
+            stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
@@ -1143,6 +1259,8 @@ impl GameScene {
             grid_diagnostic,
             squad,
             population_placements,
+            stance_pools,
+            pending_stance_pools: Vec::new(),
             unit_inv,
             grid_overlay_visible: false,
             grid_overlay: None,
@@ -2093,21 +2211,15 @@ impl GameScene {
             );
             return;
         };
-        // M5.8: the speed of the clip this body is about to ACTUALLY play -- the `Run` row's own
-        // root-motion measurement when it is running, the `Walk` row's when it is not. There is no
-        // run-speed multiplier anywhere in the original; the difference is entirely the two clips'
-        // (`PopulationPlacement::run_speed`'s own doc). `run_speed` is never `None` for a body whose
-        // gait is `Run` (both come from the same non-empty `Run` pool, `can_run`'s own condition),
-        // so the `.or` is a belt-and-braces fallback to walking rather than a reachable path.
-        let speed = match placement.gait {
-            movepoints::Gait::Run => placement.run_speed.or(placement.walk_speed),
-            movepoints::Gait::Walk => placement.walk_speed,
-        };
-        let Some(speed) = speed else {
+        // M5.8/M5.9: the speed of the clip this body is about to ACTUALLY play, picked by BOTH
+        // live posture axes -- `PopulationPlacement::move_speed`'s own doc. There is no run-speed
+        // multiplier and no crouch-speed multiplier anywhere in the original; the difference is
+        // entirely which clip's own root track is playing.
+        let Some(speed) = placement.move_speed() else {
             eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?} root-motion speed \
-                 -- cannot move it",
-                self.level_name, placement.sys_name, placement.gait
+                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
+                 speed -- cannot move it",
+                self.level_name, placement.sys_name, placement.stance, placement.gait
             );
             return;
         };
@@ -2161,10 +2273,11 @@ impl GameScene {
             return;
         };
         eprintln!(
-            "kdr level {}: body #{index} sys_name={:?}: {:?} up to {} of {} hexes \
+            "kdr level {}: body #{index} sys_name={:?}: {:?}/{:?} up to {} of {} hexes \
              (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s)",
             self.level_name,
             placement.sys_name,
+            placement.stance,
             placement.gait,
             body.affordable_hexes(),
             path.len(),
@@ -2368,39 +2481,234 @@ impl GameScene {
             // invalidated either. This early return is the whole reason `changed` is reported.
             return Some(change);
         }
+        // `sub_583730` -- M5.9: `stance` is now a live READ, not the `Stance::SimpleStand` literal
+        // this line carried while the port had no stance field.
+        let stance = placement.stance;
         if let (Some(unit_inv), Some(movement)) = (unit_inv, placement.movement.as_mut()) {
-            // `sub_583730`. `Stance::SimpleStand` is a LITERAL here, not a read: this port has no
-            // live stance field yet (`crate::logic::movepoints`'s own module doc). When one lands,
-            // this argument becomes `placement.stance` and its own setter mirrors this method.
-            movement.mp_per_hex = movepoints::mp_per_hex(
-                movement.dexterity,
-                movepoints::Stance::SimpleStand,
-                change.gait,
-                &unit_inv,
-            );
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, change.gait, &unit_inv);
         }
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.invalidate_move_range();
         Some(change)
     }
 
-    /// M5.8: the port's own `Switch2Run`/`Switch2Stand` pair, collapsed into one toggle on the
-    /// SELECTED body -- what the `KeyB` binding runs (see [`GpuScene::on_event`]).
+    /// M5.9: `sub_545FC0` (with its `sub_527F40` pre-check) applied to ONE placed body -- request a
+    /// stance, get back what that body's stance actually became
+    /// ([`movepoints::StanceChange`]), with `sub_514AF0`'s scuba veto
+    /// ([`PopulationPlacement::can_crouch`]) already applied.
     ///
-    /// The original has no such key: it has two two-state buttons in the bottom panel
-    /// (`game.button.run`/`game.button.sit`, `Scripts/Interface/Game.txt`), and `Switch2Run`
-    /// (`sub_5731D0`) sets gait AND forces the body to stand. This port has no live stance to force,
-    /// so the toggle is the gait half alone; when a stance field lands, this method gains its second
-    /// line and `Switch2Run` is complete. Divergence recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// A real change does five things beyond writing the field:
+    ///
+    /// 1. **Bills [`movepoints::StanceChange::cost`]** (`7` on the shipped data for a real
+    ///    standing<->crouching flip, `0` for `Simple <-> Guard`) through the ONE deduction seam,
+    ///    [`movepoints::spend_mp`] -- so it is combat-gated exactly like a walked hex, and clamped
+    ///    at zero the same way. `sub_545FC0` calls `sub_518DF0` with `-mps_for_pose_change` and
+    ///    nothing else.
+    /// 2. **Reprices the body's hex** (`sub_583730`, the same call [`Self::set_gait`] makes):
+    ///    crouching multiplies `mp_per_hex` by `hex_cost_crouch_factor` (`2.0`), FIRST, before the
+    ///    run divide ([`movepoints::mp_per_hex`]'s own doc on why that order is coded literally).
+    /// 3. **Recomputes [`PopulationPlacement::can_run`]** for the new stance, because its
+    ///    clip-count term reads the CURRENT stance's own `Run` cell
+    ///    ([`PopulationPlacement::run_clips_by_stance`]). A body that stands up into a stance whose
+    ///    `Run` cell is blank is walked by the same veto `sub_520290` applies after an equipment
+    ///    change -- so the gait is re-run through [`movepoints::set_gait`] here, which is exactly
+    ///    what that function's refuse-by-substitution is for.
+    /// 4. **Drops the move-range overlay cache**, because the highlight is `MP / mp_per_hex` hexes
+    ///    wide and BOTH of those numbers just changed. The original's own overlay is subscribed to
+    ///    `sub_583730`'s `0x15` event for exactly this reason.
+    /// 5. **Hands the renderer the other stance block's clip pools** ([`Self::stance_pools`] ->
+    ///    [`Self::pending_stance_pools`]) -- `sub_449800`, which is the WHOLE animation side of a
+    ///    stance change: no transition clip exists, only a `0.5 s` cross-fade
+    ///    (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
+    ///
+    /// **A route already under way is NOT repriced**, same as [`Self::set_gait`]: `sub_5AD870`
+    /// snapshots the price into `UpdateMPDrv+12` when the mover is built, so neither the original
+    /// nor this port reprices one. This port additionally does not change the moving body's SPEED
+    /// mid-route, which the original WOULD (it derives speed from the clip that is playing,
+    /// `sub_44E1C0`) -- that half is a port simplification, not a reproduced behaviour, and is
+    /// written up as such in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// `None` when `index` is out of range, or when this level has no `unit_inv.txt` at all --
+    /// without [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] there is no price to check
+    /// against and no `sub_527F40` gate to run, so refusing outright is the honest answer rather
+    /// than billing an invented `0`.
+    pub fn set_stance(
+        &mut self,
+        index: usize,
+        requested: movepoints::Stance,
+    ) -> Option<movepoints::StanceChange> {
+        let unit_inv = self.unit_inv?;
+        let combat_mode = self.combat_mode;
+        let placement = self.population_placements.get_mut(index)?;
+        let change = movepoints::set_stance(
+            placement.stance,
+            requested,
+            placement.current_mp.unwrap_or(0),
+            placement.can_crouch(),
+            &unit_inv,
+        );
+        if !change.changed {
+            // `sub_545FC0`'s own `if (*(this+12) != v9)`: no `0x18` event, so nothing downstream is
+            // invalidated, nothing is billed, and the renderer is not told anything either.
+            return Some(change);
+        }
+        placement.stance = change.stance;
+        if let Some(current_mp) = placement.current_mp.as_mut() {
+            *current_mp = movepoints::spend_mp(*current_mp, change.cost, combat_mode);
+        }
+        // `sub_514A70` re-run for the new stance (point 3 above), then `sub_545F70` re-applied so a
+        // body whose new stance has no `Run` clip is walked rather than left running into a blank
+        // cell.
+        placement.can_run = placement.can_run_in(change.stance);
+        let gait = movepoints::set_gait(placement.gait, placement.gait, placement.can_run).gait;
+        placement.gait = gait;
+        let stance = change.stance;
+        if let Some(movement) = placement.movement.as_mut() {
+            // `sub_583730`, the same formula `Self::set_gait` re-runs -- crouch multiplies first.
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
+        }
+        if let Some(Some(pools)) = self.stance_pools.get(index) {
+            let pools = if stance.is_crouching() {
+                pools.crouch.clone()
+            } else {
+                pools.stand.clone()
+            };
+            self.pending_stance_pools.push((index, pools));
+        }
+        self.invalidate_move_range();
+        Some(change)
+    }
+
+    /// The two lines every posture setter ends with: the cached move-range flood
+    /// ([`Self::anchored_overlay`]) was computed against a per-hex price that just changed, so it is
+    /// dropped and the overlay is marked for a rebuild. The original broadcasts `0x15`
+    /// (`sub_583730`) and its own overlay is subscribed to it; this is that subscription.
+    fn invalidate_move_range(&mut self) {
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+    }
+
+    /// M5.9: `Switch2Run` (`sub_5731D0`) -- gait `1` AND stance `2`, the two field writes that
+    /// button makes. Returns both halves' verdicts.
+    ///
+    /// The stance half runs FIRST so the gait half's own `can_run` veto is evaluated against the
+    /// stance the body ends up in (a body may have a `Run` clip standing and none crouched --
+    /// `PopulationPlacement::run_clips_by_stance`). A refused stance half (not enough MP) still
+    /// lets the gait half run, matching the original: `sub_5731D0` makes both writes
+    /// unconditionally and `sub_527F40` only ever greys the BUTTON out.
+    pub fn switch_to_run(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        let stance = self.set_stance(index, movepoints::Stance::SimpleStand);
+        let gait = self.set_gait(index, movepoints::Gait::Run);
+        (stance, gait)
+    }
+
+    /// M5.9: `Switch2Sit` (`sub_573240`) -- gait `2` AND stance `1`. **Sitting down forces a walk**,
+    /// which is why the crouch+run combination is unreachable from the original's UI at all (recon
+    /// note `0x527930`) and is unreachable here.
+    pub fn switch_to_sit(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        let stance = self.set_stance(index, movepoints::Stance::Crouch);
+        let gait = self.set_gait(index, movepoints::Gait::Walk);
+        (stance, gait)
+    }
+
+    /// M5.9: `Switch2Stand` (`sub_5732F0`) -- gait `2` AND stance `2`, i.e. the "neither button
+    /// pressed" state of the original's two mutually exclusive toggles.
+    pub fn switch_to_stand(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        let stance = self.set_stance(index, movepoints::Stance::SimpleStand);
+        let gait = self.set_gait(index, movepoints::Gait::Walk);
+        (stance, gait)
+    }
+
+    /// M5.9: the `game.button.sit` toggle on the SELECTED body -- what the `KeyC` binding runs
+    /// ([`GpuScene::on_event`]). A standing body sits ([`Self::switch_to_sit`]), a crouching one
+    /// stands back up ([`Self::switch_to_stand`]), exactly like the original's two-state button.
     ///
     /// `None` when nothing is selected.
+    pub fn toggle_selected_stance(
+        &mut self,
+    ) -> Option<(
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    )> {
+        let index = self.selected?;
+        let crouching = self.population_placements.get(index)?.stance.is_crouching();
+        Some(if crouching {
+            self.switch_to_stand(index)
+        } else {
+            self.switch_to_sit(index)
+        })
+    }
+
+    /// M5.8/M5.9: the `game.button.run` toggle on the SELECTED body -- what the `KeyB` binding runs
+    /// (see [`GpuScene::on_event`]). A walking body is put into [`Self::switch_to_run`] (gait `1`,
+    /// stance `2`), a running one back into [`Self::switch_to_stand`] (gait `2`, stance `2`), which
+    /// is exactly the pressed/unpressed pair of the original's own two-state button.
+    ///
+    /// **Completed in M5.9.** Through M5.8 this wrote the gait alone, because no live stance field
+    /// existed to force -- so pressing "run" while crouched left the body crouching, which the
+    /// original's `sub_5731D0` never does. Both halves are written now, so the two toggles
+    /// (`KeyB` here, `KeyC` -> [`Self::toggle_selected_stance`]) are mutually exclusive the way the
+    /// original's two buttons are.
+    ///
+    /// The original has no HOTKEY for either (recon note `0x545F70`: nothing in
+    /// `Scripts/Interface/*.txt` binds one; they are buttons in the bottom panel), so the keys
+    /// themselves are this port's addition -- recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Returns the GAIT half's verdict, the one `KeyB`'s own diagnostic prints; the stance half is
+    /// reachable through [`Self::switch_to_run`]/[`Self::switch_to_stand`] for a caller that wants
+    /// both. `None` when nothing is selected.
     pub fn toggle_selected_gait(&mut self) -> Option<movepoints::GaitChange> {
         let index = self.selected?;
-        let requested = match self.population_placements.get(index)?.gait {
-            movepoints::Gait::Walk => movepoints::Gait::Run,
-            movepoints::Gait::Run => movepoints::Gait::Walk,
+        let running = self.population_placements.get(index)?.gait == movepoints::Gait::Run;
+        let (_, gait) = if running {
+            self.switch_to_stand(index)
+        } else {
+            self.switch_to_run(index)
         };
-        self.set_gait(index, requested)
+        gait
+    }
+
+    /// M5.9 test/capture seam: what [`Self::set_stance`] has queued for the renderer and
+    /// [`Self::render`] has not yet handed to
+    /// [`GpuLevel::set_character_stance_pools_override`] -- `(placement index, that stance's five
+    /// clip pools)`. Exists so a headless test can assert that a body which just crouched was given
+    /// its `Sit` block's OWN pools (by measuring the queued `walk` pool's root motion and comparing
+    /// it against [`PopulationPlacement::crouch_walk_speed`]) without a GPU in the process.
+    #[must_use]
+    pub fn debug_pending_stance_pools(&self) -> &[(usize, StancePools)] {
+        &self.pending_stance_pools
+    }
+
+    /// M5.9 test/capture seam: overwrite body `index`'s live movement-point balance
+    /// ([`PopulationPlacement::current_mp`]) -- the ONE state a test needs to reach the
+    /// `sub_527F40` refusal path deterministically, without walking a body most of the way across a
+    /// map first to drain it. A no-op for a body this port tracks no MP for at all
+    /// (`current_mp == None`, a vehicle/trader), which must not silently GAIN a balance here.
+    pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            if placement.current_mp.is_some() {
+                placement.current_mp = Some(mp);
+            }
+        }
     }
 
     /// M5.8: the move-range budget IN HEXES of whoever the overlay is anchored on -- what the
@@ -2509,9 +2817,11 @@ impl GameScene {
                     // holding a full turn's worth.
                     // M5.8 appends the live gait and whether this body may run at all -- the two
                     // fields `KeyB` writes, so a play-tester can tell "the key did nothing" from
-                    // "the veto refused it" without reading the key handler's own line.
+                    // "the veto refused it" without reading the key handler's own line. M5.9 adds
+                    // the live stance and whether the body may crouch, for the same reason and for
+                    // `KeyC`.
                     "mp={} of turn_start_mp={} mp_per_hex={} weight={:.1}/{:.1} overloaded={} \
-                     gait={:?} can_run={}",
+                     gait={:?} can_run={} stance={:?} can_crouch={}",
                     placement
                         .current_mp
                         .map_or_else(|| "n/a".to_owned(), |mp| mp.to_string()),
@@ -2521,7 +2831,9 @@ impl GameScene {
                     movement.max_weight,
                     movement.overloaded,
                     placement.gait,
-                    placement.can_run
+                    placement.can_run,
+                    placement.stance,
+                    placement.can_crouch()
                 )
             },
         );
@@ -3867,6 +4179,11 @@ struct PopulationAssembly {
     /// A `Copy` struct of eleven `f32`s ([`crate::logic::unit_inv::UnitInv`]) -- cheap enough to
     /// hand up by value, which is why this is a scene-level field rather than a per-placement copy.
     unit_inv: Option<unit_inv::UnitInv>,
+    /// M5.9: both stance blocks' resolved clip pools per placed body, parallel to `placements` --
+    /// `None` for every body no species backs (a vehicle, a trader, a failed skin). This is what
+    /// [`GameScene::set_stance`] hands the renderer when a body crouches or stands up
+    /// (`sub_449800`); see [`BodyPools`]'s own doc.
+    stance_pools: Vec<Option<BodyPools>>,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -3971,6 +4288,7 @@ fn load_population(
         // No body was placed at all, so there is nothing whose hex price could ever be recomputed
         // -- see `PopulationAssembly::unit_inv`.
         unit_inv: None,
+        stance_pools: Vec::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -4144,13 +4462,24 @@ fn load_population(
                 movement,
                 // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
                 // `placements[placement_index].walk_speed = ...` write site further down (M5.5b,
-                // M5.8). A body that never reaches that write site (a vehicle, a trader, or one
-                // whose species/skin fails to resolve) keeps these: no measured speeds, and
-                // `can_run = false`, which is the correct answer for a body this port has no gait
-                // system for at all rather than a placeholder.
+                // M5.8, M5.9). A body that never reaches that write site (a vehicle, a trader, or
+                // one whose species/skin fails to resolve) keeps these: no measured speeds, no
+                // resolved `Run` cells, and `can_run = false`, which is the correct answer for a
+                // body this port has no gait system for at all rather than a placeholder.
                 walk_speed: None,
                 run_speed: None,
+                crouch_walk_speed: None,
+                crouch_run_speed: None,
+                run_clips_by_stance: [0, 0],
                 gait: movepoints::Gait::Walk,
+                // M5.9: `sub_545720`'s own constructor default -- walk / stand / Simple.
+                stance: movepoints::Stance::SimpleStand,
+                // M5.9: read here, from the tables this function still has open, because
+                // `can_crouch`/`can_run` both need it long after they are dropped
+                // (`PopulationPlacement::wears_scuba`'s own doc). A vehicle/trader wears no armour
+                // this port models, and `wears_scuba` on one is `false` for the same reason it is
+                // on an unarmoured person: no `body` cell resolves to a scuba armour.
+                wears_scuba: movepoints::wears_scuba(body, &item_tables, &item_sets),
                 can_run: false,
                 weapon_class: None,
                 // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
@@ -4176,7 +4505,12 @@ fn load_population(
     let mut clip_caches = ClipCaches {
         pools: BTreeMap::new(),
         clips: BTreeMap::new(),
+        species: BTreeMap::new(),
     };
+    // M5.9: parallel to `placements` -- `None` for every body that never resolves a species (a
+    // vehicle, a trader, a failed skin), filled in the people loop below. `GameScene::stance_pools`
+    // is what this becomes; see `BodyPools`'s own doc for why the level keeps both blocks.
+    let mut stance_pools: Vec<Option<BodyPools>> = (0..placements.len()).map(|_| None).collect();
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
     // Which species-matrix column each body ended up in, for the load summary -- the one place
@@ -4298,7 +4632,7 @@ fn load_population(
         // pool is an equally valid sample, and this needs exactly ONE deterministic number, not a
         // per-variant one). `None` when the pool itself is empty -- diagnosed, not silently
         // swallowed, since a body with no measurable walk speed cannot be sent on a route later.
-        let walk_speed = match idle_pools.walk.first() {
+        let walk_speed = match idle_pools.stand.walk.first() {
             Some(clip) => Some(movement::walking_speed(clip, DEFAULT_ANISPEED)),
             None => {
                 diagnostics.insert(format!(
@@ -4309,36 +4643,52 @@ fn load_population(
                 None
             }
         };
-        // M5.8: the `Run` row's own speed, measured exactly the way `walk_speed` just was. An empty
-        // pool is NOT diagnosed here (unlike `walk`'s): `IdlePools::run`'s own doc -- most shipped
-        // species/class cells genuinely have no run clip, and `can_run` below turns that into a
-        // veto rather than into a fault.
-        let run_speed = idle_pools
-            .run
-            .first()
-            .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED));
-        // `sub_514A70`, resolved once from this body's worn armour, its species-matrix column, and
-        // whether that column's `Run` cell resolved anything at all
-        // (`movepoints::can_run`'s own doc for what each term rests on).
+        // M5.8/M5.9: the other three cells' speeds, measured exactly the way `walk_speed` just was
+        // -- the `Run` row standing, and both rows again in the `Sit` block. An empty pool is NOT
+        // diagnosed for any of these three (unlike `walk`'s): most shipped species/class cells
+        // genuinely have no run clip, 166 of 272 `Sit`/`Run` cells are blank and whole species
+        // leave the entire `Sit` block blank (measured), and `can_run`/the crouch `Stay` fallback
+        // turn those into a veto and a render fallback rather than into a fault.
+        let measure = |pool: &Arc<[Arc<Clip>]>| {
+            pool.first()
+                .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED))
+        };
+        let run_speed = measure(&idle_pools.stand.run);
+        let crouch_walk_speed = measure(&idle_pools.crouch.walk);
+        let crouch_run_speed = measure(&idle_pools.crouch.run);
+        // M5.9: `can_run`'s clip-count term is a property of the `(stance, class, Run)` CELL, so
+        // both stance blocks' counts are kept and the live verdict is recomputed whenever the
+        // stance changes (`PopulationPlacement::run_clips_by_stance`'s own doc).
+        let run_clips_by_stance = [idle_pools.stand.run.len(), idle_pools.crouch.run.len()];
+        // `sub_514A70`, resolved from this body's worn armour, its species-matrix column, and
+        // whether the STANDING column's `Run` cell resolved anything at all -- standing because
+        // that is the stance a body starts in (`movepoints::can_run`'s own doc for what each term
+        // rests on).
         let can_run = movepoints::can_run(
             movepoints::wears_scuba(&placed, &item_tables, &item_sets),
             class,
-            idle_pools.run.len(),
+            run_clips_by_stance[0],
         );
         if let Some(entry) = placements.get_mut(placement_index) {
             entry.walk_speed = walk_speed;
             entry.run_speed = run_speed;
+            entry.crouch_walk_speed = crouch_walk_speed;
+            entry.crouch_run_speed = crouch_run_speed;
+            entry.run_clips_by_stance = run_clips_by_stance;
             entry.can_run = can_run;
             entry.weapon_class = Some(class);
+        }
+        if let Some(slot) = stance_pools.get_mut(placement_index) {
+            *slot = Some(idle_pools.clone());
         }
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
         characters.push(PlacedCharacterInstance {
             kind,
-            clip_pool: idle_pools.stay,
-            lazy_clip_pool: idle_pools.lazy,
-            walk_clip_pool: idle_pools.walk,
-            run_clip_pool: idle_pools.run,
-            turn_clip_pool: idle_pools.turn,
+            clip_pool: idle_pools.stand.stay,
+            lazy_clip_pool: idle_pools.stand.lazy,
+            walk_clip_pool: idle_pools.stand.walk,
+            run_clip_pool: idle_pools.stand.run,
+            turn_clip_pool: idle_pools.stand.turn,
             position: placed.position,
             facing_degrees: placed.facing_degrees,
             rng_seed,
@@ -4376,6 +4726,7 @@ fn load_population(
         squad,
         placements,
         unit_inv,
+        stance_pools,
     }
 }
 
@@ -4590,37 +4941,38 @@ fn resolve_character_kind(
 struct ClipCaches {
     pools: BTreeMap<String, Arc<[Arc<Clip>]>>,
     clips: BTreeMap<String, Arc<Clip>>,
+    /// M5.9: parsed `species/*.txt` files, keyed by normalized path. Added when the crouch block
+    /// became a second reader of the same file: before this, `resolve_idle_pools` re-read and
+    /// re-parsed the whole species file once per PLACED BODY (a 60-body level with 4 species parsed
+    /// it 60 times), and asking for a second stance block would simply have doubled that.
+    /// `None` records a file that failed to read or parse, so a broken species is diagnosed once
+    /// rather than once per body.
+    species: BTreeMap<String, Option<Arc<Species>>>,
 }
 
-struct IdlePools {
-    stay: Arc<[Arc<Clip>]>,
-    /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
-    lazy: Arc<[Arc<Clip>]>,
-    /// M5.5b/M5.5c: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are
-    /// (cached, individually-loaded clips). Two consumers: [`PopulationPlacement::walk_speed`]'s
-    /// own root-motion measurement (`logic::movement::walking_speed`, M5.5b), and (M5.5c) the live
-    /// renderer's idle dispatch itself, via [`PlacedCharacterInstance::walk_clip_pool`] --
-    /// `crate::level::skin_pass::Instance::request_action` switches into this pool the instant
-    /// `crate::level::scene::GameScene`'s one walker starts moving. May be empty, same as `lazy`.
-    walk: Arc<[Arc<Clip>]>,
-    /// M5.8: `SimpleStand`/`class`/`Run` -- resolved the SAME way `walk` is, with the same two
-    /// consumers ([`PopulationPlacement::run_speed`]'s root-motion measurement and
-    /// [`PlacedCharacterInstance::run_clip_pool`]). Empty far more often than `walk` is: 10 of the
-    /// 37 shipped species carry no `Run` clips at all, and almost every species that does leaves the
-    /// `Autocannon`/`Rocket` columns of that row blank. An empty pool here is precisely what
-    /// [`crate::logic::movepoints::can_run`] refuses to let a body run on, so it is a normal,
-    /// expected outcome rather than a diagnostic-worthy one (unlike an empty `walk` pool, which is).
-    run: Arc<[Arc<Clip>]>,
-    /// M5.5c: `SimpleStand`/`class`/`Turn` -- resolved the same way, feeding
-    /// [`PlacedCharacterInstance::turn_clip_pool`] for the same walker's in-place turn phase
-    /// (`crate::logic::movement::Progress::Turning`). May be empty, same as `lazy`/`walk`.
-    turn: Arc<[Arc<Clip>]>,
+/// M5.9: both stance blocks' resolved pools for ONE placed body -- what
+/// [`resolve_idle_pools`] hands back now that a body can crouch. `stand` is the
+/// `Simple Stand` block (every pool this loader has resolved since M4.9); `crouch` is the `Sit`
+/// block, resolved by the identical machinery one stance index over.
+///
+/// Kept for the whole level (`GameScene::stance_pools`), not consumed at load: a live stance change
+/// (`sub_449800`) is exactly "hand the renderer the OTHER one of these two", and re-resolving a
+/// species file mid-frame is not something this scene is set up to do.
+#[derive(Clone)]
+struct BodyPools {
+    stand: StancePools,
+    /// The `Sit` block. Its `stay` is guaranteed non-empty the same way `stand`'s is -- see
+    /// [`resolve_stance_pools`]'s own fallback chain, which ends at `stand.stay` for a species whose
+    /// whole `Sit` block is blank (`civilian.txt`; measured).
+    crouch: StancePools,
 }
 
-/// Resolves (and caches, by normalized species path + weapon class + action) all five clip pools for
-/// `species_path` (`people.txt`'s `animations` column): `Species::clips(SimpleStand, class, Stay)`
-/// and `..Lazy)`/`..Walk)`/`..Run)`/`..Turn)`, individually cached by normalized clip path too (a
-/// clip referenced by several species files, or by several actions of the SAME file, loads once).
+/// Resolves (and caches, by normalized species path + weapon class + action) both stance blocks'
+/// five clip pools each for `species_path` (`people.txt`'s `animations` column):
+/// `Species::clips(stance, class, Stay)` and `..Lazy)`/`..Walk)`/`..Run)`/`..Turn)` for
+/// `Stance::SimpleStand` and (M5.9) for `Stance::Sit`, individually cached by normalized clip path
+/// too (a clip referenced by several species files, by two cells of the same file, or by BOTH
+/// stance blocks -- which the `Sit` block does constantly -- loads once).
 ///
 /// `class` is the column [`crate::logic::hold::weapon_class_of`] derived from what the body is
 /// holding (M4 phase A) -- it used to be hardcoded to [`WeaponClass::Freehands`] here.
@@ -4629,127 +4981,175 @@ struct IdlePools {
 /// doc's `-` marker) falls back to its OWN `Lazy` pool for `Stay` too (diagnosed, not silent) --
 /// see `oracle/KNOWN_DIVERGENCES.md`'s M4.9 entry for why: a body's default action always needs
 /// SOMETHING to play, and `Lazy` is the only other pool this cell resolution ever has on hand.
-/// `None` only when the species file itself does not resolve, or BOTH cells resolve to nothing
-/// playable; a clip within either cell that individually fails to load is skipped (diagnosed)
-/// rather than discarding the whole pool.
+/// `None` only when the species file itself does not resolve, or BOTH of the STANDING block's
+/// cells resolve to nothing playable; a clip within either cell that individually fails to load is
+/// skipped (diagnosed) rather than discarding the whole pool. A blank `Sit` block is never fatal --
+/// it falls back to the standing `Stay` pool ([`resolve_stance_pools`]).
 fn resolve_idle_pools(
     assets: &Assets,
     species_path: &str,
     class: WeaponClass,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<IdlePools> {
-    let species_bytes = match assets.asset_bytes(species_path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
-            return None;
-        }
-    };
-    let species = match Species::parse(species_path, &species_bytes) {
-        Ok(species) => species,
-        Err(error) => {
-            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
-            return None;
-        }
-    };
-    let lazy = resolve_action_pool(
+) -> Option<BodyPools> {
+    let species = cached_species(assets, species_path, caches, diagnostics)?;
+    let stand = resolve_stance_pools(
         assets,
         species_path,
         &species,
         class,
-        Action::Lazy,
+        Stance::SimpleStand,
+        None,
         caches,
         diagnostics,
     );
-    let stay_own = resolve_action_pool(
-        assets,
-        species_path,
-        &species,
-        class,
-        Action::Stay,
-        caches,
-        diagnostics,
-    );
-    let stay = if stay_own.is_empty() {
-        if !lazy.is_empty() {
-            diagnostics.insert(format!(
-                "population: species {species_path:?}: SimpleStand/{class:?}/Stay cell is empty, \
-                 falling back to its Lazy pool as the default idle action too"
-            ));
-        }
-        Arc::clone(&lazy)
-    } else {
-        stay_own
-    };
-    if stay.is_empty() {
+    if stand.stay.is_empty() {
         diagnostics.insert(format!(
             "population: species {species_path:?}: neither its SimpleStand/{class:?}/Stay nor \
              Lazy cell resolved any clip"
         ));
         return None;
     }
-    // M5.5b/M5.5c: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own
-    // doc for both of its consumers.
-    let walk = resolve_action_pool(
+    // M5.9: the SAME five cells, one stance index over. `stand.stay` is the last-resort fallback
+    // for the crouch block's own `stay`, which is why it is resolved first and passed in here.
+    let crouch = resolve_stance_pools(
         assets,
         species_path,
         &species,
         class,
-        Action::Walk,
+        Stance::Sit,
+        Some(&stand.stay),
         caches,
         diagnostics,
     );
-    // M5.8: same reasoning as `walk` -- see [`IdlePools::run`]'s own doc for why an empty result
-    // here is normal rather than diagnosed.
-    let run = resolve_action_pool(
-        assets,
-        species_path,
-        &species,
-        class,
-        Action::Run,
-        caches,
-        diagnostics,
-    );
-    // M5.5c: same reasoning as `walk` -- see [`IdlePools::turn`]'s own doc.
-    let turn = resolve_action_pool(
-        assets,
-        species_path,
-        &species,
-        class,
-        Action::Turn,
-        caches,
-        diagnostics,
-    );
-    Some(IdlePools {
-        stay,
-        lazy,
-        walk,
-        run,
-        turn,
-    })
+    Some(BodyPools { stand, crouch })
 }
 
-/// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
-/// class, action)` cell's clip pool -- shared by all five of [`resolve_idle_pools`]'s fetches
-/// (`Stay`, `Lazy`, `Walk`, `Run`, `Turn`). May return an empty pool (the cell reads `-`/blank in the data, or every named clip
-/// individually failed to load); the caller decides what an empty result means for that action.
+/// Reads (and caches) one `species/*.txt`. Split out of [`resolve_idle_pools`] when a second stance
+/// block became a second reader of the same file -- see [`ClipCaches::species`] for what this saves.
+fn cached_species(
+    assets: &Assets,
+    species_path: &str,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<Arc<Species>> {
+    let key = species_path.to_lowercase();
+    if let Some(cached) = caches.species.get(&key) {
+        return cached.clone();
+    }
+    let parsed = assets
+        .asset_bytes(species_path)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| Species::parse(species_path, &bytes).map_err(|error| error.to_string()));
+    let parsed = match parsed {
+        Ok(species) => Some(Arc::new(species)),
+        Err(error) => {
+            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
+            None
+        }
+    };
+    caches.species.insert(key, parsed.clone());
+    parsed
+}
+
+/// ONE stance block's five pools ([`StancePools`]), resolved by [`resolve_action_pool`] cell by
+/// cell.
 ///
-/// `class` is part of the cache key, not just the lookup: the same species file feeds a
-/// rifle-carrying body and a bare-handed one on the same level, and they must not share a pool.
+/// `stay_fallback` is the pool to use when this block's own `Stay` AND `Lazy` cells both resolve
+/// nothing -- `None` for the standing block (there is nothing further to fall back to, and an empty
+/// result there fails the body outright, M4.9's own rule), `Some(&standing stay)` for the crouch
+/// block. **That fallback is a port necessity, not a reproduced behaviour**: `StancePools::stay` is
+/// every other action's own fallback and must never be empty, and whole shipped species leave the
+/// entire `Sit` block blank (`civilian.txt`, measured) while still being perfectly able to crouch
+/// tactically -- the original charges its 7 MP with no clip lookup anywhere in the path
+/// (`crate::logic::movepoints::can_crouch`'s own doc). A crouched civilian in this port therefore
+/// keeps standing IDLE clips; it does not fail to crouch, and it is not refused the posture.
+#[allow(clippy::too_many_arguments)] // one per real input; grouping would move the count, not cut it
+fn resolve_stance_pools(
+    assets: &Assets,
+    species_path: &str,
+    species: &Species,
+    class: WeaponClass,
+    stance: Stance,
+    stay_fallback: Option<&Arc<[Arc<Clip>]>>,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> StancePools {
+    let pool = |action: Action, caches: &mut ClipCaches, diagnostics: &mut BTreeSet<String>| {
+        resolve_action_pool(
+            assets,
+            species_path,
+            species,
+            class,
+            stance,
+            action,
+            caches,
+            diagnostics,
+        )
+    };
+    let lazy = pool(Action::Lazy, caches, diagnostics);
+    let stay_own = pool(Action::Stay, caches, diagnostics);
+    let stay = if stay_own.is_empty() {
+        if !lazy.is_empty() {
+            diagnostics.insert(format!(
+                "population: species {species_path:?}: {stance:?}/{class:?}/Stay cell is empty, \
+                 falling back to its Lazy pool as the default idle action too"
+            ));
+            Arc::clone(&lazy)
+        } else {
+            // Both blank. The standing block has nothing further to try (the caller turns that into
+            // a skipped body); the crouch block borrows the standing `stay` -- see this function's
+            // own doc for why that is a render fallback and not a tactical one.
+            match stay_fallback {
+                Some(fallback) => {
+                    diagnostics.insert(format!(
+                        "population: species {species_path:?}: {stance:?}/{class:?} has neither a \
+                         Stay nor a Lazy clip -- a body in this stance keeps its standing idle"
+                    ));
+                    Arc::clone(fallback)
+                }
+                None => stay_own,
+            }
+        }
+    } else {
+        stay_own
+    };
+    StancePools {
+        stay,
+        lazy,
+        walk: pool(Action::Walk, caches, diagnostics),
+        run: pool(Action::Run, caches, diagnostics),
+        turn: pool(Action::Turn, caches, diagnostics),
+    }
+}
+
+/// Resolves (and caches, by normalized species path + `stance` + `class` + `action`) one
+/// `(stance, class, action)` cell's clip pool -- shared by all five of [`resolve_stance_pools`]'s
+/// fetches (`Stay`, `Lazy`, `Walk`, `Run`, `Turn`), for both stance blocks. May return an empty
+/// pool (the cell reads `-`/blank in the data, or every named clip individually failed to load);
+/// the caller decides what an empty result means for that action.
+///
+/// `class` AND `stance` are both part of the cache key, not just the lookup: the same species file
+/// feeds a rifle-carrying body and a bare-handed one on the same level, and a standing body and a
+/// crouched one, and none of those pairs may share a pool.
+#[allow(clippy::too_many_arguments)] // one per real input; grouping would move the count, not cut it
 fn resolve_action_pool(
     assets: &Assets,
     species_path: &str,
     species: &Species,
     class: WeaponClass,
+    stance: Stance,
     action: Action,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
 ) -> Arc<[Arc<Clip>]> {
     resolve_clip_pool(
         assets,
-        format!("{}\0{class:?}\0{action:?}", species_path.to_lowercase()),
-        species.clips(Stance::SimpleStand, class, action),
+        format!(
+            "{}\0{stance:?}\0{class:?}\0{action:?}",
+            species_path.to_lowercase()
+        ),
+        species.clips(stance, class, action),
         clip_logical_path,
         caches,
         diagnostics,
@@ -4779,7 +5179,7 @@ fn resolve_vehicle_idle_pools(
     vehicle: &VehicleAnim,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<IdlePools> {
+) -> Option<StancePools> {
     let pool = |action: Action, clips: &[String], caches: &mut ClipCaches, diagnostics: &mut _| {
         resolve_clip_pool(
             assets,
@@ -4819,7 +5219,7 @@ fn resolve_vehicle_idle_pools(
     let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     let run: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     let turn: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
-    Some(IdlePools {
+    Some(StancePools {
         stay,
         lazy,
         walk,
@@ -5019,8 +5419,8 @@ impl GpuScene for GameScene {
                     self.begin_next_turn();
                 }
                 if pressed && !repeat && code == KeyCode::KeyB {
-                    // M5.8: walk <-> run for the SELECTED body -- `Switch2Run`/`Switch2Stand`'s own
-                    // effect, minus the stance half this port has no field for yet
+                    // M5.8/M5.9: the `game.button.run` toggle for the SELECTED body --
+                    // `Switch2Run`/`Switch2Stand`, BOTH of their field writes since M5.9
                     // (`Self::toggle_selected_gait`'s own doc).
                     //
                     // **The original has NO hotkey for this at all** (recon note `0x545F70`:
@@ -5030,16 +5430,15 @@ impl GpuScene for GameScene {
                     // has been the camera reset since M2, and rebinding a tested key to free a
                     // letter is a worse trade than picking a free one; `KeyB` is unbound and is the
                     // initial of the label the original's own button carries in Russian («бег»).
-                    // `KeyC` is deliberately left free for the crouch toggle the stance milestone
-                    // will want. `!repeat`, like every other single-shot binding here: a held key
+                    // `!repeat`, like every other single-shot binding here: a held key
                     // must flip the gait once per PRESS, not dozens of times a second.
                     let selected = self.selected;
                     if let (Some(index), Some(change)) = (selected, self.toggle_selected_gait()) {
                         if change.vetoed {
                             eprintln!(
                                 "kdr level {}: body #{index} cannot run (scuba suit, an \
-                                 autocannon/rocket in hand, or no Run clip for its species and \
-                                 weapon class) -- staying on {:?}",
+                                 autocannon/rocket in hand, or no Run clip for its species, weapon \
+                                 class and current stance) -- staying on {:?}",
                                 self.level_name, change.gait
                             );
                         } else {
@@ -5049,6 +5448,53 @@ impl GpuScene for GameScene {
                                 change.gait,
                                 if change.changed { "" } else { " (unchanged)" }
                             );
+                        }
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyC {
+                    // M5.9: the `game.button.sit` toggle for the SELECTED body --
+                    // `Switch2Sit`/`Switch2Stand` (`Self::toggle_selected_stance`'s own doc), which
+                    // costs `mps_for_pose_change` = 7 MP per real flip.
+                    //
+                    // Same standing as `KeyB` above: the original binds NO key to this either, so
+                    // `KeyC` is this port's own addition (recorded in
+                    // `oracle/KNOWN_DIVERGENCES.md`). It was left deliberately unbound by M5.8 for
+                    // exactly this milestone. `!repeat`: a held `C` must not drain 7 MP a frame.
+                    let selected = self.selected;
+                    if let (Some(index), Some((stance, _))) =
+                        (selected, self.toggle_selected_stance())
+                    {
+                        match stance {
+                            None => eprintln!(
+                                "kdr level {}: body #{index} has no stance to change -- this level \
+                                 loaded no Scripts/pol/unit_inv.txt",
+                                self.level_name
+                            ),
+                            Some(change) => match change.refused {
+                                Some(movepoints::StanceRefusal::NotEnoughMovePoints) => eprintln!(
+                                    "kdr level {}: body #{index} cannot afford a pose change \
+                                     (needs {} MP, has {}) -- reason code {}",
+                                    self.level_name,
+                                    self.unit_inv.map_or(0, |inv| inv.mps_for_pose_change),
+                                    self.population_placements
+                                        .get(index)
+                                        .and_then(|placement| placement.current_mp)
+                                        .unwrap_or(0),
+                                    movepoints::StanceRefusal::REASON_NOT_ENOUGH_MP,
+                                ),
+                                Some(movepoints::StanceRefusal::SuitForbidsCrouching) => eprintln!(
+                                    "kdr level {}: body #{index} is in a scuba suit and cannot \
+                                     crouch (sub_514AF0)",
+                                    self.level_name
+                                ),
+                                None => eprintln!(
+                                    "kdr level {}: body #{index} stance = {:?} (cost {} MP{})",
+                                    self.level_name,
+                                    change.stance,
+                                    change.cost,
+                                    if change.changed { "" } else { ", unchanged" }
+                                ),
+                            },
                         }
                     }
                 }
@@ -5218,6 +5664,10 @@ impl GpuScene for GameScene {
         let active_movement_transform = self.active_movement_transform();
         let active_movement_action = self.active_movement_action();
         let stopped_movement_action = self.take_stopped_movement_action();
+        // M5.9: whatever `Self::set_stance` queued since the last frame -- taken here, alongside
+        // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
+        // mutable borrow of `self` for the rest of this block).
+        let stance_pools: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -5252,6 +5702,13 @@ impl GpuScene for GameScene {
             }
             if let Some((index, action)) = stopped_movement_action {
                 gpu.set_character_action_override(index, action);
+            }
+            // M5.9: `sub_449800` -- the body's whole clip-matrix row changes when it crouches or
+            // stands up. `GpuLevel::render` applies these BEFORE the action overrides it also
+            // queued, so a body that crouches and starts walking in one frame resolves its `Walk`
+            // against the crouch row (that method's own ordering comment).
+            for (index, pools) in stance_pools {
+                gpu.set_character_stance_pools_override(index, pools);
             }
             if let Err(error) = gpu.render(
                 frame,
@@ -6345,6 +6802,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut clip_caches = ClipCaches {
             pools: BTreeMap::new(),
             clips: BTreeMap::new(),
+            species: BTreeMap::new(),
         };
         let mut rng = Lehmer::new(1);
         let mut characters = Vec::new();
@@ -6399,6 +6857,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut caches = ClipCaches {
             pools: BTreeMap::new(),
             clips: BTreeMap::new(),
+            species: BTreeMap::new(),
         };
         let mut diagnostics = BTreeSet::new();
         let pool = resolve_clip_pool(

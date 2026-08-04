@@ -104,6 +104,16 @@ pub const BODY_PICK_RADIUS: f32 = 0.5;
 /// there is no recovered "character height" anywhere in this crate's corpus -- just a generous
 /// human-scale upper bound so a click anywhere on a standing body's visible silhouette hits the
 /// cylinder rather than sailing over its head.
+///
+/// **M5.9: a CROUCHED body keeps this same cylinder, and that is not the mistake it looks like.**
+/// Recon's exhaustive sweep of all seven readers of the original's own stance flag
+/// (`*(sub_5164E0(x) + 48) == 1`, recon note `0x527930`) found that the hit/pick volume is not one
+/// of them: the original never consults a body's posture when sizing what a ray can hit, so this
+/// port's fixed cylinder does not become WRONGER for a crouched body than it already is for a
+/// standing one in the one way that would have mattered. What is still open is unchanged and has
+/// nothing to do with stance: the original traces the POSED MESH (`vis_mesh::traceRay` against a
+/// live `Vis::MeshState`), so a crouched body's real silhouette is shorter than `1.9` there and
+/// this cylinder over-covers it -- exactly as it already over-covers a standing body mid-clip.
 pub const BODY_PICK_HEIGHT: f32 = 1.9;
 
 /// One candidate body [`pick_ray`] can hit -- deliberately just an id and a base position, not a

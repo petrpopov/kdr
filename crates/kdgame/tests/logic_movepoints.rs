@@ -13,6 +13,8 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::unit_inv;
+use kdgame::model::skel::Skel;
+use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
@@ -360,6 +362,9 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     assert_eq!(levels.len(), SHIPPED_LEVELS);
 
     let mut species_cache: BTreeMap<String, Option<Species>> = BTreeMap::new();
+    // Normalized clip path -> whether its `.SKEL` actually reads and parses, so the whole corpus
+    // pass opens each shipped clip at most once.
+    let mut clip_cache: BTreeMap<String, bool> = BTreeMap::new();
     let mut total = 0usize;
     let mut can_run = 0usize;
     let mut scuba = 0usize;
@@ -400,10 +405,19 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
                         .ok()
                         .and_then(|bytes| Species::parse(&person.animations, &bytes).ok())
                 });
+            // M5.9 review fix: count the clips that RESOLVE, not the names the cell spells.
+            // The live loader's third `can_run` term is `IdlePools::run.len()`, and
+            // `level::scene::resolve_clip_pool` silently drops (diagnosed, not fatal) every name
+            // whose `.SKEL` does not read or parse -- so counting names here was measuring a
+            // different predicate from the one the game runs, and would have missed a cell that
+            // names only clips the tree never shipped. Same `clip_logical_path` prefix, same
+            // `Skel::parse`, same nine-LOADED-clips bound (`MAX_CLIPS_PER_CELL`).
             let run_clips = species.as_ref().map_or(0, |species| {
-                species
-                    .clips(SpeciesStance::SimpleStand, class, Action::Run)
-                    .len()
+                resolved_clip_count(
+                    &assets,
+                    species.clips(SpeciesStance::SimpleStand, class, Action::Run),
+                    &mut clip_cache,
+                )
             });
             let wears_scuba = movepoints::wears_scuba(body, &item_tables, &item_sets);
 
@@ -483,6 +497,36 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
             "no shipped body reaches the {species} Cannon divergence"
         );
     }
+}
+
+/// How many of `references`' clip names actually RESOLVE to a parseable `.SKEL` -- the same count
+/// `level::scene::resolve_clip_pool` arrives at for the same cell, reproduced here (an integration
+/// test binary cannot reach that private function) so this file's `can_run` gate runs the same
+/// third term the live loader does. `MAX_CLIPS_PER_CELL` (9 LOADED clips) is reproduced too: the
+/// original's own tokenizer loop stops there.
+fn resolved_clip_count(
+    assets: &Assets,
+    references: &[String],
+    cache: &mut BTreeMap<String, bool>,
+) -> usize {
+    const MAX_CLIPS_PER_CELL: usize = 9;
+    let mut resolved = 0usize;
+    for reference in references {
+        if resolved == MAX_CLIPS_PER_CELL {
+            break;
+        }
+        let logical = clip_logical_path(reference);
+        let loads = *cache.entry(logical.to_lowercase()).or_insert_with(|| {
+            assets
+                .asset_bytes(&logical)
+                .ok()
+                .is_some_and(|bytes| Skel::parse(&logical, &bytes).is_ok())
+        });
+        if loads {
+            resolved += 1;
+        }
+    }
+    resolved
 }
 
 const SHIPPED_LEVELS: usize = 31;

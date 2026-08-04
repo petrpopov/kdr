@@ -21,7 +21,8 @@ use super::shader::{
 };
 use super::shadow_pass::{ShadowPass, ShadowPassSetup};
 use super::skin_pass::{
-    IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
+    IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass,
+    SkinPassSetup, StancePools,
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
@@ -2554,6 +2555,15 @@ pub struct GpuLevel {
     /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
     /// `take_stopped_movement_action`'s own docs for how that scene drives this.
     pending_character_action_overrides: Vec<(usize, Action)>,
+    /// M5.9: `(character index, that stance's clip pools)` pairs
+    /// [`Self::set_character_stance_pools_override`] queued but [`Self::render`] has not yet
+    /// applied — same "caller sets, `render` applies" contract as
+    /// [`Self::pending_character_action_overrides`]. Like an action override and unlike a transform
+    /// override, this is a single "switch now" request rather than a per-frame pin: the pools stay
+    /// swapped on the instance until something swaps them again, so
+    /// `crate::level::scene::GameScene` pushes exactly one entry per actual stance change, not one
+    /// per frame.
+    pending_character_stance_pools: Vec<(usize, StancePools)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -3039,6 +3049,7 @@ impl GpuLevel {
             pending_grid_overlay: None,
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
+            pending_character_stance_pools: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3258,6 +3269,18 @@ impl GpuLevel {
                 characters.set_transform(index, position, facing_degrees);
             }
         }
+        // M5.9: consumes whatever `Self::set_character_stance_pools_override` queued, BEFORE the
+        // action overrides below -- a stance swap changes WHICH ROW of the clip matrix every action
+        // resolves against (`sub_449800`), so a body that crouches and starts walking in the same
+        // frame must have its `Walk` request resolved against the crouch row, not the standing one.
+        // (The reverse order also ends up correct, since a pool swap re-picks the current action
+        // itself; this order is the one that matches the original's own call sequence, where
+        // `sub_545FC0` runs on the click and the movement code requests its action afterwards.)
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, pools) in self.pending_character_stance_pools.drain(..) {
+                characters.set_character_stance_pools(index, pools, clock_seconds);
+            }
+        }
         // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
         // `render` call -- same "apply before this call's own `update`" ordering as the transform
         // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
@@ -3462,6 +3485,15 @@ impl GpuLevel {
     pub fn set_character_action_override(&mut self, index: usize, action: Action) {
         self.pending_character_action_overrides
             .push((index, action));
+    }
+
+    /// M5.9: queues a request for body `index` to switch to a different stance block's clip pools
+    /// right now (`SkinPass::set_character_stance_pools`'s own doc — `sub_449800`, the whole
+    /// animation side of the original's stance change). [`Self::render`]'s NEXT call applies it,
+    /// same "caller sets, `render` applies" contract as
+    /// [`Self::set_character_action_override`]; `index` is the same index that method uses.
+    pub fn set_character_stance_pools_override(&mut self, index: usize, pools: StancePools) {
+        self.pending_character_stance_pools.push((index, pools));
     }
 
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
