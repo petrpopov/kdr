@@ -2144,3 +2144,89 @@ entirely plumbing it through to a live `Instance`.
   the same reason `active_movement_transform` does not: `MovingBody` itself is already gone by
   then. A future session closing this would need `advance_active_movement` to remember the FINAL
   position/facing the same way it now remembers the index to stop, not just the action.
+
+## M5.6 — turn order and vision (`logic::turn`, `logic::vision`, `level::scene`)
+
+Whose turn it is, and who can see whom, both now exist; both rest on Hex-Rays-only pseudocode for
+the turn side and on a hex-grid approximation (not a real triangle trace) for the LOS half of
+vision. Recorded here per this crate's own convention (see every entry above).
+
+- **`sub_557150` (turn passing) and `sub_530710` (start-of-turn) are Hex-Rays pseudocode only** --
+  neither has been walked instruction-by-instruction, unlike `sub_5800B0`/`sub_5801B0`/`sub_5193A0`
+  (the vision half, all three disassembled in full). `logic::turn`'s own module doc carries the
+  same evidence-quality caveat `logic::path`'s own flood (`sub_55A080`) already established for
+  this crate.
+- **Start-of-turn implements ONLY step 1 (restore MP) of `sub_530710`'s six-step list.** HP
+  regeneration, periodic damage/status effects (and the turn-history snapshot shift that goes with
+  them), standing-effect updates, hex triggers (fire/acid on the standing hex), and the death check
+  are all `TODO` — this crate has no live HP field, no status-effect system, and no hex-trigger
+  reader at all yet. A second pass `sub_530710` runs for the PLAYER side only, over bodies of OTHER
+  sides matching an internal predicate recon could not resolve (guessed: player-controlled
+  drones/vehicles) — not implemented at all, deliberately, rather than guess at an unrecovered
+  predicate's shape and risk restoring MP to bodies the original never touches.
+- **Restoring MP has no live balance to write into.** This port still has no spendable per-turn MP
+  field anywhere (`logic::movepoints`'s own "what this module does NOT track" section, unchanged
+  since M5.5a) — `GameScene::begin_next_turn`'s "restore" is therefore only observable in its own
+  stderr diagnostic today (a recomputed `turn_start_mp`, identical to what
+  `PopulationPlacement::movement` already held), not as a running counter that actually got spent
+  down and topped back up. Wiring a real live balance, and having `MovingBody`/a future attack
+  system spend it, is a later milestone's job.
+- **`sub_5C3800`'s global MP-accounting flag stays unresolved, same as M5.2/M5.5's own callers.**
+  `TurnManager::advance_turn`'s `mp_accounting_enabled` parameter is the same still-unrecovered
+  flag `PassField::accessible`/`movepoints::route_cost` already carry as a plain `bool`; every
+  current call site (`GameScene::mp_accounting_enabled`) defaults it to `true` ("normal
+  accounting"), so the one special case it gates (the player's own turn refusing to pass) has never
+  been observed live in this port.
+- **`team` -> `Side` is derived from the shipped `Scripts/Spawn/*.txt` corpus, not a recovered
+  binary fact.** `logic::turn::side_of_team` maps exactly the three strings measured to matter
+  (`player`/`enemy`/`civilian`); the `none` spelling (35 rows, all `Section::Vehicles`) and empty
+  (15 rows, all `Section::Traders`) map to no registered side at all — see that module's own doc
+  for the full corpus count. A real `team` -> faction-code table has never been recovered from the
+  binary.
+- **Vision's per-entity sample points (two: ground position and eye position) are this port's own
+  stand-in, not a recovered fact.** `sub_5801B0` asks the target for "a vector of sample points"
+  but recon never established their count or placement; `logic::vision::sample_points`'s own doc
+  covers the reasoning. A future session with a real posed-mesh silhouette sampler (the same gap
+  `logic::pick`'s own module doc already flags for body picking) could replace this with something
+  closer to the original.
+- **The world ray trace is a hex-grid walk (`logic::vision::grid_line_of_sight`), not a real
+  triangle trace against `general/basis` — the SAME simplification, and for the SAME underlying
+  reason, `logic::pick`'s own module doc already records for M5.4's cursor picker** (this crate has
+  no CPU-walkable triangle soup for level geometry at all; `level::gpu::GpuLevel` only ever
+  assembles `general/basis` into GPU draw buffers). Measured cost on four shipped maps
+  (`tests/logic_vision.rs`, `KDR_GAME_DIR`-gated, up to 80 sampled bodies per level, both spawn
+  passes): among directed observer/target pairs that would be visible under a "no walls at all"
+  baseline (in range AND in cone), the hex-grid LOS additionally blocks
+  **h_house 35.4% (62/175), police_dept 53.0% (116/219), radar 30.3% (119/393), bar 50.2%
+  (127/253)** — roughly a THIRD to a HALF of otherwise-visible pairs, concentrated (as expected) in
+  the more corridor-heavy interior maps. This is a real, measured price, not a rounding error; it
+  is fixed only by a real trace against `general/basis`, which does not exist in this crate yet.
+  The grid-LOS approximation also inherits `logic::hex`'s own known gaps: it cannot reason about a
+  low obstacle the level editor never marked as a movement-blocking edge, or about two floors
+  stacked at different heights over the same hex — both are blind spots a real 3D trace would catch
+  and this one cannot.
+- **The observer's own facing axis convention is NOT the disassembly's literal `cos(facing -
+  pi/2)`/`sin(facing - pi/2)`.** `logic::vision::Spectator::new` computes its forward vector
+  directly as `(cos(facing_radians), sin(facing_radians))` in THIS crate's own `atan2` convention
+  (`logic::movement`'s own module doc, already the convention every `facing_degrees.to_radians()`
+  call site in `level::scene` uses) rather than re-deriving the original's separate `-pi/2` shift
+  (which converts a DIFFERENT raw internal representation — a compass/clock-style bearing — into an
+  XY vector). Reproducing the literal disassembled formula on top of an already-remapped angle
+  would rotate every spectator's cone 90 degrees off from where the body is actually drawn facing.
+  The cone WIDTH and every range check are unaffected either way; only which world axis "facing"
+  points along changes. See `logic::vision::Spectator::new`'s own doc for the full reasoning and
+  the test (`full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`) this choice is
+  pinned against.
+- **No fog of war, deliberately.** Neither this port nor the disassembly has one — see
+  `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
+  fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no
+  cached per-tile memory of anything ever seen.
+- **No team-wide visibility aggregator.** The original's "the player's team sees a target if ANY
+  member sees it" layer on top of the observer-to-target primitive is not implemented — this port
+  only ever answers "does THIS ONE body see THAT ONE body" (`GameScene::visible_bodies`), for
+  whichever body is currently `Self::selected`.
+- **No on-screen visibility overlay.** The task's own "минимально" bar is met by
+  `GameScene::select`'s stderr `sees=[...]` list (the same diagnostic line M5.5a already extended
+  for movement stats); this direct-`wgpu` scene has no text/HUD compositing path to draw a real
+  overlay through at all (the same gap `GameScene::select`'s own doc already explains for why its
+  diagnostic goes to stderr, not the screen).

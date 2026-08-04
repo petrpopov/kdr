@@ -38,7 +38,9 @@ use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
+use crate::logic::turn::{self, TurnManager};
 use crate::logic::unit_inv;
+use crate::logic::vision;
 use crate::model::pose::{Clip, DEFAULT_ANISPEED};
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
@@ -363,6 +365,20 @@ pub struct GameScene {
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
     just_stopped_movement: Option<usize>,
+    /// M5.6: `sub_557150`'s turn-order state machine (`crate::logic::turn::TurnManager`) -- see
+    /// that module's own doc for the crutch this reproduces. [`Self::load`]/[`Self::load_arriving`]
+    /// self-start the very first turn ([`turn::Side::Player`]) the same way the original's own
+    /// first frame after level entry does ([`Self::begin_next_turn`]); `KeyN` ("end turn" --
+    /// [`Self::on_event`]'s own doc explains why this letter) passes it from then on.
+    turn: TurnManager,
+    /// M5.6: `sub_5C3800`'s still-unresolved global flag, plain TODO -- see `crate::logic::turn`'s
+    /// own module doc for exactly what it gates. `true` (matching this crate's other two callers of
+    /// the SAME unresolved flag -- [`crate::logic::path::PassField::accessible`]'s and
+    /// [`crate::logic::movepoints::route_cost`]'s own `bool` parameters, whose every current call
+    /// site likewise defaults to "normal accounting") -- nothing in this port can currently set it
+    /// any other way; kept as a real field, not a bare literal at the one call site, so a future
+    /// session that recovers the trigger has exactly one place to wire it into.
+    mp_accounting_enabled: bool,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -430,6 +446,15 @@ pub struct PopulationPlacement {
     /// `None` for), or when the resolved `Walk` pool is empty (no `*_wk_*`/`*_walk_*` clips at all
     /// for this species/class -- rare but not unheard of on the shipped corpus).
     pub walk_speed: Option<f32>,
+    /// M5.6: `(sight_radius, sight_angle_degrees_full)` off this body's own `people.txt`/`tech.txt`
+    /// row -- a load-time snapshot of exactly the two columns
+    /// [`crate::logic::vision::Spectator::new`] needs, kept here (rather than storing a whole
+    /// [`crate::logic::people::PeopleTables`] on [`GameScene`] just to look this up live) for the
+    /// same reason [`Self::movement`]/[`Self::walk_speed`] already are: this scene never keeps the
+    /// table around after [`load_population`] returns. `None` for [`Section::Traders`] (no sight
+    /// stats back a trader at all) or an unresolved `sys_name` -- see
+    /// [`crate::logic::vision::spectator_for`]'s own doc for the matching lookup this mirrors.
+    pub sight: Option<(f32, f32)>,
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
@@ -956,7 +981,7 @@ impl GameScene {
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
-        Ok(Self {
+        let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
@@ -1001,7 +1026,15 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
             just_stopped_movement: None,
-        })
+            turn: TurnManager::new(),
+            mp_accounting_enabled: true,
+        };
+        // M5.6: the original's own first frame after level entry self-starts side 0's ([`turn::
+        // Side::Player`]) turn unconditionally (`crate::logic::turn`'s own module doc) -- this port
+        // has no per-frame crutch to do that FOR this scene, so `Self::load`/`Self::load_arriving`
+        // do it once, explicitly, right here.
+        scene.begin_next_turn();
+        Ok(scene)
     }
 
     /// The current level animation clock, in seconds (M2.6). See [`Self::set_clock_seconds`].
@@ -2042,6 +2075,12 @@ impl GameScene {
     /// STALE, previous anchor's cached field almost every time. [`Self::cursor_route_cost`] stays
     /// its own public method precisely so a caller that already knows it ran `grid_overlay_layers`
     /// this frame (a future HUD, M5.5b) can read a fresh number instead.
+    ///
+    /// M5.6 additionally appends WHO this body currently sees ([`Self::visible_bodies`],
+    /// `crate::logic::vision`) to the same line -- the task's own "минимально: сообщать, кого видит
+    /// выделенное тело" requirement, wired the same way M5.5a's `movement=[...]` field already was:
+    /// onto the one diagnostic line this scene has, not a new on-screen HUD (this direct-`wgpu`
+    /// scene still has no text compositing path at all -- see this method's own doc above).
     fn select(&mut self, index: usize) {
         self.selected = Some(index);
         if !self.selection_diagnostics {
@@ -2066,9 +2105,24 @@ impl GameScene {
                 )
             },
         );
+        let sees = self.visible_bodies(index).map_or_else(
+            || "n/a".to_owned(),
+            |bodies| {
+                if bodies.is_empty() {
+                    "none".to_owned()
+                } else {
+                    bodies
+                        .iter()
+                        .filter_map(|&other| self.population_placements.get(other))
+                        .map(|other| format!("{:?}", other.sys_name))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                }
+            },
+        );
         eprintln!(
             "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
-             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}]",
+             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}]",
             self.level_name,
             placement.sys_name,
             placement.record,
@@ -2078,6 +2132,132 @@ impl GameScene {
             placement.position[1],
             placement.position[2],
         );
+    }
+
+    /// M5.6: builds a [`vision::Spectator`] for `Self::population_placements[index]`, off its own
+    /// load-time [`PopulationPlacement::sight`] snapshot -- `None` when `index` is out of range,
+    /// carries no `sight` snapshot at all ([`Section::Traders`], or an unresolved `sys_name`;
+    /// [`PopulationPlacement::sight`]'s own doc), or names a [`Section`] this function does not
+    /// recognise as a spectator kind (only [`Section::People`]/[`Section::Vehicles`] map to a
+    /// [`vision::Spectator`] at all -- matching [`vision::spectator_for`]'s own cases).
+    #[must_use]
+    fn spectator_of(&self, index: usize) -> Option<vision::Spectator> {
+        let placement = self.population_placements.get(index)?;
+        let (sight_radius, sight_angle) = placement.sight?;
+        let eye_xy = [placement.position[0], placement.position[1]];
+        let facing = placement.facing_degrees.to_radians();
+        match placement.section {
+            Section::People => Some(vision::Spectator::for_person(
+                eye_xy,
+                facing,
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Vehicles => Some(vision::Spectator::for_tech(
+                eye_xy,
+                facing,
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Traders => None,
+        }
+    }
+
+    /// M5.6: every OTHER [`Self::population_placements`] index the body at `index` can currently
+    /// see (`crate::logic::vision::body_visible`) -- this scene's minimal "who does the selected
+    /// body see" wiring; there is no live-updating fog/cache behind it (`logic::vision`'s own module
+    /// doc: the original has none either), this simply answers fresh every call. `None` when
+    /// [`Self::sealed_grid`] is unavailable or [`Self::spectator_of`] returns `None` for `index`.
+    #[must_use]
+    fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
+        let grid = self.sealed_grid.as_ref()?;
+        let observer = self.population_placements.get(index)?;
+        let spectator = self.spectator_of(index)?;
+        let from_hex = observer.hex;
+        Some(
+            self.population_placements
+                .iter()
+                .enumerate()
+                .filter(|&(other_index, _)| other_index != index)
+                .filter(|&(_, target)| {
+                    vision::body_visible(
+                        &spectator,
+                        target.position,
+                        false, // no live crouch state exists yet -- `vision::eye_height`'s own doc
+                        grid,
+                        from_hex,
+                        target.hex,
+                    )
+                })
+                .map(|(other_index, _)| other_index)
+                .collect(),
+        )
+    }
+
+    /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
+    /// side's turn actually begins, restores its bodies' movement points
+    /// ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY implemented step, `crate::logic::
+    /// turn`'s own module doc lists the rest as TODO). Called once at the end of
+    /// [`Self::load`]/[`Self::load_arriving`] (self-starting the first turn) and again by `KeyN`
+    /// ("end turn", [`Self::on_event`]) every time after.
+    ///
+    /// **This port has no LIVE, spendable per-turn MP balance for "restored" to write into** --
+    /// exactly the same gap [`Self::advance_active_movement`]'s own doc already records for spent
+    /// MP. "Restoring" is therefore observable only in this method's own diagnostic line today
+    /// (matching what [`turn::begin_turn_mp_restore`] returns: `turn_start_mp` recomputed fresh,
+    /// which is already what every body's [`PopulationPlacement::movement`] snapshot always held --
+    /// there is no PRIOR, spent-down value this call actually overwrites yet).
+    fn begin_next_turn(&mut self) {
+        let ending = self.turn.current_side();
+        let Some(started) = self.turn.advance_turn(self.mp_accounting_enabled) else {
+            eprintln!(
+                "kdr level {}: end turn refused (TODO(sub_5C3800): MP-accounting flag) -- \
+                 {ending:?}'s turn continues",
+                self.level_name
+            );
+            return;
+        };
+        let bodies = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .map(|(index, placement)| {
+                (
+                    index,
+                    placement.team.as_str(),
+                    placement
+                        .movement
+                        .as_ref()
+                        .map(|movement| movement.turn_start_mp),
+                )
+            });
+        let restored = turn::begin_turn_mp_restore(started, bodies);
+        let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
+        let side_body_count = self
+            .population_placements
+            .iter()
+            .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
+            .count();
+        eprintln!(
+            "kdr level {}: turn passes ({ending:?} -> {started:?}): {side_body_count} bodies on \
+             {started:?}, {} MP restores totalling {restored_total}",
+            self.level_name,
+            restored.len(),
+        );
+    }
+
+    /// M5.6 test/capture hook: passes the turn the same way `KeyN` would --
+    /// [`Self::begin_next_turn`]'s own public seam, mirroring [`Self::debug_start_move`]'s existing
+    /// "drive the real path, not a re-implementation of it" convention.
+    pub fn debug_end_turn(&mut self) {
+        self.begin_next_turn();
+    }
+
+    /// M5.6: the side whose turn it currently is -- [`Self::turn`]'s own read, for a test/capture
+    /// that wants to assert turn order without going through [`Self::on_event`].
+    #[must_use]
+    pub fn current_turn_side(&self) -> Option<turn::Side> {
+        self.turn.current_side()
     }
 
     /// Clears [`Self::selected`], if anything was selected -- `Self::on_event`'s `Escape` handler
@@ -3375,6 +3555,20 @@ fn load_population(
             // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
             // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
             walk_speed: None,
+            // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
+            // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
+            // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
+            sight: match body.section {
+                Section::People => people
+                    .people
+                    .get(&body.person)
+                    .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
+                Section::Vehicles => people
+                    .tech
+                    .get(&body.person)
+                    .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+                Section::Traders => None,
+            },
         })
         .collect();
 
@@ -4158,6 +4352,16 @@ impl GpuScene for GameScene {
                     // `Tab` must advance one slot per PRESS, not several times a second under OS
                     // key-repeat.
                     self.cycle_squad_selection();
+                }
+                if pressed && !repeat && code == KeyCode::KeyN {
+                    // M5.6: "end turn" -- `WASDQE`/`R`/`F`/`G`/`T`/`P`/`Tab`/`Escape`/`1..8`/
+                    // `Shift+1..8` are all already bound (see this scene's own struct doc for the
+                    // full list, and `digit_exit_slot`'s own doc for why the number row is taken).
+                    // `N` is free and mnemonic ("next turn") -- see `Self::begin_next_turn`'s own
+                    // doc for what actually happens. `!repeat`: a held `N` must pass exactly one
+                    // turn per PRESS, not several times a second under OS key-repeat, matching every
+                    // other single-shot binding in this handler.
+                    self.begin_next_turn();
                 }
                 if pressed && code == KeyCode::Escape {
                     // M5.4: a selection is cleared FIRST, before the mouse is ever released -- the
@@ -6024,6 +6228,107 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.selected(),
             Some(seen[0]),
             "one more Tab past the last member must wrap back to the first"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M5.6 -- turn order and vision, wired through the scene.
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_fresh_level_load_self_starts_the_players_turn() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(
+            scene.current_turn_side(),
+            Some(turn::Side::Player),
+            "`Self::load` must self-start turn 1 the same way the original's own first frame does"
+        );
+    }
+
+    #[test]
+    fn key_n_passes_the_turn_in_the_player_enemy_civilian_order() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Civilian));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+    }
+
+    /// M5.6 review convention (`!repeat`, matching every other single-shot binding in
+    /// `Self::on_event`): an OS key-repeat event must not pass several turns for one held key.
+    #[test]
+    fn a_repeat_key_n_event_does_not_advance_the_turn() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let before = scene.current_turn_side();
+        scene.on_event(
+            UiEvent::Key {
+                code: KeyCode::KeyN,
+                state: UiElementState::Pressed,
+                repeat: true,
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.current_turn_side(),
+            before,
+            "a repeat event must not pass the turn"
+        );
+    }
+
+    #[test]
+    fn debug_end_turn_matches_key_n() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.debug_end_turn();
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+    }
+
+    /// [`GameScene::visible_bodies`]/[`GameScene::spectator_of`] wiring: a real squad body's own
+    /// `people.txt` sight stats resolve into a real [`vision::Spectator`], and the query itself
+    /// runs end to end (no panic, a real answer) against the level's own [`SealedGrid`] -- the
+    /// scene-level plumbing `logic::vision`'s own unit tests cannot see at all (they never touch a
+    /// real [`GameScene`]/[`PopulationPlacement`]).
+    #[test]
+    fn visible_bodies_resolves_for_a_real_squad_member() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .population_placements()
+            .iter()
+            .position(|placement| placement.team == squad::PLAYER_TEAM)
+            .expect("h_house names a player-team body");
+        assert!(
+            scene.population_placements()[index].sight.is_some(),
+            "a player-team person body must carry a load-time sight snapshot"
+        );
+        let visible = scene.visible_bodies(index);
+        assert!(
+            visible.is_some(),
+            "a body with a sight snapshot and a loaded grid must resolve a visibility answer"
         );
     }
 }

@@ -35,4 +35,6 @@ pub mod table;
 pub mod tables;
 pub mod things;
 pub mod transitions;
+pub mod turn;
 pub mod unit_inv;
+pub mod vision;

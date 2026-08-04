@@ -112,6 +112,21 @@
 //! `additional_damage` also use the bare literal `none` (no comma at all) when a row has no
 //! secondary damage; `death_damage` never does (measured: 0 of 59 rows). [`TechDamage::parse`]
 //! handles both shapes.
+//!
+//! # `sight_radius`/`sight_angle` stay `i32` here — the unit conversion is the CALLER's job
+//!
+//! Both columns (`people.txt` 12/13 of 36, `tech.txt` 29/30 of 46) parse as plain [`i32`] — every
+//! one of the 166 `people.txt` and 59 `tech.txt` rows carries an exact integer cell (measured
+//! directly against the shipped files: no fractional `sight_radius`/`sight_angle` value exists
+//! anywhere in the corpus), so there is nothing this reader gains from widening either field to
+//! `f32`. **Neither value is usable AS the stored integer at runtime, though**: `sight_angle` is
+//! the FULL cone width in DEGREES (`sub_5193A0`, `crate::logic::vision`'s own module doc) — a
+//! caller must convert it to `cos(sight_angle.to_radians() * 0.5)` before comparing against
+//! anything, not consume it as a half-angle or as a raw cosine — and `sight_radius` is a world-unit
+//! distance that happens to equal a hex count only because every shipped `.grid`'s hex pitch is
+//! `1.0` (`logic::hex`'s own module doc). [`crate::logic::vision::Spectator::new`] is the one place
+//! in this crate that performs that conversion; nothing here does it, so a future caller reading
+//! either field directly (bypassing `Spectator`) must not skip it.
 
 use super::items::DamageType;
 use super::table::{Row, Table, TableError, TableErrorKind};
