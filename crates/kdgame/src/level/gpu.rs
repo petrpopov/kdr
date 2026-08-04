@@ -2467,6 +2467,14 @@ pub struct GpuLevel {
     /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
     /// carries.
     pending_grid_overlay: Option<GridOverlayLayers>,
+    /// M5.5b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
+    /// queued but [`Self::render`] has not yet applied -- same "caller sets, `render` applies using
+    /// the real GPU handles it already has in scope" contract as [`Self::pending_grid_overlay`].
+    /// Several entries for the SAME index before the next `render` all apply, in order (harmless:
+    /// only the last one for a given index has any visible effect) -- in practice
+    /// `crate::level::scene::GameScene` only ever queues one entry per frame (at most one body
+    /// walks at a time, that scene's own `ActiveMovement` doc).
+    pending_character_overrides: Vec<(usize, Vec3, f32)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2947,6 +2955,7 @@ impl GpuLevel {
             grid_pass,
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             pending_grid_overlay: None,
+            pending_character_overrides: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3156,6 +3165,16 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
+        // M5.5b: consumes whatever `Self::set_character_transform_override` queued since the last
+        // `render` call, BEFORE the pose/deform update below -- `SkinPass::set_transform` only
+        // touches the rigid position/rotation a deformed pose is placed at, so applying it first
+        // means this same call's `update` immediately re-deforms and re-uploads the body at its new
+        // spot rather than one frame late.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, position, facing_degrees) in self.pending_character_overrides.drain(..) {
+                characters.set_transform(index, position, facing_degrees);
+            }
+        }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
         // same poses every run, the same determinism halos/particles already have.
         if let Some(characters) = self.character_pass.as_mut() {
@@ -3315,6 +3334,28 @@ impl GpuLevel {
     /// `examples/shoot.rs`) to thread one through even though none of them care about this overlay.
     pub fn set_grid_overlay(&mut self, layers: GridOverlayLayers) {
         self.pending_grid_overlay = Some(layers);
+    }
+
+    /// M5.5b: queues a body's OWN world position/facing to override whatever
+    /// [`PreparedLevel::characters`]'s load-time `position`/`facing_degrees` it was drawn with --
+    /// [`Self::render`]'s NEXT call applies it (via `SkinPass::set_transform`) before that pass's
+    /// own `update`, same "caller sets, `render` applies" contract as [`Self::set_grid_overlay`].
+    /// `index` is the same index [`PreparedLevel::characters`]/`crate::level::scene::PopulationPlacement`
+    /// share.
+    ///
+    /// **This does NOT change which clip the body is playing.** A walking body keeps whatever idle
+    /// clip its own [`SkinPass`]-internal dispatch (`Stay`/occasional `Lazy`) was already on --
+    /// there is no `Action::Walk`/`Run`/`Turn` clip switch wired into the live renderer yet. The
+    /// body's RIGID position/orientation moves along its route correctly; its LEGS do not visibly
+    /// animate a walk cycle while doing so. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+    pub fn set_character_transform_override(
+        &mut self,
+        index: usize,
+        position: [f32; 3],
+        facing_degrees: f32,
+    ) {
+        self.pending_character_overrides
+            .push((index, Vec3::from_array(position), facing_degrees));
     }
 
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,

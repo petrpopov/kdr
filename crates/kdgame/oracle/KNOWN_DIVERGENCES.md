@@ -1976,3 +1976,87 @@ from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`
   milestone wires into `front_grid` is already a pure function of `GameScene::overlay_anchor_hex`
   alone, so the existing `anchor` cache key already invalidates it correctly. A `limit` field
   becomes necessary again the moment M5.5b starts spending MP turn to turn.
+
+## M5.5b — body movement (`logic::movement`, `level::scene`, `level::gpu`, `level::skin_pass`)
+
+A body actually walks a hex path now: click = order to move. `logic::movement::MovingBody`
+reproduces the mover (`sub_44E1C0` ctor, `sub_4501A0` tick, `sub_4504F0` spline) as pure,
+wgpu-free logic; `GameScene::start_move_to_cursor`/`advance_active_movement` wire it into a real
+`CursorManager::Move` click and the per-frame tick; `GpuLevel::set_character_transform_override`
+feeds the live position/facing to the renderer.
+
+- **`sub_4504F0`'s exact spline curve basis is not recovered — this port uses piecewise-linear
+  through the documented control points, reparametrized by arc length, not a smooth spline.** The
+  recon this module was built from is Hex-Rays pseudocode only (unlike `logic::path`'s
+  `sub_55A720`, which is fully disassembled) and only establishes WHICH points the curve passes
+  through (start position, each hex's own midpoint control point, the last hex's exact centre),
+  never the interpolation basis connecting them (Catmull-Rom? a cardinal spline with some tension?
+  something else?). Rather than invent a specific smooth basis this port cannot verify,
+  `logic::movement::Spline` connects the control points with straight segments. This satisfies
+  every OBSERVABLE property the recon states (exact pass-through of every control point, corners
+  cut at every interior hex, monotonic arc length) without asserting more than is known. A body's
+  path therefore has visible straight-line facets at each hex crossing rather than a smoothly
+  curved corner — a real, visible (if subtle at normal walking distances) shape difference from
+  whatever the original's true curve looks like.
+- **Node crossing is detected by precomputed arc-length milestones, not by re-deriving the hex
+  from a world-space sample the way `sub_4501A0`'s own `0.1`-unit stepping loop does.** Since
+  `logic::movement::Spline` is built FROM the exact same path a caller already found, exactly
+  where each hex is "reached" is already known precisely at spline-build time (the midpoint
+  control point for every hex but the last, the exact-centre point for the last) — so
+  `MovingBody::advance` walks the tick's WHOLE `speed * dt` distance in one pass, crossing as many
+  milestones as that covers, rather than sampling in fixed `0.1`-unit steps and mapping each
+  sample back to a hex via `world_to_hex_coords`. Behaviourally equivalent for any velocity that
+  does not skip an entire hex within one `0.1`-unit step (true of every measured shipped speed
+  against every shipped `mp_per_hex`), and avoids re-deriving a hex identity that could, in
+  principle, disagree with the path the flood already computed near a corner-cut curve.
+- **Walking speed is measured off the FIRST clip in a body's own `SimpleStand`/`class`/`Walk`
+  pool, not averaged across the whole pool, and not wired into a live per-turn balance.**
+  `PopulationPlacement::walk_speed`'s own doc: any clip in the pool is an equally valid speed
+  sample under the recon's own formula (root motion over a walk cycle), and the original's own
+  formula only ever looks at ONE clip (the one the mover was constructed against) too — this is
+  not a simplification relative to the original, just a specific, deterministic choice of WHICH
+  clip when several exist.
+- **The renderer does not switch a walking body's clip to `Action::Walk`/`Run`/`Turn`.**
+  `GpuLevel::set_character_transform_override` moves a body's RIGID position/facing correctly
+  (verified: `crate::level::skin_pass::SkinPass::character_world_vertices` reflects the new
+  position immediately), but `crate::level::skin_pass::Instance`'s own idle-dispatch machinery
+  (`crate::logic::idle`) is untouched — a walking body keeps playing whatever `Stay`/occasional
+  `Lazy` clip it already was, so its legs do not visibly animate a walk cycle while its body
+  glides along the route. The PURE selection logic this needs (`logic::movement::action_for`:
+  `Turning -> Turn`, `Walking -> Walk`/`Run` by gait, `Arrived -> Stay`) is implemented and unit
+  tested; wiring it into `Instance`'s own clip-pool machinery (adding `Action::Walk`/`Run`/`Turn`
+  pools alongside the existing `stay_pool`/`lazy_pool`, and a way to force-switch into one while a
+  walk is active) is real, scoped, follow-up work, not a design gap. `IdlePools::walk` already
+  resolves and caches the `Walk` pool (for `walk_speed`'s own measurement) — the follow-up only
+  needs to thread it into `SkinInstanceSetup`/`Instance` the same way `lazy_pool` already is.
+- **Crouch (`Stance::Sit`/`Gait`) is not wired into a live walk at all.** `PlacedCharacterInstance`
+  and `PopulationPlacement::movement` are still always computed at `Stance::SimpleStand` +
+  `Gait::Walk` (M5.5a's own snapshot default, unchanged) — nothing in this port currently lets a
+  body crouch or run while walking, so `logic::movement::action_for`'s `Gait::Run` arm and the
+  `Stance::Sit` "no faster than walking" data fact (`species.rs`'s own module doc) are exercised by
+  unit tests only, not by a live session.
+- **MP is spent once, up front, by truncating the path to `hex_budget` hexes before building the
+  spline — never as a live, turn-to-turn balance.** Matches `logic::movepoints`'s own "what this
+  module does NOT track" section (no live per-turn MP balance exists in this port at all yet);
+  `GameScene::advance_active_movement`'s own doc spells out that a completed walk's MP cost
+  (`MovingBody::mp_spent`) is knowable but is not subtracted from `PopulationPlacement::movement`'s
+  `turn_start_mp` anywhere, since there is no multi-turn balance for it to be subtracted FROM yet.
+  A body can therefore be walked its full `hex_budget` again on a very next click with no cost
+  memory between the two moves — a real, expected gap until a turn system exists.
+- **Turning-in-place before the first step never plays `Action::Turn`'s own clip; only the body's
+  raw facing angle changes.** Same "no clip switch wired into the renderer yet" gap as walking
+  itself (above) — the physics (`logic::movement::step_turn`, `240 deg/s`, `5 deg` snap,
+  disassembled facts) run correctly and are unit tested, but a session watching a body start a
+  walk sees it snap-rotate its rigid mesh rather than visibly play a turning animation.
+  `GpuLevel::set_character_transform_override`'s `facing_degrees` argument already carries the
+  live value a future clip-switch would need.
+- **Absolute MP-budget numbers measured in this milestone's own tests/report are NOT stable
+  constants.** A parallel review of `logic::movepoints`/`logic::items` (independent of this
+  milestone) found `carried_weight` under-counts on a majority of shipped bodies (`Scripts/Spawn/
+  *.txt` equipment cells are `item_sets.txt` keys, not item `sys_name`s, in the carried-weight
+  lookup) — a fix to that will change every body's `turn_start_mp`/`hex_budget` this milestone's
+  own numeric examples (h_house's `14 of 75 hexes`, etc.) were measured against. This module's own
+  code never hardcodes those numbers — `MovingBody::start` always calls
+  `crate::logic::movepoints::hex_budget` live — only the numbers PRINTED in this milestone's task
+  report and doc comments will drift once that fix lands; nothing here needs to change alongside
+  it.

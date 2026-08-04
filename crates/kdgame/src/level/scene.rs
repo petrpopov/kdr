@@ -28,6 +28,7 @@ use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
+use crate::logic::movement;
 use crate::logic::movepoints;
 use crate::logic::path::PassField;
 use crate::logic::people::PeopleTables;
@@ -38,7 +39,7 @@ use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::unit_inv;
-use crate::model::pose::Clip;
+use crate::model::pose::{Clip, DEFAULT_ANISPEED};
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
     clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
@@ -48,6 +49,7 @@ use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
+use glam::Vec3;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
@@ -342,6 +344,23 @@ pub struct GameScene {
     /// body never changes mid-session (team is fixed at load time, and `possess_any` flipping would
     /// make the click SUCCEED, not refuse again) -- so there is nothing to invalidate this against.
     refused_selection_diagnostics: BTreeSet<usize>,
+    /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
+    /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
+    /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
+    /// `CursorManager::Move` click) and cleared once [`Self::advance_active_movement`] observes
+    /// [`crate::logic::movement::MovingBody::is_arrived`]. Only ONE body can be walking at a time in
+    /// this port today -- a second `Move` click while one is already in progress simply replaces it
+    /// (the previous walker is left wherever it had gotten to; there is no queue).
+    active_movement: Option<ActiveMovement>,
+}
+
+/// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
+/// [`crate::logic::movement::MovingBody`] state.
+struct ActiveMovement {
+    /// Index into [`GameScene::population_placements`] -- the SAME identifier
+    /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
+    index: usize,
+    body: movement::MovingBody,
 }
 
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
@@ -369,6 +388,12 @@ pub struct PopulationPlacement {
     /// a per-mouse-move picker ([`crate::logic::pick::pick_ray`]) does not need `&Grid` just to
     /// build its body candidate list.
     pub position: [f32; 3],
+    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- the SAME
+    /// `placed.facing * CLOCK_HOUR_DEGREES` conversion the drawn instance carries, kept here too so
+    /// [`GameScene::start_move_to_cursor`] can compute a body's turn-before-walking heading
+    /// ([`crate::logic::movement::MovingBody::start`]) without re-deriving it from the raw
+    /// clock-face reading a second time.
+    pub facing_degrees: f32,
     /// [`crate::logic::spawn_runtime::PlacedCharacter::person`] -- the `sys_name` this body was
     /// created from, matching the task brief's own "show its `sys_name`" wording.
     pub sys_name: String,
@@ -381,11 +406,19 @@ pub struct PopulationPlacement {
     /// apply to `people.txt` bodies only -- [`crate::logic::movepoints::character_movement`]'s own
     /// doc), or when `Scripts/pol/unit_inv.txt` itself failed to load (diagnosed separately, see
     /// [`load_population`]'s own `unit_inv` handling). A LOAD-TIME SNAPSHOT, not a live per-turn
-    /// balance -- no animation-driven stance/gait state exists before M5.5b, so this is always
-    /// computed at the original's own resting default (`Stance::SimpleStand` + `Gait::Walk`); see
-    /// `crate::logic::movepoints`'s own module doc for what that means for a future session
-    /// wiring up live movement.
+    /// balance -- M5.5b spends this ONCE, up front, per walk (`logic::movement`'s own module doc's
+    /// "movement-point budget" section), not turn to turn; see `crate::logic::movepoints`'s own
+    /// module doc for what a live per-turn balance would still need.
     pub movement: Option<crate::logic::movepoints::CharacterMovement>,
+    /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed
+    /// (`crate::logic::movement::walking_speed`'s own doc), measured once at load time off the
+    /// FIRST clip in that pool (deterministic -- any clip in the pool is an equally valid sample,
+    /// and every caller wants the SAME number for a given body regardless of which variant its idle
+    /// dispatch happens to be mid-playing). `None` for [`Section::Vehicles`]/[`Section::Traders`]
+    /// (no `people.txt`-shaped species pool -- the same population [`Self::movement`] is already
+    /// `None` for), or when the resolved `Walk` pool is empty (no `*_wk_*`/`*_walk_*` clips at all
+    /// for this species/class -- rare but not unheard of on the shipped corpus).
+    pub walk_speed: Option<f32>,
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
@@ -946,6 +979,7 @@ impl GameScene {
             cursor_pick_dirty: true,
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
+            active_movement: None,
         })
     }
 
@@ -1030,6 +1064,16 @@ impl GameScene {
             return false;
         };
         self.debug_select(index)
+    }
+
+    /// M5.5b test/capture hook: this level's own parsed `.grid` (`Self::grid`), read-only -- for a
+    /// corpus test that wants to build a real [`crate::logic::path::PassField`] itself, the same
+    /// way [`Self::start_move_to_cursor`] does, without duplicating this scene's own load-time grid
+    /// parsing. `None` for a level with no grid (or one that failed to parse) -- same as every
+    /// other `.grid`-dependent feature in this scene.
+    #[must_use]
+    pub fn debug_grid(&self) -> Option<&Grid> {
+        self.grid.as_ref()
     }
 
     /// M5.4: pins [`Self::cursor_pick`] to a specific hex directly, bypassing
@@ -1628,11 +1672,11 @@ impl GameScene {
 
     /// M5.4: the tactical cursor's own click (`Self::on_event`'s `MouseButton` handler) --
     /// resolves [`choose_cursor_manager`] over [`Self::cursor_target`] and [`Self::selected`], the
-    /// same chain the original's `sub_56ED30` uses to pick a manager, then dispatches on it. Only
-    /// [`CursorManager::Select`]/[`CursorManager::Use`] do anything today (both select the hovered
-    /// body through [`Self::try_select`]) -- [`CursorManager::Attack`] and [`CursorManager::Move`]
-    /// are logged as explicit `TODO`s rather than silently doing nothing, since combat and
-    /// click-to-move are real, named future milestones (M5.5+), not gaps this port forgot about.
+    /// same chain the original's `sub_56ED30` uses to pick a manager, then dispatches on it.
+    /// [`CursorManager::Select`]/[`CursorManager::Use`] select the hovered body through
+    /// [`Self::try_select`]; [`CursorManager::Move`] starts a walk (M5.5b,
+    /// [`Self::start_move_to_cursor`]); [`CursorManager::Attack`] is still an explicit `TODO`,
+    /// since combat is a later milestone this port has not reached yet.
     ///
     /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] first
     /// ([`Self::refresh_cursor_pick_if_dirty`]'s own doc) -- a click must act on where the cursor
@@ -1665,13 +1709,196 @@ impl GameScene {
                 );
             }
             CursorManager::Move => {
-                // TODO(M5.5): dispatch a move order (`EntityMoveManager`/`MakeMoveActivity`,
-                // `sub_569110`/`sub_5AD870`, task brief section 3) here. For now the hover-driven
-                // `path`/`front` overlay (`Self::grid_overlay_layers`) already shows the route and
-                // its cost; a click intentionally does not move anybody yet (task brief
-                // requirement 7: "клик по гексу пока НЕ должен двигать тело").
+                self.start_move_to_cursor();
             }
         }
+    }
+
+    /// M5.5b: begins walking [`Self::selected`] along the route
+    /// [`Self::grid_overlay_layers`]'s `path` layer already previews, toward
+    /// [`Self::cursor_target_hex`] -- `sub_44E1C0`'s mover construction, reproduced by
+    /// [`crate::logic::movement::MovingBody::start`]. A fresh [`PassField`] is computed here
+    /// (rather than reused from [`Self::anchored_overlay`]) so this does not depend on
+    /// [`Self::grid_overlay_layers`] having already run this frame -- a click can arrive before a
+    /// single `render` ever has, and the overlay might be toggled off entirely.
+    ///
+    /// A silent (diagnosed, not panicking) no-op when there is nothing to walk: no selection, no
+    /// grid, no cursor hex, the selected body is already standing on the target hex, the target is
+    /// unreachable from it, the selected body carries no [`PopulationPlacement::movement`]/
+    /// [`PopulationPlacement::walk_speed`] snapshot (a vehicle/trader, `unit_inv.txt` unavailable,
+    /// or a species with no measurable `Walk` clip), or the affordable budget
+    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes.
+    ///
+    /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
+    /// port has no move queue (that struct's own doc).
+    fn start_move_to_cursor(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return;
+        };
+        let Some(target_hex) = self.cursor_target_hex() else {
+            return;
+        };
+        let Some(placement) = self.population_placements.get(index) else {
+            return;
+        };
+        let start_hex = placement.hex;
+        if start_hex == target_hex {
+            return;
+        }
+        let Some(movement_snapshot) = placement.movement.clone() else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
+                 or unit_inv.txt unavailable) -- cannot walk it",
+                self.level_name, placement.sys_name
+            );
+            return;
+        };
+        let Some(speed) = placement.walk_speed else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no measurable Walk root-motion speed \
+                 -- cannot walk it",
+                self.level_name, placement.sys_name
+            );
+            return;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let Some(path) = field.path_to(sealed, target_hex) else {
+            eprintln!(
+                "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
+                self.level_name
+            );
+            return;
+        };
+        if path.is_empty() {
+            return;
+        }
+        let budget_hexes = movepoints::hex_budget(
+            movement_snapshot.turn_start_mp,
+            movement_snapshot.mp_per_hex,
+        );
+        let start_position = Vec3::from_array(placement.position);
+        let start_facing = placement.facing_degrees.to_radians();
+        let hex_center = |hex: usize| sealed.hexes[hex].center;
+        let Some(body) = movement::MovingBody::start(
+            start_position,
+            start_facing,
+            &path,
+            hex_center,
+            budget_hexes,
+            movement_snapshot.mp_per_hex,
+            speed,
+            DEFAULT_ANISPEED,
+        ) else {
+            eprintln!(
+                "kdr level {}: body #{index}: affordable budget is 0 hexes ({budget_hexes} of \
+                 {} on the route) -- not moving",
+                self.level_name,
+                path.len()
+            );
+            return;
+        };
+        eprintln!(
+            "kdr level {}: body #{index} sys_name={:?}: walking {} of {} hexes (mp_per_hex={} \
+             turn_start_mp={} speed={speed:.3}u/s)",
+            self.level_name,
+            placement.sys_name,
+            budget_hexes.min(path.len() as u32),
+            path.len(),
+            movement_snapshot.mp_per_hex,
+            movement_snapshot.turn_start_mp,
+        );
+        self.active_movement = Some(ActiveMovement { index, body });
+    }
+
+    /// M5.5b: advances [`Self::active_movement`] by `dt` real seconds -- [`Self::tick`]'s own
+    /// caller, every frame. Once the walk finishes ([`crate::logic::movement::MovingBody::is_arrived`]),
+    /// this updates the walked body's OWN [`PopulationPlacement`] (`hex`/`position`) to where it
+    /// ended up -- so occupancy/picking/a future overlay all see the body at its new spot, not its
+    /// stale spawn-time one -- and clears [`Self::active_movement`]. `facing_degrees` is likewise
+    /// refreshed to the mover's own final heading, converted back from radians.
+    ///
+    /// Deliberately does NOT touch [`PopulationPlacement::movement`]'s own `turn_start_mp`: this
+    /// port has no live, spendable per-turn MP balance yet (`crate::logic::movepoints`'s own module
+    /// doc, `crate::logic::movement`'s own "movement-point budget" section) -- the MP this walk
+    /// spent is knowable ([`crate::logic::movement::MovingBody::mp_spent`]) but there is nothing to
+    /// subtract it FROM across turns yet, so it is not silently written into a field whose own doc
+    /// says it is a fresh-turn snapshot, not a running balance.
+    fn advance_active_movement(&mut self, dt: f32) {
+        let Some(active) = self.active_movement.as_mut() else {
+            return;
+        };
+        active.body.advance(dt);
+        if !active.body.is_arrived() {
+            return;
+        }
+        let index = active.index;
+        let final_position = active.body.position();
+        let final_facing = active.body.facing();
+        let final_hex = active
+            .body
+            .path()
+            .last()
+            .copied()
+            .or_else(|| self.population_placements.get(index).map(|p| p.hex));
+        self.active_movement = None;
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            placement.position = final_position.to_array();
+            placement.facing_degrees = final_facing.to_degrees();
+            if let Some(hex) = final_hex {
+                placement.hex = hex;
+            }
+        }
+        // A completed walk moved the anchor's own hex -- the cached wave flood/front/path overlay
+        // (`Self::anchored_overlay`) was computed against the OLD hex and is now stale regardless
+        // of whether `Self::overlay_anchor_hex` itself changed value (the anchor is often the SAME
+        // selected body that just finished walking). `Self::grid_overlay_layers`'s own cache-key
+        // check only compares hex VALUES, so an anchor that moved (a different hex, same role) is
+        // already caught there -- this clears the cache outright so a body that somehow ends up
+        // back on its own anchor hex (not reachable today, since a route target is never the start
+        // hex, but not worth relying on) does not read a stale field either.
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+    }
+
+    /// M5.5b: `(placement index, world position, facing degrees)` of whoever
+    /// [`Self::active_movement`] is currently walking, for a caller (the live render loop's own
+    /// GPU-transform push, or a capture/test driving the same thing without a window) to feed into
+    /// [`crate::level::gpu::GpuLevel::set_character_transform_override`]. `None` whenever nobody is
+    /// walking.
+    #[must_use]
+    pub fn active_movement_transform(&self) -> Option<(usize, [f32; 3], f32)> {
+        let active = self.active_movement.as_ref()?;
+        Some((
+            active.index,
+            active.body.position().to_array(),
+            active.body.facing().to_degrees(),
+        ))
+    }
+
+    /// M5.5b test/capture hook: starts a walk from [`Self::selected`] to
+    /// [`Self::cursor_target_hex`] the same way a real `CursorManager::Move` click would --
+    /// [`Self::start_move_to_cursor`]'s own public seam, mirroring [`Self::debug_select`]/
+    /// [`Self::debug_select_by_hex`]/[`Self::debug_set_cursor_hex`]'s existing "drive the real
+    /// path, not a re-implementation of it" convention.
+    pub fn debug_start_move(&mut self) {
+        self.start_move_to_cursor();
+    }
+
+    /// M5.5b test/capture hook: advances [`Self::active_movement`] by `dt` seconds without going
+    /// through the full [`GpuScene::tick`] (which also drives the camera/animation clock) --
+    /// [`Self::advance_active_movement`]'s own public seam.
+    pub fn debug_advance_movement(&mut self, dt: Duration) {
+        self.advance_active_movement(dt.as_secs_f32());
+    }
+
+    /// M5.5b: whether a body is currently walking ([`Self::active_movement`]).
+    #[must_use]
+    pub fn is_moving(&self) -> bool {
+        self.active_movement.is_some()
     }
 
     /// M5.4: the ONE gate every path into [`Self::select`] goes through --
@@ -3030,13 +3257,14 @@ fn load_population(
     // candidate for `GameScene::squad_anchor_hex` (or a future selection query), even though it
     // never becomes a drawn [`PlacedCharacterInstance`] (which itself carries neither `hex` nor
     // `team` at all -- `PlacedCharacterInstance`'s own doc).
-    let placements: Vec<PopulationPlacement> = placed_bodies
+    let mut placements: Vec<PopulationPlacement> = placed_bodies
         .iter()
         .map(|body| PopulationPlacement {
             hex: body.hex,
             team: body.team.clone(),
             section: body.section,
             position: body.position,
+            facing_degrees: body.facing * CLOCK_HOUR_DEGREES,
             sys_name: body.person.clone(),
             record: body.record,
             // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
@@ -3059,6 +3287,9 @@ fn load_population(
                     0,
                 )
             }),
+            // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
+            // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
+            walk_speed: None,
         })
         .collect();
 
@@ -3075,7 +3306,12 @@ fn load_population(
     let mut class_counts: BTreeMap<WeaponClass, usize> = BTreeMap::new();
 
     let mut tech_drawn = 0usize;
-    for placed in placed_bodies {
+    // `.enumerate()` over the SAME `placed_bodies` order `placements` above was built from
+    // (`.iter()` there, `.into_iter()` here -- neither reorders) -- M5.5b's own way to write
+    // `walk_speed` back onto `placements[placement_index]` once `class` is known, without needing
+    // a second lookup key (`hex`/`record` are not guaranteed unique enough on their own: several
+    // bodies from one `quantity > 1` spawn-table row share a `record`).
+    for (placement_index, placed) in placed_bodies.into_iter().enumerate() {
         match placed.section {
             // M4 phase 3: a `tech.txt` body is a full skinned model animated by the same
             // seven-action mechanism a person is, only joined through `species/vehicle.txt`
@@ -3168,6 +3404,25 @@ fn load_population(
             people_skipped += 1;
             continue;
         };
+        // M5.5b: `logic::movement::walking_speed`'s own root-motion measurement, off the FIRST clip
+        // in this body's `Walk` pool (`PopulationPlacement::walk_speed`'s own doc: any clip in the
+        // pool is an equally valid sample, and this needs exactly ONE deterministic number, not a
+        // per-variant one). `None` when the pool itself is empty -- diagnosed, not silently
+        // swallowed, since a body with no measurable walk speed cannot be sent on a route later.
+        let walk_speed = match idle_pools.walk.first() {
+            Some(clip) => Some(movement::walking_speed(clip, DEFAULT_ANISPEED)),
+            None => {
+                diagnostics.insert(format!(
+                    "population: species {:?}: SimpleStand/{class:?}/Walk cell resolved no clip -- \
+                     this body has no measurable walking speed and cannot be sent on a route",
+                    person.animations
+                ));
+                None
+            }
+        };
+        if let Some(entry) = placements.get_mut(placement_index) {
+            entry.walk_speed = walk_speed;
+        }
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
         characters.push(PlacedCharacterInstance {
             kind,
@@ -3425,6 +3680,12 @@ struct IdlePools {
     stay: Arc<[Arc<Clip>]>,
     /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
     lazy: Arc<[Arc<Clip>]>,
+    /// M5.5b: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are (cached,
+    /// individually-loaded clips), but NOT wired into the live renderer's idle dispatch the way
+    /// those two are (`crate::level::skin_pass`'s own idle-dispatch machinery only ever plays
+    /// `Stay`/`Lazy` today) -- its only consumer is [`PopulationPlacement::walk_speed`]'s own
+    /// root-motion measurement (`logic::movement::walking_speed`). May be empty, same as `lazy`.
+    walk: Arc<[Arc<Clip>]>,
 }
 
 /// Resolves (and caches, by normalized species path + weapon class + action) both idle pools for
@@ -3499,7 +3760,18 @@ fn resolve_idle_pools(
         ));
         return None;
     }
-    Some(IdlePools { stay, lazy })
+    // M5.5b: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own doc for
+    // why this one is not ALSO wired into the live idle-dispatch pools.
+    let walk = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        class,
+        Action::Walk,
+        caches,
+        diagnostics,
+    );
+    Some(IdlePools { stay, lazy, walk })
 }
 
 /// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
@@ -3582,7 +3854,14 @@ fn resolve_vehicle_idle_pools(
         ));
         return None;
     }
-    Some(IdlePools { stay, lazy })
+    // M5.5b: a `tech.txt`/`species/vehicle.txt` body has no `people.txt`-shaped movement snapshot
+    // at all (`PopulationPlacement::movement`'s own doc), so nothing ever reads a vehicle's own
+    // walk speed -- left empty rather than resolving `vehicle.walk` (that column does not exist on
+    // [`VehicleAnim`] in the first place: its own doc lists exactly `Lazy`/`Stay`/`Hurt`/`Walk`/
+    // `Turn`/`Shoot`/`Shoot Recoil`, but wiring `Walk` through here would still need a movement
+    // system this port does not have for vehicles yet).
+    let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    Some(IdlePools { stay, lazy, walk })
 }
 
 /// How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders
@@ -3673,6 +3952,9 @@ impl GpuScene for GameScene {
         // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
         // tests/captures.
         self.clock_seconds += dt.as_secs_f32();
+        // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
+        // just did.
+        self.advance_active_movement(dt.as_secs_f32());
         SceneCmd::Redraw
     }
 
@@ -3918,6 +4200,9 @@ impl GpuScene for GameScene {
             self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
             self.grid_overlay_dirty = true;
         }
+        // M5.5b: read before `self.gpu` is borrowed mutably below (`Self::active_movement_transform`
+        // itself takes `&self`, which would otherwise alias the `&mut self.gpu` borrow next).
+        let active_movement_transform = self.active_movement_transform();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -3934,6 +4219,16 @@ impl GpuScene for GameScene {
                 };
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
+            }
+            // M5.5b: the one active walker's live position/facing (if any) -- same "caller sets,
+            // render uploads" contract as `set_grid_overlay` just above (that method's own doc);
+            // see `GpuLevel::set_character_transform_override`'s own doc for what this drives and,
+            // just as importantly, what it deliberately does NOT (the body keeps whatever idle
+            // clip its own `crate::level::skin_pass::Instance` was already playing -- see that
+            // method's own doc for the divergence this is, and `oracle/KNOWN_DIVERGENCES.md`'s
+            // M5.5b entry).
+            if let Some((index, position, facing_degrees)) = active_movement_transform {
+                gpu.set_character_transform_override(index, position, facing_degrees);
             }
             if let Err(error) = gpu.render(
                 frame,

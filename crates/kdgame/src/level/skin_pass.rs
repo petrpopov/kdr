@@ -530,6 +530,24 @@ impl SkinPass {
         self.instances.len()
     }
 
+    /// M5.5b: overrides body `index`'s rigid position/facing -- the same two inputs
+    /// [`Instance::create`] takes from [`SkinInstanceSetup::position`]/`facing_degrees` once, at
+    /// construction, now settable again afterward for a body a caller (`crate::level::scene`'s own
+    /// walking-body mechanism) is moving live. Out of range `index` is a silent no-op: a caller
+    /// racing a body's own removal is not a case this crate's population ever produces (bodies are
+    /// never removed after load), but this must not panic if it somehow did.
+    ///
+    /// Only the RIGID placement changes -- [`Instance::update`]'s own clip/pose state (which action
+    /// is playing) is untouched, matching `crate::level::gpu::GpuLevel::set_character_transform_override`'s
+    /// own doc on what this deliberately does not do.
+    pub fn set_transform(&mut self, index: usize, position: Vec3, facing_degrees: f32) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            instance.position = position;
+            instance.rotation = Quat::from_rotation_z(facing_degrees.to_radians());
+            instance.object_world = attachment::object_world(position, facing_degrees);
+        }
+    }
+
     /// World-space vertex positions of body `index`'s CURRENT pose, across every piece, in
     /// [`Instance::update`]'s own append order (piece 0's vertices, then piece 1's, ...).
     ///
