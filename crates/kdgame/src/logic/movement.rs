@@ -106,12 +106,24 @@
 //! without a whole [`MovingBody`].
 //!
 //! Facing WHILE walking is not turn-rate-limited at all -- it is read directly off the spline's own
-//! local tangent (`atan2` between the sample half a unit of arc length back and the current sample;
-//! at `s == 0` the body's already-turned heading is kept, since sampling half a unit *behind* the
-//! start would run off the spline's own domain) -- see [`MovingBody::facing`]'s own doc.
+//! local tangent (`sub_44F260`: `atan2` between the sample half a unit of arc length back and the
+//! current sample; at `s == 0` the body's already-turned heading is kept, since sampling half a
+//! unit *behind* the start would run off the spline's own domain) -- see [`MovingBody::facing`]'s
+//! own doc.
+//!
+//! # What a `facing` in this module MEANS
+//!
+//! Every angle this module reads or writes -- [`MovingBody::start`]'s `facing` argument,
+//! [`MovingBody::facing`]'s own result, both of [`step_turn`]'s angles -- is in the single stored
+//! convention [`crate::logic::facing`] defines and proves: `heading + pi/2`, so `0` looks along
+//! `-Y` and `pi/2` along `+X`, exactly what `sub_449660` keeps in `Person+0x170` and what
+//! `RotZ(facing)` (this port's own `skin_pass`/`attachment` transform) expects. This module does
+//! not convert to or from that convention anywhere except through [`facing::facing_from_heading`];
+//! a consumer that needs a DIRECTION out of one of these angles calls [`facing::forward`].
 
 use glam::Vec3;
 
+use super::facing;
 use super::movepoints::Gait;
 use crate::model::pose::Clip;
 use crate::model::species::{Action, Species, Stance, WeaponClass};
@@ -310,11 +322,18 @@ pub fn step_turn(current: f32, target: f32, dt: f32, anispeed: f32) -> (f32, boo
     (normalize_angle(current + step), false)
 }
 
+/// The stored facing ([`crate::logic::facing`]'s own invariant) of a body stepping along `delta`,
+/// or `fallback` when `delta` has no XY direction to read at all (a purely vertical step, or a
+/// degenerate zero one -- `atan2` would answer some arbitrary axis angle for those rather than
+/// "unchanged", which is what a body that did not move horizontally must keep).
+///
+/// The conversion itself is NOT open-coded here: it is `facing::facing_from_heading`, the single
+/// place this port defines what a facing scalar means (`sub_44F260`'s own `atan2(dx, -dy)`).
 fn heading_towards(delta: Vec3, fallback: f32) -> f32 {
     if delta.x.abs() < 1.0e-6 && delta.y.abs() < 1.0e-6 {
         fallback
     } else {
-        delta.y.atan2(delta.x)
+        facing::facing_from_heading(delta.truncate())
     }
 }
 
@@ -352,7 +371,10 @@ pub struct MovingBody {
     /// section: a just-crossed node's position is the hex's own exact centre for that instant, which
     /// generally differs from the spline's own interior control point there).
     position: Vec3,
-    /// Current facing, radians, `atan2` convention (`0` = `+X`, increasing toward `+Y`).
+    /// Current facing, radians, in the ONE convention this port has
+    /// ([`crate::logic::facing`]'s own module doc, `sub_449660`'s stored `Person+0x170`): the
+    /// heading rotated by `+pi/2`, so `0` looks along `-Y` and `pi/2` looks along `+X`. Use
+    /// [`facing::forward`] to get the direction out of it -- never `cos`/`sin` of it directly.
     facing: f32,
     /// The heading [`Self::advance`]'s [`Progress::Turning`] phase is turning toward -- the first
     /// spline segment's own direction (module doc).
@@ -877,11 +899,13 @@ mod tests {
     ) -> MovingBody {
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        // Every centre lies along +X from `start`, so the first segment's own heading is 0 -- start
-        // already facing that.
+        // Every centre lies along +X from `start`, so the first segment's own heading is `+X` --
+        // which is a STORED facing of `pi/2`, not `0` (`crate::logic::facing`'s invariant: stored
+        // is heading plus a quarter turn). Start already facing that, so these tests never enter
+        // the turning phase.
         MovingBody::start(
             start,
-            0.0,
+            FRAC_PI_2,
             &path,
             center_of,
             budget_hexes,
@@ -1010,10 +1034,11 @@ mod tests {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        // Facing +Y (90 deg away from the +X direction the path actually goes).
+        // A stored facing of `0` looks along `-Y` (`crate::logic::facing`), 90 deg away from the
+        // `+X` direction the path actually goes -- so this body must turn before it walks.
         let mut body = MovingBody::start(
             start,
-            FRAC_PI_2,
+            0.0,
             &path,
             center_of,
             centers.len() as u32,
@@ -1039,6 +1064,65 @@ mod tests {
         assert_eq!(body.progress(), Progress::Walking);
         body.advance(0.1);
         assert!(body.position().distance(start) > 0.0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The facing convention (`crate::logic::facing`) as this module actually stores it
+    // -----------------------------------------------------------------------------------------
+
+    /// A body physically walking along `+X` must store `pi/2`, and [`facing::forward`] of what it
+    /// stores must point back along `+X` -- i.e. the angle this module hands to
+    /// `skin_pass`/`vision` is `sub_44F260`'s `atan2(dx, -dy)`, not a bare `atan2(dy, dx)`.
+    /// **This is the walking-sideways defect's own regression test**
+    /// (`docs/bugs/2026-08-04-walking-sideways.md`): before the fix this stored `0`, and the body
+    /// was drawn with `RotZ(0)` -- a quarter turn away from where its feet were going.
+    #[test]
+    fn a_walking_body_stores_its_heading_plus_a_quarter_turn() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        // Past `s == 0`, so the facing really comes from the spline tangent (`facing_from_spline`)
+        // rather than being the pre-aligned starting value handed back unchanged.
+        body.advance(0.3);
+        assert_eq!(
+            body.progress(),
+            Progress::Walking,
+            "sanity: actually moving"
+        );
+        assert!(
+            signed_delta(body.facing(), FRAC_PI_2).abs() < 1.0e-4,
+            "walking +X must store pi/2, got {}",
+            body.facing()
+        );
+        let forward = facing::forward(body.facing());
+        assert!(
+            (forward - glam::Vec2::new(1.0, 0.0)).length() < 1.0e-4,
+            "the stored facing must look back along the direction of travel, got {forward:?}"
+        );
+    }
+
+    /// The same convention on the OTHER side of the module: the turn-before-walking target
+    /// [`MovingBody::start`] computes is in stored units too, so a body that starts out looking
+    /// `-Y` (stored `0`) and is sent along `+X` turns through exactly a quarter turn, not a half
+    /// one and not none at all.
+    #[test]
+    fn the_turn_target_is_in_stored_units_too() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        let mut body =
+            MovingBody::start(start, 0.0, &path, center_of, 5, 4, 2.0, 1.0).expect("valid inputs");
+        assert_eq!(body.progress(), Progress::Turning);
+        for _ in 0..1000 {
+            if body.progress() != Progress::Turning {
+                break;
+            }
+            body.advance(0.01);
+        }
+        assert!(
+            signed_delta(body.facing(), FRAC_PI_2).abs() < 1.0e-4,
+            "after turning toward a +X route the stored facing must be pi/2, got {}",
+            body.facing()
+        );
     }
 
     // -----------------------------------------------------------------------------------------

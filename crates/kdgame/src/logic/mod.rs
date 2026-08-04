@@ -12,6 +12,7 @@
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
 pub mod cursor_manager;
+pub mod facing;
 pub mod grid;
 pub mod hex;
 pub mod hold;

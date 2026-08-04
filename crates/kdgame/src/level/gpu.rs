@@ -520,15 +520,14 @@ pub struct PlacedCharacterInstance {
     pub turn_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
-    /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
-    /// shipped `direction` cell's clock-face reading (`crate::level::scene::CLOCK_HOUR_DEGREES`,
-    /// "hour times 30"), not that raw reading itself. **Still an assumption, not a measured fact**:
-    /// the shipped cell's unit is not established anywhere in the corpus or the disassembly
-    /// (`crate::logic::spawn_runtime::resolve_direction`'s own doc), but the measured data range
-    /// (`1.0..=12.0` over all 31 levels' `direction` cells, no exceptions) is what rules out reading
-    /// it as bare degrees or radians -- both of those would leave the whole population facing one
-    /// narrow sector instead of spanning a full circle. See `oracle/KNOWN_DIVERGENCES.md`'s M4.6
-    /// entry.
+    /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
+    /// ([`crate::logic::facing`]'s own invariant, `sub_449660`: the world matrix is literally
+    /// `RotZ(stored)`, which is what this field feeds), already converted from the shipped
+    /// `direction` cell's clock hour by `crate::level::scene`'s own `spawn_facing_degrees`
+    /// (`sub_54A140`'s `-(h + 6) * 30`, disassembled -- NOT the "hour times 30" this port assumed
+    /// until `docs/bugs/2026-08-04-walking-sideways.md`). The direction the body LOOKS is
+    /// [`crate::logic::facing::forward`] of this angle, a quarter turn away from it; nothing that
+    /// derives a direction from this field may open-code that quarter turn.
     pub facing_degrees: f32,
     /// Deterministic per-body seed for [`Self::clip_pool`]'s re-picks (`crate::logic::rng::Lehmer`)
     /// -- drawn once, at population time, from the SAME stream that placed this body, so a

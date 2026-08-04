@@ -1339,6 +1339,19 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
     divergence of the character pass as a whole (a real back-to-front pass over transparent
     character pieces does not exist in this port yet), not as a defect the held-prop work
     introduced.
+- **RESOLVED (`m5-finish`, `docs/bugs/2026-08-04-walking-sideways.md`): the clock-hour conversion is
+  no longer an assumption, and "hour times 30" was WRONG.** The spawn-table tokenizer `sub_54A140`
+  converts the number where it reads it: `v4 = C; if (C > 12) v4 = C % 12; if (v4 == 0) v4 = 12;`
+  then `out = -((30 * (v4 + 6)) * pi/180)`, i.e. **`facing_degrees = -(h + 6) * 30`**. That differs
+  from the reading below by `60h + 180` — a mirroring that agrees only at 3 and 9 o'clock — and it
+  reads as an ordinary world-space clock face once combined with the stored-facing invariant
+  (`crate::logic::facing`, `sub_449660`/`sub_44F260`/`sub_5800B0`): 12 o'clock looks along `+Y`, 3
+  along `+X`, and the hand sweeps clockwise. The conversion now lives in
+  `logic::facing::facing_degrees_from_clock_hour` and nowhere else. The one remaining, deliberate
+  difference is WHERE the `>12`/`==0` normalization runs — the original normalizes each token before
+  `sub_54B1D0` rolls inside an arc, this port converts after the roll; the mapping is affine so the
+  two agree exactly on every shipped endpoint (all 1377 are inside `1..=12`). The rest of this entry
+  is kept as the record of what the port believed before the tokenizer was disassembled:
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
   turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
   one anchored to a measured data range, not the self-contradicting argument this replaces.**
@@ -2240,18 +2253,19 @@ vision. Recorded here per this crate's own convention (see every entry above).
   reason about two floors stacked at different heights over the same hex -- is now closed too by
   construction: `gameplay_trace_geometry` traces the level's real geometry regardless of which hex
   a body stands on.
-- **The observer's own facing axis convention is NOT the disassembly's literal `cos(facing -
-  pi/2)`/`sin(facing - pi/2)`.** `logic::vision::Spectator::new` computes its forward vector
-  directly as `(cos(facing_radians), sin(facing_radians))` in THIS crate's own `atan2` convention
-  (`logic::movement`'s own module doc, already the convention every `facing_degrees.to_radians()`
-  call site in `level::scene` uses) rather than re-deriving the original's separate `-pi/2` shift
-  (which converts a DIFFERENT raw internal representation — a compass/clock-style bearing — into an
-  XY vector). Reproducing the literal disassembled formula on top of an already-remapped angle
-  would rotate every spectator's cone 90 degrees off from where the body is actually drawn facing.
-  The cone WIDTH and every range check are unaffected either way; only which world axis "facing"
-  points along changes. See `logic::vision::Spectator::new`'s own doc for the full reasoning and
-  the test (`full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`) this choice is
-  pinned against.
+- **WITHDRAWN — this was not a divergence, it was the bug (`m5-finish`,
+  `docs/bugs/2026-08-04-walking-sideways.md`).** M5.6 shipped `Spectator::new` computing its
+  forward vector as `(cos(facing), sin(facing))` instead of `sub_5800B0`'s literal
+  `(cos(facing - pi/2), sin(facing - pi/2))`, reasoning that the port's stored facing was in a
+  different convention from the original's. It was not: the original's stored `Person+0x170` is
+  `heading + pi/2` (`sub_449660` hands that very scalar to a pure `RotZ`, `sub_44F260` writes
+  `atan2(dx, -dy)`), and the port's own `logic::movement` was the thing that had drifted, storing a
+  bare `atan2(dy, dx)`. The visible symptom was a body walking sideways; the cone had simply been
+  lined up with the wrongly-rotated body. Both sides are fixed and the `-pi/2` is back, literal.
+  The conversion now exists in exactly one place, `logic::facing`, and no consumer may compensate
+  locally — see that module's doc for the invariant and its four disassembled proofs, and
+  `logic::vision::tests::the_cone_looks_along_the_direction_its_own_facing_came_from` for the
+  regression test.
 - **No fog of war, deliberately.** Neither this port nor the disassembly has one — see
   `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
   fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no

@@ -107,9 +107,10 @@
 //!
 //! [`super::gpu::PlacedCharacterInstance::facing_degrees`] rotates the body's already-deformed,
 //! model-space vertices about world `+Z` BEFORE translating by [`Instance::position`]
-//! (`world = rotation * deformed_local + position`) -- see that field's own doc for why this is a
-//! documented assumption (already converted from a clock-face reading via
-//! `crate::level::scene::CLOCK_HOUR_DEGREES`, not the raw shipped number), not a measured fact.
+//! (`world = rotation * deformed_local + position`) -- exactly `sub_449660`'s own `RotZ(stored)`
+//! world matrix, so this pass consumes the stored facing RAW and must keep doing so; see
+//! [`crate::logic::facing`] for the invariant and that field's own doc for how the shipped
+//! clock-hour reading gets there.
 //!
 //! # Only the base stage draws; no lighting, no vertex color; cull_mode: None
 //!

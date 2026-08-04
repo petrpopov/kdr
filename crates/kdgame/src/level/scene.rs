@@ -23,6 +23,7 @@ use crate::core::config::SystemConfig;
 use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
+use crate::logic::facing;
 use crate::logic::grid::Grid;
 use crate::logic::hex::SealedGrid;
 use crate::logic::hold;
@@ -428,10 +429,12 @@ pub struct PopulationPlacement {
     /// build its body candidate list.
     pub position: [f32; 3],
     /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- the SAME
-    /// `placed.facing * CLOCK_HOUR_DEGREES` conversion the drawn instance carries, kept here too so
+    /// [`spawn_facing_degrees`] conversion the drawn instance carries, kept here too so
     /// [`GameScene::start_move_to_cursor`] can compute a body's turn-before-walking heading
     /// ([`crate::logic::movement::MovingBody::start`]) without re-deriving it from the raw
-    /// clock-face reading a second time.
+    /// clock-face reading a second time. In the stored convention throughout
+    /// ([`crate::logic::facing`]): `RotZ(facing_degrees)` is the body's world transform, and the
+    /// direction it LOOKS is [`crate::logic::facing::forward`] of it, never the angle itself.
     pub facing_degrees: f32,
     /// [`crate::logic::spawn_runtime::PlacedCharacter::person`] -- the `sys_name` this body was
     /// created from, matching the task brief's own "show its `sys_name`" wording.
@@ -3395,19 +3398,19 @@ struct PopulationAssembly {
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 
-/// Degrees per clock-face hour (`360.0 / 12.0`), the M4.8 review's fix for
-/// [`crate::logic::spawn_runtime::PlacedCharacter::facing`]: measured directly over every shipped
-/// `direction` cell in all 31 levels' `Scripts/Spawn/*.txt` (1377 raw arc endpoints, min `1.0`, max
-/// `12.0`, no exceptions) -- a 12-hour dial, not a bare angle. Reading the raw reading as DEGREES
-/// (the M4.6 shape this replaces) put the whole population's facing inside one 12-degree sector;
-/// reading it as RADIANS (considered and rejected at the time, `KNOWN_DIVERGENCES.md`'s M4.6 entry)
-/// would have been narrower still (roughly 1/57th as wide), so neither previous argument singled
-/// out "hour times 30" as the one alternative that actually spans a full 360 degrees the way the
-/// shipped `"12-1, 4-6"`-style ranges suggest they are meant to. Still an assumption, not a
-/// recovered fact: the renderer-side unit is nowhere in the corpus or the disassembly
-/// (`spawn_runtime::resolve_direction`'s own doc) -- this is the measured DATA RANGE ruling out the
-/// two units this port could otherwise have picked, not proof of which one the original used.
-pub(super) const CLOCK_HOUR_DEGREES: f32 = 360.0 / 12.0;
+/// A spawn table's `direction` clock hour turned into a stored `facing_degrees` --
+/// [`crate::logic::facing::facing_degrees_from_clock_hour`], i.e. `sub_54A140`'s own
+/// `-(h + 6) * 30`, kept here purely as the name this file's three spawn sites read by.
+///
+/// Until `docs/bugs/2026-08-04-walking-sideways.md` this file instead held a bare
+/// `CLOCK_HOUR_DEGREES = 360/12` constant and multiplied by it -- an M4.8 guess ("a 12-hour dial,
+/// so hour times 30") that the measured `1.0..=12.0` data range supported but nothing PROVED. The
+/// tokenizer has since been disassembled and it is not `h * 30`: the two differ by `60h + 180` and
+/// agree only at 3 and 9 o'clock. The conversion itself deliberately does NOT live in this file
+/// any more; see [`crate::logic::facing`] for the invariant and its evidence.
+fn spawn_facing_degrees(clock_hour: f32) -> f32 {
+    facing::facing_degrees_from_clock_hour(clock_hour)
+}
 
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
@@ -3448,9 +3451,8 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
 /// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
 /// (a clock-face reading, `1.0..=12.0` measured across every shipped `direction` cell in all 31
-/// levels -- see that field's own doc) turned into world degrees by [`CLOCK_HOUR_DEGREES`] (an
-/// explicit assumption, see `KNOWN_DIVERGENCES.md`'s M4.6 entry for why "hour * 30" rather than the
-/// raw reading itself).
+/// levels -- see that field's own doc) turned into stored world degrees by
+/// [`spawn_facing_degrees`], i.e. `sub_54A140`'s own disassembled `-(h + 6) * 30`.
 ///
 /// # Squad carry-over (M4's last piece)
 ///
@@ -3641,7 +3643,7 @@ fn load_population(
             team: body.team.clone(),
             section: body.section,
             position: body.position,
-            facing_degrees: body.facing * CLOCK_HOUR_DEGREES,
+            facing_degrees: spawn_facing_degrees(body.facing),
             sys_name: body.person.clone(),
             record: body.record,
             // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
@@ -3834,7 +3836,7 @@ fn load_population(
             walk_clip_pool: idle_pools.walk,
             turn_clip_pool: idle_pools.turn,
             position: placed.position,
-            facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
+            facing_degrees: spawn_facing_degrees(placed.facing),
             rng_seed,
             held_kind,
         });
@@ -3960,7 +3962,7 @@ fn resolve_vehicle_body(
         walk_clip_pool: idle_pools.walk,
         turn_clip_pool: idle_pools.turn,
         position: placed.position,
-        facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
+        facing_degrees: spawn_facing_degrees(placed.facing),
         rng_seed,
         held_kind: None,
     });

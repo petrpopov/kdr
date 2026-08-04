@@ -418,3 +418,79 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
         );
     }
 }
+
+/// Every spawned body's `facing_degrees`, on every shipped level, must be a value
+/// `sub_54A140`'s own `-(h + 6) * 30` can actually produce -- i.e. inside `[-540, -210]`, the
+/// closed range hours `1..=12` map onto (`logic::facing::facing_degrees_from_clock_hour`, the one
+/// place that conversion lives).
+///
+/// This is the corpus-level guard on the WIRING, not on the formula (`logic::facing`'s own unit
+/// tests pin the arithmetic): a spawn site that went back to open-coding `hour * 30` would emit
+/// `[30, 360]` instead and fail here on the first body of the first level. The range is checked
+/// UNNORMALIZED on purpose -- the original never wraps this value either (`sub_449660`'s `fmod`
+/// happens later, at the setter), and normalizing first would let the old positive readings
+/// masquerade as valid ones since the two ranges overlap mod 360.
+///
+/// It also pins that the population's facings genuinely SPREAD (more than a couple of distinct
+/// 30-degree buckets across a level), which is what caught the pre-M4.8 "read the raw cell as
+/// degrees" bug and would catch any future collapse to a constant.
+#[test]
+fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base.clone()));
+    let levels = shipped_levels(&base);
+    if levels.is_empty() {
+        eprintln!("skip: no Scripts/Spawn tables found");
+        return;
+    }
+
+    // `-(12 + 6) * 30` and `-(1 + 6) * 30`: the two ends of the shipped `1..=12` hour range.
+    let lowest = kdgame::logic::facing::facing_degrees_from_clock_hour(12.0);
+    let highest = kdgame::logic::facing::facing_degrees_from_clock_hour(1.0);
+    assert!(
+        (lowest - -540.0).abs() < 1.0e-4 && (highest - -210.0).abs() < 1.0e-4,
+        "sanity: this test's own bounds ({lowest}, {highest})"
+    );
+
+    let mut checked = 0usize;
+    let mut buckets: BTreeSet<i32> = BTreeSet::new();
+    let mut any_level = false;
+    for level in &levels {
+        let scene = match GameScene::load(Rc::clone(&assets), level) {
+            Ok(scene) => scene,
+            Err(error) => {
+                println!("{level}: level itself failed to load ({error}), skipping");
+                continue;
+            }
+        };
+        any_level = true;
+        for placement in scene.population_placements() {
+            let degrees = placement.facing_degrees;
+            assert!(
+                (lowest..=highest).contains(&degrees),
+                "{level}: body {:?} (record {}) has facing_degrees {degrees}, outside the \
+                 [{lowest}, {highest}] a clock hour can produce",
+                placement.sys_name,
+                placement.record
+            );
+            checked += 1;
+            buckets.insert((degrees / 30.0).round() as i32);
+        }
+    }
+    assert!(any_level, "expected at least one shipped level to load");
+    assert!(checked > 0, "expected at least one placed body to check");
+    println!(
+        "facings checked: {checked} bodies, {} distinct 30-degree buckets",
+        buckets.len()
+    );
+    assert!(
+        buckets.len() > 2,
+        "the shipped population's facings must actually spread around the dial, got {} distinct \
+         buckets -- a collapse to one or two means the conversion stopped reading the hour",
+        buckets.len()
+    );
+}
