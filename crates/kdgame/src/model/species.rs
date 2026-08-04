@@ -135,6 +135,74 @@ impl Stance {
     ];
 }
 
+/// Bridges to [`crate::logic::movepoints::Stance`] — a SEPARATE, narrower enum (three variants,
+/// not this one's four) for the one bit [`crate::logic::movepoints::mp_per_hex`]'s cost formula
+/// actually reads: is the body crouched. The two are not merged into one type because this one is
+/// an ANIMATION state-machine key (one clip-selection block per variant, including `Suit`, which
+/// has no counterpart in `unit_inv.txt`'s crouch/run formula at all) and `logic::movepoints` has no
+/// business depending on the species/clip system just to ask "is this crouching" — nor could it:
+/// `model` already depends on `logic` (this very file imports `crate::logic::table::Table`), so a
+/// `logic::movepoints` type depending back on `model::species::Stance` would cycle. This module
+/// depends on `logic` already, so the conversions live here rather than in `logic::movepoints`.
+///
+/// Lossless both ways: `SimpleStand`<->`SimpleStand`, `GuardStand`<->`GuardStand`, `Sit`<->`Crouch`;
+/// `Suit` (scuba gear) has no movement-cost equivalent, so it is billed as standing — matching
+/// `mp_per_hex`'s own formula, which only ever reads a binary crouch/not-crouch flag, never a
+/// four-way posture. The reverse direction (`movepoints::Stance -> Stance`) never needs to produce
+/// `Suit` for the same reason: nothing about a movement-cost `Stance` implies scuba gear.
+impl From<Stance> for crate::logic::movepoints::Stance {
+    fn from(stance: Stance) -> Self {
+        match stance {
+            Stance::SimpleStand => Self::SimpleStand,
+            Stance::GuardStand => Self::GuardStand,
+            Stance::Sit => Self::Crouch,
+            Stance::Suit => Self::SimpleStand,
+        }
+    }
+}
+
+/// The reverse of [`From<Stance> for crate::logic::movepoints::Stance`] — see that impl's own doc
+/// for why the two types stay separate and how the (lossless, both ways) mapping was chosen.
+impl From<crate::logic::movepoints::Stance> for Stance {
+    fn from(stance: crate::logic::movepoints::Stance) -> Self {
+        use crate::logic::movepoints::Stance as MovementStance;
+        match stance {
+            MovementStance::SimpleStand => Self::SimpleStand,
+            MovementStance::GuardStand => Self::GuardStand,
+            MovementStance::Crouch => Self::Sit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod stance_bridge_tests {
+    use super::Stance;
+    use crate::logic::movepoints::Stance as MovementStance;
+
+    #[test]
+    fn simple_and_guard_stand_round_trip_both_ways() {
+        for stance in [Stance::SimpleStand, Stance::GuardStand] {
+            let bridged: MovementStance = stance.into();
+            let back: Stance = bridged.into();
+            assert_eq!(back, stance);
+        }
+    }
+
+    #[test]
+    fn sit_maps_to_crouch_and_back() {
+        let bridged: MovementStance = Stance::Sit.into();
+        assert_eq!(bridged, MovementStance::Crouch);
+        let back: Stance = bridged.into();
+        assert_eq!(back, Stance::Sit);
+    }
+
+    #[test]
+    fn suit_is_billed_as_standing_since_movepoints_has_no_scuba_concept() {
+        let bridged: MovementStance = Stance::Suit.into();
+        assert_eq!(bridged, MovementStance::SimpleStand);
+    }
+}
+
 /// The literal block-header text for each [`Stance`], in [`Stance::ALL`] order. Used only to
 /// locate the four blocks while parsing; never used again afterwards (see the module doc for why
 /// class/action labels are not retained either).

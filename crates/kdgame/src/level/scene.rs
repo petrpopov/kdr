@@ -6,10 +6,12 @@ use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
-    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel,
-    ShadowMaterial, StageInput, StageTextureInput,
+    gameplay_trace_geometry, CharacterKindInput, CharacterKindMaterialInput, Floor,
+    FloorVisibility, GpuError, GpuLevel, GridLayerMaterial, GridMaterials, HaloMaterial,
+    ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel, ShadowMaterial,
+    StageInput, StageTextureInput,
 };
+use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
 use super::particles::ParticleSystem;
 use super::shader::{
@@ -18,18 +20,30 @@ use super::shader::{
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
+use crate::logic::cursor_manager::{
+    choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
+};
 use crate::logic::grid::Grid;
+use crate::logic::hex::SealedGrid;
 use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
+use crate::logic::movement;
+use crate::logic::movepoints;
+use crate::logic::path::PassField;
 use crate::logic::people::PeopleTables;
+use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
-use crate::model::pose::Clip;
+use crate::logic::turn::{self, TurnManager};
+use crate::logic::unit_inv;
+use crate::logic::vision;
+use crate::logic::world_trace::WorldTrace;
+use crate::model::pose::{Clip, DEFAULT_ANISPEED};
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
     clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
@@ -39,11 +53,13 @@ use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::MenuScene;
 use crate::shell::Assets;
+use glam::Vec3;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
-    UiWheelDelta,
+    UiMouseButton, UiWheelDelta,
 };
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
@@ -112,6 +128,15 @@ struct PressedKeys {
     right: bool,
     up: bool,
     down: bool,
+    /// M5.4: either `ShiftLeft`/`ShiftRight` currently held -- lives HERE, alongside `WASDQE`,
+    /// rather than as its own `GameScene` field (an earlier revision carried it separately as
+    /// `shift_held`), so [`Self::clear`] is the ONE place that has to remember to reset it. That
+    /// earlier revision cleared `pressed` on `UiEvent::Focused(false)` and `Escape` but never
+    /// touched `shift_held` at either site -- an Alt-Tab away with Shift physically held left it
+    /// stuck `true` forever, silently turning every future bare `1..8` press into a squad-select
+    /// instead of a level exit. A field this struct's own `clear()` already covers cannot repeat
+    /// that mistake.
+    shift: bool,
 }
 
 impl PressedKeys {
@@ -134,6 +159,7 @@ impl PressedKeys {
             KeyCode::KeyD => self.right = pressed,
             KeyCode::KeyE => self.up = pressed,
             KeyCode::KeyQ => self.down = pressed,
+            KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift = pressed,
             _ => {}
         }
     }
@@ -165,6 +191,16 @@ pub struct GameScene {
     assets: Rc<Assets>,
     level_name: String,
     prepared: PreparedLevel,
+    /// The level's static geometry as a CPU-walkable triangle trace ([`gameplay_trace_geometry`]),
+    /// built ONCE at load time (CPU-only, no GPU device needed -- unlike [`Self::gpu`]'s own
+    /// `occlusion_geometry`-derived halo trace, which only exists once a render actually happens)
+    /// and shared by [`Self::update_cursor_pick`] ([`pick::pick_ray_world`]) and
+    /// [`Self::visible_bodies`] ([`vision::body_visible`]) -- see `crate::logic::world_trace`'s own
+    /// module doc for why one primitive now backs both M5.4's cursor pick and M5.6's line of sight
+    /// (previously two independent, coarser approximations; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/
+    /// M5.6 entries). Deliberately its OWN [`WorldTrace`], not [`GpuLevel`]'s halo occlusion
+    /// geometry -- see [`gameplay_trace_geometry`]'s own doc for why the two must not be shared.
+    world_trace: WorldTrace,
     camera: Camera,
     pressed: PressedKeys,
     captured: bool,
@@ -193,6 +229,16 @@ pub struct GameScene {
     /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
     /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
     grid: Option<Grid>,
+    /// [`Self::grid`], SEALED ([`SealedGrid::seal`]) once at load time and kept alongside it,
+    /// rather than re-derived on demand -- [`Self::grid_overlay_layers`] is the only consumer today,
+    /// but its own doc used to build a fresh [`SealedGrid`] (a real allocation: a full
+    /// `Vec<Hex>`/`Vec<HexProperty>` clone, `~390 KB` on `h_house`) on EVERY call, which was fine
+    /// while nothing called it more than once per level load. A review ahead of M5.4 (which will
+    /// call the equivalent of this on every cursor move) flagged that as a trap waiting for a
+    /// caller that assumes "cheap" from the doc alone; sealing once here removes the trap
+    /// structurally instead of relying on every future caller reading the fine print. `None`
+    /// exactly when [`Self::grid`] is.
+    sealed_grid: Option<SealedGrid>,
     /// Why [`Self::grid`] is `None`, for [`Self::aim_camera_at_entry`] to report; `None` alongside a
     /// present [`Self::grid`].
     grid_diagnostic: Option<String>,
@@ -203,6 +249,311 @@ pub struct GameScene {
     /// [`Self::go_through_exit`] and [`load_population`]'s own doc for exactly where each case
     /// applies.
     squad: Squad,
+    /// M5.3: every body [`load_population`] placed this load, reduced to just `hex`/`team`/
+    /// `section` ([`PopulationPlacement`]) -- a SLIM projection rather than the single
+    /// `Option<usize>` (one squad member's anchor hex) an earlier revision of this field carried,
+    /// because M5.4 (click-to-select any body, not just "the" squad anchor) needs to look up an
+    /// arbitrary placement by hex, and `PlacedCharacterInstance` itself keeps neither `hex` nor
+    /// `team` (`level/gpu.rs`'s own doc on that type) -- so if this module doesn't retain the
+    /// mapping here, at population-build time, nothing else in the loaded scene can recover it
+    /// later. [`Self::squad_anchor_hex`] is the M5.3 debug overlay's own narrow read of this list;
+    /// a future selection feature reads the same list by a different rule instead of `load_population`
+    /// growing a second bespoke return field for it.
+    population_placements: Vec<PopulationPlacement>,
+    /// M5.3: `KeyG` toggle for the tactical hex overlay debug layers (`level/grid_pass.rs`).
+    grid_overlay_visible: bool,
+    /// M5.3: the overlay's four layers, cached and keyed by [`GridOverlayKey`] so a frame where
+    /// nothing the key covers has changed neither re-runs [`Self::grid_overlay_layers`]'s wave
+    /// flood nor re-uploads anything to the GPU (`GridPass::update`'s own content-equality check
+    /// handles the upload half; this field is what avoids recomputing the CPU side at all).
+    grid_overlay: Option<(GridOverlayKey, GridOverlayLayers)>,
+    /// M5.3: `true` whenever [`Self::render`] has not yet pushed the CURRENT desired overlay
+    /// content (`Self::grid_overlay_visible`'s value combined with whatever
+    /// [`Self::grid_overlay`] holds) to [`GpuLevel::set_grid_overlay`] -- set on every event that
+    /// could change what should be drawn (`KeyG`, a cache-key miss), cleared once `render` acts on
+    /// it. Exists so the GameScene <-> GpuLevel boundary has an explicit "there is new content
+    /// waiting" signal instead of `render` re-pushing unconditionally every frame (harmless today,
+    /// since `GridPass::update` already no-ops on unchanged content, but the review that asked for
+    /// this wanted the CONTRACT itself spelled out as a field, not just as an accidentally-cheap
+    /// no-op two layers down).
+    grid_overlay_dirty: bool,
+    /// M5.4: the ANCHOR-only half of [`Self::grid_overlay_layers`]'s work
+    /// ([`AnchoredOverlay`]'s own doc) -- `None` before the first call, or whenever there is no
+    /// [`Self::overlay_anchor_hex`] to key it by.
+    anchored_overlay: Option<AnchoredOverlay>,
+    /// M5.4: [`Self::update_cursor_pick`]'s reusable body-candidate scratch buffer, so a mouse move
+    /// (potentially several times a second while the cursor is dragged across a level) does not
+    /// allocate a fresh `Vec` every time -- the lowest-priority of the three overlay/pick
+    /// performance fixes the M5.4 review asked for (after the lazy-`farthest`/split-cache fixes
+    /// [`Self::grid_overlay_layers`] and [`AnchoredOverlay`]'s own docs cover), included because it
+    /// was cheap once those two were already in place.
+    pick_body_scratch: Vec<BodyCandidate>,
+    /// M5.4: `KeyT` toggle for the tactical mouse cursor (picking/selection with a free, visible
+    /// pointer) vs. this scene's original M2 inspection mode (click-drag free-look camera, mouse
+    /// captured). `T` was picked over the more obvious `C`/`Tab` because every other short,
+    /// mnemonic letter near it was already a camera binding (`WASDQE`) or, for `Tab`, wanted for
+    /// [`Self::cycle_squad_selection`] instead (see that method's own doc for why `Tab` fit the
+    /// task brief's "next slot" wording better than a fresh letter would have). Starts `false`:
+    /// a fresh load behaves exactly as M2-M5.3 always did until a session opts in.
+    tactical_cursor: bool,
+    /// M5.4 debug flag (`-possess-any` / live `KeyP`) — see [`crate::logic::squad::can_select`]'s
+    /// own doc for exactly what this bypasses. Starts at
+    /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
+    /// live so a session does not have to restart to reach it.
+    possess_any: bool,
+    /// M5.4: the currently selected body — an index into [`Self::population_placements`], the
+    /// port's whole-scene equivalent of the original's single `GameForm` selection field
+    /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is
+    /// selected, the scene's own starting state (the original starts with nothing selected too).
+    selected: Option<usize>,
+    /// The physical pixel size [`Self::render`] last saw in its own [`GpuFrame`] — cached here
+    /// because [`Self::update_cursor_pick`] (which needs it for [`Camera::cursor_ray`]) can run
+    /// from the EVENT loop too, with no `GpuFrame` of its own to read a live size off. `(0, 0)`
+    /// before the first `render` call, which [`Self::update_cursor_pick`] treats as "nothing to
+    /// pick against yet" rather than dividing by zero. [`Self::render`] marks
+    /// [`Self::cursor_pick_dirty`] whenever this actually changes value.
+    frame_size: (u32, u32),
+    /// The last physical cursor position [`UiEvent::CursorPosition`] reported — `None` before the
+    /// window ever reports one.
+    cursor_screen: Option<(f32, f32)>,
+    /// M5.4's single cursor trace result (`crate::logic::pick::pick_ray`), a DERIVED value of
+    /// (camera pose, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::population_placements`])
+    /// -- see [`Self::cursor_pick_dirty`]'s own doc for exactly when it is refreshed. `None`
+    /// before the first refresh, or whenever there is no [`Self::grid`] to trace against at all.
+    cursor_pick: Option<Pick>,
+    /// M5.4: `true` whenever [`Self::cursor_pick`] no longer reflects the CURRENT camera pose /
+    /// cursor position / frame size -- i.e. an input to [`Self::update_cursor_pick`] changed since
+    /// the last time it ran. Set on every event that can move one of those inputs (a `WASDQE`/`R`
+    /// camera pose change in [`Self::tick`], [`Self::center_camera_on`], a `CursorPosition` event,
+    /// `KeyT` turning tactical mode ON, a [`Self::frame_size`] change in [`Self::render`]);
+    /// cleared, and [`Self::update_cursor_pick`] actually called, by
+    /// [`Self::refresh_cursor_pick_if_dirty`] -- the ONE place that check-and-clear happens, called
+    /// once per `render` (before [`GridOverlayKey`] is built) and once more at the top of
+    /// [`Self::handle_tactical_click`] (idempotent if `render` already ran this frame; a safety net
+    /// against a click arriving in the same input batch as the `CursorMoved`/camera-move event that
+    /// dirtied this, before this frame's own `render` gets a chance to run first).
+    ///
+    /// This field exists BECAUSE an earlier revision only ever refreshed
+    /// [`Self::cursor_pick`] from `UiEvent::CursorPosition` itself -- correct only for "mouse moved,
+    /// camera still", and silently stale the instant the camera moves under a stationary cursor
+    /// (`WASDQE`, `KeyR`, [`Self::select_squad_slot`]'s "press twice to center" case): the `path`
+    /// overlay would visibly aim at whatever hex used to be under the cursor before the camera
+    /// moved, and — once M5.5 turns a click into a move order — a click would send a body to the
+    /// WRONG hex. Recomputing unconditionally on every `render` would also fix this, but at the
+    /// cost of a full [`crate::logic::pick::pick_ray`] trace every frame regardless of whether
+    /// anything actually moved; this flag keeps that cost paid only when something did.
+    cursor_pick_dirty: bool,
+    /// M5.4: whether [`Self::select`] prints its diagnostic line at all -- `true` by default (the
+    /// 2026-08-01 overlapping-characters investigation's own closing checklist explicitly wants
+    /// this output), `false` for a capture/test that selects many bodies in a loop and does not
+    /// want stderr spammed once per selection ([`Self::set_selection_diagnostics`]). Does not gate
+    /// [`Self::handle_tactical_click`]'s "cannot select" refusal line -- that one is throttled a
+    /// different way, see [`Self::refused_selection_diagnostics`]'s own doc.
+    selection_diagnostics: bool,
+    /// M5.4: which [`Self::population_placements`] indices [`Self::handle_tactical_click`] has
+    /// already printed a "cannot select" refusal for -- so idly hovering/clicking the SAME
+    /// forbidden body over and over (normal while scouting a level in `possess_any == false`
+    /// tactical mode) prints the reason ONCE, not once per click, while a genuinely NEW refused
+    /// body still gets its own line. Cleared by nothing on purpose: a refusal reason for a given
+    /// body never changes mid-session (team is fixed at load time, and `possess_any` flipping would
+    /// make the click SUCCEED, not refuse again) -- so there is nothing to invalidate this against.
+    refused_selection_diagnostics: BTreeSet<usize>,
+    /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
+    /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
+    /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
+    /// `CursorManager::Move` click) and cleared once [`Self::advance_active_movement`] observes
+    /// [`crate::logic::movement::MovingBody::is_arrived`]. Only ONE body can be walking at a time in
+    /// this port today -- a second `Move` click while one is already in progress simply replaces it
+    /// (the previous walker is left wherever it had gotten to; there is no queue).
+    active_movement: Option<ActiveMovement>,
+    /// M5.5c: which [`Self::population_placements`] index just stopped walking (arrived, or the
+    /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
+    /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
+    /// Needed because [`Self::active_movement_transform`]/[`Self::active_movement_action`] both
+    /// return `None` the instant [`Self::advance_active_movement`] clears
+    /// [`Self::active_movement`] on arrival -- without a separate flag, the render loop would never
+    /// learn WHICH body to tell to stop, and that body's `crate::level::skin_pass::Instance` would
+    /// keep replaying `Action::Walk` forever (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
+    /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
+    /// `None` most of the time, set for exactly one frame each time a walk ends.
+    just_stopped_movement: Option<usize>,
+    /// M5.6: `sub_557150`'s turn-order state machine (`crate::logic::turn::TurnManager`) -- see
+    /// that module's own doc for the crutch this reproduces. [`Self::load`]/[`Self::load_arriving`]
+    /// self-start the very first turn ([`turn::Side::Player`]) the same way the original's own
+    /// first frame after level entry does ([`Self::begin_next_turn`]); `KeyN` ("end turn" --
+    /// [`Self::on_event`]'s own doc explains why this letter) passes it from then on.
+    turn: TurnManager,
+    /// M5.6: `sub_5C3800`'s still-unresolved global flag, plain TODO -- see `crate::logic::turn`'s
+    /// own module doc for exactly what it gates. `true` (matching this crate's other two callers of
+    /// the SAME unresolved flag -- [`crate::logic::path::PassField::accessible`]'s and
+    /// [`crate::logic::movepoints::route_cost`]'s own `bool` parameters, whose every current call
+    /// site likewise defaults to "normal accounting") -- nothing in this port can currently set it
+    /// any other way; kept as a real field, not a bare literal at the one call site, so a future
+    /// session that recovers the trigger has exactly one place to wire it into.
+    mp_accounting_enabled: bool,
+}
+
+/// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
+/// [`crate::logic::movement::MovingBody`] state.
+struct ActiveMovement {
+    /// Index into [`GameScene::population_placements`] -- the SAME identifier
+    /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
+    index: usize,
+    body: movement::MovingBody,
+}
+
+/// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
+/// selection feature (M5.4) needs to look it up by hex or filter it by team/section -- see
+/// [`GameScene::population_placements`]'s own doc for why this exists as its own slim type instead
+/// of either a single `Option<usize>` or the full [`PlacedCharacter`].
+///
+/// M5.4 grew three more fields ([`Self::position`], [`Self::sys_name`], [`Self::record`]) beyond
+/// the original M5.3 `hex`/`team`/`section` trio: [`GameScene::select`]'s diagnostic print (the
+/// 2026-08-01 overlapping-characters investigation's own explicit requirement -- see
+/// `docs/bugs/2026-08-01-overlapping-characters.md`'s closing checklist) needs a selected body's
+/// `sys_name`/`record`/world position, and [`crate::logic::pick::pick_ray`]'s body candidates need
+/// a position to build a pick cylinder around -- both cheaper to carry here, alongside the fields
+/// this struct already existed for, than to re-derive from [`Self::hex`] (position: cheap, just a
+/// [`Grid::hexes`] re-index) or plumb a second parallel list through [`load_population`] (sys_name/
+/// record: not derivable from `hex`/`team`/`section` at all).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopulationPlacement {
+    /// Index into the level's [`Grid::hexes`].
+    pub hex: usize,
+    pub team: String,
+    pub section: Section,
+    /// Copied verbatim from [`crate::logic::spawn_runtime::PlacedCharacter::position`] (itself
+    /// `Grid::hexes[hex].center`) -- kept alongside `hex` rather than re-derived on every read so
+    /// a per-mouse-move picker ([`crate::logic::pick::pick_ray`]) does not need `&Grid` just to
+    /// build its body candidate list.
+    pub position: [f32; 3],
+    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- the SAME
+    /// `placed.facing * CLOCK_HOUR_DEGREES` conversion the drawn instance carries, kept here too so
+    /// [`GameScene::start_move_to_cursor`] can compute a body's turn-before-walking heading
+    /// ([`crate::logic::movement::MovingBody::start`]) without re-deriving it from the raw
+    /// clock-face reading a second time.
+    pub facing_degrees: f32,
+    /// [`crate::logic::spawn_runtime::PlacedCharacter::person`] -- the `sys_name` this body was
+    /// created from, matching the task brief's own "show its `sys_name`" wording.
+    pub sys_name: String,
+    /// [`crate::logic::spawn_runtime::PlacedCharacter::record`] -- the 1-based spawn-table record
+    /// number this body came from (several bodies from a `quantity > 1` entry share one).
+    pub record: usize,
+    /// M5.5a: this body's movement-point facts (`logic::movepoints::character_movement`), computed
+    /// ONCE at load time from its `people.txt` stats and carried items -- `None` for
+    /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
+    /// apply to `people.txt` bodies only -- [`crate::logic::movepoints::character_movement`]'s own
+    /// doc), or when `Scripts/pol/unit_inv.txt` itself failed to load (diagnosed separately, see
+    /// [`load_population`]'s own `unit_inv` handling). A LOAD-TIME SNAPSHOT, not a live per-turn
+    /// balance -- M5.5b spends this ONCE, up front, per walk (`logic::movement`'s own module doc's
+    /// "movement-point budget" section), not turn to turn; see `crate::logic::movepoints`'s own
+    /// module doc for what a live per-turn balance would still need.
+    pub movement: Option<crate::logic::movepoints::CharacterMovement>,
+    /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed
+    /// (`crate::logic::movement::walking_speed`'s own doc), measured once at load time off the
+    /// FIRST clip in that pool (deterministic -- any clip in the pool is an equally valid sample,
+    /// and every caller wants the SAME number for a given body regardless of which variant its idle
+    /// dispatch happens to be mid-playing). `None` for [`Section::Vehicles`]/[`Section::Traders`]
+    /// (no `people.txt`-shaped species pool -- the same population [`Self::movement`] is already
+    /// `None` for), or when the resolved `Walk` pool is empty (no `*_wk_*`/`*_walk_*` clips at all
+    /// for this species/class -- rare but not unheard of on the shipped corpus).
+    pub walk_speed: Option<f32>,
+    /// M5.6: `(sight_radius, sight_angle_degrees_full)` off this body's own `people.txt`/`tech.txt`
+    /// row -- a load-time snapshot of exactly the two columns
+    /// [`crate::logic::vision::Spectator::new`] needs, kept here (rather than storing a whole
+    /// [`crate::logic::people::PeopleTables`] on [`GameScene`] just to look this up live) for the
+    /// same reason [`Self::movement`]/[`Self::walk_speed`] already are: this scene never keeps the
+    /// table around after [`load_population`] returns. `None` for [`Section::Traders`] (no sight
+    /// stats back a trader at all) or an unresolved `sys_name` -- see
+    /// [`crate::logic::vision::spectator_for`]'s own doc for the matching lookup this mirrors.
+    pub sight: Option<(f32, f32)>,
+}
+
+/// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
+/// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
+/// one of these inputs actually changes, not on every render call while the overlay is visible.
+/// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
+/// cursor-driven route target this way.
+///
+/// **No separate `limit` field for M5.5a's real move budget.** `MP` is not yet a LIVE, spendable
+/// balance in this port (`crate::logic::movepoints`'s own module doc: no hex has been walked yet,
+/// no MP has been spent) -- [`GameScene::overlay_anchor_movement`]'s
+/// [`crate::logic::movepoints::CharacterMovement::turn_start_mp`]/`mp_per_hex` are themselves
+/// already a pure function of [`GameScene::overlay_anchor_hex`] alone (computed once, at level
+/// load, in [`PopulationPlacement::movement`]), so `anchor` already invalidates the budget whenever
+/// it could change. A `limit` field becomes necessary again the moment M5.5b starts spending MP
+/// turn to turn -- flagged here so that connection is not rediscovered from scratch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GridOverlayKey {
+    /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
+    /// computed -- M5.4's selected body when one exists, [`GameScene::squad_anchor_hex`]
+    /// otherwise (that method's own doc).
+    anchor: Option<usize>,
+    /// M5.4: [`GameScene::cursor_target_hex`] at the time [`GameScene::grid_overlay`] was last
+    /// computed -- the hex `path` routes TO. `None` whenever the cursor is not over a hex at all
+    /// (hovering a body, hovering nothing, or `Self::tactical_cursor` off), in which case
+    /// [`GameScene::grid_overlay_layers`] falls back to its pre-M5.4 farthest-reachable-hex
+    /// preview.
+    cursor: Option<usize>,
+}
+
+/// M5.4: the part of [`GameScene::grid_overlay_layers`]'s work that depends ONLY on
+/// [`GameScene::overlay_anchor_hex`] (and the grid/occupancy), cached separately from `path` --
+/// the M5.4 review's own finding: hovering a NEW hex under the cursor changes only `path`, but
+/// without this split every mouse move recomputed `CrossingPoints::from_grid` (a full pass over
+/// the grid), [`GameScene::occupancy_by_hex`] (an allocation sized to the grid), and a whole
+/// [`PassField::compute`] flood plus [`PassField::border`] pass -- several full grid passes a
+/// second while the mouse was simply being dragged across a level. [`GameScene::anchored_overlay`]
+/// holds the last one of these built; a cache miss (the anchor itself changed -- a different body
+/// got selected, or the squad anchor moved) is the only thing that rebuilds it. `path` itself is
+/// cheap by comparison (`PassField::path_to`'s own doc: `O(route length)`, a descent over an
+/// ALREADY-FILLED field) and is recomputed on every call regardless, straight off `self.field`.
+struct AnchoredOverlay {
+    /// The [`GameScene::overlay_anchor_hex`] this was built for -- a mismatch is this cache's own
+    /// invalidation signal, mirroring [`GridOverlayKey::anchor`] but WITHOUT `cursor` (that is
+    /// exactly the field this split exists to stop invalidating this half of the cache).
+    anchor: usize,
+    /// The finished wave flood -- kept around (not just its `front`/`path` OUTPUTS) so
+    /// [`PassField::path_to`] can descend it fresh on every call without re-running
+    /// [`PassField::compute`].
+    field: PassField,
+    front: Vec<[f32; 3]>,
+    /// Every crossing-point hex on this level -- grid-only, but recomputed alongside `front` rather
+    /// than given its own cache key, since nothing on a loaded level ever changes what
+    /// [`CrossingPoints::from_grid`] returns; keying it by [`Self::anchor`] anyway costs nothing
+    /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
+    /// shape for a value this cheap to keep alongside these two.
+    joint: Vec<[f32; 3]>,
+    /// M5.5a: [`Self::anchor`]'s own [`PopulationPlacement::movement`], resolved ONCE alongside
+    /// `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already built for
+    /// `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
+    /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
+    /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
+    /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
+    /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
+    /// its way to avoid the equivalent double-allocation for `front` itself.
+    anchor_movement: Option<crate::logic::movepoints::CharacterMovement>,
+}
+
+/// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
+/// used only when there is no real [`crate::logic::movepoints::CharacterMovement`] to compute one
+/// from (`Self::overlay_anchor_movement`'s own doc: no `unit_inv.txt`, or an anchor that is not a
+/// `people.txt` body). M5.5a replaced the UNCONDITIONAL use this constant used to get with the real
+/// `MP / mp_per_hex` budget (`crate::logic::movepoints::hex_budget`) whenever the anchor body's
+/// movement snapshot is available -- see [`GameScene::grid_overlay_layers`]'s own call site. Chosen
+/// purely to make `front_grid` visible on a typical level without covering the whole map when the
+/// real number cannot be had -- not a measured value.
+const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
+
+/// M5.4: [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
+/// [`GameScene::occupancy_by_hex`]'s own output -- a free function returning a fresh closure
+/// rather than a bare closure expression at each of [`GameScene::grid_overlay_layers`]'s two call
+/// sites, since `occupant` is required by BOTH `PassField::compute` and `PassField::border`
+/// (`PassField::border`'s own doc: "must be the SAME predicate") and a closure borrowing
+/// `occupancy` is only trivially `Copy` if the compiler happens to infer a by-reference capture --
+/// spelling the borrow out explicitly here removes any doubt.
+fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> + '_ {
+    move |hex: usize| occupancy.get(hex).copied().flatten()
 }
 
 /// A squad carried into a load from a previous level, instead of [`Squad::form`]ing a fresh one out
@@ -227,6 +578,59 @@ struct StaticAssembly {
     /// path (design doc §3), for the load summary -- not a diagnostic, since neither is a fault.
     folded_count: usize,
     general_multipass_count: usize,
+}
+
+/// Debug/capture overrides for a level load -- `-pose`/`-entry`/`-phase`/`-possess-any`, bundled
+/// into one struct so [`GameScene::load_debug`]/[`GameScene::load_node_debug`] each take ONE new
+/// parameter no matter how many more debug flags a future milestone adds. M5.4 review: this
+/// replaced a `load_debug`/`load_debug_with_possession` (and matching `load_node_debug`/
+/// `load_node_debug_with_possession`) twin-function pair that `-possess-any` had introduced --
+/// each already six positional parameters deep, the last a bare `bool` with nothing at the call
+/// site marking which position it was. `Default` matches every pre-M5.4 call site's own "nothing
+/// overridden" behaviour exactly, so [`GameScene::load_node`]/[`GameScene::load_node_posed`] build
+/// one of these instead of forwarding `None`/`None`/`None`/`false` by hand.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DebugOptions {
+    /// `-pose x,y,z,yawDeg,pitchDeg` -- see [`GameScene::set_camera_pose`].
+    pub pose: Option<[f32; 5]>,
+    /// `-entry N` -- see [`GameScene::aim_camera_at_entry`]. Loses to `pose` when both are given
+    /// (`GameScene::load_debug`'s own doc).
+    pub entry: Option<u8>,
+    /// `-phase N` -- see [`GameScene::campaign_phase`]/[`load_population`]'s own doc.
+    pub phase: Option<u32>,
+    /// `-possess-any` -- see [`GameScene::possess_any`]'s own doc.
+    pub possess_any: bool,
+    /// `-give <sys_name>` -- see [`crate::core::cli::LaunchOptions::give`]'s own doc for what
+    /// this names and why it exists at all (M5.7, deferred out of M4).
+    ///
+    /// Applied in [`load_population`] itself, NOT as a post-construction override the way
+    /// `pose`/`entry`/`possess_any` are (`GameScene::load_debug`'s own doc) -- swapping a body's
+    /// held item changes which prop `.SKIN` its `held_kind` resolves to, which is baked into the
+    /// GPU character batch at load time, so there is no cheap way to apply this after the fact.
+    /// Only bodies whose `hands` slot ALREADY resolves an item ([`hold::held_item`] returns
+    /// `Some`) are swapped — a `None` `held_item` covers every unarmed body (civilians whose
+    /// `hands` cell is empty) as well as every [`Section::Vehicles`]/[`Section::Traders`] body
+    /// (never reaches [`hold::held_item`] at all, `load_population`'s own per-section `match`),
+    /// so this one check is exactly "does not touch anybody the flag is not about".
+    pub give: Option<String>,
+}
+
+impl DebugOptions {
+    /// Builds the debug overrides straight out of a parsed `-pose`/`-entry`/`-phase`/
+    /// `-possess-any` command line -- `shell::app::route_scene`'s own one-line construction, the
+    /// only place a real session ever builds one of these from [`crate::core::cli::LaunchOptions`]
+    /// (every OTHER caller either uses [`DebugOptions::default`] or builds one by hand for a
+    /// narrower override, same as before M5.4).
+    #[must_use]
+    pub fn from_launch_options(options: &crate::core::cli::LaunchOptions) -> Self {
+        Self {
+            pose: options.pose,
+            entry: options.entry,
+            phase: options.phase,
+            possess_any: options.possess_any,
+            give: options.give.clone(),
+        }
+    }
 }
 
 impl GameScene {
@@ -326,6 +730,7 @@ impl GameScene {
             load_trace,
             phase,
             None,
+            None,
         )
     }
 
@@ -349,12 +754,18 @@ impl GameScene {
             &mut load_trace,
             None,
             Some(incoming),
+            // A level entered by walking through an exit never carries `-give` (M5.7's own doc:
+            // the flag is a level-load-time gallery tool, not campaign state to carry forward).
+            None,
         )
     }
 
     /// [`Self::load_from_bytes_with_trace_and_phase`]'s real body, plus the squad-carry-over
     /// argument neither it nor any other public loader ever supplies (they all pass `None`,
     /// preserving their exact pre-existing behavior) -- only [`Self::load_arriving`] passes `Some`.
+    /// `give` is likewise `None` from every caller except [`Self::load_debug`] -- see
+    /// [`DebugOptions::give`]'s own doc.
+    #[allow(clippy::too_many_arguments)]
     fn load_from_bytes_with_trace_and_phase_and_incoming(
         assets: Rc<Assets>,
         level_name: &str,
@@ -362,6 +773,7 @@ impl GameScene {
         load_trace: &mut LevelTrace,
         phase: Option<u32>,
         incoming: Option<IncomingSquad>,
+        give: Option<&str>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -493,6 +905,13 @@ impl GameScene {
                 .with_particles(effects.particles, effects.particle_materials)
                 .map_err(GameLoadError::Prepare)?;
         }
+        // M5.3: the tactical hex overlay's four materials -- engine-wide content, resolved
+        // unconditionally (unlike halos/particles above, this never depends on the level's own
+        // `general/floors/*/effect/*` placements at all).
+        assembly.prepared = assembly
+            .prepared
+            .with_grid_materials(load_grid_materials(&assets, &mut diagnostics))
+            .map_err(GameLoadError::Prepare)?;
         // M4.6: the level's whole population. `grid` is kept around on `Self` afterward so
         // `-entry N` (`Self::aim_camera_at_entry`) never has to re-read/re-parse the same `.grid`
         // a second time. Every reason population can legitimately resolve to nothing (no grid, no
@@ -503,11 +922,15 @@ impl GameScene {
         if let Some(reason) = &grid_diagnostic {
             diagnostics.insert(format!("no population: {reason}"));
         }
+        // Sealed once here, alongside the raw parse -- see `GameScene::sealed_grid`'s own doc for
+        // why this must not be redone on every `grid_overlay_layers` call.
+        let sealed_grid = grid.clone().map(SealedGrid::seal);
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
         // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
         // land anybody against (a level whose grid fails to parse loses no squad member that was
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
+        let mut population_placements = Vec::new();
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -516,10 +939,12 @@ impl GameScene {
                 grid,
                 effective_phase,
                 incoming.as_ref(),
+                give,
                 &mut diagnostics,
             );
             character_summary = population.summary;
             squad = population.squad;
+            population_placements = population.placements;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -590,11 +1015,20 @@ impl GameScene {
             assembly.general_multipass_count,
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
+        // Built from the SAME `assembly.prepared` about to move into `Self::prepared` below --
+        // borrowed here, before the move, purely CPU work (`gameplay_trace_geometry`'s own doc:
+        // no GPU device involved).
+        let world_trace = gameplay_trace_geometry(&assembly.prepared);
+        eprintln!(
+            "kdr level {level_name}: gameplay_trace_triangles={}",
+            world_trace.triangle_count()
+        );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
-        Ok(Self {
+        let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
+            world_trace,
             camera,
             pressed: PressedKeys::default(),
             captured: false,
@@ -606,9 +1040,45 @@ impl GameScene {
             gamma: video_config.gamma,
             campaign_phase: phase,
             grid,
+            sealed_grid,
             grid_diagnostic,
             squad,
-        })
+            population_placements,
+            grid_overlay_visible: false,
+            grid_overlay: None,
+            grid_overlay_dirty: true,
+            anchored_overlay: None,
+            pick_body_scratch: Vec::new(),
+            tactical_cursor: false,
+            // Starts `false` regardless of what a caller eventually wants: threading
+            // `-possess-any` through this constructor would mean adding a parameter to all SEVEN
+            // loader entry points between here and `Self::load`/`Self::load_debug` (none of which
+            // otherwise need to know about M5.4 at all) for a value only [`Self::load_debug`]'s
+            // own caller (`shell::app::route_scene`) ever actually has. [`Self::set_possess_any`]
+            // is the same "construct plain, override after" seam
+            // [`Self::set_clock_seconds`]/[`Self::set_gamma`] already established for exactly this
+            // reason; [`Self::load_debug`] calls it once, right after construction, so every
+            // caller that goes through that entry point still gets the flag applied before the
+            // scene is ever rendered or clicked on.
+            possess_any: false,
+            selected: None,
+            frame_size: (0, 0),
+            cursor_screen: None,
+            cursor_pick: None,
+            cursor_pick_dirty: true,
+            selection_diagnostics: true,
+            refused_selection_diagnostics: BTreeSet::new(),
+            active_movement: None,
+            just_stopped_movement: None,
+            turn: TurnManager::new(),
+            mp_accounting_enabled: true,
+        };
+        // M5.6: the original's own first frame after level entry self-starts side 0's ([`turn::
+        // Side::Player`]) turn unconditionally (`crate::logic::turn`'s own module doc) -- this port
+        // has no per-frame crutch to do that FOR this scene, so `Self::load`/`Self::load_arriving`
+        // do it once, explicitly, right here.
+        scene.begin_next_turn();
+        Ok(scene)
     }
 
     /// The current level animation clock, in seconds (M2.6). See [`Self::set_clock_seconds`].
@@ -640,6 +1110,87 @@ impl GameScene {
         self.gamma = gamma;
     }
 
+    /// The M5.4 debug flag — see [`crate::logic::squad::can_select`]'s own doc for exactly what
+    /// setting this bypasses. [`Self::load_debug`] calls this once, right after construction, for
+    /// `-possess-any`; `KeyP` (`Self::on_event`) calls it again, live, to flip it mid-session.
+    #[must_use]
+    pub fn possess_any(&self) -> bool {
+        self.possess_any
+    }
+
+    /// Overrides [`Self::possess_any`] — see that method's own doc.
+    pub fn set_possess_any(&mut self, possess_any: bool) {
+        self.possess_any = possess_any;
+    }
+
+    /// Overrides [`Self::selection_diagnostics`] (`true` by default) -- `false` silences
+    /// [`Self::select`]'s stderr line, for a capture/test that selects many bodies in a loop and
+    /// does not want one line per selection (`Self::selection_diagnostics`'s own doc).
+    pub fn set_selection_diagnostics(&mut self, enabled: bool) {
+        self.selection_diagnostics = enabled;
+    }
+
+    /// M5.4: the currently selected body, as an index into [`Self::population_placements`] — for
+    /// a test/capture that wants to assert or drive selection without going through
+    /// [`Self::on_event`]. See [`Self::debug_select`] to set it the same way, and
+    /// [`Self::debug_select_by_hex`] for a capture-friendly "select whoever stands on this hex"
+    /// convenience `examples/shoot.rs` uses.
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// Selects [`Self::population_placements`]`[index]` the same way a tactical click would --
+    /// a thin wrapper over [`Self::try_select`] (the SAME gate [`Self::handle_tactical_click`]
+    /// itself calls, not a re-implementation of it) -- for a test/capture that wants the real
+    /// selection path without driving mouse events through [`Self::on_event`]. Returns whether the
+    /// selection actually happened (`false` when `index` is out of range, or the gate refuses it).
+    pub fn debug_select(&mut self, index: usize) -> bool {
+        self.try_select(index)
+    }
+
+    /// [`Self::debug_select`], but naming a HEX instead of an already-known placement index —
+    /// selects the FIRST [`Self::population_placements`] entry standing on `hex`, per this
+    /// module's own "which body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false`
+    /// when nothing stands on `hex`, or the gate refuses the body that does.
+    pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
+        let Some(index) = self
+            .population_placements
+            .iter()
+            .position(|placement| placement.hex == hex)
+        else {
+            return false;
+        };
+        self.debug_select(index)
+    }
+
+    /// M5.5b test/capture hook: this level's own parsed `.grid` (`Self::grid`), read-only -- for a
+    /// corpus test that wants to build a real [`crate::logic::path::PassField`] itself, the same
+    /// way [`Self::start_move_to_cursor`] does, without duplicating this scene's own load-time grid
+    /// parsing. `None` for a level with no grid (or one that failed to parse) -- same as every
+    /// other `.grid`-dependent feature in this scene.
+    #[must_use]
+    pub fn debug_grid(&self) -> Option<&Grid> {
+        self.grid.as_ref()
+    }
+
+    /// M5.4: pins [`Self::cursor_pick`] to a specific hex directly, bypassing
+    /// [`Self::update_cursor_pick`]'s screen-space unproject entirely — for a test/capture that
+    /// wants a deterministic `path`/`front` overlay (routed to an exact hex) without a window, a
+    /// physical cursor position, or a frame size to unproject against. `None` clears it, matching
+    /// hovering nothing.
+    pub fn debug_set_cursor_hex(&mut self, hex: Option<usize>) {
+        self.cursor_pick = hex.and_then(|hex| {
+            let grid = self.grid.as_ref()?;
+            let point = grid.hexes.get(hex)?.center;
+            Some(Pick::Hex {
+                hex,
+                point,
+                distance: 0.0,
+            })
+        });
+    }
+
     #[must_use]
     pub fn load_trace(&self) -> &LevelTrace {
         &self.load_trace
@@ -648,6 +1199,16 @@ impl GameScene {
     #[must_use]
     pub fn prepared(&self) -> &PreparedLevel {
         &self.prepared
+    }
+
+    /// The level's real-triangle gameplay trace ([`Self::world_trace`]'s own doc) -- exposed for
+    /// a caller (in practice, a corpus test measuring how much [`pick::pick_ray_world`]/
+    /// [`vision::body_visible`]'s answers changed once this replaced their own coarser
+    /// approximations) that wants the SAME trace this scene's own cursor pick and vision queries
+    /// use, without duplicating [`gameplay_trace_geometry`]'s own call.
+    #[must_use]
+    pub fn world_trace(&self) -> &WorldTrace {
+        &self.world_trace
     }
 
     #[must_use]
@@ -669,6 +1230,15 @@ impl GameScene {
         &self.squad
     }
 
+    /// Every body this load placed, reduced to what [`PopulationPlacement`] carries -- a
+    /// read-only window onto [`Self::population_placements`] for a caller (in practice,
+    /// `examples/shoot.rs`'s M5.4 `select=HEX` capture hook) that needs to find a hex to select
+    /// without duplicating this scene's own placement bookkeeping.
+    #[must_use]
+    pub fn population_placements(&self) -> &[PopulationPlacement] {
+        &self.population_placements
+    }
+
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
     pub fn diagnostic_node(assets: Rc<Assets>, message: impl Into<String>) -> SceneNode {
         SceneNode::Canvas(Box::new(DiagnosticScene {
@@ -679,7 +1249,7 @@ impl GameScene {
 
     /// Converts a direct load failure into the required Canvas error scene.
     pub fn load_node(assets: Rc<Assets>, level_name: &str) -> SceneNode {
-        Self::load_node_debug(assets, level_name, None, None, None)
+        Self::load_node_debug(assets, level_name, &DebugOptions::default())
     }
 
     /// [`Self::load_node`] plus the `-pose x,y,z,yawDeg,pitchDeg` command-line override
@@ -693,50 +1263,82 @@ impl GameScene {
         level_name: &str,
         pose: Option<[f32; 5]>,
     ) -> SceneNode {
-        Self::load_node_debug(assets, level_name, pose, None, None)
+        Self::load_node_debug(
+            assets,
+            level_name,
+            &DebugOptions {
+                pose,
+                ..DebugOptions::default()
+            },
+        )
     }
 
-    /// [`Self::load_node_posed`] plus the `-entry N` and `-phase N` command-line overrides
-    /// ([`crate::core::cli::LaunchOptions::entry`], [`crate::core::cli::LaunchOptions::phase`]).
-    /// A thin `SceneNode`-wrapping shell over [`Self::load_debug`]; see that method for the actual
+    /// [`Self::load_node_posed`] plus every OTHER debug override [`DebugOptions`] carries -- a
+    /// thin `SceneNode`-wrapping shell over [`Self::load_debug`]; see that method for the actual
     /// override logic and for a way to inspect the result in tests.
     pub fn load_node_debug(
         assets: Rc<Assets>,
         level_name: &str,
-        pose: Option<[f32; 5]>,
-        entry: Option<u8>,
-        phase: Option<u32>,
+        options: &DebugOptions,
     ) -> SceneNode {
-        match Self::load_debug(assets.clone(), level_name, pose, entry, phase) {
+        match Self::load_debug(assets.clone(), level_name, options) {
             Ok(scene) => SceneNode::Gpu(Box::new(scene)),
             Err(error) => Self::diagnostic_node(assets, error.to_string()),
         }
     }
 
-    /// [`Self::load`] plus the `-pose`/`-entry`/`-phase` debug overrides, returning the concrete
-    /// scene rather than an opaque `SceneNode` so a caller (in practice, a test) can inspect the
-    /// resulting camera and [`Self::campaign_phase`] directly. [`Self::load_node_debug`] is
+    /// [`Self::load`] plus every debug/capture override [`DebugOptions`] bundles
+    /// (`-pose`/`-entry`/`-phase`/`-possess-any`), returning the concrete scene rather than an
+    /// opaque `SceneNode` so a caller (in practice, a test) can inspect the resulting camera,
+    /// [`Self::campaign_phase`] and [`Self::possess_any`] directly. [`Self::load_node_debug`] is
     /// exactly this wrapped for the shell.
     ///
-    /// `pose` wins over `entry` when both are given: `-pose` is the flag that guarantees an exact
-    /// reproducible frame, `-entry` only an approximate one aimed at a crossing point.
+    /// `options.pose` wins over `options.entry` when both are given: `-pose` is the flag that
+    /// guarantees an exact reproducible frame, `-entry` only an approximate one aimed at a
+    /// crossing point. `options.possess_any` is applied through [`Self::set_possess_any`] right
+    /// after construction -- that setter's own doc explains why this is a post-construction
+    /// override rather than a constructor field.
+    ///
+    /// M5.4 review: this ONE `&DebugOptions` parameter replaced a `load_debug`/
+    /// `load_debug_with_possession` TWIN-FUNCTION pair (and the matching `load_node_debug` pair)
+    /// that M5.4's own `-possess-any` flag had introduced -- each already six positional
+    /// parameters deep, the last a bare `bool` a call site could trivially pass in the wrong
+    /// position. [`DebugOptions`]'s own doc has the rest of the reasoning; the point of THIS
+    /// signature specifically is that M5.5's own next debug flag adds a [`DebugOptions`] field,
+    /// not a THIRD twin function.
     pub fn load_debug(
         assets: Rc<Assets>,
         level_name: &str,
-        pose: Option<[f32; 5]>,
-        entry: Option<u8>,
-        phase: Option<u32>,
+        options: &DebugOptions,
     ) -> Result<Self, GameLoadError> {
-        let mut scene = Self::load_with_phase(assets, level_name, phase)?;
-        if let Some(phase) = phase {
+        // Not `Self::load_with_phase` (which every OTHER public loader goes through): `-give`
+        // (M5.7) has to reach [`load_population`] itself -- see [`DebugOptions::give`]'s own doc
+        // for why it cannot be applied post-construction the way `pose`/`entry`/`possess_any`
+        // are below -- and [`load_with_phase`]'s own public signature is not this flag's to grow
+        // (`DebugOptions`'s own doc: exactly the twin-function trap this struct exists to avoid).
+        let level_bytes = assets
+            .level_bytes(level_name)
+            .map_err(GameLoadError::Asset)?;
+        let mut load_trace = LevelTrace::default();
+        let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
+            assets,
+            level_name,
+            &level_bytes,
+            &mut load_trace,
+            options.phase,
+            None,
+            options.give.as_deref(),
+        )?;
+        scene.set_possess_any(options.possess_any);
+        if let Some(phase) = options.phase {
             eprintln!(
                 "kdr level {level_name}: -phase {phase}: population resolved against this \
                  phase, plus the level-load defaults (M4.6)"
             );
         }
-        if let Some(pose) = pose {
+        if let Some(pose) = options.pose {
             scene.set_camera_pose(pose);
-        } else if let Some(entry) = entry {
+        } else if let Some(entry) = options.entry {
             if let Err(message) = scene.aim_camera_at_entry(entry) {
                 eprintln!("kdr level {level_name}: {message}");
             }
@@ -791,6 +1393,1069 @@ impl GameScene {
             .collect();
         self.camera = Camera::from_bounds(&obb_from_points(&centers));
         Ok(())
+    }
+
+    /// M5.3: the hex the anchor of the debug tactical overlay's `front`/`path` layers currently
+    /// stands on -- the FIRST [`Self::population_placements`] entry that is both on the player's
+    /// team and a body ([`Section::People`]) at all, in placement order. Deliberately mirrors
+    /// [`Squad::is_member`] AND [`Squad::form`]'s OWN combined filter (`team == PLAYER_TEAM &&
+    /// section == Section::People`) rather than calling [`Squad::is_member`] alone -- that
+    /// function only checks `team`, and a `team == "player"` row can legitimately be a vehicle or
+    /// a trader (`Squad::form`'s own doc); an earlier revision of this method used
+    /// `Squad::is_member` by itself, which could in principle anchor the overlay on a parked car
+    /// rather than a person. `None` when there is no grid, or nobody on the squad's team was
+    /// placed as a body at all.
+    #[must_use]
+    fn squad_anchor_hex(&self) -> Option<usize> {
+        self.population_placements
+            .iter()
+            .find(|placement| {
+                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+            })
+            .map(|placement| placement.hex)
+    }
+
+    /// M5.4: the hex [`Self::grid_overlay_layers`]'s `front`/`path` layers anchor from --
+    /// [`Self::selected`]'s own hex when something is selected (task brief requirement 5: "оверлей
+    /// от выделенного"), [`Self::squad_anchor_hex`] otherwise, so a session that never selects
+    /// anything keeps the exact M5.3 preview it always had.
+    #[must_use]
+    fn overlay_anchor_hex(&self) -> Option<usize> {
+        self.selected_hex().or_else(|| self.squad_anchor_hex())
+    }
+
+    /// M5.5a: [`Self::overlay_anchor_hex`]'s OWN [`PopulationPlacement::movement`] snapshot --
+    /// `None` whenever there is no anchor at all, OR whichever body stands on it never got one
+    /// (`PopulationPlacement::movement`'s own doc: no `unit_inv.txt`, or a `tech.txt`/trader
+    /// anchor). [`Self::cursor_route_cost`] reads this.
+    ///
+    /// **Fast path:** if [`Self::anchored_overlay`] is already cached for THIS exact anchor, reads
+    /// [`AnchoredOverlay::anchor_movement`] straight off it -- zero allocation, that field's own doc
+    /// has the review finding this exists to fix (a fresh, per-call
+    /// [`Self::occupancy_by_hex`] allocation on every `cursor_route_cost` call, the exact
+    /// double-allocation [`Self::grid_overlay_layers`] itself already went out of its way to avoid
+    /// for `front`). **Slow path:** falls back to a direct, one-off [`Self::occupancy_by_hex`]
+    /// lookup when there is no fresh cache to read yet (this is called before
+    /// [`Self::grid_overlay_layers`] has ever run for the current anchor -- both this crate's own
+    /// tests and a caller that only wants the anchor's OWN stats, not the whole overlay, can hit
+    /// this path).
+    #[must_use]
+    fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
+        let hex = self.overlay_anchor_hex()?;
+        if let Some(anchored) = self.anchored_overlay.as_ref() {
+            if anchored.anchor == hex {
+                return anchored.anchor_movement.as_ref();
+            }
+        }
+        let occupancy = self.occupancy_by_hex();
+        let index = occupancy.get(hex).copied().flatten()?;
+        self.population_placements
+            .get(index as usize)
+            .and_then(|placement| placement.movement.as_ref())
+    }
+
+    /// The currently [`Self::selected`] body's hex, or `None` when nothing is selected (or the
+    /// index has somehow gone stale -- it cannot in practice, [`Self::population_placements`]
+    /// never shrinks after load, but this stays a lookup rather than an assumption regardless).
+    #[must_use]
+    fn selected_hex(&self) -> Option<usize> {
+        self.selected
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| placement.hex)
+    }
+
+    /// M5.4: the hex [`Self::cursor_pick`] currently reports, or `None` when the cursor is not
+    /// over a hex at all (hovering a body, hovering nothing, [`Self::tactical_cursor`] off with a
+    /// stale/absent pick, or no pick has been computed yet) --
+    /// [`crate::logic::pick::Pick::hex`]'s own "hex and entity are mutually exclusive outcomes"
+    /// rule (that type's doc) means this is `None` even while hovering a real, on-screen body.
+    ///
+    /// This is a read of WHATEVER [`Self::cursor_pick`] currently holds, not a re-derivation from
+    /// [`Self::tactical_cursor`]'s own state -- [`Self::debug_set_cursor_hex`] deliberately writes
+    /// [`Self::cursor_pick`] directly, bypassing [`Self::update_cursor_pick`]'s screen-space
+    /// unproject entirely (that method's own doc), so this CAN return `Some` even with
+    /// [`Self::tactical_cursor`] `false` -- `examples/shoot.rs`'s `cursor=HEX` capture hook relies
+    /// on exactly that to preview a route with no window, mouse, or tactical mode active at all.
+    #[must_use]
+    fn cursor_target_hex(&self) -> Option<usize> {
+        self.cursor_pick.as_ref().and_then(Pick::hex)
+    }
+
+    /// M5.4: which [`Self::population_placements`] index (if any) currently stands on each hex --
+    /// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure's data source, so a
+    /// placed body actually blocks the wave flood the way requirement 6 of the task brief asks
+    /// ("проведи её в `PassField::compute`, чтобы тела блокировали путь"). The port's own body
+    /// identifier is simply the placement's own index into [`Self::population_placements`], cast
+    /// to `u32` (`PassField::compute`'s own signature): the original's blocker table keys on an
+    /// engine-side entity id this port never recovered ([`crate::logic::path`]'s own module doc),
+    /// and a placement index is the closest stable, already-available substitute -- it uniquely
+    /// identifies a body for exactly as long as one `PassField` computation needs it (the whole
+    /// vector never changes after load), which is all [`PassField::compute`]'s own `occupant`
+    /// contract requires.
+    ///
+    /// Built once per [`Self::anchored_overlay`] cache miss (i.e. on an anchor change, not on
+    /// every call -- an earlier revision built this fresh on every `grid_overlay_layers` call,
+    /// which meant every mouse move re-allocated it; `AnchoredOverlay`'s own doc has the full
+    /// review finding this was one symptom of) -- a `Vec<Option<u32>>` sized to the grid is a few
+    /// KB even on the largest shipped map (`cybercenter.grid`, 8134 hexes), so the allocation
+    /// itself was never the expensive part; the wasted `PassField::compute` flood that consumed it
+    /// was.
+    ///
+    /// **Excludes [`Section::Traders`]**, matching [`Self::update_cursor_pick`]'s own body-candidate
+    /// filter -- see that method's doc for why a trader (nothing renders one at all,
+    /// `load_population`'s own doc) must not be pickable; the SAME reasoning applies here: an
+    /// earlier revision of this method included traders while picking excluded them, so a route
+    /// could detour around a hex the player can never see occupied, and hovering that same hex
+    /// gave `Pick::Hex` (since nothing pickable stood there) that then silently collapsed back to
+    /// the farthest-hex fallback once [`PassField::distance`] reported it unreachable -- two
+    /// bespoke answers to the same question, agreeing with neither the render nor each other. Both
+    /// now agree: an invisible body blocks nothing.
+    #[must_use]
+    fn occupancy_by_hex(&self) -> Vec<Option<u32>> {
+        let Some(grid) = self.grid.as_ref() else {
+            return Vec::new();
+        };
+        let mut occupancy = vec![None; grid.hexes.len()];
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            if placement.section == Section::Traders {
+                continue;
+            }
+            if let Some(slot) = occupancy.get_mut(placement.hex) {
+                // First writer wins on a hex two bodies somehow share (see
+                // `docs/bugs/2026-08-01-overlapping-characters.md`: the corpus invariant is
+                // "never happens" on shipped data, but this must not panic if it ever did) --
+                // either occupant still blocks the hex, which is the only property `compute`'s
+                // wave flood actually reads.
+                if slot.is_none() {
+                    *slot = Some(index as u32);
+                }
+            }
+        }
+        occupancy
+    }
+
+    /// Every crossing-point hex on `grid` -- the grid-only half of [`AnchoredOverlay::joint`],
+    /// pulled out so both branches of [`Self::grid_overlay_layers`] (anchored and anchor-less) can
+    /// build it the same way.
+    #[must_use]
+    fn joint_hexes(grid: &Grid) -> Vec<[f32; 3]> {
+        let crossings = CrossingPoints::from_grid(grid);
+        crossings
+            .numbers()
+            .flat_map(|number| crossings.hexes(number).iter().copied())
+            .map(|index| grid.hexes[index].center)
+            .collect()
+    }
+
+    /// M5.3/M5.4: the tactical hex overlay's four layers for THIS scene's current grid/squad/
+    /// selection/cursor. `&mut self` (M5.4; M5.3's original version took `&self`) because it now
+    /// maintains [`Self::anchored_overlay`], the cache [`AnchoredOverlay`]'s own doc explains --
+    /// still callable without going through [`Self::render`]/`KeyG` (a caller like
+    /// `examples/shoot.rs`'s `grid` flag just needs a `mut` binding now instead of none at all).
+    /// Returns silently (not an error) on every "nothing to show" case -- a level with no grid, or
+    /// a grid with nobody on the squad's team placed -- since those are already reported once, at
+    /// LOAD time, by the existing `no population: ...` diagnostics this method's own callers
+    /// cannot usefully repeat on every call without spamming stderr once M5.4 calls the equivalent
+    /// of this per cursor move.
+    ///
+    /// * `path`: M5.4 -- [`PassField::path_to`] from [`Self::overlay_anchor_hex`] to
+    ///   [`Self::cursor_target_hex`], when the cursor is over a hex THIS SAME FIELD can reach
+    ///   (task brief requirement 5: "маршрут (`path`) — до гекса под курсором, пересчёт при
+    ///   движении мыши"). Falls back to the pre-M5.4 behaviour -- the single FARTHEST reachable
+    ///   hex on the grid, ties broken toward the lowest hex index -- whenever there is no cursor
+    ///   target at all (hovering a body, hovering nothing, `Self::tactical_cursor` off) OR the
+    ///   cursor's hex is outside this field's own reach (an unreachable hex has no `path_to`
+    ///   answer regardless; falling back rather than showing nothing keeps `examples/shoot.rs`'s
+    ///   `grid` flag -- which never drives a cursor -- showing exactly what it always has). The
+    ///   FARTHEST search only runs when it is actually needed (an earlier revision computed it
+    ///   unconditionally -- a full pass over the field -- even on the common path where the
+    ///   cursor's own hex already answers the question).
+    /// * `front`/`joint`: [`AnchoredOverlay::front`]/[`AnchoredOverlay::joint`] verbatim -- see
+    ///   that type's own doc for the disassembled `sub_5C1E80` -> `sub_55C270` -> `sub_55D3B0` ->
+    ///   `sub_55A080` call chain backing `front`'s specific source, and for why both are cached by
+    ///   anchor rather than recomputed on every call.
+    /// * `land`: always empty -- landing/transport zones are out of scope for M5.3 (this module's
+    ///   own doc).
+    ///
+    /// M5.4: both wave-search queries pass [`Self::occupancy_by_hex`] as `occupant` (task brief
+    /// requirement 6) instead of M5.3's `|_| None` -- a placed body genuinely blocks the flood now,
+    /// so `front`/`path` route around occupied hexes rather than through them.
+    #[must_use]
+    pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
+        let Some(grid) = self.grid.as_ref() else {
+            return GridOverlayLayers::default();
+        };
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return GridOverlayLayers::default();
+        };
+        let Some(anchor_hex) = self.overlay_anchor_hex() else {
+            return GridOverlayLayers {
+                joint: Self::joint_hexes(grid),
+                ..GridOverlayLayers::default()
+            };
+        };
+
+        if self.anchored_overlay.as_ref().map(|cached| cached.anchor) != Some(anchor_hex) {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
+            // M5.5a: whichever body occupies the anchor hex's own movement snapshot, resolved ONCE
+            // here (reusing `occupancy`, already built above for `occupant_lookup`) and cached
+            // verbatim on `AnchoredOverlay` -- both the real `MP / mp_per_hex` budget below AND
+            // `Self::overlay_anchor_movement`'s fast path (`AnchoredOverlay::anchor_movement`'s own
+            // doc) read this SAME resolution, so a cache-miss pays for exactly one
+            // `occupancy_by_hex` allocation, not two or three.
+            let anchor_movement = occupancy
+                .get(anchor_hex)
+                .copied()
+                .flatten()
+                .and_then(|index| self.population_placements.get(index as usize))
+                .and_then(|placement| placement.movement.clone());
+            // The real `MP / mp_per_hex` budget (`movepoints::hex_budget`), falling back to the old
+            // fixed placeholder (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is no
+            // movement snapshot at all -- no `unit_inv.txt`, or the anchor is a `tech.txt`/trader
+            // body M5.5a's movement formula does not cover.
+            let budget_hexes = anchor_movement
+                .as_ref()
+                .map(|movement| movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex))
+                .unwrap_or(GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES);
+            let front = field
+                .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                .into_iter()
+                .map(|index| grid.hexes[index].center)
+                .collect();
+            let joint = Self::joint_hexes(grid);
+            self.anchored_overlay = Some(AnchoredOverlay {
+                anchor: anchor_hex,
+                field,
+                front,
+                joint,
+                anchor_movement,
+            });
+        }
+        // `unwrap`-free by construction: the branch above just set it whenever it was missing or
+        // stale, so this is always `Some` here.
+        let Some(anchored) = self.anchored_overlay.as_ref() else {
+            debug_assert!(false, "anchored_overlay must be Some right after being set");
+            return GridOverlayLayers::default();
+        };
+
+        let cursor_target = self
+            .cursor_target_hex()
+            .filter(|&hex| anchored.field.distance(hex).is_some());
+        let target = cursor_target.or_else(|| {
+            // Only walked when the cursor did not already answer the question -- see this
+            // method's own doc on why an earlier revision paid for this unconditionally.
+            (0..grid.hexes.len())
+                .filter_map(|index| {
+                    anchored
+                        .field
+                        .distance(index)
+                        .map(|distance| (distance, index))
+                })
+                .max_by_key(|&(distance, index)| (distance, Reverse(index)))
+                .map(|(_, index)| index)
+        });
+        let path: Vec<[f32; 3]> = target
+            .and_then(|target| anchored.field.path_to(sealed, target))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|index| grid.hexes[index].center)
+            .collect();
+
+        GridOverlayLayers {
+            path,
+            front: anchored.front.clone(),
+            joint: anchored.joint.clone(),
+            land: Vec::new(),
+        }
+    }
+
+    /// M5.5a: the movement-point PRICE (or shortfall) of the route [`Self::grid_overlay_layers`]'s
+    /// `path` layer currently previews -- `logic::movepoints::route_cost`, priced against
+    /// [`Self::overlay_anchor_movement`]'s own `mp_per_hex`/`turn_start_mp`/`overloaded` snapshot
+    /// and the CACHED [`PassField`]'s hop count to [`Self::cursor_target_hex`] (the same field
+    /// [`Self::grid_overlay_layers`] itself descends for `path` -- this does not recompute it).
+    ///
+    /// `current_mp` is [`crate::logic::movepoints::CharacterMovement::turn_start_mp`] itself, not a
+    /// live remaining balance: this port does not yet spend MP as a body walks (M5.5b), so "how
+    /// much MP is left" and "how much MP did this turn start with" are the same question today --
+    /// see `crate::logic::movepoints`'s own module doc.
+    ///
+    /// `None` when there is no overlay anchor at all, the anchor body has no movement snapshot
+    /// (`Self::overlay_anchor_movement`'s own doc), [`Self::grid_overlay_layers`] has not been
+    /// called yet this anchor (no [`Self::anchored_overlay`] to read a hop count off), or the
+    /// cursor is not currently over a hex this field can reach at all.
+    ///
+    /// **MP accounting is passed as `true` unconditionally** -- `sub_5C3800`'s own toggle is not
+    /// recovered (`logic::movepoints::route_cost`'s own doc); this is this port's own default,
+    /// same as [`crate::logic::path::PassField::accessible`]'s `global` parameter's own convention
+    /// for the same unresolved flag family.
+    #[must_use]
+    pub fn cursor_route_cost(&self) -> Option<i32> {
+        let movement = self.overlay_anchor_movement()?;
+        let anchored = self.anchored_overlay.as_ref()?;
+        let target = self
+            .cursor_target_hex()
+            .filter(|&hex| anchored.field.distance(hex).is_some())?;
+        let hexes = anchored.field.distance(target)?;
+        Some(movepoints::route_cost(
+            hexes,
+            movement.mp_per_hex,
+            movement.turn_start_mp,
+            true,
+            movement.overloaded,
+        ))
+    }
+
+    /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] via [`Self::update_cursor_pick`], but
+    /// ONLY when [`Self::cursor_pick_dirty`] says an input actually changed since the last refresh
+    /// -- that field's own doc lists every site that sets it, and why an earlier revision
+    /// (refreshing only from `UiEvent::CursorPosition`) left the pick silently stale the moment the
+    /// camera moved under a stationary cursor. Called once per [`Self::render`] (before
+    /// [`GridOverlayKey`] is built, so the SAME frame's overlay reflects the fresh pick) and once
+    /// more at the top of [`Self::handle_tactical_click`] (a click can arrive in the same input
+    /// batch as the event that dirtied this, before `render` gets a chance to run first this
+    /// frame; idempotent here, so paying for it twice in the common case costs one branch, not a
+    /// second trace).
+    fn refresh_cursor_pick_if_dirty(&mut self) {
+        if !self.cursor_pick_dirty {
+            return;
+        }
+        if self.tactical_cursor && !self.captured {
+            self.update_cursor_pick();
+        }
+        self.cursor_pick_dirty = false;
+    }
+
+    /// M5.4 CRITICAL FIX: recomputes [`Self::cursor_pick`] from [`Self::cursor_screen`], this
+    /// scene's own [`Self::camera`] and [`Self::frame_size`] -- a DERIVATION of those three plus
+    /// [`Self::population_placements`], not an "event handler" (an earlier revision was called
+    /// only from `UiEvent::CursorPosition`, which is exactly what left it stale under camera
+    /// movement -- see [`Self::cursor_pick_dirty`]'s own doc). Call through
+    /// [`Self::refresh_cursor_pick_if_dirty`], not this directly, outside of tests. A no-op (clears
+    /// the pick to `None`) whenever there is nothing to trace against yet: no [`Self::grid`], no
+    /// cursor position seen yet, or a `(0, 0)` frame size (`Self::frame_size`'s own doc on why that
+    /// happens before the first `render`).
+    ///
+    /// `max_distance` is [`Self::camera`]`.`[`Camera::far_plane`] -- M5.4 CRITICAL FIX: an earlier
+    /// revision reused [`pick::MISS_DISTANCE`] (`50.0`, a disassembled fact about the ORIGINAL's
+    /// tactical camera, which sits `~10..15` units off the ground) as the trace's own search
+    /// cutoff too. This port's own DEFAULT camera (`Camera::from_bounds`) frames a level from
+    /// `2.2 * bounds_radius` away -- on `h_house` alone (a `77`-row grid, `76 * HEX_STEP_Y ~= 66`
+    /// world units, so a bounds radius comfortably past `35`) that already puts the camera beyond
+    /// `50` units from the nearest hex, so EVERY pick returned [`Pick::Miss`] at the scene's own
+    /// starting pose -- picking only ever worked after flying `WASD` close enough to halve the
+    /// distance by hand. [`Camera::far_plane`] is this port's own render-distance bound already,
+    /// so reusing it here costs nothing new and guarantees the trace reaches at least as far as
+    /// anything the level actually draws. See [`pick::MISS_DISTANCE`]'s own doc for why the miss
+    /// FALLBACK POINT stays `50.0` regardless -- that literal's role never changed, only the
+    /// search cutoff's source did.
+    fn update_cursor_pick(&mut self) {
+        let (Some(grid), Some((screen_x, screen_y))) = (self.grid.as_ref(), self.cursor_screen)
+        else {
+            self.cursor_pick = None;
+            return;
+        };
+        let (width, height) = self.frame_size;
+        if width == 0 || height == 0 {
+            self.cursor_pick = None;
+            return;
+        }
+        let origin = self.camera.position();
+        let direction = self
+            .camera
+            .cursor_ray(screen_x, screen_y, width as f32, height as f32);
+        let max_distance = self.camera.far_plane();
+        // Traders are excluded: nothing renders one at all (`load_population`'s own doc, "no
+        // skin/species table backs a trader identity"), so a cursor ray finding an invisible pick
+        // cylinder there would be pure confusion -- clicking empty space would silently "select"
+        // something the player never saw. `Self::occupancy_by_hex` mirrors this SAME exclusion
+        // (that method's own doc), so a route and a hover agree on what an invisible body means.
+        self.pick_body_scratch.clear();
+        self.pick_body_scratch.extend(
+            self.population_placements
+                .iter()
+                .enumerate()
+                .filter(|(_, placement)| placement.section != Section::Traders)
+                .map(|(index, placement)| BodyCandidate {
+                    id: index as u32,
+                    base: placement.position,
+                }),
+        );
+        self.cursor_pick = Some(pick::pick_ray_world(
+            origin,
+            direction,
+            grid,
+            Some(&self.world_trace),
+            &self.pick_body_scratch,
+            max_distance,
+        ));
+    }
+
+    /// M5.4: [`Self::cursor_pick`] turned into the [`CursorTarget`]
+    /// [`choose_cursor_manager`]'s chain branches on. Team -> [`TargetSide`] resolution itself now
+    /// lives in [`squad::side_of`], not here -- `crate::logic::cursor_manager`'s own module doc
+    /// promises "a future session has to change ONE call site" to teach this port a real side
+    /// table; that promise is now true by WHERE the code lives (beside
+    /// [`crate::logic::squad::can_select`], the other half of the same team-string question), not
+    /// just by a docstring saying so.
+    #[must_use]
+    fn cursor_target(&self) -> CursorTarget {
+        match self.cursor_pick {
+            Some(Pick::Body { id, .. }) => {
+                let index = id as usize;
+                let is_selected = self.selected == Some(index);
+                let side = self
+                    .population_placements
+                    .get(index)
+                    .map(|placement| squad::side_of(&placement.team))
+                    .unwrap_or(TargetSide::Other);
+                CursorTarget::Entity { is_selected, side }
+            }
+            Some(Pick::Hex { .. }) => CursorTarget::Hex,
+            Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
+        }
+    }
+
+    /// M5.4: the tactical cursor's own click (`Self::on_event`'s `MouseButton` handler) --
+    /// resolves [`choose_cursor_manager`] over [`Self::cursor_target`] and [`Self::selected`], the
+    /// same chain the original's `sub_56ED30` uses to pick a manager, then dispatches on it.
+    /// [`CursorManager::Select`]/[`CursorManager::Use`] select the hovered body through
+    /// [`Self::try_select`]; [`CursorManager::Move`] starts a walk (M5.5b,
+    /// [`Self::start_move_to_cursor`]); [`CursorManager::Attack`] is still an explicit `TODO`,
+    /// since combat is a later milestone this port has not reached yet.
+    ///
+    /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] first
+    /// ([`Self::refresh_cursor_pick_if_dirty`]'s own doc) -- a click must act on where the cursor
+    /// IS right now, not wherever it was as of the last `render`.
+    fn handle_tactical_click(&mut self) {
+        self.refresh_cursor_pick_if_dirty();
+        let target = self.cursor_target();
+        // `over_ui` is hardcoded `false`: this scene has no HUD/menu overlay a tactical click
+        // could land on yet, so [`choose_cursor_manager`]'s `over_ui -> Menu` branch is dead code
+        // on THIS call site today, not a recovered fact about the original. The moment a HUD
+        // exists, whatever tells `on_event` a click landed on it must feed this argument instead
+        // of the literal -- flagged here so that connection is not the thing a future session has
+        // to rediscover from scratch.
+        let manager = choose_cursor_manager(false, self.selected.is_some(), target);
+        match manager {
+            CursorManager::Menu | CursorManager::Null => {}
+            CursorManager::Select | CursorManager::Use => {
+                if let Some(Pick::Body { id, .. }) = self.cursor_pick {
+                    self.try_select(id as usize);
+                }
+                // No body under the cursor at all (a bare hex, empty space, or nothing): the
+                // `Select` manager also covers "nothing selected yet, cursor over nothing" (module
+                // doc), which has nothing for a click to act on.
+            }
+            CursorManager::Attack => {
+                eprintln!(
+                    "kdr level {}: Attack cursor clicked -- combat is out of scope through M5.4 \
+                     (TODO)",
+                    self.level_name
+                );
+            }
+            CursorManager::Move => {
+                self.start_move_to_cursor();
+            }
+        }
+    }
+
+    /// M5.5b: begins walking [`Self::selected`] along the route
+    /// [`Self::grid_overlay_layers`]'s `path` layer already previews, toward
+    /// [`Self::cursor_target_hex`] -- `sub_44E1C0`'s mover construction, reproduced by
+    /// [`crate::logic::movement::MovingBody::start`]. A fresh [`PassField`] is computed here
+    /// (rather than reused from [`Self::anchored_overlay`]) so this does not depend on
+    /// [`Self::grid_overlay_layers`] having already run this frame -- a click can arrive before a
+    /// single `render` ever has, and the overlay might be toggled off entirely.
+    ///
+    /// A silent (diagnosed, not panicking) no-op when there is nothing to walk: no selection, no
+    /// grid, no cursor hex, the selected body is already standing on the target hex, the target is
+    /// unreachable from it, the selected body carries no [`PopulationPlacement::movement`]/
+    /// [`PopulationPlacement::walk_speed`] snapshot (a vehicle/trader, `unit_inv.txt` unavailable,
+    /// or a species with no measurable `Walk` clip), or the affordable budget
+    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes.
+    ///
+    /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
+    /// port has no move queue (that struct's own doc).
+    fn start_move_to_cursor(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return;
+        };
+        let Some(target_hex) = self.cursor_target_hex() else {
+            return;
+        };
+        let Some(placement) = self.population_placements.get(index) else {
+            return;
+        };
+        let start_hex = placement.hex;
+        if start_hex == target_hex {
+            return;
+        }
+        let Some(movement_snapshot) = placement.movement.clone() else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
+                 or unit_inv.txt unavailable) -- cannot walk it",
+                self.level_name, placement.sys_name
+            );
+            return;
+        };
+        let Some(speed) = placement.walk_speed else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no measurable Walk root-motion speed \
+                 -- cannot walk it",
+                self.level_name, placement.sys_name
+            );
+            return;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let Some(path) = field.path_to(sealed, target_hex) else {
+            eprintln!(
+                "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
+                self.level_name
+            );
+            return;
+        };
+        if path.is_empty() {
+            return;
+        }
+        let budget_hexes = movepoints::hex_budget(
+            movement_snapshot.turn_start_mp,
+            movement_snapshot.mp_per_hex,
+        );
+        let start_position = Vec3::from_array(placement.position);
+        let start_facing = placement.facing_degrees.to_radians();
+        let hex_center = |hex: usize| sealed.hexes[hex].center;
+        let Some(body) = movement::MovingBody::start(
+            start_position,
+            start_facing,
+            &path,
+            hex_center,
+            budget_hexes,
+            movement_snapshot.mp_per_hex,
+            speed,
+            DEFAULT_ANISPEED,
+        ) else {
+            eprintln!(
+                "kdr level {}: body #{index}: affordable budget is 0 hexes ({budget_hexes} of \
+                 {} on the route) -- not moving",
+                self.level_name,
+                path.len()
+            );
+            return;
+        };
+        eprintln!(
+            "kdr level {}: body #{index} sys_name={:?}: walking {} of {} hexes (mp_per_hex={} \
+             turn_start_mp={} speed={speed:.3}u/s)",
+            self.level_name,
+            placement.sys_name,
+            budget_hexes.min(path.len() as u32),
+            path.len(),
+            movement_snapshot.mp_per_hex,
+            movement_snapshot.turn_start_mp,
+        );
+        self.active_movement = Some(ActiveMovement { index, body });
+    }
+
+    /// M5.5b: advances [`Self::active_movement`] by `dt` real seconds -- [`Self::tick`]'s own
+    /// caller, every frame. Once the walk finishes ([`crate::logic::movement::MovingBody::is_arrived`]),
+    /// this updates the walked body's OWN [`PopulationPlacement`] (`hex`/`position`) to where it
+    /// ended up -- so occupancy/picking/a future overlay all see the body at its new spot, not its
+    /// stale spawn-time one -- and clears [`Self::active_movement`]. `facing_degrees` is likewise
+    /// refreshed to the mover's own final heading, converted back from radians.
+    ///
+    /// Deliberately does NOT touch [`PopulationPlacement::movement`]'s own `turn_start_mp`: this
+    /// port has no live, spendable per-turn MP balance yet (`crate::logic::movepoints`'s own module
+    /// doc, `crate::logic::movement`'s own "movement-point budget" section) -- the MP this walk
+    /// spent is knowable ([`crate::logic::movement::MovingBody::mp_spent`]) but there is nothing to
+    /// subtract it FROM across turns yet, so it is not silently written into a field whose own doc
+    /// says it is a fresh-turn snapshot, not a running balance.
+    fn advance_active_movement(&mut self, dt: f32) {
+        let Some(active) = self.active_movement.as_mut() else {
+            return;
+        };
+        active.body.advance(dt);
+        if !active.body.is_arrived() {
+            return;
+        }
+        let index = active.index;
+        let final_position = active.body.position();
+        let final_facing = active.body.facing();
+        let final_hex = active
+            .body
+            .path()
+            .last()
+            .copied()
+            .or_else(|| self.population_placements.get(index).map(|p| p.hex));
+        self.active_movement = None;
+        // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
+        // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
+        // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
+        // that just STARTED walking (`Self::active_movement_action`).
+        self.just_stopped_movement = Some(index);
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            placement.position = final_position.to_array();
+            placement.facing_degrees = final_facing.to_degrees();
+            if let Some(hex) = final_hex {
+                placement.hex = hex;
+            }
+        }
+        // A completed walk moved the anchor's own hex -- the cached wave flood/front/path overlay
+        // (`Self::anchored_overlay`) was computed against the OLD hex and is now stale regardless
+        // of whether `Self::overlay_anchor_hex` itself changed value (the anchor is often the SAME
+        // selected body that just finished walking). `Self::grid_overlay_layers`'s own cache-key
+        // check only compares hex VALUES, so an anchor that moved (a different hex, same role) is
+        // already caught there -- this clears the cache outright so a body that somehow ends up
+        // back on its own anchor hex (not reachable today, since a route target is never the start
+        // hex, but not worth relying on) does not read a stale field either.
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+    }
+
+    /// M5.5b: `(placement index, world position, facing degrees)` of whoever
+    /// [`Self::active_movement`] is currently walking, for a caller (the live render loop's own
+    /// GPU-transform push, or a capture/test driving the same thing without a window) to feed into
+    /// [`crate::level::gpu::GpuLevel::set_character_transform_override`]. `None` whenever nobody is
+    /// walking.
+    #[must_use]
+    pub fn active_movement_transform(&self) -> Option<(usize, [f32; 3], f32)> {
+        let active = self.active_movement.as_ref()?;
+        Some((
+            active.index,
+            active.body.position().to_array(),
+            active.body.facing().to_degrees(),
+        ))
+    }
+
+    /// M5.5c: `(placement index, action)` of whoever [`Self::active_movement`] is currently
+    /// walking, for a caller to feed into
+    /// [`crate::level::gpu::GpuLevel::set_character_action_override`] the same frame it pushes
+    /// [`Self::active_movement_transform`] -- `crate::logic::movement::action_for`'s own table,
+    /// applied to this walker's live [`crate::logic::movement::MovingBody::progress`].
+    ///
+    /// `gait` is hardcoded to [`movepoints::Gait::Walk`] -- this port has no LIVE running toggle
+    /// yet, exactly the same hardcode [`load_population`]'s own `movepoints::Gait::Walk` call
+    /// already makes for [`PopulationPlacement::movement`] (`crate::logic::movepoints`'s own module
+    /// doc, "what this module does NOT track" -- live gait state). [`movement::action_for`] itself
+    /// already has a real `Gait::Run` arm ready for whenever a future milestone adds one; this call
+    /// site is the one place that would need to start reading a live value instead.
+    ///
+    /// `None` whenever nobody is walking, same as [`Self::active_movement_transform`].
+    #[must_use]
+    pub fn active_movement_action(&self) -> Option<(usize, Action)> {
+        let active = self.active_movement.as_ref()?;
+        Some((
+            active.index,
+            movement::action_for(active.body.progress(), movepoints::Gait::Walk),
+        ))
+    }
+
+    /// M5.5c: consumes [`Self::just_stopped_movement`] -- `Some((index, Action::Stay))` exactly
+    /// once, the frame after a walk this scene was driving actually ends, `None` every other call.
+    /// A caller (the live render loop, or a capture/test driving the same thing) pushes this into
+    /// [`crate::level::gpu::GpuLevel::set_character_action_override`] whenever it is `Some`, so the
+    /// body that just arrived actually stops replaying its `Action::Walk` pool
+    /// ([`Self::just_stopped_movement`]'s own doc explains why one explicit push is required here,
+    /// unlike [`Self::active_movement_transform`]'s position, which stays put on its own once
+    /// pushed).
+    pub fn take_stopped_movement_action(&mut self) -> Option<(usize, Action)> {
+        self.just_stopped_movement
+            .take()
+            .map(|index| (index, Action::Stay))
+    }
+
+    /// M5.5b test/capture hook: starts a walk from [`Self::selected`] to
+    /// [`Self::cursor_target_hex`] the same way a real `CursorManager::Move` click would --
+    /// [`Self::start_move_to_cursor`]'s own public seam, mirroring [`Self::debug_select`]/
+    /// [`Self::debug_select_by_hex`]/[`Self::debug_set_cursor_hex`]'s existing "drive the real
+    /// path, not a re-implementation of it" convention.
+    pub fn debug_start_move(&mut self) {
+        self.start_move_to_cursor();
+    }
+
+    /// M5.5b test/capture hook: advances [`Self::active_movement`] by `dt` seconds without going
+    /// through the full [`GpuScene::tick`] (which also drives the camera/animation clock) --
+    /// [`Self::advance_active_movement`]'s own public seam.
+    pub fn debug_advance_movement(&mut self, dt: Duration) {
+        self.advance_active_movement(dt.as_secs_f32());
+    }
+
+    /// M5.5b: whether a body is currently walking ([`Self::active_movement`]).
+    #[must_use]
+    pub fn is_moving(&self) -> bool {
+        self.active_movement.is_some()
+    }
+
+    /// M5.4: the ONE gate every path into [`Self::select`] goes through --
+    /// [`Self::handle_tactical_click`]'s `Select`/`Use` arms and [`Self::debug_select`] both call
+    /// this instead of each re-checking [`crate::logic::squad::can_select`] by hand (an earlier
+    /// revision duplicated that check at both call sites, which is exactly the kind of "two places
+    /// agree by convention, not by construction" gap this crate's own doc conventions warn about
+    /// elsewhere). Returns whether the selection happened; refuses (and reports why, throttled --
+    /// [`Self::refused_selection_diagnostics`]'s own doc) when `index` is out of range or the gate
+    /// refuses the body that owns it.
+    fn try_select(&mut self, index: usize) -> bool {
+        let Some(placement) = self.population_placements.get(index) else {
+            return false;
+        };
+        if !squad::can_select(&placement.team, self.possess_any) {
+            if self.refused_selection_diagnostics.insert(index) {
+                eprintln!(
+                    "kdr level {}: cannot select body #{index} sys_name={:?} (team {:?}); pass \
+                     -possess-any or press KeyP to enable the M5.4 debug possession mode",
+                    self.level_name, placement.sys_name, placement.team
+                );
+            }
+            return false;
+        }
+        self.select(index);
+        true
+    }
+
+    /// M5.4: the single selection setter -- the port's equivalent of `sub_56B0E0`, which the task
+    /// brief's own recon establishes is TEAM-AGNOSTIC (does the same work for any body regardless
+    /// of team). [`Self::try_select`] is what actually gates on team
+    /// ([`crate::logic::squad::can_select`]), matching that same brief's "possession is exactly
+    /// removing the two CALL-SITE checks, not a new mechanic in the setter" conclusion -- so this
+    /// method itself never checks `possess_any` at all, and is private (only [`Self::try_select`]
+    /// and [`Self::cycle_squad_selection`]/[`Self::select_squad_slot`] -- both of which only ever
+    /// name an ALREADY-team-`player` body, module doc -- call it directly).
+    ///
+    /// Also prints the diagnostic line the 2026-08-01 overlapping-characters investigation's own
+    /// closing checklist asked for (`sys_name`, `record`, hex index, world position, distance to
+    /// the nearest OTHER body) -- to stderr, not an on-screen overlay: this scene has no text
+    /// compositing path for a direct-`wgpu` [`GpuScene`] at all (unlike the Canvas-based
+    /// [`DiagnosticScene`] below, which draws through a completely different, CPU-raster code
+    /// path), and building one only for this one diagnostic was judged out of scope for M5.4 --
+    /// see the task report's own "Решения" section for the full reasoning. Gated by
+    /// [`Self::selection_diagnostics`] (`true` by default) rather than unconditional: a
+    /// `Tab`/`Shift+N` cycle through a squad, or a capture that selects many bodies in a loop,
+    /// would otherwise spam one line per selection during perfectly ordinary play, not just the
+    /// deliberate investigation this line exists for.
+    ///
+    /// M5.5a additionally appends this body's OWN [`PopulationPlacement::movement`] snapshot
+    /// (`mp_per_hex`/`turn_start_mp`/carried weight/overload) to the same line, per the task
+    /// brief's "вывести в ту же диагностику, что уже печатает выделение" instruction. The route
+    /// COST to whatever the cursor currently targets is deliberately NOT included here: selecting a
+    /// body only moves [`Self::overlay_anchor_hex`] as of THIS call, and [`Self::anchored_overlay`]
+    /// is only refreshed by the NEXT [`Self::grid_overlay_layers`] call (typically the following
+    /// `render`) -- printing [`Self::cursor_route_cost`] from inside `select` itself would read the
+    /// STALE, previous anchor's cached field almost every time. [`Self::cursor_route_cost`] stays
+    /// its own public method precisely so a caller that already knows it ran `grid_overlay_layers`
+    /// this frame (a future HUD, M5.5b) can read a fresh number instead.
+    ///
+    /// M5.6 additionally appends WHO this body currently sees ([`Self::visible_bodies`],
+    /// `crate::logic::vision`) to the same line -- the task's own "минимально: сообщать, кого видит
+    /// выделенное тело" requirement, wired the same way M5.5a's `movement=[...]` field already was:
+    /// onto the one diagnostic line this scene has, not a new on-screen HUD (this direct-`wgpu`
+    /// scene still has no text compositing path at all -- see this method's own doc above).
+    fn select(&mut self, index: usize) {
+        self.selected = Some(index);
+        if !self.selection_diagnostics {
+            return;
+        }
+        let Some(placement) = self.population_placements.get(index) else {
+            return;
+        };
+        let neighbor = self
+            .nearest_neighbor_distance(index)
+            .map_or_else(|| "n/a".to_owned(), |distance| format!("{distance:.3}"));
+        let movement = placement.movement.as_ref().map_or_else(
+            || "n/a".to_owned(),
+            |movement| {
+                format!(
+                    "mp_per_hex={} turn_start_mp={} weight={:.1}/{:.1} overloaded={}",
+                    movement.mp_per_hex,
+                    movement.turn_start_mp,
+                    movement.carried_weight,
+                    movement.max_weight,
+                    movement.overloaded
+                )
+            },
+        );
+        let sees = self.visible_bodies(index).map_or_else(
+            || "n/a".to_owned(),
+            |bodies| {
+                if bodies.is_empty() {
+                    "none".to_owned()
+                } else {
+                    bodies
+                        .iter()
+                        .filter_map(|&other| self.population_placements.get(other))
+                        .map(|other| format!("{:?}", other.sys_name))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                }
+            },
+        );
+        eprintln!(
+            "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
+             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}]",
+            self.level_name,
+            placement.sys_name,
+            placement.record,
+            placement.team,
+            placement.hex,
+            placement.position[0],
+            placement.position[1],
+            placement.position[2],
+        );
+    }
+
+    /// M5.6: builds a [`vision::Spectator`] for `Self::population_placements[index]`, off its own
+    /// load-time [`PopulationPlacement::sight`] snapshot -- `None` when `index` is out of range,
+    /// carries no `sight` snapshot at all ([`Section::Traders`], or an unresolved `sys_name`;
+    /// [`PopulationPlacement::sight`]'s own doc), or names a [`Section`] this function does not
+    /// recognise as a spectator kind (only [`Section::People`]/[`Section::Vehicles`] map to a
+    /// [`vision::Spectator`] at all -- matching [`vision::spectator_for`]'s own cases).
+    #[must_use]
+    fn spectator_of(&self, index: usize) -> Option<vision::Spectator> {
+        let placement = self.population_placements.get(index)?;
+        let (sight_radius, sight_angle) = placement.sight?;
+        let eye_xy = [placement.position[0], placement.position[1]];
+        let facing = placement.facing_degrees.to_radians();
+        match placement.section {
+            Section::People => Some(vision::Spectator::for_person(
+                eye_xy,
+                facing,
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Vehicles => Some(vision::Spectator::for_tech(
+                eye_xy,
+                facing,
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Traders => None,
+        }
+    }
+
+    /// M5.6: every OTHER [`Self::population_placements`] index the body at `index` can currently
+    /// see (`crate::logic::vision::body_visible`) -- this scene's minimal "who does the selected
+    /// body see" wiring; there is no live-updating fog/cache behind it (`logic::vision`'s own module
+    /// doc: the original has none either), this simply answers fresh every call. `None` when
+    /// [`Self::sealed_grid`] is unavailable or [`Self::spectator_of`] returns `None` for `index`.
+    ///
+    /// M5.6-followup: passes [`Self::world_trace`] through, so this now resolves against the real
+    /// triangle geometry (`vision::body_visible`'s own doc) rather than the hex-edge grid walk it
+    /// used before -- the grid walk stays available as [`vision::body_visible`]'s own fallback
+    /// whenever [`Self::world_trace`] is empty (a level with no `general/basis` at all).
+    #[must_use]
+    fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
+        let grid = self.sealed_grid.as_ref()?;
+        let observer = self.population_placements.get(index)?;
+        let spectator = self.spectator_of(index)?;
+        let from_hex = observer.hex;
+        // No live crouch state exists yet -- `vision::eye_height`'s own doc.
+        let observer_eye = [
+            observer.position[0],
+            observer.position[1],
+            vision::eye_height(observer.position[2], false),
+        ];
+        Some(
+            self.population_placements
+                .iter()
+                .enumerate()
+                .filter(|&(other_index, _)| other_index != index)
+                .filter(|&(_, target)| {
+                    vision::body_visible(
+                        &spectator,
+                        observer_eye,
+                        target.position,
+                        false, // no live crouch state exists yet -- `vision::eye_height`'s own doc
+                        grid,
+                        from_hex,
+                        target.hex,
+                        Some(&self.world_trace),
+                    )
+                })
+                .map(|(other_index, _)| other_index)
+                .collect(),
+        )
+    }
+
+    /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
+    /// side's turn actually begins, restores its bodies' movement points
+    /// ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY implemented step, `crate::logic::
+    /// turn`'s own module doc lists the rest as TODO). Called once at the end of
+    /// [`Self::load`]/[`Self::load_arriving`] (self-starting the first turn) and again by `KeyN`
+    /// ("end turn", [`Self::on_event`]) every time after.
+    ///
+    /// **This port has no LIVE, spendable per-turn MP balance for "restored" to write into** --
+    /// exactly the same gap [`Self::advance_active_movement`]'s own doc already records for spent
+    /// MP. "Restoring" is therefore observable only in this method's own diagnostic line today
+    /// (matching what [`turn::begin_turn_mp_restore`] returns: `turn_start_mp` recomputed fresh,
+    /// which is already what every body's [`PopulationPlacement::movement`] snapshot always held --
+    /// there is no PRIOR, spent-down value this call actually overwrites yet).
+    fn begin_next_turn(&mut self) {
+        let ending = self.turn.current_side();
+        let Some(started) = self.turn.advance_turn(self.mp_accounting_enabled) else {
+            eprintln!(
+                "kdr level {}: end turn refused (TODO(sub_5C3800): MP-accounting flag) -- \
+                 {ending:?}'s turn continues",
+                self.level_name
+            );
+            return;
+        };
+        let bodies = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .map(|(index, placement)| {
+                (
+                    index,
+                    placement.team.as_str(),
+                    placement
+                        .movement
+                        .as_ref()
+                        .map(|movement| movement.turn_start_mp),
+                )
+            });
+        let restored = turn::begin_turn_mp_restore(started, bodies);
+        let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
+        let side_body_count = self
+            .population_placements
+            .iter()
+            .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
+            .count();
+        eprintln!(
+            "kdr level {}: turn passes ({ending:?} -> {started:?}): {side_body_count} bodies on \
+             {started:?}, {} MP restores totalling {restored_total}",
+            self.level_name,
+            restored.len(),
+        );
+    }
+
+    /// M5.6 test/capture hook: passes the turn the same way `KeyN` would --
+    /// [`Self::begin_next_turn`]'s own public seam, mirroring [`Self::debug_start_move`]'s existing
+    /// "drive the real path, not a re-implementation of it" convention.
+    pub fn debug_end_turn(&mut self) {
+        self.begin_next_turn();
+    }
+
+    /// M5.6: the side whose turn it currently is -- [`Self::turn`]'s own read, for a test/capture
+    /// that wants to assert turn order without going through [`Self::on_event`].
+    #[must_use]
+    pub fn current_turn_side(&self) -> Option<turn::Side> {
+        self.turn.current_side()
+    }
+
+    /// Clears [`Self::selected`], if anything was selected -- `Self::on_event`'s `Escape` handler
+    /// is the only caller today. NOT called from a click on the selection itself
+    /// ([`CursorManager::Null`]'s arm in [`Self::handle_tactical_click`] is deliberately empty, not
+    /// a `self.deselect()`) -- the task brief describes only "target == selected -> idx 0 (Null)",
+    /// a no-op cursor manager, with no click-to-deselect behaviour documented anywhere in the
+    /// original's own chain; an earlier revision of this doc comment claimed `Null` used this
+    /// method too, which was never true of the code.
+    fn deselect(&mut self) {
+        if self.selected.take().is_some() {
+            eprintln!("kdr level {}: selection cleared", self.level_name);
+        }
+    }
+
+    /// The straight-line distance, in world units, from [`Self::population_placements`]`[index]`
+    /// to the nearest OTHER placement -- the exact measurement
+    /// `docs/bugs/2026-08-01-overlapping-characters.md`'s closing checklist asks for
+    /// ("расстояние между выделенным телом и ближайшим соседом"). `None` only when `index` is out
+    /// of range or this is the only body on the level.
+    #[must_use]
+    fn nearest_neighbor_distance(&self, index: usize) -> Option<f32> {
+        let target = self.population_placements.get(index)?.position;
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != index)
+            .map(|(_, placement)| {
+                let [dx, dy, dz] = [
+                    placement.position[0] - target[0],
+                    placement.position[1] - target[1],
+                    placement.position[2] - target[2],
+                ];
+                (dx * dx + dy * dy + dz * dz).sqrt()
+            })
+            .fold(None, |nearest: Option<f32>, distance| {
+                Some(nearest.map_or(distance, |current| current.min(distance)))
+            })
+    }
+
+    /// The [`Self::population_placements`] index of the `slot`-th (1-based) player-team body, in
+    /// placement order -- [`Self::select_squad_slot`]'s own lookup. `None` for `slot == 0` or a
+    /// slot past however many player-team bodies this level actually placed.
+    ///
+    /// Ordering by [`Self::population_placements`] rather than [`Self::squad`]`.members` is a
+    /// deliberate choice: the latter has no `hex` of its own to select BY at all (`SquadMember`'s
+    /// own doc lists exactly what a squad member carries across a level transition, and a
+    /// position/hex is not part of it) -- this level's OWN placement list is the only thing this
+    /// scene holds that ties a squad member to a clickable, world-positioned body.
+    #[must_use]
+    fn squad_member_index(&self, slot: usize) -> Option<usize> {
+        if slot == 0 {
+            return None;
+        }
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            .nth(slot - 1)
+            .map(|(index, _)| index)
+    }
+
+    /// `Shift+1..8`: selects squad slot `slot` (1-based) -- [`Self::squad_member_index`]'s own
+    /// doc explains what "slot" means here. Pressing the SAME slot a second time in a row (the
+    /// task brief's own requirement) centers the camera on it instead of re-selecting it, matching
+    /// the original's "цифры 1..8 — i-й слот отряда, причём повторное нажатие по уже выделенному
+    /// центрирует камеру".
+    fn select_squad_slot(&mut self, slot: usize) {
+        let Some(index) = self.squad_member_index(slot) else {
+            eprintln!("kdr level {}: squad slot {slot} is empty", self.level_name);
+            return;
+        };
+        if self.selected == Some(index) {
+            if let Some(placement) = self.population_placements.get(index) {
+                self.center_camera_on(placement.position);
+            }
+        } else {
+            self.select(index);
+        }
+    }
+
+    /// `Tab`: selects the NEXT of the six squad slots after [`Self::selected`], wrapping around --
+    /// the task brief's own "Tab — следующий по шести слотам". Selects the first slot outright
+    /// when nothing is selected yet, or the current selection is not a squad member at all (a
+    /// possessed non-player body, in `possess_any` mode) -- `Tab` always lands ON a squad member
+    /// rather than refusing to act just because the CURRENT selection is not one.
+    fn cycle_squad_selection(&mut self) {
+        let members: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            .map(|(index, _)| index)
+            .collect();
+        let Some(&first) = members.first() else {
+            return;
+        };
+        let next = self
+            .selected
+            .and_then(|current| members.iter().position(|&member| member == current))
+            .map_or(first, |position| members[(position + 1) % members.len()]);
+        self.select(next);
+    }
+
+    /// Reframes [`Self::camera`] on a single world point, the same
+    /// [`Camera::from_bounds`]-around-a-degenerate-OBB technique [`Self::aim_camera_at_entry`]
+    /// already uses for a crossing point's own centers -- `Self::select_squad_slot`'s "press the
+    /// same slot twice" behaviour.
+    fn center_camera_on(&mut self, position: [f32; 3]) {
+        self.camera = Camera::from_bounds(&obb_from_points(&[Point3(position)]));
+        // M5.4 CRITICAL FIX: a pose change outside `Self::tick`'s own before/after compare --
+        // see `Self::cursor_pick_dirty`'s own doc for the full list of invalidation sites.
+        self.cursor_pick_dirty = true;
     }
 
     /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
@@ -1527,6 +3192,44 @@ fn resolve_effect_material(
     }
 }
 
+/// M5.3: the level's four tactical hex overlay materials -- `joint_grid`/`front_grid`/
+/// `path_grid`/`land_grid`, all defined in [`EFFECT_SHADER_PATH`] alongside `halo` and the five
+/// particle materials (`Shaders.sys/effects.shader:1607-1640`, confirmed on disk). Unlike
+/// [`load_effects`] this never depends on the level's own placements -- the overlay exists whether
+/// or not a level places any `general/floors/*/effect/*` record at all -- so it re-reads and
+/// re-parses the shader file rather than threading [`load_effects`]'s already-parsed
+/// [`ShaderFile`] through: a small, one-per-load cost against keeping the two concerns (placed
+/// visual effects vs. this UI overlay) independent.
+fn load_grid_materials(assets: &Assets, diagnostics: &mut BTreeSet<String>) -> GridMaterials {
+    let Some(shader) = load_effect_shader(assets, diagnostics) else {
+        return GridMaterials::default();
+    };
+    GridMaterials {
+        path: resolve_grid_layer_material(assets, &shader, "path_grid", diagnostics),
+        front: resolve_grid_layer_material(assets, &shader, "front_grid", diagnostics),
+        joint: resolve_grid_layer_material(assets, &shader, "joint_grid", diagnostics),
+        land: resolve_grid_layer_material(assets, &shader, "land_grid", diagnostics),
+    }
+}
+
+/// One grid overlay layer's material, through the exact same resolution
+/// [`resolve_effect_material`] gives halos/particles -- these four materials are shaped
+/// identically (`blendfunc blend`, one `map` stage, no `rgbGen`), so there is nothing layer-specific
+/// to add on top.
+fn resolve_grid_layer_material(
+    assets: &Assets,
+    shader: &ShaderFile,
+    material_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<GridLayerMaterial> {
+    resolve_effect_material(assets, shader, material_name, diagnostics).map(|(texture, state)| {
+        GridLayerMaterial {
+            texture,
+            blend: state.blend,
+        }
+    })
+}
+
 /// Where the halo and particle materials live. Not a per-level `.shader`: effect sprites are
 /// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
 const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
@@ -1679,6 +3382,10 @@ struct PopulationAssembly {
     characters: Vec<PlacedCharacterInstance>,
     summary: String,
     squad: Squad,
+    /// M5.3: every body this load placed, reduced to `hex`/`team`/`section` -- see
+    /// [`GameScene::population_placements`]'s own doc for why this is a slim projection of the
+    /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
+    placements: Vec<PopulationPlacement>,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -1764,12 +3471,25 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// `team == "player"` rows render exactly as any other spawn-table row always has -- and
 /// [`PopulationAssembly::squad`] is FORMED from them ([`Squad::form`]) so a later transition out of
 /// THIS level has a squad to carry.
+///
+/// # `-give` (M5.7)
+///
+/// `give` is [`DebugOptions::give`]'s value, resolved once against [`ItemTables`] up front
+/// (`hold::resolve`) rather than per body. Every body whose OWN `hands` resolution
+/// ([`hold::held_item`]) is `Some` gets this resolved item substituted in instead, right before
+/// it picks the species-matrix column and the prop `.SKIN` off it -- so both halves of
+/// `sub_548020`'s split (`hold`'s own module doc) see the substitute, exactly as if the spawn
+/// table had named it. A body whose `hands` resolves to `None` (empty-handed, or a name neither
+/// `item_sets.txt` nor the item tables carry) is left alone. `give` naming something that does
+/// not resolve at all is diagnosed once here, up front, and then behaves exactly like `give ==
+/// None` — nobody's weapon changes.
 fn load_population(
     assets: &Assets,
     level_name: &str,
     grid: &Grid,
     phase: i32,
     incoming: Option<&IncomingSquad>,
+    give: Option<&str>,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
@@ -1778,6 +3498,7 @@ fn load_population(
         characters: Vec::new(),
         summary: "none".to_owned(),
         squad,
+        placements: Vec::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -1837,6 +3558,34 @@ fn load_population(
             ItemSets::default()
         }
     };
+    // M5.7 `-give <sys_name>`: resolved ONCE here, against the SAME `item_tables` every body's
+    // own `hands` slot resolves against, rather than once per body -- see this function's own
+    // "`-give`" doc section above for the substitution rule and
+    // `crate::core::cli::LaunchOptions::give` for why the flag exists at all. `None` either
+    // because `-give` was not given, or because the name it named resolves nowhere -- the two
+    // are told apart below so the second one is diagnosed instead of silently doing nothing.
+    let give_override = give.and_then(|name| hold::resolve(&item_tables, name));
+    if let Some(name) = give {
+        if give_override.is_none() {
+            diagnostics.insert(format!(
+                "-give {name:?}: not a known item sys_name (checked weapons.txt/grenades.txt/\
+                 equipment.txt); every armed body keeps its own original weapon"
+            ));
+        }
+    }
+    // M5.5a: `Scripts/pol/unit_inv.txt` -- its own file shape, outside `Scripts/Logic/`
+    // (`logic::unit_inv`'s own module doc). Missing/unparseable is diagnosed the same way as the
+    // tables above rather than failing the level; every placement's `movement` then reads `None`
+    // (`PopulationPlacement::movement`'s own doc).
+    let unit_inv = match unit_inv::load(assets) {
+        Ok(load) => Some(load.inv),
+        Err(error) => {
+            diagnostics.insert(format!(
+                "population: unit_inv.txt unreadable ({error}); movement points unavailable"
+            ));
+            None
+        }
+    };
 
     let mut rng = Lehmer::new(level_population_seed(level_name));
     // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
@@ -1879,6 +3628,62 @@ fn load_population(
         }
         None => all_placed,
     };
+    // M5.3: every body's `hex`/`team`/`section`, taken here -- before the loop below consumes
+    // `placed_bodies` -- rather than tracked from `characters` as it fills: a body whose
+    // skin/species/clip data fails to resolve still occupies a real hex and is still a fine
+    // candidate for `GameScene::squad_anchor_hex` (or a future selection query), even though it
+    // never becomes a drawn [`PlacedCharacterInstance`] (which itself carries neither `hex` nor
+    // `team` at all -- `PlacedCharacterInstance`'s own doc).
+    let mut placements: Vec<PopulationPlacement> = placed_bodies
+        .iter()
+        .map(|body| PopulationPlacement {
+            hex: body.hex,
+            team: body.team.clone(),
+            section: body.section,
+            position: body.position,
+            facing_degrees: body.facing * CLOCK_HOUR_DEGREES,
+            sys_name: body.person.clone(),
+            record: body.record,
+            // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
+            // `character_movement`'s own `people.people.get` lookup) whenever `body.person` is a
+            // `tech.txt`/trader name rather than a `people.txt` one -- see
+            // `PopulationPlacement::movement`'s own doc.
+            movement: unit_inv.as_ref().and_then(|inv| {
+                movepoints::character_movement(
+                    body,
+                    &people,
+                    &item_tables,
+                    &item_sets,
+                    inv,
+                    // No live per-turn stance/gait state exists yet (M5.5b) -- the original's own
+                    // resting default, per `PopulationPlacement::movement`'s own doc.
+                    movepoints::Stance::SimpleStand,
+                    movepoints::Gait::Walk,
+                    // TODO(M5.5): strength bonus from implants/traits -- not modeled in this port
+                    // yet (`movepoints::turn_start_mp`'s own doc on why this stays a visible `0`
+                    // at the call site rather than hardcoded inside the module).
+                    0,
+                )
+            }),
+            // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
+            // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
+            walk_speed: None,
+            // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
+            // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
+            // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
+            sight: match body.section {
+                Section::People => people
+                    .people
+                    .get(&body.person)
+                    .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
+                Section::Vehicles => people
+                    .tech
+                    .get(&body.person)
+                    .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+                Section::Traders => None,
+            },
+        })
+        .collect();
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
@@ -1893,7 +3698,12 @@ fn load_population(
     let mut class_counts: BTreeMap<WeaponClass, usize> = BTreeMap::new();
 
     let mut tech_drawn = 0usize;
-    for placed in placed_bodies {
+    // `.enumerate()` over the SAME `placed_bodies` order `placements` above was built from
+    // (`.iter()` there, `.into_iter()` here -- neither reorders) -- M5.5b's own way to write
+    // `walk_speed` back onto `placements[placement_index]` once `class` is known, without needing
+    // a second lookup key (`hex`/`record` are not guaranteed unique enough on their own: several
+    // bodies from one `quantity > 1` spawn-table row share a `record`).
+    for (placement_index, placed) in placed_bodies.into_iter().enumerate() {
         match placed.section {
             // M4 phase 3: a `tech.txt` body is a full skinned model animated by the same
             // seven-action mechanism a person is, only joined through `species/vehicle.txt`
@@ -1953,6 +3763,17 @@ fn load_population(
         // `hold_type` selects nothing) stay in `Freehands`, which is what the whole population
         // used to be hardcoded to -- `hold::weapon_class_of`'s own fallback, spelled out.
         let held_item = hold::held_item(&item_sets, &item_tables, &placed);
+        // M5.7 `-give`: substitutes the resolved override for whatever THIS body's own `hands`
+        // named, but only when the body was already going to hold something (`give_override`
+        // wins over the body's own resolution via `.or`, so an unresolved `-give` name -- already
+        // diagnosed above -- falls straight back to it). An empty-handed body's `held_item` is
+        // `None` here and stays `None`, which is what keeps every civilian/vehicle/trader out of
+        // reach of the flag (this function's own "`-give`" doc section above).
+        let held_item = if held_item.is_some() {
+            give_override.clone().or(held_item)
+        } else {
+            held_item
+        };
         let class = held_item
             .as_ref()
             .and_then(|item| item.class)
@@ -1986,11 +3807,32 @@ fn load_population(
             people_skipped += 1;
             continue;
         };
+        // M5.5b: `logic::movement::walking_speed`'s own root-motion measurement, off the FIRST clip
+        // in this body's `Walk` pool (`PopulationPlacement::walk_speed`'s own doc: any clip in the
+        // pool is an equally valid sample, and this needs exactly ONE deterministic number, not a
+        // per-variant one). `None` when the pool itself is empty -- diagnosed, not silently
+        // swallowed, since a body with no measurable walk speed cannot be sent on a route later.
+        let walk_speed = match idle_pools.walk.first() {
+            Some(clip) => Some(movement::walking_speed(clip, DEFAULT_ANISPEED)),
+            None => {
+                diagnostics.insert(format!(
+                    "population: species {:?}: SimpleStand/{class:?}/Walk cell resolved no clip -- \
+                     this body has no measurable walking speed and cannot be sent on a route",
+                    person.animations
+                ));
+                None
+            }
+        };
+        if let Some(entry) = placements.get_mut(placement_index) {
+            entry.walk_speed = walk_speed;
+        }
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
         characters.push(PlacedCharacterInstance {
             kind,
             clip_pool: idle_pools.stay,
             lazy_clip_pool: idle_pools.lazy,
+            walk_clip_pool: idle_pools.walk,
+            turn_clip_pool: idle_pools.turn,
             position: placed.position,
             facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
             rng_seed,
@@ -2026,6 +3868,7 @@ fn load_population(
         characters,
         summary,
         squad,
+        placements,
     }
 }
 
@@ -2114,6 +3957,8 @@ fn resolve_vehicle_body(
         kind,
         clip_pool: idle_pools.stay,
         lazy_clip_pool: idle_pools.lazy,
+        walk_clip_pool: idle_pools.walk,
+        turn_clip_pool: idle_pools.turn,
         position: placed.position,
         facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
         rng_seed,
@@ -2242,6 +4087,17 @@ struct IdlePools {
     stay: Arc<[Arc<Clip>]>,
     /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
     lazy: Arc<[Arc<Clip>]>,
+    /// M5.5b/M5.5c: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are
+    /// (cached, individually-loaded clips). Two consumers: [`PopulationPlacement::walk_speed`]'s
+    /// own root-motion measurement (`logic::movement::walking_speed`, M5.5b), and (M5.5c) the live
+    /// renderer's idle dispatch itself, via [`PlacedCharacterInstance::walk_clip_pool`] --
+    /// `crate::level::skin_pass::Instance::request_action` switches into this pool the instant
+    /// `crate::level::scene::GameScene`'s one walker starts moving. May be empty, same as `lazy`.
+    walk: Arc<[Arc<Clip>]>,
+    /// M5.5c: `SimpleStand`/`class`/`Turn` -- resolved the same way, feeding
+    /// [`PlacedCharacterInstance::turn_clip_pool`] for the same walker's in-place turn phase
+    /// (`crate::logic::movement::Progress::Turning`). May be empty, same as `lazy`/`walk`.
+    turn: Arc<[Arc<Clip>]>,
 }
 
 /// Resolves (and caches, by normalized species path + weapon class + action) both idle pools for
@@ -2316,7 +4172,33 @@ fn resolve_idle_pools(
         ));
         return None;
     }
-    Some(IdlePools { stay, lazy })
+    // M5.5b/M5.5c: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own
+    // doc for both of its consumers.
+    let walk = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        class,
+        Action::Walk,
+        caches,
+        diagnostics,
+    );
+    // M5.5c: same reasoning as `walk` -- see [`IdlePools::turn`]'s own doc.
+    let turn = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        class,
+        Action::Turn,
+        caches,
+        diagnostics,
+    );
+    Some(IdlePools {
+        stay,
+        lazy,
+        walk,
+        turn,
+    })
 }
 
 /// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
@@ -2399,7 +4281,20 @@ fn resolve_vehicle_idle_pools(
         ));
         return None;
     }
-    Some(IdlePools { stay, lazy })
+    // M5.5b/M5.5c: a `tech.txt`/`species/vehicle.txt` body has no `people.txt`-shaped movement
+    // snapshot at all (`PopulationPlacement::movement`'s own doc), so nothing ever reads a
+    // vehicle's own walk speed or sends one on a route -- left empty rather than resolving
+    // `vehicle.walk`/`vehicle.turn` (`VehicleAnim` DOES carry both columns, unlike the `walk_speed`
+    // comment below once implied, but wiring either through here would still need a movement
+    // system this port does not have for vehicles yet).
+    let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    let turn: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    Some(IdlePools {
+        stay,
+        lazy,
+        walk,
+        turn,
+    })
 }
 
 /// How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders
@@ -2476,12 +4371,23 @@ impl GpuScene for GameScene {
                 format!("level {:?} GPU error: {error}", self.level_name),
             ));
         }
+        let pose_before = self.camera.pose();
         self.camera.update(self.pressed.input(), dt.as_secs_f32());
+        if self.camera.pose() != pose_before {
+            // M5.4 CRITICAL FIX: `WASDQE` moving the camera invalidates `Self::cursor_pick` just
+            // as much as the cursor itself moving does -- see `Self::cursor_pick_dirty`'s own doc
+            // for why an earlier revision (dirtying only from `UiEvent::CursorPosition`) left the
+            // overlay's `path` aimed at a hex the camera had long since moved away from.
+            self.cursor_pick_dirty = true;
+        }
         // M2.6: real elapsed time advances the level clock every tick, mirroring the original's
         // own per-frame `dword_70D960 += elapsed seconds` accumulator (recon
         // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
         // tests/captures.
         self.clock_seconds += dt.as_secs_f32();
+        // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
+        // just did.
+        self.advance_active_movement(dt.as_secs_f32());
         SceneCmd::Redraw
     }
 
@@ -2490,12 +4396,17 @@ impl GpuScene for GameScene {
             UiEvent::Key {
                 code,
                 state,
-                repeat: _,
+                repeat,
             } => {
                 let pressed = state == UiElementState::Pressed;
                 self.pressed.set(code, pressed);
                 if pressed && code == KeyCode::KeyR {
                     self.camera.reset();
+                    // M5.4 CRITICAL FIX: a camera reset is a pose change `Self::tick`'s own
+                    // before/after compare never sees (this runs in `on_event`, not `tick`) --
+                    // see `Self::cursor_pick_dirty`'s own doc for the full list of invalidation
+                    // sites this belongs to.
+                    self.cursor_pick_dirty = true;
                 }
                 if pressed && code == KeyCode::KeyF {
                     // M2.4: cycles the original's "roof" toggle. Unlike the original, this is not
@@ -2506,10 +4417,90 @@ impl GpuScene for GameScene {
                         FloorVisibility::GroundOnly => FloorVisibility::All,
                     };
                 }
+                if pressed && code == KeyCode::KeyG {
+                    // M5.3: toggles the debug tactical hex overlay (`level/grid_pass.rs`). The
+                    // actual layer content is computed lazily, in `render`, the first time the
+                    // current `GridOverlayKey` is not already cached -- see `Self::grid_overlay`'s
+                    // own doc. Visibility alone (with the cache unchanged) still needs a push to
+                    // the GPU -- toggling off must actually clear what is drawn -- so this marks
+                    // the overlay dirty either way.
+                    self.grid_overlay_visible = !self.grid_overlay_visible;
+                    self.grid_overlay_dirty = true;
+                }
+                if pressed && !repeat && code == KeyCode::KeyT {
+                    // M5.4: swaps between M2's free-look inspection mode (mouse captured, click
+                    // anywhere to grab it) and the tactical cursor (mouse stays free, click picks
+                    // a body/hex instead) -- see `Self::tactical_cursor`'s own doc for why `T` was
+                    // picked. `!repeat` (M5.4 review fix): without it, an OS key-repeat while `T`
+                    // is held flips the mode back and forth on every repeat event instead of once.
+                    self.tactical_cursor = !self.tactical_cursor;
+                    if self.tactical_cursor {
+                        // M5.4 CRITICAL FIX: turning tactical mode ON must actually release a
+                        // mouse the free-look mode had captured -- an earlier revision toggled
+                        // `Self::tactical_cursor` without touching `Self::captured` at all, so a
+                        // click-then-`T` sequence left `cursor_mode()` reporting `Captured` (cursor
+                        // still hidden) while `Self::update_cursor_pick`'s own `!self.captured`
+                        // guard silently refused to ever run -- the only way out was `Escape`. Also
+                        // refreshes the pick immediately (through the same dirty-flag path
+                        // `Self::render` uses) rather than waiting for the next physical mouse
+                        // move, matching what a player expects from a mode that claims to make the
+                        // cursor immediately live.
+                        self.captured = false;
+                        self.pressed.clear();
+                        self.cursor_pick_dirty = true;
+                        self.refresh_cursor_pick_if_dirty();
+                    } else {
+                        self.cursor_pick = None;
+                        self.cursor_pick_dirty = false;
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyP {
+                    // M5.4 debug flag, live-toggleable in addition to `-possess-any` at launch --
+                    // see `Self::possess_any`'s own doc. `!repeat` (M5.4 review fix): a held `P`
+                    // must not flip this dozens of times a second under OS key-repeat.
+                    self.possess_any = !self.possess_any;
+                    eprintln!(
+                        "kdr level {}: possess_any = {} ({})",
+                        self.level_name,
+                        self.possess_any,
+                        if self.possess_any {
+                            "any body can now be selected"
+                        } else {
+                            "only team == player can be selected again"
+                        }
+                    );
+                }
+                if pressed && !repeat && code == KeyCode::Tab {
+                    // M5.4: cycles `Self::selected` through the six squad slots -- see
+                    // `Self::cycle_squad_selection`'s own doc. `!repeat` (M5.4 review fix): a held
+                    // `Tab` must advance one slot per PRESS, not several times a second under OS
+                    // key-repeat.
+                    self.cycle_squad_selection();
+                }
+                if pressed && !repeat && code == KeyCode::KeyN {
+                    // M5.6: "end turn" -- `WASDQE`/`R`/`F`/`G`/`T`/`P`/`Tab`/`Escape`/`1..8`/
+                    // `Shift+1..8` are all already bound (see this scene's own struct doc for the
+                    // full list, and `digit_exit_slot`'s own doc for why the number row is taken).
+                    // `N` is free and mnemonic ("next turn") -- see `Self::begin_next_turn`'s own
+                    // doc for what actually happens. `!repeat`: a held `N` must pass exactly one
+                    // turn per PRESS, not several times a second under OS key-repeat, matching every
+                    // other single-shot binding in this handler.
+                    self.begin_next_turn();
+                }
                 if pressed && code == KeyCode::Escape {
-                    // Escape releases the mouse first and only leaves the level once it is already
-                    // free. Going straight to the menu made the pointer feel trapped: the one key
-                    // that frees it also threw away the level you were inspecting.
+                    // M5.4: a selection is cleared FIRST, before the mouse is ever released -- the
+                    // task brief's own ordering ("сначала гасит залипшие режимы, и только потом
+                    // снимает выделение"). This port models no OTHER sticky cursor mode
+                    // (`crate::logic::cursor_manager`'s own doc: only six of the original's
+                    // thirteen managers exist here, and none of them is a toggled "sticky" one), so
+                    // clearing the selection IS this step, not a step before it.
+                    if self.selected.is_some() {
+                        self.deselect();
+                        return SceneCmd::Redraw;
+                    }
+                    // Escape then releases the mouse first and only leaves the level once it is
+                    // already free. Going straight to the menu made the pointer feel trapped: the
+                    // one key that frees it also threw away the level you were inspecting.
                     let was_captured = self.captured;
                     self.captured = false;
                     self.pressed.clear();
@@ -2522,14 +4513,41 @@ impl GpuScene for GameScene {
                     ))));
                 }
                 if pressed {
-                    // M3: the number row leaves through the level's own `exit_N` slots. Free of
-                    // any other binding (WASDQE moves, R/F/Escape above are all letters), unlike
-                    // those this can switch away from the current `GameScene` entirely.
-                    if let Some(slot) = digit_exit_slot(code) {
+                    if self.pressed.shift {
+                        // M5.4: `Shift+1..8` selects squad slot N (the task brief's own suggested
+                        // resolution for the digit-row collision with `exit_N`, since bare `1..8`
+                        // was already the original's own binding for this AND this port's for
+                        // level exits -- see `PressedKeys::shift`'s own doc).
+                        if let Some(slot) = digit_exit_slot(code) {
+                            self.select_squad_slot(slot as usize);
+                            return SceneCmd::Redraw;
+                        }
+                    } else if let Some(slot) = digit_exit_slot(code) {
+                        // M3: the number row leaves through the level's own `exit_N` slots. Free of
+                        // any other binding (WASDQE moves, R/F/Escape above are all letters), unlike
+                        // those this can switch away from the current `GameScene` entirely.
                         return self.go_through_exit(slot);
                     }
                 }
                 SceneCmd::Redraw
+            }
+            UiEvent::MouseButton {
+                state: UiElementState::Pressed,
+                button: UiMouseButton::Left,
+            } if self.tactical_cursor => {
+                // M5.4: the tactical cursor's own click -- pick/select, never grabs the mouse (the
+                // whole point of the mode, `Self::tactical_cursor`'s own doc).
+                self.handle_tactical_click();
+                SceneCmd::Redraw
+            }
+            UiEvent::MouseButton {
+                state: UiElementState::Pressed,
+                ..
+            } if self.tactical_cursor => {
+                // A non-left click in tactical mode is not bound to anything (yet) -- deliberately
+                // NOT falling through to the free-look capture below, so a stray right-click while
+                // aiming the tactical cursor cannot silently steal the mouse out from under it.
+                SceneCmd::Continue
             }
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
@@ -2543,6 +4561,23 @@ impl GpuScene for GameScene {
                 if x.is_finite() && y.is_finite() {
                     self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
                 }
+                SceneCmd::Redraw
+            }
+            UiEvent::CursorPosition { physical } => {
+                // M5.4: `skin_ui::window::route_cursor` reports this for a GPU scene regardless of
+                // `Self::cursor_mode` (Captured or Released) -- [`Self::refresh_cursor_pick_if_dirty`]'s
+                // own `tactical_cursor && !captured` guard is what actually restricts picking to
+                // the tactical cursor's own free-mouse mode, not this handler.
+                //
+                // M5.4 CRITICAL FIX: this only marks the pick DIRTY now, rather than recomputing
+                // it immediately -- an earlier revision called `update_cursor_pick` straight from
+                // here, which is exactly the design `Self::cursor_pick_dirty`'s own doc explains
+                // was the bug: correct only for "mouse moved, camera still", stale the instant the
+                // camera moves under a stationary cursor. `Self::render` (or, for a click arriving
+                // before the next `render`, `Self::handle_tactical_click`) is what actually
+                // refreshes it now.
+                self.cursor_screen = Some((physical.0 as f32, physical.1 as f32));
+                self.cursor_pick_dirty = true;
                 SceneCmd::Redraw
             }
             UiEvent::Wheel(delta) => {
@@ -2564,6 +4599,18 @@ impl GpuScene for GameScene {
     }
 
     fn render(&mut self, _ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+        // M5.4: cached for `Self::update_cursor_pick`, which needs a live physical size to
+        // unproject against but can also run from the EVENT loop (`Self::refresh_cursor_pick_if_dirty`),
+        // with no `GpuFrame` of its own there (`Self::frame_size`'s own doc). Updated
+        // unconditionally, even on the early-return GPU-error/failure paths below, so a size that
+        // changed while the GPU was broken is not lost the moment it recovers. A size that
+        // actually CHANGED also dirties the pick -- `Self::cursor_pick_dirty`'s own doc lists this
+        // as one of its invalidation sites (unproject math depends on `width`/`height` directly).
+        let new_frame_size = (frame.width, frame.height);
+        if new_frame_size != self.frame_size {
+            self.frame_size = new_frame_size;
+            self.cursor_pick_dirty = true;
+        }
         if self.gpu_error.is_some() {
             clear_error_frame(frame);
             return;
@@ -2577,7 +4624,70 @@ impl GpuScene for GameScene {
                 }
             }
         }
+        // M5.4 CRITICAL FIX: the ONE authoritative refresh point -- see
+        // `Self::cursor_pick_dirty`'s own doc for the full list of sites that can set it, and why
+        // an earlier revision (recomputing only from `UiEvent::CursorPosition`) left `Self::cursor_pick`
+        // stale under camera movement. Must run BEFORE `GridOverlayKey` is built below, so this
+        // frame's overlay reflects whatever the pick refresh just found, not last frame's.
+        self.refresh_cursor_pick_if_dirty();
+        // M5.3/M5.4: recomputed only when the CURRENT key (`Self::overlay_anchor_hex` +
+        // `Self::cursor_target_hex`) disagrees with whatever `Self::grid_overlay` was last cached
+        // under -- see `GridOverlayKey`'s own doc for why this is a named key rather than an
+        // ever-Some-after-the-first-call cache. A key miss also marks the overlay dirty: the
+        // CONTENT changed, so the GPU needs the new content regardless of `grid_overlay_visible`.
+        let current_key = GridOverlayKey {
+            anchor: self.overlay_anchor_hex(),
+            cursor: self.cursor_target_hex(),
+        };
+        if self.grid_overlay.as_ref().map(|(key, _)| *key) != Some(current_key) {
+            self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
+            self.grid_overlay_dirty = true;
+        }
+        // M5.5b/M5.5c: read before `self.gpu` is borrowed mutably below (`Self::active_movement_transform`/
+        // `Self::active_movement_action`/`Self::take_stopped_movement_action` all take `&self`/
+        // `&mut self`, which would otherwise alias the `&mut self.gpu` borrow next). This point is
+        // already past both early-return GPU-error paths above, so `Self::just_stopped_movement`
+        // stays queued (not consumed, not lost) across any `render` call that returns before here --
+        // the NEXT one that reaches this point still finds it and pushes the one `Action::Stay`
+        // request a body that arrived needs.
+        let active_movement_transform = self.active_movement_transform();
+        let active_movement_action = self.active_movement_action();
+        let stopped_movement_action = self.take_stopped_movement_action();
         if let Some(gpu) = &mut self.gpu {
+            // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
+            // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
+            // the content; `GpuLevel::render`'s own next call is what actually uploads and draws
+            // it (that method's own "caller sets, `render` uploads" doc).
+            if self.grid_overlay_dirty {
+                let layers = if self.grid_overlay_visible {
+                    self.grid_overlay
+                        .as_ref()
+                        .map(|(_, layers)| layers.clone())
+                        .unwrap_or_default()
+                } else {
+                    GridOverlayLayers::default()
+                };
+                gpu.set_grid_overlay(layers);
+                self.grid_overlay_dirty = false;
+            }
+            // M5.5b: the one active walker's live position/facing (if any) -- same "caller sets,
+            // render uploads" contract as `set_grid_overlay` just above
+            // (`GpuLevel::set_character_transform_override`'s own doc).
+            if let Some((index, position, facing_degrees)) = active_movement_transform {
+                gpu.set_character_transform_override(index, position, facing_degrees);
+            }
+            // M5.5c: the SAME walker's clip -- `Action::Walk`/`Action::Turn` while it moves
+            // (`Self::active_movement_action`), or the one `Action::Stay` request queued for
+            // whoever just stopped (`Self::take_stopped_movement_action`). At most one of these two
+            // is ever `Some` on a given frame (a body cannot both be `Self::active_movement`'s
+            // walker THIS frame and have just been cleared from it), so pushing both unconditionally
+            // is never a real race between them.
+            if let Some((index, action)) = active_movement_action {
+                gpu.set_character_action_override(index, action);
+            }
+            if let Some((index, action)) = stopped_movement_action {
+                gpu.set_character_action_override(index, action);
+            }
             if let Err(error) = gpu.render(
                 frame,
                 &self.prepared,
@@ -3321,14 +5431,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
     }
 
-    fn real_h_house() -> Option<GameScene> {
+    /// [`real_h_house`], generalized to any shipped level name -- M5.4's own tests use this for
+    /// `prison` (multi-member squad) alongside the pre-existing `h_house` corpus gates.
+    fn real_level(name: &str) -> Option<GameScene> {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
             return None;
         }
         let assets = Rc::new(Assets::new(base));
-        Some(GameScene::load(assets, "h_house").expect("h_house must load"))
+        Some(
+            GameScene::load(assets, name)
+                .unwrap_or_else(|error| panic!("{name} must load: {error}")),
+        )
+    }
+
+    fn real_h_house() -> Option<GameScene> {
+        real_level("h_house")
     }
 
     #[test]
@@ -3525,6 +5644,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &grid,
             0,
             Some(&incoming),
+            None,
             &mut diagnostics,
         );
 
@@ -3693,6 +5813,770 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             matches!(cmd, SceneCmd::Switch(SceneNode::Gpu(_))),
             "pressing `1` on h_house must leave through exit 1"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M5.4 review fixes -- real-corpus regression tests for the wiring `pick.rs`/`cursor_manager.rs`/
+    // `squad.rs`'s own pure-function tests cannot see (event plumbing, real camera framing, real
+    // occupancy).
+    // -----------------------------------------------------------------------------------------
+
+    fn key_event(code: KeyCode, pressed: bool) -> UiEvent {
+        UiEvent::Key {
+            code,
+            state: if pressed {
+                UiElementState::Pressed
+            } else {
+                UiElementState::Released
+            },
+            repeat: false,
+        }
+    }
+
+    /// CRITICAL FIX regression: picking must work at the scene's OWN starting camera pose
+    /// (`Camera::from_bounds`), not only after flying close enough by hand -- see
+    /// [`crate::logic::pick::MISS_DISTANCE`]'s own doc for the exact arithmetic this pins (an
+    /// earlier revision reused that `50.0` literal as the trace's own search cutoff too, and
+    /// `h_house`'s default camera framing already sits well past it). Drives
+    /// [`GameScene::update_cursor_pick`] directly (not through [`GameScene::on_event`]'s
+    /// `CursorPosition` handler) since the point under test is the pick's own math against a real
+    /// level and a real default camera, not the event plumbing -- that plumbing has its own
+    /// coverage in [`shift_digit_selects_a_squad_slot_instead_of_leaving_the_level`] and
+    /// [`escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level`] below.
+    #[test]
+    fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // The exact arithmetic `pick::MISS_DISTANCE`'s own doc cites -- printed here (not asserted
+        // on directly; the corpus can shift) so a report reproducing this fix has the real numbers
+        // for THIS build, not just the doc's own worked example. `Camera::from_bounds`'s own
+        // formula puts the camera `2.2 * bounds_radius` from the bounds centre; `far_plane` (now
+        // the trace's own search cutoff, `update_cursor_pick`'s own doc) is
+        // `max(bounds_radius * 4, 600)`.
+        eprintln!(
+            "h_house: bounds_radius={:.3} camera_distance_from_bounds_centre={:.3} \
+             far_plane={:.3} (pick::MISS_DISTANCE={})",
+            scene.camera().bounds_radius(),
+            scene.camera().bounds_radius() * 2.2,
+            scene.camera().far_plane(),
+            pick::MISS_DISTANCE,
+        );
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((400.0, 300.0));
+        scene.tactical_cursor = true;
+        scene.update_cursor_pick();
+        let pick = scene
+            .cursor_pick
+            .expect("update_cursor_pick must have computed something");
+        assert!(
+            !matches!(pick, Pick::Miss { .. }),
+            "picking straight ahead from h_house's own starting camera must not miss: {pick:?}"
+        );
+    }
+
+    /// M5.4 review fix #1 (Escape ordering): a selection is cleared by the FIRST `Escape`, without
+    /// switching the scene or touching `Self::captured`; only a SECOND `Escape` (nothing left to
+    /// clear) opens the menu -- the task brief's own "sticky modes first, selection second" order,
+    /// which this port's own lack of any other sticky mode collapses into "selection first"
+    /// (`Self::deselect`'s own doc).
+    #[test]
+    fn escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor_hex = scene
+            .squad_anchor_hex()
+            .expect("h_house names exactly one player-team body");
+        assert!(scene.debug_select_by_hex(anchor_hex));
+        assert!(scene.selected().is_some());
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let first = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(
+            matches!(first, SceneCmd::Redraw),
+            "the first Escape must only redraw, not switch scenes"
+        );
+        assert_eq!(
+            scene.selected(),
+            None,
+            "the first Escape must clear the selection"
+        );
+        assert_eq!(
+            scene.level_name, "h_house",
+            "the first Escape must not have left the level"
+        );
+
+        let second = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(
+            matches!(second, SceneCmd::Switch(SceneNode::Canvas(_))),
+            "with nothing left to clear, a second Escape must open the menu"
+        );
+    }
+
+    /// M5.4 review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the
+    /// mouse is captured must release it immediately, not leave `cursor_mode()` reporting
+    /// `Captured` until the player finds `Escape`.
+    #[test]
+    fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        assert_eq!(scene.cursor_mode(), CursorMode::Captured);
+        scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
+        assert_eq!(
+            scene.cursor_mode(),
+            CursorMode::Released,
+            "KeyT must release a captured mouse when entering tactical mode"
+        );
+        assert!(scene.tactical_cursor);
+    }
+
+    /// M5.4 review fix #3 (`!repeat` guards): an OS key-repeat event for `KeyT`/`KeyP`/`Tab` must
+    /// NOT re-toggle/re-cycle -- only the first (non-repeat) press does.
+    #[test]
+    fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let repeat_t = UiEvent::Key {
+            code: KeyCode::KeyT,
+            state: UiElementState::Pressed,
+            repeat: true,
+        };
+        assert!(!scene.tactical_cursor);
+        scene.on_event(repeat_t, &mut ctx); // a REPEAT event with nothing pressed before it yet
+        assert!(
+            !scene.tactical_cursor,
+            "a repeat event must not toggle tactical_cursor on its own"
+        );
+        scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx); // real, non-repeat press
+        assert!(scene.tactical_cursor);
+        scene.on_event(repeat_t, &mut ctx); // OS auto-repeat while still held
+        assert!(
+            scene.tactical_cursor,
+            "a repeat event must not toggle tactical_cursor back off"
+        );
+    }
+
+    /// M5.4 review fix #3 (`Shift+1..8` vs bare `1..8`): the digit-row collision this port resolves
+    /// with a modifier -- `Shift+1` must select squad slot 1 without leaving the level, and a bare
+    /// `1` (Shift released) must still leave through `exit_N`, exactly as it always has.
+    #[test]
+    fn shift_digit_selects_a_squad_slot_instead_of_leaving_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert!(
+            matches!(shifted, SceneCmd::Redraw),
+            "Shift+1 must not leave the level"
+        );
+        assert_eq!(scene.level_name, "h_house");
+        assert!(
+            scene.selected().is_some(),
+            "Shift+1 must select squad slot 1"
+        );
+
+        scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
+        let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert!(
+            matches!(bare, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "a bare `1` (Shift released) must still leave through exit 1"
+        );
+    }
+
+    /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME
+    /// [`crate::logic::squad::can_select`] gate a real tactical click does -- not just the pure
+    /// predicate `tests/logic_squad.rs` already covers, but the actual scene-level call path.
+    #[test]
+    fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let non_player_hex = scene
+            .population_placements()
+            .iter()
+            .find(|placement| placement.team != squad::PLAYER_TEAM)
+            .map(|placement| placement.hex)
+            .expect("h_house places at least one non-player body");
+
+        assert!(
+            !scene.debug_select_by_hex(non_player_hex),
+            "a non-player body must not be selectable without possess_any"
+        );
+        assert_eq!(scene.selected(), None);
+
+        scene.set_possess_any(true);
+        assert!(
+            scene.debug_select_by_hex(non_player_hex),
+            "the SAME body must become selectable once possess_any is on"
+        );
+        assert!(scene.selected().is_some());
+    }
+
+    /// M5.7: `-give <sys_name>` swaps every ALREADY-armed body's held item for the one named, and
+    /// touches nothing else -- `h_house` is a real corpus fact worth pinning down first
+    /// (`examples/dump_hold.rs -- h_house`, checked by hand while writing this test): 17 of its 26
+    /// `People` bodies hold something, spread across 7 DISTINCT item sets (`mag31_normal`
+    /// included), and 9 hold nothing at all. `-give mag31` must collapse the 17 down to exactly
+    /// ONE held prop kind while leaving the same 9 empty-handed -- proving both halves of the
+    /// flag's contract (armed bodies swap, unarmed bodies don't) against real data, not a
+    /// hand-built fixture. `mag31` itself is real too: `weapons.txt`'s own `sys_name`, the item
+    /// `mag31_normal`'s script instantiates (`hold`'s own module doc).
+    #[test]
+    fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
+            let scene = GameScene::load_debug(
+                assets,
+                "h_house",
+                &DebugOptions {
+                    give: give.map(str::to_owned),
+                    ..DebugOptions::default()
+                },
+            )
+            .expect("h_house must load");
+            scene
+                .prepared()
+                .characters
+                .iter()
+                .map(|character| character.held_kind)
+                .collect()
+        };
+
+        // NOTE: `before`/`after` cover EVERY drawn body (`prepared().characters`), People and
+        // `Section::Vehicles` tech alike (`h_house` places 5) -- vehicles never resolve a
+        // `held_kind` at all (`resolve_vehicle_body`'s own `held_kind: None` push), so they land
+        // in "unarmed" below alongside the 9 empty-handed People bodies `dump_hold.rs` reports;
+        // the 17-armed figure is People-only either way, since only `Section::People` ever
+        // reaches [`hold::held_item`].
+        let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
+        let armed_before = before.iter().filter(|kind| kind.is_some()).count();
+        let unarmed_before = before.iter().filter(|kind| kind.is_none()).count();
+        let distinct_before: std::collections::BTreeSet<usize> =
+            before.iter().filter_map(|kind| *kind).collect();
+        assert_eq!(armed_before, 17, "h_house's own armed-body count moved");
+        assert!(
+            distinct_before.len() > 1,
+            "h_house must arm its population with more than one distinct prop kind, or `-give` \
+             collapsing it to one proves nothing: {distinct_before:?}"
+        );
+
+        let after = held_kinds(Rc::new(Assets::new(base)), Some("mag31"));
+        assert_eq!(
+            after.len(),
+            before.len(),
+            "-give must not add or remove bodies"
+        );
+        let armed_after = after.iter().filter(|kind| kind.is_some()).count();
+        let unarmed_after = after.iter().filter(|kind| kind.is_none()).count();
+        assert_eq!(armed_after, armed_before, "-give must not unarm anybody");
+        assert_eq!(
+            unarmed_after, unarmed_before,
+            "-give must not arm a previously empty-handed body"
+        );
+        for (index, (was, is)) in before.iter().zip(after.iter()).enumerate() {
+            assert_eq!(
+                was.is_some(),
+                is.is_some(),
+                "body {index}: -give changed whether this body is armed at all"
+            );
+        }
+        let distinct_after: std::collections::BTreeSet<usize> =
+            after.iter().filter_map(|kind| *kind).collect();
+        assert_eq!(
+            distinct_after.len(),
+            1,
+            "-give mag31 must leave every armed body holding the SAME one prop kind: {distinct_after:?}"
+        );
+    }
+
+    /// M5.7: an unresolvable `-give` name must not panic the load, and must not touch anybody's
+    /// weapon either -- diagnosed (`load_population`'s own diagnostics set, printed to the same
+    /// stderr stream selection/turn diagnostics already use) and then treated exactly like no
+    /// `-give` at all. Compares the FULL `held_kind` sequence against a plain load rather than just
+    /// a count, so a bug that reshuffled which body holds what (rather than changing how many) would
+    /// still fail this.
+    #[test]
+    fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
+            let scene = GameScene::load_debug(
+                assets,
+                "h_house",
+                &DebugOptions {
+                    give: give.map(str::to_owned),
+                    ..DebugOptions::default()
+                },
+            )
+            .expect("h_house must load even with an unresolvable -give name");
+            scene
+                .prepared()
+                .characters
+                .iter()
+                .map(|character| character.held_kind)
+                .collect()
+        };
+
+        let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
+        let after = held_kinds(
+            Rc::new(Assets::new(base)),
+            Some("this_sys_name_does_not_exist_in_any_item_table"),
+        );
+        assert_eq!(
+            before, after,
+            "an unresolvable -give name must leave every body's own weapon exactly as it was"
+        );
+    }
+
+    /// M5.4 review fix #4: selecting a body moves the overlay's `path` anchor to ITS hex (task
+    /// brief requirement 5, "оверлей от выделенного"), not the squad anchor's -- checked against
+    /// `path`'s own first element, since [`PassField::path_to`]'s "movement order" (that method's
+    /// own doc) starts AT the anchor.
+    #[test]
+    fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor_hex = scene
+            .squad_anchor_hex()
+            .expect("h_house names exactly one player-team body");
+        let (other_index, other_hex) = scene
+            .population_placements()
+            .iter()
+            .enumerate()
+            .find(|(_, placement)| placement.hex != anchor_hex)
+            .map(|(index, placement)| (index, placement.hex))
+            .expect("h_house places more than one body");
+
+        scene.set_possess_any(true);
+        assert!(scene.debug_select(other_index));
+
+        // `grid_overlay_layers` builds `Self::anchored_overlay` keyed by exactly the anchor hex
+        // (`AnchoredOverlay::anchor`'s own doc) -- the direct way to check "the overlay is now
+        // anchored on this body", unlike `path`'s own first element: `PassField::path_to`'s doc
+        // ("reached start's own hex -- matching the original, it is never pushed") means `path`
+        // never actually CONTAINS the anchor's own hex at all, only the steps AWAY from it, so
+        // checking `path.first()` against the anchor's own centre is checking the wrong thing
+        // entirely (an earlier revision of this test did exactly that, and failed on real data:
+        // `path[0]` is the anchor's NEAREST neighbour along the route, one hex off).
+        let _ = scene.grid_overlay_layers();
+        assert_eq!(
+            scene.anchored_overlay.as_ref().map(|cached| cached.anchor),
+            Some(other_hex),
+            "the overlay must now be anchored on the newly selected body's own hex, not the squad \
+             anchor's"
+        );
+        assert_eq!(
+            scene
+                .anchored_overlay
+                .as_ref()
+                .map(|cached| cached.field.start()),
+            Some(other_hex),
+            "the cached PassField itself must also have been recomputed from the new anchor"
+        );
+    }
+
+    /// M5.4 review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
+    /// OWN hex with its OWN placement index -- the exact `occupant` data
+    /// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
+    #[test]
+    fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let grid_len = scene
+            .grid
+            .as_ref()
+            .expect("h_house ships a grid")
+            .hexes
+            .len();
+        let occupancy = scene.occupancy_by_hex();
+        assert_eq!(occupancy.len(), grid_len);
+        let mut checked_a_trader = false;
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            if placement.section == Section::Traders {
+                checked_a_trader = true;
+                continue;
+            }
+            assert_eq!(
+                occupancy[placement.hex],
+                Some(index as u32),
+                "hex {} (placement {index}, {:?}) is not marked occupied by it",
+                placement.hex,
+                placement.sys_name
+            );
+        }
+        // Not a hard requirement (a level could ship none), but h_house is known to -- if this
+        // ever stops holding the trader-exclusion half of this test silently stops exercising
+        // anything.
+        let _ = checked_a_trader;
+    }
+
+    /// M5.4 review fix #4: [`GameScene::debug_set_cursor_hex`] must route `path` to that EXACT
+    /// hex, and clearing it back to `None` must fall back to the pre-M5.4 farthest-reachable-hex
+    /// preview again -- not leave `path` pointing at whatever the cursor last named.
+    #[test]
+    fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let default_layers = scene.grid_overlay_layers();
+        assert!(
+            default_layers.path.len() >= 2,
+            "h_house's squad anchor must reach at least one hex away"
+        );
+        let second_step_center = default_layers.path[1];
+        let target_hex = grid
+            .world_to_hex(second_step_center[0], second_step_center[1])
+            .expect("a path center must resolve back to a real hex");
+
+        scene.debug_set_cursor_hex(Some(target_hex));
+        let cursor_layers = scene.grid_overlay_layers();
+        assert_eq!(
+            cursor_layers.path.last().copied(),
+            Some(second_step_center),
+            "path must now end at the cursor's own hex"
+        );
+
+        scene.debug_set_cursor_hex(None);
+        let fallback_layers = scene.grid_overlay_layers();
+        assert_eq!(
+            fallback_layers.path.last().copied(),
+            default_layers.path.last().copied(),
+            "clearing the cursor must restore the farthest-hex fallback"
+        );
+    }
+
+    /// M5.5a: `front_grid`'s hex budget must come from the anchor body's real
+    /// [`crate::logic::movepoints::hex_budget`], not the fixed
+    /// [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] placeholder every earlier milestone used
+    /// unconditionally.
+    #[test]
+    fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placeholder() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let movement = scene
+            .overlay_anchor_movement()
+            .cloned()
+            .expect("h_house's squad anchor must resolve a movement snapshot");
+        let expected_budget = movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex);
+        eprintln!(
+            "h_house squad anchor: mp_per_hex={} turn_start_mp={} -> budget={expected_budget} hexes \
+             (old fixed placeholder was {GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES})",
+            movement.mp_per_hex, movement.turn_start_mp
+        );
+        assert_ne!(
+            expected_budget, GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES,
+            "sanity: h_house's real budget must differ from the old fixed placeholder, or this \
+             test cannot tell the two apart"
+        );
+
+        let layers = scene.grid_overlay_layers();
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let anchored = scene
+            .anchored_overlay
+            .as_ref()
+            .expect("anchor set after grid_overlay_layers");
+        let mut max_distance = None;
+        for &center in &layers.front {
+            let hex = grid
+                .world_to_hex(center[0], center[1])
+                .expect("a front hex centre must resolve back to a real hex");
+            let distance = anchored
+                .field
+                .distance(hex)
+                .expect("a front hex must be reachable by the same field it was built from");
+            assert!(
+                distance <= expected_budget,
+                "front hex at distance {distance} exceeds the real budget {expected_budget}"
+            );
+            max_distance =
+                Some(max_distance.map_or(distance, |current: u32| current.max(distance)));
+        }
+        // The UPPER-BOUND check above (`distance <= expected_budget`) alone cannot catch a budget
+        // that is too SMALL -- a review found exactly that hole: mutating the budget computation to
+        // `hex_budget(...) / 2` still passed every assertion above, because `front` simply shrank
+        // to a smaller, still entirely-within-bounds set. h_house is open enough around the squad
+        // anchor that the wave genuinely reaches the full `expected_budget` distance, so the
+        // MAXIMUM distance among `front` hexes must equal it exactly, not merely be bounded by it --
+        // this is the assertion that actually pins the budget's own VALUE, not just its ceiling.
+        assert_eq!(
+            max_distance,
+            Some(expected_budget),
+            "front must reach exactly the real budget's own distance, not merely stay under it -- \
+             a too-small budget (e.g. hex_budget(...)/2) would still pass every <= check above"
+        );
+    }
+
+    /// M5.5a: [`GameScene::cursor_route_cost`] must agree with
+    /// [`crate::logic::movepoints::route_cost`] computed by hand from the same anchor movement
+    /// snapshot and the same cached [`PassField`]'s own hop count.
+    #[test]
+    fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let default_layers = scene.grid_overlay_layers();
+        assert!(
+            default_layers.path.len() >= 2,
+            "h_house's squad anchor must reach at least one hex away"
+        );
+        let target_center = default_layers.path[1];
+        let target_hex = grid
+            .world_to_hex(target_center[0], target_center[1])
+            .expect("a path centre must resolve back to a real hex");
+
+        scene.debug_set_cursor_hex(Some(target_hex));
+        let _ = scene.grid_overlay_layers();
+
+        let movement = scene
+            .overlay_anchor_movement()
+            .cloned()
+            .expect("h_house's squad anchor must resolve a movement snapshot");
+        let anchored = scene
+            .anchored_overlay
+            .as_ref()
+            .expect("anchor set after grid_overlay_layers");
+        let hexes = anchored
+            .field
+            .distance(target_hex)
+            .expect("the cursor's own hex must be reachable");
+        let expected = movepoints::route_cost(
+            hexes,
+            movement.mp_per_hex,
+            movement.turn_start_mp,
+            true,
+            movement.overloaded,
+        );
+
+        assert_eq!(scene.cursor_route_cost(), Some(expected));
+    }
+
+    /// M5.5a: with no cursor target at all, there is no route to price.
+    #[test]
+    fn cursor_route_cost_is_none_with_no_cursor_target() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let _ = scene.grid_overlay_layers();
+        scene.debug_set_cursor_hex(None);
+        assert_eq!(scene.cursor_route_cost(), None);
+    }
+
+    /// M5.4 review fix #4: `Tab` selects the first squad member from nothing, and a single-member
+    /// squad's cycle wraps straight back to itself (h_house's own squad is exactly one body,
+    /// `tests/logic_squad.rs`'s own corpus fact) -- [`multi_member_squads_tab_cycle_wraps_after_the_last_one`]
+    /// below repeats this on a level with more than one member.
+    #[test]
+    fn tab_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        assert_eq!(scene.selected(), None);
+        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        let first = scene.selected();
+        assert!(
+            first.is_some(),
+            "Tab with nothing selected must select the first squad slot"
+        );
+        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        assert_eq!(
+            scene.selected(),
+            first,
+            "a one-member squad's cycle must wrap back to itself"
+        );
+    }
+
+    /// [`tab_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]'s own doc:
+    /// the multi-member case. `crate::logic::squad`'s own module doc names TWO levels shipping
+    /// three `team == "player"` spawn-table rows each -- `prison` (whose three are documented,
+    /// measured zone-contention losers: only ONE of them actually places, so its OWN squad ends up
+    /// size 1, no good for this test) and `cybercenter`, whose three all place successfully
+    /// (measured here: `squad=3`), which is why this uses THAT level, not the one the module doc
+    /// leads with.
+    #[test]
+    fn multi_member_squads_tab_cycle_wraps_after_the_last_one() {
+        let Some(mut scene) = real_level("cybercenter") else {
+            return;
+        };
+        let member_count = scene.squad().len();
+        assert!(
+            member_count >= 2,
+            "cybercenter must ship a multi-member squad ({member_count} found)"
+        );
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let mut seen = Vec::new();
+        for _ in 0..member_count {
+            scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+            seen.push(scene.selected().expect("Tab must always land on a body"));
+        }
+        assert_eq!(
+            seen.len(),
+            seen.iter().collect::<BTreeSet<_>>().len(),
+            "one full cycle must visit {member_count} DISTINCT members, not repeat one: {seen:?}"
+        );
+        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        assert_eq!(
+            scene.selected(),
+            Some(seen[0]),
+            "one more Tab past the last member must wrap back to the first"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M5.6 -- turn order and vision, wired through the scene.
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_fresh_level_load_self_starts_the_players_turn() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(
+            scene.current_turn_side(),
+            Some(turn::Side::Player),
+            "`Self::load` must self-start turn 1 the same way the original's own first frame does"
+        );
+    }
+
+    #[test]
+    fn key_n_passes_the_turn_in_the_player_enemy_civilian_order() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Civilian));
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+    }
+
+    /// M5.6 review convention (`!repeat`, matching every other single-shot binding in
+    /// `Self::on_event`): an OS key-repeat event must not pass several turns for one held key.
+    #[test]
+    fn a_repeat_key_n_event_does_not_advance_the_turn() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let before = scene.current_turn_side();
+        scene.on_event(
+            UiEvent::Key {
+                code: KeyCode::KeyN,
+                state: UiElementState::Pressed,
+                repeat: true,
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.current_turn_side(),
+            before,
+            "a repeat event must not pass the turn"
+        );
+    }
+
+    #[test]
+    fn debug_end_turn_matches_key_n() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.debug_end_turn();
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+    }
+
+    /// [`GameScene::visible_bodies`]/[`GameScene::spectator_of`] wiring: a real squad body's own
+    /// `people.txt` sight stats resolve into a real [`vision::Spectator`], and the query itself
+    /// runs end to end (no panic, a real answer) against the level's own [`SealedGrid`] -- the
+    /// scene-level plumbing `logic::vision`'s own unit tests cannot see at all (they never touch a
+    /// real [`GameScene`]/[`PopulationPlacement`]).
+    #[test]
+    fn visible_bodies_resolves_for_a_real_squad_member() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .population_placements()
+            .iter()
+            .position(|placement| placement.team == squad::PLAYER_TEAM)
+            .expect("h_house names a player-team body");
+        assert!(
+            scene.population_placements()[index].sight.is_some(),
+            "a player-team person body must carry a load-time sight snapshot"
+        );
+        let visible = scene.visible_bodies(index);
+        assert!(
+            visible.is_some(),
+            "a body with a sight snapshot and a loaded grid must resolve a visibility answer"
         );
     }
 }

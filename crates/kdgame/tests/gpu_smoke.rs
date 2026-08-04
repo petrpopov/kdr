@@ -2,8 +2,10 @@ use kdgame::level::assets::{DecodedTexture, MipLevel};
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::effect_table::EffectDef;
 use kdgame::level::gpu::{
-    Floor, FloorVisibility, GpuLevel, GpuVertex, ParticleMaterial, PlacedParticles, PreparedLevel,
+    Floor, FloorVisibility, GpuLevel, GpuVertex, GridLayerMaterial, GridMaterials,
+    ParticleMaterial, PlacedParticles, PreparedLevel,
 };
+use kdgame::level::grid_pass::GridOverlayLayers;
 use kdgame::level::particles::ParticleSystem;
 use kdgame::level::shader::{BlendFactor, BlendMode, CullMode, MaterialState, UnmodeledDirectives};
 use skin_ui::scene::GpuFrame;
@@ -2111,5 +2113,71 @@ fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
         bare,
         "without the alpha test the very same sprites must be visible -- otherwise the assertion \
          above passes for the wrong reason"
+    );
+}
+
+/// M5.3 device gate: `GpuLevel::set_grid_overlay` + `render` actually build and submit the
+/// tactical hex overlay pass through a real `wgpu` device without a validation error, and
+/// `GpuLevel::grid_stats` reports the hex counts the pushed [`GridOverlayLayers`] describes.
+///
+/// Nothing before this test exercised `PreparedLevel::with_grid_materials`, the `merge` branch
+/// that carries `grid_materials` forward, `grid_layer_setup`, `GridPass::create`, or the
+/// buffer-growth path in `GridLayer::update` against a real device at all -- the grid_pass.rs unit
+/// tests are deliberately GPU-free (pure geometry), and the corpus test only checks that materials
+/// RESOLVE, not that a device accepts the pipelines/buffers built from them.
+#[test]
+fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let texture = DecodedTexture::new(2, 2, vec![255; 16]).unwrap();
+    let prepared = fixture()
+        .with_grid_materials(GridMaterials {
+            path: Some(GridLayerMaterial {
+                texture,
+                blend: BlendMode::Blend {
+                    source: BlendFactor::SrcAlpha,
+                    destination: BlendFactor::InvSrcAlpha,
+                },
+            }),
+            front: None,
+            joint: None,
+            land: None,
+        })
+        .unwrap();
+    let camera = test_camera(&prepared.bounds);
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+    let mut gpu = create_gpu(&device, &queue, &prepared, 64, 64, target.2);
+    assert_eq!(
+        gpu.grid_stats(),
+        [0, 0, 0, 0],
+        "nothing pushed yet -- every slot starts at zero hexes"
+    );
+    gpu.set_grid_overlay(GridOverlayLayers {
+        path: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        front: Vec::new(),
+        joint: Vec::new(),
+        land: Vec::new(),
+    });
+    let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_eq!(
+        gpu.grid_stats(),
+        [2, 0, 0, 0],
+        "path=2 hexes pushed and no other slot has a material to draw with"
+    );
+
+    // A second render call with nothing newly pushed must still succeed (and draw the same
+    // content) -- `GpuLevel::set_grid_overlay`'s own "caller sets, render uploads" contract means
+    // a frame that calls neither `set_grid_overlay` again nor toggles anything keeps drawing
+    // whatever was last pushed, not nothing.
+    let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_eq!(gpu.grid_stats(), [2, 0, 0, 0]);
+
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
     );
 }

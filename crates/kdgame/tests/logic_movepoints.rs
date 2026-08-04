@@ -1,0 +1,348 @@
+//! Headless real-data gate for `logic::unit_inv` / `logic::movepoints`: the shipped
+//! `Scripts/pol/unit_inv.txt` and the movement-point arithmetic built on it. Mirrors
+//! `logic_tables.rs`'s own style (same env override, same silent skip when the data volume is
+//! unavailable).
+
+use kdgame::logic::grid::Grid;
+use kdgame::logic::item_sets::ItemSets;
+use kdgame::logic::items::ItemTables;
+use kdgame::logic::movepoints::{self, Gait, Stance};
+use kdgame::logic::people::PeopleTables;
+use kdgame::logic::rng::Lehmer;
+use kdgame::logic::spawn::{load_spawn_table, Section};
+use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
+use kdgame::logic::unit_inv;
+use kdgame::shell::Assets;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+fn assets() -> Option<Assets> {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!("skip: KDR game dir unavailable ({})", base.display());
+        return None;
+    }
+    Some(Assets::new(base))
+}
+
+/// The task brief's own table, read straight off the shipped file's bytes independently of this
+/// port's own parser (`unit_inv.rs`'s own unit tests already exercise the parser against a
+/// synthetic fixture -- this test is the OTHER half: does the port's typed struct agree with the
+/// literal shipped file).
+#[test]
+fn the_eleven_known_keys_match_the_shipped_file_exactly() {
+    let Some(assets) = assets() else { return };
+    let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
+    let inv = load.inv;
+    assert_eq!(inv.hex_cost_factor1, 10.0);
+    assert_eq!(inv.hex_cost_factor2, 1.2);
+    assert_eq!(inv.hex_cost_factor3, 100.0);
+    assert_eq!(inv.hex_cost_run_factor, 1.31);
+    assert_eq!(inv.hex_cost_crouch_factor, 2.0);
+    assert_eq!(inv.turn_angle_for_1mp, 90.0);
+    assert_eq!(inv.mps_for_pose_change, 7);
+    assert_eq!(inv.max_weight_factor, 2.5);
+    assert_eq!(inv.mps_for_turn_strength_factor, 1.5);
+    assert_eq!(inv.mps_for_turn_weight_factor, 1.1);
+    assert_eq!(inv.movepoints_for_use, 3);
+}
+
+/// The file's OTHER 28 rows (accuracy/grenade/stat-cap constants, out of this milestone's scope) --
+/// pinned by name and count so a future session growing `UnitInv` sees exactly what shrinks out of
+/// this list, and a future data change to the file is visible here rather than silently absorbed.
+#[test]
+fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
+    let Some(assets) = assets() else { return };
+    let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
+    assert_eq!(
+        load.unrecognized,
+        [
+            "dexterity_max",
+            "strength+dexterity_max",
+            "strength+wisdom_max",
+            "strength+accuracy_max",
+            "accuracy+drive_max",
+            "accuracy_distance_factor",
+            "accuracy_common_factor",
+            "accuracy_unit_factor",
+            "accuracy_ammo_factor",
+            "accuracy_distance_power",
+            "accuracy_weapon_value",
+            "accuracy_weapon_factor",
+            "accuracy_sit_factor",
+            "snapshot_accuracy_factor",
+            "autoshot_accuracy_factor",
+            "accuracy_fall_factor",
+            "grenade_max_bounce",
+            "grenade_throw_factor1",
+            "grenade_throw_factor2",
+            "grenade_throw_factor3",
+            "grenade_throw_factor4",
+            "grenade_accuracy_factor",
+            "grenade_distance_factor",
+            "accuracy_min_scatter",
+            "accuracy_max_scatter",
+            "explosion_damage_base",
+            "blood",
+            "all_visible_when_moves_unlimited",
+        ],
+        "unit_inv.txt's non-movement rows changed shape -- update UnitInv's scope or this pin"
+    );
+    // 11 known + 28 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
+    assert_eq!(load.unrecognized.len(), 28);
+}
+
+/// Every `people.txt` row's [`movepoints::mp_per_hex`]/[`movepoints::turn_start_mp`] (STATS only --
+/// `strength`/`dexterity`, no carried weight at all, see
+/// [`every_placed_bodys_weight_and_mp_after_expanding_item_sets`] below for the corpus check that
+/// actually exercises weight) matches an EXACT, pinned distribution -- not just a sane range. An
+/// earlier revision of this test only checked `1..=12`/`>= 0`, which a genuine formula regression
+/// staying inside those bounds (e.g. an off-by-one in `hex_cost_factor2`) would have passed
+/// silently; a review flagged this as a real gap and independently re-derived the numbers below
+/// with its own `people.txt` parser before this test pinned them.
+#[test]
+fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
+    let Some(assets) = assets() else { return };
+    let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+
+    let mut mp_per_hex_histogram: BTreeMap<i32, usize> = BTreeMap::new();
+    let mut turn_start_mp_min = i32::MAX;
+    let mut turn_start_mp_max = i32::MIN;
+
+    for person in people.people.values() {
+        let per_hex =
+            movepoints::mp_per_hex(person.dexterity, Stance::SimpleStand, Gait::Walk, &load.inv);
+        *mp_per_hex_histogram.entry(per_hex).or_default() += 1;
+
+        let turn_mp = movepoints::turn_start_mp(person.strength, 0, 0.0, &load.inv);
+        assert!(
+            turn_mp >= 0,
+            "{}: turn_start_mp must never be negative, got {turn_mp}",
+            person.sys_name
+        );
+        turn_start_mp_min = turn_start_mp_min.min(turn_mp);
+        turn_start_mp_max = turn_start_mp_max.max(turn_mp);
+    }
+
+    assert_eq!(people.people.len(), 166);
+    eprintln!(
+        "mp_per_hex histogram over {} people.txt rows: {mp_per_hex_histogram:?}",
+        people.people.len()
+    );
+    eprintln!(
+        "turn_start_mp range (strength-only, no carried weight): {turn_start_mp_min}..={turn_start_mp_max}"
+    );
+
+    // Measured directly off the shipped file by this test AND independently re-derived by a
+    // reviewer's own separate `people.txt` parser -- both agree to the digit.
+    let expected: BTreeMap<i32, usize> = BTreeMap::from([
+        (2, 87),
+        (3, 5),
+        (4, 15),
+        (5, 6),
+        (6, 28),
+        (7, 8),
+        (8, 11),
+        (9, 1),
+        (10, 2),
+        (12, 3),
+    ]);
+    assert_eq!(
+        mp_per_hex_histogram, expected,
+        "mp_per_hex distribution over people.txt drifted from the pinned corpus measurement"
+    );
+    assert_eq!(turn_start_mp_min, 0);
+    assert_eq!(turn_start_mp_max, 180);
+}
+
+/// Every `Section::People` body [`kdgame::logic::spawn_runtime::populate_into`] places across the
+/// whole shipped corpus (31 maps, BOTH spawn passes a level load actually runs --
+/// `level::scene::load_population`'s own "sentinel pass (`phase == -1`) then the caller's own
+/// phase (`0` by default)" shape, mirrored here rather than invented), run through
+/// [`movepoints::character_movement`] with REAL carried weight -- the corpus gate a review found
+/// missing entirely: the pre-fix version of this file only ever called `turn_start_mp` with
+/// `carried_weight = 0.0`, so a regression in the weight-expansion path
+/// (`character_movement`'s own doc: equipment cells are `item_sets.txt` KEYS, not bare `sys_name`s)
+/// could not have been caught here even in principle.
+///
+/// Also pins [`movepoints::CharacterMovement::unweighed_items`]'s categories corpus-wide: after
+/// going through [`kdgame::logic::inventory::fill`] instead of a direct
+/// [`ItemTables::kind_of`] lookup, only `ammo(...)` (no `weight` column on `ammunition.txt` at
+/// all), `key(...)` and `money(...)` should remain -- a `weapon(...)`/`armor(...)`/... category
+/// reappearing here would mean the expansion regressed back to losing real items.
+#[test]
+fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
+    let Some(assets) = assets() else { return };
+    let unit_inv = unit_inv::load(&assets)
+        .expect("unit_inv.txt must parse")
+        .inv;
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+    let item_tables = ItemTables::load(&assets).expect("item tables must parse");
+    let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");
+
+    let levels = shipped_levels(&assets);
+    assert_eq!(levels.len(), SHIPPED_LEVELS);
+
+    let mut mp_per_hex_histogram: BTreeMap<i32, usize> = BTreeMap::new();
+    let mut turn_start_mp_min = i32::MAX;
+    let mut turn_start_mp_max = i32::MIN;
+    let mut overloaded_count = 0usize;
+    let mut bodies_with_unweighed_items = 0usize;
+    let mut unweighed_category_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut total_bodies = 0usize;
+    let mut worst_weight: (f32, String) = (0.0, String::new());
+
+    for level in &levels {
+        let table = load_spawn_table(&assets, level)
+            .unwrap_or_else(|error| panic!("{level}: spawn table must parse: {error}"));
+        let grid_bytes = assets
+            .grid_bytes(level)
+            .unwrap_or_else(|error| panic!("{level}.grid must be readable: {error}"));
+        let grid = Grid::parse(level, &grid_bytes)
+            .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+
+        // Same shared-`Occupancy`, two-pass shape `level::scene::load_population` runs by default
+        // (sentinel `-1` pass, then the caller's own phase -- `0` with no `-phase` flag).
+        let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
+            accumulator.wrapping_mul(31).wrapping_add(u32::from(byte))
+        });
+        let mut rng = Lehmer::new(seed);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        let phase0 = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
+
+        for body in initial.placed.iter().chain(phase0.placed.iter()) {
+            if body.section != Section::People {
+                continue;
+            }
+            total_bodies += 1;
+            let movement = movepoints::character_movement(
+                body,
+                &people,
+                &item_tables,
+                &item_sets,
+                &unit_inv,
+                Stance::SimpleStand,
+                Gait::Walk,
+                0,
+            )
+            .unwrap_or_else(|| {
+                panic!(
+                    "{level}: {:?} is a Section::People body but does not resolve against \
+                     people.txt -- populate_into's own person_is_known check should have refused it",
+                    body.person
+                )
+            });
+
+            *mp_per_hex_histogram.entry(movement.mp_per_hex).or_default() += 1;
+            turn_start_mp_min = turn_start_mp_min.min(movement.turn_start_mp);
+            turn_start_mp_max = turn_start_mp_max.max(movement.turn_start_mp);
+            if movement.overloaded {
+                overloaded_count += 1;
+            }
+            if !movement.unweighed_items.is_empty() {
+                bodies_with_unweighed_items += 1;
+            }
+            for item in &movement.unweighed_items {
+                let category = item.split('(').next().unwrap_or(item).to_owned();
+                *unweighed_category_counts.entry(category).or_default() += 1;
+            }
+            if movement.carried_weight > worst_weight.0 {
+                worst_weight = (movement.carried_weight, format!("{level}/{}", body.person));
+            }
+        }
+    }
+
+    eprintln!(
+        "corpus (both spawn passes, {} maps): {total_bodies} Section::People bodies, \
+         mp_per_hex={mp_per_hex_histogram:?}, turn_start_mp range \
+         {turn_start_mp_min}..={turn_start_mp_max}, overloaded={overloaded_count}, \
+         bodies_with_unweighed_items={bodies_with_unweighed_items}, \
+         unweighed_categories={unweighed_category_counts:?}, heaviest={worst_weight:?}",
+        levels.len()
+    );
+
+    // Every category left in `unweighed_items` after going through `inventory::fill` must be one
+    // this port cannot possibly attach a weight to (no `weight` column, or not a physical object at
+    // all) -- NOT a weapon/armor/equipment/grenade name that the expansion failed to reach.
+    for category in unweighed_category_counts.keys() {
+        assert!(
+            ["ammo", "key", "money"].contains(&category.as_str()),
+            "unexpected unweighed category {category:?} -- a real item table entry may be \
+             leaking through unweighed again"
+        );
+    }
+
+    // Measured directly by this test after the `inventory::fill` fix -- pinned so a regression
+    // back to the pre-fix `ItemTables::kind_of`-on-the-cell-name-directly approach (which left
+    // whole weapons/armour pieces unweighed) fails loudly here, not just in a code review.
+    assert_eq!(total_bodies, 735);
+    assert_eq!(
+        overloaded_count, 1,
+        "exactly one shipped body is over its own max_weight"
+    );
+    assert_eq!(
+        unweighed_category_counts,
+        BTreeMap::from([
+            ("ammo".to_owned(), 1405),
+            ("key".to_owned(), 12),
+            ("money".to_owned(), 137),
+        ])
+    );
+    assert_eq!(turn_start_mp_min, 0);
+    assert_eq!(turn_start_mp_max, 150);
+    let expected_mp_per_hex: BTreeMap<i32, usize> = BTreeMap::from([
+        (2, 294),
+        (3, 7),
+        (4, 121),
+        (5, 7),
+        (6, 231),
+        (7, 43),
+        (8, 25),
+        (9, 1),
+        (10, 3),
+        (12, 3),
+    ]);
+    assert_eq!(mp_per_hex_histogram, expected_mp_per_hex);
+    // `energy/spacemarine`: the review's own worked worst case (weight 0.00 under the pre-fix
+    // bug, 43.20 with real item weight) -- pinned by name AND value so both the WHICH body and
+    // the WEIGHT itself are regression-checked.
+    assert_eq!(worst_weight.1, "energy/spacemarine");
+    assert!(
+        (worst_weight.0 - 43.2).abs() < 1e-3,
+        "expected energy/spacemarine's carried_weight to be 43.2, got {}",
+        worst_weight.0
+    );
+}
+
+const SHIPPED_LEVELS: usize = 31;
+
+/// Every level a `Scripts/Spawn/<name>.txt` ships for -- mirrors `tests/logic_spawn_runtime.rs`'s
+/// own `shipped_levels`, duplicated here (each corpus test file keeps its own copy, matching this
+/// crate's own convention of not sharing helpers across integration test binaries) rather than
+/// imported, since integration test binaries cannot import from one another.
+fn shipped_levels(assets: &Assets) -> Vec<String> {
+    let models = assets.base.join("Data_unpacked/kdr_maps/Models");
+    let mut names: Vec<String> = std::fs::read_dir(&models)
+        .expect("read Models")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
+                .then(|| path.file_stem()?.to_str().map(str::to_owned))
+                .flatten()
+        })
+        .collect();
+    names.sort();
+    names
+}

@@ -29,6 +29,12 @@
 //! `DynamicManeuverability` appearing twice (once after `HeightObjName`, once after `ManObjName`)
 //! and `SubjName` five times.
 //!
+//! **The `width*height` hexes are in X-MAJOR order, not row-major**: file index `n` is
+//! `x * height + y` (all of column 0, top to bottom, then all of column 1, …), NOT `y * width + x`.
+//! See [`Grid::index`] for the measurement this rests on. Topology (which hex neighbours which,
+//! what an edge cost means, hex↔world conversion) lives in [`super::hex`], deliberately kept out of
+//! this reader.
+//!
 //! **The trailing number of a hex is an index into the property blocks, and `-1` means "none".**
 //! No hex on any map references an index at or above `PropsNum`. Three maps (`h_house`, `reactor`,
 //! `science`) contain no `-1` at all and instead point their empty space at index 0 — which is
@@ -55,8 +61,14 @@ pub const SUBJECT_SLOTS: usize = 5;
 pub struct Hex {
     /// Hex centre in world space, the same space level geometry uses.
     pub center: [f32; 3],
-    /// Movement cost across each of the six edges. The corpus uses `100` for "normal" and larger
-    /// values for harder going; nothing here interprets them, that is M5's job.
+    /// Movement cost across each of the six edges, `0..=100`. **`0` is free passage, `100` is a
+    /// wall** — measured from the disassembly (`sub_55C3F0`/`sub_55AC80`, a *signed*
+    /// `cmp …, 50h; jge reject`, i.e. an edge is blocked once its cost reaches decimal 80) and from
+    /// the corpus itself (spawn-zone hexes cluster at `0`; every map's outer rim is solid `100`).
+    /// This module only carries the raw numbers; [`super::hex`] is where they get interpreted
+    /// (two DIFFERENT thresholds apply, at two different times — see its module doc). An earlier
+    /// version of this comment, and of `docs/inventory-game-data.md`, claimed the opposite
+    /// (`100` = "normal") — that was backwards.
     pub costs: [i32; EDGES],
     /// Index into [`Grid::properties`], or `None` for the `-1` ("no properties") marker.
     pub property: Option<usize>,
@@ -165,10 +177,37 @@ impl Grid {
         .parse()
     }
 
-    /// Hex at grid coordinates, in the file's own row-major order.
+    /// File index of grid coordinates `(x, y)`, or `None` when either is out of range.
+    ///
+    /// **The file is X-MAJOR, not row-major**: `n = x * height + y`. Measured directly, not
+    /// assumed — on `h_house.grid` (`Size:57 77`), file record 77 (`{(1.0 0.0 …`) starts a new
+    /// column right after record 76 (`{(0.0 65.8 …`, the LAST hex of column 0), which only makes
+    /// sense if the 77 (`= height`) records of one column all come before the next column starts.
+    /// A previous version of this method (and its doc comment) assumed row-major `y*width+x` and
+    /// was silently wrong on every grid where `width != height`; see the test below for the
+    /// specific 57×77 case and `logic_hex.rs` for the corpus-wide check.
+    ///
+    /// (The ORIGINAL keeps its in-memory copy laid out differently, `index = x + y*width`
+    /// — `sub_532750` — but that only matters to a hypothetical byte-exact replay of the loader's
+    /// own memory, not to this file format, which is all this reader ever sees.)
+    #[must_use]
+    pub fn index(&self, x: usize, y: usize) -> Option<usize> {
+        (x < self.width && y < self.height).then(|| x * self.height + y)
+    }
+
+    /// Hex at grid coordinates `(x, y)` — see [`Self::index`] for the file's ordering.
     #[must_use]
     pub fn hex(&self, x: usize, y: usize) -> Option<&Hex> {
-        (x < self.width && y < self.height).then(|| &self.hexes[y * self.width + x])
+        self.index(x, y).map(|at| &self.hexes[at])
+    }
+
+    /// Inverse of [`Self::index`]: the grid coordinates of file index `n`. `None` when `n` is past
+    /// the end of [`Self::hexes`] (or, defensively, when `height` is `0` — never shipped, since
+    /// `hexes.len() == width * height` would then be `0` too and no valid `n` could reach here).
+    #[must_use]
+    pub fn coords(&self, index: usize) -> Option<(usize, usize)> {
+        (self.height != 0 && index < self.hexes.len())
+            .then(|| (index / self.height, index % self.height))
     }
 
     /// Property block a hex points at, if any.
@@ -177,7 +216,10 @@ impl Grid {
         hex.property.map(|index| &self.properties[index])
     }
 
-    /// Named spawn zones → the hexes belonging to each, in grid order.
+    /// Named spawn zones → the hexes belonging to each, as [`Self::hexes`] FILE INDICES (in file
+    /// order, not sorted by anything spatial). Use [`Self::coords`] on a returned index to recover
+    /// its `(x, y)` — this method's own contract is unchanged by the `Self::hex`/`Self::index`
+    /// x-major fix, since it never went through row/column math in the first place.
     ///
     /// A zone name can be carried by SEVERAL property blocks (`h_house` has two `player` blocks),
     /// so this collects by name rather than assuming one block per zone.

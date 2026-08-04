@@ -32,6 +32,7 @@
 //! that way (a debug `-level` jump included), and that is what tells the two cases apart, not the
 //! level's name.
 
+use super::cursor_manager::TargetSide;
 use super::grid::Grid;
 use super::spawn::Section;
 use super::spawn_runtime::{Occupancy, PlacedCharacter};
@@ -39,6 +40,42 @@ use super::spawn_runtime::{Occupancy, PlacedCharacter};
 /// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
 /// faction constant `4`).
 pub const PLAYER_TEAM: &str = "player";
+
+/// M5.4: whether a body on `team` can be SELECTED by the tactical cursor -- `sub_56ED30`'s cursor
+/// choice and `SelectCursorMgr::test` (`level/scene.rs`'s task brief) each independently gate this
+/// on `team == 4` (i.e. `team == `[`PLAYER_TEAM`]); `possess_any` is the M5.4 debug flag
+/// (`-possess-any` / live `KeyP`, `crate::core::cli::LaunchOptions::possess_any`) the
+/// 2026-08-01 overlapping-characters investigation asked for, and is EXACTLY what removes both of
+/// those checks at once -- there is deliberately only one place this predicate lives, so a review
+/// can see the whole gate in one function rather than trusting two call sites to agree by hand.
+///
+/// `sub_56B0E0` (the actual selection setter) is itself team-agnostic -- it does the same work for
+/// any body regardless of team (task brief) -- so this predicate is a GATE a caller checks before
+/// calling that setter, not a change to what the setter itself does.
+#[must_use]
+pub fn can_select(team: &str, possess_any: bool) -> bool {
+    possess_any || team == PLAYER_TEAM
+}
+
+/// M5.4: the coarse [`TargetSide`] a raw spawn-table `team` string resolves to --
+/// `crate::logic::cursor_manager::choose_cursor_manager`'s chain branches on this. Lives HERE,
+/// beside [`can_select`] (the other half of the same "what does this team string mean" question),
+/// rather than in `level::scene` where an earlier revision kept it -- `crate::logic::cursor_manager`'s
+/// own module doc promises "a future session that recovers a real side table only has to change
+/// ONE call site"; that promise only holds if team-string resolution has exactly one home, and this
+/// is it.
+///
+/// Always [`TargetSide::Player`] or [`TargetSide::Other`], never [`TargetSide::Enemy`] -- see
+/// `crate::logic::cursor_manager`'s own module doc for why (no team-string -> side-integer table
+/// has been recovered anywhere in this crate's corpus).
+#[must_use]
+pub fn side_of(team: &str) -> TargetSide {
+    if team == PLAYER_TEAM {
+        TargetSide::Player
+    } else {
+        TargetSide::Other
+    }
+}
 
 /// Everything about one squad member this port carries across a level transition. Deliberately
 /// smaller than [`PlacedCharacter`]: `section` is always [`Section::People`] (see [`Squad::form`]'s
@@ -293,6 +330,65 @@ mod tests {
             Section::People
         )));
         assert!(!Squad::is_member(&placed("hero", "", Section::People)));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // can_select -- M5.4's selection gate, the direct user requirement this is a regression test
+    // for: a non-player body must not be selectable by default, and MUST become selectable the
+    // moment the debug flag is on.
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_non_player_team_cannot_be_selected_by_default() {
+        for team in ["enemy", "civilian", "specops", "mercenaries", ""] {
+            assert!(
+                !can_select(team, false),
+                "{team:?} must not be selectable without possess_any"
+            );
+        }
+    }
+
+    #[test]
+    fn possess_any_makes_every_team_selectable() {
+        for team in [
+            "enemy",
+            "civilian",
+            "specops",
+            "mercenaries",
+            "",
+            PLAYER_TEAM,
+        ] {
+            assert!(
+                can_select(team, true),
+                "{team:?} must be selectable under possess_any"
+            );
+        }
+    }
+
+    #[test]
+    fn the_player_team_is_always_selectable_regardless_of_the_flag() {
+        assert!(can_select(PLAYER_TEAM, false));
+        assert!(can_select(PLAYER_TEAM, true));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // side_of
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn side_of_the_player_team_is_player() {
+        assert_eq!(side_of(PLAYER_TEAM), TargetSide::Player);
+    }
+
+    #[test]
+    fn side_of_every_other_team_is_other_never_enemy() {
+        for team in ["enemy", "civilian", "specops", "mercenaries", ""] {
+            assert_eq!(
+                side_of(team),
+                TargetSide::Other,
+                "{team:?} must resolve to Other, not Enemy -- no side table is recovered yet"
+            );
+        }
     }
 
     #[test]

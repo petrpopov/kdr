@@ -40,6 +40,29 @@ pub struct LaunchOptions {
     /// `PhaseAct`) are M9 work (see `docs/roadmap.md`). `u32` because nothing in the shipped data
     /// bounds a phase number the way a crossing-point slot is bounded, so no range is enforced.
     pub phase: Option<u32>,
+    /// `-possess-any` — the M5.4 debug flag the 2026-08-01 overlapping-characters investigation
+    /// asked for: lets the tactical cursor select ANY placed body (`team != "player"` included),
+    /// not just squad members. NOT a flag of the original — `sub_56ED30`/`SelectCursorMgr::test`
+    /// gate selection on `team == 4` (PLAYER) unconditionally; this flag is exactly what removes
+    /// those two checks (`crate::logic::squad::can_select`'s own doc). Also toggleable live with
+    /// `KeyP` (`level::scene::GameScene::on_event`), so a session does not have to restart with
+    /// the flag just to inspect one more body — this only sets the STARTING state.
+    pub possess_any: bool,
+    /// `-give <sys_name>` -- deferred out of M4 into M5.7. Names an item `sys_name` (a
+    /// `weapons.txt`/`grenades.txt`/`equipment.txt` row, e.g. `mag31`), NOT an `item_sets.txt`
+    /// set name -- unlike a spawn table's `hands` cell, this is the bare item the population
+    /// resolver itself already knows how to look up directly
+    /// (`crate::logic::hold::resolve`'s own doc explains the difference).
+    ///
+    /// NOT a flag of the original — kdgame.exe has nothing like it. It exists so every one of
+    /// the 49 shipped weapon models can be toured in a single launch instead of hunted for one
+    /// campaign level at a time: every body a level ALREADY arms gets this item in its hands
+    /// instead of whatever its spawn table named, so a level with a variety of armed NPCs
+    /// becomes a gallery of one weapon. Bodies with empty hands are left alone — see
+    /// `crate::level::scene::DebugOptions::give`'s own doc for exactly which bodies that is and
+    /// why. An unresolvable name is diagnosed (not silently ignored) and the level loads with
+    /// every body's original weapon, same as if the flag had not been given at all.
+    pub give: Option<String>,
 }
 
 impl LaunchOptions {
@@ -68,6 +91,8 @@ impl LaunchOptions {
                 "-pose" => o.pose = take_value(&mut i).as_deref().and_then(parse_pose),
                 "-entry" => o.entry = take_value(&mut i).as_deref().and_then(parse_entry),
                 "-phase" => o.phase = take_value(&mut i).as_deref().and_then(parse_phase),
+                "-possess-any" => o.possess_any = true,
+                "-give" => o.give = take_value(&mut i),
                 _ => {}
             }
             i += 1;
@@ -131,6 +156,7 @@ mod tests {
         assert_eq!(o.config, None);
         assert_eq!(o.entry, None);
         assert_eq!(o.phase, None);
+        assert_eq!(o.give, None);
     }
     #[test]
     fn native_flags() {
@@ -161,6 +187,13 @@ mod tests {
     fn unknown_flags_ignored() {
         let o = parse(&["-nointro", "--weird", "junk"]);
         assert!(o.no_intro);
+    }
+
+    #[test]
+    fn possess_any_defaults_off_and_is_a_bare_presence_flag() {
+        assert!(!parse(&[]).possess_any);
+        assert!(parse(&["-possess-any"]).possess_any);
+        assert!(parse(&["-level", "h_house", "-possess-any"]).possess_any);
     }
 
     #[test]
@@ -230,6 +263,16 @@ mod tests {
             assert_eq!(parse(&["-phase", spec]).phase, None, "{spec:?}");
         }
         assert_eq!(parse(&["-phase"]).phase, None);
+    }
+
+    #[test]
+    fn give_takes_a_value() {
+        assert_eq!(parse(&["-give", "mag31"]).give.as_deref(), Some("mag31"));
+    }
+
+    #[test]
+    fn give_without_a_value_is_none() {
+        assert_eq!(parse(&["-give"]).give, None);
     }
 
     #[test]

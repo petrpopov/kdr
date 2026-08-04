@@ -9,14 +9,36 @@
 //!
 //! Usage:
 //!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
-//!       [width height] [all|ground] [gamma]
+//!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] \
+//!       [give=SYS_NAME]
+//!
+//! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
+//! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
+//! never drives `on_event`'s `KeyG`. A dedicated `shoot_grid` example used to carry this instead;
+//! it was ~85% identical to this file (device setup, readback, PNG encode, pose parsing), so a
+//! review folded it into one optional flag here rather than keeping two near-duplicate examples.
+//!
+//! `select=HEX`/`cursor=HEX`/`possess` are M5.4's own debug-capture hooks
+//! (`GameScene::debug_select_by_hex`/`debug_set_cursor_hex`/`set_possess_any`) -- there is no
+//! window here to click through, so this is how a reproducible screenshot of "a body selected,
+//! its move zone drawn" gets made at all. `select=HEX` selects whoever stands on that hex (subject
+//! to `crate::logic::squad::can_select` unless `possess` is also given); `cursor=HEX` pins the
+//! `path` layer's route target the way a hovering mouse would. Either implies `grid` (there is no
+//! point selecting a body without also asking to see the overlay it drives).
+//!
+//! `give=SYS_NAME` is M5.7's own debug flag (`crate::core::cli::LaunchOptions::give`/
+//! `crate::level::scene::DebugOptions::give`) -- puts the named item in the hands of every body
+//! this level already arms, so a screenshot can show off any one of the 49 shipped weapon models
+//! without hunting for a campaign level that happens to carry it.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
-use kdgame::level::scene::GameScene;
+use kdgame::level::grid_pass::GridOverlayLayers;
+use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::logic::squad;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
@@ -47,6 +69,7 @@ fn render(
     gamma: f32,
     width: u32,
     height: u32,
+    grid_overlay: Option<&GridOverlayLayers>,
 ) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shoot-color"),
@@ -76,6 +99,12 @@ fn render(
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
+    // Pushed once, before the first `render` call: `GpuLevel::set_grid_overlay`'s own doc --
+    // `render` uploads/consumes it on its NEXT call and the pass keeps drawing it on every call
+    // after that, so there is nothing to repeat here per frame.
+    if let Some(overlay) = grid_overlay {
+        gpu.set_grid_overlay(overlay.clone());
+    }
     for (index, clock) in clocks.iter().enumerate() {
         if index > 0 {
             queue.submit([encoder.finish()]);
@@ -152,6 +181,24 @@ fn main() {
     // The final clock value. Particles animate, so the same pose at two clocks is two different
     // frames; a measurement has to know how much of its number is that.
     let clock: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+    // Remaining tokens can appear in any order/combination -- see this file's own module doc for
+    // what each means.
+    let rest: Vec<String> = args.collect();
+    let possess_any = rest.iter().any(|token| token == "possess");
+    let select_hex: Option<usize> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("select="))
+        .and_then(|value| value.parse().ok());
+    let cursor_hex: Option<usize> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("cursor="))
+        .and_then(|value| value.parse().ok());
+    let give: Option<String> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("give="))
+        .map(str::to_owned);
+    let show_grid =
+        rest.iter().any(|token| token == "grid") || select_hex.is_some() || cursor_hex.is_some();
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
     assert_eq!(parts.len(), 5, "pose is x,y,z,yawDeg,pitchDeg");
 
@@ -159,10 +206,63 @@ fn main() {
         std::env::var("KDR_GAME_DIR")
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
-    let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
-    let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    // `load_debug` rather than `load_from_bytes` + a separate `set_possess_any` call: `give`
+    // (M5.7) has to reach `load_population` itself (`DebugOptions::give`'s own doc), which only
+    // this entry point does -- and it folds `possess` in too, one fewer divergence from a real
+    // `-possess-any`/`-give` session to keep in sync by hand.
+    let mut scene = GameScene::load_debug(
+        assets,
+        &level,
+        &DebugOptions {
+            possess_any,
+            give,
+            ..DebugOptions::default()
+        },
+    )
+    .expect("load");
+    if let Some(hex) = select_hex {
+        let selected = scene.debug_select_by_hex(hex);
+        eprintln!(
+            "select=hex {hex}: {}",
+            if selected {
+                "selected"
+            } else {
+                "nobody there, or the possession gate refused it (try `possess`)"
+            }
+        );
+    }
+    if let Some(hex) = cursor_hex {
+        scene.debug_set_cursor_hex(Some(hex));
+    }
+    if select_hex.is_none() {
+        // A discovery aid, not required output -- `select=HEX` needs SOME hex to name, and this
+        // is the cheapest way to find one that actually has a body on it without a window to
+        // click through.
+        if let Some(first_player) = scene
+            .population_placements()
+            .iter()
+            .find(|placement| placement.team == squad::PLAYER_TEAM)
+        {
+            eprintln!(
+                "hint: population has {} bodies; first team=player one stands on hex {} \
+                 (try `select={}`)",
+                scene.population_placements().len(),
+                first_player.hex,
+                first_player.hex,
+            );
+        }
+    }
+    let grid_overlay = show_grid.then(|| scene.grid_overlay_layers());
+    if let Some(overlay) = &grid_overlay {
+        eprintln!(
+            "grid overlay: path={} front={} joint={} land={}",
+            overlay.path.len(),
+            overlay.front.len(),
+            overlay.joint.len(),
+            overlay.land.len()
+        );
+    }
     let prepared = scene.prepared();
     let camera = Camera::from_pose(
         &prepared.bounds,
@@ -180,7 +280,16 @@ fn main() {
         clocks.push(clock);
     }
     let pixels = render(
-        &device, &queue, prepared, &camera, floors, &clocks, gamma, width, height,
+        &device,
+        &queue,
+        prepared,
+        &camera,
+        floors,
+        &clocks,
+        gamma,
+        width,
+        height,
+        grid_overlay.as_ref(),
     );
 
     let file = std::fs::File::create(&out).expect("create png");

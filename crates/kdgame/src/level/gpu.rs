@@ -6,9 +6,12 @@
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
+use super::grid_pass::{
+    GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_FRONT, SLOT_JOINT, SLOT_LAND,
+    SLOT_PATH,
+};
 use super::halo::HaloInstance;
 use super::halo_pass::{HaloPass, HaloPassSetup};
-use super::occlusion::OcclusionGeometry;
 use super::particle_pass::{
     ParticleMaterialSetup, ParticlePass, ParticlePassSetup, ParticleSimulation,
 };
@@ -22,8 +25,10 @@ use super::skin_pass::{
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
+use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
+use crate::model::species::Action;
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -331,6 +336,11 @@ pub struct PreparedLevel {
     /// not resolve -- a level then renders its population with no shadows rather than failing to
     /// load.
     pub shadow_material: Option<Arc<ShadowMaterial>>,
+    /// M5.3: the level's four tactical hex overlay materials (`level/grid_pass.rs`). Engine-wide
+    /// content (`Shaders.sys/effects.shader`), not level-placed, so unlike [`Self::halo_material`]
+    /// this is never empty for a level that loaded at all -- but any INDIVIDUAL layer inside it can
+    /// still be `None` if that one material or texture failed to resolve.
+    pub grid_materials: Arc<GridMaterials>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -338,6 +348,57 @@ pub struct PreparedLevel {
 pub struct HaloMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
+}
+
+/// One of the four tactical hex overlay materials (M5.3): `joint_grid`/`path_grid`/`land_grid`/
+/// `front_grid`, all defined in the SAME `Shaders.sys/effects.shader` as [`HaloMaterial`] and
+/// [`ParticleMaterial`] (`level/grid_pass.rs`'s own module doc). Every shipped one is `blendfunc
+/// blend` with no `rgbGen`, so `blend` is the only field this reduces to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GridLayerMaterial {
+    pub texture: DecodedTexture,
+    pub blend: BlendMode,
+}
+
+/// A level's whole tactical hex overlay material set (M5.3) -- one slot per layer, `None` when
+/// that layer's material or texture did not resolve (the level still renders, just without that
+/// one layer, the same tolerant contract [`HaloMaterial`]/[`ParticleMaterial`] already have).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GridMaterials {
+    pub path: Option<GridLayerMaterial>,
+    pub front: Option<GridLayerMaterial>,
+    pub joint: Option<GridLayerMaterial>,
+    pub land: Option<GridLayerMaterial>,
+}
+
+impl GridMaterials {
+    #[must_use]
+    fn is_empty(&self) -> bool {
+        self.path.is_none() && self.front.is_none() && self.joint.is_none() && self.land.is_none()
+    }
+
+    /// The four layers in [`super::grid_pass`]'s own SLOT order (`SLOT_PATH`, `SLOT_FRONT`,
+    /// `SLOT_JOINT`, `SLOT_LAND`), paired with each layer's shader name -- the ONE place slot-index
+    /// <-> field correspondence is written down for the MATERIAL side, mirroring
+    /// [`GridOverlayLayers::slots`] on the content side. `GpuLevel::create` goes through this
+    /// instead of hand-writing `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` four times --
+    /// review found that repetition (this method, `GpuLevel::create`'s old body, and
+    /// `GridPass::update`'s own array literal) was three UNENFORCED copies of the same mapping,
+    /// where transposing two lines in any one of them would silently draw `front`'s texture on
+    /// `path`'s hexes with no test failing.
+    fn slots(&self) -> [(&Option<GridLayerMaterial>, &'static str); 4] {
+        let mut slots: [(&Option<GridLayerMaterial>, &'static str); 4] = [
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+            (&self.path, "path_grid"),
+        ];
+        slots[SLOT_PATH] = (&self.path, "path_grid");
+        slots[SLOT_FRONT] = (&self.front, "front_grid");
+        slots[SLOT_JOINT] = (&self.joint, "joint_grid");
+        slots[SLOT_LAND] = (&self.land, "land_grid");
+        slots
+    }
 }
 
 /// The shipped `person_complex_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
@@ -445,6 +506,18 @@ pub struct PlacedCharacterInstance {
     /// whose `Lazy` cell is blank in the data); unlike [`Self::clip_pool`] this is never validated
     /// non-empty, since a body that never fidgets is still a fully playable body.
     pub lazy_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c: this body's `(SimpleStand, class, Walk)` cell -- what a live walker (`crate::level::
+    /// scene::GameScene`'s `ActiveMovement`) switches into while this body is actually walking a
+    /// route (`crate::level::skin_pass::Instance::request_action`). May be empty, same "never
+    /// silently invented, just never entered" contract as [`Self::lazy_clip_pool`] -- see
+    /// `crate::level::skin_pass::IdleInstanceSetup::walk_pool`'s own doc for why an empty pool here
+    /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
+    /// refuses to start a walk without a non-empty one).
+    pub walk_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
+    /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
+    /// contract as [`Self::walk_clip_pool`].
+    pub turn_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
@@ -774,6 +847,7 @@ impl PreparedLevel {
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
             shadow_material: None,
+            grid_materials: Arc::new(GridMaterials::default()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -888,6 +962,7 @@ impl PreparedLevel {
             character_kinds: Arc::from(Vec::new()),
             characters: Arc::from(Vec::new()),
             shadow_material: None,
+            grid_materials: Arc::new(GridMaterials::default()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -1020,6 +1095,28 @@ impl PreparedLevel {
         self
     }
 
+    /// Attach the level's four tactical hex overlay materials (M5.3, `level/grid_pass.rs`).
+    /// Engine-wide content resolved once per level load, so -- unlike halos/particles/the
+    /// population -- there is no placement list alongside it here; [`GpuLevel::update_grid_overlay`]
+    /// is what supplies the actual hex lists to draw, every frame, from outside [`PreparedLevel`].
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] if any resolved layer's texture buffer and dimensions disagree.
+    pub fn with_grid_materials(mut self, materials: GridMaterials) -> Result<Self, GpuError> {
+        for (label, layer) in [
+            ("path", &materials.path),
+            ("front", &materials.front),
+            ("joint", &materials.joint),
+            ("land", &materials.land),
+        ] {
+            if let Some(layer) = layer {
+                validate_texture(&format!("__kdr_grid_{label}__"), &layer.texture)?;
+            }
+        }
+        self.grid_materials = Arc::new(materials);
+        Ok(self)
+    }
+
     /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
     /// textures by their already-normalized key and remapping every texture reference in `other`'s
     /// draws into the combined index space. Level assembly uses this to combine materials that take
@@ -1109,6 +1206,12 @@ impl PreparedLevel {
         // data to combine, only a single material to keep.
         if self.shadow_material.is_none() && other.shadow_material.is_some() {
             self.shadow_material = other.shadow_material;
+        }
+        // The grid overlay materials are engine-wide, same reasoning as the shadow material above:
+        // whichever half already resolved them wins, since level assembly attaches them once
+        // (`level/scene.rs`'s own load function), so in practice at most one side ever carries any.
+        if self.grid_materials.is_empty() && !other.grid_materials.is_empty() {
+            self.grid_materials = other.grid_materials;
         }
         self.validate()?;
         Ok(self)
@@ -1924,10 +2027,61 @@ pub(crate) enum PipelineBlend {
 /// Takes the level's OPAQUE geometry only, in world space. Excluded, each for its own reason:
 /// - transparent and additive draws, because a glowing lamp quad is exactly what a halo is mounted
 ///   on and must not block it (this is the port's reading of the original's unresolved trace mask;
-///   see `occlusion.rs` and `oracle/KNOWN_DIVERGENCES.md`);
+///   see `logic::world_trace` and `oracle/KNOWN_DIVERGENCES.md`);
 /// - `surfaceparam nonsolid`, the shipped flag for geometry that takes part in no collision;
-/// - the skybox, which follows the camera and would occlude everything.
-fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
+/// - the skybox, which follows the camera and would occlude everything;
+/// - every `general/basis` face tagged floor index `> 1` -- floor index `2` means "this level's
+///   own roof cap", not a genuine second story ([`gameplay_trace_geometry`]'s own doc has the
+///   corpus fact this rests on, and shares this exact exclusion for the same reason):
+///   `sub_41DB40` tags such a face with flag bit 4, and `sub_425B50` skips a triangle whenever
+///   `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which contains 4. Measured on
+///   `h_house`: without this, 18 of 24 halos read as occluded from the overview camera, every one
+///   of them by a roof the frame does not even draw.
+fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, true))
+}
+
+/// The level's solid geometry for `logic::pick::pick_ray_world`/`logic::vision::body_visible`'s own
+/// real-ray trace (M5.4/M5.6 -- replaces the height-field ground march and the hex-edge LOS walk
+/// those two previously fell back to; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/M5.6 entries).
+///
+/// **Deliberately its own, SEPARATE [`WorldTrace`], not a share of [`occlusion_geometry`]'s** --
+/// [`GpuLevel`] (where [`occlusion_geometry`] lives) only exists once a render device does, while
+/// this needs to exist the moment a [`crate::level::scene::GameScene`] loads, CPU-only, same as
+/// every other field it builds at load time.
+///
+/// **Excludes floor index `> 1` (`exclude_upper_floors = true`), matching [`occlusion_geometry`]'s
+/// own rule -- reversed from this function's FIRST cut, which kept roofs in on the theory that a
+/// real upper story ought to block a ray.** That theory does not hold for this data:
+/// `docs`'s own basis-floor-index finding (`recon/…`, this crate's memory
+/// `kdr-basis-face-floor-index`) settled that floor index `2` means "this level's own roof cap",
+/// not "a second story" -- every shipped map's `general/basis` uses `{1, 2}` for exactly that, no
+/// third value, no genuine multi-story stack. **Measured, not assumed**: with roofs left IN, a
+/// `4800`-ray sweep from this port's own default overview camera (`tests/logic_pick.rs`) found
+/// `99-100%` of picks changed hex versus the height-field march on every sampled interior level --
+/// the real trace was hitting the OUTSIDE of the roof on nearly every ray, the exact "halo blocked
+/// by a roof the frame does not even draw" failure mode [`occlusion_geometry`]'s own doc already
+/// names, just for picking instead of halos. Excluding floor `> 1` here dropped that to
+/// `52.2%`/`64.9%`/`94.7%` (`h_house`/`china_town`/`cybercenter`, `tests/logic_pick.rs`) --
+/// closer to, but still ABOVE, the ORIGINAL wall-only measurement (`50.2%`/`66.0%`/`30.4%`), which
+/// `tests/logic_pick.rs`'s own `through_a_solid_wall_column` check reproduces exactly as a sanity
+/// check on this harness. `cybercenter`'s own gap (`94.7%` vs `30.4%`) is real, not a bug:
+/// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry records why (a real triangle trace also resolves a
+/// click against decorative clutter/uneven ground the height field never modeled at all, only
+/// ~3k triangles' worth of level on `cybercenter` but dense enough at ground level to shift many
+/// picks by less than one hex, which the "changed hex at all" metric still counts). Otherwise identical to
+/// [`occlusion_geometry`] (opaque, solid, non-sky only) -- there is no recovered fact
+/// distinguishing how the cursor/vision masks treat transparency or `nonsolid` either, so this
+/// port applies the SAME rule it already uses for halos rather than inventing a second, unverified
+/// one.
+pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, true))
+}
+
+/// The shared triangle-collection walk both [`occlusion_geometry`] and [`gameplay_trace_geometry`]
+/// build their own [`WorldTrace`] from. `exclude_upper_floors` is the ONE difference between the
+/// two callers -- see [`gameplay_trace_geometry`]'s own doc for why it is not just always applied.
+fn opaque_triangles(prepared: &PreparedLevel, exclude_upper_floors: bool) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = Vec::new();
     for draw in prepared.draws.iter() {
         if draw.floor == Floor::Sky
@@ -1936,12 +2090,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
         {
             continue;
         }
-        // Upper floors never block a halo's ray in the original: `sub_41DB40` tags every
-        // `general/basis` face with floor index `> 1` with flag bit 4, and `sub_425B50` skips a
-        // triangle whenever `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which
-        // contains 4. Measured on `h_house`: without this, 18 of 24 halos read as occluded from
-        // the overview camera, every one of them by a roof the frame does not even draw.
-        if matches!(draw.floor, Floor::Numbered(index) if index > 1) {
+        if exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {
             continue;
         }
         let model = Mat4::from_cols_array(&draw.model);
@@ -1957,7 +2106,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
             ]);
         }
     }
-    OcclusionGeometry::build(triangles)
+    triangles
 }
 
 /// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines, the
@@ -2359,6 +2508,44 @@ pub struct GpuLevel {
     /// Identity check for [`PreparedLevel::shadow_material`], as for halos/particles/characters
     /// above -- `Arc::ptr_eq` when both sides carry one, otherwise a plain `is_none()` match.
     prepared_shadow_material: Option<Arc<ShadowMaterial>>,
+    /// M5.3: the tactical hex overlay (`level/grid_pass.rs`). `None` when
+    /// [`PreparedLevel::grid_materials`] resolved no layer at all. Unlike halos/particles/the
+    /// population, this pass carries no PLACEMENT data from [`PreparedLevel`] -- its per-frame hex
+    /// lists are pushed from OUTSIDE `render` (in practice by `crate::level::scene::GameScene`, via
+    /// [`Self::set_grid_overlay`]) since which hexes are highlighted is live gameplay state no
+    /// [`PreparedLevel`] snapshot could see.
+    grid_pass: Option<GridPass>,
+    /// Identity check for [`PreparedLevel::grid_materials`], as for halos/particles/characters
+    /// above -- by `Arc::ptr_eq`.
+    prepared_grid_materials: Arc<GridMaterials>,
+    /// The overlay content [`Self::set_grid_overlay`] most recently received but [`Self::render`]
+    /// has not yet uploaded -- consumed (and cleared) at the START of the next `render` call, the
+    /// same "caller sets, `render` uploads using `frame.device`/`frame.queue`" contract
+    /// [`SkinPass::update`]/[`ShadowPass::update`] already follow for the population/shadows. This
+    /// is what lets [`Self::set_grid_overlay`] take only `layers` -- no `device`/`queue` -- while
+    /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
+    /// carries.
+    pending_grid_overlay: Option<GridOverlayLayers>,
+    /// M5.5b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
+    /// queued but [`Self::render`] has not yet applied -- same "caller sets, `render` applies using
+    /// the real GPU handles it already has in scope" contract as [`Self::pending_grid_overlay`].
+    /// Several entries for the SAME index before the next `render` all apply, in order (harmless:
+    /// only the last one for a given index has any visible effect) -- in practice
+    /// `crate::level::scene::GameScene` only ever queues one entry per frame (at most one body
+    /// walks at a time, that scene's own `ActiveMovement` doc).
+    pending_character_overrides: Vec<(usize, Vec3, f32)>,
+    /// M5.5c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
+    /// [`Self::render`] has not yet applied -- same "caller sets, `render` applies" contract as
+    /// [`Self::pending_character_overrides`]. Unlike a transform override (which stays applied
+    /// forever once pushed, `SkinPass::set_transform`'s own doc), an action override that is never
+    /// followed by another one does NOT keep re-asserting itself: `SkinPass::set_character_action`
+    /// is a single "switch now" request, not a per-frame pin, so `crate::level::scene::GameScene`
+    /// must push a fresh entry every frame a body is meant to stay in `Action::Walk`/`Action::Turn`
+    /// (in practice: only once per actual switch, since a repeated same-action request is a no-op,
+    /// `idle::should_restart`'s own doc) and exactly once more, to `Action::Stay`, the instant it
+    /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
+    /// `take_stopped_movement_action`'s own docs for how that scene drives this.
+    pending_character_action_overrides: Vec<(usize, Action)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2372,6 +2559,24 @@ fn same_shadow_material(a: Option<&Arc<ShadowMaterial>>, b: Option<&Arc<ShadowMa
         (None, None) => true,
         _ => false,
     }
+}
+
+/// One [`GridPassSetup`] slot from a resolved [`GridLayerMaterial`], or `None` when that layer's
+/// material never resolved -- a plain function rather than a closure so its output can genuinely
+/// borrow `material`'s own lifetime (a closure's inferred return type cannot express that).
+fn grid_layer_setup<'a>(
+    material: &'a Option<GridLayerMaterial>,
+    name: &'a str,
+) -> Option<GridLayerSetup<'a>> {
+    material.as_ref().map(|material| GridLayerSetup {
+        name,
+        texture: &material.texture,
+        blend: blend_state(pipeline_blend(material.blend)),
+        // Every shipped layer's UV scale is `super::grid_pass::UV_SCALE` (`1.0`) -- the original's
+        // own per-layer struct carries this as a field, not a shared constant, so this port
+        // threads it the same way rather than hardcoding it inside `GridLayer`.
+        uv_scale: super::grid_pass::UV_SCALE,
+    })
 }
 
 /// One of the three groups [`GpuLevel::render`]'s main pass submits, in [`SUBMISSION_ORDER`]. Exists
@@ -2719,6 +2924,8 @@ impl GpuLevel {
                         rng_seed: character.rng_seed,
                     },
                     lazy_pool: Arc::clone(&character.lazy_clip_pool),
+                    walk_pool: Arc::clone(&character.walk_clip_pool),
+                    turn_pool: Arc::clone(&character.turn_clip_pool),
                     held_kind: character.held_kind,
                 })
                 .collect();
@@ -2763,6 +2970,27 @@ impl GpuLevel {
             )),
             _ => None,
         };
+        // M5.3: built whenever ANY of the four layers resolved a material -- a layer whose own
+        // material stayed `None` (missing shader definition, undecodable texture) simply has
+        // nothing [`GridPass::draw`] ever draws for it, the same tolerant per-layer contract every
+        // other optional pass in this renderer has for the level as a whole.
+        let grid_pass = (!prepared.grid_materials.is_empty()).then(|| {
+            let mut layers: [Option<GridLayerSetup<'_>>; 4] = [None, None, None, None];
+            for (slot, (material, name)) in prepared.grid_materials.slots().into_iter().enumerate()
+            {
+                layers[slot] = grid_layer_setup(material, name);
+            }
+            GridPass::create(
+                frame.device,
+                frame.queue,
+                GridPassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    layers,
+                },
+            )
+        });
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -2797,6 +3025,11 @@ impl GpuLevel {
             prepared_characters: Arc::clone(&prepared.characters),
             shadow_pass,
             prepared_shadow_material: prepared.shadow_material.clone(),
+            grid_pass,
+            prepared_grid_materials: Arc::clone(&prepared.grid_materials),
+            pending_grid_overlay: None,
+            pending_character_overrides: Vec::new(),
+            pending_character_action_overrides: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -2878,6 +3111,7 @@ impl GpuLevel {
                 self.prepared_shadow_material.as_ref(),
                 prepared.shadow_material.as_ref(),
             )
+            || !Arc::ptr_eq(&self.prepared_grid_materials, &prepared.grid_materials)
         {
             return Err(GpuError::ResourceMismatch);
         }
@@ -3005,6 +3239,27 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
+        // M5.5b: consumes whatever `Self::set_character_transform_override` queued since the last
+        // `render` call, BEFORE the pose/deform update below -- `SkinPass::set_transform` only
+        // touches the rigid position/rotation a deformed pose is placed at, so applying it first
+        // means this same call's `update` immediately re-deforms and re-uploads the body at its new
+        // spot rather than one frame late.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, position, facing_degrees) in self.pending_character_overrides.drain(..) {
+                characters.set_transform(index, position, facing_degrees);
+            }
+        }
+        // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
+        // `render` call -- same "apply before this call's own `update`" ordering as the transform
+        // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
+        // up WHICH clip/blend is now playing, `SkinPass::update` (right below) is what actually
+        // samples/deforms/uploads it, so applying the request first means a body that just started
+        // walking animates from this very frame, not one frame late.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, action) in self.pending_character_action_overrides.drain(..) {
+                characters.set_character_action(index, action, clock_seconds);
+            }
+        }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
         // same poses every run, the same determinism halos/particles already have.
         if let Some(characters) = self.character_pass.as_mut() {
@@ -3018,6 +3273,17 @@ impl GpuLevel {
             (self.shadow_pass.as_mut(), self.character_pass.as_ref())
         {
             shadows.update(frame.queue, characters, clock_seconds);
+        }
+        // M5.3: consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
+        // see that method's own doc for the "caller sets, `render` uploads" contract this follows.
+        // `take()` so a frame with nothing new pending (the common case: `GameScene` only calls
+        // `set_grid_overlay` when its own cached content actually changed) does no work here at
+        // all; `GridPass::update` has its own, separate, content-equality skip on top of this for a
+        // caller that pushes the SAME layers again anyway.
+        if let Some(layers) = self.pending_grid_overlay.take() {
+            if let Some(grid) = self.grid_pass.as_mut() {
+                grid.update(frame.device, frame.queue, &layers);
+            }
         }
         {
             let mut pass = frame
@@ -3082,6 +3348,17 @@ impl GpuLevel {
                         if let Some(shadows) = self.shadow_pass.as_ref() {
                             shadows.draw(&mut pass, &self.camera_bind_group);
                         }
+                        // M5.3: the tactical hex overlay is grouped here, not after the transparent
+                        // bucket -- the original's own `sub_585D60` draw call is a wholly separate
+                        // legacy render pass with no documented interleaving against the 3D world's
+                        // transparent geometry, so this port's own choice is to treat it as another
+                        // blended ground decal alongside shadows (same depth-tested-not-written
+                        // contract, drawn on top of the floor a body's shadow sits on, but still
+                        // under a window pane or other transparent surface it would otherwise bleed
+                        // through).
+                        if let Some(grid) = self.grid_pass.as_ref() {
+                            grid.draw(&mut pass, &self.camera_bind_group);
+                        }
                     }
                     SubmissionGroup::Transparent => {
                         for &index in &transparent {
@@ -3126,6 +3403,67 @@ impl GpuLevel {
         }
         Ok(())
     }
+
+    /// M5.3: records `layers` as the tactical hex overlay content [`Self::render`] should upload
+    /// and draw on its NEXT call -- it does not touch the GPU itself (no `device`/`queue`
+    /// parameter at all), matching the "caller sets, `render` uploads" contract every other mutable
+    /// pass in this renderer already follows (`SkinPass::update`/`ShadowPass::update`, both called
+    /// from inside `render` where `frame.device`/`frame.queue` are already in scope). A caller that
+    /// calls this several times before the next `render` only pays for the LAST one: each call
+    /// simply overwrites [`Self::pending_grid_overlay`].
+    ///
+    /// Deliberately NOT part of [`Self::render`]'s own signature: which hexes are highlighted is
+    /// live gameplay/UI state (`crate::level::scene::GameScene`'s squad/grid/toggle), not anything
+    /// [`PreparedLevel`] -- an immutable, possibly-shared level snapshot -- could carry, and adding
+    /// a parameter to `render` would have forced every existing caller (the corpus capture tests,
+    /// `examples/shoot.rs`) to thread one through even though none of them care about this overlay.
+    pub fn set_grid_overlay(&mut self, layers: GridOverlayLayers) {
+        self.pending_grid_overlay = Some(layers);
+    }
+
+    /// M5.5b: queues a body's OWN world position/facing to override whatever
+    /// [`PreparedLevel::characters`]'s load-time `position`/`facing_degrees` it was drawn with --
+    /// [`Self::render`]'s NEXT call applies it (via `SkinPass::set_transform`) before that pass's
+    /// own `update`, same "caller sets, `render` applies" contract as [`Self::set_grid_overlay`].
+    /// `index` is the same index [`PreparedLevel::characters`]/`crate::level::scene::PopulationPlacement`
+    /// share.
+    ///
+    /// **This alone does NOT change which clip the body is playing** -- only the rigid position/
+    /// rotation ([`SkinPass::set_transform`]'s own doc). M5.5b shipped this method with no sibling
+    /// at all (a walking body's legs never animated a walk cycle, `oracle/KNOWN_DIVERGENCES.md`'s
+    /// M5.5b entry); M5.5c added [`Self::set_character_action_override`] as the paired call a real
+    /// walker (`crate::level::scene::GameScene`) now ALSO makes every frame it pushes this one, so
+    /// the two together move a walking body AND animate it -- but this method by itself still only
+    /// ever touches placement, exactly as before.
+    pub fn set_character_transform_override(
+        &mut self,
+        index: usize,
+        position: [f32; 3],
+        facing_degrees: f32,
+    ) {
+        self.pending_character_overrides
+            .push((index, Vec3::from_array(position), facing_degrees));
+    }
+
+    /// M5.5c: queues a request for body `index` to switch to `action` right now
+    /// (`SkinPass::set_character_action`'s own doc -- `sub_448B40`'s externally-triggered switch).
+    /// [`Self::render`]'s NEXT call applies it, same "caller sets, `render` applies" contract as
+    /// [`Self::set_character_transform_override`] -- and, like that method, does not itself touch
+    /// the GPU. `index` is the same index [`Self::set_character_transform_override`] uses.
+    pub fn set_character_action_override(&mut self, index: usize, action: Action) {
+        self.pending_character_action_overrides
+            .push((index, action));
+    }
+
+    /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
+    /// [`super::grid_pass::GridOverlayLayers::slots`]'s own order) -- `[0, 0, 0, 0]` when the level
+    /// resolved no grid overlay material at all. Diagnostic and device-test seam, the role
+    /// [`Self::shadow_stats`]-equivalent accessors play for every other pass in this renderer.
+    #[must_use]
+    pub fn grid_stats(&self) -> [usize; 4] {
+        self.grid_pass.as_ref().map_or([0; 4], GridPass::stats)
+    }
+
     #[must_use]
     pub const fn stats(&self) -> GpuStats {
         self.stats
@@ -4436,6 +4774,8 @@ mod tests {
             // own doc), and `EmptyClipPool` is only ever checked against `clip_pool`
             // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
             lazy_clip_pool: Arc::from(Vec::new()),
+            walk_clip_pool: Arc::from(Vec::new()),
+            turn_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,

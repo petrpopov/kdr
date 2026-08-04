@@ -2,7 +2,7 @@
 use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
 use crate::core::config::SystemConfig;
-use crate::level::scene::GameScene;
+use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
 use crate::shell::scenes::{FilmScene, MenuScene};
 use crate::shell::Assets;
@@ -79,7 +79,7 @@ fn route_scene(assets: Rc<Assets>, route: &Route, options: &LaunchOptions) -> Sc
     match route {
         Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
         Route::IntoGame(GameRoute::DirectLevel(level)) => {
-            GameScene::load_node_debug(assets, level, options.pose, options.entry, options.phase)
+            GameScene::load_node_debug(assets, level, &DebugOptions::from_launch_options(options))
         }
         Route::IntoGame(GameRoute::DeferredLoad(save)) => {
             GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
@@ -119,10 +119,10 @@ pub fn run() -> i32 {
                 Route::IntoGame(GameRoute::DirectLevel(level)) => {
                     let assets = assets.clone();
                     let level = level.clone();
-                    let (pose, entry, phase) = (options.pose, options.entry, options.phase);
+                    let debug_options = DebugOptions::from_launch_options(&options);
                     SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
                         sources,
-                        move || GameScene::load_node_debug(assets, &level, pose, entry, phase),
+                        move || GameScene::load_node_debug(assets, &level, &debug_options),
                     )))
                 }
                 _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(

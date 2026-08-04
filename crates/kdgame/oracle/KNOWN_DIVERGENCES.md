@@ -1755,3 +1755,513 @@ state machine) is now what decides what a standing body plays next, not a blind 
   "spin one pool" shape exactly. The real population path
   (`level::gpu::GpuLevel::create`/`level::scene::load_population`) uses the new, additive
   `SkinPass::create_with_idle_pools`/`IdleInstanceSetup` instead.
+
+## M5.3 — tactical hex overlay (`level::grid_pass`, `level::scene`)
+
+The four-layer hex rasterizer (`sub_585BB0`'s ctor, `sub_585D60`'s per-frame draw) is faithfully
+reconstructed for GEOMETRY/UV/draw order (see `level::grid_pass`'s own module doc for the
+disassembled formulas and the corpus measurements behind its dedup threshold), but the SURROUNDING
+control flow -- which layers are visible, and from what data -- is this milestone's own debug
+scaffolding, not a recovered behaviour. Recorded here per this crate's own convention (see the
+M4.6/M4.7 entries above) rather than left to be discovered by diffing against a live capture.
+
+- **The four config-key gates (`game.mark_path`/`game.mark_wave_front`/`game.mark_exit_zone`/
+  `game.mark_lands`) are not implemented at all.** In the original, `joint` (exit zones) and `land`
+  (landing zones) cannot be switched off by the player and are presumably visible under whatever
+  rule the campaign UI drives them by; in this port all four layers default to HIDDEN and are shown
+  or hidden together by one debug key (`KeyG`, `level::scene::GameScene`), with no per-layer control
+  and no notion of "always on" for `joint`/`land`.
+- **`front_grid`'s own gate (`sub_5C3800`, `AccessibilityCalcer`'s `globalFlag`) is not
+  reproduced.** `crate::logic::path::PassField::border`'s own doc already flags this as an open
+  recon lead; this port draws `front` unconditionally whenever `KeyG` is on, rather than only when
+  the original's still-unrecovered flag would have shown it.
+- **`land_grid` is never populated.** Transport/landing-zone assignment is out of scope for M5.3;
+  the material resolves (so a level always reports all four `grid_materials` slots present -- see
+  `tests/level_grid_pass.rs`'s `h_house_resolves_all_four_grid_overlay_materials`) but
+  `GridOverlayLayers::land` is always `Vec::new()`.
+- **`path` targets "the single farthest reachable hex from the squad anchor", not a cursor.**
+  There is no mouse-picking yet (M5.4); `GameScene::grid_overlay_layers` picks a deterministic but
+  arbitrary target instead of a player-chosen one, purely to exercise `path_grid`'s rendering before
+  route selection exists.
+- **The anchor itself (`GameScene::squad_anchor_hex`) is this port's own choice of "which body",
+  not a recovered fact.** `crate::logic::squad::Squad` retains no position once formed (that
+  module's own doc), so this reads the FIRST placed body matching `team == PLAYER_TEAM && section
+  == Section::People` out of `GameScene::population_placements`, in placement order -- deterministic
+  across runs of the same level, but arbitrary relative to whatever the original's own selection
+  state would have been (there is no "selected unit" concept in this port at all yet).
+- **The draw-order interleave with the level's own transparent bucket is this port's own choice.**
+  `sub_585D60` is a wholly separate legacy render call in the original with no documented
+  interleaving against the 3D world's transparent geometry; this port draws the overlay in the
+  `Population` submission group (grouped with character shadows, before the transparent bucket) --
+  see `GpuLevel::render`'s own comment at the draw call for the reasoning.
+- **`occupant = |_| None` on both `PassField` queries feeding the overlay.** No turn/MP/occupancy
+  state exists yet to decide who is "in the way" of a debug preview -- `crate::logic::
+  spawn_runtime::Occupancy` (built once per level load for spawn placement) is never threaded
+  through to `grid_overlay_layers`, so the zone-of-reach edge and route both currently ignore every
+  placed body, including the squad's own other members. A real occupancy-aware overlay is M5.4/M5.5
+  work, not attempted here.
+- **The tiling `path_grid`/`front_grid`/`joint_grid`/`land_grid` textures have no mip chain**
+  (matching every other sprite/decal pass in this renderer -- halo/particle/shadow textures are
+  likewise mip-less), but unlike those, this decal is drawn essentially flat in the world plane and
+  can be viewed from well above a level (the `shoot --grid` capture in this milestone's own report
+  used exactly such a pose) -- at grazing minification the hex contour can alias/shimmer visibly.
+  `level::mipmap` (already used elsewhere in this renderer, see `gpu.rs`'s own texture upload path)
+  would fix this if it becomes a real visual problem; not applied here since M5.3's own capture did
+  not show it at typical play distance.
+- **The four `.tga` materials are ordinary Targa files, not headerless** (an earlier draft of this
+  milestone's own task brief called them headerless): 262,188 bytes = an 18-byte type-2 header +
+  `256*256*4` pixel bytes + a 26-byte footer, 32bpp, bottom-left origin. Corrected in
+  `level::grid_pass`'s own module doc; noted here too since the task brief itself is not part of
+  this crate's source and cannot carry its own correction.
+
+## M5.4 — tactical cursor: picking, selection, possession (`logic::pick`, `logic::cursor_manager`,
+`level::camera`, `level::scene`)
+
+Screen-to-world picking and click-to-select now exist; this milestone's own simplifications, all
+open (not planned to be revisited unless a future milestone specifically needs the fidelity):
+
+- **Bodies are picked as fixed vertical cylinders, not their posed mesh/OBB.** `crate::logic::pick`
+  module doc has the full reasoning: a faithful port would trace each candidate body's posed
+  `Vis::MeshState` the way `vis_mesh::traceRay` already does for line-of-fire, but that needs a
+  re-posed skeleton per candidate on every mouse move, which nothing in this crate currently
+  builds outside the render path. `logic::pick::BODY_PICK_RADIUS` (`0.5`) is rounded up from the
+  2026-08-01 overlapping-characters investigation's own corpus measurement (worst-case idle-clip
+  silhouette radius `0.435`, regular clothing); `BODY_PICK_HEIGHT` (`1.9`) is not a measured fact at
+  all, just a generous human-scale upper bound. **Both re-measured directly, M5.4 review**
+  (`examples/zz_review_body_bounds.rs`, run over 180 shipped skins x 5 idle/lazy clips x 13 time
+  samples): real shipped bodies (excluding one clear non-person outlier, `prison_gate`, a door
+  object that shares the `Characters` skin folder) range `max_z` `1.65..1.84` and `max_r`
+  `0.30..0.54` -- `BODY_PICK_HEIGHT` clears every real body by a comfortable margin, but
+  `BODY_PICK_RADIUS = 0.5` is actually SMALLER than the widest real silhouette measured
+  (`0.544`, the "space suit" skin variants, e.g. `anna_space`/`hacker_space`/`space_marine`): a
+  click at the very outer edge of one of those specific bulky-suited bodies' visible silhouette can
+  miss the pick cylinder. Not fixed here -- `BODY_PICK_RADIUS` was left at its bug-report-derived
+  value rather than bumped to `0.544`, since the wider radius would then risk the OPPOSITE failure
+  mode on adjacent hexes (see the next bullet's own neighbour-stealing measurement). A future
+  session revisiting this should size the cylinder from `logic::spawn_runtime`'s own resolved
+  skin/species (a per-body radius, not one constant), not just raise the one shared constant.
+  **Neighbour-stealing, measured, not merely reasoned about**: adjacent hex centres sit exactly
+  `1.0` apart (`crate::logic::hex`'s own corpus fact) and `BODY_PICK_RADIUS = 0.5` makes two
+  occupied neighbouring hexes' cylinders exactly TANGENT, not overlapping, so aiming a ray at a
+  neighbouring hex's own centre (`examples/zz_review_pick_probe.rs`'s own "neighbour centres stolen"
+  check, straight down from `12` units above each of a body's six neighbour centres) never lands on
+  the body's cylinder instead: `0/6` stolen on `h_house`, `china_town`, and `cybercenter` alike.
+  This does not rule out ambiguity at the exact tangent BOUNDARY between two bodies (a vanishingly
+  unlikely click target in practice), only at the neighbour hex's own centre, which is what a real
+  click aimed at "the hex next door" actually targets.
+- **CLOSED (M5-tactical followup, `logic::world_trace::WorldTrace`, `logic::pick::pick_ray_world`,
+  `level::gpu::gameplay_trace_geometry`).** Level geometry picking now traces the SAME CPU triangle
+  BVH the halo pass already built in M2 (`logic::world_trace`'s own module doc: "one primitive,
+  three callers" — halo occlusion, cursor pick, vision LOS), resolving the hit point's `(x, y)` to
+  a hex (`z` ignored, matching `world_to_hex_coords`'s own domain note) instead of ray-marching the
+  grid's own height field. `logic::pick::ground_hit`/plain `logic::pick::pick_ray` are UNCHANGED
+  and stay exported as the explicit fallback `pick_ray_world` uses whenever no `WorldTrace` is
+  supplied, or the supplied one is empty (a level whose `general/basis` failed to load) --
+  `logic::pick`'s own module doc, "Level geometry picking now has TWO paths".
+  **Re-measured with the SAME `4800`-ray sweep and the SAME camera construction as the original
+  M5.4 review** (now a proper gated test, `tests/logic_pick.rs`, not a throwaway script): the
+  ORIGINAL wall-only metric (`through_a_solid_wall_column`, reproducing
+  `examples/zz_review_pick_probe.rs`'s own check exactly, as a harness sanity check) still reads
+  `50.2%` `h_house` / `66.0%` `china_town` / `30.4%` `cybercenter`, unchanged, confirming the
+  measurement methodology itself did not drift. The number that actually matters now -- how many of
+  those `4800` picks per level land on a DIFFERENT hex once resolved against the real trace instead
+  of the height field -- is **`52.2%` `h_house`, `64.9%` `china_town`, `94.7%` `cybercenter`**: close
+  to the wall-only number on the two corridor-heavy interiors, but noticeably ABOVE it on
+  `cybercenter`, because a real triangle trace also resolves a click against decorative
+  clutter/uneven ground the height field never modeled at all (curbs, props, terrain bumps -- not
+  just walls), which the broader "hex changed at all" metric counts too. This is not a bug; see
+  `level::gpu::gameplay_trace_geometry`'s own doc for the full reasoning, including the
+  roof-exclusion fix that measurement drove (see the floor-index bullet immediately below).
+  **A roof-exclusion bug was found and fixed by this SAME measurement before the numbers above were
+  final**: `gameplay_trace_geometry`'s first cut did NOT exclude `general/basis` faces tagged floor
+  index `> 1` (unlike the halo pass's own `occlusion_geometry`, on the theory that a real upper
+  story ought to legitimately block a ray) -- with that first cut, the same sweep found `99-100%`
+  of picks changing hex on every sampled level, because the port's own default overview camera
+  looks down at roofs from outside/above on nearly every ray, the EXACT "halo blocked by a roof the
+  frame does not even draw" failure mode already fixed once for halos. This crate's own recon
+  finding on `general/basis`'s floor-index field (project memory `kdr-basis-face-floor-index`:
+  floor index only ever takes `{1, 2}` across all 32 shipped maps, and `2` means "this level's own
+  roof cap", not a genuine second story) settled that the "upper story" theory does not hold for
+  this data, so `gameplay_trace_geometry` now excludes floor `> 1`, matching the halo pass exactly.
+  Building this CPU triangle-soup tracer against the renderer's own assembled `general/basis`
+  pieces was flagged out of scope for M5.4 itself; it turned out to already exist (the halo pass's
+  own `occlusion.rs`, since relocated to `logic::world_trace`) by the time this followup started.
+- **`logic::pick::MISS_DISTANCE` (`50.0`, the disassembled miss-report literal) and the trace's own
+  search CUTOFF are now two independent things, after a CRITICAL fix the M5.4 review found.** An
+  earlier revision reused the one literal for both, which left picking completely dead at this
+  port's own DEFAULT camera pose: `Camera::from_bounds` frames a level from `2.2 * bounds_radius`
+  away, and on `h_house` that is `88.0` units (`bounds_radius = 40.0`) -- already past `50` before
+  the player has moved the camera at all. The search cutoff is now `Camera::far_plane()`
+  (`level::scene::GameScene::update_cursor_pick`'s own doc has the exact numbers, reproduced by
+  `tests::picking_straight_ahead_from_the_scenes_default_camera_does_not_miss`); `MISS_DISTANCE`
+  itself is untouched and still only ever used for the `Pick::Miss` fallback POINT.
+- **`TargetSide::Enemy` is unreachable from live data.** `logic::cursor_manager`'s own module doc:
+  no team-string -> side-integer table (`sub_549160`'s `player`/`p` -> `4`, generalised to every
+  OTHER team) has been recovered anywhere in this crate's corpus. `GameScene::cursor_target` maps
+  `team == "player"` to `TargetSide::Player` and every other team to `TargetSide::Other`, never
+  `TargetSide::Enemy` -- so `CursorManager::Attack` is exercised by `logic::cursor_manager`'s own
+  unit tests but not reachable through a live session yet. `CursorManager::Select`/`::Use` both
+  currently do the same thing (select the hovered body, gated by `squad::can_select`) since this
+  port has no separate "use" interaction system either.
+- **Selection diagnostics print to stderr, not an on-screen overlay.** `GameScene` is a direct-wgpu
+  `GpuScene` with no text-compositing path of its own (unlike the Canvas-based `DiagnosticScene` in
+  the same file, a completely different CPU-raster code path) -- building one only for this single
+  diagnostic line was judged out of scope. `GameScene::select`'s own doc has the full reasoning;
+  the printed line carries exactly what the 2026-08-01 overlapping-characters investigation's
+  closing checklist asked for (`sys_name`, `record`, hex, world position, nearest-neighbour
+  distance).
+- **`click on a hex never moves anybody, even a reachable one`** -- task brief requirement 7,
+  reproduced literally: `GameScene::handle_tactical_click`'s `CursorManager::Move` arm is an
+  explicit `TODO(M5.5)`, not a partial implementation. Hovering already shows the route/cost
+  (`grid_overlay_layers`'s `path`), a click just does not act on it yet.
+- **The occupancy id fed to `PassField::compute`/`PassField::border` is a placement-list INDEX,
+  not a recovered entity id.** `GameScene::occupancy_by_hex`'s own doc: the original's blocker
+  table keys on an engine-side entity id this port never recovered (`logic::path`'s own module
+  doc); a `population_placements` index uniquely identifies a body for exactly as long as one
+  `PassField` computation needs it, which is everything `PassField::compute`'s `occupant` contract
+  requires, but it is not the SAME id space the original's own blocker table would report if
+  inspected directly.
+- **No sticky cursor-mode chain exists to "extinguish" before `Escape` clears a selection.** The
+  task brief describes `Escape` as clearing sticky modes FIRST, selection second; this port models
+  none of the original's sticky modes (only 6 of 13 cursor managers exist at all,
+  `logic::cursor_manager`'s own module doc), so `Escape` clearing the selection first, then
+  releasing the mouse, then opening the menu, IS the whole chain -- there is no earlier stage to
+  add once a future milestone recovers one.
+- **`Shift+1..8` selects a squad slot; bare `1..8` still leaves through `exit_N`.** The original
+  binds squad-slot selection to the bare digit row; this port's digit row was already `exit_N`
+  since M3, so M5.4 added the `Shift` modifier rather than reassign an existing, tested binding.
+  `KeyT` toggles the tactical cursor mode itself (mouse free + picking) against the pre-M5.4
+  free-look inspection mode (mouse captured on any click) -- neither binding exists in the
+  original, which has no such mode switch at all (the mouse is always the tactical cursor).
+
+## M5.5a — movement-point arithmetic (`logic::unit_inv`, `logic::movepoints`, `level::scene`)
+
+Pure MP arithmetic (per-hex cost, turn-start MP, route pricing, turn/stance-change cost) reproduced
+from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`/`sub_5165F0`/
+`sub_572470`. No body actually walks a path or spends MP live yet -- that is M5.5b.
+
+- **The task brief's own `turn_cost` worked examples do not match its own stated formula, and this
+  port follows the FORMULA, not the examples.** The brief states the threshold as `pi/360`
+  (confirmed independently: `turn_angle_for_1mp = 90.0`, so `90 * pi/360 = pi/4`, 45 degrees) and
+  gives the worked example "90 -> 1", but `ceil(90 / 45) = 2`, not `1` -- and "180 -> 2" contradicts
+  the SAME brief's own separate claim two paragraphs earlier that "Максимум на разворот 180° — 4
+  MP". Re-derived directly from the stated formula (`logic::movepoints::turn_cost`'s own doc has
+  the full derivation): `45 -> 1`, `90 -> 2`, `91 -> 3`, `180 -> 4` (matching the brief's OWN
+  180-degree/4-MP claim), a full circle costs `8` MP total across two chained 180-degree calls (not
+  from one call spanning 360 degrees, which folds to `delta == 0`, cost `0`, by the formula's own
+  "shorter side of the circle" rule). `tests::turn_cost_threshold_is_pi_over_four_not_pi_over_two`
+  in `movepoints.rs` pins the corrected numbers and also demonstrates the specific `pi/180` mix-up
+  that would produce the brief's wrong "90 -> 1".
+- **The crouch/run statement order in `mp_per_hex` is UNOBSERVABLE on the shipped
+  `hex_cost_crouch_factor = 2.0` specifically -- a mathematical fact about `2.0`, not a general
+  property of the arithmetic.** Multiplying by an exact IEEE-754 power of two is lossless, so
+  `(cost * 2.0) / run` and `(cost / run) * 2.0` are bit-identical for every dexterity value tried
+  (a `0..300` regression sweep). This does NOT generalize to arbitrary factors: an earlier draft of
+  this port's own doc additionally claimed a 200,000-sample randomized sweep of ARBITRARY
+  crouch/run factors "never once" diverged and implied that was a property of real-number
+  multiplication/division commuting; an independent review's larger 2,000,000-sample sweep found 4
+  divergent pairs (consistent with `200,000` trials at a ~2×10⁻⁶-per-trial rate landing zero by
+  chance, not proof of "never"). The source still codes the spec's literal order (crouch first, run
+  second, `mp_per_hex`'s own doc); a dedicated test with a SYNTHETIC, non-shipped `UnitInv` (chosen
+  so the order genuinely is observable, plus an `#[ignore]`d in-repo search
+  (`tests::derive_a_crouch_run_order_divergence`) that finds such triples from scratch rather than
+  pointing at an external, unreproducible script) proves the implementation really is
+  crouch-then-run, not merely numerically compatible with either order.
+- **`strength_bonus` (implants/traits, the original's `+0x54`) is always `0` at every current call
+  site.** This port has no implant/trait system; `movepoints::turn_start_mp` takes the bonus as an
+  explicit parameter rather than hardcoding it, and `level::scene::load_population`'s one call site
+  passes `0` with its own `TODO(M5.5)` comment, per the task brief's own "не зашивай ноль молча".
+- **`sub_5C3800`'s "is MP accounting on at all" global toggle is not recovered.**
+  `movepoints::route_cost` takes it as a plain `bool` parameter (the same convention
+  `logic::path::PassField::accessible`'s own `global` parameter already uses for the SAME
+  unresolved flag family); every current caller (`GameScene::cursor_route_cost`) passes `true`.
+- **Movement facts are a LOAD-TIME SNAPSHOT, always at `Stance::SimpleStand` + `Gait::Walk`, never
+  a live per-turn balance.** No animation-driven stance/gait state exists before M5.5b, and no hex
+  walked yet subtracts from `turn_start_mp` (`UpdateMPDrv`'s "subtract per stepped hex" is entirely
+  M5.5b's job) -- `PopulationPlacement::movement` is computed exactly once, at level load, and never
+  updated afterward. `GameScene::cursor_route_cost`'s `current_mp` is therefore
+  `turn_start_mp` itself, not a live remaining balance -- today those are the same number.
+- **`tech.txt` bodies (`Section::Vehicles`) and traders never get a `movepoints::CharacterMovement`
+  at all.** `unit_inv.txt`'s formulas are shown (task brief's own worked examples) to apply to
+  `people.txt` stats only; `tech.txt` carries its own separate `movepoints` column
+  (`logic::people::TechInfo::movepoints`) that nothing in this milestone's brief describes how to
+  spend. `movepoints::character_movement` structurally returns `None` for a `character.person` that
+  does not resolve in `people.people` -- correct for vehicles/traders, not merely an oversight.
+- **CORRECTED (post-review): `PlacedCharacter::items` names are `item_sets.txt` KEYS, not bare
+  `sys_name`s -- an earlier revision of `character_movement` ran `ItemTables::kind_of` on the
+  equipment CELL NAME directly and was consequently wrong about most of a body's weight.** A
+  `Scripts/Spawn/<level>.txt` equipment cell (`hands`, `body`, `backpack`, ...) names a ROW of
+  `item_sets.txt` (`item_sets.rs`'s own module doc: "a character's `hands`/`backpack`/`body`
+  columns... refer to a set by that name"), whose `content` column is a
+  [`crate::logic::things::ThingScript`] that expands to the real item(s) -- `armor_2` expands to
+  `armor(some_armor_sys_name)`, `eagle6_normal` expands to `weapon(eagle6, standart_police_shell,
+  7)`, and NEITHER expansion's item shares its name with the set. Measured on the shipped corpus
+  (31 maps, both spawn passes, every `Section::People` body): **100% of the 3,166 equipment cells
+  are `item_sets.txt` keys**, and the pre-fix `kind_of`-on-the-cell-name approach left **1,562 of
+  them (49%) unweighed** -- whole weapons and armour pieces vanishing from `carried_weight`
+  entirely, because a set's own name is essentially never itself a `weapons.txt`/`armors.txt` row.
+  The regression this caused, measured corpus-wide: `turn_start_mp` differed on 435/735 bodies (up
+  to `+48` MP), `hex_budget` on 363/735 (up to `+9` hexes), and the corpus's one genuinely
+  overloaded body (`energy/spacemarine`, real weight `43.2`, `0.00` under the bug) was invisible.
+  `character_movement` now expands every cell through [`crate::logic::inventory::fill`] (that
+  module's own doc already warns "resolution reads the table the call itself names, not
+  `ItemTables::kind_of`") and falls back to a direct `kind_of` lookup only when a cell name is not
+  an `item_sets.txt` key at all (measured: zero shipped cells take that path).
+  `CharacterMovement::unweighed_items` now holds only `ammo(...)` (no `weight` column on
+  `ammunition.txt` at all), `key(...)` and `money(...)` -- pinned by category and exact count on the
+  whole corpus by `tests/logic_movepoints.rs::every_placed_bodys_weight_and_mp_after_expanding_item_sets`.
+  The `fiery_grenade` ambiguity (both a grenade AND an ammunition record sharing a name,
+  `logic::items`'s own module doc) is real but NARROW, not the main gap an earlier draft of this
+  entry implied: `fiery_grenade` classifies as `Ammo` (no `weight` column) via `ItemTables::
+  kind_of`'s table-order fallback, so this port under-counts its `~0.8` kg weight wherever it is
+  carried as a thrown grenade rather than a fired round -- a review's own isolated corpus
+  measurement (not independently re-run by this port) found this affects 8 bodies total
+  corpus-wide, shifting `turn_start_mp` by `0` on 7 of them and `1` on the eighth, and `hex_budget`
+  by `0` on all 8. This is one narrow, still-open item, not "a grenade's weight is generally lost".
+- **`GameScene::cursor_route_cost`'s underlying budget is computed once per anchor, not
+  per-render.** `GridOverlayKey` gained no new `limit` field for this milestone (that struct's own
+  doc): since MP is not yet a live, turn-to-turn-changing balance, the real `hex_budget` this
+  milestone wires into `front_grid` is already a pure function of `GameScene::overlay_anchor_hex`
+  alone, so the existing `anchor` cache key already invalidates it correctly. A `limit` field
+  becomes necessary again the moment M5.5b starts spending MP turn to turn.
+- **`movepoints::route_cost` uses `i32::saturating_mul` (and clamps a `u32` hex count into
+  `i32::MAX`), not the original's plain `imul`.** Unobservable on any reachable input (the largest
+  shipped grid, `cybercenter.grid`, is 8134 hexes; even at the walking dex=0 ceiling of 12 MP/hex
+  the product is nowhere near overflowing either representation), but "saturate" and "wrap" are
+  different behaviours on overflow, so a future session feeding this function adversarial or modded
+  input should know the port does not reproduce `imul`'s wraparound.
+- **`crate::model::species::Stance` (the 4-way animation posture) and
+  `crate::logic::movepoints::Stance` (the 3-way, crouch-only-matters movement-cost posture) are two
+  separate types, not one enum reused.** `logic` cannot depend on `model` (that would cycle --
+  `model::species` already depends on `logic::table`), so a single shared type would have to live in
+  `logic` and `species.rs` would need to adopt it wholesale for its OWN four-way animation state
+  machine, which is a bigger merge than this milestone's own scope. Bridged instead by lossless
+  `From` conversions in `model::species` (`SimpleStand`<->`SimpleStand`, `GuardStand`<->
+  `GuardStand`, `Sit`<->`Crouch`; `Suit` -> `SimpleStand`, since `unit_inv.txt`'s formula has no
+  scuba-specific cost and only ever reads a binary crouch/not-crouch flag) -- see
+  `movepoints::Stance`'s own doc for the full reasoning and `species.rs`'s own `From` impls +
+  round-trip tests.
+
+## M5.5b — body movement (`logic::movement`, `level::scene`, `level::gpu`, `level::skin_pass`)
+
+A body actually walks a hex path now: click = order to move. `logic::movement::MovingBody`
+reproduces the mover (`sub_44E1C0` ctor, `sub_4501A0` tick, `sub_4504F0` spline) as pure,
+wgpu-free logic; `GameScene::start_move_to_cursor`/`advance_active_movement` wire it into a real
+`CursorManager::Move` click and the per-frame tick; `GpuLevel::set_character_transform_override`
+feeds the live position/facing to the renderer.
+
+- **`sub_4504F0`'s exact spline curve basis is not recovered — this port uses piecewise-linear
+  through the documented control points, reparametrized by arc length, not a smooth spline.** The
+  recon this module was built from is Hex-Rays pseudocode only (unlike `logic::path`'s
+  `sub_55A720`, which is fully disassembled) and only establishes WHICH points the curve passes
+  through (start position, each hex's own midpoint control point, the last hex's exact centre),
+  never the interpolation basis connecting them (Catmull-Rom? a cardinal spline with some tension?
+  something else?). Rather than invent a specific smooth basis this port cannot verify,
+  `logic::movement::Spline` connects the control points with straight segments. This satisfies
+  every OBSERVABLE property the recon states (exact pass-through of every control point, corners
+  cut at every interior hex, monotonic arc length) without asserting more than is known. A body's
+  path therefore has visible straight-line facets at each hex crossing rather than a smoothly
+  curved corner — a real, visible (if subtle at normal walking distances) shape difference from
+  whatever the original's true curve looks like.
+- **Node crossing is detected by precomputed arc-length milestones, not by re-deriving the hex
+  from a world-space sample the way `sub_4501A0`'s own `0.1`-unit stepping loop does.** Since
+  `logic::movement::Spline` is built FROM the exact same path a caller already found, exactly
+  where each hex is "reached" is already known precisely at spline-build time (the midpoint
+  control point for every hex but the last, the exact-centre point for the last) — so
+  `MovingBody::advance` walks the tick's WHOLE `speed * dt` distance in one pass, crossing as many
+  milestones as that covers, rather than sampling in fixed `0.1`-unit steps and mapping each
+  sample back to a hex via `world_to_hex_coords`. Behaviourally equivalent for any velocity that
+  does not skip an entire hex within one `0.1`-unit step (true of every measured shipped speed
+  against every shipped `mp_per_hex`), and avoids re-deriving a hex identity that could, in
+  principle, disagree with the path the flood already computed near a corner-cut curve.
+- **Walking speed is measured off the FIRST clip in a body's own `SimpleStand`/`class`/`Walk`
+  pool, not averaged across the whole pool, and not wired into a live per-turn balance.**
+  `PopulationPlacement::walk_speed`'s own doc: any clip in the pool is an equally valid speed
+  sample under the recon's own formula (root motion over a walk cycle), and the original's own
+  formula only ever looks at ONE clip (the one the mover was constructed against) too — this is
+  not a simplification relative to the original, just a specific, deterministic choice of WHICH
+  clip when several exist.
+- **CLOSED in M5.5c (see that milestone's own section below): the renderer now DOES switch a
+  walking body's clip to `Action::Walk`/`Turn`, and back to `Action::Stay` once it stops.** Left
+  here, struck through in spirit rather than deleted, so a reader following an M5.5b-era reference
+  to this bullet lands on the explanation of what changed rather than a dangling citation.
+- **Crouch (`Stance::Sit`) and a live `Gait::Run` toggle are STILL not wired into a live walk at
+  all (unchanged by M5.5c).** `PlacedCharacterInstance` and `PopulationPlacement::movement` are
+  still always computed at `Stance::SimpleStand` + `Gait::Walk` (M5.5a's own snapshot default) —
+  nothing in this port currently lets a body crouch or run while walking, so
+  `logic::movement::action_for`'s `Gait::Run` arm and the `Stance::Sit` "no faster than walking"
+  data fact (`species.rs`'s own module doc) are exercised by unit/corpus tests
+  (`crate::logic::movement::walking_clip_pool`, `tests/logic_movement.rs`) reading real
+  `species/*.txt` data directly, not by a live session driving a crouch/run key. See M5.5c's own
+  section for the pure function (`logic::movement::walking_clip_pool`) this is now ready to reach
+  once a future milestone adds live posture/gait state.
+- **MP is spent once, up front, by truncating the path to `hex_budget` hexes before building the
+  spline — never as a live, turn-to-turn balance.** Matches `logic::movepoints`'s own "what this
+  module does NOT track" section (no live per-turn MP balance exists in this port at all yet);
+  `GameScene::advance_active_movement`'s own doc spells out that a completed walk's MP cost
+  (`MovingBody::mp_spent`) is knowable but is not subtracted from `PopulationPlacement::movement`'s
+  `turn_start_mp` anywhere, since there is no multi-turn balance for it to be subtracted FROM yet.
+  A body can therefore be walked its full `hex_budget` again on a very next click with no cost
+  memory between the two moves — a real, expected gap until a turn system exists.
+- **CLOSED in M5.5c: turning-in-place before the first step now plays `Action::Turn`'s own clip**
+  (falling back to `Action::Stay` when a species' own `Turn` cell is empty, same convention as
+  `Action::Lazy`'s existing fallback) — see M5.5c's own section below.
+- **Absolute MP-budget numbers measured in this milestone's own tests/report are NOT stable
+  constants.** A parallel review of `logic::movepoints`/`logic::items` (independent of this
+  milestone) found `carried_weight` under-counts on a majority of shipped bodies (`Scripts/Spawn/
+  *.txt` equipment cells are `item_sets.txt` keys, not item `sys_name`s, in the carried-weight
+  lookup) — a fix to that will change every body's `turn_start_mp`/`hex_budget` this milestone's
+  own numeric examples (h_house's `14 of 75 hexes`, etc.) were measured against. This module's own
+  code never hardcodes those numbers — `MovingBody::start` always calls
+  `crate::logic::movepoints::hex_budget` live — only the numbers PRINTED in this milestone's task
+  report and doc comments will drift once that fix lands; nothing here needs to change alongside
+  it.
+
+## M5.5c — a walking body's clip actually switches (`logic::movement`, `level::skin_pass`,
+`level::gpu`, `level::scene`)
+
+Closes the two M5.5b bullets above: `crate::level::skin_pass::Instance` now carries `walk_pool`/
+`turn_pool` alongside its existing `stay_pool`/`lazy_pool` (`IdleInstanceSetup`'s own doc), and a
+new `Instance::request_action`/`SkinPass::set_character_action` (`sub_448B40`'s own externally
+-triggered switch, as opposed to `Instance::update`'s internal `sub_443880` clip-finished dispatch)
+lets `GameScene`'s one walker (`ActiveMovement`) put a body into `Action::Walk` the instant it
+starts moving, `Action::Turn` while it orients toward its first step, and `Action::Stay` the
+instant it stops (`GameScene::active_movement_action`/`take_stopped_movement_action`, pushed
+through the new `GpuLevel::set_character_action_override` alongside the existing
+`set_character_transform_override`). `crate::logic::movement::action_for` (already implemented
+and unit-tested in M5.5b) is the only decision logic in the loop; this milestone's own work was
+entirely plumbing it through to a live `Instance`.
+
+- **`Instance::update`'s own auto-dispatch (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
+  branch) is now live for `Action::Walk`/`Action::Turn` for the first time.** Before this
+  milestone nothing in this crate ever set `current_action` to anything but `Stay`/`Lazy`, so
+  `dispatch(Action::Walk, ..)`/`dispatch(Action::Turn, ..)` were only ever exercised by
+  `logic::idle`'s own synthetic unit tests. A body walking longer than one `Walk` clip's own
+  duration now re-picks a fresh variant of the SAME pool live, through the exact code path a
+  `Stay`-only body already used for its own reroll.
+- **Gait is still hardcoded to `Gait::Walk` at the one call site that matters
+  (`GameScene::active_movement_action`), mirroring `load_population`'s own pre-existing
+  `movepoints::Gait::Walk` hardcode.** This port has no live running toggle (`movepoints`'s own
+  "what this module does NOT track" section, unchanged) — `action_for`'s `Gait::Run` arm, and a
+  live `Action::Run` clip pool, remain untested by anything but `logic::movement`'s own unit tests
+  until a future milestone adds one. `IdlePools`/`PlacedCharacterInstance` do NOT carry a separate
+  `run_clip_pool` for this reason: nothing would ever read it (`pool_for`'s own doc lists `Action::
+  Run` among the actions this crate's request surface cannot currently produce).
+- **The outgoing half of an externally requested cross-fade (`Instance::request_action`) freezes
+  whatever pose is on screen AT THE INSTANT of the request, not the outgoing clip's own last
+  frame.** This is a deliberate generalization of `Instance::update`'s own freeze (which samples
+  at exactly `raw_time == duration`, i.e. the clip's last frame) to the case `sub_448B40` actually
+  needs to cover: interrupting a clip that has NOT finished (a body starting to walk mid-`Stay`).
+  Both are the same one-line formula (`pool[current_clip].sample(clamped_raw_time)`); nothing here
+  reproduces a SEPARATE, more elaborate original blend path this port cannot verify exists.
+- **A body's position can lag its exact final hex centre by up to one tick's worth of movement in
+  the LIVE render, even though `PopulationPlacement::position` itself snaps to the centre exactly
+  (`tests/logic_movement.rs`'s own corpus assertion).** Found while wiring this milestone's own
+  `Action::Stay` push, not fixed by it (out of this milestone's scope — it is a position, not a
+  clip, gap, and pre-dates M5.5c): `GameScene::active_movement_transform` returns `None` the
+  instant a walk arrives (`Self::active_movement` is already cleared), so
+  `GpuLevel::set_character_transform_override` never receives one final push for the EXACT snapped
+  position — the body's drawn placement stays wherever the last mid-walk tick left it.
+  `Self::just_stopped_movement`'s new one-shot `Action::Stay` push does not carry a position for
+  the same reason `active_movement_transform` does not: `MovingBody` itself is already gone by
+  then. A future session closing this would need `advance_active_movement` to remember the FINAL
+  position/facing the same way it now remembers the index to stop, not just the action.
+
+## M5.6 — turn order and vision (`logic::turn`, `logic::vision`, `level::scene`)
+
+Whose turn it is, and who can see whom, both now exist; both rest on Hex-Rays-only pseudocode for
+the turn side and on a hex-grid approximation (not a real triangle trace) for the LOS half of
+vision. Recorded here per this crate's own convention (see every entry above).
+
+- **`sub_557150` (turn passing) and `sub_530710` (start-of-turn) are Hex-Rays pseudocode only** --
+  neither has been walked instruction-by-instruction, unlike `sub_5800B0`/`sub_5801B0`/`sub_5193A0`
+  (the vision half, all three disassembled in full). `logic::turn`'s own module doc carries the
+  same evidence-quality caveat `logic::path`'s own flood (`sub_55A080`) already established for
+  this crate.
+- **Start-of-turn implements ONLY step 1 (restore MP) of `sub_530710`'s six-step list.** HP
+  regeneration, periodic damage/status effects (and the turn-history snapshot shift that goes with
+  them), standing-effect updates, hex triggers (fire/acid on the standing hex), and the death check
+  are all `TODO` — this crate has no live HP field, no status-effect system, and no hex-trigger
+  reader at all yet. A second pass `sub_530710` runs for the PLAYER side only, over bodies of OTHER
+  sides matching an internal predicate recon could not resolve (guessed: player-controlled
+  drones/vehicles) — not implemented at all, deliberately, rather than guess at an unrecovered
+  predicate's shape and risk restoring MP to bodies the original never touches.
+- **Restoring MP has no live balance to write into.** This port still has no spendable per-turn MP
+  field anywhere (`logic::movepoints`'s own "what this module does NOT track" section, unchanged
+  since M5.5a) — `GameScene::begin_next_turn`'s "restore" is therefore only observable in its own
+  stderr diagnostic today (a recomputed `turn_start_mp`, identical to what
+  `PopulationPlacement::movement` already held), not as a running counter that actually got spent
+  down and topped back up. Wiring a real live balance, and having `MovingBody`/a future attack
+  system spend it, is a later milestone's job.
+- **`sub_5C3800`'s global MP-accounting flag stays unresolved, same as M5.2/M5.5's own callers.**
+  `TurnManager::advance_turn`'s `mp_accounting_enabled` parameter is the same still-unrecovered
+  flag `PassField::accessible`/`movepoints::route_cost` already carry as a plain `bool`; every
+  current call site (`GameScene::mp_accounting_enabled`) defaults it to `true` ("normal
+  accounting"), so the one special case it gates (the player's own turn refusing to pass) has never
+  been observed live in this port.
+- **`team` -> `Side` is derived from the shipped `Scripts/Spawn/*.txt` corpus, not a recovered
+  binary fact.** `logic::turn::side_of_team` maps exactly the three strings measured to matter
+  (`player`/`enemy`/`civilian`); the `none` spelling (35 rows, all `Section::Vehicles`) and empty
+  (15 rows, all `Section::Traders`) map to no registered side at all — see that module's own doc
+  for the full corpus count. A real `team` -> faction-code table has never been recovered from the
+  binary.
+- **STILL OPEN: vision's per-entity sample points (two: ground position and eye position) are this
+  port's own stand-in, not a recovered fact.** `sub_5801B0` asks the target for "a vector of sample
+  points" but recon never established their count or placement; `logic::vision::sample_points`'s
+  own doc covers the reasoning. Unaffected by the world-ray-trace fix below: the real trace is now
+  applied to these SAME two invented points, it does not change what or how many of them there are.
+  A future session with a real posed-mesh silhouette sampler (the same gap `logic::pick`'s own
+  module doc already flags for body picking) could replace this with something closer to the
+  original.
+- **CLOSED (M5-tactical followup, `logic::world_trace::WorldTrace`, `logic::vision::body_visible`,
+  `level::gpu::gameplay_trace_geometry`).** The world ray trace is now the SAME real CPU triangle
+  BVH `logic::pick::pick_ray_world` traces (`logic::world_trace`'s own module doc: "one primitive,
+  three callers"), checked PER SAMPLE point rather than once for the pair (`body_visible`'s own
+  doc: a low wall can plausibly clear a target's raised eye sample while blocking its ground
+  sample, a real distinction a single shared grid check could never express). The hex-grid walk
+  (`logic::vision::grid_line_of_sight`) is UNCHANGED and stays exported as the explicit fallback
+  `body_visible` uses whenever no `WorldTrace` is supplied, or the supplied one is empty (a level
+  whose `general/basis` failed to load).
+  **Re-measured with the SAME four maps, same deterministic population, same 80-body sample cap as
+  the original M5.6 measurement** (now `tests/logic_vision.rs`'s
+  `real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps`, alongside the ORIGINAL
+  grid-only-cost test kept unchanged as a fallback-cost baseline -- both still read the exact same
+  **h_house 35.4% (62/175), police_dept 53.0% (116/219), radar 30.3% (119/393), bar 50.2%
+  (127/253)** the grid-only fallback pays, confirming nothing about that path drifted): of the
+  SAME in-cone pairs, how many change their VISIBLE/NOT-VISIBLE answer once the real trace replaces
+  the grid fallback is **h_house 29.1% (51/175), police_dept 14.6% (32/219), radar 30.3%
+  (119/393), bar 42.7% (108/253)**. Overwhelmingly in ONE direction -- the grid fallback was mostly
+  too CONSERVATIVE, not too permissive: `h_house`/`radar`/`bar` see every changed pair become
+  newly VISIBLE (0 newly blocked), and `police_dept` is the only sampled map where the real trace
+  additionally BLOCKS a pair the grid fallback had wrongly allowed (`8` of its `32` changed pairs) --
+  a low obstacle the level editor never marked as a movement-blocking edge, now caught by a real
+  wall the hex-edge walk had no way to see. This is a real, measured shift in this port's own
+  vision answers, not a rounding error. The grid-LOS approximation's other known gap -- it cannot
+  reason about two floors stacked at different heights over the same hex -- is now closed too by
+  construction: `gameplay_trace_geometry` traces the level's real geometry regardless of which hex
+  a body stands on.
+- **The observer's own facing axis convention is NOT the disassembly's literal `cos(facing -
+  pi/2)`/`sin(facing - pi/2)`.** `logic::vision::Spectator::new` computes its forward vector
+  directly as `(cos(facing_radians), sin(facing_radians))` in THIS crate's own `atan2` convention
+  (`logic::movement`'s own module doc, already the convention every `facing_degrees.to_radians()`
+  call site in `level::scene` uses) rather than re-deriving the original's separate `-pi/2` shift
+  (which converts a DIFFERENT raw internal representation — a compass/clock-style bearing — into an
+  XY vector). Reproducing the literal disassembled formula on top of an already-remapped angle
+  would rotate every spectator's cone 90 degrees off from where the body is actually drawn facing.
+  The cone WIDTH and every range check are unaffected either way; only which world axis "facing"
+  points along changes. See `logic::vision::Spectator::new`'s own doc for the full reasoning and
+  the test (`full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`) this choice is
+  pinned against.
+- **No fog of war, deliberately.** Neither this port nor the disassembly has one — see
+  `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
+  fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no
+  cached per-tile memory of anything ever seen.
+- **No team-wide visibility aggregator.** The original's "the player's team sees a target if ANY
+  member sees it" layer on top of the observer-to-target primitive is not implemented — this port
+  only ever answers "does THIS ONE body see THAT ONE body" (`GameScene::visible_bodies`), for
+  whichever body is currently `Self::selected`.
+- **No on-screen visibility overlay.** The task's own "минимально" bar is met by
+  `GameScene::select`'s stderr `sees=[...]` list (the same diagnostic line M5.5a already extended
+  for movement stats); this direct-`wgpu` scene has no text/HUD compositing path to draw a real
+  overlay through at all (the same gap `GameScene::select`'s own doc already explains for why its
+  diagnostic goes to stderr, not the screen).

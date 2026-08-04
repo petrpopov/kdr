@@ -1,0 +1,1149 @@
+//! M5.5b: a body's physical walk along an already-found hex path (`PassField::path_to`'s own
+//! output) -- the mover the ctor at `sub_44E1C0` sets up, ticked by `sub_4501A0`, whose spline is
+//! built by `sub_4504F0`. Pure logic: nothing here touches a GPU resource, an [`Assets`] handle, or
+//! wgpu -- `crate::level::scene::GameScene` is the only intended caller, and it is expected to feed
+//! this module a [`crate::model::pose::Clip`] it already resolved and a hex-index path
+//! [`crate::logic::path::PassField::path_to`] already found; nothing here loads either from disk.
+//!
+//! [`Assets`]: crate::shell::Assets
+//!
+//! # Root-motion speed (`sub_44E1C0`)
+//!
+//! **There is no walking-speed constant in any shipped data table.** The original derives it from
+//! the walk clip itself: how far the ROOT bone (`crate::model::pose::Clip::root_offset`, position
+//! only -- root rotation is read nowhere in the decompiled image, `model::pose`'s own doc) moves
+//! between the clip's first and last sample, divided by how long that takes in REAL elapsed
+//! seconds:
+//!
+//! ```text
+//! speed = |root(clip.endTime) - root(clip.startTime)| / (endTime - startTime)
+//! endTime = startTime + clipLength / anispeed
+//! ```
+//!
+//! [`walking_speed`] computes exactly this using [`Clip::root_offset`]/[`Clip::duration`] directly
+//! -- `Clip::sample`'s own time domain already matches `duration()`'s (`model::pose`'s own doc: both
+//! are "already-`anispeed`-scaled clip time"), so `root_offset(0.0)` and `root_offset(duration())`
+//! are the clip's own start/end root positions with no extra scaling needed, and only the
+//! denominator (real elapsed seconds = `duration() / anispeed`) needs `anispeed` at all. Since a
+//! clip's root motion is a straight-line displacement over its own length (measured across the
+//! shipped `*_walk_*`/`*_wk_*` corpus while writing this module: every sampled root track is
+//! monotonic along one dominant axis, never a loop that returns near its start), one clip is enough
+//! to characterize a whole walk cycle's speed; this crate has no "average across every clip in the
+//! pool" mechanism, and the original's own formula only ever looks at ONE clip too (the one the
+//! mover is constructed against).
+//!
+//! # The spline (`sub_4504F0`) -- corner-cutting, not a polyline through hex centers
+//!
+//! **`sub_4504F0` is Hex-Rays pseudocode only, not disassembled** -- unlike [`crate::logic::path`]'s
+//! `sub_55A720`, nobody has walked this function's actual x86 instructions. The task brief's own
+//! recon (not re-verified here) gives the control points:
+//!
+//! 1. the body's current world position;
+//! 2. for hex `i` of the path (`i` from `0`), the MIDPOINT between hex `i-1`'s centre and hex `i`'s
+//!    (for `i == 0`, between the starting position and hex `0`'s centre);
+//! 3. the EXACT centre of the last hex.
+//!
+//! So a straight run of hexes never has the body's feet pass through an interior hex's own centre --
+//! the path visibly "cuts the corner" at every hex but the last, where it lands exactly. This is
+//! reproduced by [`Spline::build`], and [`crate::logic::hex::hex_to_world`] combined with a real
+//! [`crate::logic::path::PassField::path_to`] route is what a caller feeds it.
+//!
+//! **What this port does NOT know, and does not invent**: the exact curve basis connecting the
+//! control points once tabulated. The recon brief only establishes the control points and that the
+//! result is "tabulated into `(t, x, y, z)` samples" -- not whether the original curve is a
+//! Catmull-Rom spline, a cardinal spline with some tension, or something else. Rather than guess a
+//! specific basis this port cannot verify against the disassembly, [`Spline`] connects the control
+//! points with straight segments (piecewise-linear), reparametrized by arc length. This satisfies
+//! every OBSERVABLE property the brief actually states (passes exactly through every control point,
+//! including the two that matter most -- the start position and the final exact hex centre; never
+//! touches an interior hex's own centre; monotonic arc length) without asserting a specific smooth
+//! basis this port cannot check. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+//!
+//! # The tick (`sub_4501A0`) -- this port's own node-crossing design
+//!
+//! The task brief describes the original's tick as: advance the spline PARAMETER `s` (arc length,
+//! not time) by `speed * dt`, walking it forward in `0.1`-unit steps, mapping each sampled `(x, y)`
+//! back to a hex via [`crate::logic::hex::world_to_hex_coords`] to detect which node of the path was
+//! just crossed, snapping onto that hex's exact centre and paying its cost each time one is crossed.
+//!
+//! This module does not re-derive "which hex is this sample over" from world coordinates at tick
+//! time -- since the spline was built FROM the very same path, exactly where each hex is "reached"
+//! is already known EXACTLY, as an arc-length milestone, at spline-build time
+//! ([`Spline::milestones`]): the midpoint control point for every hex but the last, the exact-centre
+//! point for the last. [`MovingBody::advance`] walks `s` forward by the tick's whole
+//! `speed * dt`, crossing as many milestones as that distance covers (never truncated to one hex per
+//! tick, matching the brief's "берётся максимум продвижения" -- take the maximum progress), snapping
+//! the reported position onto that hex's exact centre for the instant a milestone is crossed and
+//! falling back to the tabulated spline's own (generally off-centre) interpolated position between
+//! crossings. This is behaviourally equivalent to the brief's `0.1`-step design for any speed that
+//! does not skip an entire hex within one such step (true of every measured shipped speed against
+//! every shipped `mp_per_hex`), while being exact rather than approximate about exactly where each
+//! node is crossed. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+//!
+//! # Movement-point budget: spent once, up front, not tracked live per tick
+//!
+//! [`MovingBody::start`] truncates the caller's own path (already found unbounded by
+//! [`crate::logic::path::PassField::path_to`]) to `budget_hexes` -- the caller's own
+//! [`crate::logic::movepoints::hex_budget`] result, itself `floor(MP / mp_per_hex)` -- BEFORE
+//! building the spline at all, rather than tracking a live remaining-MP counter this module ticks
+//! down node by node. The OBSERVABLE result is identical either way (a body that can afford exactly
+//! `N` hexes travels exactly `N` and stops on the last one it paid for,
+//! [`crate::logic::movepoints`]'s own module doc: "MP is spent once, per hex, snapshotted at the
+//! start of the move" -- there is no live per-turn MP balance this port tracks node to node yet,
+//! matching that module's own "what this module does NOT track" section), and truncating up front
+//! means [`MovingBody`] never needs to re-consult [`crate::logic::movepoints::hex_budget`] mid-walk.
+//! [`MovingBody::mp_spent`] reports `hexes_traveled * mp_per_hex` for a caller (or a test) that wants
+//! to watch the running total regardless.
+//!
+//! # Turning before the first step (`sub_443A50`/`sub_4492B0`, disassembled)
+//!
+//! [`MovingBody::start`] computes the heading of the FIRST spline segment (start position toward the
+//! first hex's own midpoint control point) and, unless the body is already facing within
+//! [`TURN_SNAP_RADIANS`] of it, begins in [`Progress::Turning`] rather than [`Progress::Walking`] --
+//! the body turns in place, at [`TURN_RATE_RADIANS_PER_SEC`] (measured off the PE image, `240 deg/s`,
+//! not from Hex-Rays), snapping instantly once within [`TURN_SNAP_RADIANS`] (`5 deg`), before ever
+//! stepping. [`step_turn`] is this same primitive, exposed on its own so a caller/test can drive it
+//! without a whole [`MovingBody`].
+//!
+//! Facing WHILE walking is not turn-rate-limited at all -- it is read directly off the spline's own
+//! local tangent (`atan2` between the sample half a unit of arc length back and the current sample;
+//! at `s == 0` the body's already-turned heading is kept, since sampling half a unit *behind* the
+//! start would run off the spline's own domain) -- see [`MovingBody::facing`]'s own doc.
+
+use glam::Vec3;
+
+use super::movepoints::Gait;
+use crate::model::pose::Clip;
+use crate::model::species::{Action, Species, Stance, WeaponClass};
+
+/// `sub_443A50`'s in-place turn rate, `240 deg/s` in radians -- read directly off the PE image
+/// (module doc), not Hex-Rays.
+pub const TURN_RATE_RADIANS_PER_SEC: f32 = 4.188_79;
+
+/// `sub_443A50`'s instant-snap threshold, `5 deg` in radians -- below this the turn completes
+/// immediately rather than taking one more (vanishingly small) step.
+pub const TURN_SNAP_RADIANS: f32 = 0.087_266_5;
+
+/// `sub_4501A0`'s own tick granularity (module doc's "the tick" section) -- kept here only as a
+/// documented fact of the ORIGINAL's design; this port's own [`MovingBody::advance`] does not walk
+/// in fixed steps of this size (see the module doc for why an exact arc-length milestone crossing
+/// is used instead).
+pub const ORIGINAL_TICK_STEP: f32 = 0.1;
+
+/// `sub_44E1C0`'s root-motion speed formula (module doc): how fast a body travels while playing
+/// `clip`, in world units per REAL elapsed second, at playback multiplier `anispeed`
+/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `2.0`).
+///
+/// `0.0` when `anispeed` or the clip's own [`Clip::duration`] is not positive -- both defensive: no
+/// shipped clip has a zero/negative duration, and no shipped `anispeed` is not positive either, but
+/// this must not divide by zero on a hand-built or modded clip.
+#[must_use]
+pub fn walking_speed(clip: &Clip, anispeed: f32) -> f32 {
+    if anispeed <= 0.0 || clip.duration() <= 0.0 {
+        return 0.0;
+    }
+    let start = clip.root_offset(0.0);
+    let end = clip.root_offset(clip.duration());
+    let real_seconds = clip.duration() / anispeed;
+    (end - start).length() / real_seconds
+}
+
+/// The corner-cutting curve [`walking_speed`]'s sibling half of a walk builds against -- see the
+/// module doc's "the spline" section for exactly what this is (piecewise-linear through the
+/// documented control points, reparametrized by arc length) and is NOT (a specific smooth spline
+/// basis this port cannot verify).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spline {
+    /// Control points in path order: `[start, hex[0]'s midpoint, hex[1]'s midpoint, ..., hex[N-1]'s
+    /// midpoint, hex[N-1]'s EXACT centre]` -- `N + 2` entries for an `N`-hex path (module doc's
+    /// numbered list).
+    points: Vec<Vec3>,
+    /// Cumulative arc length at each of `points`, same length as `points`, `lengths[0] == 0.0`,
+    /// strictly increasing (a control point coinciding exactly with its predecessor, not observed on
+    /// any shipped path but not assumed impossible, simply contributes a zero-length segment rather
+    /// than a strict increase there -- [`Self::sample`]'s own zero-span guard handles that).
+    lengths: Vec<f32>,
+    /// One entry per hex of the path this spline was built from: the arc length at which that hex
+    /// counts as "reached" (module doc's "the tick" section) -- `lengths[i + 1]` for every hex but
+    /// the last, `*lengths.last()` for the last (the same value as [`Self::length`], since the final
+    /// control point IS that hex's own exact centre).
+    milestones: Vec<f32>,
+}
+
+impl Spline {
+    /// Builds the spline for a body currently at `start`, walking the `hex_centers` path -- see the
+    /// module doc's "the spline" section for the exact control-point construction.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `hex_centers` is empty -- a caller with an empty path has nothing to build a spline
+    /// from at all; [`MovingBody::start`] is the one place in this crate that constructs one, and it
+    /// never reaches this call with an empty path (module doc's "movement-point budget" section: an
+    /// empty path there means "no movement at all", handled before a [`Spline`] is ever built).
+    #[must_use]
+    pub fn build(start: Vec3, hex_centers: &[Vec3]) -> Self {
+        assert!(
+            !hex_centers.is_empty(),
+            "Spline::build needs at least one hex to build a path from"
+        );
+        let mut points = Vec::with_capacity(hex_centers.len() + 2);
+        points.push(start);
+        let mut previous = start;
+        for &center in hex_centers {
+            points.push(midpoint(previous, center));
+            previous = center;
+        }
+        points.push(*hex_centers.last().expect("checked non-empty above"));
+
+        let mut lengths = Vec::with_capacity(points.len());
+        lengths.push(0.0);
+        for pair in points.windows(2) {
+            let step = pair[0].distance(pair[1]);
+            lengths.push(lengths.last().copied().unwrap_or(0.0) + step);
+        }
+
+        let total = *lengths
+            .last()
+            .expect("at least 3 points, so at least 3 lengths");
+        let hex_count = hex_centers.len();
+        let milestones = (0..hex_count)
+            .map(|index| {
+                if index + 1 == hex_count {
+                    total
+                } else {
+                    lengths[index + 1]
+                }
+            })
+            .collect();
+
+        Spline {
+            points,
+            lengths,
+            milestones,
+        }
+    }
+
+    /// The control points this spline was built from -- exposed for tests (and any future caller)
+    /// that want to inspect the exact geometry, not just sampled points along it.
+    #[must_use]
+    pub fn control_points(&self) -> &[Vec3] {
+        &self.points
+    }
+
+    /// Total arc length of the whole spline -- `sample(length())` is the last control point (the
+    /// final hex's exact centre).
+    #[must_use]
+    pub fn length(&self) -> f32 {
+        *self.lengths.last().unwrap_or(&0.0)
+    }
+
+    /// One entry per hex this spline was built from, ascending, `milestones()[i]` the arc length at
+    /// which hex `i` of the path counts as reached -- module doc's "the tick" section.
+    #[must_use]
+    pub fn milestones(&self) -> &[f32] {
+        &self.milestones
+    }
+
+    /// The spline's position at arc length `s`, clamped to `[0, length()]`. Piecewise-linear
+    /// interpolation between whichever two control points straddle `s`.
+    #[must_use]
+    pub fn sample(&self, s: f32) -> Vec3 {
+        let s = s.clamp(0.0, self.length());
+        // `partition_point`: first index whose length is `> s`; the segment straddling `s` starts
+        // one index before that (matches `crate::model::pose`'s own `straddle` helper, duplicated
+        // here rather than shared since that one lives in a different module's private scope and
+        // this one has no key-frame time semantics to reuse).
+        let next = self.lengths.partition_point(|&length| length <= s).max(1);
+        let next = next.min(self.points.len() - 1);
+        let prev = next - 1;
+        let span = self.lengths[next] - self.lengths[prev];
+        let t = if span > 0.0 {
+            (s - self.lengths[prev]) / span
+        } else {
+            0.0
+        };
+        self.points[prev].lerp(self.points[next], t)
+    }
+}
+
+fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
+    (a + b) * 0.5
+}
+
+fn normalize_angle(angle: f32) -> f32 {
+    let two_pi = std::f32::consts::TAU;
+    let mut a = angle % two_pi;
+    if a < 0.0 {
+        a += two_pi;
+    }
+    a
+}
+
+/// Signed shortest angular distance from `from` to `to`, in `(-pi, pi]` -- positive means "turn
+/// increasing" (counter-clockwise about `+Z`, matching `atan2`'s own convention), negative the other
+/// way. Used by [`step_turn`] to pick the shorter arc.
+fn signed_delta(from: f32, to: f32) -> f32 {
+    let two_pi = std::f32::consts::TAU;
+    let mut delta = (to - from) % two_pi;
+    if delta > std::f32::consts::PI {
+        delta -= two_pi;
+    }
+    if delta < -std::f32::consts::PI {
+        delta += two_pi;
+    }
+    delta
+}
+
+/// `sub_443A50`: one tick of an in-place turn from `current` toward `target` (both radians), at
+/// [`TURN_RATE_RADIANS_PER_SEC`] scaled by `anispeed` -- module doc's "turning before the first
+/// step" section. Returns `(new_heading, reached)`; `reached` is `true` exactly when the shorter arc
+/// to `target` was already within [`TURN_SNAP_RADIANS`], in which case `new_heading` is `target`
+/// itself (an instant snap, not one more small step) rather than a further-clamped approach.
+#[must_use]
+pub fn step_turn(current: f32, target: f32, dt: f32, anispeed: f32) -> (f32, bool) {
+    let delta = signed_delta(current, target);
+    if delta.abs() <= TURN_SNAP_RADIANS {
+        return (normalize_angle(target), true);
+    }
+    let max_step = TURN_RATE_RADIANS_PER_SEC * dt.max(0.0) * anispeed.max(0.0);
+    let step = delta.clamp(-max_step, max_step);
+    (normalize_angle(current + step), false)
+}
+
+fn heading_towards(delta: Vec3, fallback: f32) -> f32 {
+    if delta.x.abs() < 1.0e-6 && delta.y.abs() < 1.0e-6 {
+        fallback
+    } else {
+        delta.y.atan2(delta.x)
+    }
+}
+
+/// What [`MovingBody::advance`] is doing right now -- also this crate's own selection key for which
+/// `species::Action` a mover's body should be playing, via [`action_for`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// Turning in place before the first step (module doc).
+    Turning,
+    /// Walking (or running -- [`action_for`]'s own `Gait` split) the spline.
+    Walking,
+    /// The move is over: either the destination was reached, or the affordable budget ran out.
+    Arrived,
+}
+
+/// One body's live walk along an already-truncated, already-splined hex path -- `sub_44E1C0`'s
+/// mover object, `sub_4501A0`'s own tick reproduced by [`Self::advance`]. See the module doc for the
+/// design this implements and what it deliberately simplifies from the (partly Hex-Rays-only)
+/// original.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MovingBody {
+    spline: Spline,
+    /// The path this body is ACTUALLY walking -- already truncated to the affordable budget
+    /// (module doc's "movement-point budget" section), in movement order, one entry per
+    /// [`Spline::milestones`] entry.
+    path: Vec<usize>,
+    /// Exact world-space centre of each hex in `path`, parallel to it -- what a crossed node snaps
+    /// onto (module doc's "the tick" section).
+    hex_centers: Vec<Vec3>,
+    /// Index into `path`/`hex_centers`/[`Spline::milestones`] of the NEXT node not yet crossed.
+    cursor: usize,
+    /// Current arc-length position along `spline`.
+    s: f32,
+    /// The body's current world position -- NOT always `spline.sample(s)` (module doc's "the tick"
+    /// section: a just-crossed node's position is the hex's own exact centre for that instant, which
+    /// generally differs from the spline's own interior control point there).
+    position: Vec3,
+    /// Current facing, radians, `atan2` convention (`0` = `+X`, increasing toward `+Y`).
+    facing: f32,
+    /// The heading [`Self::advance`]'s [`Progress::Turning`] phase is turning toward -- the first
+    /// spline segment's own direction (module doc).
+    turn_target: f32,
+    /// World units per real second -- [`walking_speed`]'s own output, already `anispeed`-scaled by
+    /// construction (it divides by real seconds, module doc).
+    speed: f32,
+    anispeed: f32,
+    turning: bool,
+    arrived: bool,
+    mp_per_hex: i32,
+    hexes_traveled: u32,
+}
+
+impl MovingBody {
+    /// Starts a walk from `position`/`facing` along `path` (a hex-index route already found by
+    /// [`crate::logic::path::PassField::path_to`], in movement order, never including the body's own
+    /// starting hex -- that function's own doc), truncated to `budget_hexes`
+    /// ([`crate::logic::movepoints::hex_budget`]'s own output) before a single control point is
+    /// built (module doc's "movement-point budget" section). `hex_center(hex)` resolves a path
+    /// entry's exact world centre (in practice
+    /// [`crate::logic::grid::Grid::hexes`]`[hex].center`).
+    ///
+    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `budget_hexes` is
+    /// `0` (cannot even afford the first hex), or `speed`/`anispeed` is not positive ([`walking_speed`]
+    /// returning `0.0` for a body with no usable root motion, or a non-positive `anispeed`, both
+    /// defensive: no shipped body reaches either case).
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(
+        position: Vec3,
+        facing: f32,
+        path: &[usize],
+        hex_center: impl Fn(usize) -> [f32; 3],
+        budget_hexes: u32,
+        mp_per_hex: i32,
+        speed: f32,
+        anispeed: f32,
+    ) -> Option<Self> {
+        if path.is_empty() || budget_hexes == 0 || speed <= 0.0 || anispeed <= 0.0 {
+            return None;
+        }
+        let affordable = (budget_hexes as usize).min(path.len());
+        let truncated = &path[..affordable];
+        let hex_centers: Vec<Vec3> = truncated
+            .iter()
+            .map(|&hex| Vec3::from_array(hex_center(hex)))
+            .collect();
+        let spline = Spline::build(position, &hex_centers);
+        let turn_target = heading_towards(spline.control_points()[1] - position, facing);
+        let already_facing = signed_delta(facing, turn_target).abs() <= TURN_SNAP_RADIANS;
+
+        Some(MovingBody {
+            spline,
+            path: truncated.to_vec(),
+            hex_centers,
+            cursor: 0,
+            s: 0.0,
+            position,
+            facing: if already_facing { turn_target } else { facing },
+            turn_target,
+            speed,
+            anispeed,
+            turning: !already_facing,
+            arrived: false,
+            mp_per_hex,
+            hexes_traveled: 0,
+        })
+    }
+
+    /// Advances this walk by `dt` real seconds -- one call per game tick. A no-op returning the
+    /// current [`Self::progress`] when `dt` is not positive, or the walk has already
+    /// [`Progress::Arrived`].
+    pub fn advance(&mut self, dt: f32) -> Progress {
+        if dt <= 0.0 || self.arrived {
+            return self.progress();
+        }
+        if self.turning {
+            let (heading, reached) = step_turn(self.facing, self.turn_target, dt, self.anispeed);
+            self.facing = heading;
+            if reached {
+                self.turning = false;
+            }
+            return self.progress();
+        }
+
+        let mut remaining = self.speed * dt;
+        let mut snapped_center: Option<Vec3> = None;
+        while remaining > 0.0 {
+            let Some(&milestone) = self.spline.milestones().get(self.cursor) else {
+                break;
+            };
+            let to_milestone = (milestone - self.s).max(0.0);
+            if to_milestone <= remaining {
+                self.s = milestone;
+                remaining -= to_milestone;
+                snapped_center = Some(self.hex_centers[self.cursor]);
+                self.hexes_traveled += 1;
+                self.cursor += 1;
+                if self.cursor == self.path.len() {
+                    self.arrived = true;
+                    break;
+                }
+            } else {
+                self.s += remaining;
+                remaining = 0.0;
+                snapped_center = None;
+            }
+        }
+        self.position = snapped_center.unwrap_or_else(|| self.spline.sample(self.s));
+        self.facing = self.facing_from_spline();
+        self.progress()
+    }
+
+    /// Facing while walking (module doc's own closing section): `atan2` between the spline sample
+    /// half a unit of arc length behind the current position and the current sample itself; at
+    /// `s <= 0.0` (the very first tick after turning completes) the already-turned heading is kept
+    /// instead, since there is nothing half a unit BEHIND the very start of the spline to read a
+    /// tangent from.
+    fn facing_from_spline(&self) -> f32 {
+        if self.s <= 0.0 {
+            return self.facing;
+        }
+        let behind = self.spline.sample((self.s - 0.5).max(0.0));
+        let here = self.spline.sample(self.s);
+        heading_towards(here - behind, self.facing)
+    }
+
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        if self.arrived {
+            Progress::Arrived
+        } else if self.turning {
+            Progress::Turning
+        } else {
+            Progress::Walking
+        }
+    }
+
+    #[must_use]
+    pub fn position(&self) -> Vec3 {
+        self.position
+    }
+
+    #[must_use]
+    pub fn facing(&self) -> f32 {
+        self.facing
+    }
+
+    #[must_use]
+    pub fn is_arrived(&self) -> bool {
+        self.arrived
+    }
+
+    /// How many hexes of `path` have actually been crossed so far -- `0` until the first milestone
+    /// is reached, `path().len()` once [`Self::is_arrived`].
+    #[must_use]
+    pub fn hexes_traveled(&self) -> u32 {
+        self.hexes_traveled
+    }
+
+    /// The movement-point cost of [`Self::hexes_traveled`] so far -- `hexes_traveled * mp_per_hex`,
+    /// recomputed from the live counter rather than accumulated separately, so a caller/test can
+    /// observe it grow hex by hex rather than only once at the end (module doc's "movement-point
+    /// budget" section: a single up-front charge would not expose this).
+    #[must_use]
+    pub fn mp_spent(&self) -> i32 {
+        i32::try_from(self.hexes_traveled).unwrap_or(i32::MAX) * self.mp_per_hex
+    }
+
+    /// The route this body is ACTUALLY walking, already truncated to the affordable budget
+    /// (module doc) -- may be shorter than whatever route [`Self::start`] was originally given.
+    #[must_use]
+    pub fn path(&self) -> &[usize] {
+        &self.path
+    }
+}
+
+/// `sub_443880`'s clip-family selection extended to a moving body (M5.5b, `species::Action`'s own
+/// row order): [`Progress::Turning`] plays `Action::Turn`, [`Progress::Walking`] plays `Action::Walk`
+/// or `Action::Run` depending on `gait` (`Action::Run` is a GAIT flag, not a separate order --
+/// `species.rs`'s own module doc), and [`Progress::Arrived`] hands back `Action::Stay` (the same
+/// default idle action a body starts on) for whatever comes next.
+///
+/// Crouched movement is deliberately NOT a case here: which `species::Stance` block a caller reads
+/// the resolved [`crate::model::species::Action`] from (`SimpleStand`/`GuardStand` vs `Sit`) is a
+/// separate, orthogonal axis this crate's [`crate::model::species::Species::clips`] already takes as
+/// its own `stance` parameter -- see that type's own module doc for why the shipped `Sit:` block's
+/// `Run` cell already resolves to the identical crawl clip its own `Walk` cell does (a data fact,
+/// not something this function needs to special-case: querying `Action::Run` against `Stance::Sit`
+/// already returns "no faster than walking" for free).
+#[must_use]
+pub fn action_for(progress: Progress, gait: Gait) -> Action {
+    match progress {
+        Progress::Turning => Action::Turn,
+        Progress::Walking => match gait {
+            Gait::Walk => Action::Walk,
+            Gait::Run => Action::Run,
+        },
+        Progress::Arrived => Action::Stay,
+    }
+}
+
+/// [`action_for`] extended one step further: the actual clip-NAME pool a moving body's rig should
+/// be playing right now, read straight off its own `species/*.txt` (`crate::model::species::Species`)
+/// -- `progress`/`gait` pick the ACTION ROW ([`action_for`]), `stance` picks which of the file's
+/// four STANCE BLOCKS to read that row's `class` column from
+/// ([`crate::model::species::Species::clips`]'s own positional lookup).
+///
+/// This crate has no LIVE crouch state yet (`crate::logic::movepoints`'s own module doc, "what this
+/// module does NOT track"), so every caller in `crate::level::scene` passes
+/// [`Stance::SimpleStand`] today -- but the function itself takes `stance` as a real parameter, not
+/// a hardcoded one, because the shipped DATA already gets the crouched case right for free once a
+/// future milestone starts passing [`Stance::Sit`] here: that block's own `Run` cell resolves to
+/// the IDENTICAL crawl clip its own `Walk` cell does on every species measured (`tests/
+/// logic_movement.rs`'s corpus test, e.g. `dwarf.txt`'s `Sit/Freehands` column: `Run` and `Walk`
+/// both read `dwarf_f_sit_walk`) -- there is no separate "crouched run" clip to invent, only this
+/// same lookup to reuse.
+///
+/// Returns clip NAMES, not loaded [`Clip`]s -- this module (module doc: "Pure logic ... nothing
+/// here loads either from disk") never touches an [`crate::shell::Assets`] handle; resolving a name
+/// into a real [`Clip`] is `crate::level::scene::resolve_clip_pool`'s own job, exactly as it already
+/// is for the `Stay`/`Lazy` pools this function's sibling cells share a reader with.
+#[must_use]
+pub fn walking_clip_pool(
+    species: &Species,
+    stance: Stance,
+    class: WeaponClass,
+    progress: Progress,
+    gait: Gait,
+) -> &[String] {
+    species.clips(stance, class, action_for(progress, gait))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::skel::{Bone, PositionKey, RotationKey, Skel, Track};
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+    // -----------------------------------------------------------------------------------------
+    // walking_speed
+    // -----------------------------------------------------------------------------------------
+
+    fn root_motion_clip(duration: f32, displacement: Vec3) -> Clip {
+        let skel = Skel {
+            version: 0x8001,
+            root: Track {
+                rotation: vec![],
+                position: vec![
+                    PositionKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    PositionKey {
+                        time: duration,
+                        x: displacement.x,
+                        y: displacement.y,
+                        z: displacement.z,
+                    },
+                ],
+            },
+            bones: vec![Bone {
+                name: "Bip01".to_owned(),
+                track: Track {
+                    rotation: vec![RotationKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    }],
+                    position: vec![PositionKey {
+                        time: 0.0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    }],
+                },
+            }],
+        };
+        Clip::from_skel(skel)
+    }
+
+    #[test]
+    fn walking_speed_matches_the_root_displacement_over_real_elapsed_time() {
+        // duration=4.0 (clip's own time domain), displacement=(0,10,0), anispeed=2.0 -> real
+        // elapsed seconds = 4.0 / 2.0 = 2.0, speed = 10.0 / 2.0 = 5.0.
+        let clip = root_motion_clip(4.0, Vec3::new(0.0, 10.0, 0.0));
+        let speed = walking_speed(&clip, 2.0);
+        assert!((speed - 5.0).abs() < 1.0e-5, "speed={speed}");
+    }
+
+    #[test]
+    fn walking_speed_scales_linearly_with_anispeed() {
+        let clip = root_motion_clip(4.0, Vec3::new(0.0, 10.0, 0.0));
+        let slow = walking_speed(&clip, 1.0);
+        let fast = walking_speed(&clip, 4.0);
+        assert!((fast - slow * 4.0).abs() < 1.0e-4, "{slow} vs {fast}");
+    }
+
+    #[test]
+    fn walking_speed_is_zero_for_a_non_positive_anispeed_or_duration() {
+        let clip = root_motion_clip(4.0, Vec3::new(0.0, 10.0, 0.0));
+        assert_eq!(walking_speed(&clip, 0.0), 0.0);
+        assert_eq!(walking_speed(&clip, -1.0), 0.0);
+        let zero_duration = root_motion_clip(0.0, Vec3::new(0.0, 10.0, 0.0));
+        assert_eq!(walking_speed(&zero_duration, 2.0), 0.0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Spline
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn control_points_are_midpoints_for_every_hex_but_the_last_which_is_exact() {
+        let start = Vec3::new(-1.0, 0.0, 0.0);
+        let centers = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(2.0, 0.0, 0.0),
+        ];
+        let spline = Spline::build(start, &centers);
+        let points = spline.control_points();
+        // start, mid(start,c0), mid(c0,c1), mid(c1,c2), exact c2 -- 5 entries for 3 hexes.
+        assert_eq!(points.len(), 5);
+        assert_eq!(points[0], start);
+        assert_eq!(points[1], midpoint(start, centers[0]));
+        assert_eq!(points[2], midpoint(centers[0], centers[1]));
+        assert_eq!(points[3], midpoint(centers[1], centers[2]));
+        assert_eq!(
+            points[4], centers[2],
+            "the last control point is EXACT, not a midpoint"
+        );
+        // Mutation coverage: a mutation that used the exact centre for every hex (not just the
+        // last) would make points[1]/points[2]/points[3] equal centers[0]/[1]/[2] instead.
+        assert_ne!(points[1], centers[0]);
+        assert_ne!(points[2], centers[1]);
+        assert_ne!(points[3], centers[2]);
+    }
+
+    #[test]
+    fn a_single_hex_path_has_exactly_three_control_points() {
+        let start = Vec3::new(0.0, -1.0, 0.0);
+        let centers = [Vec3::new(0.0, 0.0, 0.0)];
+        let spline = Spline::build(start, &centers);
+        assert_eq!(spline.control_points().len(), 3);
+        assert_eq!(spline.control_points()[0], start);
+        assert_eq!(spline.control_points()[2], centers[0]);
+    }
+
+    /// The test a naive "polyline through hex centres" implementation fails: on an L-shaped path,
+    /// the interior hex's own exact centre is never within a real margin of anything the spline
+    /// samples. A naive implementation would put a sample EXACTLY on top of it (the sharp corner a
+    /// polyline-through-centres necessarily has).
+    #[test]
+    fn the_spline_never_passes_through_an_interior_hexs_own_centre() {
+        let start = Vec3::new(-1.0, 0.0, 0.0);
+        let corner = Vec3::new(0.0, 0.0, 0.0);
+        let centers = [corner, Vec3::new(0.0, 1.0, 0.0)];
+        let spline = Spline::build(start, &centers);
+        let mut closest = f32::MAX;
+        let mut s = 0.0;
+        while s <= spline.length() {
+            closest = closest.min(spline.sample(s).distance(corner));
+            s += 0.01;
+        }
+        assert!(
+            closest > 0.1,
+            "the spline came within {closest} of the interior hex's own centre -- expected a \
+             corner-cut margin, not a polyline vertex sitting on top of it"
+        );
+    }
+
+    #[test]
+    fn arc_length_is_monotonic_and_sample_reaches_both_ends_exactly() {
+        let start = Vec3::new(-1.0, 0.0, 0.0);
+        let centers = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(1.0, 1.0, 0.0),
+            Vec3::new(3.0, 1.0, 0.0),
+        ];
+        let spline = Spline::build(start, &centers);
+        assert_eq!(spline.sample(0.0), start);
+        assert_eq!(spline.sample(spline.length()), *centers.last().unwrap());
+
+        let mut previous_distance_from_start = -1.0f32;
+        let mut s = 0.0;
+        while s <= spline.length() {
+            let distance = spline.sample(s).distance(start);
+            // Not strictly increasing point-to-point (a curve can fold back briefly on a sharp
+            // corner) but the CUMULATIVE progress along the path (arc length itself) is what this
+            // pins -- `s` increasing is definitionally monotonic by construction; this instead
+            // checks the weaker, still-meaningful fact that later samples are never closer to the
+            // very start than the immediately preceding one on this specific (outbound, never
+            // doubling back near the origin) fixture.
+            assert!(distance >= previous_distance_from_start - 1.0e-4);
+            previous_distance_from_start = distance;
+            s += 0.05;
+        }
+    }
+
+    #[test]
+    fn sample_clamps_outside_the_zero_to_length_range() {
+        let spline = Spline::build(Vec3::ZERO, &[Vec3::new(1.0, 0.0, 0.0)]);
+        assert_eq!(spline.sample(-5.0), spline.sample(0.0));
+        assert_eq!(
+            spline.sample(spline.length() + 5.0),
+            spline.sample(spline.length())
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // step_turn
+    // -----------------------------------------------------------------------------------------
+
+    /// Mutation coverage: comparing against a LITERAL (`24 deg` in radians), not
+    /// `TURN_RATE_RADIANS_PER_SEC * 0.1` -- computing the expected value from the very constant
+    /// under test would make this tautological (any mutation to the constant would shift both
+    /// sides together, always agreeing), exactly the trap `logic::idle`'s own tests already avoid
+    /// for the same reason (that module's `stay_to_lazy_roll_matches_...` test doc has the fuller
+    /// explanation). `240 deg/s * 0.1s = 24 deg`.
+    #[test]
+    fn step_turn_moves_at_exactly_the_measured_rate() {
+        let (heading, reached) = step_turn(0.0, PI, 0.1, 1.0);
+        assert!(!reached);
+        let expected_24_degrees = 24.0_f32.to_radians();
+        assert!((heading - expected_24_degrees).abs() < 1.0e-4, "{heading}");
+    }
+
+    /// Same literal-not-constant discipline as the test above: `240 deg/s * 0.1s * anispeed 2.0 =
+    /// 48 deg`.
+    #[test]
+    fn step_turn_scales_with_anispeed() {
+        let (heading, _) = step_turn(0.0, PI, 0.1, 2.0);
+        let expected_48_degrees = 48.0_f32.to_radians();
+        assert!((heading - expected_48_degrees).abs() < 1.0e-4, "{heading}");
+    }
+
+    #[test]
+    fn step_turn_snaps_instantly_under_five_degrees() {
+        let target = 0.04; // ~2.3 deg, well under the 5 deg snap threshold
+        let (heading, reached) = step_turn(0.0, target, 0.001, 1.0);
+        assert!(reached);
+        assert_eq!(heading, normalize_angle(target));
+    }
+
+    #[test]
+    fn step_turn_does_not_snap_at_exactly_six_degrees() {
+        let target = 6.0_f32.to_radians();
+        let (_, reached) = step_turn(0.0, target, 0.001, 1.0);
+        assert!(!reached, "6 degrees is outside the 5 degree snap threshold");
+    }
+
+    #[test]
+    fn step_turn_picks_the_shorter_arc_both_directions() {
+        // Target ahead (positive direction): heading increases.
+        let (ahead, _) = step_turn(0.0, FRAC_PI_2, 0.01, 1.0);
+        assert!(ahead > 0.0 && ahead < FRAC_PI_2);
+        // Target behind (negative direction, the short way): heading decreases (wrapping to near
+        // TAU, i.e. just under a full turn, not increasing toward +pi/2 the long way).
+        let (behind, _) = step_turn(0.0, -FRAC_PI_2, 0.01, 1.0);
+        let expected_short_step = -TURN_RATE_RADIANS_PER_SEC * 0.01;
+        assert!(
+            (behind - normalize_angle(expected_short_step)).abs() < 1.0e-4,
+            "expected the short way (negative direction), got {behind}"
+        );
+    }
+
+    #[test]
+    fn step_turn_wraps_the_short_way_across_the_zero_boundary() {
+        // current near 2*pi (just under a full turn), target near 0 -- the short way is FORWARD
+        // (increasing, wrapping past TAU back to near 0), not backward across the whole circle.
+        let current = TAU - 0.05;
+        let target = 0.05;
+        let (heading, _) = step_turn(current, target, 0.001, 1.0);
+        // The step must move toward target the SHORT way: the new heading, measured as a signed
+        // delta from `current`, must be positive and small (not a huge negative jump).
+        let delta = signed_delta(current, heading);
+        assert!(
+            delta > 0.0,
+            "expected a forward (short-way) step, got delta {delta}"
+        );
+        assert!(delta < 0.01, "step too large for one 0.001s tick: {delta}");
+    }
+
+    #[test]
+    fn step_turn_reached_reports_target_exactly_not_a_clamped_approach() {
+        let (heading, reached) = step_turn(0.0, 0.03, 10.0, 1.0);
+        assert!(reached);
+        assert_eq!(heading, normalize_angle(0.03));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // MovingBody -- progression, budget, snapping
+    // -----------------------------------------------------------------------------------------
+
+    /// A 5-hex straight line, one world unit apart, starting one unit before hex 0 -- every
+    /// midpoint control point lands on a clean half-integer, and pre-aligning `facing` to the
+    /// spline's own first-segment heading skips the turning phase entirely, so these tests can
+    /// reason about walking progress in isolation.
+    fn straight_line_centers() -> (Vec3, [Vec3; 5]) {
+        let start = Vec3::new(-1.0, 0.0, 0.0);
+        let centers = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(2.0, 0.0, 0.0),
+            Vec3::new(3.0, 0.0, 0.0),
+            Vec3::new(4.0, 0.0, 0.0),
+        ];
+        (start, centers)
+    }
+
+    fn start_pre_aligned(
+        start: Vec3,
+        centers: &[Vec3],
+        budget_hexes: u32,
+        mp_per_hex: i32,
+        speed: f32,
+    ) -> MovingBody {
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        // Every centre lies along +X from `start`, so the first segment's own heading is 0 -- start
+        // already facing that.
+        MovingBody::start(
+            start,
+            0.0,
+            &path,
+            center_of,
+            budget_hexes,
+            mp_per_hex,
+            speed,
+            1.0,
+        )
+        .expect("valid inputs")
+    }
+
+    #[test]
+    fn a_pre_aligned_body_starts_walking_immediately_not_turning() {
+        let (start, centers) = straight_line_centers();
+        let body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        assert_eq!(body.progress(), Progress::Walking);
+    }
+
+    #[test]
+    fn advancing_by_dt_moves_speed_times_dt_of_arc_length_before_the_first_milestone() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        // First milestone (hex 0's own midpoint control point) sits 1.0 arc-length unit ahead
+        // (start=-1, midpoint(start,c0)=-0.5, so 0.5 in) -- well past 0.1*2.0=0.2, so this tick
+        // does not cross it.
+        body.advance(0.1);
+        let moved = body.position().distance(start);
+        assert!((moved - 0.2).abs() < 1.0e-4, "moved={moved}");
+        assert_eq!(body.hexes_traveled(), 0);
+    }
+
+    #[test]
+    fn nodes_are_crossed_in_order_and_snapped_to_the_exact_hex_centre() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        // Speed 4.0, dt 1.0 -> 4.0 arc-length units in one tick, comfortably covering the first
+        // couple of milestones (module doc: "берётся максимум продвижения").
+        body.advance(1.0);
+        assert!(body.hexes_traveled() >= 1);
+        // Whatever hex was most recently crossed this tick, the reported position for that first
+        // crossing (well before this whole 4.0-unit tick completes past it) must have been exactly
+        // that hex's own centre at the instant of crossing -- checked here by re-running with a
+        // tick sized to land EXACTLY on the first milestone.
+        let mut precise = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        // First milestone is at arc length 1.0 (start=-1 -> mid(start,c0)=-0.5 -> that's the
+        // MILESTONE for hex 0? No: milestone for hex 0 is the control point *for* hex 0, i.e.
+        // mid(c0, c1) is hex 1's own milestone. Hex 0's milestone is control point index 1,
+        // mid(start, c0) = -0.5, arc length from start (-1.0) to -0.5 is 0.5.
+        let first_milestone = 0.5;
+        precise.advance(first_milestone / 4.0);
+        assert_eq!(precise.hexes_traveled(), 1);
+        assert_eq!(
+            precise.position(),
+            centers[0],
+            "must snap to the EXACT centre, not the midpoint"
+        );
+    }
+
+    #[test]
+    fn the_budget_truncates_the_path_and_the_body_stops_on_the_last_affordable_hex() {
+        // mp=14, mp_per_hex=4 -> floor(14/4) = 3 hexes, out of a 5-hex path.
+        let mp = 14;
+        let mp_per_hex = 4;
+        let budget_hexes = super::super::movepoints::hex_budget(mp, mp_per_hex);
+        assert_eq!(budget_hexes, 3, "sanity: this test's own numbers");
+
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, budget_hexes, mp_per_hex, 100.0);
+        assert_eq!(
+            body.path().len(),
+            3,
+            "the path itself must be truncated, not just the walk"
+        );
+
+        // A huge dt: whatever this body can possibly cover, it must stop after exactly 3 hexes.
+        for _ in 0..100 {
+            if body.is_arrived() {
+                break;
+            }
+            body.advance(0.5);
+        }
+        assert!(body.is_arrived());
+        assert_eq!(body.hexes_traveled(), 3);
+        assert_eq!(
+            body.position(),
+            centers[2],
+            "must stop on the 3rd hex, not the 5th"
+        );
+        assert_eq!(body.mp_spent(), 12);
+    }
+
+    #[test]
+    fn mp_spent_is_proportional_to_hexes_traveled_not_a_flat_one_time_charge() {
+        // Mutation coverage for "MP charged once instead of per hex": if `mp_spent` degenerated to
+        // a flat `mp_per_hex` regardless of `hexes_traveled`, this would see 4, not 8, after 2
+        // hexes.
+        let (start, centers) = straight_line_centers();
+        // A slow speed and small dt so each tick crosses at most one ~1-unit-spaced milestone --
+        // otherwise a single large tick could jump straight past 2 hexes to more.
+        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        for _ in 0..1000 {
+            if body.hexes_traveled() >= 2 {
+                break;
+            }
+            body.advance(0.01);
+        }
+        assert_eq!(body.hexes_traveled(), 2);
+        assert_eq!(body.mp_spent(), 8);
+    }
+
+    #[test]
+    fn zero_budget_starts_no_walk_at_all() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        assert!(MovingBody::start(start, 0.0, &path, center_of, 0, 4, 2.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn an_empty_path_starts_no_walk_at_all() {
+        let center_of = |_hex: usize| [0.0; 3];
+        assert!(MovingBody::start(Vec3::ZERO, 0.0, &[], center_of, 5, 4, 2.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_body_not_already_facing_the_first_step_turns_before_walking() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        // Facing +Y (90 deg away from the +X direction the path actually goes).
+        let mut body = MovingBody::start(
+            start,
+            FRAC_PI_2,
+            &path,
+            center_of,
+            centers.len() as u32,
+            4,
+            2.0,
+            1.0,
+        )
+        .expect("valid inputs");
+        assert_eq!(body.progress(), Progress::Turning);
+        assert_eq!(
+            body.position(),
+            start,
+            "must not move at all while still turning"
+        );
+        // Advance long enough (many ticks) to finish the turn, then confirm it actually switches
+        // to walking and starts moving.
+        for _ in 0..1000 {
+            if body.progress() == Progress::Walking {
+                break;
+            }
+            body.advance(0.01);
+        }
+        assert_eq!(body.progress(), Progress::Walking);
+        body.advance(0.1);
+        assert!(body.position().distance(start) > 0.0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // action_for
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn action_for_matches_the_measured_table() {
+        assert_eq!(action_for(Progress::Turning, Gait::Walk), Action::Turn);
+        assert_eq!(action_for(Progress::Turning, Gait::Run), Action::Turn);
+        assert_eq!(action_for(Progress::Walking, Gait::Walk), Action::Walk);
+        assert_eq!(action_for(Progress::Walking, Gait::Run), Action::Run);
+        assert_eq!(action_for(Progress::Arrived, Gait::Walk), Action::Stay);
+        assert_eq!(action_for(Progress::Arrived, Gait::Run), Action::Stay);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // walking_clip_pool -- real `species/*.txt` data, same "skip when the corpus is not mounted"
+    // convention `level/scene.rs`'s own real-corpus tests use (that module's `game_dir`/`real_level`
+    // helpers), rather than hand-building a 4-block/15-row synthetic fixture just to exercise a
+    // lookup `crate::model::species::Species::clips` itself already tests exhaustively.
+    // -----------------------------------------------------------------------------------------
+
+    fn load_dwarf_species() -> Option<Species> {
+        let base = std::env::var_os("KDR_GAME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+            });
+        let path = base.join("Data_unpacked/kdr_scripts/Scripts/species/dwarf.txt");
+        let bytes = std::fs::read(&path).ok()?;
+        Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
+    }
+
+    /// `walking_clip_pool` is nothing but [`action_for`] plus [`Species::clips`] -- this pins that
+    /// composition against `dwarf.txt`'s own real `Simple Stand:` rows (measured directly: `Walk` =
+    /// `dwarf_f_st_walk`, `Turn` = `dwarf_f_st_turn`, `Stay` = the `dwarf_f_st_stay_*` pool),
+    /// exactly the three [`Progress`] states a moving body's rig cycles through.
+    #[test]
+    fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() {
+        let Some(species) = load_dwarf_species() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let class = WeaponClass::Freehands;
+        let stance = Stance::SimpleStand;
+
+        let walking = walking_clip_pool(&species, stance, class, Progress::Walking, Gait::Walk);
+        assert_eq!(
+            walking,
+            species.clips(stance, class, Action::Walk),
+            "Progress::Walking + Gait::Walk must read the Walk row"
+        );
+        assert_eq!(walking, ["dwarf_f_st_walk"]);
+
+        let turning = walking_clip_pool(&species, stance, class, Progress::Turning, Gait::Walk);
+        assert_eq!(
+            turning,
+            species.clips(stance, class, Action::Turn),
+            "Progress::Turning must read the Turn row regardless of gait"
+        );
+        assert_eq!(turning, ["dwarf_f_st_turn"]);
+
+        let arrived = walking_clip_pool(&species, stance, class, Progress::Arrived, Gait::Walk);
+        assert_eq!(
+            arrived,
+            species.clips(stance, class, Action::Stay),
+            "Progress::Arrived must read the Stay row"
+        );
+        assert!(!arrived.is_empty());
+    }
+
+    /// The shipped `Sit:` block's own crawl-only quirk (this function's own doc): `Run` and `Walk`
+    /// must resolve to the SAME clip list once `stance` is [`Stance::Sit`] -- there is no separate
+    /// "crouched run" clip in the data, only `dwarf_f_sit_walk` played either way. Also the mutation
+    /// guard for "read `Stance::SimpleStand` no matter what `stance` argument was passed": the Sit
+    /// pool must differ from the SimpleStand one measured above.
+    #[test]
+    fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
+        let Some(species) = load_dwarf_species() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let class = WeaponClass::Freehands;
+
+        let sit_walk =
+            walking_clip_pool(&species, Stance::Sit, class, Progress::Walking, Gait::Walk);
+        let sit_run = walking_clip_pool(&species, Stance::Sit, class, Progress::Walking, Gait::Run);
+        assert_eq!(
+            sit_walk, sit_run,
+            "Sit's own Run cell must equal its Walk cell on the shipped data"
+        );
+        assert_eq!(sit_walk, ["dwarf_f_sit_walk"]);
+
+        let stand_walk = walking_clip_pool(
+            &species,
+            Stance::SimpleStand,
+            class,
+            Progress::Walking,
+            Gait::Walk,
+        );
+        assert_ne!(
+            sit_walk, stand_walk,
+            "a mutation that ignored `stance` and always read Simple Stand would make this pass \
+             by accident"
+        );
+    }
+}
