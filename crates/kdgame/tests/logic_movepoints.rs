@@ -4,6 +4,7 @@
 //! unavailable).
 
 use kdgame::logic::grid::Grid;
+use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::movepoints::{self, Gait, Stance};
@@ -12,6 +13,7 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::unit_inv;
+use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -322,6 +324,151 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         "expected energy/spacemarine's carried_weight to be 43.2, got {}",
         worst_weight.0
     );
+}
+
+/// M5.8 corpus gate for `sub_514A70`: run [`movepoints::can_run`] over every `Section::People` body
+/// the whole shipped corpus places, with all three of its terms resolved off real data -- worn
+/// armour (`armors.txt`'s `suit` column through `item_sets.txt`), the species-matrix column the
+/// `hands` cell puts the body in (`hold::weapon_class_of`), and whether that column's `Run` cell
+/// resolves any clip name at all.
+///
+/// Pins the exact veto counts per REASON, so that (a) the "bodies that cannot run" population is a
+/// measured number rather than a claim, and (b) a regression that quietly drops one of the three
+/// terms shows up as a changed count instead of as a still-plausible total.
+#[test]
+fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
+    let Some(assets) = assets() else { return };
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+    let item_tables = ItemTables::load(&assets).expect("item tables must parse");
+    let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");
+
+    let levels = shipped_levels(&assets);
+    assert_eq!(levels.len(), SHIPPED_LEVELS);
+
+    let mut species_cache: BTreeMap<String, Option<Species>> = BTreeMap::new();
+    let mut total = 0usize;
+    let mut can_run = 0usize;
+    let mut scuba = 0usize;
+    let mut heavy_class = 0usize;
+    let mut no_run_clip = 0usize;
+    let mut vetoed_species: BTreeMap<String, usize> = BTreeMap::new();
+
+    for level in &levels {
+        let table = load_spawn_table(&assets, level)
+            .unwrap_or_else(|error| panic!("{level}: spawn table must parse: {error}"));
+        let grid_bytes = assets
+            .grid_bytes(level)
+            .unwrap_or_else(|error| panic!("{level}.grid must be readable: {error}"));
+        let grid = Grid::parse(level, &grid_bytes)
+            .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+        let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
+            accumulator.wrapping_mul(31).wrapping_add(u32::from(byte))
+        });
+        let mut rng = Lehmer::new(seed);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        let phase0 = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
+
+        for body in initial.placed.iter().chain(phase0.placed.iter()) {
+            if body.section != Section::People {
+                continue;
+            }
+            let Some(person) = people.people.get(&body.person) else {
+                continue;
+            };
+            total += 1;
+            let class = hold::weapon_class_of(&item_sets, &item_tables, body);
+            let species = species_cache
+                .entry(person.animations.clone())
+                .or_insert_with(|| {
+                    assets
+                        .asset_bytes(&person.animations)
+                        .ok()
+                        .and_then(|bytes| Species::parse(&person.animations, &bytes).ok())
+                });
+            let run_clips = species.as_ref().map_or(0, |species| {
+                species
+                    .clips(SpeciesStance::SimpleStand, class, Action::Run)
+                    .len()
+            });
+            let wears_scuba = movepoints::wears_scuba(body, &item_tables, &item_sets);
+
+            if wears_scuba {
+                // Recorded finding (M5.8 mutation testing): on the shipped corpus the scuba term is
+                // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`, and
+                // `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
+                // clip-count term already refuses it. Deleting `!wears_scuba` from `can_run` changes
+                // no verdict anywhere in this corpus; only `movepoints`' own unit tests catch it.
+                // Asserted rather than merely noted, so a future data/species change that makes the
+                // two terms diverge shows up HERE as a failure that has to be re-measured.
+                assert_eq!(
+                    run_clips, 0,
+                    "{level}: {:?} wears scuba AND has run clips -- the two veto terms have stopped \
+                     coinciding on shipped data, which is a finding worth re-measuring",
+                    body.person
+                );
+            }
+            if movepoints::can_run(wears_scuba, class, run_clips) {
+                can_run += 1;
+                continue;
+            }
+            // Reason breakdown, in `sub_514A70`'s own test order -- a body can trip more than one.
+            if wears_scuba {
+                scuba += 1;
+            } else if matches!(class, WeaponClass::Autocannon | WeaponClass::Rocket) {
+                heavy_class += 1;
+            } else {
+                no_run_clip += 1;
+            }
+            *vetoed_species
+                .entry(format!("{}/{class:?}", person.animations))
+                .or_default() += 1;
+        }
+    }
+
+    eprintln!(
+        "can_run over {total} placed Section::People bodies ({} maps, both spawn passes): \
+         may run {can_run}, vetoed by scuba {scuba}, by autocannon/rocket {heavy_class}, \
+         by a blank Run cell {no_run_clip}; vetoed species/class: {vetoed_species:?}",
+        levels.len()
+    );
+
+    assert_eq!(
+        total, 735,
+        "same body population the weight gate above counts"
+    );
+    assert_eq!(can_run + scuba + heavy_class + no_run_clip, total);
+    // Measured by this test, not predicted. `scuba` is the `armor_5` (= `armor (mars_dril_m2)`,
+    // `suit = scuba`) rows on `crossroad`/`energy`, every one of them a `spacemarine` -- whose
+    // species `space.txt` has no `Simple Stand` Run clips either, so both halves fire and the scuba
+    // half is the one reported, because `sub_514A70` tests it first.
+    assert_eq!(scuba, 6);
+    assert_eq!(heavy_class, 30);
+    assert_eq!(no_run_clip, 17);
+    assert_eq!(can_run, 682);
+    // The one shipped body where the CLASS term is doing work the clip-count term cannot:
+    // `big_rat.txt`'s `Simple Stand`/`Autocannon`/`Run` cell is FILLED, so only `sub_514A70`'s own
+    // `weapon[+180] == 4` keeps this port agreeing with the original here. Drop the class term from
+    // `can_run` and this entry disappears while every other count survives.
+    assert_eq!(
+        vetoed_species
+            .get("scripts/species/big_rat.txt/Autocannon")
+            .copied(),
+        Some(1),
+        "police_dept's `bik14` (an autocannon-carrying big_rat) must be vetoed by the CLASS term"
+    );
+    // ...and the mirror image: nothing shipped hits the two species whose `Cannon` column has a
+    // `Walk` clip but no `Run` one, which is the one place this port's clip-count term REFUSES a
+    // body the original would have let run (`movepoints::can_run`'s own doc).
+    for species in ["armyuser.txt", "newarmyuser.txt"] {
+        assert_eq!(
+            vetoed_species
+                .get(&format!("scripts/species/{species}/Cannon"))
+                .copied(),
+            None,
+            "no shipped body reaches the {species} Cannon divergence"
+        );
+    }
 }
 
 const SHIPPED_LEVELS: usize = 31;

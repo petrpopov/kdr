@@ -514,6 +514,14 @@ pub struct PlacedCharacterInstance {
     /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
     /// refuses to start a walk without a non-empty one).
     pub walk_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.8: this body's `(SimpleStand, class, Run)` cell -- the row a walker plays instead of
+    /// [`Self::walk_clip_pool`] while its own `crate::level::scene::PopulationPlacement::gait` is
+    /// `crate::logic::movepoints::Gait::Run`. Frequently empty (10 of the 37 shipped species carry
+    /// no `Run` clips at all, and `Autocannon`/`Rocket` columns are blank in almost every species
+    /// that does); a body whose pool is empty simply can never be put into `Gait::Run` at all
+    /// (`crate::logic::movepoints::can_run`), so this pool being empty and the body running are
+    /// mutually exclusive by construction, not by luck.
+    pub run_clip_pool: Arc<[Arc<Clip>]>,
     /// M5.5c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
     /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
     /// contract as [`Self::walk_clip_pool`].
@@ -2925,6 +2933,7 @@ impl GpuLevel {
                     },
                     lazy_pool: Arc::clone(&character.lazy_clip_pool),
                     walk_pool: Arc::clone(&character.walk_clip_pool),
+                    run_pool: Arc::clone(&character.run_clip_pool),
                     turn_pool: Arc::clone(&character.turn_clip_pool),
                     held_kind: character.held_kind,
                 })
@@ -4775,6 +4784,7 @@ mod tests {
             // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
             lazy_clip_pool: Arc::from(Vec::new()),
             walk_clip_pool: Arc::from(Vec::new()),
+            run_clip_pool: Arc::from(Vec::new()),
             turn_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,

@@ -11,6 +11,7 @@
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movement::{step_turn, walking_speed};
+use kdgame::logic::movepoints::{self, Gait, Stance as MoveStance};
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::turn::side_of_team;
@@ -907,5 +908,522 @@ fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
         (heading - expected_36_degrees).abs() < 1.0e-4,
         "0.1s of turning at the shipped anispeed must cover 36 deg (360 deg/s), got {} deg",
         heading.to_degrees()
+    );
+}
+
+// =================================================================================================
+// M5.8 -- the live gait (`sub_545F70`), its veto (`sub_514A70`) and everything downstream of both
+// =================================================================================================
+
+/// Requirement 4: switching a real body to `Gait::Run` must reprice its hex to EXACTLY what
+/// `movepoints::mp_per_hex` says at that gait -- `sub_583730`, which is `sub_57EA80`'s own formula
+/// re-run with the new flag, against the shipped `unit_inv.txt` constants (`hex_cost_run_factor`
+/// `1.31`). Driven through `GameScene::set_gait`, the same seam the `KeyB` binding uses.
+#[test]
+fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let inv = kdgame::logic::unit_inv::load(&Assets::new(game_dir()))
+        .expect("unit_inv.txt must parse")
+        .inv;
+    let Some((index, _)) = first_body(&scene, |placement| {
+        placement.can_run && placement.movement.is_some()
+    }) else {
+        eprintln!("skip: {level} has no body that may run");
+        return;
+    };
+
+    let before = scene.population_placements()[index]
+        .movement
+        .clone()
+        .expect("checked above");
+    assert_eq!(
+        scene.population_placements()[index].gait,
+        Gait::Walk,
+        "every body starts walking, exactly as the original defaults"
+    );
+    assert_eq!(
+        before.mp_per_hex,
+        movepoints::mp_per_hex(before.dexterity, MoveStance::SimpleStand, Gait::Walk, &inv)
+    );
+
+    let change = scene.set_gait(index, Gait::Run).expect("a real body index");
+    assert_eq!(change.gait, Gait::Run);
+    assert!(change.changed, "walk -> run is a change");
+    assert!(!change.vetoed);
+
+    let after = scene.population_placements()[index]
+        .movement
+        .clone()
+        .expect("still there");
+    let expected =
+        movepoints::mp_per_hex(before.dexterity, MoveStance::SimpleStand, Gait::Run, &inv);
+    eprintln!(
+        "{level}: body #{index} sys_name={:?} dexterity={} -- walking {} MP/hex, running {} MP/hex",
+        scene.population_placements()[index].sys_name,
+        before.dexterity,
+        before.mp_per_hex,
+        after.mp_per_hex
+    );
+    assert_eq!(after.mp_per_hex, expected);
+    assert!(
+        after.mp_per_hex < before.mp_per_hex,
+        "{level}: this body's price must actually drop ({} -> {}), or the test discriminates \
+         nothing",
+        before.mp_per_hex,
+        after.mp_per_hex
+    );
+    // Nothing else on the snapshot depends on gait, and a gait change is free -- `sub_545F70`
+    // touches no movement points at all (unlike the stance setter next to it, which bills 7).
+    assert_eq!(after.turn_start_mp, before.turn_start_mp);
+    assert_eq!(after.carried_weight, before.carried_weight);
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        Some(before.turn_start_mp),
+        "a gait change is free: the live balance must be untouched"
+    );
+}
+
+/// Requirement 2/3: on real shipped maps, real bodies the veto refuses. Each of the three named
+/// bodies trips a DIFFERENT term of `sub_514A70`, and every one of them must come back walking --
+/// substituted, never refused (`sub_545F70` writes `2` and reports nothing).
+#[test]
+fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    // (map, sys_name, why) -- found by scanning the shipped spawn tables, see
+    // `tests/logic_movepoints.rs`'s own corpus verdict test for the full per-species breakdown.
+    let cases = [
+        (
+            "crossroad",
+            "spacemarine",
+            "wears armor_5 = armor(mars_dril_m2), whose armors.txt `suit` cell reads `scuba`",
+        ),
+        (
+            "police_dept",
+            "bik14",
+            "carries an autocannon (white_wolf) -- and its species big_rat.txt DOES have an \
+             Autocannon Run clip, so only the class term refuses it",
+        ),
+        (
+            "bar",
+            "gaper_high_sit",
+            "species bardrinker.txt has no Run clips at all",
+        ),
+    ];
+    let mut exercised = 0usize;
+    for (level, sys_name, why) in cases {
+        let Some(mut scene) = load(level) else {
+            eprintln!("{level}: failed to load, skipping");
+            continue;
+        };
+        let Some((index, hex)) = first_body(&scene, |placement| placement.sys_name == sys_name)
+        else {
+            panic!("{level}: no placed body called {sys_name:?} -- the spawn corpus changed shape");
+        };
+        assert!(
+            !scene.population_placements()[index].can_run,
+            "{level}/{sys_name} (#{index}, hex {hex}) must be refused: {why}"
+        );
+        let change = scene.set_gait(index, Gait::Run).expect("a real body index");
+        assert_eq!(
+            change.gait,
+            Gait::Walk,
+            "{level}/{sys_name}: the veto SUBSTITUTES a walk, it does not refuse the call"
+        );
+        assert!(change.vetoed, "{level}/{sys_name}: and says so");
+        assert!(
+            !change.changed,
+            "{level}/{sys_name}: a body that was already walking did not change"
+        );
+        assert_eq!(scene.population_placements()[index].gait, Gait::Walk);
+        // And the price is untouched -- nothing was repriced, because nothing changed.
+        let movement = scene.population_placements()[index].movement.clone();
+        if let Some(movement) = movement {
+            let inv = kdgame::logic::unit_inv::load(&Assets::new(game_dir()))
+                .expect("unit_inv.txt must parse")
+                .inv;
+            assert_eq!(
+                movement.mp_per_hex,
+                movepoints::mp_per_hex(
+                    movement.dexterity,
+                    MoveStance::SimpleStand,
+                    Gait::Walk,
+                    &inv
+                ),
+                "{level}/{sys_name}: a vetoed request must not reprice anything"
+            );
+        }
+        eprintln!("{level}: body #{index} {sys_name:?} cannot run -- {why}");
+        exercised += 1;
+    }
+    assert_eq!(
+        exercised, 3,
+        "all three named bodies must have been checked"
+    );
+}
+
+/// Requirement 6: asking for the gait a body is already in is NOT a change -- `sub_545F70` only
+/// broadcasts `0x17` on `v3 != result`, and this port hangs its overlay invalidation off exactly
+/// that distinction.
+#[test]
+fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let Some((index, _)) = first_body(&scene, |placement| placement.can_run) else {
+        eprintln!("skip: {level} has no body that may run");
+        return;
+    };
+    assert!(!scene.set_gait(index, Gait::Walk).unwrap().changed);
+    assert!(scene.set_gait(index, Gait::Run).unwrap().changed);
+    assert!(!scene.set_gait(index, Gait::Run).unwrap().changed);
+    assert!(scene.set_gait(index, Gait::Walk).unwrap().changed);
+    assert_eq!(scene.population_placements()[index].gait, Gait::Walk);
+}
+
+/// Requirement 7: a body that starts running can reach FURTHER on the same movement points, and the
+/// highlighted move range widens to match -- `sub_581A90`'s `MP / mp_per_hex` over the freshly
+/// repriced hex, which is why `sub_583730` fires its `0x15` event at all. Measured two ways: the
+/// budget in hexes (`GameScene::debug_move_budget_hexes`) and the number of grid hexes actually
+/// within that budget.
+#[test]
+fn the_move_range_widens_the_moment_a_body_starts_running() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let grid = scene.debug_grid().expect("h_house has a grid").clone();
+    let sealed = SealedGrid::seal(grid.clone());
+    let Some((index, start_hex)) = first_body(&scene, |placement| {
+        placement.can_run && placement.movement.is_some()
+    }) else {
+        eprintln!("skip: {level} has no body that may run");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let reachable_within = |budget: u32| {
+        (0..grid.hexes.len())
+            .filter(|&hex| field.distance(hex).is_some_and(|hops| hops <= budget))
+            .count()
+    };
+
+    let walking_budget = scene.debug_move_budget_hexes();
+    let walking_hexes = reachable_within(walking_budget);
+    // Force the overlay to be built once at this gait, so the cache the change has to invalidate
+    // actually exists.
+    let walking_border = scene.grid_overlay_layers().front.len();
+
+    assert!(scene.set_gait(index, Gait::Run).unwrap().changed);
+    let running_budget = scene.debug_move_budget_hexes();
+    let running_hexes = reachable_within(running_budget);
+    let running_border = scene.grid_overlay_layers().front.len();
+
+    eprintln!(
+        "{level}: body #{index} move range walking {walking_budget} hexes ({walking_hexes} hexes \
+         reachable, border {walking_border}) -> running {running_budget} hexes ({running_hexes} \
+         reachable, border {running_border})"
+    );
+    assert!(
+        running_budget > walking_budget,
+        "{level}: running must buy more hexes for the same MP ({walking_budget} -> \
+         {running_budget})"
+    );
+    assert!(
+        running_hexes > walking_hexes,
+        "{level}: and more of the map must actually be in range ({walking_hexes} -> \
+         {running_hexes})"
+    );
+    assert_ne!(
+        running_border, walking_border,
+        "{level}: the drawn move-range border must be rebuilt, not served from the cache the \
+         previous gait filled"
+    );
+}
+
+/// Requirement 5, half one: `PopulationPlacement::run_speed` on a real body must be the measurement
+/// of that body's OWN `Run` clip, and must be faster than the `Walk` clip's -- there is no run
+/// multiplier anywhere, the difference IS the two clips.
+#[test]
+fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let assets = Assets::new(game_dir());
+    let level = "h_house";
+    let Some(scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let Some((index, _)) = first_body(&scene, |placement| {
+        placement.can_run && placement.run_speed.is_some() && placement.walk_speed.is_some()
+    }) else {
+        eprintln!("skip: {level} has no runnable body with both speeds measured");
+        return;
+    };
+    let placement = &scene.population_placements()[index];
+    let walk_speed = placement.walk_speed.expect("checked");
+    let run_speed = placement.run_speed.expect("checked");
+    eprintln!(
+        "{level}: body #{index} sys_name={:?} walk {walk_speed:.4} u/s, run {run_speed:.4} u/s",
+        placement.sys_name
+    );
+    assert!(
+        run_speed > walk_speed,
+        "{level}: running must be faster ({walk_speed} -> {run_speed})"
+    );
+
+    // ...and both must equal an INDEPENDENT measurement off the shipped clips this body's own
+    // species/class cells name, resolved here from scratch rather than read back off the scene.
+    let people = kdgame::logic::people::PeopleTables::load(&assets).expect("people.txt");
+    let person = people
+        .people
+        .get(&placement.sys_name)
+        .expect("a placed people.txt body");
+    let species_bytes = assets
+        .asset_bytes(&person.animations)
+        .expect("this body's species file is shipped");
+    let species =
+        Species::parse(&person.animations, &species_bytes).expect("species file must parse");
+    // The column the SCENE itself resolved for this body (`PopulationPlacement::weapon_class`),
+    // not `Freehands` by assumption -- a body carrying a pistol reads a different row entirely.
+    let class = placement
+        .weapon_class
+        .expect("a placed people.txt body has a resolved species column");
+
+    for (action, expected) in [(Action::Walk, walk_speed), (Action::Run, run_speed)] {
+        let references = species.clips(Stance::SimpleStand, class, action);
+        assert!(
+            !references.is_empty(),
+            "{level}: this body's ({class:?}, {action:?}) cell must name a clip"
+        );
+        let logical = clip_logical_path(&references[0]);
+        let bytes = assets.asset_bytes(&logical).expect("clip is shipped");
+        let clip = Clip::from_skel(Skel::parse(&logical, &bytes).expect("clip parses"));
+        let measured = walking_speed(&clip, DEFAULT_ANISPEED);
+        eprintln!("  {action:?} -> {} = {measured:.4} u/s", references[0]);
+        assert!(
+            (measured - expected).abs() < 1.0e-3,
+            "{level}: the scene's {action:?} speed ({expected}) must be the measurement of \
+             {} ({measured})",
+            references[0]
+        );
+    }
+}
+
+/// Requirement 5, half two: the absolute numbers, straight off the shipped `human`/`Pistol` cells --
+/// the run-clip sibling of `the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed`.
+/// `p_st_run` is a DIFFERENT clip from `p_st_walk`, so a lookup that silently collapsed the `Run`
+/// row onto the `Walk` row would report `2.70` here.
+#[test]
+fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let assets = Assets::new(game_dir());
+    let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
+        eprintln!("skip: scripts/species/human.txt unavailable");
+        return;
+    };
+    let species = Species::parse("scripts/species/human.txt", &species_bytes)
+        .expect("human.txt must parse as a species table");
+    assert_eq!(
+        species.clips(Stance::SimpleStand, WeaponClass::Pistol, Action::Walk),
+        ["p_st_walk"]
+    );
+    assert_eq!(
+        species.clips(Stance::SimpleStand, WeaponClass::Pistol, Action::Run),
+        ["p_st_run"],
+        "human's (Simple Stand, Pistol, Run) cell names its own, distinct shipped clip"
+    );
+    // ...and the data really does blank the two columns `sub_514A70` vetoes.
+    for class in [WeaponClass::Autocannon, WeaponClass::Rocket] {
+        assert!(
+            !species
+                .clips(Stance::SimpleStand, class, Action::Walk)
+                .is_empty(),
+            "human walks with a {class:?}"
+        );
+        assert!(
+            species
+                .clips(Stance::SimpleStand, class, Action::Run)
+                .is_empty(),
+            "...but human's {class:?} Run cell is blank -- the data reason `sub_514A70` exists"
+        );
+    }
+
+    let logical = clip_logical_path("p_st_run");
+    let bytes = assets
+        .asset_bytes(&logical)
+        .expect("p_st_run's .SKEL is shipped");
+    let clip = Clip::from_skel(Skel::parse(&logical, &bytes).expect("p_st_run parses"));
+    let speed = walking_speed(&clip, DEFAULT_ANISPEED);
+    eprintln!(
+        "p_st_run: length {:.6} (clip time) => {speed:.4} u/s at anispeed {DEFAULT_ANISPEED}",
+        clip.duration()
+    );
+    // Measured by this test off the shipped bytes, not quoted from anywhere -- pinned so a change
+    // to `DEFAULT_ANISPEED` or to `walking_speed` has to be made deliberately here too.
+    const EXPECTED_UNITS_PER_SECOND: f32 = 5.14;
+    assert!(
+        (speed - EXPECTED_UNITS_PER_SECOND).abs() <= 0.01 * EXPECTED_UNITS_PER_SECOND,
+        "p_st_run must travel {EXPECTED_UNITS_PER_SECOND} u/s at the shipped anispeed \
+         {DEFAULT_ANISPEED}, measured {speed}"
+    );
+}
+
+/// Requirement 5: a body actually SENT on a route while running plays the species matrix's `Run`
+/// row, not its `Walk` row -- `GameScene::active_movement_action` reading the walker's own live
+/// gait (`sub_5476B0`'s mask `0x100` instead of `8`). Same walk this file already drives for
+/// `Action::Walk`, one gait over.
+#[test]
+fn a_running_body_reports_action_run_not_action_walk() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    if !scene.population_placements()[index].can_run {
+        eprintln!("skip: {level}'s first routable body may not run");
+        return;
+    }
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    assert!(scene.set_gait(index, Gait::Run).unwrap().changed);
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(scene.is_moving(), "{level}: the body must start moving");
+
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut saw_run = false;
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        if let Some((moving, action)) = scene.active_movement_action() {
+            assert_eq!(moving, index);
+            assert!(
+                matches!(action, Action::Run | Action::Turn),
+                "a RUNNING body must resolve to Run (or Turn while it orients), never Walk -- got \
+                 {action:?}"
+            );
+            saw_run |= action == Action::Run;
+        }
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    assert!(
+        saw_run,
+        "{level}: the run must spend at least one tick in Action::Run, not just Turn"
+    );
+    eprintln!("{level}: body #{index} ran to hex {target_hex} in {ticks} ticks");
+}
+
+/// The first placed body matching `predicate`, as `(index, hex)`.
+fn first_body(
+    scene: &GameScene,
+    predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
+) -> Option<(usize, usize)> {
+    scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(_, placement)| placement.section == Section::People && predicate(placement))
+        .map(|(index, placement)| (index, placement.hex))
+}
+
+/// Requirement 5, the observable half: the same body over the same route, walking and then running,
+/// must actually take LESS TIME while running -- i.e. `start_move_to_cursor` really did hand
+/// `MovingBody` the `Run` clip's own speed and not the `Walk` clip's. MP accounting is pinned OFF
+/// for both runs, so the two routes are the same length in hexes and the only difference left is
+/// the speed (`sub_518DF0`'s combat gate: out of combat nothing is deducted, so the whole route is
+/// walked either way).
+#[test]
+fn the_same_route_takes_fewer_ticks_running_than_walking() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut result: Vec<(Gait, usize, usize)> = Vec::new();
+    for gait in [Gait::Walk, Gait::Run] {
+        let Some(mut scene) = load(level) else {
+            eprintln!("skip: {level} failed to load");
+            return;
+        };
+        // Out of combat: `spend_mp` is a no-op, so neither route is cut short by its own price and
+        // the two walks cover exactly the same hexes.
+        scene.debug_pin_combat_mode(Some(false));
+        let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
+            eprintln!("skip: {level} has no eligible body/route");
+            return;
+        };
+        if !scene.population_placements()[index].can_run {
+            eprintln!("skip: {level}'s first routable body may not run");
+            return;
+        }
+        scene.set_possess_any(true);
+        assert!(scene.debug_select_by_hex(start_hex));
+        scene.set_gait(index, gait).expect("a real body index");
+        scene.debug_set_cursor_hex(Some(target_hex));
+        scene.debug_start_move();
+        assert!(scene.is_moving(), "{level}: the body must start moving");
+        let mut ticks = 0usize;
+        while scene.is_moving() && ticks < 100_000 {
+            scene.debug_advance_movement(tick);
+            ticks += 1;
+        }
+        let landed = scene.population_placements()[index].hex;
+        assert_eq!(
+            landed, target_hex,
+            "{level}: out of combat the whole route is walked, {gait:?}"
+        );
+        result.push((gait, ticks, landed));
+    }
+    let (_, walking_ticks, _) = result[0];
+    let (_, running_ticks, _) = result[1];
+    eprintln!(
+        "{level}: the same route took {walking_ticks} ticks walking and {running_ticks} running \
+         ({:.2}s vs {:.2}s simulated)",
+        walking_ticks as f32 / 30.0,
+        running_ticks as f32 / 30.0
+    );
+    assert!(
+        running_ticks < walking_ticks,
+        "{level}: running the SAME route must take fewer ticks ({walking_ticks} vs \
+         {running_ticks}) -- equal counts mean the mover was still handed the Walk clip's speed"
     );
 }

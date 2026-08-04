@@ -50,11 +50,15 @@
 //!   costs in the original and are NOT deducted anywhere yet — no live facing/interaction state
 //!   exists to trigger them. Adding one is a single [`spend_mp`] call against the same balance,
 //!   deliberately: nothing about the deduction path needs to change to support them.
-//! * **Live stance/gait state.** [`Stance`]/[`Gait`] are plain enums a caller supplies — this crate
-//!   has no per-body "currently crouched"/"currently running" field yet (no animation-driven
-//!   movement exists before M5.5b), so [`super::spawn_runtime::PlacedCharacter`]'s load-time
-//!   [`CharacterMovement`] snapshot below is always computed at [`Stance::SimpleStand`] +
-//!   [`Gait::Walk`] — see that struct's own doc.
+//! * **Live STANCE state.** [`Stance`] is still a plain enum a caller supplies — this crate has no
+//!   per-body "currently crouched" field yet, so every [`CharacterMovement`] this module computes
+//!   is computed at [`Stance::SimpleStand`]. **[`Gait`] is no longer in that list**: M5.8 gave every
+//!   placed body a live one (`crate::level::scene::PopulationPlacement::gait`, the original's
+//!   `GraphHuman+44`), set through [`set_gait`] with [`can_run`]'s veto, and
+//!   `GameScene::set_gait` reprices that body's [`CharacterMovement::mp_per_hex`] on the spot the
+//!   way `sub_583730` does. A body's load-time snapshot is still built at [`Gait::Walk`], because
+//!   that is what the original itself defaults to (recon note `0x545F70`), not because nothing can
+//!   change it.
 //! * **Strength bonus from implants/traits** (the original's `+0x54` field). [`turn_start_mp`]
 //!   takes it as an explicit `strength_bonus: i32` parameter rather than hardcoding `0` inside this
 //!   module — this crate has no implant/trait system yet (M5.5a's own task brief: "заложи
@@ -92,13 +96,14 @@
 //!
 //! # API surface exercised only by this module's own tests, not yet by a live caller
 //!
-//! [`turn_cost`], [`stance_change_cost`], [`max_weight`], [`is_overloaded`], [`Gait::Run`], and
+//! [`turn_cost`], [`stance_change_cost`], [`max_weight`], [`is_overloaded`] and
 //! [`Stance::Crouch`]/[`Stance::GuardStand`] are all correct and tested against the task brief's
-//! formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing, no
-//! stance-change gate, and no live crouch/run state exist before a later milestone wires them up.
-//! This is scaffolding-ahead-of-use, not dead code to prune: `crate::logic::movement` is the live
-//! consumer of [`hex_budget`]/[`spend_mp`]/[`mp_per_hex`] and `level::scene` of [`route_cost`]; the
-//! rest waits for whichever milestone adds live posture/facing state.
+//! formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing and no
+//! stance-change gate exist before a later milestone wires them up. This is scaffolding-ahead-of-use,
+//! not dead code to prune: `crate::logic::movement` is the live consumer of
+//! [`hex_budget`]/[`spend_mp`]/[`mp_per_hex`] and `level::scene` of [`route_cost`]/[`set_gait`]; the
+//! rest waits for whichever milestone adds live posture/facing state. [`Gait::Run`] LEFT this list
+//! in M5.8 — see [`set_gait`].
 
 use super::inventory::{self, ContainerContents, ItemInstance};
 use super::item_sets::ItemSets;
@@ -106,6 +111,7 @@ use super::items::{ItemKind, ItemTables};
 use super::people::PeopleTables;
 use super::spawn_runtime::PlacedCharacter;
 use super::unit_inv::UnitInv;
+use crate::model::species::WeaponClass;
 
 /// A body's movement posture — [`is_crouching`](Stance::is_crouching) is the only thing
 /// [`mp_per_hex`] reads; [`stance_change_cost`] is the only place the `SimpleStand`/`GuardStand`
@@ -140,11 +146,208 @@ impl Stance {
     }
 }
 
-/// A body's movement speed for [`mp_per_hex`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A body's movement speed — the original's `GraphHuman+44` (recon note `0x545F70`, decompiled),
+/// where `1` is running and `2` is walking. Written only through [`set_gait`], which is what applies
+/// [`can_run`]'s veto; read by [`mp_per_hex`] (the price of a hex),
+/// [`super::movement::action_for`] (which clip row a moving body plays) and
+/// `crate::level::scene::PopulationPlacement::run_speed`/`walk_speed` (how fast that clip carries
+/// it).
+///
+/// [`Gait::Walk`] is [`Default`] because the original's own resting state is walking: recon found no
+/// explicit initialiser for `+44` at all and every read of it tests `== 1`, so anything that is not
+/// literally "running" behaves as a walk (`0x545F70`'s note, status `understood`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Gait {
+    #[default]
     Walk,
     Run,
+}
+
+/// `armors.txt`'s `suit` cell for a scuba suit — the ONE value [`can_run`]'s armour half rejects.
+///
+/// **Data, not disassembly.** The original tests `armour[+100] == 6` (`sub_53BC40`, called from
+/// `sub_514A70`); the table that turns the `suit` column's six shipped spellings
+/// (`norm`, `suit1`, `suit2`, `suit3`, `suit4`, `scuba`) into those small integers was never read
+/// with a disassembler. `6` lands on `scuba` if that enum is 1-based over the six values in shipped
+/// column order, which is the only assignment consistent with the recon note's own reading
+/// ("скафандр") and with `species/space.txt` being the one species whose `Suit Stand` block carries
+/// real clips. Recorded as an inference (recon note `0x514A70` is `status: partial` for exactly this
+/// reason), not as a recovered constant.
+pub const SCUBA_SUIT: &str = "scuba";
+
+/// The [`PlacedCharacter::items`] slot worn armour comes from — the original's `slot[+8]` filtered by
+/// `classOf(...) == 16` (`sub_514A70`). `crate::logic::hold::HANDS_SLOT`'s sibling.
+pub const BODY_SLOT: &str = "body";
+
+/// `sub_514A70`'s armour half: does this body's [`BODY_SLOT`] cell resolve to an armour whose
+/// `armors.txt` `suit` column reads [`SCUBA_SUIT`]?
+///
+/// The cell is an `item_sets.txt` key on every shipped row ([`character_movement`]'s own doc), so it
+/// is expanded through [`inventory::fill`] exactly the way [`weigh_equipment_cell`] already expands
+/// it, with the same direct-[`ItemTables`] fallback for a hand-authored/modded raw `sys_name`.
+/// The FIRST armour a cell resolves to decides the answer, matching `sub_514A70`'s single
+/// `slot[+8]` read — no shipped `body` cell resolves to more than one armour (measured: the shipped
+/// scuba cell, `armor_5`, is the single call `armor (mars_dril_m2)`).
+#[must_use]
+pub fn wears_scuba(character: &PlacedCharacter, items: &ItemTables, sets: &ItemSets) -> bool {
+    character
+        .items
+        .iter()
+        .filter(|(slot, _)| *slot == BODY_SLOT)
+        .flat_map(|(_, names)| names)
+        .any(|name| worn_armor_suit(name, items, sets) == Some(SCUBA_SUIT))
+}
+
+/// The `suit` cell of the first armour ONE equipment-cell name expands to, or `None` when it
+/// expands to no armour at all — [`wears_scuba`]'s per-cell half.
+fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Option<&'a str> {
+    match inventory::fill(name, sets, items) {
+        ContainerContents::Filled(instantiated) => instantiated
+            .items
+            .iter()
+            .find_map(|item| match item {
+                ItemInstance::Armor(armor) => Some(armor.common.sys_name.as_str()),
+                _ => None,
+            })
+            .and_then(|sys_name| items.armors.get(sys_name))
+            .map(|armor| armor.suit.as_str()),
+        // Not an `item_sets.txt` key at all: a raw `armors.txt` `sys_name` (zero shipped cells take
+        // this path -- `character_movement`'s own doc -- but a modded one still has to be read).
+        ContainerContents::UnknownSet(set_name) => {
+            items.armors.get(&set_name).map(|armor| armor.suit.as_str())
+        }
+        ContainerContents::Empty | ContainerContents::UnparsedSet(_) => None,
+    }
+}
+
+/// `sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter
+/// what was asked for.
+///
+/// ```text
+/// canRun(ch):
+///   armour = body slot's armour, if any
+///   weapon = held item
+///   if armour && armour[+100] == 6:  return false   // scuba suit
+///   if !weapon:                      return true
+///   if weapon[+180] == 5:            return false   // rocket
+///   if weapon[+180] == 4:            return false   // autocannon
+///   return true
+/// ```
+///
+/// # What each of the three terms rests on
+///
+/// **`wears_scuba`** — [`wears_scuba`], i.e. the `armors.txt` `suit` column. Disassembly gets as far
+/// as `armour[+100] == 6`; that `6` meaning `scuba` is an inference, see [`SCUBA_SUIT`].
+///
+/// **`class`** — `WeaponClass::Autocannon`/`WeaponClass::Rocket`, which this port derives from the
+/// item's `hold_type` cell through the FULLY disassembled three-hop chain
+/// `sub_535B70` → `sub_547A50` → `sub_449850` ([`WeaponClass::from_hold_type`]'s own table). What is
+/// NOT disassembled is the other end: that `weapon[+180] == 4` is `autocannon` and `== 5` is
+/// `rocket`. That is the recon note's own inference (`0x514A70`, `status: partial`), corroborated
+/// below but not read out of a table.
+///
+/// **`run_clip_count`** — how many clips the body's own `(stance, class, Run)` cell resolves
+/// ([`super::movement::walking_clip_pool`]). This term is not in the original at all; it is what
+/// makes the veto's PURPOSE explicit, and it is what corroborates the inference above. Measured over
+/// all 35 bipedal `species/*.txt` files across both overlays (`kdr_scripts` shadowing `datavz`), 88
+/// stance blocks carry any `Run` clips at all, and of those:
+///
+/// * **61 blank exactly `{Autocannon, Rocket}`** relative to their own `Walk` row — precisely
+///   `sub_514A70`'s own two weapon cases;
+/// * 21 blank nothing at all, because their `Walk` row has no `Autocannon`/`Rocket` clip either
+///   (every `Suit` block, plus `big_rat`/`mortimer`'s standing blocks);
+/// * 6 differ, listed below.
+///
+/// The veto exists so the state machine is never asked for a clip the data does not carry.
+///
+/// # The six blocks where the two rules disagree, and which way
+///
+/// * `armyuser.txt` and `newarmyuser.txt` (`Simple Stand`, `Guard Stand`) blank the `Cannon` column
+///   of `Run` as well. `sub_514A70` does not veto `cannon`, so the ORIGINAL would let such a body
+///   run and then look up a blank cell; this port refuses instead. **Zero shipped bodies reach
+///   this** (measured over all 31 `Scripts/Spawn/*.txt`: no `armyuser`/`newarmyuser` body carries a
+///   cannon-class item).
+/// * `big_rat.txt` fills `Autocannon` in `Run` (`Simple Stand`) — the clip EXISTS, so the
+///   clip-count term alone would let it run, and the class term is what keeps this port and
+///   `sub_514A70` agreeing. `police_dept` record 42 (`bik14`, `white_wolf_normal`) is a real
+///   shipped body that exercises exactly this.
+/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason — unreachable
+///   until a live `GuardStand` posture exists.
+/// * `mortimer.txt`'s `Sit` block, unreachable until a live crouch state exists.
+///
+/// A body whose species carries no `Run` row at all (10 of the 37 files: `armchair`, `bardrinker`,
+/// `laybench`, `layground`, `personnel`, `rg`, `sleeper`, `small_rat`, `stripper`, `stripper3`)
+/// is likewise refused here and would not be by the original.
+///
+/// # Measured over the whole shipped corpus (`tests/logic_movepoints.rs`)
+///
+/// Of the 735 `Section::People` bodies the 31 shipped spawn tables place, **682 may run**; 30 are
+/// refused for carrying an autocannon or a rocket launcher, 17 because their species has no `Run`
+/// clips, and 6 for wearing a scuba suit.
+///
+/// **Those 6 are refused twice over**: every scuba-wearing body shipped is a `spacemarine`, whose
+/// species `space.txt` has no `Simple Stand` `Run` clip in ANY column. So the scuba term changes no
+/// verdict on real data at all — deleting it fails only this module's own unit tests, never the
+/// corpus gate (verified by mutation, M5.8). It stays because `sub_514A70` tests it FIRST and
+/// because `canCrouch` (`sub_514AF0`) is nothing but that same test.
+#[must_use]
+pub fn can_run(wears_scuba: bool, class: WeaponClass, run_clip_count: usize) -> bool {
+    !wears_scuba
+        && !matches!(class, WeaponClass::Autocannon | WeaponClass::Rocket)
+        && run_clip_count > 0
+}
+
+/// What one [`set_gait`] call did — the original's `sub_545F70` distinguishes exactly these cases,
+/// because only a REAL change broadcasts its `0x17` ("gait changed") event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaitChange {
+    /// What the body's gait IS after the call — never what was merely asked for.
+    pub gait: Gait,
+    /// `true` when this call actually changed it (`sub_545F70`'s own `v3 != result`). The port's
+    /// analogue of the `0x17` broadcast is invalidating whatever has to be recomputed —
+    /// `mp_per_hex`, the move-range overlay — so asking for the gait a body is already in must not
+    /// cost a wave flood.
+    pub changed: bool,
+    /// `true` when [`Gait::Run`] was requested and [`can_run`] refused it. The original REFUSES BY
+    /// SUBSTITUTION, never by rejection: `result = 2` (walk), the field is written regardless, and
+    /// the caller is told nothing. This flag exists only so the port can print a diagnostic.
+    pub vetoed: bool,
+}
+
+/// `sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually
+/// ends up in.
+///
+/// ```text
+/// setGait(this, gait):
+///   v3 = *(this + 44)                                  // the previous gait
+///   owner = vslot20(*(this + 32))
+///   if (!owner || !canRun(owner)) result = 2           // FORCED walk, not a refusal
+///   else                          result = gait
+///   *(this + 44) = result
+///   if (owner && v3 != result) broadcast(owner, 0x17)  // only a REAL change is announced
+/// ```
+///
+/// **A gait change is free.** Nothing in `sub_545F70` touches movement points, unlike its
+/// stance-changing twin `sub_545FC0` (which bills [`stance_change_cost`], `7` MP on the shipped
+/// data). A body may flip between walking and running as often as it likes inside one turn.
+///
+/// **Composing this with a stance setter is the whole of `Switch2Run`.** The original's three
+/// bottom-panel buttons are each exactly two field writes: `Switch2Run` (`sub_5731D0`) is
+/// `gait = 1, stance = 2`, `Switch2Sit` (`sub_573240`) is `gait = 2, stance = 1`, `Switch2Stand`
+/// (`sub_5732F0`) is `gait = 2, stance = 2`. This function is the first of that pair; when a later
+/// milestone adds the live stance field its setter is the second, and `Switch2Run` becomes
+/// `set_gait(current, Gait::Run, can_run); set_stance(current, Stance::SimpleStand, can_crouch)` —
+/// which is why this one deliberately knows nothing about stance.
+#[must_use]
+pub fn set_gait(current: Gait, requested: Gait, can_run: bool) -> GaitChange {
+    // `if (!canRun) result = 2 else result = a2` -- the veto substitutes a walk for WHATEVER was
+    // asked, it does not skip the write and it does not report failure.
+    let gait = if can_run { requested } else { Gait::Walk };
+    GaitChange {
+        gait,
+        changed: gait != current,
+        vetoed: requested == Gait::Run && !can_run,
+    }
 }
 
 /// `sub_57EA80`: the movement-point cost of crossing ONE hex, disassembled instruction-by-
@@ -466,10 +669,14 @@ pub struct CharacterMovement {
 /// never resolves here and this function correctly, structurally, returns `None` for one rather
 /// than silently applying a person-shaped formula to a machine.
 ///
-/// `stance`/`gait` are load-time parameters, not live state — see the module doc's "what this
-/// module does NOT track" section; every current caller
-/// ([`super::spawn_runtime`]'s own callers in `level::scene`) passes [`Stance::SimpleStand`] +
-/// [`Gait::Walk`], the original's own resting default. `strength_bonus` is likewise a caller-
+/// `stance`/`gait` are the values to compute this SNAPSHOT at, not live state this function reads:
+/// every current caller ([`super::spawn_runtime`]'s own callers in `level::scene`) passes
+/// [`Stance::SimpleStand`] + [`Gait::Walk`], the original's own resting default. A body's gait DOES
+/// change afterwards (M5.8, `crate::level::scene::PopulationPlacement::gait`), and the one field of
+/// [`CharacterMovement`] that depends on it — [`CharacterMovement::mp_per_hex`] — is recomputed
+/// through [`mp_per_hex`] at that moment (`GameScene::set_gait`, reproducing `sub_583730`) rather
+/// than by calling this whole function again: nothing else here depends on gait at all.
+/// `strength_bonus` is likewise a caller-
 /// supplied `0` today (implants/traits do not exist in this port yet) — see [`turn_start_mp`]'s own
 /// doc for why that literal lives at the CALL SITE, not inside this function.
 #[must_use]
@@ -1328,6 +1535,154 @@ mod tests {
             movement.unweighed_items,
             ["unparsed_set(broken_set)", "unknown_set(does_not_exist)"]
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // can_run / set_gait / wears_scuba -- `sub_514A70` and `sub_545F70`
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_body_with_a_run_clip_and_no_scuba_may_run() {
+        assert!(can_run(false, WeaponClass::Pistol, 1));
+    }
+
+    #[test]
+    fn an_empty_run_cell_vetoes_running() {
+        // The 10 shipped species with no `Run` row at all, and every `-` cell in one that has it.
+        assert!(!can_run(false, WeaponClass::Pistol, 0));
+    }
+
+    #[test]
+    fn scuba_vetoes_running_even_with_a_run_clip_available() {
+        // `sub_514A70`'s FIRST test, and the only one `canCrouch` (`sub_514AF0`) shares.
+        assert!(!can_run(true, WeaponClass::Pistol, 3));
+    }
+
+    #[test]
+    fn autocannon_and_rocket_veto_running_even_where_the_clip_exists() {
+        // `big_rat.txt`'s own `Simple Stand`/`Autocannon`/`Run` cell IS filled -- the class term is
+        // the only thing that keeps this port agreeing with `sub_514A70` there (this function's own
+        // doc). A mutation dropping the class term passes every other test in this module.
+        assert!(!can_run(false, WeaponClass::Autocannon, 3));
+        assert!(!can_run(false, WeaponClass::Rocket, 3));
+        // ...and `Cannon` is NOT in that list: `sub_514A70` tests only 4 and 5.
+        assert!(can_run(false, WeaponClass::Cannon, 3));
+    }
+
+    #[test]
+    fn requesting_run_when_it_is_vetoed_yields_a_walk_not_a_refusal() {
+        // `sub_545F70`: `result = 2` and the field IS written -- the caller gets a walking body,
+        // never an error.
+        let change = set_gait(Gait::Walk, Gait::Run, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(!change.changed, "walking body asked to run stays walking");
+        assert!(change.vetoed);
+    }
+
+    #[test]
+    fn a_veto_walks_a_body_that_was_already_running() {
+        // The re-validation path (`sub_520290` runs this after an equipment change): whatever the
+        // field held, `!canRun` forces `2`, and THAT is a real change.
+        let change = set_gait(Gait::Run, Gait::Run, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(change.changed);
+        assert!(change.vetoed);
+    }
+
+    #[test]
+    fn switching_to_run_is_a_change_switching_to_it_twice_is_not() {
+        // `sub_545F70`'s `if (v4 && v3 != result)` -- only a REAL change broadcasts `0x17`.
+        let first = set_gait(Gait::Walk, Gait::Run, true);
+        assert_eq!(first.gait, Gait::Run);
+        assert!(first.changed);
+        assert!(!first.vetoed);
+
+        let second = set_gait(first.gait, Gait::Run, true);
+        assert_eq!(second.gait, Gait::Run);
+        assert!(
+            !second.changed,
+            "asking for the gait a body is already in is not a change"
+        );
+        assert!(!second.vetoed);
+    }
+
+    #[test]
+    fn switching_back_to_walk_is_a_change_and_is_never_vetoed() {
+        let change = set_gait(Gait::Run, Gait::Walk, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(change.changed);
+        assert!(
+            !change.vetoed,
+            "a veto is about REFUSING a run, and nothing refuses a walk"
+        );
+    }
+
+    #[test]
+    fn walk_is_the_default_gait() {
+        assert_eq!(Gait::default(), Gait::Walk);
+    }
+
+    /// A `body` slot naming an `item_sets.txt` row whose armour's `suit` column reads `scuba` --
+    /// the shape of the shipped `armor_5` = `armor (mars_dril_m2)` cell, whose armour's own `suit`
+    /// cell is `scuba`.
+    #[test]
+    fn wears_scuba_reads_the_suit_column_through_the_item_set_expansion() {
+        let mut items = fixture_items();
+        let scuba = {
+            let mut armor = items.armors["light_armor"].clone();
+            armor.common = common("space_armor");
+            armor.suit = SCUBA_SUIT.to_owned();
+            armor
+        };
+        items.armors.insert("space_armor".to_owned(), scuba);
+        let sets = crate::logic::table::Table::parse(
+            "item_sets.txt",
+            "sys_name\tcontent\tcaliber\tdescription\r\n\
+             armor_set\tarmor(light_armor)\t\t\r\n\
+             scuba_set\tarmor(space_armor)\t\t\r\n"
+                .as_bytes(),
+        )
+        .map(|table| ItemSets::from_table(&table))
+        .expect("parse");
+
+        let plain = placed("hacker", vec![("body", vec!["armor_set".to_owned()])]);
+        assert!(!wears_scuba(&plain, &items, &sets));
+
+        let diver = placed("hacker", vec![("body", vec!["scuba_set".to_owned()])]);
+        assert!(wears_scuba(&diver, &items, &sets));
+
+        // The SLOT matters: `sub_514A70` reads `slot[+8]`, the worn-armour slot, not the backpack.
+        let carrying = placed("hacker", vec![("backpack", vec!["scuba_set".to_owned()])]);
+        assert!(
+            !wears_scuba(&carrying, &items, &sets),
+            "a scuba suit in the backpack is not being worn"
+        );
+    }
+
+    #[test]
+    fn wears_scuba_also_reads_a_bare_armors_txt_sys_name() {
+        let mut items = fixture_items();
+        let scuba = {
+            let mut armor = items.armors["light_armor"].clone();
+            armor.common = common("space_armor");
+            armor.suit = SCUBA_SUIT.to_owned();
+            armor
+        };
+        items.armors.insert("space_armor".to_owned(), scuba);
+        let sets = ItemSets::default();
+        let diver = placed("hacker", vec![("body", vec!["space_armor".to_owned()])]);
+        assert!(wears_scuba(&diver, &items, &sets));
+    }
+
+    #[test]
+    fn running_reprices_a_hex_exactly_as_mp_per_hex_says_it_should() {
+        // The one number a gait change is observable through: dexterity 75 walks at 4 MP/hex and
+        // runs at 3 (`hex_cost_run_factor = 1.31`).
+        let inv = shipped();
+        let walking = mp_per_hex(75, Stance::SimpleStand, Gait::Walk, &inv);
+        let running = mp_per_hex(75, Stance::SimpleStand, Gait::Run, &inv);
+        assert_eq!((walking, running), (4, 3));
+        assert!(running < walking);
     }
 
     #[test]

@@ -2357,3 +2357,84 @@ is in `recon/annotations/kdgame.jsonl`.
   `radar` 59 of 82 on 119 at 2 (1 left). After that walk `h_house`'s move-range border falls from
   214 hexes to 1 and a 44-hex route prices at `-176` (a shortfall, not a price). These drift with
   any change to carried-weight resolution — see M5.5b's own closing bullet.
+
+## M5.8 — walk and run, live (`logic::movepoints`, `logic::movement`, `level::scene`,
+`level::skin_pass`, `level::gpu`)
+
+Gait becomes a live per-body field (`level::scene::PopulationPlacement::gait`, the original's
+`GraphHuman+44`: `1` running, `2` walking), written only through `GameScene::set_gait` —
+`sub_545F70` — with `sub_514A70`'s veto applied by `movepoints::can_run`. Changing it reprices the
+body's hex on the spot (`sub_583730`), redraws the move range, picks the species matrix's `Run` row
+instead of its `Walk` row (`sub_5476B0`'s mask `0x100` vs `8`) and moves the body at that clip's own
+root-motion speed. Recon for all four addresses (`0x545F70`, `0x514A70`, `0x583730`, `0x5476B0`) is
+in `recon/annotations/kdgame.jsonl`.
+
+- **`KeyB` toggles the gait, and the original has NO hotkey for this at all.** The original ships two
+  two-state buttons in the bottom panel (`game.button.run`/`game.button.sit`,
+  `Scripts/Interface/Game.txt`); recon found nothing in `Scripts/Interface/*.txt` binding a key to
+  either. This port has no HUD to click, so the toggle is a key, and the key is this port's own
+  addition. `KeyR` — the obvious mnemonic — has been the camera reset since M2; `KeyB` is the initial
+  of the label the original's own button carries in Russian («бег»), and `KeyC` is deliberately left
+  unbound for the crouch toggle the stance milestone will want. It acts on the SELECTED body, which
+  is what the original's button does too.
+- **`Switch2Run` is only half implemented, on purpose.** `sub_5731D0` writes TWO fields — gait `1`
+  AND stance `2` (stand up) — and its siblings `Switch2Sit`/`Switch2Stand` are the other two
+  combinations. This port has no live stance field yet, so `GameScene::toggle_selected_gait` writes
+  the gait alone. `movepoints::set_gait` deliberately knows nothing about stance so the second line
+  is a pure addition when the stance setter lands.
+- **`can_run` asks a THIRD question the original does not.** `sub_514A70` refuses a scuba suit
+  (`armour[+100] == 6`) and two weapon classes (`weapon[+180] == 4`/`5`); this port refuses those AND
+  a body whose own `(stance, class, Run)` species cell resolves no clip. The extra term is what makes
+  the veto's purpose explicit — measured over all 35 bipedal `species/*.txt` across both overlays,
+  88 stance blocks carry any `Run` clip, and 61 of them blank exactly the `Autocannon` and `Rocket`
+  columns of that row while filling the same columns of `Walk` (21 more blank nothing, because their
+  `Walk` row has no clip in those columns either; 6 differ). Consequences:
+  - **This port refuses where the original would not**, for the 10 species with no `Run` row at all
+    and for `armyuser.txt`/`newarmyuser.txt`'s `Cannon` column (a `Walk` clip, no `Run` clip;
+    `sub_514A70` does not test `cannon`). **Zero shipped bodies reach the `Cannon` case**
+    (measured, `tests/logic_movepoints.rs`); the original would run them into a blank cell.
+  - **The class term is not redundant**: `big_rat.txt` DOES fill its `Autocannon`/`Run` cell, and
+    `police_dept`'s `bik14` is a real shipped body carrying an autocannon. Without the class term
+    this port would let it run where `sub_514A70` does not.
+- **The `4`/`5`/`6` codes were never disassembled**, and this port does not claim otherwise. The
+  `hold_type` enum table behind `weapon[+180]` was not read (recon note `0x514A70`, `status:
+  partial`); `movepoints::SCUBA_SUIT` records the same for `armour[+100] == 6` meaning
+  `armors.txt`'s `suit = scuba` — that mapping is an inference from the six shipped spellings being
+  1-based in column order, corroborated by `space.txt` being the only species whose `Suit Stand`
+  block carries clips.
+- **On shipped data the scuba term changes no verdict.** All 6 scuba-wearing bodies (`spacemarine`
+  on `crossroad`/`energy`, wearing `armor_5` = `armor (mars_dril_m2)`) belong to `space.txt`, whose
+  `Simple Stand` block has no `Run` clip in any column — so the clip-count term already refuses them.
+  Deleting `!wears_scuba` from `can_run` fails only that module's unit tests, never the corpus gate
+  (verified by mutation). The corpus test now asserts the coincidence explicitly so a data change
+  that breaks it is a failure rather than a silent drift.
+- **Re-validation on equipment change is not reproduced, because equipment cannot change.**
+  `sub_520290` re-runs `setGait` after an equipment change and the same veto walks a running body;
+  the original also re-runs `canRun` when loading a save. This port fixes a body's `hands`/`body`
+  cells at spawn and has no saves, so `PopulationPlacement::can_run` is resolved once at load. The
+  veto lives in a `pub` predicate precisely so the seam exists the moment inventory becomes mutable.
+- **A gait change mid-route does not reprice the route already under way**, in either the original
+  (`sub_5AD870` snapshots the price into `UpdateMPDrv+12` when the mover is built) or here
+  (`MovingBody` keeps `mp_per_hex` as a plain field). The port additionally does not swap the moving
+  body's SPEED mid-route for the same reason: `MovingBody` was handed one number.
+- **Run speed is not a constant anywhere, and is not a multiplier here.** The original derives every
+  speed from the clip actually playing (`sub_44E1C0`); this port measures the `Run` row's first clip
+  the same way it already measured the `Walk` row's, into
+  `PopulationPlacement::run_speed`/`walk_speed`. Measured on the shipped data at the shipped
+  `anispeed = 1.5`: `human`/`Pistol` `p_st_walk` `2.70 u/s` vs `p_st_run` `5.14 u/s`;
+  `h_house`'s `loris` (`women_army`/`Freehands`) `w_f_st_walk` `2.195 u/s` vs `w_f_st_run`
+  `5.823 u/s`. These are measurements, not targets — nothing in the original states them.
+- **Numbers measured on real data, for the record.** `h_house` body #0 (`loris`, dexterity 80):
+  `4` MP/hex walking, `3` running; its move range widens from 26 hexes (565 grid hexes in range,
+  214-hex border) to 34 (1200 in range, 364-hex border) the instant the gait flips; the same 70-hex
+  route takes 982 ticks walking and 376 running at 1/30 s. Corpus-wide, 682 of 735 placed
+  `Section::People` bodies may run (30 refused for an autocannon/rocket, 17 for a blank `Run` cell,
+  6 for a scuba suit).
+- **Gait survives the end of a turn and is never billed.** `sub_545F70` touches no MP (unlike
+  `sub_545FC0`, the stance setter, which bills `mps_for_pose_change` = 7), and
+  `turn::begin_turn_mp_restore` does not reset the field — matching the original, which keeps it
+  across turns and writes it to the save.
+- **Only the PLAYER's own selected body can be put into `Gait::Run` in practice.** The original also
+  lets scripts (`sub_5B6C50`/`sub_5B6DD0` = `SetRun`/`SetWalk`) and panic (`sub_598AB0`, a 10-tick
+  flight) set it, and AI (`sub_5AD870`) reads the TARGET's gait. None of those systems exists in this
+  port, so nothing but `KeyB`/`GameScene::set_gait` ever writes the field.

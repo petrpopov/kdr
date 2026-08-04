@@ -32,6 +32,15 @@
 //! pool" mechanism, and the original's own formula only ever looks at ONE clip too (the one the
 //! mover is constructed against).
 //!
+//! **M5.8: this is measured per GAIT, not once per body.** There is no run-speed constant either --
+//! running is faster purely because the `Run` row's clip carries the root further per second than the
+//! `Walk` row's does (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s` against `p_st_run` `5.14 u/s` at
+//! the shipped `anispeed = 1.5`). `crate::level::scene` therefore measures BOTH rows at load
+//! (`PopulationPlacement::walk_speed`/`run_speed`) and hands [`MovingBody::start`] the one belonging
+//! to the clip the body will actually be playing, which [`action_for`] picks from its live gait. A
+//! port that measured only `Walk` and applied a multiplier would be stating a number the data never
+//! does.
+//!
 //! # The spline (`sub_4504F0`) -- corner-cutting, not a polyline through hex centers
 //!
 //! **`sub_4504F0` is Hex-Rays pseudocode only, not disassembled** -- unlike [`crate::logic::path`]'s
@@ -697,8 +706,10 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
 ///
 /// This crate has no LIVE crouch state yet (`crate::logic::movepoints`'s own module doc, "what this
 /// module does NOT track"), so every caller in `crate::level::scene` passes
-/// [`Stance::SimpleStand`] today -- but the function itself takes `stance` as a real parameter, not
-/// a hardcoded one, because the shipped DATA already gets the crouched case right for free once a
+/// [`Stance::SimpleStand`] today -- `gait`, unlike `stance`, IS live since M5.8
+/// (`crate::level::scene::PopulationPlacement::gait`). The function still takes `stance` as a real
+/// parameter, not a hardcoded one, because the shipped DATA already gets the crouched case right for
+/// free once a
 /// future milestone starts passing [`Stance::Sit`] here: that block's own `Run` cell resolves to
 /// the IDENTICAL crawl clip its own `Walk` cell does on every species measured (`tests/
 /// logic_movement.rs`'s corpus test, e.g. `dwarf.txt`'s `Sit/Freehands` column: `Run` and `Walk`
