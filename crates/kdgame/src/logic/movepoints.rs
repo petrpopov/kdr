@@ -42,7 +42,39 @@
 //!   plain `mp_accounting_enabled: bool` parameter, the same convention
 //!   [`super::path::PassField::accessible`]'s own `global` parameter already uses for the SAME
 //!   unresolved flag family — recon never established what sets or clears it.
+//!
+//! # A negative recon fact, recorded so a future session does not re-derive it
+//!
+//! **`MPLimitDrv` never participates in the user click-to-move path.** The task brief's own recon
+//! checked the flag set the click-to-move code path runs with (`0x8FBB`) and found `MPLimitDrv`'s
+//! own bit (`0x4`) simply absent from it — i.e. the ORIGINAL never gates a player-issued move on
+//! this driver at all, only [`hex_budget`]'s own `StepLimitDrv` stops a route short. A future
+//! session porting AI movement (which may well use a different flag set) should not assume
+//! [`hex_budget`] alone is the whole story there; for the player path it verifiably is.
+//!
+//! # A deliberate divergence from `imul`
+//!
+//! [`route_cost`]'s `hexes * mp_per_hex` uses `i32::saturating_mul` (and clamps a `u32` hex count
+//! into `i32::MAX` rather than panicking on `try_from`), not the original's plain `imul`. On every
+//! reachable value (`hexes` bounded by a real grid's hex count — 8134 on the largest shipped map,
+//! `cybercenter.grid` — times a single-digit `mp_per_hex`) this is unobservable: the product never
+//! comes close to overflowing either representation. Recorded as a divergence anyway, since
+//! "saturate instead of wrap" is not what `imul` itself does on overflow, and a future session
+//! feeding this function adversarial/modded input should know the port does not reproduce
+//! `imul`'s wraparound.
+//!
+//! # API surface exercised only by this module's own tests, not yet by a live caller
+//!
+//! [`turn_cost`], [`stance_change_cost`], [`max_weight`], [`is_overloaded`], [`Gait::Run`], and
+//! [`Stance::Crouch`]/[`Stance::GuardStand`] are all correct and tested against the task brief's
+//! formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing, no
+//! stance-change gate, and no live crouch/run state exist before a later milestone wires them up.
+//! This is scaffolding-ahead-of-use, not dead code to prune: `crate::logic::movement` (M5.5b) is
+//! the first live consumer of [`hex_budget`]/[`route_cost`]/[`mp_per_hex`]; the rest waits for
+//! whichever milestone adds live posture/facing state.
 
+use super::inventory::{self, ContainerContents, ItemInstance};
+use super::item_sets::ItemSets;
 use super::items::{ItemKind, ItemTables};
 use super::people::PeopleTables;
 use super::spawn_runtime::PlacedCharacter;
@@ -52,6 +84,21 @@ use super::unit_inv::UnitInv;
 /// [`mp_per_hex`] reads; [`stance_change_cost`] is the only place the `SimpleStand`/`GuardStand`
 /// split (both "standing", visually distinct, per the task brief) actually matters, since crossing
 /// between the two costs nothing.
+///
+/// **Why this is a SEPARATE type from [`crate::model::species::Stance`], not the same enum
+/// reused.** `species::Stance` is the full four-way ANIMATION state machine key (`SimpleStand`,
+/// `GuardStand`, `Sit`, `Suit` — one clip-selection block each); this module only needs the ONE
+/// bit `mp_per_hex`'s formula actually reads, "is the body crouched" — `species::Stance::Suit`
+/// (scuba gear) has no counterpart in `unit_inv.txt`'s crouch/run cost formula at all, and
+/// `movepoints` has no business knowing about scuba suits. Rather than let every movement-cost call
+/// site depend on the full animation enum (or `species.rs` depend on this narrower one — `model`
+/// already depends on `logic`, so the reverse would cycle), the two stay separate, connected by
+/// lossless [`From`] conversions in `model::species` (`species::Stance` already reaches into
+/// `logic`, so that is where the bridge lives, not here): `SimpleStand`<->`SimpleStand`,
+/// `GuardStand`<->`GuardStand`, `Sit`<->`Crouch`, and `Suit` -> `SimpleStand` (billed as standing —
+/// the task brief's formula only ever reads a binary crouch/not-crouch flag, so a scuba body pays
+/// the same per-hex cost as an ordinary standing one; the reverse direction never needs to produce
+/// `Suit` at all, since nothing about a MOVEMENT cost implies scuba gear).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stance {
     SimpleStand,
@@ -86,20 +133,28 @@ pub enum Gait {
 /// mp_per_hex = (int) cost                            // cvttss2si: TRUNCATION, not rounding
 /// ```
 ///
-/// **On the shipped `hex_cost_crouch_factor` (exactly `2.0`), the crouch/run order is
-/// UNOBSERVABLE from this function's return value.** Multiplying by an exact power of two is
-/// lossless in IEEE 754, so `(cost * 2.0) / run == (cost / run) * 2.0` bit-for-bit — verified by
-/// this port over every integer dexterity `0..300` (`tests::` below) and reconfirmed by a 200,000-
-/// sample randomized sweep of arbitrary crouch/run factors that never once found the two orders
-/// disagreeing on their TRUNCATED result either (real-number multiplication and division commute;
-/// float rounding differences are many orders of magnitude too small to cross an integer boundary
-/// from a systematic dexterity sweep). The order is still coded literally as the spec states it
-/// (crouch statement first, run statement second) because the SOURCE matching the disassembly is
-/// the actual goal, not merely "some input that happens to produce the documented numbers" — see
-/// `hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable` for a
-/// synthetic (non-shipped) `UnitInv` where the order genuinely is observable, proving this
-/// function's statement order is the one the doc above claims, not just numerically compatible
-/// with it.
+/// **On the shipped `hex_cost_crouch_factor` (exactly `2.0`), the crouch/run order is PROVABLY
+/// unobservable from this function's return value — a mathematical fact about `2.0` specifically,
+/// not an empirical one.** Multiplying by an exact power of two is lossless in IEEE 754, so
+/// `(cost * 2.0) / run == (cost / run) * 2.0` bit-for-bit for ANY `cost`/`run` — verified as a
+/// regression pin over every integer dexterity `0..300` (`tests::` below), but true by construction
+/// for every other dexterity too, since a lossless multiply cannot introduce the extra rounding a
+/// divergence would need.
+///
+/// **This does NOT generalize to arbitrary (non-power-of-two) crouch/run factors — divergence is
+/// real there, just rare.** An earlier draft of this doc claimed a 200,000-sample randomized sweep
+/// of ARBITRARY factors "never once" diverged and implied that was a property of the arithmetic;
+/// an independent reviewer's larger 2,000,000-sample sweep found 4 divergent pairs — consistent
+/// with the smaller sweep's zero hits being the ~1-in-2,000,000-per-sample expectation (`4 /
+/// 2,000,000 ≈ 2×10⁻⁶` per trial, so `200,000` trials landing zero is unsurprising, not a
+/// near-certain "never"), not proof the two orders always agree for arbitrary factors. The order
+/// is still coded literally as the spec states it (crouch statement first, run statement second)
+/// because the SOURCE matching the disassembly is the actual goal, not merely "some input that
+/// happens to produce the documented numbers" — see
+/// `hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable` for a synthetic
+/// (non-shipped) `UnitInv`, and `tests::derive_a_crouch_run_order_divergence` (this module, marked
+/// `#[ignore]` — reproduces the search that found such a triple, rather than pointing at an
+/// external, unreproducible script) for how those specific bit patterns were found.
 #[must_use]
 pub fn mp_per_hex(dexterity: i32, stance: Stance, gait: Gait, unit_inv: &UnitInv) -> i32 {
     let mut cost = (unit_inv.hex_cost_factor2 - dexterity as f32 / unit_inv.hex_cost_factor3)
@@ -191,6 +246,13 @@ pub fn hex_budget(mp: i32, mp_per_hex: i32) -> u32 {
 /// Turns spent on facing (mid-route) and stance changes are DELIBERATELY absent from `hexes`/this
 /// formula — see [`turn_cost`]/[`stance_change_cost`] for those, and the task brief §4 for why they
 /// are billed separately, never folded into a route's own price.
+///
+/// **`0` is ambiguous between "overloaded" and "a genuinely free, zero-length route"** — a caller
+/// that must tell the two apart has to check `overloaded` (or `hexes == 0`) itself; this function
+/// does not return an `Option`/enum to distinguish them, since [`is_overloaded`] already exists as
+/// its own predicate and every current caller ([`GameScene::cursor_route_cost`](
+/// crate::level::scene::GameScene::cursor_route_cost)) already has it in hand from the same
+/// [`CharacterMovement`] this function's `overloaded` argument came from.
 #[must_use]
 pub fn route_cost(
     hexes: u32,
@@ -270,19 +332,67 @@ pub struct CharacterMovement {
     pub overloaded: bool,
     pub turn_start_mp: i32,
     pub mp_per_hex: i32,
-    /// Item names [`PlacedCharacter::items`] carried that this port could not attach a `weight` to:
-    /// either the name resolves to `ammunition.txt` (the one item table with no `weight` column at
-    /// all — see `logic::items`'s own module doc), or it does not resolve to any of the five item
-    /// tables ([`super::items::ItemTables::kind_of`] returning `None` — a key, a raw `sys_name` typo,
-    /// or a name this crate's tables genuinely do not carry). [`Self::carried_weight`] does NOT
-    /// include these — reported here rather than silently treated as weightless, per the task
-    /// brief's "не выдумывай, посчитай, что доступно, и явно доложи, чего не хватает".
+    /// Diagnostics for the parts of [`PlacedCharacter::items`] this port could not attach a
+    /// `weight` to, formatted `"<call>(<name>)"` (`"ammo(du_shell)"`, `"key(old_key)"`,
+    /// `"money(500)"`) — see [`character_movement`]'s own doc for exactly which shapes land here
+    /// and why. [`Self::carried_weight`] does NOT include these — reported rather than silently
+    /// treated as weightless, per the task brief's "не выдумывай, посчитай, что доступно, и явно
+    /// доложи, чего не хватает".
     pub unweighed_items: Vec<String>,
 }
 
 /// Bridges [`PlacedCharacter`] (a placed body) to [`CharacterMovement`] (its movement facts),
 /// reading stats off `people.txt` ([`PeopleTables::people`]) and weight off the five item tables
-/// ([`ItemTables`]).
+/// ([`ItemTables`]) THROUGH [`super::inventory::fill`] — see below for why going through
+/// [`ItemTables::kind_of`](super::items::ItemTables::kind_of) directly, an earlier revision of
+/// this function's own approach, silently missed most of a body's carried weight.
+///
+/// # `PlacedCharacter::items` names ARE `item_sets.txt` keys, never bare `sys_name`s
+///
+/// A `Scripts/Spawn/<level>.txt` equipment cell (`hands`, `body`, `backpack`, ...) does not name an
+/// item directly — it names a ROW of `item_sets.txt` (`item_sets.rs`'s own module doc: "everything
+/// that hands out items refers to a set by that name: a character's `hands`/`backpack`/`body`
+/// columns..."), whose `content` column is a whole [`super::things::ThingScript`] that can expand
+/// to several concrete items, none of them named after the set itself (`armor_2` in
+/// `item_sets.txt` expands to `armor(some_armor_sys_name)`; `eagle6_normal` expands to
+/// `weapon(eagle6, standart_police_shell, 7)`). Measured on the shipped corpus (31 maps, both spawn
+/// passes, every `Section::People` body): **100% of the 3,166 equipment cells are `item_sets.txt`
+/// keys**, and an earlier revision of this function that ran [`ItemTables::kind_of`] on the CELL
+/// NAME directly (rather than expanding it first) left **1,562 of them (49%) unweighed** — whole
+/// weapons and armour pieces disappearing from [`Self`]... i.e. [`CharacterMovement`]`::carried_weight`
+/// entirely, because a set's own name (`eagle6_normal`, `armor_2`) is never itself a row of
+/// `weapons.txt`/`armors.txt`. [`super::inventory::fill`] is the existing, already-tested machinery
+/// that performs this exact expansion (its own module doc already warns "resolution reads the
+/// table the call itself names, not [`ItemTables::kind_of`]"); this function now goes through it
+/// for every cell name, and falls back to a direct [`ItemTables::kind_of`] lookup ONLY when
+/// [`inventory::fill`] reports the name is not an `item_sets.txt` key at all (measured: zero cells
+/// in the shipped corpus take this fallback path — every one really is a set key — but a body
+/// carrying a hand-authored/modded raw `sys_name` still gets SOME weight credit rather than none).
+///
+/// # What ends up in [`CharacterMovement::unweighed_items`] after expansion
+///
+/// * `"ammo(<sys_name>)"` — [`ItemInstance::Ammo`]: `ammunition.txt` has no `weight` column at all
+///   (`logic::items`'s own module doc).
+/// * `"key(<name>)"` — [`ItemInstance::Key`]: a door key/pass, no table backs it at all.
+/// * `"money(<amount or empty>)"` — [`ItemInstance::Money`]: carried cash, not a physical object.
+/// * `"info(<category>,<key>)"` — [`ItemInstance::Info`]: an encyclopedia record a script can
+///   embed alongside real items; not something a body "carries" at all. Not observed in any
+///   shipped equipment cell (measured), kept as a defensive category rather than an
+///   `unreachable!()` in case a mod ever does.
+/// * `"<call>(<name>)"` — [`super::inventory::UnresolvedItem`]: a set's OWN script named an item
+///   no table carries at all (the two shipped `weapon(henric_specialist, ...)`/
+///   `weapon(hustav44, ...)` authoring slips `logic::item_sets`'s own module doc already
+///   documents) — vanishingly rare corpus-wide.
+/// * `"unknown_set(<name>)"` / `"unparsed_set(<name>)"` — the cell name itself resolves to no
+///   `item_sets.txt` row at all, or to one of the two rows the ORIGINAL itself cannot parse
+///   (`set_body`/`set_knee_left`, `logic::item_sets`'s own module doc) — not observed in any
+///   shipped `Scripts/Spawn/*.txt` equipment cell (measured; both belong only to the player's
+///   hardcoded starting kit, never to a spawn-table cell), kept for the same defensive reason as
+///   `Info` above.
+///
+/// A weapon carried WITH ammunition still counts the WEAPON's own weight
+/// ([`ItemInstance::Weapon`]`.weapon.weight`) — only the round count/type it is loaded with has no
+/// weight column, matching `weapons.txt`/`ammunition.txt`'s own column split.
 ///
 /// `None` when `character.person` does not resolve in `people.people` — the ONLY people this
 /// crate's `unit_inv.txt` formulas are shown to apply to (the task brief's own worked examples are
@@ -299,10 +409,13 @@ pub struct CharacterMovement {
 /// supplied `0` today (implants/traits do not exist in this port yet) — see [`turn_start_mp`]'s own
 /// doc for why that literal lives at the CALL SITE, not inside this function.
 #[must_use]
+#[allow(clippy::too_many_arguments)] // one table/reference per real input this function needs;
+                                     // grouping them into a struct would just move the count, not reduce it.
 pub fn character_movement(
     character: &PlacedCharacter,
     people: &PeopleTables,
     items: &ItemTables,
+    sets: &ItemSets,
     unit_inv: &UnitInv,
     stance: Stance,
     gait: Gait,
@@ -314,29 +427,7 @@ pub fn character_movement(
     let mut unweighed_items = Vec::new();
     for (_, names) in &character.items {
         for name in names {
-            match items.kind_of(name) {
-                Some(ItemKind::Weapon) => {
-                    carried_weight += items.weapons.get(name).map_or(0.0, |weapon| weapon.weight);
-                }
-                Some(ItemKind::Armor) => {
-                    carried_weight += items.armors.get(name).map_or(0.0, |armor| armor.weight);
-                }
-                Some(ItemKind::Equipment) => {
-                    carried_weight += items
-                        .equipment
-                        .get(name)
-                        .map_or(0.0, |equipment| equipment.weight);
-                }
-                Some(ItemKind::Grenade) => {
-                    carried_weight += items
-                        .grenades
-                        .get(name)
-                        .map_or(0.0, |grenade| grenade.weight);
-                }
-                // `ammunition.txt` has no `weight` column at all (`logic::items`'s own module doc);
-                // an unresolved name is equally unweighable. Both are reported, not guessed at.
-                Some(ItemKind::Ammo) | None => unweighed_items.push(name.clone()),
-            }
+            weigh_equipment_cell(name, items, sets, &mut carried_weight, &mut unweighed_items);
         }
     }
 
@@ -351,6 +442,97 @@ pub fn character_movement(
         mp_per_hex: mp_per_hex(person.dexterity, stance, gait, unit_inv),
         unweighed_items,
     })
+}
+
+/// Expands ONE equipment-cell name (an `item_sets.txt` key — see [`character_movement`]'s own doc)
+/// into concrete items via [`inventory::fill`], adding every resolved item's `weight` to
+/// `carried_weight` and pushing a formatted diagnostic into `unweighed_items` for everything else.
+/// Falls back to a direct [`ItemTables::kind_of`] lookup only when `name` is not an `item_sets.txt`
+/// key at all (a raw `sys_name` — see this function's own doc for how rare that is on real data).
+fn weigh_equipment_cell(
+    name: &str,
+    items: &ItemTables,
+    sets: &ItemSets,
+    carried_weight: &mut f32,
+    unweighed_items: &mut Vec<String>,
+) {
+    match inventory::fill(name, sets, items) {
+        ContainerContents::Filled(instantiated) => {
+            for item in &instantiated.items {
+                match item {
+                    ItemInstance::Weapon { weapon, .. } => *carried_weight += weapon.weight,
+                    ItemInstance::Armor(armor) => *carried_weight += armor.weight,
+                    ItemInstance::Grenade(grenade) => *carried_weight += grenade.weight,
+                    ItemInstance::Implant(equipment)
+                    | ItemInstance::Camera(equipment)
+                    | ItemInstance::Shield(equipment)
+                    | ItemInstance::Scanner(equipment) => *carried_weight += equipment.weight,
+                    ItemInstance::Medikit { equipment, .. } => *carried_weight += equipment.weight,
+                    // `ammunition.txt` has no `weight` column at all (`logic::items`'s own module
+                    // doc) -- unweighable regardless of how it resolved.
+                    ItemInstance::Ammo { ammo, .. } => {
+                        unweighed_items.push(format!("ammo({})", ammo.common.sys_name));
+                    }
+                    ItemInstance::Key(key_name) => {
+                        unweighed_items.push(format!("key({key_name})"));
+                    }
+                    ItemInstance::Money(amount) => {
+                        let amount = amount.map_or_else(String::new, |value| value.to_string());
+                        unweighed_items.push(format!("money({amount})"));
+                    }
+                    ItemInstance::Info { category, key } => {
+                        unweighed_items.push(format!("info({category:?},{key})"));
+                    }
+                }
+            }
+            for unresolved in &instantiated.unresolved {
+                unweighed_items.push(format!("{}({})", unresolved.call, unresolved.name));
+            }
+        }
+        ContainerContents::Empty => {
+            // Only reachable for an empty `name` -- `character.items`'s own per-slot loop never
+            // hands one in (an empty slot resolves to an empty `Vec`, so this body never runs),
+            // kept here rather than `unreachable!()` since nothing about this function's own
+            // signature forbids a caller from doing so.
+        }
+        ContainerContents::UnknownSet(set_name) => {
+            // Not an `item_sets.txt` key at all -- fall back to a direct table lookup so a
+            // hand-authored/modded raw `sys_name` still gets weight credit (measured: zero shipped
+            // equipment cells take this path, see `character_movement`'s own doc).
+            match items.kind_of(&set_name) {
+                Some(ItemKind::Weapon) => {
+                    *carried_weight += items
+                        .weapons
+                        .get(&set_name)
+                        .map_or(0.0, |weapon| weapon.weight);
+                }
+                Some(ItemKind::Armor) => {
+                    *carried_weight += items
+                        .armors
+                        .get(&set_name)
+                        .map_or(0.0, |armor| armor.weight);
+                }
+                Some(ItemKind::Equipment) => {
+                    *carried_weight += items
+                        .equipment
+                        .get(&set_name)
+                        .map_or(0.0, |equipment| equipment.weight);
+                }
+                Some(ItemKind::Grenade) => {
+                    *carried_weight += items
+                        .grenades
+                        .get(&set_name)
+                        .map_or(0.0, |grenade| grenade.weight);
+                }
+                Some(ItemKind::Ammo) | None => {
+                    unweighed_items.push(format!("unknown_set({set_name})"));
+                }
+            }
+        }
+        ContainerContents::UnparsedSet(set_name) => {
+            unweighed_items.push(format!("unparsed_set({set_name})"));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -474,9 +656,10 @@ mod tests {
         }
     }
 
-    /// A SYNTHETIC (non-shipped) `UnitInv`, deliberately chosen (see the module derivation script
-    /// referenced in the M5.5a task report) so that crouch-first-then-run and run-first-then-crouch
-    /// land on OPPOSITE sides of an integer boundary in `f32` -- something the real
+    /// A SYNTHETIC (non-shipped) `UnitInv`, deliberately chosen (see
+    /// `derive_a_crouch_run_order_divergence` below for the in-repo search that finds triples like
+    /// this one from scratch) so that crouch-first-then-run and run-first-then-crouch land on
+    /// OPPOSITE sides of an integer boundary in `f32` -- something the real
     /// `hex_cost_crouch_factor = 2.0` can never do (previous test). This is the one test that
     /// genuinely fails if [`mp_per_hex`]'s two statements are swapped in the SOURCE, proving the
     /// implementation really does crouch-multiply before run-divide, not merely that it produces
@@ -508,6 +691,60 @@ mod tests {
             cost as i32
         };
         assert_eq!(run_then_crouch, 9);
+    }
+
+    /// Reproduces, IN THIS REPO (not an external, unreproducible script), the search that finds
+    /// bit patterns like the ones hardcoded in the previous test: for random `(crouch, run)` factor
+    /// pairs, solve for a `base` cost landing near an exact integer multiple, then perturb it by a
+    /// few `f32` ULPs and check whether crouch-then-run and run-first-then-crouch round to
+    /// different integers there. `#[ignore]`d because it is a slow, unindexed local search not
+    /// meant to run on every `cargo test`; run explicitly with `cargo test -p kdgame --lib
+    /// derive_a_crouch_run_order_divergence -- --ignored --nocapture` to watch it find one (or
+    /// several) from scratch and print the winning bit patterns.
+    #[test]
+    #[ignore = "slow illustrative derivation, not a regression gate -- see its own doc"]
+    fn derive_a_crouch_run_order_divergence() {
+        use super::super::rng::Lehmer;
+        let mut rng = Lehmer::new(1);
+        let mut found: Option<(f32, f32, f32, i32, i32)> = None;
+        'search: for _ in 0..20_000 {
+            let crouch = 1.01 + rng.next_f32() * 4.0;
+            let run = 1.01 + rng.next_f32() * 4.0;
+            for n in 1i64..50 {
+                #[allow(clippy::cast_precision_loss)] // `n` is always < 50, exact in `f64`.
+                let n_f64 = n as f64;
+                let base_center = (n_f64 * f64::from(run) / f64::from(crouch)) as f32;
+                let bits = i64::from(base_center.to_bits());
+                for delta in -4..=4i64 {
+                    let candidate_bits = u32::try_from(bits + delta).unwrap_or(0);
+                    let candidate = f32::from_bits(candidate_bits);
+                    let crouch_then_run = {
+                        let mut cost = candidate * crouch;
+                        cost /= run;
+                        cost as i32
+                    };
+                    let run_then_crouch = {
+                        let mut cost = candidate / run;
+                        cost *= crouch;
+                        cost as i32
+                    };
+                    if crouch_then_run != run_then_crouch {
+                        found = Some((candidate, crouch, run, crouch_then_run, run_then_crouch));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let (base, crouch, run, a, b) =
+            found.expect("a divergent triple must exist somewhere in this search space");
+        eprintln!(
+            "derived divergence: base={base} (bits {:#010x}) crouch={crouch} (bits {:#010x}) \
+             run={run} (bits {:#010x}) crouch-then-run={a} run-then-crouch={b}",
+            base.to_bits(),
+            crouch.to_bits(),
+            run.to_bits(),
+        );
+        assert_ne!(a, b);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -788,14 +1025,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn character_movement_sums_weapon_and_armor_weight_and_skips_ammo() {
+    /// Standard fixture item tables: a weapon (`du`, weight `0.4`), an armour piece (`light_armor`,
+    /// weight `2.5`) and an ammunition record (`du_shell`, no `weight` column at all -- matching
+    /// the real `ammunition.txt` shape).
+    fn fixture_items() -> ItemTables {
         use super::super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
-        let mut people = PeopleTables::default();
-        people
-            .people
-            .insert("hacker".to_owned(), person("hacker", 40, 75));
-
         let mut items = ItemTables::default();
         items.weapons.insert(
             "du".to_owned(),
@@ -865,16 +1099,46 @@ mod tests {
                 hit_effect: String::new(),
             },
         );
+        items
+    }
 
+    /// Builds an [`ItemSets`] from literal `item_sets.txt` rows -- the shape a `Scripts/Spawn/`
+    /// equipment cell actually names (`character_movement`'s own doc): `du_set` a weapon preloaded
+    /// with ammo, `armor_set` an armour piece, `mixed_set` an ammo/key/money-only pile (nothing
+    /// weighable at all), `broken_set` a row the ORIGINAL itself cannot parse either (the real
+    /// shape of `set_body`/`set_knee_left`, `logic::item_sets`'s own module doc).
+    fn fixture_sets() -> ItemSets {
+        let table = crate::logic::table::Table::parse(
+            "item_sets.txt",
+            "sys_name\tcontent\tcaliber\tdescription\r\n\
+             du_set\tweapon(du, du_shell, 10)\t\t\r\n\
+             armor_set\tarmor(light_armor)\t\t\r\n\
+             mixed_set\tammo(du_shell, 20) key(old_key) money(500)\t\t\r\n\
+             broken_set\tequip(medic_toolkit)\t\t\r\n"
+                .as_bytes(),
+        )
+        .expect("parse");
+        ItemSets::from_table(&table)
+    }
+
+    #[test]
+    fn character_movement_expands_equipment_cells_through_item_sets_not_bare_sys_names() {
+        let mut people = PeopleTables::default();
+        people
+            .people
+            .insert("hacker".to_owned(), person("hacker", 40, 75));
+        let items = fixture_items();
+        let sets = fixture_sets();
+
+        // Every cell here is an `item_sets.txt` KEY (`du_set`, `armor_set`, `mixed_set`), matching
+        // the real shape a `Scripts/Spawn/*.txt` equipment cell has -- NOT the raw `sys_name`s
+        // (`du`, `light_armor`) the pre-fix version of this test (and this function) used.
         let body = placed(
             "hacker",
             vec![
-                ("hands", vec!["du".to_owned()]),
-                ("body", vec!["light_armor".to_owned()]),
-                (
-                    "implants",
-                    vec!["du_shell".to_owned(), "no_such_item".to_owned()],
-                ),
+                ("hands", vec!["du_set".to_owned()]),
+                ("body", vec!["armor_set".to_owned()]),
+                ("implants", vec!["mixed_set".to_owned()]),
             ],
         );
 
@@ -882,6 +1146,7 @@ mod tests {
             &body,
             &people,
             &items,
+            &sets,
             &shipped(),
             Stance::SimpleStand,
             Gait::Walk,
@@ -889,23 +1154,94 @@ mod tests {
         )
         .expect("hacker resolves against people.txt");
 
+        // `du_set` expands to the WEAPON `du` (weight 0.4) plus its preloaded ammo (no weight);
+        // `armor_set` expands to `light_armor` (weight 2.5); `mixed_set` is entirely unweighable.
         assert_eq!(movement.carried_weight, 0.4 + 2.5);
-        assert_eq!(movement.unweighed_items, ["du_shell", "no_such_item"]);
+        assert_eq!(
+            movement.unweighed_items,
+            ["ammo(du_shell)", "key(old_key)", "money(500)"]
+        );
         assert_eq!(movement.mp_per_hex, 4); // dexterity 75, walking upright
         assert_eq!(movement.dexterity, 75);
         assert_eq!(movement.strength, 40);
     }
 
     #[test]
+    fn character_movement_falls_back_to_a_bare_sys_name_when_the_cell_is_not_a_set_key() {
+        // A hand-authored/modded cell naming a raw `weapons.txt` sys_name directly, not an
+        // `item_sets.txt` key -- measured to be zero shipped equipment cells (`character_movement`'s
+        // own doc), but this fallback path must still weigh it, not silently drop it.
+        let mut people = PeopleTables::default();
+        people
+            .people
+            .insert("hacker".to_owned(), person("hacker", 40, 75));
+        let items = fixture_items();
+        let sets = fixture_sets(); // does not carry a "du" row -- only "du_set" does.
+
+        let body = placed("hacker", vec![("hands", vec!["du".to_owned()])]);
+        let movement = character_movement(
+            &body,
+            &people,
+            &items,
+            &sets,
+            &shipped(),
+            Stance::SimpleStand,
+            Gait::Walk,
+            0,
+        )
+        .expect("hacker resolves against people.txt");
+
+        assert_eq!(movement.carried_weight, 0.4);
+        assert!(movement.unweighed_items.is_empty());
+    }
+
+    #[test]
+    fn character_movement_diagnoses_an_unparsed_set_and_an_unknown_one() {
+        let mut people = PeopleTables::default();
+        people
+            .people
+            .insert("hacker".to_owned(), person("hacker", 40, 75));
+        let items = fixture_items();
+        let sets = fixture_sets();
+
+        let body = placed(
+            "hacker",
+            vec![(
+                "implants",
+                vec!["broken_set".to_owned(), "does_not_exist".to_owned()],
+            )],
+        );
+        let movement = character_movement(
+            &body,
+            &people,
+            &items,
+            &sets,
+            &shipped(),
+            Stance::SimpleStand,
+            Gait::Walk,
+            0,
+        )
+        .expect("hacker resolves against people.txt");
+
+        assert_eq!(movement.carried_weight, 0.0);
+        assert_eq!(
+            movement.unweighed_items,
+            ["unparsed_set(broken_set)", "unknown_set(does_not_exist)"]
+        );
+    }
+
+    #[test]
     fn character_movement_is_none_for_a_person_name_absent_from_people_txt() {
         let people = PeopleTables::default();
         let items = ItemTables::default();
+        let sets = ItemSets::default();
         let body = placed("nobody", Vec::new());
         assert_eq!(
             character_movement(
                 &body,
                 &people,
                 &items,
+                &sets,
                 &shipped(),
                 Stance::SimpleStand,
                 Gait::Walk,

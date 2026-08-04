@@ -476,6 +476,15 @@ struct AnchoredOverlay {
     /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
     /// shape for a value this cheap to keep alongside these two.
     joint: Vec<[f32; 3]>,
+    /// M5.5a: [`Self::anchor`]'s own [`PopulationPlacement::movement`], resolved ONCE alongside
+    /// `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already built for
+    /// `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
+    /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
+    /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
+    /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
+    /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
+    /// its way to avoid the equivalent double-allocation for `front` itself.
+    anchor_movement: Option<crate::logic::movepoints::CharacterMovement>,
 }
 
 /// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
@@ -1302,11 +1311,26 @@ impl GameScene {
     /// M5.5a: [`Self::overlay_anchor_hex`]'s OWN [`PopulationPlacement::movement`] snapshot --
     /// `None` whenever there is no anchor at all, OR whichever body stands on it never got one
     /// (`PopulationPlacement::movement`'s own doc: no `unit_inv.txt`, or a `tech.txt`/trader
-    /// anchor). [`Self::grid_overlay_layers`] and [`Self::cursor_route_cost`] both read this,
-    /// rather than each re-deriving "who occupies the anchor hex" its own way.
+    /// anchor). [`Self::cursor_route_cost`] reads this.
+    ///
+    /// **Fast path:** if [`Self::anchored_overlay`] is already cached for THIS exact anchor, reads
+    /// [`AnchoredOverlay::anchor_movement`] straight off it -- zero allocation, that field's own doc
+    /// has the review finding this exists to fix (a fresh, per-call
+    /// [`Self::occupancy_by_hex`] allocation on every `cursor_route_cost` call, the exact
+    /// double-allocation [`Self::grid_overlay_layers`] itself already went out of its way to avoid
+    /// for `front`). **Slow path:** falls back to a direct, one-off [`Self::occupancy_by_hex`]
+    /// lookup when there is no fresh cache to read yet (this is called before
+    /// [`Self::grid_overlay_layers`] has ever run for the current anchor -- both this crate's own
+    /// tests and a caller that only wants the anchor's OWN stats, not the whole overlay, can hit
+    /// this path).
     #[must_use]
     fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
         let hex = self.overlay_anchor_hex()?;
+        if let Some(anchored) = self.anchored_overlay.as_ref() {
+            if anchored.anchor == hex {
+                return anchored.anchor_movement.as_ref();
+            }
+        }
         let occupancy = self.occupancy_by_hex();
         let index = occupancy.get(hex).copied().flatten()?;
         self.population_placements
@@ -1458,19 +1482,24 @@ impl GameScene {
         if self.anchored_overlay.as_ref().map(|cached| cached.anchor) != Some(anchor_hex) {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
-            // M5.5a: the real `MP / mp_per_hex` budget (`movepoints::hex_budget`) for whichever
-            // body occupies the anchor hex, falling back to the old fixed placeholder
-            // (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is none -- no
-            // `unit_inv.txt`, or the anchor is a `tech.txt`/trader body M5.5a's movement formula
-            // does not cover. Reads `occupancy` (already built above for `occupant_lookup`) rather
-            // than `Self::overlay_anchor_movement` here, so a cache-miss pays for exactly one
-            // `occupancy_by_hex` allocation, not two.
-            let budget_hexes = occupancy
+            // M5.5a: whichever body occupies the anchor hex's own movement snapshot, resolved ONCE
+            // here (reusing `occupancy`, already built above for `occupant_lookup`) and cached
+            // verbatim on `AnchoredOverlay` -- both the real `MP / mp_per_hex` budget below AND
+            // `Self::overlay_anchor_movement`'s fast path (`AnchoredOverlay::anchor_movement`'s own
+            // doc) read this SAME resolution, so a cache-miss pays for exactly one
+            // `occupancy_by_hex` allocation, not two or three.
+            let anchor_movement = occupancy
                 .get(anchor_hex)
                 .copied()
                 .flatten()
                 .and_then(|index| self.population_placements.get(index as usize))
-                .and_then(|placement| placement.movement.as_ref())
+                .and_then(|placement| placement.movement.clone());
+            // The real `MP / mp_per_hex` budget (`movepoints::hex_budget`), falling back to the old
+            // fixed placeholder (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is no
+            // movement snapshot at all -- no `unit_inv.txt`, or the anchor is a `tech.txt`/trader
+            // body M5.5a's movement formula does not cover.
+            let budget_hexes = anchor_movement
+                .as_ref()
                 .map(|movement| movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex))
                 .unwrap_or(GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES);
             let front = field
@@ -1484,6 +1513,7 @@ impl GameScene {
                 field,
                 front,
                 joint,
+                anchor_movement,
             });
         }
         // `unwrap`-free by construction: the branch above just set it whenever it was missing or
@@ -3276,6 +3306,7 @@ fn load_population(
                     body,
                     &people,
                     &item_tables,
+                    &item_sets,
                     inv,
                     // No live per-turn stance/gait state exists yet (M5.5b) -- the original's own
                     // resting default, per `PopulationPlacement::movement`'s own doc.
@@ -5739,6 +5770,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .anchored_overlay
             .as_ref()
             .expect("anchor set after grid_overlay_layers");
+        let mut max_distance = None;
         for &center in &layers.front {
             let hex = grid
                 .world_to_hex(center[0], center[1])
@@ -5751,7 +5783,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 distance <= expected_budget,
                 "front hex at distance {distance} exceeds the real budget {expected_budget}"
             );
+            max_distance =
+                Some(max_distance.map_or(distance, |current: u32| current.max(distance)));
         }
+        // The UPPER-BOUND check above (`distance <= expected_budget`) alone cannot catch a budget
+        // that is too SMALL -- a review found exactly that hole: mutating the budget computation to
+        // `hex_budget(...) / 2` still passed every assertion above, because `front` simply shrank
+        // to a smaller, still entirely-within-bounds set. h_house is open enough around the squad
+        // anchor that the wave genuinely reaches the full `expected_budget` distance, so the
+        // MAXIMUM distance among `front` hexes must equal it exactly, not merely be bounded by it --
+        // this is the assertion that actually pins the budget's own VALUE, not just its ceiling.
+        assert_eq!(
+            max_distance,
+            Some(expected_budget),
+            "front must reach exactly the real budget's own distance, not merely stay under it -- \
+             a too-small budget (e.g. hex_budget(...)/2) would still pass every <= check above"
+        );
     }
 
     /// M5.5a: [`GameScene::cursor_route_cost`] must agree with

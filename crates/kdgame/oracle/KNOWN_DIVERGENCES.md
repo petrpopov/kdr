@@ -1931,13 +1931,20 @@ from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`
   in `movepoints.rs` pins the corrected numbers and also demonstrates the specific `pi/180` mix-up
   that would produce the brief's wrong "90 -> 1".
 - **The crouch/run statement order in `mp_per_hex` is UNOBSERVABLE on the shipped
-  `hex_cost_crouch_factor = 2.0`.** Multiplying by an exact IEEE-754 power of two is lossless, so
+  `hex_cost_crouch_factor = 2.0` specifically -- a mathematical fact about `2.0`, not a general
+  property of the arithmetic.** Multiplying by an exact IEEE-754 power of two is lossless, so
   `(cost * 2.0) / run` and `(cost / run) * 2.0` are bit-identical for every dexterity value tried
-  (a full `0..300` sweep, and a separate 200,000-sample randomized sweep of arbitrary crouch/run
-  factors) -- real data cannot distinguish the two orders. The source still codes the spec's
-  literal order (crouch first, run second, `mp_per_hex`'s own doc); a dedicated test with a
-  SYNTHETIC, non-shipped `UnitInv` (chosen so the order genuinely is observable) proves the
-  implementation really is crouch-then-run, not merely numerically compatible with either order.
+  (a `0..300` regression sweep). This does NOT generalize to arbitrary factors: an earlier draft of
+  this port's own doc additionally claimed a 200,000-sample randomized sweep of ARBITRARY
+  crouch/run factors "never once" diverged and implied that was a property of real-number
+  multiplication/division commuting; an independent review's larger 2,000,000-sample sweep found 4
+  divergent pairs (consistent with `200,000` trials at a ~2×10⁻⁶-per-trial rate landing zero by
+  chance, not proof of "never"). The source still codes the spec's literal order (crouch first, run
+  second, `mp_per_hex`'s own doc); a dedicated test with a SYNTHETIC, non-shipped `UnitInv` (chosen
+  so the order genuinely is observable, plus an `#[ignore]`d in-repo search
+  (`tests::derive_a_crouch_run_order_divergence`) that finds such triples from scratch rather than
+  pointing at an external, unreproducible script) proves the implementation really is
+  crouch-then-run, not merely numerically compatible with either order.
 - **`strength_bonus` (implants/traits, the original's `+0x54`) is always `0` at every current call
   site.** This port has no implant/trait system; `movepoints::turn_start_mp` takes the bonus as an
   explicit parameter rather than hardcoding it, and `level::scene::load_population`'s one call site
@@ -1958,24 +1965,60 @@ from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`
   (`logic::people::TechInfo::movepoints`) that nothing in this milestone's brief describes how to
   spend. `movepoints::character_movement` structurally returns `None` for a `character.person` that
   does not resolve in `people.people` -- correct for vehicles/traders, not merely an oversight.
-- **Carried weight only counts items resolvable against `weapons`/`armors`/`equipment`/
-  `grenades.txt`.** `ammunition.txt` has no `weight` column at all (`logic::items`'s own module
-  doc), and a `PlacedCharacter::items` name that resolves to no table at all (a key, a raw
-  `sys_name` typo) is likewise unweighable -- both are reported in
-  `CharacterMovement::unweighed_items` rather than silently treated as zero weight, per the task
-  brief's "не выдумывай, посчитай, что доступно, и явно доложи, чего не хватает". The ambiguous
-  `fiery_grenade` case (both a grenade AND an ammunition record, `logic::items`'s own module doc)
-  resolves via `ItemTables::kind_of`'s table-priority order (weapon, ammo, armor, equipment,
-  grenade) here, since `PlacedCharacter::items` carries only a bare name with no record of which
-  script call (`weapon(...)`/`grenade(...)`/`ammo(...)`) originally placed it -- a real, if narrow,
-  gap: a body carrying `fiery_grenade` as a THROWN grenade would have its weight silently missed
-  (classified `Ammo`, which has no `weight` column) rather than counted from `grenades.txt`.
+- **CORRECTED (post-review): `PlacedCharacter::items` names are `item_sets.txt` KEYS, not bare
+  `sys_name`s -- an earlier revision of `character_movement` ran `ItemTables::kind_of` on the
+  equipment CELL NAME directly and was consequently wrong about most of a body's weight.** A
+  `Scripts/Spawn/<level>.txt` equipment cell (`hands`, `body`, `backpack`, ...) names a ROW of
+  `item_sets.txt` (`item_sets.rs`'s own module doc: "a character's `hands`/`backpack`/`body`
+  columns... refer to a set by that name"), whose `content` column is a
+  [`crate::logic::things::ThingScript`] that expands to the real item(s) -- `armor_2` expands to
+  `armor(some_armor_sys_name)`, `eagle6_normal` expands to `weapon(eagle6, standart_police_shell,
+  7)`, and NEITHER expansion's item shares its name with the set. Measured on the shipped corpus
+  (31 maps, both spawn passes, every `Section::People` body): **100% of the 3,166 equipment cells
+  are `item_sets.txt` keys**, and the pre-fix `kind_of`-on-the-cell-name approach left **1,562 of
+  them (49%) unweighed** -- whole weapons and armour pieces vanishing from `carried_weight`
+  entirely, because a set's own name is essentially never itself a `weapons.txt`/`armors.txt` row.
+  The regression this caused, measured corpus-wide: `turn_start_mp` differed on 435/735 bodies (up
+  to `+48` MP), `hex_budget` on 363/735 (up to `+9` hexes), and the corpus's one genuinely
+  overloaded body (`energy/spacemarine`, real weight `43.2`, `0.00` under the bug) was invisible.
+  `character_movement` now expands every cell through [`crate::logic::inventory::fill`] (that
+  module's own doc already warns "resolution reads the table the call itself names, not
+  `ItemTables::kind_of`") and falls back to a direct `kind_of` lookup only when a cell name is not
+  an `item_sets.txt` key at all (measured: zero shipped cells take that path).
+  `CharacterMovement::unweighed_items` now holds only `ammo(...)` (no `weight` column on
+  `ammunition.txt` at all), `key(...)` and `money(...)` -- pinned by category and exact count on the
+  whole corpus by `tests/logic_movepoints.rs::every_placed_bodys_weight_and_mp_after_expanding_item_sets`.
+  The `fiery_grenade` ambiguity (both a grenade AND an ammunition record sharing a name,
+  `logic::items`'s own module doc) is real but NARROW, not the main gap an earlier draft of this
+  entry implied: `fiery_grenade` classifies as `Ammo` (no `weight` column) via `ItemTables::
+  kind_of`'s table-order fallback, so this port under-counts its `~0.8` kg weight wherever it is
+  carried as a thrown grenade rather than a fired round -- a review's own isolated corpus
+  measurement (not independently re-run by this port) found this affects 8 bodies total
+  corpus-wide, shifting `turn_start_mp` by `0` on 7 of them and `1` on the eighth, and `hex_budget`
+  by `0` on all 8. This is one narrow, still-open item, not "a grenade's weight is generally lost".
 - **`GameScene::cursor_route_cost`'s underlying budget is computed once per anchor, not
   per-render.** `GridOverlayKey` gained no new `limit` field for this milestone (that struct's own
   doc): since MP is not yet a live, turn-to-turn-changing balance, the real `hex_budget` this
   milestone wires into `front_grid` is already a pure function of `GameScene::overlay_anchor_hex`
   alone, so the existing `anchor` cache key already invalidates it correctly. A `limit` field
   becomes necessary again the moment M5.5b starts spending MP turn to turn.
+- **`movepoints::route_cost` uses `i32::saturating_mul` (and clamps a `u32` hex count into
+  `i32::MAX`), not the original's plain `imul`.** Unobservable on any reachable input (the largest
+  shipped grid, `cybercenter.grid`, is 8134 hexes; even at the walking dex=0 ceiling of 12 MP/hex
+  the product is nowhere near overflowing either representation), but "saturate" and "wrap" are
+  different behaviours on overflow, so a future session feeding this function adversarial or modded
+  input should know the port does not reproduce `imul`'s wraparound.
+- **`crate::model::species::Stance` (the 4-way animation posture) and
+  `crate::logic::movepoints::Stance` (the 3-way, crouch-only-matters movement-cost posture) are two
+  separate types, not one enum reused.** `logic` cannot depend on `model` (that would cycle --
+  `model::species` already depends on `logic::table`), so a single shared type would have to live in
+  `logic` and `species.rs` would need to adopt it wholesale for its OWN four-way animation state
+  machine, which is a bigger merge than this milestone's own scope. Bridged instead by lossless
+  `From` conversions in `model::species` (`SimpleStand`<->`SimpleStand`, `GuardStand`<->
+  `GuardStand`, `Sit`<->`Crouch`; `Suit` -> `SimpleStand`, since `unit_inv.txt`'s formula has no
+  scuba-specific cost and only ever reads a binary crouch/not-crouch flag) -- see
+  `movepoints::Stance`'s own doc for the full reasoning and `species.rs`'s own `From` impls +
+  round-trip tests.
 
 ## M5.5b — body movement (`logic::movement`, `level::scene`, `level::gpu`, `level::skin_pass`)
 
