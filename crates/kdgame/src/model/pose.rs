@@ -113,7 +113,7 @@ use super::skel::{PositionKey, RotationKey, Skel, Track};
 /// ([`crate::logic::movement::step_turn`]) alike — the one number that sets the whole game's tempo.
 ///
 /// **Proved by instruction bytes, not by Hex-Rays.** `sub_4908A0` is the engine's list of
-/// compile-time config defaults, and the entry for this key is at `0x4909db`:
+/// compile-time config defaults, and the entry for this key is at `0x4909d4`:
 /// `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` = `1.5f`) immediately followed by
 /// `push offset "game.anispeed"` (the string at `0x682790`) and the call to
 /// `sub_48FFC0(key, default)`. The shipped `system.cfg` (47 bytes: `system.video.gamma` and

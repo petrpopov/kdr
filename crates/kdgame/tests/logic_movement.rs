@@ -341,7 +341,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
 ///
 /// The expected value comes from the ORIGINAL, twice over:
 /// * `sub_4908A0`'s config-default list sets `game.anispeed` to `1.5` -- read as instruction bytes
-///   at `0x4909db` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, immediately before
+///   at `0x4909d4` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, immediately before
 ///   `push offset "game.anispeed"`), not from Hex-Rays, and not from the `2.0` sitting in `.data`
 ///   at `0x6F1EAC`, which `Person`'s ctor (`sub_441F00`) overwrites with the config value before
 ///   anything reads it;

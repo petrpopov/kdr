@@ -2108,7 +2108,7 @@ feeds the live position/facing to the renderer.
   `2.0` (`0x40000000`) sitting in `.data` at `0x6F1EAC` for `game.anispeed`'s compile-time default.
   That word is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config
   lookup before anything reads it; the real default is in `sub_4908A0`'s config-default list, read
-  as instruction bytes at `0x4909db` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, right
+  as instruction bytes at `0x4909d4` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, right
   before `push offset "game.anispeed"`), and the shipped `system.cfg` overrides nothing. The
   formula in `walking_speed` was never wrong -- `anispeed` enters exactly once, as `sub_44E1C0`
   does it -- only the constant was. Measured effect on shipped data: `p_st_walk` (human/Pistol)

@@ -146,10 +146,17 @@ pub const ORIGINAL_TICK_STEP: f32 = 0.1;
 /// `clip`, in world units per REAL elapsed second, at playback multiplier `anispeed`
 /// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `1.5`).
 ///
-/// `anispeed` enters this ONCE, in the denominator -- `sub_44E1C0`'s own shape, disassembled: the
-/// numerator `sub_455920` samples the root track in the clip's OWN time domain (independent of
-/// `anispeed`), and the denominator `endTime - startTime = clipLength / anispeed` (`sub_4566E0`)
-/// is real seconds. The mover's tick (`sub_4501A0`) does not touch `anispeed` at all. Measured on
+/// `anispeed` enters the RESULT once, in the denominator -- but not because the numerator ignores
+/// it. `sub_44E1C0`'s own shape, disassembled: `sub_455920` samples the root track at
+/// `(t - startTime) * anispeed` (`0x455933 mulss xmm0, [0x6f1eac]` -- it DOES multiply), and it is
+/// asked for `t = endTime`, which `sub_4566E0` had already written as
+/// `startTime + clipLength / anispeed` (`0x456734 divss`). The two cancel: the sample lands on
+/// exactly `clipLength`, so the numerator comes out as the clip's whole root displacement whatever
+/// `anispeed` is. The denominator `endTime - startTime = clipLength / anispeed` is real seconds
+/// (`0x44e3c3 subss`, `0x44e3ca divss`). So the multiplier appears three times and survives once --
+/// worth stating precisely, because "the numerator does not depend on `anispeed`" is a conclusion,
+/// not the mechanism, and reading it as the mechanism is how a future session ends up "fixing" the
+/// sampler. The mover's tick (`sub_4501A0`) does not touch `anispeed` at all. Measured on
 /// shipped data: `p_st_walk` (human/Pistol) moves its root `2.46045` u over a clip length of
 /// `1.366667`, so `2.70 u/s` at the shipped default -- one hex step takes a little over a third of
 /// a second (`tests/logic_movement.rs` pins exactly this).

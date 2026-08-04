@@ -218,7 +218,7 @@ fn bone_names_round_trip_through_pose_index_of() {
 /// tempo (`docs/bugs/2026-08-04-walk-speed-too-fast.md`).
 ///
 /// `1.5` is what `sub_4908A0`'s config-default list passes to `sub_48FFC0("game.anispeed", ...)`,
-/// read as INSTRUCTION BYTES at `0x4909db`: `C7 04 24 00 00 C0 3F` (`mov dword [esp],
+/// read as INSTRUCTION BYTES at `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp],
 /// 3FC00000h` = `1.5f`) immediately before the `push offset "game.anispeed"` of the string at
 /// `0x682790`. The `2.0` (`0x40000000`) that sits in `.data` at `0x6F1EAC` is NOT this value: it
 /// is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config lookup's
