@@ -9,7 +9,8 @@
 //!
 //! Usage:
 //!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
-//!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess]
+//!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] \
+//!       [give=SYS_NAME]
 //!
 //! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
 //! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
@@ -24,6 +25,11 @@
 //! to `crate::logic::squad::can_select` unless `possess` is also given); `cursor=HEX` pins the
 //! `path` layer's route target the way a hovering mouse would. Either implies `grid` (there is no
 //! point selecting a body without also asking to see the overlay it drives).
+//!
+//! `give=SYS_NAME` is M5.7's own debug flag (`crate::core::cli::LaunchOptions::give`/
+//! `crate::level::scene::DebugOptions::give`) -- puts the named item in the hands of every body
+//! this level already arms, so a screenshot can show off any one of the 49 shipped weapon models
+//! without hunting for a campaign level that happens to carry it.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -31,7 +37,7 @@ use std::rc::Rc;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
 use kdgame::level::grid_pass::GridOverlayLayers;
-use kdgame::level::scene::GameScene;
+use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::squad;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
@@ -187,6 +193,10 @@ fn main() {
         .iter()
         .find_map(|token| token.strip_prefix("cursor="))
         .and_then(|value| value.parse().ok());
+    let give: Option<String> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("give="))
+        .map(str::to_owned);
     let show_grid =
         rest.iter().any(|token| token == "grid") || select_hex.is_some() || cursor_hex.is_some();
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
@@ -196,13 +206,21 @@ fn main() {
         std::env::var("KDR_GAME_DIR")
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
-    let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
-    let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
-    if possess_any {
-        scene.set_possess_any(true);
-    }
+    // `load_debug` rather than `load_from_bytes` + a separate `set_possess_any` call: `give`
+    // (M5.7) has to reach `load_population` itself (`DebugOptions::give`'s own doc), which only
+    // this entry point does -- and it folds `possess` in too, one fewer divergence from a real
+    // `-possess-any`/`-give` session to keep in sync by hand.
+    let mut scene = GameScene::load_debug(
+        assets,
+        &level,
+        &DebugOptions {
+            possess_any,
+            give,
+            ..DebugOptions::default()
+        },
+    )
+    .expect("load");
     if let Some(hex) = select_hex {
         let selected = scene.debug_select_by_hex(hex);
         eprintln!(

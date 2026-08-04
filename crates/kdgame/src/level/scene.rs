@@ -589,7 +589,7 @@ struct StaticAssembly {
 /// site marking which position it was. `Default` matches every pre-M5.4 call site's own "nothing
 /// overridden" behaviour exactly, so [`GameScene::load_node`]/[`GameScene::load_node_posed`] build
 /// one of these instead of forwarding `None`/`None`/`None`/`false` by hand.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DebugOptions {
     /// `-pose x,y,z,yawDeg,pitchDeg` -- see [`GameScene::set_camera_pose`].
     pub pose: Option<[f32; 5]>,
@@ -600,6 +600,19 @@ pub struct DebugOptions {
     pub phase: Option<u32>,
     /// `-possess-any` -- see [`GameScene::possess_any`]'s own doc.
     pub possess_any: bool,
+    /// `-give <sys_name>` -- see [`crate::core::cli::LaunchOptions::give`]'s own doc for what
+    /// this names and why it exists at all (M5.7, deferred out of M4).
+    ///
+    /// Applied in [`load_population`] itself, NOT as a post-construction override the way
+    /// `pose`/`entry`/`possess_any` are (`GameScene::load_debug`'s own doc) -- swapping a body's
+    /// held item changes which prop `.SKIN` its `held_kind` resolves to, which is baked into the
+    /// GPU character batch at load time, so there is no cheap way to apply this after the fact.
+    /// Only bodies whose `hands` slot ALREADY resolves an item ([`hold::held_item`] returns
+    /// `Some`) are swapped — a `None` `held_item` covers every unarmed body (civilians whose
+    /// `hands` cell is empty) as well as every [`Section::Vehicles`]/[`Section::Traders`] body
+    /// (never reaches [`hold::held_item`] at all, `load_population`'s own per-section `match`),
+    /// so this one check is exactly "does not touch anybody the flag is not about".
+    pub give: Option<String>,
 }
 
 impl DebugOptions {
@@ -615,6 +628,7 @@ impl DebugOptions {
             entry: options.entry,
             phase: options.phase,
             possess_any: options.possess_any,
+            give: options.give.clone(),
         }
     }
 }
@@ -716,6 +730,7 @@ impl GameScene {
             load_trace,
             phase,
             None,
+            None,
         )
     }
 
@@ -739,12 +754,18 @@ impl GameScene {
             &mut load_trace,
             None,
             Some(incoming),
+            // A level entered by walking through an exit never carries `-give` (M5.7's own doc:
+            // the flag is a level-load-time gallery tool, not campaign state to carry forward).
+            None,
         )
     }
 
     /// [`Self::load_from_bytes_with_trace_and_phase`]'s real body, plus the squad-carry-over
     /// argument neither it nor any other public loader ever supplies (they all pass `None`,
     /// preserving their exact pre-existing behavior) -- only [`Self::load_arriving`] passes `Some`.
+    /// `give` is likewise `None` from every caller except [`Self::load_debug`] -- see
+    /// [`DebugOptions::give`]'s own doc.
+    #[allow(clippy::too_many_arguments)]
     fn load_from_bytes_with_trace_and_phase_and_incoming(
         assets: Rc<Assets>,
         level_name: &str,
@@ -752,6 +773,7 @@ impl GameScene {
         load_trace: &mut LevelTrace,
         phase: Option<u32>,
         incoming: Option<IncomingSquad>,
+        give: Option<&str>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -917,6 +939,7 @@ impl GameScene {
                 grid,
                 effective_phase,
                 incoming.as_ref(),
+                give,
                 &mut diagnostics,
             );
             character_summary = population.summary;
@@ -1288,7 +1311,24 @@ impl GameScene {
         level_name: &str,
         options: &DebugOptions,
     ) -> Result<Self, GameLoadError> {
-        let mut scene = Self::load_with_phase(assets, level_name, options.phase)?;
+        // Not `Self::load_with_phase` (which every OTHER public loader goes through): `-give`
+        // (M5.7) has to reach [`load_population`] itself -- see [`DebugOptions::give`]'s own doc
+        // for why it cannot be applied post-construction the way `pose`/`entry`/`possess_any`
+        // are below -- and [`load_with_phase`]'s own public signature is not this flag's to grow
+        // (`DebugOptions`'s own doc: exactly the twin-function trap this struct exists to avoid).
+        let level_bytes = assets
+            .level_bytes(level_name)
+            .map_err(GameLoadError::Asset)?;
+        let mut load_trace = LevelTrace::default();
+        let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
+            assets,
+            level_name,
+            &level_bytes,
+            &mut load_trace,
+            options.phase,
+            None,
+            options.give.as_deref(),
+        )?;
         scene.set_possess_any(options.possess_any);
         if let Some(phase) = options.phase {
             eprintln!(
@@ -3431,12 +3471,25 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// `team == "player"` rows render exactly as any other spawn-table row always has -- and
 /// [`PopulationAssembly::squad`] is FORMED from them ([`Squad::form`]) so a later transition out of
 /// THIS level has a squad to carry.
+///
+/// # `-give` (M5.7)
+///
+/// `give` is [`DebugOptions::give`]'s value, resolved once against [`ItemTables`] up front
+/// (`hold::resolve`) rather than per body. Every body whose OWN `hands` resolution
+/// ([`hold::held_item`]) is `Some` gets this resolved item substituted in instead, right before
+/// it picks the species-matrix column and the prop `.SKIN` off it -- so both halves of
+/// `sub_548020`'s split (`hold`'s own module doc) see the substitute, exactly as if the spawn
+/// table had named it. A body whose `hands` resolves to `None` (empty-handed, or a name neither
+/// `item_sets.txt` nor the item tables carry) is left alone. `give` naming something that does
+/// not resolve at all is diagnosed once here, up front, and then behaves exactly like `give ==
+/// None` — nobody's weapon changes.
 fn load_population(
     assets: &Assets,
     level_name: &str,
     grid: &Grid,
     phase: i32,
     incoming: Option<&IncomingSquad>,
+    give: Option<&str>,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
@@ -3505,6 +3558,21 @@ fn load_population(
             ItemSets::default()
         }
     };
+    // M5.7 `-give <sys_name>`: resolved ONCE here, against the SAME `item_tables` every body's
+    // own `hands` slot resolves against, rather than once per body -- see this function's own
+    // "`-give`" doc section above for the substitution rule and
+    // `crate::core::cli::LaunchOptions::give` for why the flag exists at all. `None` either
+    // because `-give` was not given, or because the name it named resolves nowhere -- the two
+    // are told apart below so the second one is diagnosed instead of silently doing nothing.
+    let give_override = give.and_then(|name| hold::resolve(&item_tables, name));
+    if let Some(name) = give {
+        if give_override.is_none() {
+            diagnostics.insert(format!(
+                "-give {name:?}: not a known item sys_name (checked weapons.txt/grenades.txt/\
+                 equipment.txt); every armed body keeps its own original weapon"
+            ));
+        }
+    }
     // M5.5a: `Scripts/pol/unit_inv.txt` -- its own file shape, outside `Scripts/Logic/`
     // (`logic::unit_inv`'s own module doc). Missing/unparseable is diagnosed the same way as the
     // tables above rather than failing the level; every placement's `movement` then reads `None`
@@ -3695,6 +3763,17 @@ fn load_population(
         // `hold_type` selects nothing) stay in `Freehands`, which is what the whole population
         // used to be hardcoded to -- `hold::weapon_class_of`'s own fallback, spelled out.
         let held_item = hold::held_item(&item_sets, &item_tables, &placed);
+        // M5.7 `-give`: substitutes the resolved override for whatever THIS body's own `hands`
+        // named, but only when the body was already going to hold something (`give_override`
+        // wins over the body's own resolution via `.or`, so an unresolved `-give` name -- already
+        // diagnosed above -- falls straight back to it). An empty-handed body's `held_item` is
+        // `None` here and stays `None`, which is what keeps every civilian/vehicle/trader out of
+        // reach of the flag (this function's own "`-give`" doc section above).
+        let held_item = if held_item.is_some() {
+            give_override.clone().or(held_item)
+        } else {
+            held_item
+        };
         let class = held_item
             .as_ref()
             .and_then(|item| item.class)
@@ -5565,6 +5644,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &grid,
             0,
             Some(&incoming),
+            None,
             &mut diagnostics,
         );
 
@@ -5965,6 +6045,129 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "the SAME body must become selectable once possess_any is on"
         );
         assert!(scene.selected().is_some());
+    }
+
+    /// M5.7: `-give <sys_name>` swaps every ALREADY-armed body's held item for the one named, and
+    /// touches nothing else -- `h_house` is a real corpus fact worth pinning down first
+    /// (`examples/dump_hold.rs -- h_house`, checked by hand while writing this test): 17 of its 26
+    /// `People` bodies hold something, spread across 7 DISTINCT item sets (`mag31_normal`
+    /// included), and 9 hold nothing at all. `-give mag31` must collapse the 17 down to exactly
+    /// ONE held prop kind while leaving the same 9 empty-handed -- proving both halves of the
+    /// flag's contract (armed bodies swap, unarmed bodies don't) against real data, not a
+    /// hand-built fixture. `mag31` itself is real too: `weapons.txt`'s own `sys_name`, the item
+    /// `mag31_normal`'s script instantiates (`hold`'s own module doc).
+    #[test]
+    fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
+            let scene = GameScene::load_debug(
+                assets,
+                "h_house",
+                &DebugOptions {
+                    give: give.map(str::to_owned),
+                    ..DebugOptions::default()
+                },
+            )
+            .expect("h_house must load");
+            scene
+                .prepared()
+                .characters
+                .iter()
+                .map(|character| character.held_kind)
+                .collect()
+        };
+
+        // NOTE: `before`/`after` cover EVERY drawn body (`prepared().characters`), People and
+        // `Section::Vehicles` tech alike (`h_house` places 5) -- vehicles never resolve a
+        // `held_kind` at all (`resolve_vehicle_body`'s own `held_kind: None` push), so they land
+        // in "unarmed" below alongside the 9 empty-handed People bodies `dump_hold.rs` reports;
+        // the 17-armed figure is People-only either way, since only `Section::People` ever
+        // reaches [`hold::held_item`].
+        let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
+        let armed_before = before.iter().filter(|kind| kind.is_some()).count();
+        let unarmed_before = before.iter().filter(|kind| kind.is_none()).count();
+        let distinct_before: std::collections::BTreeSet<usize> =
+            before.iter().filter_map(|kind| *kind).collect();
+        assert_eq!(armed_before, 17, "h_house's own armed-body count moved");
+        assert!(
+            distinct_before.len() > 1,
+            "h_house must arm its population with more than one distinct prop kind, or `-give` \
+             collapsing it to one proves nothing: {distinct_before:?}"
+        );
+
+        let after = held_kinds(Rc::new(Assets::new(base)), Some("mag31"));
+        assert_eq!(
+            after.len(),
+            before.len(),
+            "-give must not add or remove bodies"
+        );
+        let armed_after = after.iter().filter(|kind| kind.is_some()).count();
+        let unarmed_after = after.iter().filter(|kind| kind.is_none()).count();
+        assert_eq!(armed_after, armed_before, "-give must not unarm anybody");
+        assert_eq!(
+            unarmed_after, unarmed_before,
+            "-give must not arm a previously empty-handed body"
+        );
+        for (index, (was, is)) in before.iter().zip(after.iter()).enumerate() {
+            assert_eq!(
+                was.is_some(),
+                is.is_some(),
+                "body {index}: -give changed whether this body is armed at all"
+            );
+        }
+        let distinct_after: std::collections::BTreeSet<usize> =
+            after.iter().filter_map(|kind| *kind).collect();
+        assert_eq!(
+            distinct_after.len(),
+            1,
+            "-give mag31 must leave every armed body holding the SAME one prop kind: {distinct_after:?}"
+        );
+    }
+
+    /// M5.7: an unresolvable `-give` name must not panic the load, and must not touch anybody's
+    /// weapon either -- diagnosed (`load_population`'s own diagnostics set, printed to the same
+    /// stderr stream selection/turn diagnostics already use) and then treated exactly like no
+    /// `-give` at all. Compares the FULL `held_kind` sequence against a plain load rather than just
+    /// a count, so a bug that reshuffled which body holds what (rather than changing how many) would
+    /// still fail this.
+    #[test]
+    fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
+            let scene = GameScene::load_debug(
+                assets,
+                "h_house",
+                &DebugOptions {
+                    give: give.map(str::to_owned),
+                    ..DebugOptions::default()
+                },
+            )
+            .expect("h_house must load even with an unresolvable -give name");
+            scene
+                .prepared()
+                .characters
+                .iter()
+                .map(|character| character.held_kind)
+                .collect()
+        };
+
+        let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
+        let after = held_kinds(
+            Rc::new(Assets::new(base)),
+            Some("this_sys_name_does_not_exist_in_any_item_table"),
+        );
+        assert_eq!(
+            before, after,
+            "an unresolvable -give name must leave every body's own weapon exactly as it was"
+        );
     }
 
     /// M5.4 review fix #4: selecting a body moves the overlay's `path` anchor to ITS hex (task
