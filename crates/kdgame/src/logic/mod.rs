@@ -38,3 +38,4 @@ pub mod transitions;
 pub mod turn;
 pub mod unit_inv;
 pub mod vision;
+pub mod world_trace;

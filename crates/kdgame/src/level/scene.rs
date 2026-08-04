@@ -6,9 +6,10 @@ use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::gpu::{
-    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
-    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    gameplay_trace_geometry, CharacterKindInput, CharacterKindMaterialInput, Floor,
+    FloorVisibility, GpuError, GpuLevel, GridLayerMaterial, GridMaterials, HaloMaterial,
+    ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel, ShadowMaterial,
+    StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
@@ -41,6 +42,7 @@ use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn::{self, TurnManager};
 use crate::logic::unit_inv;
 use crate::logic::vision;
+use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::{Clip, DEFAULT_ANISPEED};
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
@@ -189,6 +191,16 @@ pub struct GameScene {
     assets: Rc<Assets>,
     level_name: String,
     prepared: PreparedLevel,
+    /// The level's static geometry as a CPU-walkable triangle trace ([`gameplay_trace_geometry`]),
+    /// built ONCE at load time (CPU-only, no GPU device needed -- unlike [`Self::gpu`]'s own
+    /// `occlusion_geometry`-derived halo trace, which only exists once a render actually happens)
+    /// and shared by [`Self::update_cursor_pick`] ([`pick::pick_ray_world`]) and
+    /// [`Self::visible_bodies`] ([`vision::body_visible`]) -- see `crate::logic::world_trace`'s own
+    /// module doc for why one primitive now backs both M5.4's cursor pick and M5.6's line of sight
+    /// (previously two independent, coarser approximations; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/
+    /// M5.6 entries). Deliberately its OWN [`WorldTrace`], not [`GpuLevel`]'s halo occlusion
+    /// geometry -- see [`gameplay_trace_geometry`]'s own doc for why the two must not be shared.
+    world_trace: WorldTrace,
     camera: Camera,
     pressed: PressedKeys,
     captured: bool,
@@ -980,11 +992,20 @@ impl GameScene {
             assembly.general_multipass_count,
         );
         let camera = Camera::from_bounds(&assembly.prepared.bounds);
+        // Built from the SAME `assembly.prepared` about to move into `Self::prepared` below --
+        // borrowed here, before the move, purely CPU work (`gameplay_trace_geometry`'s own doc:
+        // no GPU device involved).
+        let world_trace = gameplay_trace_geometry(&assembly.prepared);
+        eprintln!(
+            "kdr level {level_name}: gameplay_trace_triangles={}",
+            world_trace.triangle_count()
+        );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
+            world_trace,
             camera,
             pressed: PressedKeys::default(),
             captured: false,
@@ -1155,6 +1176,16 @@ impl GameScene {
     #[must_use]
     pub fn prepared(&self) -> &PreparedLevel {
         &self.prepared
+    }
+
+    /// The level's real-triangle gameplay trace ([`Self::world_trace`]'s own doc) -- exposed for
+    /// a caller (in practice, a corpus test measuring how much [`pick::pick_ray_world`]/
+    /// [`vision::body_visible`]'s answers changed once this replaced their own coarser
+    /// approximations) that wants the SAME trace this scene's own cursor pick and vision queries
+    /// use, without duplicating [`gameplay_trace_geometry`]'s own call.
+    #[must_use]
+    pub fn world_trace(&self) -> &WorldTrace {
+        &self.world_trace
     }
 
     #[must_use]
@@ -1711,10 +1742,11 @@ impl GameScene {
                     base: placement.position,
                 }),
         );
-        self.cursor_pick = Some(pick::pick_ray(
+        self.cursor_pick = Some(pick::pick_ray_world(
             origin,
             direction,
             grid,
+            Some(&self.world_trace),
             &self.pick_body_scratch,
             max_distance,
         ));
@@ -2168,12 +2200,23 @@ impl GameScene {
     /// body see" wiring; there is no live-updating fog/cache behind it (`logic::vision`'s own module
     /// doc: the original has none either), this simply answers fresh every call. `None` when
     /// [`Self::sealed_grid`] is unavailable or [`Self::spectator_of`] returns `None` for `index`.
+    ///
+    /// M5.6-followup: passes [`Self::world_trace`] through, so this now resolves against the real
+    /// triangle geometry (`vision::body_visible`'s own doc) rather than the hex-edge grid walk it
+    /// used before -- the grid walk stays available as [`vision::body_visible`]'s own fallback
+    /// whenever [`Self::world_trace`] is empty (a level with no `general/basis` at all).
     #[must_use]
     fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
         let grid = self.sealed_grid.as_ref()?;
         let observer = self.population_placements.get(index)?;
         let spectator = self.spectator_of(index)?;
         let from_hex = observer.hex;
+        // No live crouch state exists yet -- `vision::eye_height`'s own doc.
+        let observer_eye = [
+            observer.position[0],
+            observer.position[1],
+            vision::eye_height(observer.position[2], false),
+        ];
         Some(
             self.population_placements
                 .iter()
@@ -2182,11 +2225,13 @@ impl GameScene {
                 .filter(|&(_, target)| {
                     vision::body_visible(
                         &spectator,
+                        observer_eye,
                         target.position,
                         false, // no live crouch state exists yet -- `vision::eye_height`'s own doc
                         grid,
                         from_hex,
                         target.hex,
+                        Some(&self.world_trace),
                     )
                 })
                 .map(|(other_index, _)| other_index)

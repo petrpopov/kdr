@@ -92,35 +92,66 @@
 //! not a reconstruction of whatever silhouette-vertex sampling the original actually performs; see
 //! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry.
 //!
-//! # The world ray trace: hex-grid LOS, not the real triangle geometry (open divergence)
+//! # The world ray trace: now a real triangle trace, hex-grid LOS kept as the fallback
 //!
 //! The original's last check traces a real ray through `general/basis`'s triangle geometry (the
-//! same trace the line-of-fire code shares, per `CLAUDE.md`'s own aim-bug section). **This port has
-//! no CPU-walkable triangle soup for that geometry at all** -- `crate::level::gpu::GpuLevel`
-//! assembles `general/basis` straight into GPU draw buffers, and M5.4's own cursor picker
-//! ([`super::pick`]'s module doc) already had to fall back to a coarser stand-in for the exact same
-//! reason, measured there at 30-66% disagreement with a real wall in interior levels. [`
-//! grid_line_of_sight`] is this module's version of that same fallback, built on data the level
-//! EDITOR itself already computed rather than on geometry this port cannot yet walk: it steps
-//! through the hexes a straight line crosses from the observer's hex to the target's ([`hex_line`],
-//! a cube-coordinate Bresenham walk -- see that function's own doc) and requires every crossed edge
-//! to be [`super::hex::edge_passable`] (threshold 80, [`super::hex::MOVE_BLOCK_THRESHOLD`]), reusing
-//! the SAME "is this edge open" fact [`super::path::PassField`]'s own flood already trusts for
-//! movement. This is an approximation with real, measured blind spots (a low obstacle the level
-//! editor never marked as a movement-blocking edge is invisible to it; a floor transition the hex
-//! grid does not model at all cannot be reasoned about; see this module's own corpus test for a
-//! measured divergence count against a naive "no walls anywhere" baseline) -- fixed only by a real
-//! trace against `general/basis`, which does not exist in this crate yet. Recorded in
-//! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry, including the measured price on the shipped corpus.
+//! same trace the line-of-fire code shares, per `CLAUDE.md`'s own aim-bug section) --
+//! `sub_581D80`/`sub_581CA0`. [`body_visible`] now does the SAME thing when a
+//! [`crate::logic::world_trace::WorldTrace`] is supplied: it traces `observer_eye ->` each
+//! candidate [`sample_points`] entry directly (`WorldTrace::occluded`), CHECKED PER SAMPLE rather
+//! than once for the pair -- unlike [`grid_line_of_sight`] below, a real 3D trace genuinely can
+//! see over a low wall to a target's raised eye sample while the SAME wall blocks its ground
+//! sample, so collapsing the two into one shared answer would throw that real distinction away.
+//! `WorldTrace` is the exact CPU triangle BVH over `general/basis` the halo pass already built in
+//! M2 ([`crate::logic::world_trace`]'s own module doc has the "one primitive, three callers"
+//! reasoning) and [`super::pick::pick_ray_world`] now shares for the SAME reason M5.4's own cursor
+//! picker needed it (that module's doc, "Level geometry picking now has TWO paths"); building it
+//! was the actual M5.6-followup unblock, not new to this module. **The observer's own eye Z is a
+//! new, explicit parameter (`observer_eye: [f32; 3]`)** -- [`Spectator`] itself is UNCHANGED and
+//! stays strictly 2D (module doc, "Everything here is 2D"; that invariant is about the CONE test
+//! specifically, and stays true), so the trace's own third dimension is threaded through as a
+//! plain argument instead, exactly what the "Eye height" section below already anticipated
+//! needing.
+//!
+//! [`grid_line_of_sight`] is KEPT, not deleted, as the explicit fallback [`body_visible`] falls
+//! back to whenever no [`crate::logic::world_trace::WorldTrace`] is supplied, or the one supplied
+//! is empty ([`crate::logic::world_trace::WorldTrace::is_empty`]'s own doc: a level whose
+//! `general/basis` failed to load has no triangles to trace against at all, a real case, not a
+//! hypothetical one) -- it steps through the hexes a straight line crosses from the observer's hex
+//! to the target's ([`hex_line`], a cube-coordinate Bresenham walk -- see that function's own doc)
+//! and requires every crossed edge to be [`super::hex::edge_passable`] (threshold 80,
+//! [`super::hex::MOVE_BLOCK_THRESHOLD`]), reusing the SAME "is this edge open" fact
+//! [`super::path::PassField`]'s own flood already trusts for movement. This approximation's own
+//! measured blind spots (a low obstacle the level editor never marked as a movement-blocking edge
+//! is invisible to it; a floor transition the hex grid does not model at all cannot be reasoned
+//! about) are exactly what the real trace above now closes for the production path; see this
+//! module's own corpus test for the measured price the fallback alone would still pay, and
+//! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry for the followup measurement of how many actual
+//! visibility answers changed once the real trace became the production path.
 //!
 //! Only the LEAVING edge of each stepped hex is checked (`edge_passable`'s own one-directional
 //! contract, matching how [`super::path::PassField`]'s flood reads it) -- not an AND of both sides;
 //! see [`super::hex`]'s own module doc for why the shipped data genuinely encodes one-way edges.
+//!
+//! # Participants never block their own sight line, structurally
+//!
+//! [`crate::logic::world_trace::WorldTrace`] is built from `general/basis`'s STATIC level geometry
+//! only ([`crate::level::gpu::gameplay_trace_geometry`]'s own doc) -- no placed body's mesh is
+//! EVER part of it (bodies render through a completely separate path, `level::skin_pass`, that
+//! never contributes triangles to any `WorldTrace`). This means "the observer's and target's own
+//! geometry must not block their own sight line to each other" -- the original's own apparent
+//! behaviour, per this module's earlier doc -- holds by CONSTRUCTION here, not by a special-cased
+//! exclusion list this module would otherwise need to maintain: there is nothing belonging to
+//! either body in the trace to begin with. A THIRD body standing directly between them, however,
+//! is likewise never in the trace either -- the original traces `general/basis` only for this
+//! check too (module doc above), so this is not a further simplification beyond what the original
+//! itself does.
 
 use super::grid::EDGES;
 use super::hex::{self, SealedGrid};
 use super::people::PeopleTables;
 use super::spawn::Section;
+use super::world_trace::WorldTrace;
 
 /// `sub_5800B0`'s hardcoded `inner_radius` for a `people.txt` spectator -- see the module doc.
 pub const PERSON_INNER_RADIUS: f32 = 3.0;
@@ -293,28 +324,61 @@ impl Spectator {
     }
 }
 
-/// `sub_5801B0`: `target` is visible from `spectator` iff [`grid_line_of_sight`] holds between
-/// `from_hex`/`to_hex` AND at least one of [`sample_points`] passes [`Spectator::point_in_cone`] --
-/// see the module doc for both open divergences this composes (the two-point sample stand-in, and
-/// the hex-grid trace standing in for a real triangle raycast). The grid trace is checked ONCE,
-/// outside the per-sample loop: it depends only on which two hexes the bodies occupy, not on either
-/// sample point's own height (module doc: "Everything here is 2D"), so evaluating it per sample
-/// would repeat the same answer for no reason.
+/// `sub_5801B0`: `target` is visible from `spectator` iff the world trace holds between
+/// `observer_eye` and at least one of [`sample_points`] passing [`Spectator::point_in_cone`] --
+/// see the module doc's "world ray trace" and "sample points" sections for the two open
+/// divergences this composes (the two-point sample stand-in is still this port's own invention;
+/// the trace itself is now real when `world_trace` is available).
+///
+/// **Two different shapes depending on `world_trace`**, not a single shared codepath, because the
+/// two occlusion sources answer a genuinely different QUESTION:
+/// - `Some(trace)` (non-empty): a real 3D segment test, `observer_eye -> point`, run PER SAMPLE --
+///   a low wall can plausibly block the ground sample while the raised eye sample still clears it,
+///   and folding that into one shared answer (as the grid fallback below does) would throw a real
+///   distinction away now that this module can actually tell the two apart (module doc).
+/// - `None`, or an EMPTY `world_trace` ([`crate::logic::world_trace::WorldTrace::is_empty`]'s own
+///   doc: "geometry unavailable" is real, not hypothetical): [`grid_line_of_sight`] between
+///   `from_hex`/`to_hex`, checked ONCE outside the per-sample loop exactly as before this module
+///   gained a real trace -- the grid check depends only on which two hexes the bodies occupy, not
+///   on either sample point's own height, so evaluating it per sample would just repeat the same
+///   answer for no reason.
+///
+/// `observer_eye` is the observer's own world-space eye position (typically
+/// [`eye_height`] applied to its ground position, mirroring [`sample_points`]'s own eye sample for
+/// the target) -- a NEW explicit parameter over M5.6's first cut, needed only by the `Some(trace)`
+/// branch; the `None`/grid-fallback branch ignores it entirely, same as it always ignored height.
 #[must_use]
+#[allow(clippy::too_many_arguments)] // one real input per argument (spectator, both bodies' own
+                                     // position/hex/crouch state, the two occlusion sources); a
+                                     // struct would just move the count, not reduce it -- and
+                                     // `logic::movepoints::character_movement` already sets that
+                                     // precedent in this crate.
 pub fn body_visible(
     spectator: &Spectator,
+    observer_eye: [f32; 3],
     target_position: [f32; 3],
     target_crouching: bool,
     grid: &SealedGrid,
     from_hex: usize,
     to_hex: usize,
+    world_trace: Option<&WorldTrace>,
 ) -> bool {
-    if !grid_line_of_sight(grid, from_hex, to_hex) {
-        return false;
+    match world_trace.filter(|trace| !trace.is_empty()) {
+        Some(trace) => sample_points(target_position, target_crouching)
+            .into_iter()
+            .any(|point| {
+                spectator.point_in_cone([point[0], point[1]])
+                    && !trace.occluded(observer_eye, point)
+            }),
+        None => {
+            if !grid_line_of_sight(grid, from_hex, to_hex) {
+                return false;
+            }
+            sample_points(target_position, target_crouching)
+                .into_iter()
+                .any(|point| spectator.point_in_cone([point[0], point[1]]))
+        }
     }
-    sample_points(target_position, target_crouching)
-        .into_iter()
-        .any(|point| spectator.point_in_cone([point[0], point[1]]))
 }
 
 /// Builds a [`Spectator`] straight off a placed body's own `people.txt`/`tech.txt` row -- the one
@@ -600,8 +664,27 @@ mod tests {
         let spectator = Spectator::new([0.0, 0.0], 0.0, 5.0, 360.0, 3.0);
         let from = sealed.index(0, 0).unwrap();
         let to = sealed.index(2, 0).unwrap();
-        let ground = body_visible(&spectator, [2.0, 0.0, 0.0], false, &sealed, from, to);
-        let sky_high = body_visible(&spectator, [2.0, 0.0, 500.0], false, &sealed, from, to);
+        let observer_eye = [0.0, 0.0, eye_height(0.0, false)];
+        let ground = body_visible(
+            &spectator,
+            observer_eye,
+            [2.0, 0.0, 0.0],
+            false,
+            &sealed,
+            from,
+            to,
+            None,
+        );
+        let sky_high = body_visible(
+            &spectator,
+            observer_eye,
+            [2.0, 0.0, 500.0],
+            false,
+            &sealed,
+            from,
+            to,
+            None,
+        );
         assert!(
             ground,
             "sanity: the ground-level target must be visible at all"
@@ -714,11 +797,13 @@ mod tests {
         // Target world position happens to be far in range/angle -- but the WALL must still win.
         assert!(!body_visible(
             &spectator,
+            [0.0, 0.0, 0.0],
             [4.0, 0.0, 0.0],
             false,
             &sealed,
             from,
-            to
+            to,
+            None,
         ));
     }
 
@@ -733,12 +818,174 @@ mod tests {
         let spectator = Spectator::new([0.0, 0.0], 0.0, 5.0, 360.0, 3.0);
         assert!(body_visible(
             &spectator,
+            [0.0, 0.0, 0.0],
             [1.0, 0.0, 0.0],
             false,
             &sealed,
             sealed.index(0, 0).unwrap(),
             sealed.index(1, 0).unwrap(),
+            None,
         ));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // body_visible with a real WorldTrace -- the M5.6-followup real-ray path
+    // -----------------------------------------------------------------------------------------
+
+    /// A vertical wall quad at world `x = 2`, `y` in `-1..=1`, `z` in `0..=5` -- tall and wide
+    /// enough to block any ground-level line of sight crossing `x = 2` near `y = 0`.
+    fn wall_at_x_2() -> Vec<[[f32; 3]; 3]> {
+        vec![
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 5.0]],
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 5.0], [2.0, -1.0, 5.0]],
+        ]
+    }
+
+    #[test]
+    fn a_real_wall_between_observer_and_target_blocks_sight_even_when_the_grid_would_allow_it() {
+        // An OPEN grid (no sealed edges at all) -- the grid-only fallback would say "visible"; the
+        // real wall must still say "not visible" once a WorldTrace is supplied.
+        let sealed = SealedGrid::seal(open_grid(5, 1));
+        let trace = WorldTrace::build(wall_at_x_2());
+        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
+        let from = sealed.index(0, 0).unwrap();
+        let to = sealed.index(4, 0).unwrap();
+        assert!(
+            !body_visible(
+                &spectator,
+                [0.0, 0.0, 0.0],
+                [4.0, 0.0, 0.0],
+                false,
+                &sealed,
+                from,
+                to,
+                Some(&trace),
+            ),
+            "a real wall between the two must block sight regardless of what the grid alone says"
+        );
+    }
+
+    #[test]
+    fn an_open_corridor_with_a_real_trace_and_no_wall_is_visible() {
+        let sealed = SealedGrid::seal(open_grid(5, 1));
+        let trace = WorldTrace::build(Vec::new());
+        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
+        let from = sealed.index(0, 0).unwrap();
+        let to = sealed.index(4, 0).unwrap();
+        // `trace` is EMPTY, so this exercises the "fall back to grid_line_of_sight" branch too --
+        // an open grid, no wall in the (empty) trace: visible either way.
+        assert!(body_visible(
+            &spectator,
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            false,
+            &sealed,
+            from,
+            to,
+            Some(&trace),
+        ));
+    }
+
+    #[test]
+    fn a_real_open_corridor_with_geometry_present_but_no_wall_in_it_is_visible() {
+        // A non-empty trace (so the REAL branch runs, not the empty-trace fallback), but its own
+        // geometry sits far from this sight line -- a floor slab well off to the side.
+        let sealed = SealedGrid::seal(open_grid(5, 1));
+        let far_floor = vec![[[50.0, 50.0, 0.0], [51.0, 50.0, 0.0], [51.0, 51.0, 0.0]]];
+        let trace = WorldTrace::build(far_floor);
+        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
+        let from = sealed.index(0, 0).unwrap();
+        let to = sealed.index(4, 0).unwrap();
+        assert!(body_visible(
+            &spectator,
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            false,
+            &sealed,
+            from,
+            to,
+            Some(&trace),
+        ));
+    }
+
+    /// The participants' own geometry never blocks their own sight line -- by CONSTRUCTION, not a
+    /// special-cased exclusion (module doc, "Participants never block their own sight line"). Pins
+    /// this with a trace whose ONLY geometry sits exactly on top of the target's own ground
+    /// position: since [`WorldTrace::occluded`] excludes both segment endpoints by its own relative
+    /// epsilon, and the target's eye sample is a different point along the SAME segment entirely,
+    /// this must not read as blocked.
+    #[test]
+    fn a_targets_own_ground_position_does_not_block_sight_to_its_own_eye_sample() {
+        let sealed = SealedGrid::seal(open_grid(3, 1));
+        let target_position = [2.0, 0.0, 0.0];
+        // A tiny floor patch flush with the target's own feet -- exactly where a body's own
+        // silhouette would be if bodies contributed geometry to a WorldTrace at all (module doc:
+        // they never do).
+        let floor_patch = vec![[
+            [target_position[0] - 0.5, target_position[1] - 0.5, 0.0],
+            [target_position[0] + 0.5, target_position[1] - 0.5, 0.0],
+            [target_position[0] + 0.5, target_position[1] + 0.5, 0.0],
+        ]];
+        let trace = WorldTrace::build(floor_patch);
+        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
+        let from = sealed.index(0, 0).unwrap();
+        let to = sealed.index(2, 0).unwrap();
+        assert!(body_visible(
+            &spectator,
+            [0.0, 0.0, 0.0],
+            target_position,
+            false,
+            &sealed,
+            from,
+            to,
+            Some(&trace),
+        ));
+    }
+
+    /// A wall low enough to clear the target's raised EYE sample but not its GROUND sample must
+    /// still report the target visible -- the per-sample trace this module's own doc describes
+    /// ("a low wall can plausibly block the ground sample while the raised eye sample still clears
+    /// it"), which checking the trace once for the whole pair (the way the grid fallback still
+    /// does) could not express at all. The observer's own eye sits near ground level here
+    /// (`observer_eye = [0, 0, 0.2]`, not a recovered fact -- just what makes the two sight lines
+    /// through the SAME `x = 2` wall diverge: the low, near-flat line to the target's ground sample
+    /// stays inside the wall's `0..=1` band at the crossing, while the steeply climbing line to the
+    /// target's `z = 3.8` eye sample is already well above it by then).
+    #[test]
+    fn a_low_wall_that_clears_the_eye_sample_still_leaves_the_target_visible() {
+        let sealed = SealedGrid::seal(open_grid(5, 1));
+        let low_wall = vec![
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 1.0]],
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 1.0], [2.0, -1.0, 1.0]],
+        ];
+        let trace = WorldTrace::build(low_wall);
+        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
+        let from = sealed.index(0, 0).unwrap();
+        let to = sealed.index(4, 0).unwrap();
+        let observer_eye = [0.0, 0.0, 0.2];
+        assert!(
+            body_visible(
+                &spectator,
+                observer_eye,
+                [4.0, 0.0, 0.0],
+                false,
+                &sealed,
+                from,
+                to,
+                Some(&trace),
+            ),
+            "the eye-height sample must still clear a wall that blocks the ground sample"
+        );
+        // Sanity: the GROUND sample alone really is blocked by this wall -- otherwise this test
+        // would pass for the wrong reason (the wall not mattering at all).
+        assert!(
+            trace.occluded(observer_eye, [4.0, 0.0, 0.0]),
+            "sanity: the ground-sample segment must actually cross the wall"
+        );
+        assert!(
+            !trace.occluded(observer_eye, [4.0, 0.0, eye_height(0.0, false)]),
+            "sanity: the eye-sample segment must actually clear the wall"
+        );
     }
 
     // -----------------------------------------------------------------------------------------

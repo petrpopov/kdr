@@ -1849,21 +1849,43 @@ open (not planned to be revisited unless a future milestone specifically needs t
   This does not rule out ambiguity at the exact tangent BOUNDARY between two bodies (a vanishingly
   unlikely click target in practice), only at the neighbour hex's own centre, which is what a real
   click aimed at "the hex next door" actually targets.
-- **Level geometry is picked against the grid's own height field, not the `general/basis` triangle
-  mesh.** `logic::pick::ground_hit` ray-marches in `0.1`-unit steps and asks, at each sample,
-  whether the sample has reached-or-passed the floor height of whichever hex its `(x, y)` falls in
-  -- correct enough to answer "which hex is under the cursor" (all `world_to_hex_coords` can even
-  use is `(x, y)`), but a ray that grazes a wall or looks through a doorway onto a farther floor can
-  resolve a different hex than the real engine's triangle trace would. **Measured, M5.4 review**
-  (`examples/zz_review_pick_probe.rs`, a `4800`-ray sweep of a tactical-height camera over each
-  level): of the rays that hit SOMETHING, the fraction whose reported hex sits behind a solid
-  (wall) hex column the ray crossed FIRST was `50.2%` on `h_house`, `66.0%` on `china_town`, and
-  `30.4%` on `cybercenter` -- this divergence is not a rare edge case, it is common, and a
-  triangle-exact tracer would disagree with this port's own picker on roughly half of all hovers on
-  a typical interior level. Building a real CPU triangle-soup tracer against the renderer's own
-  assembled `general/basis` pieces is out of scope for this milestone (and the aim-bug
-  investigation that would most want triangle-exact tracing is explicitly deprioritized per
-  `CLAUDE.md`'s 2026-07-21 note).
+- **CLOSED (M5-tactical followup, `logic::world_trace::WorldTrace`, `logic::pick::pick_ray_world`,
+  `level::gpu::gameplay_trace_geometry`).** Level geometry picking now traces the SAME CPU triangle
+  BVH the halo pass already built in M2 (`logic::world_trace`'s own module doc: "one primitive,
+  three callers" — halo occlusion, cursor pick, vision LOS), resolving the hit point's `(x, y)` to
+  a hex (`z` ignored, matching `world_to_hex_coords`'s own domain note) instead of ray-marching the
+  grid's own height field. `logic::pick::ground_hit`/plain `logic::pick::pick_ray` are UNCHANGED
+  and stay exported as the explicit fallback `pick_ray_world` uses whenever no `WorldTrace` is
+  supplied, or the supplied one is empty (a level whose `general/basis` failed to load) --
+  `logic::pick`'s own module doc, "Level geometry picking now has TWO paths".
+  **Re-measured with the SAME `4800`-ray sweep and the SAME camera construction as the original
+  M5.4 review** (now a proper gated test, `tests/logic_pick.rs`, not a throwaway script): the
+  ORIGINAL wall-only metric (`through_a_solid_wall_column`, reproducing
+  `examples/zz_review_pick_probe.rs`'s own check exactly, as a harness sanity check) still reads
+  `50.2%` `h_house` / `66.0%` `china_town` / `30.4%` `cybercenter`, unchanged, confirming the
+  measurement methodology itself did not drift. The number that actually matters now -- how many of
+  those `4800` picks per level land on a DIFFERENT hex once resolved against the real trace instead
+  of the height field -- is **`52.2%` `h_house`, `64.9%` `china_town`, `94.7%` `cybercenter`**: close
+  to the wall-only number on the two corridor-heavy interiors, but noticeably ABOVE it on
+  `cybercenter`, because a real triangle trace also resolves a click against decorative
+  clutter/uneven ground the height field never modeled at all (curbs, props, terrain bumps -- not
+  just walls), which the broader "hex changed at all" metric counts too. This is not a bug; see
+  `level::gpu::gameplay_trace_geometry`'s own doc for the full reasoning, including the
+  roof-exclusion fix that measurement drove (see the floor-index bullet immediately below).
+  **A roof-exclusion bug was found and fixed by this SAME measurement before the numbers above were
+  final**: `gameplay_trace_geometry`'s first cut did NOT exclude `general/basis` faces tagged floor
+  index `> 1` (unlike the halo pass's own `occlusion_geometry`, on the theory that a real upper
+  story ought to legitimately block a ray) -- with that first cut, the same sweep found `99-100%`
+  of picks changing hex on every sampled level, because the port's own default overview camera
+  looks down at roofs from outside/above on nearly every ray, the EXACT "halo blocked by a roof the
+  frame does not even draw" failure mode already fixed once for halos. This crate's own recon
+  finding on `general/basis`'s floor-index field (project memory `kdr-basis-face-floor-index`:
+  floor index only ever takes `{1, 2}` across all 32 shipped maps, and `2` means "this level's own
+  roof cap", not a genuine second story) settled that the "upper story" theory does not hold for
+  this data, so `gameplay_trace_geometry` now excludes floor `> 1`, matching the halo pass exactly.
+  Building this CPU triangle-soup tracer against the renderer's own assembled `general/basis`
+  pieces was flagged out of scope for M5.4 itself; it turned out to already exist (the halo pass's
+  own `occlusion.rs`, since relocated to `logic::world_trace`) by the time this followup started.
 - **`logic::pick::MISS_DISTANCE` (`50.0`, the disassembled miss-report literal) and the trace's own
   search CUTOFF are now two independent things, after a CRITICAL fix the M5.4 review found.** An
   earlier revision reused the one literal for both, which left picking completely dead at this
@@ -2183,28 +2205,41 @@ vision. Recorded here per this crate's own convention (see every entry above).
   (15 rows, all `Section::Traders`) map to no registered side at all — see that module's own doc
   for the full corpus count. A real `team` -> faction-code table has never been recovered from the
   binary.
-- **Vision's per-entity sample points (two: ground position and eye position) are this port's own
-  stand-in, not a recovered fact.** `sub_5801B0` asks the target for "a vector of sample points"
-  but recon never established their count or placement; `logic::vision::sample_points`'s own doc
-  covers the reasoning. A future session with a real posed-mesh silhouette sampler (the same gap
-  `logic::pick`'s own module doc already flags for body picking) could replace this with something
-  closer to the original.
-- **The world ray trace is a hex-grid walk (`logic::vision::grid_line_of_sight`), not a real
-  triangle trace against `general/basis` — the SAME simplification, and for the SAME underlying
-  reason, `logic::pick`'s own module doc already records for M5.4's cursor picker** (this crate has
-  no CPU-walkable triangle soup for level geometry at all; `level::gpu::GpuLevel` only ever
-  assembles `general/basis` into GPU draw buffers). Measured cost on four shipped maps
-  (`tests/logic_vision.rs`, `KDR_GAME_DIR`-gated, up to 80 sampled bodies per level, both spawn
-  passes): among directed observer/target pairs that would be visible under a "no walls at all"
-  baseline (in range AND in cone), the hex-grid LOS additionally blocks
+- **STILL OPEN: vision's per-entity sample points (two: ground position and eye position) are this
+  port's own stand-in, not a recovered fact.** `sub_5801B0` asks the target for "a vector of sample
+  points" but recon never established their count or placement; `logic::vision::sample_points`'s
+  own doc covers the reasoning. Unaffected by the world-ray-trace fix below: the real trace is now
+  applied to these SAME two invented points, it does not change what or how many of them there are.
+  A future session with a real posed-mesh silhouette sampler (the same gap `logic::pick`'s own
+  module doc already flags for body picking) could replace this with something closer to the
+  original.
+- **CLOSED (M5-tactical followup, `logic::world_trace::WorldTrace`, `logic::vision::body_visible`,
+  `level::gpu::gameplay_trace_geometry`).** The world ray trace is now the SAME real CPU triangle
+  BVH `logic::pick::pick_ray_world` traces (`logic::world_trace`'s own module doc: "one primitive,
+  three callers"), checked PER SAMPLE point rather than once for the pair (`body_visible`'s own
+  doc: a low wall can plausibly clear a target's raised eye sample while blocking its ground
+  sample, a real distinction a single shared grid check could never express). The hex-grid walk
+  (`logic::vision::grid_line_of_sight`) is UNCHANGED and stays exported as the explicit fallback
+  `body_visible` uses whenever no `WorldTrace` is supplied, or the supplied one is empty (a level
+  whose `general/basis` failed to load).
+  **Re-measured with the SAME four maps, same deterministic population, same 80-body sample cap as
+  the original M5.6 measurement** (now `tests/logic_vision.rs`'s
+  `real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps`, alongside the ORIGINAL
+  grid-only-cost test kept unchanged as a fallback-cost baseline -- both still read the exact same
   **h_house 35.4% (62/175), police_dept 53.0% (116/219), radar 30.3% (119/393), bar 50.2%
-  (127/253)** — roughly a THIRD to a HALF of otherwise-visible pairs, concentrated (as expected) in
-  the more corridor-heavy interior maps. This is a real, measured price, not a rounding error; it
-  is fixed only by a real trace against `general/basis`, which does not exist in this crate yet.
-  The grid-LOS approximation also inherits `logic::hex`'s own known gaps: it cannot reason about a
-  low obstacle the level editor never marked as a movement-blocking edge, or about two floors
-  stacked at different heights over the same hex — both are blind spots a real 3D trace would catch
-  and this one cannot.
+  (127/253)** the grid-only fallback pays, confirming nothing about that path drifted): of the
+  SAME in-cone pairs, how many change their VISIBLE/NOT-VISIBLE answer once the real trace replaces
+  the grid fallback is **h_house 29.1% (51/175), police_dept 14.6% (32/219), radar 30.3%
+  (119/393), bar 42.7% (108/253)**. Overwhelmingly in ONE direction -- the grid fallback was mostly
+  too CONSERVATIVE, not too permissive: `h_house`/`radar`/`bar` see every changed pair become
+  newly VISIBLE (0 newly blocked), and `police_dept` is the only sampled map where the real trace
+  additionally BLOCKS a pair the grid fallback had wrongly allowed (`8` of its `32` changed pairs) --
+  a low obstacle the level editor never marked as a movement-blocking edge, now caught by a real
+  wall the hex-edge walk had no way to see. This is a real, measured shift in this port's own
+  vision answers, not a rounding error. The grid-LOS approximation's other known gap -- it cannot
+  reason about two floors stacked at different heights over the same hex -- is now closed too by
+  construction: `gameplay_trace_geometry` traces the level's real geometry regardless of which hex
+  a body stands on.
 - **The observer's own facing axis convention is NOT the disassembly's literal `cos(facing -
   pi/2)`/`sin(facing - pi/2)`.** `logic::vision::Spectator::new` computes its forward vector
   directly as `(cos(facing_radians), sin(facing_radians))` in THIS crate's own `atan2` convention

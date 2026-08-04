@@ -12,7 +12,6 @@ pub mod halo;
 pub mod halo_pass;
 pub mod lightmap;
 pub mod mipmap;
-pub mod occlusion;
 pub mod particle_pass;
 pub mod particles;
 pub mod scene;

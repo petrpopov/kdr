@@ -12,7 +12,6 @@ use super::grid_pass::{
 };
 use super::halo::HaloInstance;
 use super::halo_pass::{HaloPass, HaloPassSetup};
-use super::occlusion::OcclusionGeometry;
 use super::particle_pass::{
     ParticleMaterialSetup, ParticlePass, ParticlePassSetup, ParticleSimulation,
 };
@@ -26,6 +25,7 @@ use super::skin_pass::{
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
+use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
 use crate::model::species::Action;
@@ -2027,10 +2027,61 @@ pub(crate) enum PipelineBlend {
 /// Takes the level's OPAQUE geometry only, in world space. Excluded, each for its own reason:
 /// - transparent and additive draws, because a glowing lamp quad is exactly what a halo is mounted
 ///   on and must not block it (this is the port's reading of the original's unresolved trace mask;
-///   see `occlusion.rs` and `oracle/KNOWN_DIVERGENCES.md`);
+///   see `logic::world_trace` and `oracle/KNOWN_DIVERGENCES.md`);
 /// - `surfaceparam nonsolid`, the shipped flag for geometry that takes part in no collision;
-/// - the skybox, which follows the camera and would occlude everything.
-fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
+/// - the skybox, which follows the camera and would occlude everything;
+/// - every `general/basis` face tagged floor index `> 1` -- floor index `2` means "this level's
+///   own roof cap", not a genuine second story ([`gameplay_trace_geometry`]'s own doc has the
+///   corpus fact this rests on, and shares this exact exclusion for the same reason):
+///   `sub_41DB40` tags such a face with flag bit 4, and `sub_425B50` skips a triangle whenever
+///   `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which contains 4. Measured on
+///   `h_house`: without this, 18 of 24 halos read as occluded from the overview camera, every one
+///   of them by a roof the frame does not even draw.
+fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, true))
+}
+
+/// The level's solid geometry for `logic::pick::pick_ray_world`/`logic::vision::body_visible`'s own
+/// real-ray trace (M5.4/M5.6 -- replaces the height-field ground march and the hex-edge LOS walk
+/// those two previously fell back to; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/M5.6 entries).
+///
+/// **Deliberately its own, SEPARATE [`WorldTrace`], not a share of [`occlusion_geometry`]'s** --
+/// [`GpuLevel`] (where [`occlusion_geometry`] lives) only exists once a render device does, while
+/// this needs to exist the moment a [`crate::level::scene::GameScene`] loads, CPU-only, same as
+/// every other field it builds at load time.
+///
+/// **Excludes floor index `> 1` (`exclude_upper_floors = true`), matching [`occlusion_geometry`]'s
+/// own rule -- reversed from this function's FIRST cut, which kept roofs in on the theory that a
+/// real upper story ought to block a ray.** That theory does not hold for this data:
+/// `docs`'s own basis-floor-index finding (`recon/…`, this crate's memory
+/// `kdr-basis-face-floor-index`) settled that floor index `2` means "this level's own roof cap",
+/// not "a second story" -- every shipped map's `general/basis` uses `{1, 2}` for exactly that, no
+/// third value, no genuine multi-story stack. **Measured, not assumed**: with roofs left IN, a
+/// `4800`-ray sweep from this port's own default overview camera (`tests/logic_pick.rs`) found
+/// `99-100%` of picks changed hex versus the height-field march on every sampled interior level --
+/// the real trace was hitting the OUTSIDE of the roof on nearly every ray, the exact "halo blocked
+/// by a roof the frame does not even draw" failure mode [`occlusion_geometry`]'s own doc already
+/// names, just for picking instead of halos. Excluding floor `> 1` here dropped that to
+/// `52.2%`/`64.9%`/`94.7%` (`h_house`/`china_town`/`cybercenter`, `tests/logic_pick.rs`) --
+/// closer to, but still ABOVE, the ORIGINAL wall-only measurement (`50.2%`/`66.0%`/`30.4%`), which
+/// `tests/logic_pick.rs`'s own `through_a_solid_wall_column` check reproduces exactly as a sanity
+/// check on this harness. `cybercenter`'s own gap (`94.7%` vs `30.4%`) is real, not a bug:
+/// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry records why (a real triangle trace also resolves a
+/// click against decorative clutter/uneven ground the height field never modeled at all, only
+/// ~3k triangles' worth of level on `cybercenter` but dense enough at ground level to shift many
+/// picks by less than one hex, which the "changed hex at all" metric still counts). Otherwise identical to
+/// [`occlusion_geometry`] (opaque, solid, non-sky only) -- there is no recovered fact
+/// distinguishing how the cursor/vision masks treat transparency or `nonsolid` either, so this
+/// port applies the SAME rule it already uses for halos rather than inventing a second, unverified
+/// one.
+pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, true))
+}
+
+/// The shared triangle-collection walk both [`occlusion_geometry`] and [`gameplay_trace_geometry`]
+/// build their own [`WorldTrace`] from. `exclude_upper_floors` is the ONE difference between the
+/// two callers -- see [`gameplay_trace_geometry`]'s own doc for why it is not just always applied.
+fn opaque_triangles(prepared: &PreparedLevel, exclude_upper_floors: bool) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = Vec::new();
     for draw in prepared.draws.iter() {
         if draw.floor == Floor::Sky
@@ -2039,12 +2090,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
         {
             continue;
         }
-        // Upper floors never block a halo's ray in the original: `sub_41DB40` tags every
-        // `general/basis` face with floor index `> 1` with flag bit 4, and `sub_425B50` skips a
-        // triangle whenever `(flags & tracer_mask) != 0` -- the halo tracer's mask is 23, which
-        // contains 4. Measured on `h_house`: without this, 18 of 24 halos read as occluded from
-        // the overview camera, every one of them by a roof the frame does not even draw.
-        if matches!(draw.floor, Floor::Numbered(index) if index > 1) {
+        if exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {
             continue;
         }
         let model = Mat4::from_cols_array(&draw.model);
@@ -2060,7 +2106,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> OcclusionGeometry {
             ]);
         }
     }
-    OcclusionGeometry::build(triangles)
+    triangles
 }
 
 /// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines, the

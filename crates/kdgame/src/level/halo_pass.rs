@@ -15,7 +15,7 @@ use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
 use super::halo::{quad_corners, HaloInstance, HaloVisibility, QUAD_UVS};
-use super::occlusion::OcclusionGeometry;
+use crate::logic::world_trace::WorldTrace;
 
 /// Vertices per halo: two triangles, unindexed, exactly as the original builds them.
 const VERTICES_PER_HALO: usize = 6;
@@ -39,7 +39,7 @@ pub struct HaloPass {
     instances: Vec<HaloInstance>,
     visibility: Vec<HaloVisibility>,
     /// The level's solid geometry, for the camera->halo occlusion test.
-    geometry: OcclusionGeometry,
+    geometry: WorldTrace,
     /// How many vertices the last [`Self::update`] produced; a fully faded-out level draws none.
     live_vertices: usize,
 }
@@ -68,7 +68,7 @@ impl HaloPass {
         queue: &wgpu::Queue,
         setup: HaloPassSetup<'_>,
         instances: Vec<HaloInstance>,
-        geometry: OcclusionGeometry,
+        geometry: WorldTrace,
     ) -> Self {
         let HaloPassSetup {
             camera_layout,

@@ -12,31 +12,43 @@
 //! Named objects (kind 4) and point sprites (kind 5, masked off for the cursor per the task
 //! brief) are out of scope: this port has no named-object placement registry a ray could hit.
 //!
-//! # Two simplifications, both open divergences (`oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry)
+//! # One simplification remains open, one is now closed (`oracle/KNOWN_DIVERGENCES.md`'s M5.4
+//! # entry)
 //!
-//! * **Bodies are picked as vertical cylinders, not their posed mesh/OBB.** A faithful port would
-//!   trace against each body's `Vis::MeshState` the way `vis_mesh`'s own `traceRay` already does
-//!   for line-of-fire -- but that needs a POSED skeleton per candidate body, rebuilt from
+//! * **Bodies are still picked as vertical cylinders, not their posed mesh/OBB.** A faithful port
+//!   would trace against each body's `Vis::MeshState` the way `vis_mesh`'s own `traceRay` already
+//!   does for line-of-fire -- but that needs a POSED skeleton per candidate body, rebuilt from
 //!   whichever clip it is currently playing, which this module does not have (and re-posing every
 //!   placed body on every mouse-move tick would not be free either). [`BODY_PICK_RADIUS`]/
 //!   [`BODY_PICK_HEIGHT`] are a fixed stand-in cylinder, sized off the overlapping-characters bug
 //!   investigation's OWN corpus measurement (`docs/bugs/2026-08-01-overlapping-characters.md`:
 //!   the worst measured silhouette radius across every idle clip is `0.435`; [`BODY_PICK_RADIUS`]
 //!   rounds that up to `0.5` rather than trying to read a real bounding radius nothing in this
-//!   crate currently exposes per-body).
-//! * **Level geometry is picked against the GRID's own height field, not the triangle mesh.** A
-//!   faithful port would trace the same `general/basis` triangles the renderer draws
-//!   (`crate::level::scene::project_basis_geometry`) -- but that geometry is only ever
-//!   assembled into GPU-ready pieces, not kept around in a triangle-soup shape a CPU ray tracer
-//!   can walk, and building one is out of scope for this milestone (the aim-bug investigation
-//!   that would most want triangle-exact tracing is explicitly deprioritized, per `CLAUDE.md`).
-//!   [`ground_hit`] instead ray-marches (step [`GROUND_TRACE_STEP`]) and, at each sample, asks
-//!   which hex the sample's `(x, y)` falls in and whether the sample has reached-or-passed that
-//!   hex's OWN recorded floor height ([`crate::logic::grid::Hex::center`]'s `z`) -- a height-field
-//!   trace, not a real raycast against walls/ceilings. This is enough to answer "which hex is the
-//!   cursor over" (the ONLY thing [`world_to_hex_coords`] can even use, since it takes `(x, y)`
-//!   alone) faithfully, but a ray that grazes a wall or looks through a doorway onto a farther
-//!   floor can pick a different hex than the real engine's triangle trace would.
+//!   crate currently exposes per-body). Unchanged by this module's own real-geometry trace below --
+//!   still open.
+//! * **Level geometry picking now has TWO paths.** [`pick_ray_world`] traces
+//!   [`crate::logic::world_trace::WorldTrace`] -- the same CPU triangle BVH over `general/basis`
+//!   the halo pass already built in M2, now shared from `logic` (that type's own module doc has
+//!   the full "why one primitive, three callers" reasoning) -- and resolves the hit point's `(x,
+//!   y)` to a real hex, `z` ignored, matching `sub_570DA0`'s own kind-2 outcome. [`pick_ray`]
+//!   itself is UNCHANGED (still [`ground_hit`]'s height-field march) and stays exported for the
+//!   handful of pre-existing callers that only ever had a [`crate::logic::grid::Grid`] to trace
+//!   against -- [`geometry_hit`]/[`pick_ray_world`] fall back to the SAME height-field march
+//!   whenever no [`crate::logic::world_trace::WorldTrace`] is supplied, or the one supplied is
+//!   empty (`WorldTrace::is_empty`'s own doc: "geometry unavailable" is a real, not hypothetical,
+//!   case -- a level whose `general/basis` failed to load has no triangles to trace at all). The
+//!   production caller (`crate::level::scene::GameScene::update_cursor_pick`) always calls
+//!   [`pick_ray_world`] now.
+//!
+//!   **Measured, M5.4-followup review** (`tests/logic_pick.rs`, a `4800`-ray sweep per level over
+//!   the shipped corpus, same methodology the original M5.4 review used to find the height-field's
+//!   own cost): of the rays that hit a real hex under the old height-field march, the fraction
+//!   whose reported hex changed once resolved against the real triangle trace instead was
+//!   measured directly -- see `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry for the exact numbers on
+//!   each sampled map. The height-field approximation is exactly the coarse height-only march its
+//!   own name says: it does not know about a wall at all, only about which hex's floor a straight
+//!   vertical column crosses first, so it is the real trace that now decides which hex a click on
+//!   an occluded interior actually lands on.
 //!
 //! # Priority is nearest-hit, not "body always wins"
 //!
@@ -54,6 +66,7 @@
 //! [`world_to_hex_coords`]: super::hex::world_to_hex_coords
 
 use super::grid::Grid;
+use super::world_trace::WorldTrace;
 use glam::Vec3;
 
 /// `sub_570DA0`'s kind-1 literal: when the trace hits nothing at all, the reported world point is
@@ -123,8 +136,10 @@ pub enum Pick {
         point: [f32; 3],
         distance: f32,
     },
-    /// Kind 2: static level geometry (this module's height-field approximation, see the module
-    /// doc) was hit nearest, and its `(x, y)` resolved to a real hex on `grid`.
+    /// Kind 2: static level geometry was hit nearest, and its `(x, y)` resolved to a real hex on
+    /// `grid` -- a real triangle trace under [`pick_ray_world`] ([`geometry_hit`]), or the
+    /// height-field march under plain [`pick_ray`] (see the module doc's "Level geometry picking
+    /// now has TWO paths" section).
     Hex {
         hex: usize,
         point: [f32; 3],
@@ -170,6 +185,14 @@ impl Pick {
 /// `bodies` and `grid`'s own height field, returning whichever surface is hit NEAREST -- see the
 /// module doc for why this is nearest-hit rather than an unconditional body preference.
 ///
+/// **This is the pre-`WorldTrace` entry point, unchanged since M5.4** -- kept exported, not
+/// deprecated, because it needs nothing but a [`Grid`] to trace against, which makes it the
+/// right tool for a synthetic test or a caller with no [`crate::logic::world_trace::WorldTrace`]
+/// on hand at all. [`pick_ray_world`] is the same trace with a real triangle mesh available too;
+/// every PRODUCTION caller (`crate::level::scene::GameScene::update_cursor_pick`) uses that one.
+/// The two share [`pick_ray_impl`], so neither can drift from the other's body-cylinder or
+/// miss-fallback handling.
+///
 /// `max_distance` is the trace's own search cutoff -- deliberately a PARAMETER, not
 /// [`MISS_DISTANCE`] (see that constant's own doc for why conflating the two left picking dead at
 /// this port's default camera distance). The `Pick::Miss` fallback point is always
@@ -181,6 +204,48 @@ pub fn pick_ray(
     origin: Vec3,
     direction: Vec3,
     grid: &Grid,
+    bodies: &[BodyCandidate],
+    max_distance: f32,
+) -> Pick {
+    pick_ray_impl(origin, direction, grid, None, bodies, max_distance)
+}
+
+/// [`pick_ray`], but level geometry is resolved against a real triangle trace
+/// ([`crate::logic::world_trace::WorldTrace::cast`]) when `world_trace` is `Some` and non-empty --
+/// `sub_570DA0`'s own kind-2 outcome, faithfully: the hit point's `(x, y)` decides the hex, `z`
+/// ignored, same as [`super::hex::world_to_hex_coords`]'s own domain note already required of the
+/// height-field march this replaces. Falls back to [`ground_hit`] (the SAME height-field march
+/// [`pick_ray`] always used) whenever `world_trace` is `None` OR
+/// [`crate::logic::world_trace::WorldTrace::is_empty`] -- a level whose `general/basis` failed to
+/// load, or a caller (a test, in practice) that never built one, is a real "geometry unavailable"
+/// case this module must not panic or silently return `Pick::Miss` for when the coarser
+/// approximation could still answer.
+///
+/// **Measured cost of the fallback this replaces**: `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry
+/// records `30.4%`/`50.2%`/`66.0%` of the OLD height-field's own hex reports sitting behind a wall
+/// column the real trace would have stopped at first, across three shipped interior levels -- see
+/// this module's own doc, "Level geometry picking now has TWO paths" section, for the followup
+/// measurement of how many actual hex answers changed once [`pick_ray_world`] became the
+/// production path.
+#[must_use]
+pub fn pick_ray_world(
+    origin: Vec3,
+    direction: Vec3,
+    grid: &Grid,
+    world_trace: Option<&WorldTrace>,
+    bodies: &[BodyCandidate],
+    max_distance: f32,
+) -> Pick {
+    pick_ray_impl(origin, direction, grid, world_trace, bodies, max_distance)
+}
+
+/// The body shared by [`pick_ray`]/[`pick_ray_world`] -- see [`pick_ray`]'s own doc for why this
+/// module keeps both public entry points rather than folding one into the other.
+fn pick_ray_impl(
+    origin: Vec3,
+    direction: Vec3,
+    grid: &Grid,
+    world_trace: Option<&WorldTrace>,
     bodies: &[BodyCandidate],
     max_distance: f32,
 ) -> Pick {
@@ -199,7 +264,10 @@ pub fn pick_ray(
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
-    let ground = ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance);
+    let ground = match world_trace.filter(|trace| !trace.is_empty()) {
+        Some(trace) => geometry_hit(origin, direction, trace, grid, max_distance),
+        None => ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance),
+    };
 
     match (body_hit, ground) {
         (Some((id, body_distance)), Some((ground_distance, hex))) => {
@@ -233,11 +301,36 @@ pub fn pick_ray(
     }
 }
 
+/// [`pick_ray_world`]'s real-geometry level trace: the nearest triangle `trace` reports
+/// ([`crate::logic::world_trace::WorldTrace::cast`]), resolved to a hex by the hit point's `(x,
+/// y)` alone (`z` ignored, matching [`ground_hit`]'s own contract and
+/// [`super::hex::world_to_hex_coords`]'s domain note). `None` when the trace hits nothing within
+/// `max_distance`, OR when it hits something whose `(x, y)` falls off `grid` entirely (a triangle
+/// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
+/// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
+/// already known to be over a real hex.
+#[must_use]
+pub fn geometry_hit(
+    origin: Vec3,
+    direction: Vec3,
+    trace: &WorldTrace,
+    grid: &Grid,
+    max_distance: f32,
+) -> Option<(f32, usize)> {
+    let hit = trace.cast(origin.to_array(), direction.to_array(), max_distance)?;
+    let hex = grid.world_to_hex(hit.point[0], hit.point[1])?;
+    Some((hit.distance, hex))
+}
+
 /// Ray-marches `origin + direction * t` in steps of `step` up to `max_distance`, looking for the
 /// first sample that has reached or passed the floor height of whichever hex its `(x, y)` falls
 /// in -- see the module doc's height-field simplification. Returns `(distance, hex)` of the first
 /// such sample, or `None` if the march never finds one (the ray never crosses `grid`'s bounds, or
 /// only ever samples above every hex's own floor).
+///
+/// **The FALLBACK path, now** -- [`pick_ray_world`] only reaches this when it has no
+/// [`crate::logic::world_trace::WorldTrace`] to trace instead (module doc). Still exported and
+/// still exactly what plain [`pick_ray`] always used, unchanged.
 ///
 /// `t = 0` (the ray's own origin) is checked too -- a camera whose eye already sits at or below
 /// its current hex's floor (looking distinctly upward from ground level) must not silently miss
@@ -631,5 +724,129 @@ mod tests {
         assert_eq!(pick.point(), [9.0, 8.0, 7.0]);
         assert_eq!(pick.hex(), None);
         assert_eq!(pick.body(), None);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // pick_ray_world / geometry_hit -- the real-triangle-trace replacement for the height field
+    // -----------------------------------------------------------------------------------------
+
+    /// A vertical wall quad standing at world `x = 2`, spanning `y` in `-1..=1` and `z` in `0..=5`
+    /// -- tall and wide enough that a shallow, forward-and-down cursor ray aimed at row `y = 0`
+    /// cannot pass beside or under it.
+    fn wall_at_x_2() -> Vec<[[f32; 3]; 3]> {
+        vec![
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 5.0]],
+            [[2.0, -1.0, 0.0], [2.0, 1.0, 5.0], [2.0, -1.0, 5.0]],
+        ]
+    }
+
+    /// The headline fix this module exists for: a ray that grazes down toward a hex BEHIND a wall
+    /// must land ON the wall's own hex, not sail through to the far one -- the exact failure mode
+    /// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry measured at `30-66%` of hits on real interior
+    /// levels. `origin = (-1, 0, 5)`, `direction = normalize(1, 0, -1)`: with NO wall, this ray's
+    /// z reaches the `z = 0` floor exactly over hex `(4, 0)` (elementary geometry, pinned by the
+    /// sibling `the_old_height_field_march_has_no_notion_of_the_wall_at_all` test below); the wall
+    /// at `x = 2` sits squarely in its path at `z = 2`, well inside the wall's `0..=5` band.
+    #[test]
+    fn a_ray_toward_a_hex_behind_a_wall_lands_on_the_walls_own_hex_not_the_far_one() {
+        let grid = flat_grid(6, 1, 0.0);
+        let trace = crate::logic::world_trace::WorldTrace::build(wall_at_x_2());
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
+        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &[], 20.0);
+        match pick {
+            Pick::Hex { hex, point, .. } => {
+                assert_eq!(hex, grid.index(2, 0).unwrap(), "point={point:?}");
+                assert!(
+                    (point[0] - 2.0).abs() < 1e-3,
+                    "the reported point must sit ON the wall, not past it: {point:?}"
+                );
+            }
+            other => panic!("expected a hex hit on the wall, got {other:?}"),
+        }
+    }
+
+    /// The OLD height-field march (still what plain [`pick_ray`] does) has no representation of
+    /// the wall at all -- every hex on this flat grid reports the SAME floor height `z = 0`, so
+    /// [`ground_hit`] marches straight past `x = 2` and lands on the far hex, `(4, 0)`. This is not
+    /// a bug in [`ground_hit`] (it never claimed to see walls); it is the exact divergence
+    /// [`pick_ray_world`] exists to close, pinned here so a regression that makes the two agree for
+    /// the wrong reason (e.g. someone "fixing" [`ground_hit`] to notice walls that are not floor
+    /// height changes) would be caught by this test disagreeing with the one above.
+    #[test]
+    fn the_old_height_field_march_has_no_notion_of_the_wall_at_all() {
+        let grid = flat_grid(6, 1, 0.0);
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
+        let pick = pick_ray(origin, direction, &grid, &[], 20.0);
+        match pick {
+            Pick::Hex { hex, .. } => assert_eq!(hex, grid.index(4, 0).unwrap()),
+            other => panic!("expected a hex hit on the far side, got {other:?}"),
+        }
+    }
+
+    /// `world_trace: None` must behave EXACTLY like plain [`pick_ray`] (the same [`ground_hit`]
+    /// fallback) -- the explicit "geometry unavailable" branch the task brief asked this module to
+    /// keep rather than silently drop, per [`crate::logic::world_trace::WorldTrace::is_empty`]'s
+    /// own doc.
+    #[test]
+    fn pick_ray_world_without_a_trace_matches_plain_pick_ray_exactly() {
+        let grid = flat_grid(6, 1, 0.0);
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
+        let with_none = pick_ray_world(origin, direction, &grid, None, &[], 20.0);
+        let legacy = pick_ray(origin, direction, &grid, &[], 20.0);
+        assert_eq!(with_none, legacy);
+    }
+
+    /// The SAME fallback must trigger for an explicitly EMPTY trace (a level whose `general/basis`
+    /// resolved to zero triangles), not just a bare `None` -- [`WorldTrace::is_empty`]'s own doc:
+    /// "geometry unavailable" is a real, not hypothetical, case.
+    #[test]
+    fn pick_ray_world_with_an_empty_trace_also_falls_back() {
+        let grid = flat_grid(6, 1, 0.0);
+        let empty_trace = crate::logic::world_trace::WorldTrace::build(Vec::new());
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
+        let with_empty = pick_ray_world(origin, direction, &grid, Some(&empty_trace), &[], 20.0);
+        let legacy = pick_ray(origin, direction, &grid, &[], 20.0);
+        assert_eq!(with_empty, legacy);
+    }
+
+    /// A body between the camera and a real wall must still win the nearest-hit comparison, same
+    /// as it always did against the height field -- [`pick_ray_world`] must not have quietly
+    /// dropped that priority rule while gaining a real geometry trace.
+    #[test]
+    fn a_body_still_wins_over_a_nearer_real_wall_hit_when_it_is_closer() {
+        let grid = flat_grid(6, 1, 0.0);
+        let trace = crate::logic::world_trace::WorldTrace::build(wall_at_x_2());
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
+        // The wall hit lands at t ~= 3*sqrt(2) ~= 4.24; put a body well short of that, at t ~= 1.
+        let body_point = origin + direction * 1.0;
+        let bodies = [BodyCandidate {
+            id: 3,
+            base: (body_point - Vec3::new(0.0, 0.0, BODY_PICK_HEIGHT * 0.5)).to_array(),
+        }];
+        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &bodies, 20.0);
+        assert_eq!(pick.body(), Some(3), "{pick:?}");
+    }
+
+    /// `geometry_hit` on its own: a hit point whose `(x, y)` falls OFF the grid entirely (geometry
+    /// belonging to scenery outside the tactical area) must report `None`, the "hit but no hex"
+    /// outcome plain [`ground_hit`] cannot produce (it only ever samples points already known to
+    /// sit over a real hex).
+    #[test]
+    fn geometry_hit_is_none_when_the_hit_points_xy_falls_off_the_grid() {
+        let grid = flat_grid(3, 3, 0.0);
+        // A wall far outside the 3x3 grid's own bounds.
+        let far_wall = vec![
+            [[50.0, -1.0, 0.0], [50.0, 1.0, 0.0], [50.0, 1.0, 5.0]],
+            [[50.0, -1.0, 0.0], [50.0, 1.0, 5.0], [50.0, -1.0, 5.0]],
+        ];
+        let trace = crate::logic::world_trace::WorldTrace::build(far_wall);
+        let origin = Vec3::new(-1.0, 0.0, 5.0);
+        let direction = Vec3::new(1.0, 0.0, 0.0);
+        assert_eq!(geometry_hit(origin, direction, &trace, &grid, 100.0), None);
     }
 }
