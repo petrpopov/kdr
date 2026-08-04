@@ -28,18 +28,30 @@
 //!
 //! `direction`'s cell is not a single angle: it is read as a stream of numbers, split on commas
 //! into groups, each group either a lone number `a` (contributing the pair `(a, 0)`) or two
-//! numbers (contributing `(a, b - a)`, e.g. the shipped `"12-1, 4-6"` reads as the pair-list
-//! `[(12, -11), (4, 2)]`). All pairs a cell contains go into one vector; ONE pair is picked
-//! **uniformly at random** (an integer draw, [`Lehmer::next_below`]), and the final facing is
-//! `base + f32_draw * span` (a real draw, [`Lehmer::next_f32`]) -- so a direction cell is a set of
-//! candidate clock-face ARCS, not one fixed heading. An empty cell short-circuits to `0.0` and
+//! numbers (contributing `(a, b - a)`). All pairs a cell contains go into one vector; ONE pair is
+//! picked **uniformly at random** (an integer draw, [`Lehmer::next_below`]), and the final facing
+//! is `base + f32_draw * span` (a real draw, [`Lehmer::next_f32`]) -- so a direction cell is a set
+//! of candidate clock-face ARCS, not one fixed heading. An empty cell short-circuits to `0.0` and
 //! rolls NEITHER die (there is nothing to pick among) — see [`resolve_direction`].
 //!
-//! The units the clock-face numbers are in (a 12-hour dial, evidently, but degrees? some other
-//! unit the renderer applies afterward?) are not established anywhere in the shipped data or the
-//! corpus notes; [`resolve_direction`] returns the raw arithmetic result unconverted, the same
-//! "measured, not interpreted" discipline [`super::spawn::SpawnEntry::direction`]'s own doc already
-//! applies to the un-parsed string.
+//! **The clock hour becomes an angle at TOKENIZE time, not after the roll.** The numbers in the
+//! cell are hours on a 12-hour dial, and the original's tokenizer `sub_54A140` converts each one
+//! the instant it reads it (`-(h + 6) * 30` degrees, [`crate::logic::facing`]'s own invariant and
+//! its disassembly); `sub_54B1D0` above it only ever sees angles. This port does the same:
+//! [`parse_direction_arcs`] converts every endpoint it reads, so the arcs, the roll and
+//! [`PlacedCharacter::facing_degrees`] are all in stored DEGREES, and the shipped `"12-1, 4-6"`
+//! reads as the pair-list `[(-540, 330), (-300, -60)]` rather than `[(12, -11), (4, 2)]`.
+//!
+//! Doing it in this order is not cosmetic. The mapping is affine, so converting before or after
+//! the roll gives the same angle for the same RNG stream (pinned:
+//! `converting_before_the_roll_matches_converting_after_it`) -- but only converting FIRST keeps
+//! the empty-cell sentinel honest. `sub_54B1D0`'s own "this cell held nothing" answer is a literal
+//! `0.0` **already in the stored convention** (`if (*this == v6) return 0.0;`), i.e. a body
+//! looking along `-Y`; the same `0` a body reset writes into the field directly (`sub_436830`).
+//! Carry raw hours downstream instead and that `0` meets
+//! [`crate::logic::facing::facing_degrees_from_clock_hour`]'s own `hour == 0 -> 12` guard, which
+//! reads it as twelve o'clock and points the body 180 degrees the wrong way. That regression
+//! shipped for exactly one commit; see `docs/bugs/2026-08-04-walking-sideways.md`.
 //!
 //! # The phase filter (`sub_54AA10`)
 //!
@@ -74,6 +86,7 @@
 //! `(~ …)` cell resolved this way consumes one integer draw ([`Lehmer::next_below`]); this port's
 //! own choice of per-body ordering (direction first, then the 7 item slots in the table's column
 //! order) is not recovered from the original and is called out here rather than presented as fact.
+use super::facing::facing_degrees_from_clock_hour;
 use super::grid::Grid;
 use super::people::PeopleTables;
 use super::rng::Lehmer;
@@ -108,9 +121,12 @@ pub struct PlacedCharacter {
     /// World-space position, copied verbatim from `Grid::hexes[hex].center` — no coordinate
     /// transform is needed, per the task brief.
     pub position: [f32; 3],
-    /// Result of [`resolve_direction`] on this entry's [`SpawnEntry::direction`] cell. Unit
-    /// unresolved — see the module doc.
-    pub facing: f32,
+    /// Result of [`resolve_direction`] on this entry's [`SpawnEntry::direction`] cell: this body's
+    /// STORED facing, in DEGREES, already converted off the clock face — `RotZ(facing_degrees)` is
+    /// its world transform and [`crate::logic::facing::forward`] of it is the direction it LOOKS,
+    /// a quarter turn away. Not a clock hour: no consumer may run this through
+    /// [`crate::logic::facing::facing_degrees_from_clock_hour`] a second time.
+    pub facing_degrees: f32,
     pub team: String,
     pub label: String,
     /// 1-based record number of the [`SpawnEntry`] this body came from, matching
@@ -186,8 +202,9 @@ pub fn phase_matches(entry_phase: &[u32], phase: i32) -> bool {
     }
 }
 
-/// One candidate facing arc from a `direction` cell: a base heading and a span to roll within.
-/// A lone number `a` is `(a, 0.0)`; a pair `a b` is `(a, b - a)` — see [`resolve_direction`].
+/// One candidate facing arc from a `direction` cell: a base STORED FACING IN DEGREES and a span to
+/// roll within, both already off the clock face ([`facing_degrees_from_clock_hour`]). A lone hour
+/// `a` is `(f(a), 0.0)`; a pair `a b` is `(f(a), f(b) - f(a))` — see [`resolve_direction`].
 type DirectionArc = (f32, f32);
 
 /// Splits a `direction` cell on commas, then reads each comma-separated group as a stream of
@@ -195,6 +212,10 @@ type DirectionArc = (f32, f32);
 /// a group, matching the shipped `"12-1"` shape). A group must yield exactly 1 or 2 numbers to
 /// become an arc; a group that parses to 0 or more than 2 numbers is skipped rather than guessed
 /// at (never seen in the shipped corpus, per the task brief's own description of the shape).
+///
+/// **Every number is converted from a clock hour to a stored facing right here**, one endpoint at
+/// a time, because that is where `sub_54A140` does it — it hands `sub_54B1D0` angles, never hours.
+/// See the module doc for why nothing downstream may be left holding a raw hour.
 fn parse_direction_arcs(cell: &str) -> Vec<DirectionArc> {
     cell.split(',')
         .filter_map(|group| {
@@ -202,6 +223,7 @@ fn parse_direction_arcs(cell: &str) -> Vec<DirectionArc> {
                 .split(|character: char| !(character.is_ascii_digit() || character == '.'))
                 .filter(|token| !token.is_empty())
                 .filter_map(|token| token.parse::<f32>().ok())
+                .map(facing_degrees_from_clock_hour)
                 .collect();
             match numbers[..] {
                 [a] => Some((a, 0.0)),
@@ -212,11 +234,18 @@ fn parse_direction_arcs(cell: &str) -> Vec<DirectionArc> {
         .collect()
 }
 
-/// Resolves a `direction` cell into one concrete facing (`sub_54B1D0`): parses the candidate arcs
-/// ([`parse_direction_arcs`]), rolls an integer draw to pick ONE of them, then a real draw in
-/// `base + draw * span`. An empty cell (or one with no parseable arcs — defensive, never shipped)
-/// returns `0.0` and rolls NEITHER die: there is nothing to pick among, so nothing is drawn, which
-/// matters for a caller trying to reason about how many RNG draws one body's placement consumes.
+/// Resolves a `direction` cell into one concrete STORED FACING IN DEGREES (`sub_54B1D0`): parses
+/// the candidate arcs ([`parse_direction_arcs`], which is where the clock-hour conversion already
+/// happened), rolls an integer draw to pick ONE of them, then a real draw in `base + draw * span`.
+///
+/// An empty cell (or one with no parseable arcs) returns `0.0` and rolls NEITHER die: there is
+/// nothing to pick among, so nothing is drawn, which matters for a caller trying to reason about
+/// how many RNG draws one body's placement consumes. That `0.0` is `sub_54B1D0`'s own
+/// `if (*this == v6) return 0.0;`, and — because the conversion already happened above it — it is a
+/// finished stored facing meaning "looks along `-Y`", NOT a clock hour of zero. **No shipped table
+/// reaches it**: measured over all 31 shipped `Scripts/Spawn/*.txt`, all 725 data rows carry a
+/// non-empty `direction` (`tests/logic_spawn.rs`'s own corpus gate). It is still the branch every
+/// [`crate::logic::squad::land`] body takes, since a carried squad has no spawn row at all.
 #[must_use]
 pub fn resolve_direction(cell: &str, rng: &mut Lehmer) -> f32 {
     let arcs = parse_direction_arcs(cell.trim());
@@ -378,14 +407,14 @@ pub fn populate_into(
                 continue;
             }
             occupied.claim(hex);
-            let facing = resolve_direction(&entry.direction, rng);
+            let facing_degrees = resolve_direction(&entry.direction, rng);
             let items = resolve_items(entry, rng);
             placed.push(PlacedCharacter {
                 person: entry.people.clone(),
                 section: entry.section,
                 hex,
                 position: grid.hexes[hex].center,
-                facing,
+                facing_degrees,
                 team: entry.team.clone(),
                 label: entry.label.clone(),
                 record: entry.record,
@@ -607,11 +636,28 @@ mod tests {
     // resolve_direction -- mutation (b): an empty cell must give exactly 0.0 and roll no die
     // -----------------------------------------------------------------------------------------
 
+    /// The "no direction in the data" sentinel, in FINISHED units. `sub_54B1D0` returns a literal
+    /// `0.0` for a cell that tokenized to no arc, and by then `sub_54A140` has already converted
+    /// everything it read, so that `0.0` is a stored facing (looking along `-Y`) and not an hour.
+    ///
+    /// Reproducing it here only works because [`parse_direction_arcs`] converts too. Move the
+    /// conversion downstream of this function again and the `0.0` becomes a clock hour of zero,
+    /// which [`facing_degrees_from_clock_hour`]'s own `hour == 0 -> 12` guard turns into twelve
+    /// o'clock -- a body facing `+Y`, 180 degrees from what the original does.
     #[test]
-    fn an_empty_direction_cell_is_zero_and_consumes_no_draw() {
+    fn an_empty_direction_cell_is_the_stored_zero_facing_and_consumes_no_draw() {
         let mut rng = Lehmer::new(99);
         let before = rng;
-        assert_eq!(resolve_direction("", &mut rng), 0.0);
+        let facing_degrees = resolve_direction("", &mut rng);
+        assert_eq!(
+            facing_degrees, 0.0,
+            "an empty cell must yield the stored facing 0.0, not a clock hour"
+        );
+        let looking = crate::logic::facing::forward(facing_degrees.to_radians());
+        assert!(
+            (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
+            "the empty-cell body must look along -Y, got {looking:?}"
+        );
         assert_eq!(
             rng, before,
             "an empty cell must not advance the generator at all"
@@ -620,30 +666,93 @@ mod tests {
 
     #[test]
     fn a_single_number_cell_is_a_zero_span_arc() {
-        // (a, 0) -- the float draw always multiplies by a 0 span, so the result is always exactly
-        // `a` regardless of which f32 comes back.
+        // (f(a), 0) -- the float draw always multiplies by a 0 span, so the result is always
+        // exactly `f(a)` regardless of which f32 comes back.
         let mut rng = Lehmer::new(1);
-        assert_eq!(resolve_direction("12", &mut rng), 12.0);
+        assert_eq!(
+            resolve_direction("12", &mut rng),
+            facing_degrees_from_clock_hour(12.0)
+        );
     }
 
     #[test]
     fn a_two_number_cell_stays_within_its_own_arc() {
-        let mut rng = Lehmer::new(1);
+        // Hours 4..6 convert to DESCENDING degrees (-300 down to -360), so the arc's own bounds
+        // are the converted endpoints, not the raw ones.
+        let low = facing_degrees_from_clock_hour(6.0);
+        let high = facing_degrees_from_clock_hour(4.0);
         for seed in 1..200u32 {
-            let mut rng2 = Lehmer::new(seed);
-            let value = resolve_direction("4-6", &mut rng2);
-            assert!((4.0..=6.0).contains(&value), "{value} outside [4,6]");
+            let mut rng = Lehmer::new(seed);
+            let value = resolve_direction("4-6", &mut rng);
+            assert!(
+                (low..=high).contains(&value),
+                "{value} outside [{low}, {high}]"
+            );
         }
-        let _ = &mut rng; // silence unused warning if the loop above is the only use
+    }
+
+    /// Converting each endpoint at parse time (what the original does) and converting the rolled
+    /// result afterwards (what this port briefly did) must agree exactly, for the same RNG stream
+    /// -- the mapping `f(h) = -30h - 180` is affine, so interpolating then converting equals
+    /// converting then interpolating, and the roll consumes the same two draws either way.
+    ///
+    /// This is the regression that makes the B1 fix free: it is the ONLY reason the old order
+    /// looked harmless, and it is why the fix could be made without re-deriving any shipped angle.
+    #[test]
+    fn converting_before_the_roll_matches_converting_after_it() {
+        /// The old order: raw-hour arcs, roll, then convert.
+        fn resolve_in_raw_hours(cell: &str, rng: &mut Lehmer) -> f32 {
+            let arcs: Vec<(f32, f32)> = cell
+                .split(',')
+                .filter_map(|group| {
+                    let numbers: Vec<f32> = group
+                        .split(|character: char| !(character.is_ascii_digit() || character == '.'))
+                        .filter(|token| !token.is_empty())
+                        .filter_map(|token| token.parse::<f32>().ok())
+                        .collect();
+                    match numbers[..] {
+                        [a] => Some((a, 0.0)),
+                        [a, b] => Some((a, b - a)),
+                        _ => None,
+                    }
+                })
+                .collect();
+            if arcs.is_empty() {
+                return facing_degrees_from_clock_hour(0.0);
+            }
+            let index = rng.next_below(arcs.len() as u32) as usize;
+            let (base, span) = arcs[index];
+            facing_degrees_from_clock_hour(base + rng.next_f32() * span)
+        }
+
+        for cell in ["12-1", "4-6", "1-12", "9", "12-1, 4-6", "3-3"] {
+            for seed in 1..200u32 {
+                let mut new_order = Lehmer::new(seed);
+                let mut old_order = Lehmer::new(seed);
+                let converted_first = resolve_direction(cell, &mut new_order);
+                let converted_last = resolve_in_raw_hours(cell, &mut old_order);
+                assert!(
+                    (converted_first - converted_last).abs() < 1.0e-3,
+                    "{cell:?} seed {seed}: converting first gave {converted_first}, converting \
+                     last gave {converted_last}"
+                );
+                assert_eq!(
+                    new_order, old_order,
+                    "{cell:?} seed {seed}: the two orders must consume the same draws"
+                );
+            }
+        }
     }
 
     #[test]
     fn parse_direction_arcs_reads_the_shipped_clock_face_shape() {
+        // `f(12) = -540`, `f(1) = -210`, `f(4) = -300`, `f(6) = -360`, `f(9) = -450`: the arcs are
+        // already stored degrees, and the spans are differences of converted endpoints.
         assert_eq!(
             parse_direction_arcs("12-1, 4-6"),
-            [(12.0, -11.0), (4.0, 2.0)]
+            [(-540.0, 330.0), (-300.0, -60.0)]
         );
-        assert_eq!(parse_direction_arcs("9"), [(9.0, 0.0)]);
+        assert_eq!(parse_direction_arcs("9"), [(-450.0, 0.0)]);
         assert!(parse_direction_arcs("").is_empty());
     }
 

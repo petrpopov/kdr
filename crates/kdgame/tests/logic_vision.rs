@@ -50,21 +50,23 @@ fn level_seed(level: &str) -> u32 {
     })
 }
 
-/// Thin wrapper over [`vision::spectator_for`] -- converts `PlacedCharacter::facing`'s own
-/// clock-hour unit (`logic::spawn_runtime`'s module doc) into a stored facing through the SAME
-/// public helper `level::scene`'s own spawn path uses (`logic::facing`, the one place that
-/// conversion is defined), then into radians, before handing off to the real, already-tested
-/// production function. It used to open-code `hour * 360/12` here, which is exactly the kind of
-/// second copy of a convention `docs/bugs/2026-08-04-walking-sideways.md` was caused by.
+/// Thin wrapper over [`vision::spectator_for`] -- takes `PlacedCharacter::facing_degrees` (already
+/// a STORED facing in degrees: the clock-hour conversion happens inside the `direction` tokenizer,
+/// `logic::spawn_runtime`'s module doc) straight into radians, exactly as `level::scene`'s own
+/// spawn path does, before handing off to the real, already-tested production function.
+///
+/// It used to open-code `hour * 360/12` here, and then to call
+/// `facing::facing_degrees_from_clock_hour` a second time on an already-converted value -- both are
+/// the same class of defect, a second copy of a convention, which is what
+/// `docs/bugs/2026-08-04-walking-sideways.md` was caused by.
 fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Spectator> {
     let eye_xy = [body.position[0], body.position[1]];
-    let facing_degrees = facing::facing_degrees_from_clock_hour(body.facing);
     vision::spectator_for(
         body.section,
         &body.person,
         people,
         eye_xy,
-        facing_degrees.to_radians(),
+        body.facing_degrees.to_radians(),
     )
 }
 

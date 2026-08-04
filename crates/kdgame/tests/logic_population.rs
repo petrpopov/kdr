@@ -426,7 +426,11 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 ///
 /// This is the corpus-level guard on the WIRING, not on the formula (`logic::facing`'s own unit
 /// tests pin the arithmetic): a spawn site that went back to open-coding `hour * 30` would emit
-/// `[30, 360]` instead and fail here on the first body of the first level. The range is checked
+/// `[30, 360]` instead and fail here on the first body of the first level, and a spawn site that
+/// forgot to convert AT ALL would emit `[1, 12]`. Every body here comes from a shipped
+/// `direction` cell — `GameScene::load` carries no incoming squad, so the "no direction data"
+/// sentinel (stored `0.0`, itself outside this range on purpose) is not among them; that branch is
+/// pinned in `logic::squad`'s own tests instead. The range is checked
 /// UNNORMALIZED on purpose -- the original never wraps this value either (`sub_449660`'s `fmod`
 /// happens later, at the setter), and normalizing first would let the old positive readings
 /// masquerade as valid ones since the two ranges overlap mod 360.

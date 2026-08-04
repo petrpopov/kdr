@@ -23,7 +23,6 @@ use crate::core::config::SystemConfig;
 use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
-use crate::logic::facing;
 use crate::logic::grid::Grid;
 use crate::logic::hex::SealedGrid;
 use crate::logic::hold;
@@ -428,8 +427,9 @@ pub struct PopulationPlacement {
     /// a per-mouse-move picker ([`crate::logic::pick::pick_ray`]) does not need `&Grid` just to
     /// build its body candidate list.
     pub position: [f32; 3],
-    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- the SAME
-    /// [`spawn_facing_degrees`] conversion the drawn instance carries, kept here too so
+    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- copied
+    /// verbatim from [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`], the same
+    /// already-converted angle the drawn instance carries, kept here too so
     /// [`GameScene::start_move_to_cursor`] can compute a body's turn-before-walking heading
     /// ([`crate::logic::movement::MovingBody::start`]) without re-deriving it from the raw
     /// clock-face reading a second time. In the stored convention throughout
@@ -3398,20 +3398,6 @@ struct PopulationAssembly {
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 
-/// A spawn table's `direction` clock hour turned into a stored `facing_degrees` --
-/// [`crate::logic::facing::facing_degrees_from_clock_hour`], i.e. `sub_54A140`'s own
-/// `-(h + 6) * 30`, kept here purely as the name this file's three spawn sites read by.
-///
-/// Until `docs/bugs/2026-08-04-walking-sideways.md` this file instead held a bare
-/// `CLOCK_HOUR_DEGREES = 360/12` constant and multiplied by it -- an M4.8 guess ("a 12-hour dial,
-/// so hour times 30") that the measured `1.0..=12.0` data range supported but nothing PROVED. The
-/// tokenizer has since been disassembled and it is not `h * 30`: the two differ by `60h + 180` and
-/// agree only at 3 and 9 o'clock. The conversion itself deliberately does NOT live in this file
-/// any more; see [`crate::logic::facing`] for the invariant and its evidence.
-fn spawn_facing_degrees(clock_hour: f32) -> f32 {
-    facing::facing_degrees_from_clock_hour(clock_hour)
-}
-
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
 /// at level load is unresolved (`Lehmer::new`'s own doc); this port picks a stable per-level seed
@@ -3449,10 +3435,13 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///
 /// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
-/// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
-/// (a clock-face reading, `1.0..=12.0` measured across every shipped `direction` cell in all 31
-/// levels -- see that field's own doc) turned into stored world degrees by
-/// [`spawn_facing_degrees`], i.e. `sub_54A140`'s own disassembled `-(h + 6) * 30`.
+/// (`PlacedCharacterInstance::facing_degrees`) is
+/// [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`] copied verbatim. **This file
+/// performs no facing conversion of its own any more.** The clock hour became a stored angle where
+/// the original converts it, inside the `direction` tokenizer
+/// (`crate::logic::spawn_runtime::parse_direction_arcs`, `sub_54A140`'s disassembled
+/// `-(h + 6) * 30`); converting here instead is what let a squad member's "no direction data"
+/// sentinel be re-read as twelve o'clock, see `docs/bugs/2026-08-04-walking-sideways.md`.
 ///
 /// # Squad carry-over (M4's last piece)
 ///
@@ -3643,7 +3632,7 @@ fn load_population(
             team: body.team.clone(),
             section: body.section,
             position: body.position,
-            facing_degrees: spawn_facing_degrees(body.facing),
+            facing_degrees: body.facing_degrees,
             sys_name: body.person.clone(),
             record: body.record,
             // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
@@ -3836,7 +3825,7 @@ fn load_population(
             walk_clip_pool: idle_pools.walk,
             turn_clip_pool: idle_pools.turn,
             position: placed.position,
-            facing_degrees: spawn_facing_degrees(placed.facing),
+            facing_degrees: placed.facing_degrees,
             rng_seed,
             held_kind,
         });
@@ -3962,7 +3951,7 @@ fn resolve_vehicle_body(
         walk_clip_pool: idle_pools.walk,
         turn_clip_pool: idle_pools.turn,
         position: placed.position,
-        facing_degrees: spawn_facing_degrees(placed.facing),
+        facing_degrees: placed.facing_degrees,
         rng_seed,
         held_kind: None,
     });
@@ -5452,6 +5441,70 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         real_level("h_house")
     }
 
+    /// **This file must apply NO facing conversion of its own.** A carried squad member has no
+    /// spawn row, so `logic::squad::land` gives it the "no direction in the data" sentinel --
+    /// `logic::facing`'s stored `0.0`, a body looking along `-Y`. If this file ever converts a
+    /// facing again (the shape it had until `docs/bugs/2026-08-04-walking-sideways.md`), that
+    /// `0.0` meets `facing_degrees_from_clock_hour`'s `hour == 0 -> 12` guard and arrives as
+    /// `-540` -- looking along `+Y`, 180 degrees wrong, on every level transition.
+    ///
+    /// `tests/logic_population.rs`'s corpus gate cannot see this: it only loads levels WITHOUT an
+    /// incoming squad, so every body it checks came from a real `direction` cell and a
+    /// conversion moved back downstream would still land its bodies in the legal `[-540, -210]`.
+    /// The squad path is the one that tells the two designs apart, which is why the check lives
+    /// here, on a real shipped level, going through the private arrival loader.
+    #[test]
+    fn a_carried_squad_member_arrives_on_the_stored_zero_facing_unconverted() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        // Form a real squad off one shipped level, then arrive on another with it in hand --
+        // exactly what `go_through_exit` does.
+        let source = GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load");
+        let squad = source.squad().clone();
+        assert!(
+            !squad.is_empty(),
+            "h_house must supply a player squad for this test to mean anything"
+        );
+        let arrived = GameScene::load_arriving(
+            assets,
+            "prison",
+            IncomingSquad {
+                squad,
+                landing_point: None,
+            },
+        )
+        .expect("prison must load with an incoming squad");
+
+        let landed: Vec<&PopulationPlacement> = arrived
+            .population_placements()
+            .iter()
+            .filter(|placement| placement.record == 0)
+            .collect();
+        assert!(
+            !landed.is_empty(),
+            "the carried squad must actually be among the arrival's placements (record 0 is \
+             `squad::land`'s own marker)"
+        );
+        for placement in landed {
+            assert_eq!(
+                placement.facing_degrees, 0.0,
+                "carried body {:?} arrived on facing_degrees {} -- this file converted a facing \
+                 that was already converted",
+                placement.sys_name, placement.facing_degrees
+            );
+            let looking = crate::logic::facing::forward(placement.facing_degrees.to_radians());
+            assert!(
+                (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
+                "carried body {:?} must look along -Y, got {looking:?}",
+                placement.sys_name
+            );
+        }
+    }
+
     #[test]
     fn a_slot_h_house_does_not_use_stays_on_h_house() {
         let Some(mut scene) = real_h_house() else {
@@ -5704,7 +5757,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             section: Section::Vehicles,
             hex: 0,
             position: [1.0, 2.0, 3.0],
-            facing: 3.0,
+            facing_degrees: -270.0,
             team: "army".to_owned(),
             label: "lbl".to_owned(),
             record: 7,

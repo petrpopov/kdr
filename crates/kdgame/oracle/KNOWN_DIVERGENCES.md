@@ -1347,11 +1347,17 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   reads as an ordinary world-space clock face once combined with the stored-facing invariant
   (`crate::logic::facing`, `sub_449660`/`sub_44F260`/`sub_5800B0`): 12 o'clock looks along `+Y`, 3
   along `+X`, and the hand sweeps clockwise. The conversion now lives in
-  `logic::facing::facing_degrees_from_clock_hour` and nowhere else. The one remaining, deliberate
-  difference is WHERE the `>12`/`==0` normalization runs — the original normalizes each token before
-  `sub_54B1D0` rolls inside an arc, this port converts after the roll; the mapping is affine so the
-  two agree exactly on every shipped endpoint (all 1377 are inside `1..=12`). The rest of this entry
-  is kept as the record of what the port believed before the tokenizer was disassembled:
+  `logic::facing::facing_degrees_from_clock_hour` and nowhere else, and it now runs where the
+  original runs it — **per token, inside `logic::spawn_runtime::parse_direction_arcs`**, before any
+  arc is assembled or rolled. There is NO remaining difference in placement. An interim revision did
+  convert after the roll (affine, so the angles agreed on every shipped endpoint — all 1377 are
+  inside `1..=12`), but that put the `>12`/`==0` guard downstream of the empty-cell sentinel, which
+  is itself a `0`, and turned "no direction data" into twelve o'clock: 180 degrees wrong on every
+  carried squad member (`logic::squad::land`, which is the only shipped caller that reaches the
+  sentinel — 0 of the 725 shipped spawn rows leave `direction` empty, measured in
+  `tests/logic_spawn.rs`). See `docs/bugs/2026-08-04-walking-sideways.md`'s own follow-up section.
+  The rest of this entry is kept as the record of what the port believed before the tokenizer was
+  disassembled:
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
   turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
   one anchored to a measured data range, not the self-contradicting argument this replaces.**

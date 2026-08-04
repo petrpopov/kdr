@@ -19,7 +19,11 @@
 //!
 //! What proves each half of that:
 //!
-//! * **`sub_449660`** -- the SINGLE setter of `Person+0x170`. It stores `fmod(angle, 2pi)` and hands
+//! * **`sub_449660`** -- the only routine in the original that COMPUTES a value for
+//!   `Person+0x170`. Two others touch the field and neither can introduce a convention: the reset
+//!   `sub_436830` writes a literal `0` into `+368` alongside its other field clears, and the copy
+//!   constructor `sub_442200` copies `*(a2 + 368)` verbatim along with every other member. Only
+//!   `sub_449660` turns an angle into what the field holds. It stores `fmod(angle, 2pi)` and hands
 //!   the very same scalar to `sub_4B6840`, which builds `m11=cos(a) m12=sin(a) m21=-sin(a)
 //!   m22=cos(a)` -- a PURE `RotZ(stored)`, with no `+-pi/2`, no axis swap and no stray minus. That
 //!   matrix goes straight to `SetTransform(D3DTRANSFORMSTATE_WORLD)` (`sub_443EA0` ->
@@ -36,6 +40,20 @@
 //!   against a world-space delta. [`forward`] is exactly that.
 //! * **`sub_54A140`** -- the spawn-table `direction` tokenizer, see
 //!   [`facing_degrees_from_clock_hour`].
+//!
+//! # "No direction in the data" is the stored facing `0.0`, and that is a real direction
+//!
+//! `sub_54B1D0`, the arc roller `sub_54A140` feeds, answers a `direction` cell that tokenized to
+//! no arc at all with a literal `if (*this == v6) return 0.0;` -- and by then the conversion has
+//! ALREADY happened, per token, upstream. `sub_436830` writes the same `0` when it resets a body.
+//! So "this body has no direction data" is stored `0.0` radians, i.e. a body **looking along
+//! `-Y`**; it is not an unset marker that anything downstream may reinterpret.
+//!
+//! This is why the clock-hour conversion below belongs at PARSE time and not after the roll: a raw
+//! hour of `0` would meet [`facing_degrees_from_clock_hour`]'s own `hour == 0 -> 12` guard, come
+//! out as twelve o'clock, and point the body along `+Y` -- exactly 180 degrees wrong, for every
+//! carried squad member on every level transition. See
+//! [`crate::logic::spawn_runtime::resolve_direction`] and [`crate::logic::squad::land`].
 //!
 //! In-place turning (`sub_4492B0`'s snap under 5 degrees, `sub_443A50`'s `4.18879 rad/s`
 //! interpolation) works entirely in this SAME stored convention and writes through `sub_449660`
@@ -64,10 +82,16 @@ const CLOCK_HOUR_OFFSET: f32 = 6.0;
 /// The stored facing (module doc) of a body heading along `delta` -- `atan2(dx, -dy)`, which is
 /// `atan2(dy, dx) + pi/2`, exactly what `sub_44F260` computes off two spline samples.
 ///
-/// `delta` is a world-space XY step (its length is irrelevant, only its direction). A zero `delta`
-/// yields `0.0` (`f32::atan2(0.0, -0.0)` is `pi`, actually -- so callers with a possibly-degenerate
-/// delta must check for it themselves and keep their previous facing; [`crate::logic::movement`]'s
-/// own `heading_towards` is the one caller that needs to and does).
+/// `delta` is a world-space XY step: only its direction matters, its length is ignored.
+///
+/// **A zero `delta` is not answerable and this function does not pretend otherwise.** `Vec2::ZERO`
+/// gives `atan2(0.0, -0.0)`, which is `pi` (measured, not reasoned about) -- a body pointing along
+/// `+X`, which is meaningless rather than merely arbitrary, and `Vec2::new(0.0, -0.0)` would give
+/// `0.0` instead. So the contract is: **a caller that can produce a degenerate delta must test for
+/// it BEFORE calling and keep the body's previous facing.** That is not a suggestion this module
+/// can enforce, so there is exactly one caller that can hit the case and it does exactly that --
+/// [`crate::logic::movement::MovingBody`]'s own `heading_towards`, which returns the current facing
+/// unchanged when the step is shorter than its epsilon.
 #[must_use]
 pub fn facing_from_heading(delta: Vec2) -> f32 {
     delta.x.atan2(-delta.y)
@@ -97,23 +121,47 @@ pub fn heading_of(facing: f32) -> f32 {
 /// *out = -((30 * (v4 + 6)) * 3.1415927 * 0.0055555557);   // 0.0055555557 == 1/180
 /// ```
 ///
-/// so `facing_degrees = -(h + 6) * 30`. Checked against the module doc's invariant, this is a
-/// perfectly ordinary clock face read in WORLD space: hour 12 stores `180` and therefore looks
-/// along `+Y`; hour 3 stores `90` and looks along `+X`; hour 6 looks along `-Y`; hour 9 along
-/// `-X`. Twelve o'clock is `+Y` and the hand sweeps clockwise.
+/// so `facing_degrees = -(h + 6) * 30`, returned RAW and unwrapped: hour 1 gives `-210`, hour 3
+/// gives `-270`, hour 12 gives `-540`. Nothing here folds those into `0..360`, and nothing needs
+/// to -- every consumer ends up handing the angle to `cos`/`sin` (or to `RotZ`), which do not care,
+/// the original does not wrap it here either (`sub_449660`'s `fmod` happens later, at the setter),
+/// and the unwrapped value is what a test can pin the literal arithmetic against.
+///
+/// Read modulo a full turn it is a perfectly ordinary clock face in WORLD space: `-540 == 180`
+/// looks along `+Y` (12 o'clock), `-270 == 90` along `+X` (3 o'clock), hour 6 along `-Y`, hour 9
+/// along `-X`. Twelve o'clock is `+Y` and the hand sweeps clockwise.
+///
+/// The original works in RADIANS here (it multiplies by `pi / 180` on the spot); this returns
+/// DEGREES, the unit every `facing_degrees` field downstream of it already carries.
 ///
 /// **This is not `h * 30`**, which is what this port used until
 /// `docs/bugs/2026-08-04-walking-sideways.md`: the two differ by `60h + 180`, a mirroring that
 /// agrees with the original only at `h == 3` and `h == 9`.
 ///
-/// One deliberate difference in WHERE the normalization happens: the original normalizes each
-/// hour as it tokenizes it, before `sub_54B1D0` builds arcs and rolls inside one, while this port
-/// keeps raw hours all the way through [`crate::logic::spawn_runtime::resolve_direction`] and
-/// converts here, after the roll. Because the mapping is affine in `h`, interpolating hours and
-/// then converting is identical to converting and then interpolating; the ONLY observable gap
-/// would be an arc endpoint outside `1..=12`, and every one of the 1377 `direction` endpoints in
-/// the 31 shipped `Scripts/Spawn/*.txt` files is inside it (measured). The `> 12` / `== 0`
-/// normalization is reproduced anyway, so a modded table cannot walk off into an unmapped angle.
+/// # Where this is called from matters as much as what it computes
+///
+/// The original converts each number as `sub_54A140` TOKENIZES it, before `sub_54B1D0` assembles
+/// arcs and rolls inside one — so by the time any "no direction in the data" branch can be taken,
+/// the value is already a stored angle (module doc's own sentinel section). This port does the
+/// same: [`crate::logic::spawn_runtime::parse_direction_arcs`] calls this function on every
+/// endpoint it reads, and the arc roll, the empty-cell sentinel and
+/// [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`] are all in stored degrees from
+/// there on. **Nothing may call this function on a value that already went through it.**
+///
+/// It was briefly done the other way round (raw hours all the way down, converted at the three
+/// `level::scene` spawn sites after the roll). Affine or not, that put the `hour == 0 -> 12` guard
+/// BELOW the empty-cell sentinel — which is itself a `0` — and read "no data" as twelve o'clock,
+/// 180 degrees wrong on every carried squad member. Converting per endpoint instead costs nothing:
+/// the mapping is affine in `h`, so rolling inside a converted arc yields the identical angle off
+/// an identical RNG stream (pinned by `spawn_runtime`'s own
+/// `converting_before_the_roll_matches_converting_after_it`).
+///
+/// The `> 12` / `== 0` guards below are the original's own, in its own order, applied per endpoint
+/// exactly as it applies them. No shipped table needs them: all 1377 `direction` endpoints in the
+/// 31 shipped `Scripts/Spawn/*.txt` files are inside `1..=12`, and none of the 725 data rows
+/// leaves the cell empty either (both measured, and gated by `tests/logic_spawn.rs`'s
+/// `every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve`). They exist so a
+/// modded table cannot walk off into an unmapped angle.
 #[must_use]
 pub fn facing_degrees_from_clock_hour(hour: f32) -> f32 {
     let mut hour = hour;
@@ -193,7 +241,12 @@ mod tests {
     }
 
     /// `sub_54A140`'s own two guards, in its own order. Not exercised by any shipped table (every
-    /// endpoint is `1..=12`) -- this pins the modded-table path.
+    /// one of the 1377 endpoints is `1..=12`, and no shipped row leaves the cell empty either --
+    /// `tests/logic_spawn.rs` gates both) -- this pins the modded-table path.
+    ///
+    /// Note what the `0 -> 12` guard means for a caller: hour `0` is NOT a way to say "no
+    /// direction". "No direction" is the stored facing `0.0` and never reaches this function at
+    /// all — see the module doc's own sentinel section.
     #[test]
     fn hours_above_twelve_wrap_and_zero_reads_as_twelve() {
         assert!(
@@ -260,17 +313,57 @@ mod tests {
         }
     }
 
-    /// `heading_of` is the scalar half of [`forward`] -- pinned separately so a consumer using the
-    /// angle rather than the vector cannot drift away from it.
+    /// `heading_of` is the scalar half of [`forward`], pinned against LITERAL headings rather than
+    /// against [`forward`] itself.
+    ///
+    /// It used to be checked as `same_angle(heading_of(f), forward(f).y.atan2(forward(f).x))`,
+    /// which is a tautology: [`forward`] is *defined* as `(cos, sin)` of `heading_of`, so the two
+    /// sides come from one expression and agree no matter what that expression is. Mutating
+    /// `heading_of` to `facing + FRAC_PI_2` left that version green. These literals do not: a
+    /// stored facing of `0` looks along `-Y`, whose heading is `-90` degrees, and a sign flip
+    /// lands on `+90` instead.
     #[test]
-    fn heading_of_is_the_angle_forward_points_along() {
-        for degrees in [-180.0f32, -37.0, 0.0, 15.0, 90.0, 271.0] {
-            let facing = degrees.to_radians();
-            let direction = forward(facing);
+    fn heading_of_is_a_quarter_turn_behind_the_stored_facing() {
+        for (facing_degrees, heading_degrees) in [
+            (0.0f32, -90.0f32),
+            (90.0, 0.0),
+            (180.0, 90.0),
+            (270.0, 180.0),
+            (-540.0, 90.0),
+            (-210.0, -300.0),
+        ] {
+            let facing = facing_degrees.to_radians();
             assert!(
-                same_angle(heading_of(facing), direction.y.atan2(direction.x)),
-                "heading_of and forward disagree at {degrees} deg"
+                same_angle(heading_of(facing), heading_degrees.to_radians()),
+                "stored {facing_degrees} deg must have heading {heading_degrees} deg, got {} deg",
+                heading_of(facing).to_degrees()
+            );
+            // ... and `forward` really is `(cos, sin)` of that literal heading, so the two halves
+            // of the convention cannot drift apart without one of these two assertions firing.
+            let expected = Vec2::new(
+                heading_degrees.to_radians().cos(),
+                heading_degrees.to_radians().sin(),
+            );
+            assert!(
+                (forward(facing) - expected).length() < 1.0e-5,
+                "stored {facing_degrees} deg must look along {expected:?}, got {:?}",
+                forward(facing)
             );
         }
+    }
+
+    /// The "no direction in the data" sentinel, at the level of this module's own contract: the
+    /// stored facing `0.0` looks along `-Y`, and is a genuine direction rather than an unset
+    /// marker. `crate::logic::spawn_runtime` and `crate::logic::squad` both depend on this exact
+    /// value; the module doc's sentinel section says why.
+    #[test]
+    fn the_stored_zero_facing_looks_along_minus_y() {
+        assert_forward(0.0, Vec2::new(0.0, -1.0), "the no-data sentinel");
+        assert!(
+            (facing_degrees_from_clock_hour(0.0) - 0.0).abs() > 1.0,
+            "a raw clock hour of 0 is NOT the sentinel -- it reads as twelve o'clock ({}), which \
+             is exactly the 180-degree confusion this module exists to prevent",
+            facing_degrees_from_clock_hour(0.0)
+        );
     }
 }

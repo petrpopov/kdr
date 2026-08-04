@@ -522,8 +522,9 @@ pub struct PlacedCharacterInstance {
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
     /// ([`crate::logic::facing`]'s own invariant, `sub_449660`: the world matrix is literally
-    /// `RotZ(stored)`, which is what this field feeds), already converted from the shipped
-    /// `direction` cell's clock hour by `crate::level::scene`'s own `spawn_facing_degrees`
+    /// `RotZ(stored)`, which is what this field feeds), copied verbatim from
+    /// `crate::logic::spawn_runtime::PlacedCharacter::facing_degrees` -- the shipped `direction`
+    /// cell's clock hour was converted back at TOKENIZE time, where the original converts it
     /// (`sub_54A140`'s `-(h + 6) * 30`, disassembled -- NOT the "hour times 30" this port assumed
     /// until `docs/bugs/2026-08-04-walking-sideways.md`). The direction the body LOOKS is
     /// [`crate::logic::facing::forward`] of this angle, a quarter turn away from it; nothing that

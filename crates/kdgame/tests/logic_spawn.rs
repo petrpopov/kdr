@@ -123,6 +123,68 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
     assert_eq!(people + vehicles + traders, 725);
 }
 
+/// What the shipped `direction` column actually contains, measured rather than assumed — the
+/// evidence behind `logic::spawn_runtime::resolve_direction`'s "no shipped table reaches the
+/// empty-cell sentinel" and `logic::facing::facing_degrees_from_clock_hour`'s "no shipped endpoint
+/// needs the `> 12` / `== 0` guards".
+///
+/// **Zero of the 725 shipped entries leave `direction` empty.** A raw `grep` for a blank sixth
+/// column suggests otherwise — `service.txt` alone has 18 lines whose every cell is empty — but
+/// those are the all-blank filler rows the file pads its tail with, which `logic::table::Table`'s
+/// own "an all-blank record is a separator" rule drops before a `SpawnEntry` ever exists. This
+/// test counts ENTRIES, which is the only population that can reach `resolve_direction` at all.
+///
+/// That does NOT make the sentinel dead code: `logic::squad::land` takes exactly that branch for
+/// every carried squad member, which is why the branch has to produce a finished stored facing
+/// (`0.0`, looking along `-Y`) rather than a raw clock hour.
+#[test]
+fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
+    let Some(assets) = assets() else { return };
+    let tables = spawn_tables(&assets);
+    assert_eq!(tables.len(), SHIPPED_SPAWN_TABLES);
+
+    let mut entries = 0usize;
+    let mut empty_cells: Vec<String> = Vec::new();
+    let mut endpoints = 0usize;
+    for (level, table) in &tables {
+        for entry in &table.entries {
+            entries += 1;
+            let cell = entry.direction.trim();
+            if cell.is_empty() {
+                empty_cells.push(format!("{level} record {}", entry.record));
+                continue;
+            }
+            for group in cell.split(',') {
+                for token in group
+                    .split(|character: char| !(character.is_ascii_digit() || character == '.'))
+                    .filter(|token| !token.is_empty())
+                {
+                    let hour: f32 = token.parse().unwrap_or_else(|_| {
+                        panic!("{level} record {}: {token:?} is not a number", entry.record)
+                    });
+                    assert!(
+                        (1.0..=12.0).contains(&hour),
+                        "{level} record {}: clock hour {hour} outside 1..=12 -- the `> 12` / \
+                         `== 0` guards would now be load-bearing on shipped data",
+                        entry.record
+                    );
+                    endpoints += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(entries, 725, "the corpus's own entry count");
+    assert!(
+        empty_cells.is_empty(),
+        "no shipped entry may leave `direction` empty, found {}: {empty_cells:?}",
+        empty_cells.len()
+    );
+    assert_eq!(
+        endpoints, 1377,
+        "the measured number of clock-face endpoints across all 31 tables"
+    );
+}
+
 #[test]
 fn ai_txt_parses_with_no_duplicate_labels() {
     let Some(assets) = assets() else { return };

@@ -73,7 +73,8 @@ doc-комментарием-инвариантом и ссылками на в�
 | место | было | стало |
 |---|---|---|
 | `logic/movement.rs::heading_towards` | голый `delta.y.atan2(delta.x)` | `facing::facing_from_heading` |
-| `level/scene.rs` (3 сайта спавна) | `placed.facing * CLOCK_HOUR_DEGREES` (`h·30`) | `spawn_facing_degrees` → `facing::facing_degrees_from_clock_hour` |
+| `logic/spawn_runtime.rs::parse_direction_arcs` | сырые часы циферблата | `facing::facing_degrees_from_clock_hour` на каждом конце дуги, как в `sub_54A140` |
+| `level/scene.rs` (3 сайта спавна) | `placed.facing * CLOCK_HOUR_DEGREES` (`h·30`) | берёт `placed.facing_degrees` как есть — **этот файл больше не конвертирует ничего** |
 | `logic/vision.rs::Spectator::new` | `cos(facing)`, `sin(facing)` — сдвиг `−π/2` снят намеренно | `facing::forward(facing)`, литеральный `−π/2` вернулся |
 
 Не менялись (проверены, они и так реализуют `RotZ(stored)` оригинала):
@@ -96,7 +97,7 @@ doc-комментарием-инвариантом и ссылками на в�
 
 ## Регрессия закрыта тестами
 
-* `logic::facing` — 7 юнит-тестов: циферблат по четырём четвертям, литеральная арифметика
+* `logic::facing` — 8 юнит-тестов: циферблат по четырём четвертям, литеральная арифметика
   `−(h+6)·30`, нормализация `>12`/`==0`, `heading + 90°` по всем четырём осям, round-trip
   `forward`↔`facing_from_heading`.
 * `logic::movement::tests::a_walking_body_stores_its_heading_plus_a_quarter_turn` — тело, идущее в
@@ -106,3 +107,40 @@ doc-комментарием-инвариантом и ссылками на в�
 * `tests/logic_population.rs::every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit`
   — корпусный гейт на проводку: 943 тела на всех картах, все `facing_degrees` в `[-540, -210]`,
   12 различных 30-градусных секторов.
+
+## Довесок: сентинел «направления в данных нет» (найден ревью того же коммита)
+
+Первая правка перенесла **конвертацию часа вниз по потоку** — сырые часы жили до `level/scene.rs`
+и конвертировались уже после броска дуги. Арифметически это безопасно (отображение `f(h) = −30h −
+180` аффинно, бросок по конвертированной дуге даёт тот же угол при том же потоке ГПСЧ), но
+геометрически — нет: под конвертацией оказался **сентинел**.
+
+В оригинале `sub_54B1D0` на пустой ячейке возвращает `if (*this == v6) return 0.0;` — и это
+**готовый stored-угол**, потому что конвертация уже случилась выше, в токенайзере `sub_54A140`, на
+каждом токене. То же `0` пишет в поле сброс тела `sub_436830`. Иначе говоря, «данных нет» = stored
+`0.0` = взгляд `−Y`, обычное направление, а не метка «не задано».
+
+Порт же нёс `0.0` как СЫРОЙ час, и на выходе его ловил собственный гард `h == 0 → 12` — «нет
+данных» читалось как «12 часов», ровно 180° мимо. По шипнутым таблицам это не проявлялось (все 725
+строк имеют непустую `direction`, замерено), но через эту ветку проходит **каждый боец отряда
+игрока**: у переносимого отряда нет спавн-строки вообще, и `logic::squad::land` ставит именно
+сентинел. То есть весь отряд смотрел в `+Y` вместо `−Y` на каждом переходе между картами.
+
+Исправлено переносом конвертации туда же, где она в оригинале — в разбор токена
+(`logic::spawn_runtime::parse_direction_arcs`). `resolve_direction`, дуги, сентинел и
+`PlacedCharacter::facing_degrees` (поле переименовано из `facing`) — всё в stored-градусах;
+`level/scene.rs` конвертацию потерял вместе с `spawn_facing_degrees`.
+
+Тесты довеска:
+
+* `logic::spawn_runtime::tests::an_empty_direction_cell_is_the_stored_zero_facing_and_consumes_no_draw`;
+* `logic::spawn_runtime::tests::converting_before_the_roll_matches_converting_after_it` — регрессия
+  именно на аффинность: два порядка конвертации дают тот же угол и тот же расход ГПСЧ;
+* `logic::squad::tests::a_landed_body_looks_the_same_way_as_a_body_with_no_direction_data`;
+* `level::scene::tests::a_carried_squad_member_arrives_on_the_stored_zero_facing_unconverted` —
+  единственный тест, который отличает «конвертировать при разборе» от «конвертировать в scene»:
+  корпусный гейт `logic_population` этого не видит, потому что грузит карты БЕЗ входящего отряда;
+* `tests/logic_spawn.rs::every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve`
+  — замер вместо утверждения: 725 строк, **0 пустых** ячеек `direction`, 1377 концов дуг, все в
+  `1..=12`. (Сырой grep даёт «18 пустых» в `service.txt` — это хвост из 18 полностью пустых строк,
+  которые `logic::table::Table` отбрасывает как разделители, до появления `SpawnEntry`.)

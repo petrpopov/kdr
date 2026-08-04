@@ -1004,7 +1004,7 @@ mod tests {
             section: super::super::spawn::Section::People,
             hex: 0,
             position: [0.0; 3],
-            facing: 0.0,
+            facing_degrees: 0.0,
             team: "player".to_owned(),
             label: String::new(),
             record: 1,
