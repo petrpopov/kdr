@@ -28,6 +28,7 @@ use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
+use crate::logic::movepoints;
 use crate::logic::path::PassField;
 use crate::logic::people::PeopleTables;
 use crate::logic::pick::{self, BodyCandidate, Pick};
@@ -36,6 +37,7 @@ use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
+use crate::logic::unit_inv;
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
@@ -373,16 +375,33 @@ pub struct PopulationPlacement {
     /// [`crate::logic::spawn_runtime::PlacedCharacter::record`] -- the 1-based spawn-table record
     /// number this body came from (several bodies from a `quantity > 1` entry share one).
     pub record: usize,
+    /// M5.5a: this body's movement-point facts (`logic::movepoints::character_movement`), computed
+    /// ONCE at load time from its `people.txt` stats and carried items -- `None` for
+    /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
+    /// apply to `people.txt` bodies only -- [`crate::logic::movepoints::character_movement`]'s own
+    /// doc), or when `Scripts/pol/unit_inv.txt` itself failed to load (diagnosed separately, see
+    /// [`load_population`]'s own `unit_inv` handling). A LOAD-TIME SNAPSHOT, not a live per-turn
+    /// balance -- no animation-driven stance/gait state exists before M5.5b, so this is always
+    /// computed at the original's own resting default (`Stance::SimpleStand` + `Gait::Walk`); see
+    /// `crate::logic::movepoints`'s own module doc for what that means for a future session
+    /// wiring up live movement.
+    pub movement: Option<crate::logic::movepoints::CharacterMovement>,
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
 /// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
 /// one of these inputs actually changes, not on every render call while the overlay is visible.
-/// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 adds a
-/// cursor-driven route target, M5.5 replaces [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] with a real
-/// move budget that can change turn to turn -- both are meant to become a new field HERE, so a
-/// cache-invalidation gap is a compile-time "field added, key comparison already covers it" fact
-/// rather than a call site someone has to remember to update.
+/// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
+/// cursor-driven route target this way.
+///
+/// **No separate `limit` field for M5.5a's real move budget.** `MP` is not yet a LIVE, spendable
+/// balance in this port (`crate::logic::movepoints`'s own module doc: no hex has been walked yet,
+/// no MP has been spent) -- [`GameScene::overlay_anchor_movement`]'s
+/// [`crate::logic::movepoints::CharacterMovement::turn_start_mp`]/`mp_per_hex` are themselves
+/// already a pure function of [`GameScene::overlay_anchor_hex`] alone (computed once, at level
+/// load, in [`PopulationPlacement::movement`]), so `anchor` already invalidates the budget whenever
+/// it could change. A `limit` field becomes necessary again the moment M5.5b starts spending MP
+/// turn to turn -- flagged here so that connection is not rediscovered from scratch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GridOverlayKey {
     /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
@@ -395,8 +414,6 @@ struct GridOverlayKey {
     /// [`GameScene::grid_overlay_layers`] falls back to its pre-M5.4 farthest-reachable-hex
     /// preview.
     cursor: Option<usize>,
-    // TODO(M5.5): `limit: u32` once a real per-turn move budget replaces the fixed
-    // `GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES` this module still uses for `front`.
 }
 
 /// M5.4: the part of [`GameScene::grid_overlay_layers`]'s work that depends ONLY on
@@ -428,13 +445,14 @@ struct AnchoredOverlay {
     joint: Vec<[f32; 3]>,
 }
 
-/// M5.3: a fixed placeholder move budget for the debug `front_grid`/`path_grid` layers, in hexes.
-///
-/// `TODO(M5.5)`: replace with the real per-turn move budget once movement points exist --
-/// `MP / MP_per_hex`, per `crate::logic::path`'s own module doc (the flood itself is never
-/// bounded; only this LIMIT, fed to [`PassField::border`], decides how far the zone-of-reach edge
-/// extends). Chosen purely to make `front_grid` visible on a typical level without covering the
-/// whole map -- not a measured value.
+/// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
+/// used only when there is no real [`crate::logic::movepoints::CharacterMovement`] to compute one
+/// from (`Self::overlay_anchor_movement`'s own doc: no `unit_inv.txt`, or an anchor that is not a
+/// `people.txt` body). M5.5a replaced the UNCONDITIONAL use this constant used to get with the real
+/// `MP / mp_per_hex` budget (`crate::logic::movepoints::hex_budget`) whenever the anchor body's
+/// movement snapshot is available -- see [`GameScene::grid_overlay_layers`]'s own call site. Chosen
+/// purely to make `front_grid` visible on a typical level without covering the whole map when the
+/// real number cannot be had -- not a measured value.
 const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
 
 /// M5.4: [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
@@ -1237,6 +1255,21 @@ impl GameScene {
         self.selected_hex().or_else(|| self.squad_anchor_hex())
     }
 
+    /// M5.5a: [`Self::overlay_anchor_hex`]'s OWN [`PopulationPlacement::movement`] snapshot --
+    /// `None` whenever there is no anchor at all, OR whichever body stands on it never got one
+    /// (`PopulationPlacement::movement`'s own doc: no `unit_inv.txt`, or a `tech.txt`/trader
+    /// anchor). [`Self::grid_overlay_layers`] and [`Self::cursor_route_cost`] both read this,
+    /// rather than each re-deriving "who occupies the anchor hex" its own way.
+    #[must_use]
+    fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
+        let hex = self.overlay_anchor_hex()?;
+        let occupancy = self.occupancy_by_hex();
+        let index = occupancy.get(hex).copied().flatten()?;
+        self.population_placements
+            .get(index as usize)
+            .and_then(|placement| placement.movement.as_ref())
+    }
+
     /// The currently [`Self::selected`] body's hex, or `None` when nothing is selected (or the
     /// index has somehow gone stale -- it cannot in practice, [`Self::population_placements`]
     /// never shrinks after load, but this stays a lookup rather than an assumption regardless).
@@ -1381,12 +1414,23 @@ impl GameScene {
         if self.anchored_overlay.as_ref().map(|cached| cached.anchor) != Some(anchor_hex) {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
+            // M5.5a: the real `MP / mp_per_hex` budget (`movepoints::hex_budget`) for whichever
+            // body occupies the anchor hex, falling back to the old fixed placeholder
+            // (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is none -- no
+            // `unit_inv.txt`, or the anchor is a `tech.txt`/trader body M5.5a's movement formula
+            // does not cover. Reads `occupancy` (already built above for `occupant_lookup`) rather
+            // than `Self::overlay_anchor_movement` here, so a cache-miss pays for exactly one
+            // `occupancy_by_hex` allocation, not two.
+            let budget_hexes = occupancy
+                .get(anchor_hex)
+                .copied()
+                .flatten()
+                .and_then(|index| self.population_placements.get(index as usize))
+                .and_then(|placement| placement.movement.as_ref())
+                .map(|movement| movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex))
+                .unwrap_or(GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES);
             let front = field
-                .border(
-                    sealed,
-                    GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES,
-                    occupant_lookup(&occupancy),
-                )
+                .border(sealed, budget_hexes, occupant_lookup(&occupancy))
                 .into_iter()
                 .map(|index| grid.hexes[index].center)
                 .collect();
@@ -1434,6 +1478,43 @@ impl GameScene {
             joint: anchored.joint.clone(),
             land: Vec::new(),
         }
+    }
+
+    /// M5.5a: the movement-point PRICE (or shortfall) of the route [`Self::grid_overlay_layers`]'s
+    /// `path` layer currently previews -- `logic::movepoints::route_cost`, priced against
+    /// [`Self::overlay_anchor_movement`]'s own `mp_per_hex`/`turn_start_mp`/`overloaded` snapshot
+    /// and the CACHED [`PassField`]'s hop count to [`Self::cursor_target_hex`] (the same field
+    /// [`Self::grid_overlay_layers`] itself descends for `path` -- this does not recompute it).
+    ///
+    /// `current_mp` is [`crate::logic::movepoints::CharacterMovement::turn_start_mp`] itself, not a
+    /// live remaining balance: this port does not yet spend MP as a body walks (M5.5b), so "how
+    /// much MP is left" and "how much MP did this turn start with" are the same question today --
+    /// see `crate::logic::movepoints`'s own module doc.
+    ///
+    /// `None` when there is no overlay anchor at all, the anchor body has no movement snapshot
+    /// (`Self::overlay_anchor_movement`'s own doc), [`Self::grid_overlay_layers`] has not been
+    /// called yet this anchor (no [`Self::anchored_overlay`] to read a hop count off), or the
+    /// cursor is not currently over a hex this field can reach at all.
+    ///
+    /// **MP accounting is passed as `true` unconditionally** -- `sub_5C3800`'s own toggle is not
+    /// recovered (`logic::movepoints::route_cost`'s own doc); this is this port's own default,
+    /// same as [`crate::logic::path::PassField::accessible`]'s `global` parameter's own convention
+    /// for the same unresolved flag family.
+    #[must_use]
+    pub fn cursor_route_cost(&self) -> Option<i32> {
+        let movement = self.overlay_anchor_movement()?;
+        let anchored = self.anchored_overlay.as_ref()?;
+        let target = self
+            .cursor_target_hex()
+            .filter(|&hex| anchored.field.distance(hex).is_some())?;
+        let hexes = anchored.field.distance(target)?;
+        Some(movepoints::route_cost(
+            hexes,
+            movement.mp_per_hex,
+            movement.turn_start_mp,
+            true,
+            movement.overloaded,
+        ))
     }
 
     /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] via [`Self::update_cursor_pick`], but
@@ -1639,6 +1720,17 @@ impl GameScene {
     /// `Tab`/`Shift+N` cycle through a squad, or a capture that selects many bodies in a loop,
     /// would otherwise spam one line per selection during perfectly ordinary play, not just the
     /// deliberate investigation this line exists for.
+    ///
+    /// M5.5a additionally appends this body's OWN [`PopulationPlacement::movement`] snapshot
+    /// (`mp_per_hex`/`turn_start_mp`/carried weight/overload) to the same line, per the task
+    /// brief's "вывести в ту же диагностику, что уже печатает выделение" instruction. The route
+    /// COST to whatever the cursor currently targets is deliberately NOT included here: selecting a
+    /// body only moves [`Self::overlay_anchor_hex`] as of THIS call, and [`Self::anchored_overlay`]
+    /// is only refreshed by the NEXT [`Self::grid_overlay_layers`] call (typically the following
+    /// `render`) -- printing [`Self::cursor_route_cost`] from inside `select` itself would read the
+    /// STALE, previous anchor's cached field almost every time. [`Self::cursor_route_cost`] stays
+    /// its own public method precisely so a caller that already knows it ran `grid_overlay_layers`
+    /// this frame (a future HUD, M5.5b) can read a fresh number instead.
     fn select(&mut self, index: usize) {
         self.selected = Some(index);
         if !self.selection_diagnostics {
@@ -1650,9 +1742,22 @@ impl GameScene {
         let neighbor = self
             .nearest_neighbor_distance(index)
             .map_or_else(|| "n/a".to_owned(), |distance| format!("{distance:.3}"));
+        let movement = placement.movement.as_ref().map_or_else(
+            || "n/a".to_owned(),
+            |movement| {
+                format!(
+                    "mp_per_hex={} turn_start_mp={} weight={:.1}/{:.1} overloaded={}",
+                    movement.mp_per_hex,
+                    movement.turn_start_mp,
+                    movement.carried_weight,
+                    movement.max_weight,
+                    movement.overloaded
+                )
+            },
+        );
         eprintln!(
             "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
-             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor}",
+             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}]",
             self.level_name,
             placement.sys_name,
             placement.record,
@@ -2864,6 +2969,19 @@ fn load_population(
             ItemSets::default()
         }
     };
+    // M5.5a: `Scripts/pol/unit_inv.txt` -- its own file shape, outside `Scripts/Logic/`
+    // (`logic::unit_inv`'s own module doc). Missing/unparseable is diagnosed the same way as the
+    // tables above rather than failing the level; every placement's `movement` then reads `None`
+    // (`PopulationPlacement::movement`'s own doc).
+    let unit_inv = match unit_inv::load(assets) {
+        Ok(load) => Some(load.inv),
+        Err(error) => {
+            diagnostics.insert(format!(
+                "population: unit_inv.txt unreadable ({error}); movement points unavailable"
+            ));
+            None
+        }
+    };
 
     let mut rng = Lehmer::new(level_population_seed(level_name));
     // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
@@ -2921,6 +3039,26 @@ fn load_population(
             position: body.position,
             sys_name: body.person.clone(),
             record: body.record,
+            // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
+            // `character_movement`'s own `people.people.get` lookup) whenever `body.person` is a
+            // `tech.txt`/trader name rather than a `people.txt` one -- see
+            // `PopulationPlacement::movement`'s own doc.
+            movement: unit_inv.as_ref().and_then(|inv| {
+                movepoints::character_movement(
+                    body,
+                    &people,
+                    &item_tables,
+                    inv,
+                    // No live per-turn stance/gait state exists yet (M5.5b) -- the original's own
+                    // resting default, per `PopulationPlacement::movement`'s own doc.
+                    movepoints::Stance::SimpleStand,
+                    movepoints::Gait::Walk,
+                    // TODO(M5.5): strength bonus from implants/traits -- not modeled in this port
+                    // yet (`movepoints::turn_start_mp`'s own doc on why this stays a visible `0`
+                    // at the call site rather than hardcoded inside the module).
+                    0,
+                )
+            }),
         })
         .collect();
 
@@ -5273,6 +5411,108 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             default_layers.path.last().copied(),
             "clearing the cursor must restore the farthest-hex fallback"
         );
+    }
+
+    /// M5.5a: `front_grid`'s hex budget must come from the anchor body's real
+    /// [`crate::logic::movepoints::hex_budget`], not the fixed
+    /// [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] placeholder every earlier milestone used
+    /// unconditionally.
+    #[test]
+    fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placeholder() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let movement = scene
+            .overlay_anchor_movement()
+            .cloned()
+            .expect("h_house's squad anchor must resolve a movement snapshot");
+        let expected_budget = movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex);
+        eprintln!(
+            "h_house squad anchor: mp_per_hex={} turn_start_mp={} -> budget={expected_budget} hexes \
+             (old fixed placeholder was {GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES})",
+            movement.mp_per_hex, movement.turn_start_mp
+        );
+        assert_ne!(
+            expected_budget, GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES,
+            "sanity: h_house's real budget must differ from the old fixed placeholder, or this \
+             test cannot tell the two apart"
+        );
+
+        let layers = scene.grid_overlay_layers();
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let anchored = scene
+            .anchored_overlay
+            .as_ref()
+            .expect("anchor set after grid_overlay_layers");
+        for &center in &layers.front {
+            let hex = grid
+                .world_to_hex(center[0], center[1])
+                .expect("a front hex centre must resolve back to a real hex");
+            let distance = anchored
+                .field
+                .distance(hex)
+                .expect("a front hex must be reachable by the same field it was built from");
+            assert!(
+                distance <= expected_budget,
+                "front hex at distance {distance} exceeds the real budget {expected_budget}"
+            );
+        }
+    }
+
+    /// M5.5a: [`GameScene::cursor_route_cost`] must agree with
+    /// [`crate::logic::movepoints::route_cost`] computed by hand from the same anchor movement
+    /// snapshot and the same cached [`PassField`]'s own hop count.
+    #[test]
+    fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let default_layers = scene.grid_overlay_layers();
+        assert!(
+            default_layers.path.len() >= 2,
+            "h_house's squad anchor must reach at least one hex away"
+        );
+        let target_center = default_layers.path[1];
+        let target_hex = grid
+            .world_to_hex(target_center[0], target_center[1])
+            .expect("a path centre must resolve back to a real hex");
+
+        scene.debug_set_cursor_hex(Some(target_hex));
+        let _ = scene.grid_overlay_layers();
+
+        let movement = scene
+            .overlay_anchor_movement()
+            .cloned()
+            .expect("h_house's squad anchor must resolve a movement snapshot");
+        let anchored = scene
+            .anchored_overlay
+            .as_ref()
+            .expect("anchor set after grid_overlay_layers");
+        let hexes = anchored
+            .field
+            .distance(target_hex)
+            .expect("the cursor's own hex must be reachable");
+        let expected = movepoints::route_cost(
+            hexes,
+            movement.mp_per_hex,
+            movement.turn_start_mp,
+            true,
+            movement.overloaded,
+        );
+
+        assert_eq!(scene.cursor_route_cost(), Some(expected));
+    }
+
+    /// M5.5a: with no cursor target at all, there is no route to price.
+    #[test]
+    fn cursor_route_cost_is_none_with_no_cursor_target() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let _ = scene.grid_overlay_layers();
+        scene.debug_set_cursor_hex(None);
+        assert_eq!(scene.cursor_route_cost(), None);
     }
 
     /// M5.4 review fix #4: `Tab` selects the first squad member from nothing, and a single-member

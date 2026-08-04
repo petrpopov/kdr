@@ -1911,3 +1911,68 @@ open (not planned to be revisited unless a future milestone specifically needs t
   `KeyT` toggles the tactical cursor mode itself (mouse free + picking) against the pre-M5.4
   free-look inspection mode (mouse captured on any click) -- neither binding exists in the
   original, which has no such mode switch at all (the mouse is always the tactical cursor).
+
+## M5.5a — movement-point arithmetic (`logic::unit_inv`, `logic::movepoints`, `level::scene`)
+
+Pure MP arithmetic (per-hex cost, turn-start MP, route pricing, turn/stance-change cost) reproduced
+from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`/`sub_5165F0`/
+`sub_572470`. No body actually walks a path or spends MP live yet -- that is M5.5b.
+
+- **The task brief's own `turn_cost` worked examples do not match its own stated formula, and this
+  port follows the FORMULA, not the examples.** The brief states the threshold as `pi/360`
+  (confirmed independently: `turn_angle_for_1mp = 90.0`, so `90 * pi/360 = pi/4`, 45 degrees) and
+  gives the worked example "90 -> 1", but `ceil(90 / 45) = 2`, not `1` -- and "180 -> 2" contradicts
+  the SAME brief's own separate claim two paragraphs earlier that "Максимум на разворот 180° — 4
+  MP". Re-derived directly from the stated formula (`logic::movepoints::turn_cost`'s own doc has
+  the full derivation): `45 -> 1`, `90 -> 2`, `91 -> 3`, `180 -> 4` (matching the brief's OWN
+  180-degree/4-MP claim), a full circle costs `8` MP total across two chained 180-degree calls (not
+  from one call spanning 360 degrees, which folds to `delta == 0`, cost `0`, by the formula's own
+  "shorter side of the circle" rule). `tests::turn_cost_threshold_is_pi_over_four_not_pi_over_two`
+  in `movepoints.rs` pins the corrected numbers and also demonstrates the specific `pi/180` mix-up
+  that would produce the brief's wrong "90 -> 1".
+- **The crouch/run statement order in `mp_per_hex` is UNOBSERVABLE on the shipped
+  `hex_cost_crouch_factor = 2.0`.** Multiplying by an exact IEEE-754 power of two is lossless, so
+  `(cost * 2.0) / run` and `(cost / run) * 2.0` are bit-identical for every dexterity value tried
+  (a full `0..300` sweep, and a separate 200,000-sample randomized sweep of arbitrary crouch/run
+  factors) -- real data cannot distinguish the two orders. The source still codes the spec's
+  literal order (crouch first, run second, `mp_per_hex`'s own doc); a dedicated test with a
+  SYNTHETIC, non-shipped `UnitInv` (chosen so the order genuinely is observable) proves the
+  implementation really is crouch-then-run, not merely numerically compatible with either order.
+- **`strength_bonus` (implants/traits, the original's `+0x54`) is always `0` at every current call
+  site.** This port has no implant/trait system; `movepoints::turn_start_mp` takes the bonus as an
+  explicit parameter rather than hardcoding it, and `level::scene::load_population`'s one call site
+  passes `0` with its own `TODO(M5.5)` comment, per the task brief's own "не зашивай ноль молча".
+- **`sub_5C3800`'s "is MP accounting on at all" global toggle is not recovered.**
+  `movepoints::route_cost` takes it as a plain `bool` parameter (the same convention
+  `logic::path::PassField::accessible`'s own `global` parameter already uses for the SAME
+  unresolved flag family); every current caller (`GameScene::cursor_route_cost`) passes `true`.
+- **Movement facts are a LOAD-TIME SNAPSHOT, always at `Stance::SimpleStand` + `Gait::Walk`, never
+  a live per-turn balance.** No animation-driven stance/gait state exists before M5.5b, and no hex
+  walked yet subtracts from `turn_start_mp` (`UpdateMPDrv`'s "subtract per stepped hex" is entirely
+  M5.5b's job) -- `PopulationPlacement::movement` is computed exactly once, at level load, and never
+  updated afterward. `GameScene::cursor_route_cost`'s `current_mp` is therefore
+  `turn_start_mp` itself, not a live remaining balance -- today those are the same number.
+- **`tech.txt` bodies (`Section::Vehicles`) and traders never get a `movepoints::CharacterMovement`
+  at all.** `unit_inv.txt`'s formulas are shown (task brief's own worked examples) to apply to
+  `people.txt` stats only; `tech.txt` carries its own separate `movepoints` column
+  (`logic::people::TechInfo::movepoints`) that nothing in this milestone's brief describes how to
+  spend. `movepoints::character_movement` structurally returns `None` for a `character.person` that
+  does not resolve in `people.people` -- correct for vehicles/traders, not merely an oversight.
+- **Carried weight only counts items resolvable against `weapons`/`armors`/`equipment`/
+  `grenades.txt`.** `ammunition.txt` has no `weight` column at all (`logic::items`'s own module
+  doc), and a `PlacedCharacter::items` name that resolves to no table at all (a key, a raw
+  `sys_name` typo) is likewise unweighable -- both are reported in
+  `CharacterMovement::unweighed_items` rather than silently treated as zero weight, per the task
+  brief's "не выдумывай, посчитай, что доступно, и явно доложи, чего не хватает". The ambiguous
+  `fiery_grenade` case (both a grenade AND an ammunition record, `logic::items`'s own module doc)
+  resolves via `ItemTables::kind_of`'s table-priority order (weapon, ammo, armor, equipment,
+  grenade) here, since `PlacedCharacter::items` carries only a bare name with no record of which
+  script call (`weapon(...)`/`grenade(...)`/`ammo(...)`) originally placed it -- a real, if narrow,
+  gap: a body carrying `fiery_grenade` as a THROWN grenade would have its weight silently missed
+  (classified `Ammo`, which has no `weight` column) rather than counted from `grenades.txt`.
+- **`GameScene::cursor_route_cost`'s underlying budget is computed once per anchor, not
+  per-render.** `GridOverlayKey` gained no new `limit` field for this milestone (that struct's own
+  doc): since MP is not yet a live, turn-to-turn-changing balance, the real `hex_budget` this
+  milestone wires into `front_grid` is already a pure function of `GameScene::overlay_anchor_hex`
+  alone, so the existing `anchor` cache key already invalidates it correctly. A `limit` field
+  becomes necessary again the moment M5.5b starts spending MP turn to turn.

@@ -6,7 +6,10 @@
 //! [`hex`] and [`path`] are the exceptions. [`hex`] derives neighbour/passability/world-coordinate
 //! facts from a parsed [`grid::Grid`] and, via [`hex::seal_solid_hexes`]/[`hex::SealedGrid`],
 //! mutates one to match the loader's own post-load normalization pass; [`path`] runs the tactical
-//! wave search (`PassFieldCalcer`/`PathCalcer`/`AccessibilityCalcer`) over the result.
+//! wave search (`PassFieldCalcer`/`PathCalcer`/`AccessibilityCalcer`) over the result. [`unit_inv`]
+//! reads `Scripts/pol/unit_inv.txt` (its own file shape, outside `Scripts/Logic/`) and
+//! [`movepoints`] turns it, plus a [`people::PeopleTables`] row, into movement-point arithmetic:
+//! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
 pub mod cursor_manager;
 pub mod grid;
@@ -17,6 +20,7 @@ pub mod inventory;
 pub mod item_sets;
 pub mod items;
 pub mod levels;
+pub mod movepoints;
 pub mod objects;
 pub mod params;
 pub mod path;
@@ -30,3 +34,4 @@ pub mod table;
 pub mod tables;
 pub mod things;
 pub mod transitions;
+pub mod unit_inv;
