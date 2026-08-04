@@ -200,6 +200,24 @@ pub struct IdleInstanceSetup {
     /// May be empty (module doc: a species whose `Lazy` cell is blank in the data never actually
     /// enters `Lazy`, falling back to `Stay` instead of picking from nothing).
     pub lazy_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c (`crate::logic::movement`'s own module doc): the body's `(SimpleStand, class, Walk)`
+    /// cell -- what [`Instance::request_action`] switches into while
+    /// `crate::level::scene::GameScene`'s one walker (`ActiveMovement`) is in
+    /// [`crate::logic::movement::Progress::Walking`]. May be empty; a body sent walking with an
+    /// empty pool here falls back to [`Action::Stay`] the same way an empty `lazy_pool` falls back
+    /// for `Action::Lazy` (`Self::resolved_next_action`'s own doc) -- in practice this never
+    /// happens for a body actually walking, since `crate::level::scene::start_move_to_cursor`
+    /// refuses to move a body whose own `PopulationPlacement::walk_speed` is `None`, which is
+    /// itself derived from this SAME pool being non-empty (`crate::level::scene::load_population`'s
+    /// own `walk_speed` computation).
+    pub walk_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c: the body's `(SimpleStand, class, Turn)` cell -- what [`Instance::request_action`]
+    /// switches into while the same walker is turning in place before its first step
+    /// ([`crate::logic::movement::Progress::Turning`]). May be empty, with the same Stay fallback
+    /// as `walk_pool` -- UNLIKE `walk_pool` this one is not gated by anything at the call site, so
+    /// an empty `Turn` cell (never observed on the shipped corpus, but not structurally impossible)
+    /// is a real, exercised fallback path, not a defensive one.
+    pub turn_pool: Arc<[Arc<Clip>]>,
     /// Index into the SAME `kinds` slice [`SkinInstanceSetup::kind`] indexes, naming the prop this
     /// body holds in its right hand (M4 phase B, module doc's "Held item" section). `None` for
     /// empty hands, for an unresolvable item, and for every `tech.txt` body.
@@ -274,6 +292,12 @@ struct Instance {
     stay_pool: Arc<[Arc<Clip>]>,
     /// The body's `Action::Lazy` pool -- may be empty ([`IdleInstanceSetup::lazy_pool`]'s own doc).
     lazy_pool: Arc<[Arc<Clip>]>,
+    /// The body's `Action::Walk` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::walk_pool`]'s
+    /// own doc).
+    walk_pool: Arc<[Arc<Clip>]>,
+    /// The body's `Action::Turn` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::turn_pool`]'s
+    /// own doc).
+    turn_pool: Arc<[Arc<Clip>]>,
     rng: Lehmer,
     /// Which action's pool [`Self::current_clip`] indexes into -- always `Action::Stay` for a body
     /// built through plain [`SkinPass::create`] (module doc: those never see a non-empty
@@ -361,6 +385,11 @@ impl SkinPass {
             .map(|base| IdleInstanceSetup {
                 base,
                 lazy_pool: Arc::clone(&empty_lazy_pool),
+                // M5.5c: `Self::create`'s own fixtures never walk (this crate's shadow/mutation
+                // test fixtures, module doc) -- same empty-pool-shared-across-every-body shortcut
+                // `lazy_pool` already took here.
+                walk_pool: Arc::clone(&empty_lazy_pool),
+                turn_pool: Arc::clone(&empty_lazy_pool),
                 held_kind: None,
             })
             .collect();
@@ -545,6 +574,19 @@ impl SkinPass {
             instance.position = position;
             instance.rotation = Quat::from_rotation_z(facing_degrees.to_radians());
             instance.object_world = attachment::object_world(position, facing_degrees);
+        }
+    }
+
+    /// M5.5c: requests body `index` switch to `action` right now (`Instance::request_action`'s own
+    /// doc -- `sub_448B40`'s externally-triggered switch, not [`Self::update`]'s own
+    /// clip-finished dispatch). `crate::level::scene::GameScene`'s one walker is the real caller,
+    /// putting a body into `Action::Walk`/`Action::Turn` while it moves and back to `Action::Stay`
+    /// the instant it stops. Out of range `index` is a silent no-op, same convention as
+    /// [`Self::set_transform`].
+    pub fn set_character_action(&mut self, index: usize, action: Action, clock_seconds: f32) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            let kind = &self.kinds[instance.kind];
+            instance.request_action(kind, action, clock_seconds);
         }
     }
 
@@ -912,31 +954,88 @@ impl KindPiece {
 }
 
 impl Instance {
-    /// Which pool `action` plays from (module doc's "Idle dispatch" section): `Action::Lazy` falls
-    /// back to [`Self::stay_pool`] when [`Self::lazy_pool`] is empty (a species without `Lazy`
-    /// clips never actually enters it -- `Self::resolved_next_action` is what actually enforces
-    /// this fallback for a NEWLY chosen action; this helper just has to agree with it for whichever
-    /// action is already current). Every other [`Action`] has no pool of its own yet (M5:
-    /// `Walk`/`Turn`/`Run` will) and is defensively mapped to [`Self::stay_pool`] too, though
-    /// nothing in this crate's dispatch table can make `current_action` anything other than `Stay`
-    /// or (a non-empty-`lazy_pool`) `Lazy`.
+    /// Which pool `action` plays from (module doc's "Idle dispatch" section, M5.5c's own doc on
+    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::turn_pool`]): `Lazy`/`Walk`/`Turn` each
+    /// fall back to [`Self::stay_pool`] when their own pool is empty (`Self::resolved_next_action`
+    /// is what actually enforces this fallback for a NEWLY chosen action; this helper just has to
+    /// agree with it for whichever action is already current). `Run` has no pool of its own -- this
+    /// port never resolves a live `Gait::Run` (`crate::logic::movepoints`'s own "no live crouch/run
+    /// state" doc), so nothing ever requests it -- and every remaining [`Action`] is likewise
+    /// defensively mapped to [`Self::stay_pool`], since this crate's dispatch/request surface cannot
+    /// make `current_action` anything else.
     fn pool_for(&self, action: Action) -> &Arc<[Arc<Clip>]> {
         match action {
             Action::Lazy if !self.lazy_pool.is_empty() => &self.lazy_pool,
+            Action::Walk if !self.walk_pool.is_empty() => &self.walk_pool,
+            Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             _ => &self.stay_pool,
         }
     }
 
-    /// Applies the module doc's "empty `Lazy` cell" fallback to a freshly [`idle::dispatch`]ed
-    /// action: `Lazy` with nothing in [`Self::lazy_pool`] becomes `Stay` instead, so
-    /// `current_action`/`current_clip` are always resolved against a pool that actually has that
-    /// clip in it.
+    /// Applies the module doc's "empty `Lazy` cell" fallback (M5.5c: now shared by `Walk`/`Turn`
+    /// too) to a freshly requested/[`idle::dispatch`]ed action: an action whose OWN pool is empty
+    /// becomes `Stay` instead, so `current_action`/`current_clip` are always resolved against a
+    /// pool that actually has that clip in it. `Stay` itself is never empty for a real body
+    /// ([`crate::level::gpu::GpuError::EmptyClipPool`]'s own validation gate), so this always
+    /// terminates in one step, never needing to chase a second fallback.
     fn resolved_next_action(&self, action: Action) -> Action {
-        if action == Action::Lazy && self.lazy_pool.is_empty() {
+        let empty = match action {
+            Action::Lazy => self.lazy_pool.is_empty(),
+            Action::Walk => self.walk_pool.is_empty(),
+            Action::Turn => self.turn_pool.is_empty(),
+            _ => false,
+        };
+        if empty {
             Action::Stay
         } else {
             action
         }
+    }
+
+    /// `sub_448B40`: an EXTERNALLY requested action change (M5.5c) -- as opposed to
+    /// [`Self::update`]'s own internal `sub_443880` dispatch, which only ever runs once the CURRENT
+    /// clip has finished, `request_action` can interrupt a clip mid-playback. This is what
+    /// [`crate::level::scene::GameScene`]'s one walker uses to put a body into `Action::Walk`/
+    /// `Action::Turn` the instant it starts moving/turning, and back to `Action::Stay` the instant
+    /// it stops (`crate::logic::movement::action_for`'s own doc) -- nothing else in this crate ever
+    /// calls this with `Walk`/`Turn` today, so this is also the first live exerciser of
+    /// [`idle::should_restart`]/[`idle::requested_blend_seconds`]'s `Walk`/`Turn` arms.
+    ///
+    /// A no-op (module doc's `sub_448B40`'s own early exit, [`idle::should_restart`]) when
+    /// `requested` (after [`Self::resolved_next_action`]'s empty-pool fallback) is already
+    /// `current_action` and that action is not in [`idle::RETRIGGERABLE_MASK`] -- so calling this
+    /// with `Action::Walk` every frame while a body is walking does not restart the clip every
+    /// frame, only on the FIRST call after some other action was current.
+    ///
+    /// When it DOES switch, the OUTGOING half of the cross-fade is whatever pose is on screen AT
+    /// THIS INSTANT (`clock_seconds`), not necessarily the outgoing clip's own last frame the way
+    /// [`Self::update`]'s auto-dispatch freezes it -- `sub_448B40` can interrupt a clip that has not
+    /// finished at all (a body starting to walk mid-`Stay`), so there is no "last frame" to freeze
+    /// yet; sampling the CURRENT instant is the direct generalization of `Self::update`'s own freeze
+    /// (which is exactly this, evaluated at `raw_time == duration`).
+    fn request_action(&mut self, kind: &Kind, requested: Action, clock_seconds: f32) {
+        let resolved = self.resolved_next_action(requested);
+        if !idle::should_restart(self.current_action, resolved) {
+            return;
+        }
+        let current_pool = self.pool_for(self.current_action);
+        let current_duration = current_pool[self.current_clip].duration();
+        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let time = raw_time.clamp(0.0, current_duration.max(0.0));
+        let outgoing_pose = current_pool[self.current_clip].sample(time);
+
+        self.current_action = resolved;
+        let next_pool = Arc::clone(self.pool_for(resolved));
+        let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
+        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.clip_start_clock = clock_seconds;
+        self.previous_pose = Some(outgoing_pose);
+        self.blend_duration =
+            next_pool[self.current_clip].blend_duration(idle::requested_blend_seconds(resolved));
+        // A binding only stays valid for the clip it was resolved against (module doc, same
+        // reasoning as `Self::update`'s own auto-dispatch rebind).
+        let rebind_pose = next_pool[self.current_clip].sample(0.0);
+        self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
     /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc),
@@ -952,6 +1051,8 @@ impl Instance {
         let IdleInstanceSetup {
             base,
             lazy_pool,
+            walk_pool,
+            turn_pool,
             held_kind: _,
         } = setup;
         let mut rng = Lehmer::new(base.rng_seed);
@@ -980,6 +1081,8 @@ impl Instance {
             kind: base.kind,
             stay_pool: base.clip_pool,
             lazy_pool,
+            walk_pool,
+            turn_pool,
             rng,
             current_action: Action::Stay,
             current_clip,
@@ -1431,6 +1534,76 @@ mod tests {
                 rng_seed,
             },
             lazy_pool: Arc::from(lazy_pool),
+            // M5.5c: the Stay/Lazy-only tests calling this helper never request `Action::Walk`/
+            // `Action::Turn`, so an empty pool here is inert for them -- `build_test_pass_with_idle_pools`
+            // below is the richer helper the new walk/turn tests use instead.
+            walk_pool: Arc::from(Vec::new()),
+            turn_pool: Arc::from(Vec::new()),
+            held_kind: None,
+        }];
+        let pass = SkinPass::create_with_idle_pools(
+            &device,
+            &queue,
+            SkinPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+            },
+            kinds,
+            instances,
+        );
+        Some((queue, pass))
+    }
+
+    /// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`turn_pool` too (M5.5c) --
+    /// for the `request_action`/`set_character_action` integration tests below, which need a body
+    /// that actually HAS something to switch into.
+    #[allow(clippy::too_many_arguments)]
+    fn build_test_pass_with_idle_pools(
+        stay_pool: Vec<Arc<Clip>>,
+        lazy_pool: Vec<Arc<Clip>>,
+        walk_pool: Vec<Arc<Clip>>,
+        turn_pool: Vec<Arc<Clip>>,
+        position: [f32; 3],
+        facing_degrees: f32,
+        rng_seed: u32,
+    ) -> Option<(wgpu::Queue, SkinPass)> {
+        let (device, queue) = test_device()?;
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("test camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let mesh = Arc::new(one_bone_one_vertex_mesh());
+        let texture = DecodedTexture::checkerboard();
+        let kinds = vec![SkinKindSetup {
+            mesh: Arc::clone(&mesh),
+            materials: vec![SkinMaterialSetup {
+                name: "test_material",
+                texture: &texture,
+                blend: BlendMode::Opaque,
+                alpha_test: None,
+            }],
+        }];
+        let instances = vec![IdleInstanceSetup {
+            base: SkinInstanceSetup {
+                kind: 0,
+                clip_pool: Arc::from(stay_pool),
+                position,
+                facing_degrees,
+                rng_seed,
+            },
+            lazy_pool: Arc::from(lazy_pool),
+            walk_pool: Arc::from(walk_pool),
+            turn_pool: Arc::from(turn_pool),
             held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -1839,6 +2012,206 @@ mod tests {
         );
     }
 
+    // --- M5.5c: `set_character_action`/`request_action` (`sub_448B40`) -------------------------
+
+    /// A fresh body defaults to `Stay` ([`a_fresh_body_defaults_to_the_stay_pool_not_lazy`]); one
+    /// `set_character_action(Walk)` request must switch it straight to the DISTINCT `Walk` pool,
+    /// with no clip having to finish first (`Instance::update`'s own auto-dispatch never does this
+    /// on its own -- `Action::Walk` is not reachable through `crate::logic::idle::dispatch`'s
+    /// `ONE_SHOT_MASK` at all). Mutation coverage: a mutation that fed `pool_for`/
+    /// `resolved_next_action` the wrong action, or that made `request_action` a no-op regardless of
+    /// `should_restart`, would read the `Stay` pool's position (`0`) here instead of `Walk`'s
+    /// (`500`).
+    #[test]
+    fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            walk_pool,
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        pass.set_character_action(0, Action::Walk, 0.0);
+        // Past `Walk`'s own requested blend (`idle::requested_blend_seconds(Walk)` = 0.5s,
+        // uncapped since the fixture clip is zero-duration): the switch has fully settled.
+        pass.update(&queue, 0.6);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 501.0).abs() < 1e-2,
+            "requesting Action::Walk must actually play the Walk pool (bone x=500, +1 bind offset \
+             = 501), not remain on Stay's (x=0): got {vertex:?}"
+        );
+    }
+
+    /// Once walking, `Instance::update`'s own LOOPING-group auto-dispatch (`crate::logic::idle::
+    /// dispatch`'s `Walk`/`Turn`/`Run` branch) must keep the SAME action, only re-picking a variant
+    /// -- this is the "Walk/Turn/Run branches ... get real inputs" wiring the task asks for:
+    /// nothing in this crate ever exercised `idle::dispatch(Action::Walk, ..)` live before
+    /// `set_character_action` existed to put a body into `Walk` in the first place. A short-duration
+    /// `Walk` pool with two DISTINCT positions lets this test see the reroll actually happen (one
+    /// clip finishes, `Instance::update` picks -- possibly the other one -- but stays `Action::Walk`
+    /// either way) rather than falling back to `Stay`.
+    #[test]
+    fn a_walking_body_rerolls_within_the_walk_pool_instead_of_falling_back_to_stay() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let walk_pool = vec![
+            Arc::new(finishing_clip(500.0, 0.1)),
+            Arc::new(finishing_clip(600.0, 0.1)),
+        ];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            walk_pool,
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_action(0, Action::Walk, 0.0);
+        // The Walk clip's own duration (real time 0.05s) has long finished by the time the throttle
+        // first allows a dispatch check (~0.333s); a few more `update` calls let
+        // `MAX_CLIP_SWITCHES_PER_UPDATE`'s catch-up loop actually reroll at least once.
+        pass.update(&queue, 0.5);
+        pass.update(&queue, 1.0);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 501.0).abs() < 1e-2 || (vertex.x - 601.0).abs() < 1e-2,
+            "a body left walking must keep playing a Walk-pool clip (500 or 600, +1 bind offset), \
+             never fall back to Stay's x=0: got {vertex:?}"
+        );
+    }
+
+    /// `should_restart`'s own no-op guard (module doc): requesting the SAME action a body is
+    /// already playing must not restart its clip -- observed here as the sampled position staying
+    /// on the clip's OWN mid-playback value (not snapped back to its start) after a repeated
+    /// `set_character_action(Walk)` call, exactly the way a real walker
+    /// (`crate::level::scene::GameScene`) pushes `Action::Walk` every single frame it is moving.
+    #[test]
+    fn repeating_the_same_action_request_does_not_restart_the_clip() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        // Long enough (5s real, at anispeed 2.0) that it does not finish/reroll on its own within
+        // this test's own timeline, isolating "did the repeated request itself restart it".
+        let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 10.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            walk_pool,
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_action(0, Action::Walk, 0.0);
+        pass.update(&queue, 2.0);
+        let mid_playback = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        // A repeat request for the action already playing, at a LATER clock -- if this restarted
+        // the clip, the very next sample would jump back toward the clip's OWN start (bone x near
+        // 0) instead of continuing to advance from `mid_playback`.
+        pass.set_character_action(0, Action::Walk, 2.0);
+        pass.update(&queue, 2.1);
+        let after_repeat = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            after_repeat.x > mid_playback.x,
+            "a repeated same-action request must not restart the clip (position must keep \
+             advancing, not snap back toward its start): mid={mid_playback:?} \
+             after_repeat={after_repeat:?}"
+        );
+    }
+
+    /// M5.5c's own empty-pool fallback (mirroring `Lazy`'s, module doc): requesting `Action::Turn`
+    /// against a body with no `turn_pool` at all must resolve to `Stay`, never panic or silently
+    /// index an empty slice.
+    #[test]
+    fn requesting_turn_with_an_empty_turn_pool_falls_back_to_stay() {
+        let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        pass.set_character_action(0, Action::Turn, 0.0);
+        pass.update(&queue, 0.6);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 101.0).abs() < 1e-2,
+            "an empty Turn pool must fall back to Stay (bone x=100, +1 bind offset = 101), not \
+             panic or read a different pool: got {vertex:?}"
+        );
+    }
+
+    /// The move from `Action::Walk` back to `Action::Stay` (a real walker's own "arrived" moment,
+    /// `crate::level::scene::GameScene::take_stopped_movement_action`) must also actually restart
+    /// the Stay clip -- `Action::Stay` is in `idle::RETRIGGERABLE_MASK`, so this is the OTHER half
+    /// of [`repeating_the_same_action_request_does_not_restart_the_clip`]'s guard: a genuinely
+    /// different action always restarts (`idle::should_restart`'s own doc).
+    #[test]
+    fn stopping_a_walk_switches_back_to_the_distinct_stay_pool() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            walk_pool,
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_action(0, Action::Walk, 0.0);
+        pass.update(&queue, 0.6);
+        pass.set_character_action(0, Action::Stay, 0.6);
+        pass.update(&queue, 1.2);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 1.0).abs() < 1e-2,
+            "stopping must switch back to Stay (bone x=0, +1 bind offset = 1), not remain on \
+             Walk's x=500: got {vertex:?}"
+        );
+    }
+
     // --- held item (M4 phase B, `sub_444CB0`) --------------------------------------------------
 
     /// The prop fixture's one vertex, in `Bip01 R Hand`'s local space -- non-zero on more than one
@@ -1988,6 +2361,8 @@ mod tests {
                 rng_seed: 1,
             },
             lazy_pool: Arc::from(Vec::new()),
+            walk_pool: Arc::from(Vec::new()),
+            turn_pool: Arc::from(Vec::new()),
             held_kind: Some(1),
         }];
         let pass = SkinPass::create_with_idle_pools(

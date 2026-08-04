@@ -114,7 +114,7 @@ use glam::Vec3;
 
 use super::movepoints::Gait;
 use crate::model::pose::Clip;
-use crate::model::species::Action;
+use crate::model::species::{Action, Species, Stance, WeaponClass};
 
 /// `sub_443A50`'s in-place turn rate, `240 deg/s` in radians -- read directly off the PE image
 /// (module doc), not Hex-Rays.
@@ -554,6 +554,37 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
         },
         Progress::Arrived => Action::Stay,
     }
+}
+
+/// [`action_for`] extended one step further: the actual clip-NAME pool a moving body's rig should
+/// be playing right now, read straight off its own `species/*.txt` (`crate::model::species::Species`)
+/// -- `progress`/`gait` pick the ACTION ROW ([`action_for`]), `stance` picks which of the file's
+/// four STANCE BLOCKS to read that row's `class` column from
+/// ([`crate::model::species::Species::clips`]'s own positional lookup).
+///
+/// This crate has no LIVE crouch state yet (`crate::logic::movepoints`'s own module doc, "what this
+/// module does NOT track"), so every caller in `crate::level::scene` passes
+/// [`Stance::SimpleStand`] today -- but the function itself takes `stance` as a real parameter, not
+/// a hardcoded one, because the shipped DATA already gets the crouched case right for free once a
+/// future milestone starts passing [`Stance::Sit`] here: that block's own `Run` cell resolves to
+/// the IDENTICAL crawl clip its own `Walk` cell does on every species measured (`tests/
+/// logic_movement.rs`'s corpus test, e.g. `dwarf.txt`'s `Sit/Freehands` column: `Run` and `Walk`
+/// both read `dwarf_f_sit_walk`) -- there is no separate "crouched run" clip to invent, only this
+/// same lookup to reuse.
+///
+/// Returns clip NAMES, not loaded [`Clip`]s -- this module (module doc: "Pure logic ... nothing
+/// here loads either from disk") never touches an [`crate::shell::Assets`] handle; resolving a name
+/// into a real [`Clip`] is `crate::level::scene::resolve_clip_pool`'s own job, exactly as it already
+/// is for the `Stay`/`Lazy` pools this function's sibling cells share a reader with.
+#[must_use]
+pub fn walking_clip_pool(
+    species: &Species,
+    stance: Stance,
+    class: WeaponClass,
+    progress: Progress,
+    gait: Gait,
+) -> &[String] {
+    species.clips(stance, class, action_for(progress, gait))
 }
 
 #[cfg(test)]
@@ -1022,5 +1053,97 @@ mod tests {
         assert_eq!(action_for(Progress::Walking, Gait::Run), Action::Run);
         assert_eq!(action_for(Progress::Arrived, Gait::Walk), Action::Stay);
         assert_eq!(action_for(Progress::Arrived, Gait::Run), Action::Stay);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // walking_clip_pool -- real `species/*.txt` data, same "skip when the corpus is not mounted"
+    // convention `level/scene.rs`'s own real-corpus tests use (that module's `game_dir`/`real_level`
+    // helpers), rather than hand-building a 4-block/15-row synthetic fixture just to exercise a
+    // lookup `crate::model::species::Species::clips` itself already tests exhaustively.
+    // -----------------------------------------------------------------------------------------
+
+    fn load_dwarf_species() -> Option<Species> {
+        let base = std::env::var_os("KDR_GAME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+            });
+        let path = base.join("Data_unpacked/kdr_scripts/Scripts/species/dwarf.txt");
+        let bytes = std::fs::read(&path).ok()?;
+        Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
+    }
+
+    /// `walking_clip_pool` is nothing but [`action_for`] plus [`Species::clips`] -- this pins that
+    /// composition against `dwarf.txt`'s own real `Simple Stand:` rows (measured directly: `Walk` =
+    /// `dwarf_f_st_walk`, `Turn` = `dwarf_f_st_turn`, `Stay` = the `dwarf_f_st_stay_*` pool),
+    /// exactly the three [`Progress`] states a moving body's rig cycles through.
+    #[test]
+    fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() {
+        let Some(species) = load_dwarf_species() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let class = WeaponClass::Freehands;
+        let stance = Stance::SimpleStand;
+
+        let walking = walking_clip_pool(&species, stance, class, Progress::Walking, Gait::Walk);
+        assert_eq!(
+            walking,
+            species.clips(stance, class, Action::Walk),
+            "Progress::Walking + Gait::Walk must read the Walk row"
+        );
+        assert_eq!(walking, ["dwarf_f_st_walk"]);
+
+        let turning = walking_clip_pool(&species, stance, class, Progress::Turning, Gait::Walk);
+        assert_eq!(
+            turning,
+            species.clips(stance, class, Action::Turn),
+            "Progress::Turning must read the Turn row regardless of gait"
+        );
+        assert_eq!(turning, ["dwarf_f_st_turn"]);
+
+        let arrived = walking_clip_pool(&species, stance, class, Progress::Arrived, Gait::Walk);
+        assert_eq!(
+            arrived,
+            species.clips(stance, class, Action::Stay),
+            "Progress::Arrived must read the Stay row"
+        );
+        assert!(!arrived.is_empty());
+    }
+
+    /// The shipped `Sit:` block's own crawl-only quirk (this function's own doc): `Run` and `Walk`
+    /// must resolve to the SAME clip list once `stance` is [`Stance::Sit`] -- there is no separate
+    /// "crouched run" clip in the data, only `dwarf_f_sit_walk` played either way. Also the mutation
+    /// guard for "read `Stance::SimpleStand` no matter what `stance` argument was passed": the Sit
+    /// pool must differ from the SimpleStand one measured above.
+    #[test]
+    fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
+        let Some(species) = load_dwarf_species() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let class = WeaponClass::Freehands;
+
+        let sit_walk =
+            walking_clip_pool(&species, Stance::Sit, class, Progress::Walking, Gait::Walk);
+        let sit_run = walking_clip_pool(&species, Stance::Sit, class, Progress::Walking, Gait::Run);
+        assert_eq!(
+            sit_walk, sit_run,
+            "Sit's own Run cell must equal its Walk cell on the shipped data"
+        );
+        assert_eq!(sit_walk, ["dwarf_f_sit_walk"]);
+
+        let stand_walk = walking_clip_pool(
+            &species,
+            Stance::SimpleStand,
+            class,
+            Progress::Walking,
+            Gait::Walk,
+        );
+        assert_ne!(
+            sit_walk, stand_walk,
+            "a mutation that ignored `stance` and always read Simple Stand would make this pass \
+             by accident"
+        );
     }
 }

@@ -352,6 +352,17 @@ pub struct GameScene {
     /// this port today -- a second `Move` click while one is already in progress simply replaces it
     /// (the previous walker is left wherever it had gotten to; there is no queue).
     active_movement: Option<ActiveMovement>,
+    /// M5.5c: which [`Self::population_placements`] index just stopped walking (arrived, or the
+    /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
+    /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
+    /// Needed because [`Self::active_movement_transform`]/[`Self::active_movement_action`] both
+    /// return `None` the instant [`Self::advance_active_movement`] clears
+    /// [`Self::active_movement`] on arrival -- without a separate flag, the render loop would never
+    /// learn WHICH body to tell to stop, and that body's `crate::level::skin_pass::Instance` would
+    /// keep replaying `Action::Walk` forever (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
+    /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
+    /// `None` most of the time, set for exactly one frame each time a walk ends.
+    just_stopped_movement: Option<usize>,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -989,6 +1000,7 @@ impl GameScene {
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
+            just_stopped_movement: None,
         })
     }
 
@@ -1875,6 +1887,11 @@ impl GameScene {
             .copied()
             .or_else(|| self.population_placements.get(index).map(|p| p.hex));
         self.active_movement = None;
+        // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
+        // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
+        // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
+        // that just STARTED walking (`Self::active_movement_action`).
+        self.just_stopped_movement = Some(index);
         if let Some(placement) = self.population_placements.get_mut(index) {
             placement.position = final_position.to_array();
             placement.facing_degrees = final_facing.to_degrees();
@@ -1907,6 +1924,43 @@ impl GameScene {
             active.body.position().to_array(),
             active.body.facing().to_degrees(),
         ))
+    }
+
+    /// M5.5c: `(placement index, action)` of whoever [`Self::active_movement`] is currently
+    /// walking, for a caller to feed into
+    /// [`crate::level::gpu::GpuLevel::set_character_action_override`] the same frame it pushes
+    /// [`Self::active_movement_transform`] -- `crate::logic::movement::action_for`'s own table,
+    /// applied to this walker's live [`crate::logic::movement::MovingBody::progress`].
+    ///
+    /// `gait` is hardcoded to [`movepoints::Gait::Walk`] -- this port has no LIVE running toggle
+    /// yet, exactly the same hardcode [`load_population`]'s own `movepoints::Gait::Walk` call
+    /// already makes for [`PopulationPlacement::movement`] (`crate::logic::movepoints`'s own module
+    /// doc, "what this module does NOT track" -- live gait state). [`movement::action_for`] itself
+    /// already has a real `Gait::Run` arm ready for whenever a future milestone adds one; this call
+    /// site is the one place that would need to start reading a live value instead.
+    ///
+    /// `None` whenever nobody is walking, same as [`Self::active_movement_transform`].
+    #[must_use]
+    pub fn active_movement_action(&self) -> Option<(usize, Action)> {
+        let active = self.active_movement.as_ref()?;
+        Some((
+            active.index,
+            movement::action_for(active.body.progress(), movepoints::Gait::Walk),
+        ))
+    }
+
+    /// M5.5c: consumes [`Self::just_stopped_movement`] -- `Some((index, Action::Stay))` exactly
+    /// once, the frame after a walk this scene was driving actually ends, `None` every other call.
+    /// A caller (the live render loop, or a capture/test driving the same thing) pushes this into
+    /// [`crate::level::gpu::GpuLevel::set_character_action_override`] whenever it is `Some`, so the
+    /// body that just arrived actually stops replaying its `Action::Walk` pool
+    /// ([`Self::just_stopped_movement`]'s own doc explains why one explicit push is required here,
+    /// unlike [`Self::active_movement_transform`]'s position, which stays put on its own once
+    /// pushed).
+    pub fn take_stopped_movement_action(&mut self) -> Option<(usize, Action)> {
+        self.just_stopped_movement
+            .take()
+            .map(|index| (index, Action::Stay))
     }
 
     /// M5.5b test/capture hook: starts a walk from [`Self::selected`] to
@@ -3459,6 +3513,8 @@ fn load_population(
             kind,
             clip_pool: idle_pools.stay,
             lazy_clip_pool: idle_pools.lazy,
+            walk_clip_pool: idle_pools.walk,
+            turn_clip_pool: idle_pools.turn,
             position: placed.position,
             facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
             rng_seed,
@@ -3583,6 +3639,8 @@ fn resolve_vehicle_body(
         kind,
         clip_pool: idle_pools.stay,
         lazy_clip_pool: idle_pools.lazy,
+        walk_clip_pool: idle_pools.walk,
+        turn_clip_pool: idle_pools.turn,
         position: placed.position,
         facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
         rng_seed,
@@ -3711,12 +3769,17 @@ struct IdlePools {
     stay: Arc<[Arc<Clip>]>,
     /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
     lazy: Arc<[Arc<Clip>]>,
-    /// M5.5b: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are (cached,
-    /// individually-loaded clips), but NOT wired into the live renderer's idle dispatch the way
-    /// those two are (`crate::level::skin_pass`'s own idle-dispatch machinery only ever plays
-    /// `Stay`/`Lazy` today) -- its only consumer is [`PopulationPlacement::walk_speed`]'s own
-    /// root-motion measurement (`logic::movement::walking_speed`). May be empty, same as `lazy`.
+    /// M5.5b/M5.5c: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are
+    /// (cached, individually-loaded clips). Two consumers: [`PopulationPlacement::walk_speed`]'s
+    /// own root-motion measurement (`logic::movement::walking_speed`, M5.5b), and (M5.5c) the live
+    /// renderer's idle dispatch itself, via [`PlacedCharacterInstance::walk_clip_pool`] --
+    /// `crate::level::skin_pass::Instance::request_action` switches into this pool the instant
+    /// `crate::level::scene::GameScene`'s one walker starts moving. May be empty, same as `lazy`.
     walk: Arc<[Arc<Clip>]>,
+    /// M5.5c: `SimpleStand`/`class`/`Turn` -- resolved the same way, feeding
+    /// [`PlacedCharacterInstance::turn_clip_pool`] for the same walker's in-place turn phase
+    /// (`crate::logic::movement::Progress::Turning`). May be empty, same as `lazy`/`walk`.
+    turn: Arc<[Arc<Clip>]>,
 }
 
 /// Resolves (and caches, by normalized species path + weapon class + action) both idle pools for
@@ -3791,8 +3854,8 @@ fn resolve_idle_pools(
         ));
         return None;
     }
-    // M5.5b: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own doc for
-    // why this one is not ALSO wired into the live idle-dispatch pools.
+    // M5.5b/M5.5c: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own
+    // doc for both of its consumers.
     let walk = resolve_action_pool(
         assets,
         species_path,
@@ -3802,7 +3865,22 @@ fn resolve_idle_pools(
         caches,
         diagnostics,
     );
-    Some(IdlePools { stay, lazy, walk })
+    // M5.5c: same reasoning as `walk` -- see [`IdlePools::turn`]'s own doc.
+    let turn = resolve_action_pool(
+        assets,
+        species_path,
+        &species,
+        class,
+        Action::Turn,
+        caches,
+        diagnostics,
+    );
+    Some(IdlePools {
+        stay,
+        lazy,
+        walk,
+        turn,
+    })
 }
 
 /// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
@@ -3885,14 +3963,20 @@ fn resolve_vehicle_idle_pools(
         ));
         return None;
     }
-    // M5.5b: a `tech.txt`/`species/vehicle.txt` body has no `people.txt`-shaped movement snapshot
-    // at all (`PopulationPlacement::movement`'s own doc), so nothing ever reads a vehicle's own
-    // walk speed -- left empty rather than resolving `vehicle.walk` (that column does not exist on
-    // [`VehicleAnim`] in the first place: its own doc lists exactly `Lazy`/`Stay`/`Hurt`/`Walk`/
-    // `Turn`/`Shoot`/`Shoot Recoil`, but wiring `Walk` through here would still need a movement
+    // M5.5b/M5.5c: a `tech.txt`/`species/vehicle.txt` body has no `people.txt`-shaped movement
+    // snapshot at all (`PopulationPlacement::movement`'s own doc), so nothing ever reads a
+    // vehicle's own walk speed or sends one on a route -- left empty rather than resolving
+    // `vehicle.walk`/`vehicle.turn` (`VehicleAnim` DOES carry both columns, unlike the `walk_speed`
+    // comment below once implied, but wiring either through here would still need a movement
     // system this port does not have for vehicles yet).
     let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
-    Some(IdlePools { stay, lazy, walk })
+    let turn: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    Some(IdlePools {
+        stay,
+        lazy,
+        walk,
+        turn,
+    })
 }
 
 /// How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders
@@ -4231,9 +4315,16 @@ impl GpuScene for GameScene {
             self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
             self.grid_overlay_dirty = true;
         }
-        // M5.5b: read before `self.gpu` is borrowed mutably below (`Self::active_movement_transform`
-        // itself takes `&self`, which would otherwise alias the `&mut self.gpu` borrow next).
+        // M5.5b/M5.5c: read before `self.gpu` is borrowed mutably below (`Self::active_movement_transform`/
+        // `Self::active_movement_action`/`Self::take_stopped_movement_action` all take `&self`/
+        // `&mut self`, which would otherwise alias the `&mut self.gpu` borrow next). This point is
+        // already past both early-return GPU-error paths above, so `Self::just_stopped_movement`
+        // stays queued (not consumed, not lost) across any `render` call that returns before here --
+        // the NEXT one that reaches this point still finds it and pushes the one `Action::Stay`
+        // request a body that arrived needs.
         let active_movement_transform = self.active_movement_transform();
+        let active_movement_action = self.active_movement_action();
+        let stopped_movement_action = self.take_stopped_movement_action();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -4252,14 +4343,22 @@ impl GpuScene for GameScene {
                 self.grid_overlay_dirty = false;
             }
             // M5.5b: the one active walker's live position/facing (if any) -- same "caller sets,
-            // render uploads" contract as `set_grid_overlay` just above (that method's own doc);
-            // see `GpuLevel::set_character_transform_override`'s own doc for what this drives and,
-            // just as importantly, what it deliberately does NOT (the body keeps whatever idle
-            // clip its own `crate::level::skin_pass::Instance` was already playing -- see that
-            // method's own doc for the divergence this is, and `oracle/KNOWN_DIVERGENCES.md`'s
-            // M5.5b entry).
+            // render uploads" contract as `set_grid_overlay` just above
+            // (`GpuLevel::set_character_transform_override`'s own doc).
             if let Some((index, position, facing_degrees)) = active_movement_transform {
                 gpu.set_character_transform_override(index, position, facing_degrees);
+            }
+            // M5.5c: the SAME walker's clip -- `Action::Walk`/`Action::Turn` while it moves
+            // (`Self::active_movement_action`), or the one `Action::Stay` request queued for
+            // whoever just stopped (`Self::take_stopped_movement_action`). At most one of these two
+            // is ever `Some` on a given frame (a body cannot both be `Self::active_movement`'s
+            // walker THIS frame and have just been cleared from it), so pushing both unconditionally
+            // is never a real race between them.
+            if let Some((index, action)) = active_movement_action {
+                gpu.set_character_action_override(index, action);
+            }
+            if let Some((index, action)) = stopped_movement_action {
+                gpu.set_character_action_override(index, action);
             }
             if let Err(error) = gpu.render(
                 frame,

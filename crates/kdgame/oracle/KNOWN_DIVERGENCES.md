@@ -2059,25 +2059,20 @@ feeds the live position/facing to the renderer.
   formula only ever looks at ONE clip (the one the mover was constructed against) too — this is
   not a simplification relative to the original, just a specific, deterministic choice of WHICH
   clip when several exist.
-- **The renderer does not switch a walking body's clip to `Action::Walk`/`Run`/`Turn`.**
-  `GpuLevel::set_character_transform_override` moves a body's RIGID position/facing correctly
-  (verified: `crate::level::skin_pass::SkinPass::character_world_vertices` reflects the new
-  position immediately), but `crate::level::skin_pass::Instance`'s own idle-dispatch machinery
-  (`crate::logic::idle`) is untouched — a walking body keeps playing whatever `Stay`/occasional
-  `Lazy` clip it already was, so its legs do not visibly animate a walk cycle while its body
-  glides along the route. The PURE selection logic this needs (`logic::movement::action_for`:
-  `Turning -> Turn`, `Walking -> Walk`/`Run` by gait, `Arrived -> Stay`) is implemented and unit
-  tested; wiring it into `Instance`'s own clip-pool machinery (adding `Action::Walk`/`Run`/`Turn`
-  pools alongside the existing `stay_pool`/`lazy_pool`, and a way to force-switch into one while a
-  walk is active) is real, scoped, follow-up work, not a design gap. `IdlePools::walk` already
-  resolves and caches the `Walk` pool (for `walk_speed`'s own measurement) — the follow-up only
-  needs to thread it into `SkinInstanceSetup`/`Instance` the same way `lazy_pool` already is.
-- **Crouch (`Stance::Sit`/`Gait`) is not wired into a live walk at all.** `PlacedCharacterInstance`
-  and `PopulationPlacement::movement` are still always computed at `Stance::SimpleStand` +
-  `Gait::Walk` (M5.5a's own snapshot default, unchanged) — nothing in this port currently lets a
-  body crouch or run while walking, so `logic::movement::action_for`'s `Gait::Run` arm and the
-  `Stance::Sit` "no faster than walking" data fact (`species.rs`'s own module doc) are exercised by
-  unit tests only, not by a live session.
+- **CLOSED in M5.5c (see that milestone's own section below): the renderer now DOES switch a
+  walking body's clip to `Action::Walk`/`Turn`, and back to `Action::Stay` once it stops.** Left
+  here, struck through in spirit rather than deleted, so a reader following an M5.5b-era reference
+  to this bullet lands on the explanation of what changed rather than a dangling citation.
+- **Crouch (`Stance::Sit`) and a live `Gait::Run` toggle are STILL not wired into a live walk at
+  all (unchanged by M5.5c).** `PlacedCharacterInstance` and `PopulationPlacement::movement` are
+  still always computed at `Stance::SimpleStand` + `Gait::Walk` (M5.5a's own snapshot default) —
+  nothing in this port currently lets a body crouch or run while walking, so
+  `logic::movement::action_for`'s `Gait::Run` arm and the `Stance::Sit` "no faster than walking"
+  data fact (`species.rs`'s own module doc) are exercised by unit/corpus tests
+  (`crate::logic::movement::walking_clip_pool`, `tests/logic_movement.rs`) reading real
+  `species/*.txt` data directly, not by a live session driving a crouch/run key. See M5.5c's own
+  section for the pure function (`logic::movement::walking_clip_pool`) this is now ready to reach
+  once a future milestone adds live posture/gait state.
 - **MP is spent once, up front, by truncating the path to `hex_budget` hexes before building the
   spline — never as a live, turn-to-turn balance.** Matches `logic::movepoints`'s own "what this
   module does NOT track" section (no live per-turn MP balance exists in this port at all yet);
@@ -2086,13 +2081,9 @@ feeds the live position/facing to the renderer.
   `turn_start_mp` anywhere, since there is no multi-turn balance for it to be subtracted FROM yet.
   A body can therefore be walked its full `hex_budget` again on a very next click with no cost
   memory between the two moves — a real, expected gap until a turn system exists.
-- **Turning-in-place before the first step never plays `Action::Turn`'s own clip; only the body's
-  raw facing angle changes.** Same "no clip switch wired into the renderer yet" gap as walking
-  itself (above) — the physics (`logic::movement::step_turn`, `240 deg/s`, `5 deg` snap,
-  disassembled facts) run correctly and are unit tested, but a session watching a body start a
-  walk sees it snap-rotate its rigid mesh rather than visibly play a turning animation.
-  `GpuLevel::set_character_transform_override`'s `facing_degrees` argument already carries the
-  live value a future clip-switch would need.
+- **CLOSED in M5.5c: turning-in-place before the first step now plays `Action::Turn`'s own clip**
+  (falling back to `Action::Stay` when a species' own `Turn` cell is empty, same convention as
+  `Action::Lazy`'s existing fallback) — see M5.5c's own section below.
 - **Absolute MP-budget numbers measured in this milestone's own tests/report are NOT stable
   constants.** A parallel review of `logic::movepoints`/`logic::items` (independent of this
   milestone) found `carried_weight` under-counts on a majority of shipped bodies (`Scripts/Spawn/
@@ -2103,3 +2094,53 @@ feeds the live position/facing to the renderer.
   `crate::logic::movepoints::hex_budget` live — only the numbers PRINTED in this milestone's task
   report and doc comments will drift once that fix lands; nothing here needs to change alongside
   it.
+
+## M5.5c — a walking body's clip actually switches (`logic::movement`, `level::skin_pass`,
+`level::gpu`, `level::scene`)
+
+Closes the two M5.5b bullets above: `crate::level::skin_pass::Instance` now carries `walk_pool`/
+`turn_pool` alongside its existing `stay_pool`/`lazy_pool` (`IdleInstanceSetup`'s own doc), and a
+new `Instance::request_action`/`SkinPass::set_character_action` (`sub_448B40`'s own externally
+-triggered switch, as opposed to `Instance::update`'s internal `sub_443880` clip-finished dispatch)
+lets `GameScene`'s one walker (`ActiveMovement`) put a body into `Action::Walk` the instant it
+starts moving, `Action::Turn` while it orients toward its first step, and `Action::Stay` the
+instant it stops (`GameScene::active_movement_action`/`take_stopped_movement_action`, pushed
+through the new `GpuLevel::set_character_action_override` alongside the existing
+`set_character_transform_override`). `crate::logic::movement::action_for` (already implemented
+and unit-tested in M5.5b) is the only decision logic in the loop; this milestone's own work was
+entirely plumbing it through to a live `Instance`.
+
+- **`Instance::update`'s own auto-dispatch (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
+  branch) is now live for `Action::Walk`/`Action::Turn` for the first time.** Before this
+  milestone nothing in this crate ever set `current_action` to anything but `Stay`/`Lazy`, so
+  `dispatch(Action::Walk, ..)`/`dispatch(Action::Turn, ..)` were only ever exercised by
+  `logic::idle`'s own synthetic unit tests. A body walking longer than one `Walk` clip's own
+  duration now re-picks a fresh variant of the SAME pool live, through the exact code path a
+  `Stay`-only body already used for its own reroll.
+- **Gait is still hardcoded to `Gait::Walk` at the one call site that matters
+  (`GameScene::active_movement_action`), mirroring `load_population`'s own pre-existing
+  `movepoints::Gait::Walk` hardcode.** This port has no live running toggle (`movepoints`'s own
+  "what this module does NOT track" section, unchanged) — `action_for`'s `Gait::Run` arm, and a
+  live `Action::Run` clip pool, remain untested by anything but `logic::movement`'s own unit tests
+  until a future milestone adds one. `IdlePools`/`PlacedCharacterInstance` do NOT carry a separate
+  `run_clip_pool` for this reason: nothing would ever read it (`pool_for`'s own doc lists `Action::
+  Run` among the actions this crate's request surface cannot currently produce).
+- **The outgoing half of an externally requested cross-fade (`Instance::request_action`) freezes
+  whatever pose is on screen AT THE INSTANT of the request, not the outgoing clip's own last
+  frame.** This is a deliberate generalization of `Instance::update`'s own freeze (which samples
+  at exactly `raw_time == duration`, i.e. the clip's last frame) to the case `sub_448B40` actually
+  needs to cover: interrupting a clip that has NOT finished (a body starting to walk mid-`Stay`).
+  Both are the same one-line formula (`pool[current_clip].sample(clamped_raw_time)`); nothing here
+  reproduces a SEPARATE, more elaborate original blend path this port cannot verify exists.
+- **A body's position can lag its exact final hex centre by up to one tick's worth of movement in
+  the LIVE render, even though `PopulationPlacement::position` itself snaps to the centre exactly
+  (`tests/logic_movement.rs`'s own corpus assertion).** Found while wiring this milestone's own
+  `Action::Stay` push, not fixed by it (out of this milestone's scope — it is a position, not a
+  clip, gap, and pre-dates M5.5c): `GameScene::active_movement_transform` returns `None` the
+  instant a walk arrives (`Self::active_movement` is already cleared), so
+  `GpuLevel::set_character_transform_override` never receives one final push for the EXACT snapped
+  position — the body's drawn placement stays wherever the last mid-walk tick left it.
+  `Self::just_stopped_movement`'s new one-shot `Action::Stay` push does not carry a position for
+  the same reason `active_movement_transform` does not: `MovingBody` itself is already gone by
+  then. A future session closing this would need `advance_active_movement` to remember the FINAL
+  position/facing the same way it now remembers the index to stop, not just the action.

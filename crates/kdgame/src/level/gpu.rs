@@ -28,6 +28,7 @@ use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
+use crate::model::species::Action;
 use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -505,6 +506,18 @@ pub struct PlacedCharacterInstance {
     /// whose `Lazy` cell is blank in the data); unlike [`Self::clip_pool`] this is never validated
     /// non-empty, since a body that never fidgets is still a fully playable body.
     pub lazy_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c: this body's `(SimpleStand, class, Walk)` cell -- what a live walker (`crate::level::
+    /// scene::GameScene`'s `ActiveMovement`) switches into while this body is actually walking a
+    /// route (`crate::level::skin_pass::Instance::request_action`). May be empty, same "never
+    /// silently invented, just never entered" contract as [`Self::lazy_clip_pool`] -- see
+    /// `crate::level::skin_pass::IdleInstanceSetup::walk_pool`'s own doc for why an empty pool here
+    /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
+    /// refuses to start a walk without a non-empty one).
+    pub walk_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.5c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
+    /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
+    /// contract as [`Self::walk_clip_pool`].
+    pub turn_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
@@ -2475,6 +2488,18 @@ pub struct GpuLevel {
     /// `crate::level::scene::GameScene` only ever queues one entry per frame (at most one body
     /// walks at a time, that scene's own `ActiveMovement` doc).
     pending_character_overrides: Vec<(usize, Vec3, f32)>,
+    /// M5.5c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
+    /// [`Self::render`] has not yet applied -- same "caller sets, `render` applies" contract as
+    /// [`Self::pending_character_overrides`]. Unlike a transform override (which stays applied
+    /// forever once pushed, `SkinPass::set_transform`'s own doc), an action override that is never
+    /// followed by another one does NOT keep re-asserting itself: `SkinPass::set_character_action`
+    /// is a single "switch now" request, not a per-frame pin, so `crate::level::scene::GameScene`
+    /// must push a fresh entry every frame a body is meant to stay in `Action::Walk`/`Action::Turn`
+    /// (in practice: only once per actual switch, since a repeated same-action request is a no-op,
+    /// `idle::should_restart`'s own doc) and exactly once more, to `Action::Stay`, the instant it
+    /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
+    /// `take_stopped_movement_action`'s own docs for how that scene drives this.
+    pending_character_action_overrides: Vec<(usize, Action)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2853,6 +2878,8 @@ impl GpuLevel {
                         rng_seed: character.rng_seed,
                     },
                     lazy_pool: Arc::clone(&character.lazy_clip_pool),
+                    walk_pool: Arc::clone(&character.walk_clip_pool),
+                    turn_pool: Arc::clone(&character.turn_clip_pool),
                     held_kind: character.held_kind,
                 })
                 .collect();
@@ -2956,6 +2983,7 @@ impl GpuLevel {
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             pending_grid_overlay: None,
             pending_character_overrides: Vec::new(),
+            pending_character_action_overrides: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3175,6 +3203,17 @@ impl GpuLevel {
                 characters.set_transform(index, position, facing_degrees);
             }
         }
+        // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
+        // `render` call -- same "apply before this call's own `update`" ordering as the transform
+        // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
+        // up WHICH clip/blend is now playing, `SkinPass::update` (right below) is what actually
+        // samples/deforms/uploads it, so applying the request first means a body that just started
+        // walking animates from this very frame, not one frame late.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, action) in self.pending_character_action_overrides.drain(..) {
+                characters.set_character_action(index, action, clock_seconds);
+            }
+        }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
         // same poses every run, the same determinism halos/particles already have.
         if let Some(characters) = self.character_pass.as_mut() {
@@ -3343,11 +3382,13 @@ impl GpuLevel {
     /// `index` is the same index [`PreparedLevel::characters`]/`crate::level::scene::PopulationPlacement`
     /// share.
     ///
-    /// **This does NOT change which clip the body is playing.** A walking body keeps whatever idle
-    /// clip its own [`SkinPass`]-internal dispatch (`Stay`/occasional `Lazy`) was already on --
-    /// there is no `Action::Walk`/`Run`/`Turn` clip switch wired into the live renderer yet. The
-    /// body's RIGID position/orientation moves along its route correctly; its LEGS do not visibly
-    /// animate a walk cycle while doing so. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+    /// **This alone does NOT change which clip the body is playing** -- only the rigid position/
+    /// rotation ([`SkinPass::set_transform`]'s own doc). M5.5b shipped this method with no sibling
+    /// at all (a walking body's legs never animated a walk cycle, `oracle/KNOWN_DIVERGENCES.md`'s
+    /// M5.5b entry); M5.5c added [`Self::set_character_action_override`] as the paired call a real
+    /// walker (`crate::level::scene::GameScene`) now ALSO makes every frame it pushes this one, so
+    /// the two together move a walking body AND animate it -- but this method by itself still only
+    /// ever touches placement, exactly as before.
     pub fn set_character_transform_override(
         &mut self,
         index: usize,
@@ -3356,6 +3397,16 @@ impl GpuLevel {
     ) {
         self.pending_character_overrides
             .push((index, Vec3::from_array(position), facing_degrees));
+    }
+
+    /// M5.5c: queues a request for body `index` to switch to `action` right now
+    /// (`SkinPass::set_character_action`'s own doc -- `sub_448B40`'s externally-triggered switch).
+    /// [`Self::render`]'s NEXT call applies it, same "caller sets, `render` applies" contract as
+    /// [`Self::set_character_transform_override`] -- and, like that method, does not itself touch
+    /// the GPU. `index` is the same index [`Self::set_character_transform_override`] uses.
+    pub fn set_character_action_override(&mut self, index: usize, action: Action) {
+        self.pending_character_action_overrides
+            .push((index, action));
     }
 
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
@@ -4677,6 +4728,8 @@ mod tests {
             // own doc), and `EmptyClipPool` is only ever checked against `clip_pool`
             // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
             lazy_clip_pool: Arc::from(Vec::new()),
+            walk_clip_pool: Arc::from(Vec::new()),
+            turn_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,
