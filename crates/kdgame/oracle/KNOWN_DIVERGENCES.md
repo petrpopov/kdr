@@ -1698,14 +1698,17 @@ state machine) is now what decides what a standing body plays next, not a blind 
   only an occasional fidget a `Stay`-clip-finish rolls into (`idle::dispatch`'s `rand() < 2000`
   out of `32768`, ~6.1%), never the default. **Measured consequence for the play-test symptom**:
   `Data_unpacked/datavz/Animations/Anims/characters/f_st_stay_01.SKEL`'s real shipped duration is
-  `3.9` (already-`anispeed`-scaled) `= 1.95` real seconds (measured directly with
+  `3.9` (already-`anispeed`-scaled) `= 2.60` real seconds (measured directly with
   `Skel::parse`/`Clip::duration`, not assumed). The geometric mean number of `Stay`-clip-finishes
   before one finally rolls `Lazy` is `1 / (2000/32768) ~ 16.4`, so the expected real-time interval
-  between two fidgets is `~16.4 * 1.95s ~ 32` real seconds -- an order of magnitude less frequent
+  between two fidgets is `~16.4 * 2.60s ~ 43` real seconds -- an order of magnitude less frequent
   than the ~3s the bug report described, matching "the crowd barely fidgets" rather than "the crowd
-  fidgets constantly". (`f_st_lazy_01`/`f_st_lazy_02`, the two `Lazy` variants, measure `3.32`/`3.02`
+  fidgets constantly". (`f_st_lazy_01`/`f_st_lazy_02`, the two `Lazy` variants, measure `4.42`/`4.02`
   real seconds respectively -- not relevant to the interval ABOVE the fidget itself, only to how
-  long each fidget, once entered, lasts on screen.)
+  long each fidget, once entered, lasts on screen.) **These real-second figures were recomputed on
+  2026-08-04** when `DEFAULT_ANISPEED` was corrected from `2.0` to the shipped `1.5` (see the M5.5b
+  entry below); the clip-time durations they divide (`3.9`, `6.633`, `6.033`) are properties of the
+  shipped `.SKEL` files and did not change.
 - **`Lazy -> Lazy` is impossible by construction, not just unlikely.** `idle::dispatch` only rolls
   when the FINISHING action is `Stay`; every other one-shot action (`Lazy` included) always
   resolves to `Stay`. A body can only reach `Lazy` again after at least one intervening `Stay` clip.
@@ -2094,6 +2097,27 @@ feeds the live position/facing to the renderer.
   formula only ever looks at ONE clip (the one the mover was constructed against) too — this is
   not a simplification relative to the original, just a specific, deterministic choice of WHICH
   clip when several exist.
+- **CORRECTED (`m5-finish`, 2026-08-04, `docs/bugs/2026-08-04-walk-speed-too-fast.md`): the whole
+  game ran 33% too fast, because `DEFAULT_ANISPEED` was read off the wrong word.** M4 took the
+  `2.0` (`0x40000000`) sitting in `.data` at `0x6F1EAC` for `game.anispeed`'s compile-time default.
+  That word is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config
+  lookup before anything reads it; the real default is in `sub_4908A0`'s config-default list, read
+  as instruction bytes at `0x4909db` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, right
+  before `push offset "game.anispeed"`), and the shipped `system.cfg` overrides nothing. The
+  formula in `walking_speed` was never wrong -- `anispeed` enters exactly once, as `sub_44E1C0`
+  does it -- only the constant was. Measured effect on shipped data: `p_st_walk` (human/Pistol)
+  went from `3.601` to `2.700` u/s (= hexes/s, the grid pitch is `1.0`), `f_st_civwalk` from
+  `1.900` to `1.425`; the in-place turn rate (`sub_443A50` scales by the same `anispeed`) went from
+  `480 deg/s` to `360 deg/s`; every animation now plays at 3/4 of its former rate. Every real-second
+  figure anywhere in this file that divides a clip-time duration by `anispeed` was recomputed with
+  it (the M4.9 entry's fidget interval above).
+- **`game.anispeed` is a compile-time constant in this port, not a config lookup.** The original
+  reads it from the settings registry, and its options screen writes it there
+  (`gameplay.anispeed.track`, range `0.5..=5.0`). This port's `core::config::SystemConfig` covers
+  the `system.*` boot keys only; wiring a live `game.anispeed` would have to reach `level::skin_pass`'s
+  per-body playback clock and `logic::movement`'s speed/turn rate in one step, or a body's legs
+  would stop matching its travel. With no such key in the shipped `system.cfg`, and no settings
+  screen in this port to write one, the observable behaviour is identical.
 - **CLOSED in M5.5c (see that milestone's own section below): the renderer now DOES switch a
   walking body's clip to `Action::Walk`/`Turn`, and back to `Action::Stay` once it stops.** Left
   here, struck through in spirit rather than deleted, so a reader following an M5.5b-era reference

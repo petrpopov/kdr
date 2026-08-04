@@ -10,11 +10,15 @@
 
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hex::SealedGrid;
+use kdgame::logic::movement::{step_turn, walking_speed};
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
-use kdgame::model::species::Action;
+use kdgame::model::pose::{Clip, DEFAULT_ANISPEED};
+use kdgame::model::skel::Skel;
+use kdgame::model::skin_mesh::clip_logical_path;
+use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -323,4 +327,148 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
     );
     // Consumed: a second call must not repeat the same request.
     assert_eq!(scene.take_stopped_movement_action(), None);
+}
+
+/// The one absolute number in the whole walk chain, measured against the SHIPPED data rather than
+/// against another of this port's own constants: how fast a `human` in `Simple Stand` with a
+/// `Pistol` actually travels, in world units (= hex steps, the grid pitch is `1.0`) per real
+/// second.
+///
+/// Every input is real: `Scripts/species/human.txt`'s own `Walk` cell resolves the clip name, the
+/// shipped `.SKEL` supplies both the root displacement and the clip length, and
+/// [`walking_speed`] is the port's own `sub_44E1C0` formula run at the shipped
+/// [`DEFAULT_ANISPEED`]. Nothing here is a fixture.
+///
+/// The expected value comes from the ORIGINAL, twice over:
+/// * `sub_4908A0`'s config-default list sets `game.anispeed` to `1.5` -- read as instruction bytes
+///   at `0x4909db` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, immediately before
+///   `push offset "game.anispeed"`), not from Hex-Rays, and not from the `2.0` sitting in `.data`
+///   at `0x6F1EAC`, which `Person`'s ctor (`sub_441F00`) overwrites with the config value before
+///   anything reads it;
+/// * `sub_44E1C0`'s formula applies that multiplier exactly ONCE, to the denominator.
+///
+/// So `2.46045 units / (1.366667 / 1.5) s = 2.70 u/s`. This test therefore fails on three distinct
+/// regressions at once: a default that drifts back to `2.0` (3.60 u/s -- the play-test defect
+/// `docs/bugs/2026-08-04-walk-speed-too-fast.md` reports), a `walking_speed` that applies
+/// `anispeed` twice (4.05 u/s), and a species/clip lookup that silently resolves some other clip.
+#[test]
+fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let assets = Assets::new(game_dir());
+    let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
+        eprintln!("skip: scripts/species/human.txt unavailable");
+        return;
+    };
+    let species = Species::parse("scripts/species/human.txt", &species_bytes)
+        .expect("human.txt must parse as a species table");
+    let references = species.clips(Stance::SimpleStand, WeaponClass::Pistol, Action::Walk);
+    assert_eq!(
+        references,
+        ["p_st_walk"],
+        "human's (Simple Stand, Pistol, Walk) cell names exactly this one shipped clip"
+    );
+
+    let logical = clip_logical_path(&references[0]);
+    let clip_bytes = assets
+        .asset_bytes(&logical)
+        .expect("p_st_walk's .SKEL is shipped");
+    let clip = Clip::from_skel(Skel::parse(&logical, &clip_bytes).expect("p_st_walk parses"));
+    let displacement = (clip.root_offset(clip.duration()) - clip.root_offset(0.0)).length();
+    let speed = walking_speed(&clip, DEFAULT_ANISPEED);
+    eprintln!(
+        "p_st_walk: root displacement {displacement:.5} u over a clip length of {:.6} \
+         (clip time) => {speed:.4} u/s at anispeed {DEFAULT_ANISPEED}",
+        clip.duration()
+    );
+
+    // 1% of the expected value. The measurement is fully deterministic (fixed shipped bytes, one
+    // division), so the only slack needed is for f32 rounding -- the tolerance is this wide only
+    // because the expected number itself is quoted to 3 digits from the recon note, not because
+    // the measurement is noisy.
+    const EXPECTED_UNITS_PER_SECOND: f32 = 2.70;
+    assert!(
+        (speed - EXPECTED_UNITS_PER_SECOND).abs() <= 0.01 * EXPECTED_UNITS_PER_SECOND,
+        "p_st_walk must travel {EXPECTED_UNITS_PER_SECOND} u/s at the shipped anispeed \
+         {DEFAULT_ANISPEED}, measured {speed}"
+    );
+}
+
+/// The same shipped-data measurement for the OTHER weapon class a `human` walks in -- a
+/// second, independent clip (`Freehands`, not `Pistol`), so the test above cannot be satisfied by
+/// a lookup that returns one hardcoded clip for every cell.
+///
+/// No absolute expectation is asserted here (the original ships no walk-speed table to check it
+/// against, and no recon measurement of this cell exists): what IS asserted is the relation the
+/// formula guarantees -- both clips are measured at the same `anispeed`, so their speeds must
+/// stand in exactly the ratio of their own root-displacement-per-clip-second, and neither may be
+/// anywhere near the 3.6 u/s the 2.0 default produced.
+#[test]
+fn a_second_shipped_walk_clip_is_measured_too_and_is_nowhere_near_the_old_reading() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let assets = Assets::new(game_dir());
+    let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
+        eprintln!("skip: scripts/species/human.txt unavailable");
+        return;
+    };
+    let species = Species::parse("scripts/species/human.txt", &species_bytes)
+        .expect("human.txt must parse as a species table");
+
+    let mut measured: Vec<(String, f32)> = Vec::new();
+    for class in [WeaponClass::Freehands, WeaponClass::Pistol] {
+        for reference in species.clips(Stance::SimpleStand, class, Action::Walk) {
+            let logical = clip_logical_path(reference);
+            let Ok(bytes) = assets.asset_bytes(&logical) else {
+                continue;
+            };
+            let Ok(skel) = Skel::parse(&logical, &bytes) else {
+                continue;
+            };
+            let clip = Clip::from_skel(skel);
+            let speed = walking_speed(&clip, DEFAULT_ANISPEED);
+            eprintln!(
+                "{class:?}/{reference}: length {:.6} (clip time) => {speed:.4} u/s",
+                clip.duration()
+            );
+            measured.push((reference.clone(), speed));
+        }
+    }
+    assert!(
+        measured.len() >= 2,
+        "human must resolve a shipped Walk clip for both Freehands and Pistol, got {measured:?}"
+    );
+    let distinct: BTreeSet<&str> = measured.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(
+        distinct.len() >= 2,
+        "the two cells must not collapse onto one clip: {measured:?}"
+    );
+    for (name, speed) in &measured {
+        assert!(
+            (0.5..3.0).contains(speed),
+            "{name}: a walking human travels well under the 3.6 u/s the 2.0 anispeed default \
+             produced (and is not standing still), measured {speed}"
+        );
+    }
+}
+
+/// Turning in place is scaled by the same `anispeed` the walk is (`sub_443A50`:
+/// `step = min(delta, 4.18879 * dt * anispeed)`), so the shipped default fixes the in-place turn
+/// rate too: `240 deg/s * 1.5 = 360 deg/s`, i.e. a full circle per second, not the `480 deg/s` the
+/// `2.0` reading implied. Written as a literal, like its siblings in `logic::movement`'s own unit
+/// tests, so a change to [`DEFAULT_ANISPEED`] must be made deliberately here as well.
+#[test]
+fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
+    let (heading, reached) = step_turn(0.0, std::f32::consts::PI, 0.1, DEFAULT_ANISPEED);
+    assert!(!reached, "half a turn is not covered by a single 0.1s step");
+    let expected_36_degrees = 36.0_f32.to_radians();
+    assert!(
+        (heading - expected_36_degrees).abs() < 1.0e-4,
+        "0.1s of turning at the shipped anispeed must cover 36 deg (360 deg/s), got {} deg",
+        heading.to_degrees()
+    );
 }

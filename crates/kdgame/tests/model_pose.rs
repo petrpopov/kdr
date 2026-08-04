@@ -211,3 +211,20 @@ fn bone_names_round_trip_through_pose_index_of() {
         );
     }
 }
+
+/// `game.anispeed`'s compile-time default, pinned as a value rather than left to whatever the
+/// constant happens to say -- it is the single multiplier that sets both how fast every animation
+/// plays and how fast every body walks and turns, so a silent drift here changes the whole game's
+/// tempo (`docs/bugs/2026-08-04-walk-speed-too-fast.md`).
+///
+/// `1.5` is what `sub_4908A0`'s config-default list passes to `sub_48FFC0("game.anispeed", ...)`,
+/// read as INSTRUCTION BYTES at `0x4909db`: `C7 04 24 00 00 C0 3F` (`mov dword [esp],
+/// 3FC00000h` = `1.5f`) immediately before the `push offset "game.anispeed"` of the string at
+/// `0x682790`. The `2.0` (`0x40000000`) that sits in `.data` at `0x6F1EAC` is NOT this value: it
+/// is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config lookup's
+/// result before anything ever reads it. An earlier reading of the port took that initializer for
+/// the live value and ran the whole game 33% too fast.
+#[test]
+fn the_shipped_anispeed_default_is_the_one_the_config_default_list_passes() {
+    assert_eq!(kdgame::model::pose::DEFAULT_ANISPEED, 1.5);
+}

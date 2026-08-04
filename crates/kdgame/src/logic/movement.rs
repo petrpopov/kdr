@@ -144,7 +144,15 @@ pub const ORIGINAL_TICK_STEP: f32 = 0.1;
 
 /// `sub_44E1C0`'s root-motion speed formula (module doc): how fast a body travels while playing
 /// `clip`, in world units per REAL elapsed second, at playback multiplier `anispeed`
-/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `2.0`).
+/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `1.5`).
+///
+/// `anispeed` enters this ONCE, in the denominator -- `sub_44E1C0`'s own shape, disassembled: the
+/// numerator `sub_455920` samples the root track in the clip's OWN time domain (independent of
+/// `anispeed`), and the denominator `endTime - startTime = clipLength / anispeed` (`sub_4566E0`)
+/// is real seconds. The mover's tick (`sub_4501A0`) does not touch `anispeed` at all. Measured on
+/// shipped data: `p_st_walk` (human/Pistol) moves its root `2.46045` u over a clip length of
+/// `1.366667`, so `2.70 u/s` at the shipped default -- one hex step takes a little over a third of
+/// a second (`tests/logic_movement.rs` pins exactly this).
 ///
 /// `0.0` when `anispeed` or the clip's own [`Clip::duration`] is not positive -- both defensive: no
 /// shipped clip has a zero/negative duration, and no shipped `anispeed` is not positive either, but

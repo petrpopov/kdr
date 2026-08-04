@@ -1682,9 +1682,9 @@ mod tests {
     /// takes `update`'s unblended `pose` (dropping the `previous_pose`/`blend_duration` cross-fade
     /// branch entirely) leaves every existing test green -- none of them samples a point inside an
     /// active cross-fade window. A single-clip pool built from [`moving_clip`] (bone moving `(0,0,0)`
-    /// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 2.0` so one real playthrough
-    /// takes `10.0 / 2.0 = 5.0` wall-clock seconds) always re-picks the SAME clip on loop (a
-    /// length-one pool has nothing else to draw), so `clock_seconds = 5.1` lands `0.2` (scaled) past
+    /// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 1.5` so one real playthrough
+    /// takes `10.0 / 1.5 = 6.6667` wall-clock seconds) always re-picks the SAME clip on loop (a
+    /// length-one pool has nothing else to draw), so `clock_seconds = 6.8` lands `0.2` (scaled) past
     /// a deterministic switch, inside the default `0.5`-scaled blend window `Clip::blend_duration`
     /// caps this clip's request to.
     #[test]
@@ -1695,13 +1695,13 @@ mod tests {
             eprintln!("skip: no wgpu adapter");
             return;
         };
-        pass.update(&queue, 5.1);
+        pass.update(&queue, 6.8);
         let vertex = pass
             .character_world_vertices(0)
             .next()
             .expect("one instance, one vertex");
         // Hand-computed expectation (module doc's own numbers): a single `update` jump from
-        // creation straight to `5.1` still clears the idle-dispatch throttle (`5.1 - 0.0 >=
+        // creation straight to `6.8` still clears the idle-dispatch throttle (`6.8 - 0.0 >=
         // idle::UPDATE_THROTTLE_SECONDS`), so the switch still happens on this one call. The
         // finished loop's last pose froze at bone position (20, 0, 0); `Stay`'s pool has only this
         // one clip (a length-one pool, `lazy_pool` empty, so `dispatch`'s `Stay -> Lazy` roll always
@@ -1895,7 +1895,7 @@ mod tests {
     /// M4.6's shape) would already have switched/restarted the clip by the SECOND assertion below,
     /// changing the sampled position away from the frozen end-of-clip value this test expects.
     ///
-    /// The fixture's `Stay` clip finishes (real time) at `0.1 / 2.0 = 0.05`s; `idle::
+    /// The fixture's `Stay` clip finishes (real time) at `0.137 / 1.5 = 0.091`s; `idle::
     /// UPDATE_THROTTLE_SECONDS` is `~0.333`, so a call at `clock = 0.3` is well past the clip's own
     /// end but still short of the FIRST time the throttle is even allowed to check for it (module
     /// doc's "own throttle" section) -- the render must simply hold the clip's last frame, not
@@ -1918,7 +1918,7 @@ mod tests {
             eprintln!("skip: no wgpu adapter");
             return;
         };
-        // Past the clip's own end (raw_time = 0.28 * 2.0 = 0.56 > duration 0.1) but the throttle
+        // Past the clip's own end (raw_time = 0.28 * 1.5 = 0.42 > duration 0.137) but the throttle
         // has NEVER fired yet (0.28 - 0.0 = 0.28 < idle::UPDATE_THROTTLE_SECONDS): the render must
         // hold the clip's LAST frame (bone x=100, +1 bind offset = 101), not restart it.
         pass.update(&queue, 0.28);
@@ -1979,7 +1979,7 @@ mod tests {
             })
             .expect("~6.1% of seeds succeed; 10_000 seeds must contain at least one");
 
-        // Duration 0.1 (scaled): finishes in real time at 0.1 / 2.0 = 0.05s, well before the
+        // Duration 0.1 (scaled): finishes in real time at 0.1 / 1.5 = 0.067s, well before the
         // throttle even allows a check, so the actual switch happens on the FIRST call past
         // `idle::UPDATE_THROTTLE_SECONDS`. Duration 2.0 (scaled) for `Lazy`: long enough that it has
         // not ALSO finished (and dispatched back to `Stay`, `Lazy`'s own one-shot rule) by the time
@@ -1993,14 +1993,14 @@ mod tests {
             return;
         };
         // Past the throttle (0.4 - 0.0 = 0.4 >= idle::UPDATE_THROTTLE_SECONDS): the Stay clip has
-        // long finished (raw_time = 0.8 > duration 0.1), so the dispatch check runs, rolls (this
+        // long finished (raw_time = 0.6 > duration 0.1), so the dispatch check runs, rolls (this
         // seed's guaranteed success), and switches to Lazy.
         pass.update(&queue, 0.4);
-        // Comfortably past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`,
-        // capped by `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the
-        // UNCAPPED request of `0.9` applies directly): raw_time since the switch is
-        // `(0.7 - clip_start_after_switch) * 2.0`, comfortably over `0.9`, so the blend has fully
-        // settled on Lazy's own pose, not still averaging in Stay's frozen one.
+        // Past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`, capped by
+        // `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the UNCAPPED request of
+        // `0.9` applies directly): the switch left `clip_start_clock` at `0.1 / 1.5 = 0.067`, so
+        // raw_time since it is `(0.7 - 0.067) * 1.5 = 0.95`, past `0.9`, and the blend has fully
+        // settled on Lazy's own pose rather than still averaging in Stay's frozen one.
         pass.update(&queue, 0.7);
         let vertex = pass
             .character_world_vertices(0)
@@ -2107,7 +2107,7 @@ mod tests {
     #[test]
     fn repeating_the_same_action_request_does_not_restart_the_clip() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
-        // Long enough (5s real, at anispeed 2.0) that it does not finish/reroll on its own within
+        // Long enough (6.7s real, at the shipped anispeed 1.5) that it does not finish/reroll within
         // this test's own timeline, isolating "did the repeated request itself restart it".
         let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 10.0))];
         let Some((queue, mut pass)) = build_test_pass_with_idle_pools(

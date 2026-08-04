@@ -44,8 +44,9 @@
 //!
 //! # Playback speed (`game.anispeed`)
 //!
-//! Game time is multiplied by a global speed multiplier (read straight out of the shipped exe's
-//! `.data`, `0x40000000` = [`DEFAULT_ANISPEED`], `2.0`) before it reaches [`Clip::sample`] — the
+//! Game time is multiplied by a global speed multiplier ([`DEFAULT_ANISPEED`], `1.5` — read as
+//! instruction bytes out of `sub_4908A0`'s config-default list, NOT the overwritten `2.0`
+//! initializer in `.data`; see that constant's own doc) before it reaches [`Clip::sample`] — the
 //! settings slider maps its own `0.0..=1.0` range to that multiplier via `x*4.5+0.5`, i.e.
 //! `0.5..=5.0`. **This module does not do that multiplication**: `sample`'s `time_seconds`
 //! argument is already-scaled clip time, matching the `sub_440100`/`sub_440010` call site, which
@@ -107,10 +108,35 @@ use glam::{Mat4, Quat, Vec3};
 
 use super::skel::{PositionKey, RotationKey, Skel, Track};
 
-/// `game.anispeed`'s shipped default, read directly from `kdgame.exe`'s `.data` (`0x40000000` as
-/// an `f32` bit pattern). The settings slider maps its own `0.0..=1.0` onto `x*4.5+0.5`, i.e. the
-/// full in-game range is `0.5..=5.0`; this is only the value nothing else has touched yet.
-pub const DEFAULT_ANISPEED: f32 = 2.0;
+/// `game.anispeed`'s shipped default: the multiplier on animation playback time, on walking speed
+/// ([`crate::logic::movement::walking_speed`]) and on the in-place turn rate
+/// ([`crate::logic::movement::step_turn`]) alike — the one number that sets the whole game's tempo.
+///
+/// **Proved by instruction bytes, not by Hex-Rays.** `sub_4908A0` is the engine's list of
+/// compile-time config defaults, and the entry for this key is at `0x4909db`:
+/// `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` = `1.5f`) immediately followed by
+/// `push offset "game.anispeed"` (the string at `0x682790`) and the call to
+/// `sub_48FFC0(key, default)`. The shipped `system.cfg` (47 bytes: `system.video.gamma` and
+/// `system.video.windowed`, nothing else) carries no `game.anispeed`, so a clean install runs at
+/// exactly this value. The settings slider (`gameplay.anispeed.track`, `sub_409D70`) clamps its own
+/// position to `[0,1]` and maps it to `x*4.5 + 0.5`, i.e. the reachable in-game range is
+/// `0.5..=5.0` with `1.5` sitting at slider position `(1.5 - 0.5) * 0.222222 ≈ 0.222` (`sub_47FED0`
+/// is that inverse).
+///
+/// ⚠️ **The `2.0` (`0x40000000`) in `.data` at `0x6F1EAC` is NOT this value — do not "correct" this
+/// constant back to it.** That word is a static initializer which `Person`'s ctor (`sub_441F00`)
+/// overwrites before anything reads it: `*(float *)&dword_70C378 = cfg_get_float("game.anispeed");
+/// dword_6F1EAC = dword_70C378;` — the two globals are two copies of ONE value, not two separate
+/// parameters. This port originally read that initializer as the live default and consequently ran
+/// every body 33% too fast (3.60 u/s instead of 2.70 u/s for `p_st_walk`), which is the play-test
+/// defect `docs/bugs/2026-08-04-walk-speed-too-fast.md` records.
+///
+/// This is a compile-time constant, not a config lookup: the port's `crate::core::config`
+/// registry reader covers the `system.*` boot keys only, and wiring a runtime `game.anispeed`
+/// through would have to reach every consumer at once (`level::skin_pass`'s per-instance playback
+/// clock included) or the legs would stop matching the travel. With no such key in the shipped
+/// `system.cfg`, the observable behaviour is identical either way.
+pub const DEFAULT_ANISPEED: f32 = 1.5;
 
 /// `sub_4566E0`'s blend-duration cap, as a fraction of the *new* clip's length: see
 /// [`Clip::blend_duration`].
