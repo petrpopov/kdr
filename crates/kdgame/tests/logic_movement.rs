@@ -210,7 +210,8 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
             placement.movement.as_ref().unwrap().turn_start_mp,
             "{level}: a freshly loaded body starts its turn on a full turn's worth"
         );
-        let affordable = kdgame::logic::movepoints::hex_budget(start_mp, price);
+        let overloaded = placement.movement.as_ref().unwrap().overloaded;
+        let affordable = kdgame::logic::movepoints::hex_budget(start_mp, price, overloaded);
         if affordable == 0 || route_hexes == 0 {
             eprintln!(
                 "{level}: body #{index} cannot afford a single hex ({start_mp} MP / {price})"
@@ -284,7 +285,12 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
     let price = placement.movement.as_ref().unwrap().mp_per_hex;
     let start_mp = placement.current_mp.unwrap();
     assert!(
-        route_hexes > kdgame::logic::movepoints::hex_budget(start_mp, price),
+        route_hexes
+            > kdgame::logic::movepoints::hex_budget(
+                start_mp,
+                price,
+                placement.movement.as_ref().unwrap().overloaded,
+            ),
         "{level}: this test is only meaningful on a route the body could NOT afford in combat \
          ({route_hexes} hexes, {start_mp} MP at {price}/hex)"
     );
@@ -502,9 +508,11 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
 }
 
 /// M5.7: the two things the PLAYER sees must both price against the LIVE balance, not the
-/// turn-start snapshot -- the highlighted move range (`sub_530530`/`sub_581A90`, which shrinks hex
-/// by hex as a body walks in the original) and the cursor's own route price/shortfall
-/// (`sub_572470`). Driven through `GameScene`'s real public seams, on a real map.
+/// turn-start snapshot -- the highlighted move range (`sub_530530`/`sub_581A90`) and the cursor's
+/// own route price/shortfall (`sub_572470`). Both are read AFTER the walk, which is also when the
+/// original rebuilds the range (`GameScene::grid_overlay_layers`'s own "when `front` is rebuilt"
+/// section: `sub_5C1E80` fires as the activity queue drains, not per hex entered). Driven through
+/// `GameScene`'s real public seams, on a real map.
 #[test]
 fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     if !corpus_available() {
@@ -582,6 +590,314 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
         priced_live, priced_from_the_stale_snapshot,
         "{level}: this test only discriminates while the two readings actually differ"
     );
+}
+
+/// M5.7's actual point, tested where it actually happens: **MID-walk**. Every other MP test in this
+/// file reads the balance after `while scene.is_moving()` has already ended, which a port that only
+/// wrote the balance home on ARRIVAL would pass just as happily -- and one revision of
+/// `GameScene::advance_active_movement` did exactly that. This samples
+/// `PopulationPlacement::current_mp` on every tick and requires it to come down in real steps while
+/// the body is still walking, ending on the same number the post-walk tests check.
+///
+/// The zone is deliberately NOT asserted to shrink mid-walk: the original does not rebuild the
+/// move-range highlight per hex entered at all (`GameScene::grid_overlay_layers`'s own "when
+/// `front` is rebuilt" section -- `sub_5C1E80` fires when the activity queue DRAINS). What the
+/// original updates live is the number, which the HUD is subscribed to through `sub_518DF0`'s own
+/// `0x0A` event.
+#[test]
+fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "radar";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    let price = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: body #{index} must start walking"
+    );
+
+    // Every DISTINCT value the balance took while the body was still moving, in order. The read
+    // happens strictly before `is_moving()` can go false for this tick's sample, so nothing here
+    // can be an after-arrival reading.
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut samples: Vec<i32> = vec![start_mp];
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+        if !scene.is_moving() {
+            break;
+        }
+        let mp = scene.population_placements()[index].current_mp.unwrap();
+        if *samples.last().unwrap() != mp {
+            samples.push(mp);
+        }
+    }
+    assert!(!scene.is_moving(), "{level}: the walk must finish");
+    let final_mp = scene.population_placements()[index].current_mp.unwrap();
+    eprintln!(
+        "{level}: body #{index} over a {route_hexes}-hex route at {price} MP/hex: {} distinct \
+         mid-walk balances {:?}.. -> {final_mp} (started on {start_mp})",
+        samples.len(),
+        &samples[..samples.len().min(6)]
+    );
+
+    assert!(
+        samples.len() >= 3,
+        "{level}: the balance must be written home WHILE walking, not once on arrival -- only {} \
+         distinct value(s) were ever visible mid-walk {samples:?}",
+        samples.len()
+    );
+    for pair in samples.windows(2) {
+        assert_eq!(
+            pair[0] - pair[1],
+            price,
+            "{level}: each step must take exactly one hex's price off the balance, not a \
+             part-payment or a lump sum ({samples:?})"
+        );
+    }
+    assert!(
+        *samples.last().unwrap() >= final_mp,
+        "{level}: the last mid-walk reading must already be at (or above) the final one -- the \
+         balance may not jump down after the walk ends ({:?} -> {final_mp})",
+        samples.last()
+    );
+}
+
+/// M5.8's price SNAPSHOT (`sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv
+/// chain is built), tested against something that can actually change it: `GameScene::set_gait`,
+/// live since M5.8, reprices a body's hex on the spot (`sub_583730`). Flipping the gait halfway
+/// through a walk must leave the route already under way on its ORIGINAL price and take effect on
+/// the NEXT one.
+///
+/// The unit-level version of this assertion (`logic::movement`'s own
+/// `the_per_hex_price_is_a_snapshot_the_mover_owns_for_the_whole_route`) can only ever compare a
+/// field to itself, because nothing at that level is able to write it.
+#[test]
+fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, _, _)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    if !scene.population_placements()[index].can_run {
+        eprintln!("skip: {level}'s first routable body may not run, so nothing can reprice it");
+        return;
+    }
+    let walking_price = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+    // A route this body can afford OUTRIGHT, with plenty left over -- the point of this test is the
+    // SECOND route, so the first one must not drain the balance the way the farthest reachable hex
+    // does (26 of 70 hexes at 4 MP/hex is exactly all 104 of `loris`'s points).
+    let Some(target_hex) = hex_at_distance(&scene, start_hex, 6) else {
+        eprintln!("skip: {level} has no hex exactly 6 hops from body #{index}");
+        return;
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: body #{index} must start walking"
+    );
+    assert_eq!(
+        scene.debug_active_route_price(),
+        Some(walking_price),
+        "{level}: the route was built at the walking price"
+    );
+
+    // Halfway: tick until the balance has actually moved at least twice, so the gait flip lands
+    // mid-route rather than before the first hex or after the last.
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+    let mut ticks = 0usize;
+    while scene.is_moving()
+        && ticks < 100_000
+        && start_mp - scene.population_placements()[index].current_mp.unwrap() < 2 * walking_price
+    {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    assert!(
+        scene.is_moving(),
+        "{level}: the route must still be under way for this test to mean anything"
+    );
+    let mp_at_the_flip = scene.population_placements()[index].current_mp.unwrap();
+
+    let change = scene.set_gait(index, Gait::Run).expect("a real body index");
+    assert!(change.changed && !change.vetoed, "{level}: walk -> run");
+    let running_price = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+    assert!(
+        running_price != walking_price,
+        "{level}: running must actually cost a different number ({walking_price}), or this test \
+         discriminates nothing"
+    );
+    assert_eq!(
+        scene.debug_active_route_price(),
+        Some(walking_price),
+        "{level}: `sub_5AD870`'s snapshot -- the route under way keeps the price it was BUILT with, \
+         even though the body's own snapshot now reads {running_price}"
+    );
+
+    // ...and the rest of the walk is still billed at the old price.
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    assert!(!scene.is_moving(), "{level}: the walk must finish");
+    let spent_after_the_flip =
+        mp_at_the_flip - scene.population_placements()[index].current_mp.unwrap();
+    eprintln!(
+        "{level}: body #{index} flipped walk({walking_price}) -> run({running_price}) mid-route; \
+         {spent_after_the_flip} MP spent after the flip"
+    );
+    assert_eq!(
+        spent_after_the_flip % walking_price,
+        0,
+        "{level}: every remaining hex must still have been billed at the OLD price \
+         ({spent_after_the_flip} is not a multiple of {walking_price})"
+    );
+
+    // The NEXT route, however, is built at the new price.
+    let landed_on = scene.population_placements()[index].hex;
+    let next_target = hex_at_distance(&scene, landed_on, 3).expect("another reachable hex");
+    scene.debug_set_cursor_hex(Some(next_target));
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: the body must still have MP for another route"
+    );
+    assert_eq!(
+        scene.debug_active_route_price(),
+        Some(running_price),
+        "{level}: the NEXT route snapshots the price the body carries NOW"
+    );
+}
+
+/// `sub_581A90`'s FIRST test, on the one shipped body that actually trips it: `police_dept`'s
+/// `bik14` carries `20.4` against a `15.2` limit (`tests/logic_movepoints.rs` names it as the only
+/// overloaded body among all 735 placed `Section::People` bodies on all 31 maps). An overloaded
+/// body's whole move budget is `0` regardless of how many movement points it is holding, so
+/// `sub_5BB8B0`'s first-step gate re-attaches it to its own hex and it does not move at all.
+///
+/// A pre-review revision of this port ignored overload entirely: `movepoints::hex_budget` merely
+/// DOCUMENTED that its caller would pass `mp = 0` for such a body, and no caller did, so `bik14`
+/// walked like everybody else.
+#[test]
+fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "police_dept";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let Some((index, start_hex)) = first_body(&scene, |placement| {
+        placement.sys_name == "bik14"
+            && placement
+                .movement
+                .as_ref()
+                .is_some_and(|movement| movement.overloaded)
+            && placement.walk_speed.is_some()
+    }) else {
+        eprintln!("skip: {level} did not place an overloaded bik14 this run");
+        return;
+    };
+    let movement = scene.population_placements()[index]
+        .movement
+        .clone()
+        .expect("checked above");
+    let mp = scene.population_placements()[index].current_mp.unwrap();
+    eprintln!(
+        "{level}: bik14 #{index} carries {:.1} of a {:.1} limit, holding {mp} MP at {} MP/hex",
+        movement.carried_weight, movement.max_weight, movement.mp_per_hex
+    );
+    assert!(
+        mp >= movement.mp_per_hex,
+        "{level}: this body must be holding enough MP for a hex, or overload is not what refuses it"
+    );
+    assert_eq!(
+        movepoints::hex_budget(mp, movement.mp_per_hex, movement.overloaded),
+        0,
+        "{level}: sub_581A90 returns 0 for an overloaded body"
+    );
+
+    let Some(target_hex) = hex_at_distance(&scene, start_hex, 3) else {
+        eprintln!("skip: {level} has no hex 3 hops from bik14");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(
+        !scene.is_moving(),
+        "{level}: an overloaded body must not take a single step"
+    );
+    assert_eq!(
+        scene.population_placements()[index].hex,
+        start_hex,
+        "{level}: and must not have been moved by the refused order"
+    );
+
+    // Out of combat too -- `sub_581A90`/`sub_5C03E0` have no `sub_5C3800` gate, unlike the
+    // deduction (`sub_518DF0`).
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_start_move();
+    assert!(
+        !scene.is_moving(),
+        "{level}: the overload refusal has no combat term"
+    );
+}
+
+/// Some hex exactly `hops` wave-search steps from `from` (lowest index among them, for a stable
+/// answer) -- a route of a KNOWN, affordable length, unlike `pick_a_long_route`'s deliberately
+/// unaffordable farthest hex.
+fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
+    let grid = scene.debug_grid()?.clone();
+    let sealed = SealedGrid::seal(grid.clone());
+    let field = PassField::compute(&sealed, from, |_| None);
+    (0..grid.hexes.len()).find(|&hex| field.distance(hex) == Some(hops))
 }
 
 /// Shared setup for the MP tests above: the first body with both a movement snapshot and a walk

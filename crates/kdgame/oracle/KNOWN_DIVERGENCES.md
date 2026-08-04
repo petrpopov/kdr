@@ -2310,14 +2310,37 @@ live `i32` per placed body (`level::scene::PopulationPlacement::current_mp`, the
 turn-start snapshot. Recon for all four addresses (`0x518DF0`, `0x51FCC0`, `0x5BBA40`, `0x5C3800`)
 is in `recon/annotations/kdgame.jsonl`.
 
-- **The route is no longer truncated up front, but ONE pre-check remains that the original does not
-  have.** `sub_5BBA40` deducts first and asks `StepLimitDrv` second, so an original body holding
-  less than a single hex's price would enter one hex "for free" (the deduction clamps to zero, then
-  the limit driver stops it). `MovingBody::start` instead refuses to begin at all when
-  `hex_budget(mp, price) == 0`, keeping the refusal this port has always had. Consequence: the
-  observable hex count is exactly `floor(MP / price)` for every input, never `floor + 1`. Whether
-  some earlier gate in the original stops such a move from being ordered at all was not recovered —
-  `sub_5BBA40` is Hex-Rays only.
+- **NOT a divergence, and this entry used to claim it was: the pre-check in `MovingBody::start`.**
+  The M5.7 revision of this list recorded "the original would take one hex for free, this port
+  refuses to start" as a known divergence, reasoning from `sub_5BBA40` alone (deduct first, ask
+  second). A follow-up disassembly of `sub_5BB8B0` (`MoveActivity::step`, vtable `0x697E8C` slot 1)
+  disproved it: the activity's one-shot first-step block calls `head->slot2(activity, 1)` — the
+  QUERY, not the deduction — BEFORE the mover is ever started, and on a `0` answer calls `sub_55CD10`
+  to re-attach the body to the hex it is standing on. `StepLimitDrv::slot2` is `sub_5C03E0`, whose
+  `[this+0x14]` flag is cleared only when `sub_581A90` (`MP / mp_per_hex`, or `0` when overloaded)
+  returns `0`. So `MP = 2` at `price = 4` walks **zero** hexes in the original too, and the port's
+  refusal is a faithful reproduction, not an invention. The related theory that
+  `AccessibilityCalcer`'s `+1` (`sub_530530`) was "the same free-step mechanism" is likewise
+  disproved: `blockTable` stores the cost of entering an OCCUPIED hex and the mover has to stand
+  NEXT to it, so reaching an entity needs `cost - 1` steps — that `+1` is about `use`/line-of-fire
+  accessibility, not about movement. Recon notes `0x5BB8B0` and `0x530530` carry both findings.
+- **The first-step gate has no combat term, and this port no longer adds one.** Neither `sub_581A90`
+  nor `sub_5C03E0` consults `sub_5C3800`; only the DEDUCTION (`sub_518DF0`) does. An M5.7 revision
+  wrote the gate as `mp_accounting_enabled && hex_budget(…) == 0`, which switched the whole
+  pre-check off out of combat. It is now unconditional. On shipped data this changes nothing for a
+  body with MP (out of combat nothing is deducted, so every body always has a full turn's worth) —
+  what it changes is the overloaded case, which the original refuses in both modes.
+- **An overloaded body could not be stopped by anything, and now is.** `sub_581A90` tests
+  `carriedWeight > maxWeight` before it divides anything and returns `0`. `movepoints::hex_budget`
+  used to document a contract — "an overloaded body's caller passes `mp = 0`" — that not one of its
+  three callers honoured, so an overloaded body kept its full move range and walked normally.
+  Overload is now an argument of `hex_budget` itself, threaded through `MovingBody` (both the
+  first-step gate and the per-step re-ask) and `GameScene::overlay_anchor_budget_hexes`.
+  **It is observable on shipped data, on exactly one body**: `police_dept`'s `bik14` carries `20.4`
+  against a `15.2` limit — the only overloaded body among all 735 placed `Section::People` bodies on
+  all 31 maps (`tests/logic_movepoints.rs` now names it, not just counts it). It holds `34` MP at
+  `7` MP/hex, so before this fix it walked 4 hexes; it now cannot be walked at all, in or out of
+  combat (`tests/logic_movement.rs`'s `the_one_overloaded_shipped_body_cannot_be_walked_at_all`).
 - **Combat mode (`sub_5C3800`) is derived from THIS PORT's vision, and the flag's own semantics are
   Hex-Rays only.** `GameScene::combat_mode` = "any player-side body sees any enemy-side body" via
   `vision::body_visible`. In the original the question is `sub_5C38F0`'s entity walk (mask `1792`,
@@ -2347,10 +2370,33 @@ is in `recon/annotations/kdgame.jsonl`.
 - **Vehicles (`Section::Vehicles`) still have no MP at all.** The original gives them a separate
   pool (`core[+64]`, setters `sub_51FD00`/`sub_518E70`); `current_mp` is `None` for exactly the
   bodies `movement` is `None` for, which is a different statement from `Some(0)`.
-- **The move-range overlay is unbounded out of combat, and its cache is keyed on the budget.**
-  `sub_530530`'s `sub_5C3800() || cost <= budget + 1` makes every reachable hex accessible out of
-  combat; `GameScene::overlay_anchor_budget_hexes` returns `u32::MAX` for that case rather than
-  calling `PassField::accessible` (which nothing in this port calls yet).
+- **The move-range overlay is unbounded out of combat.** `sub_530530`'s
+  `sub_5C3800() || cost <= budget + 1` makes every reachable hex accessible out of combat;
+  `GameScene::overlay_anchor_budget_hexes` returns `u32::MAX` for that case rather than calling
+  `PassField::accessible` (which nothing in this port calls yet). That check now runs FIRST, before
+  the anchor's movement snapshot is looked at — an M5.7 revision asked for the snapshot first, so
+  out of combat a person got `u32::MAX` while a vehicle/trader got the 6-hex debug fallback.
+- **The move-range highlight is NOT rebuilt per hex entered, and an M5.7 revision made it so.**
+  Keying the `AnchoredOverlay` cache on the live budget re-ran a full `PassField::compute` flood on
+  every hex a body walked over, and every one of those floods was drawn from the body's STALE hex,
+  because `placement.hex` is only written on arrival — a shape the original never produces.
+  Measured on `radar`, one 643-tick walk with `grid_overlay_layers` called every tick: **87.2 ms**
+  keyed on the budget against **15.1 ms** keyed on the anchor alone. Recon settles what the original
+  does: the highlight is grid layer `1`
+  (`sub_5478C0(1, …)`), published by exactly two functions — `sub_527060` (from selection,
+  `sub_572720`/`sub_572760`, and from `Switch2Run`/`Switch2Sit`/`Switch2Stand`,
+  `sub_5731D0`/`sub_573240`/`sub_5732F0`) and `sub_5C1E80`, whose only caller `sub_5C27D0` runs it
+  on the branch that has just unlinked a FINISHED activity and found the queue empty. What visibly
+  shrinks DURING a walk is layer `0`, the path line, which `PathShowDrv` (`sub_5C0300`) pops one
+  point off per step. So the cache is now keyed on the anchor hex alone and dropped explicitly at
+  selection, at `set_gait`, and on arrival — plus on a combat-mode flip, which is this port's own
+  addition (its out-of-combat range is unbounded, so the flag changes the width). **Evidence level:
+  Hex-Rays only** for all five functions named. What the original DOES update live mid-walk is the
+  MP number, through `sub_518DF0`'s `0x0A` event — `PopulationPlacement::current_mp` is still
+  written home on every tick, and `tests/logic_movement.rs`'s
+  `the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking` samples it mid-walk
+  rather than after arrival (every other MP test in that file reads it only once the walk is over,
+  which a port that wrote the balance home on arrival alone would pass too).
 - **Numbers measured on real data (`tests/logic_movement.rs`), for the record, not as constants:**
   `h_house` body #0 walks 26 of a 69-hex route on 104 MP at 4 MP/hex, ending on 0; `science` 10 of
   83 on 21 MP at 2; `bar` 10 of 79 on 21 at 2; `police_dept` 28 of 84 on 115 at 4 (3 left);

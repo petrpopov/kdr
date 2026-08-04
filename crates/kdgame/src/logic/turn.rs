@@ -205,8 +205,10 @@ impl TurnManager {
             }
             Some(slot) => {
                 if !mp_accounting_enabled && self.slots[slot] == Some(Side::Player) {
-                    // TODO(sub_5C3800): recon never established what sets/clears this flag -- see
-                    // the module doc's "one unresolved special case" section.
+                    // `sub_557150`'s own branch. What sets and clears the flag IS established --
+                    // combat mode, "the player can see a hostile body", recomputed by
+                    // `sub_5C3D60`/`sub_5C3A80`; see the module doc's "the out-of-combat special
+                    // case (`sub_5C3800`)" section for the whole chain and its evidence level.
                     return None;
                 }
                 self.current = Some(self.next_filled_slot(slot));
@@ -341,7 +343,7 @@ mod tests {
         assert_eq!(
             turn.advance_turn(false),
             None,
-            "TODO(sub_5C3800): the flag must stop the PLAYER's own turn from passing"
+            "sub_5C3800 set (out of combat) must stop the PLAYER's own turn from passing"
         );
         assert_eq!(
             turn.current_side(),

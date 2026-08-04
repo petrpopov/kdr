@@ -60,7 +60,7 @@ use skin_ui::scene::{
     UiMouseButton, UiWheelDelta,
 };
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -628,10 +628,6 @@ struct AnchoredOverlay {
     /// be exactly the stale-snapshot bug this milestone exists to remove. Reading through the index
     /// costs one bounds-checked `Vec` index and can never disagree with the body itself.
     anchor_index: Option<usize>,
-    /// The `MP / mp_per_hex` budget `front` was built with -- part of this cache's own invalidation
-    /// check (`GameScene::grid_overlay_layers`), so the highlighted move range SHRINKS as the anchor
-    /// spends its movement points, the way `sub_581A90`'s live read makes it in the original.
-    budget_hexes: u32,
 }
 
 /// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
@@ -1582,22 +1578,29 @@ impl GameScene {
     }
 
     /// M5.7: the move-range budget, IN HEXES, of whoever stands on the overlay anchor --
-    /// `sub_581A90`'s own `MP / mp_per_hex` over the LIVE balance, so this shrinks as that body
-    /// walks. Falls back to [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] when there is no movement
-    /// snapshot to compute a real one from (that constant's own doc), and answers "the whole
-    /// reachable area" out of combat -- `sub_530530`'s own `sub_5C3800() || cost <= budget + 1`,
-    /// where the flag being set makes every reachable hex accessible regardless of price.
+    /// `sub_581A90`'s own `MP / mp_per_hex` over the LIVE balance
+    /// ([`crate::logic::movepoints::hex_budget`], which also answers `0` for an overloaded body).
+    ///
+    /// **The combat check comes FIRST, before anything about the anchor is looked at.** This is
+    /// `sub_530530`'s own short-circuit (`sub_5C3800() || cost <= budget + 1`, disassembled at
+    /// `0x530550`): out of combat every reachable hex is accessible, whatever body the overlay is
+    /// anchored on and whether or not this port could compute a real budget for it. An earlier
+    /// revision asked for the movement snapshot first, so out of combat a body WITH a snapshot got
+    /// `u32::MAX` while a vehicle/trader without one got the 6-hex debug fallback -- two rules where
+    /// the original has one. [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] is now what it says it is: a
+    /// fallback for "no real number can be had", reachable only in combat.
     #[must_use]
     fn overlay_anchor_budget_hexes(&self) -> u32 {
-        let Some(movement) = self.overlay_anchor_movement() else {
-            return GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES;
-        };
         if !self.combat_mode {
             return u32::MAX;
         }
+        let Some(movement) = self.overlay_anchor_movement() else {
+            return GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES;
+        };
         movepoints::hex_budget(
             self.overlay_anchor_current_mp().unwrap_or(0),
             movement.mp_per_hex,
+            movement.overloaded,
         )
     }
 
@@ -1727,6 +1730,29 @@ impl GameScene {
     /// M5.4: both wave-search queries pass [`Self::occupancy_by_hex`] as `occupant` (task brief
     /// requirement 6) instead of M5.3's `|_| None` -- a placed body genuinely blocks the flood now,
     /// so `front`/`path` route around occupied hexes rather than through them.
+    ///
+    /// # When `front` is rebuilt -- and why NOT while a body is walking
+    ///
+    /// The move-range highlight is layer `1` of the original's own grid-overlay renderer
+    /// (`sub_5478C0(1, …)`), and exactly two functions ever publish that layer:
+    ///
+    /// * `sub_527060(entity)` -- floods from `entity` (`sub_55C270(…, 0, 3)`) and republishes layer
+    ///   `1`. Its callers are `sub_572720`/`sub_572760` (selection) and
+    ///   `sub_5731D0`/`sub_573240`/`sub_5732F0` (`Switch2Run`/`Switch2Sit`/`Switch2Stand`, which
+    ///   reprice the hex).
+    /// * `sub_5C1E80` -- called from ONE place, `sub_5C27D0`, and only on the branch that has just
+    ///   unlinked a FINISHED activity and found the activity list empty
+    ///   (`if (**this == *this) sub_5C1E80();`).
+    ///
+    /// So the original rebuilds the highlight on selection, on a gait/stance change, and when the
+    /// activity queue DRAINS -- i.e. once the walk is over, from the hex the body actually ended on.
+    /// It does not rebuild it per hex entered: what shrinks visibly during a walk is layer `0`, the
+    /// PATH line, which `PathShowDrv` (`sub_5C0300`) pops one point off per step. This port matches
+    /// that: the cache is keyed on the anchor hex, and the three events above drop it explicitly
+    /// (`Self::try_select` via the anchor changing, `Self::set_gait`,
+    /// `Self::advance_active_movement` on arrival), plus one the original has no counterpart for --
+    /// [`Self::refresh_combat_mode`] flipping, since this port's own out-of-combat range is
+    /// unbounded. **Evidence level: Hex-Rays only** for all five functions named above.
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
         let Some(grid) = self.grid.as_ref() else {
@@ -1742,18 +1768,17 @@ impl GameScene {
             };
         };
 
-        // M5.7: the cache is stale when the anchor MOVED **or** when its live move-range budget
-        // changed (the anchor spent MP walking, or got a fresh turn's worth) -- `front` is built
-        // from that budget, and the original's own highlighted range shrinks hex by hex as a body
-        // walks (`sub_581A90` reads the live `stats[+0x0C]`, `Self::overlay_anchor_budget_hexes`).
-        // The budget is only computed when the hex itself already matches, so a genuine anchor
-        // change still pays for exactly one `occupancy_by_hex` allocation, not two.
+        // The cache is stale when the anchor MOVED, and otherwise only when something explicitly
+        // drops it -- see this method's own doc for the exact set of events the ORIGINAL rebuilds
+        // the highlight on, and which `self.anchored_overlay = None` reproduces each. It is
+        // deliberately NOT keyed on the live budget: an M5.7 revision was, which re-ran the whole
+        // `PassField::compute` flood on every hex a body walked over AND drew each of those floods
+        // from the body's STALE hex, since `placement.hex` is only written on arrival. Measured on
+        // `radar`, one 643-tick walk with this method called per tick: 87.2 ms keyed on the budget
+        // against 15.1 ms keyed on the anchor alone.
         let stale = match self.anchored_overlay.as_ref() {
             None => true,
-            Some(cached) => {
-                cached.anchor != anchor_hex
-                    || cached.budget_hexes != self.overlay_anchor_budget_hexes()
-            }
+            Some(cached) => cached.anchor != anchor_hex,
         };
         if stale {
             let occupancy = self.occupancy_by_hex();
@@ -1775,7 +1800,6 @@ impl GameScene {
                 front: Vec::new(),
                 joint: Vec::new(),
                 anchor_index,
-                budget_hexes: 0,
             });
             // Read AFTER the (index-carrying) cache entry is in place, so the fast path answers it.
             let budget_hexes = self.overlay_anchor_budget_hexes();
@@ -1795,7 +1819,6 @@ impl GameScene {
             if let Some(anchored) = self.anchored_overlay.as_mut() {
                 anchored.front = front;
                 anchored.joint = joint;
-                anchored.budget_hexes = budget_hexes;
             }
         }
         // `unwrap`-free by construction: the branch above just set it whenever it was missing or
@@ -2039,7 +2062,9 @@ impl GameScene {
     /// unreachable from it, the selected body carries no [`PopulationPlacement::movement`]/
     /// [`PopulationPlacement::walk_speed`] snapshot (a vehicle/trader, `unit_inv.txt` unavailable,
     /// or a species with no measurable `Walk` clip), or the affordable budget
-    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes.
+    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes -- too few MP for one hex, or an
+    /// overloaded body, both of which `sub_5BB8B0`'s first-step gate refuses outright, in or out of
+    /// combat ([`crate::logic::movement::MovingBody::start`]'s own doc).
     ///
     /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
     /// port has no move queue (that struct's own doc).
@@ -2101,7 +2126,6 @@ impl GameScene {
         // M5.7: the LIVE balance, not the turn-start snapshot -- a body that already walked this
         // turn gets exactly what it has left (`PopulationPlacement::current_mp`'s own doc).
         let current_mp = placement.current_mp.unwrap_or(0);
-        let budget_hexes = movepoints::hex_budget(current_mp, movement_snapshot.mp_per_hex);
         let start_position = Vec3::from_array(placement.position);
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
@@ -2112,15 +2136,26 @@ impl GameScene {
             hex_center,
             current_mp,
             movement_snapshot.mp_per_hex,
+            movement_snapshot.overloaded,
             self.combat_mode,
             speed,
             DEFAULT_ANISPEED,
         ) else {
             eprintln!(
-                "kdr level {}: body #{index}: {current_mp} MP does not buy a single \
-                 {}-MP hex on a {}-hex route -- not moving",
+                "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
+                 first-step gate)",
                 self.level_name,
-                movement_snapshot.mp_per_hex,
+                if movement_snapshot.overloaded {
+                    format!(
+                        "carrying {:.1} of a {:.1} limit",
+                        movement_snapshot.carried_weight, movement_snapshot.max_weight
+                    )
+                } else {
+                    format!(
+                        "{current_mp} MP does not buy a single {}-MP hex",
+                        movement_snapshot.mp_per_hex
+                    )
+                },
                 path.len()
             );
             return;
@@ -2131,11 +2166,7 @@ impl GameScene {
             self.level_name,
             placement.sys_name,
             placement.gait,
-            if self.combat_mode {
-                budget_hexes.min(path.len() as u32)
-            } else {
-                path.len() as u32
-            },
+            body.affordable_hexes(),
             path.len(),
             movement_snapshot.mp_per_hex,
             self.combat_mode,
@@ -2152,12 +2183,14 @@ impl GameScene {
     ///
     /// M5.7: the walker's LIVE movement-point balance
     /// ([`crate::logic::movement::MovingBody::mp_remaining`]) is written back into its own
-    /// [`PopulationPlacement::current_mp`] on EVERY tick, not just on arrival -- the move-range
-    /// overlay and the cursor price both read that field, and the original's own range shrinks hex
-    /// by hex as a body walks (`sub_581A90` reads the live `stats[+0x0C]`). The route is walked
-    /// whole or cut short by that balance running out (`crate::logic::movement`'s own module doc);
-    /// either way the body's `hex`/`position` end up wherever it actually STOPPED
-    /// ([`crate::logic::movement::MovingBody::reached_hex`]), not at the route's nominal end.
+    /// [`PopulationPlacement::current_mp`] on EVERY tick, not just on arrival. The NUMBER is what
+    /// the original keeps live mid-walk: `sub_518DF0` fires event `0x0A` on every deduction and the
+    /// HUD is subscribed to it. (The highlighted move RANGE is not -- see
+    /// [`Self::grid_overlay_layers`]'s "when `front` is rebuilt" section; it is rebuilt once, when
+    /// the activity queue drains.) The route is walked whole or cut short by that balance running
+    /// out (`crate::logic::movement`'s own module doc); either way the body's `hex`/`position` end
+    /// up wherever it actually STOPPED ([`crate::logic::movement::MovingBody::reached_hex`]), not at
+    /// the route's nominal end.
     fn advance_active_movement(&mut self, dt: f32) {
         let Some(active) = self.active_movement.as_mut() else {
             return;
@@ -2379,6 +2412,19 @@ impl GameScene {
         self.overlay_anchor_budget_hexes()
     }
 
+    /// Test/capture seam: the per-hex price the walk currently under way was BUILT with
+    /// ([`crate::logic::movement::MovingBody::mp_per_hex`], `sub_5AD870`'s snapshot into
+    /// `UpdateMPDrv+12`), or `None` when nothing is walking. Exists so a test can tell that snapshot
+    /// apart from the body's own live [`crate::logic::movepoints::CharacterMovement::mp_per_hex`],
+    /// which [`Self::set_gait`] can change mid-route -- without it, "the price is a snapshot" can
+    /// only be asserted as `4 == 4` against a field nothing was able to write.
+    #[must_use]
+    pub fn debug_active_route_price(&self) -> Option<i32> {
+        self.active_movement
+            .as_ref()
+            .map(|active| active.body.mp_per_hex())
+    }
+
     /// M5.4: the ONE gate every path into [`Self::select`] goes through --
     /// [`Self::handle_tactical_click`]'s `Select`/`Use` arms and [`Self::debug_select`] both call
     /// this instead of each re-checking [`crate::logic::squad::can_select`] by hand (an earlier
@@ -2549,6 +2595,25 @@ impl GameScene {
     /// whenever [`Self::world_trace`] is empty (a level with no `general/basis` at all).
     #[must_use]
     fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
+        self.visible_bodies_matching(index, |_| true)
+    }
+
+    /// [`Self::visible_bodies`] restricted to the targets `keep` accepts, by
+    /// [`Self::population_placements`] index.
+    ///
+    /// **`keep` runs BEFORE the trace, and that is the whole point of this method existing.** A
+    /// `vision::body_visible` call ends in a triangle-level occlusion trace against
+    /// [`Self::world_trace`] -- by a wide margin the most expensive thing on this path -- so a
+    /// caller that only cares about SOME of the bodies (`Self::recompute_combat_mode`: only hostile
+    /// ones) must say so here rather than filter the answer afterwards. An M5.7 revision did filter
+    /// afterwards, paying for a full occlusion trace to every friendly and civilian body on the map
+    /// only to discard it.
+    #[must_use]
+    fn visible_bodies_matching(
+        &self,
+        index: usize,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<Vec<usize>> {
         let grid = self.sealed_grid.as_ref()?;
         let observer = self.population_placements.get(index)?;
         let spectator = self.spectator_of(index)?;
@@ -2563,7 +2628,7 @@ impl GameScene {
             self.population_placements
                 .iter()
                 .enumerate()
-                .filter(|&(other_index, _)| other_index != index)
+                .filter(|&(other_index, _)| other_index != index && keep(other_index))
                 .filter(|&(_, target)| {
                     vision::body_visible(
                         &spectator,
@@ -2607,7 +2672,7 @@ impl GameScene {
     ///   see `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     fn recompute_combat_mode(&self) -> bool {
-        let hostile: Vec<usize> = self
+        let hostile: HashSet<usize> = self
             .population_placements
             .iter()
             .enumerate()
@@ -2624,8 +2689,11 @@ impl GameScene {
                 turn::side_of_team(&placement.team) == Some(turn::Side::Player)
             })
             .any(|(index, _)| {
-                self.visible_bodies(index)
-                    .is_some_and(|seen| seen.iter().any(|other| hostile.contains(other)))
+                // The hostile filter is handed DOWN, so only player-vs-enemy pairs are ever traced
+                // (`Self::visible_bodies_matching`'s own doc on why filtering afterwards is not the
+                // same thing).
+                self.visible_bodies_matching(index, |other| hostile.contains(&other))
+                    .is_some_and(|seen| !seen.is_empty())
             })
     }
 
@@ -2649,10 +2717,22 @@ impl GameScene {
     /// M5.7: re-derives [`Self::combat_mode`] -- from [`Self::combat_mode_override`] when a
     /// test/capture pinned one, from vision ([`Self::recompute_combat_mode`]) otherwise. Called at
     /// the start of every turn and at the end of every walk this scene drives.
+    ///
+    /// A flag that actually CHANGED value drops the cached move-range overlay: this port's own
+    /// out-of-combat range is unbounded (`Self::overlay_anchor_budget_hexes`), so the highlight's
+    /// width depends on the flag even when the anchor has not moved. See
+    /// [`Self::grid_overlay_layers`]'s "when `front` is rebuilt" section for the events the ORIGINAL
+    /// rebuilds on -- this is the one addition to that list, and it exists because of a port
+    /// decision (unbounded out-of-combat range), not because the original does it.
     fn refresh_combat_mode(&mut self) {
+        let before = self.combat_mode;
         self.combat_mode = self
             .combat_mode_override
             .unwrap_or_else(|| self.recompute_combat_mode());
+        if self.combat_mode != before {
+            self.anchored_overlay = None;
+            self.grid_overlay_dirty = true;
+        }
     }
 
     /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
@@ -2705,8 +2785,9 @@ impl GameScene {
                 placement.current_mp = Some(mp);
             }
         }
-        // A refilled anchor makes the cached move-range overlay's own budget stale -- see
-        // `Self::grid_overlay_layers`'s cache-key check.
+        // A refilled anchor makes the cached move-range overlay stale (it was built against the
+        // pre-refill budget) without moving its hex, so the cache has to be dropped by hand -- see
+        // `Self::grid_overlay_layers`'s own "when `front` is rebuilt" section.
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
         let side_body_count = self
@@ -6851,7 +6932,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .overlay_anchor_movement()
             .cloned()
             .expect("h_house's squad anchor must resolve a movement snapshot");
-        let expected_budget = movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex);
+        let expected_budget = movepoints::hex_budget(
+            movement.turn_start_mp,
+            movement.mp_per_hex,
+            movement.overloaded,
+        );
         eprintln!(
             "h_house squad anchor: mp_per_hex={} turn_start_mp={} -> budget={expected_budget} hexes \
              (old fixed placeholder was {GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES})",

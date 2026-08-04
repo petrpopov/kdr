@@ -17,20 +17,25 @@
 //! * [`spend_mp`] — `sub_518DF0`, the ONE deduction seam: clamp at zero, no-op out of combat, fire
 //!   an "MP changed" event (Hex-Rays only).
 //! * [`route_cost`] — `sub_572470`'s core, `0x572636`–`0x572690` (disassembled).
-//! * [`hex_budget`] — `sub_581A90`'s observable contract (`StepLimitDrv`'s own budget query):
-//!   `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex` cannot pay for even one hex. Callers
-//!   feed it a body's LIVE balance, so it shrinks as that body walks.
+//! * [`hex_budget`] — the whole of `sub_581A90` (`StepLimitDrv`'s own budget query, disassembled):
+//!   `0` for an OVERLOADED body, otherwise `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex`
+//!   cannot pay for even one hex. Callers feed it a body's LIVE balance, so it shrinks as that body
+//!   walks. It has NO combat gate, unlike [`spend_mp`].
 //!
 //! # The MP lifecycle this module's pieces add up to
 //!
 //! 1. **Start of a side's turn**: [`turn_start_mp`] is ASSIGNED to every one of that side's bodies
 //!    (`sub_51FCC0` via [`super::turn::begin_turn_mp_restore`]) — the previous turn's remainder is
 //!    NOT carried over, and the refill is not gated on combat.
-//! 2. **Per hex entered**: [`spend_mp`] takes `mp_per_hex` (a per-route SNAPSHOT) off the balance,
-//!    then [`hex_budget`] decides whether another hex is affordable — in that order
+//! 2. **Before the FIRST step of a route**: [`hex_budget`] is asked whether the body can afford a
+//!    hex at all, and a body that cannot does not move one inch — `sub_5BB8B0`'s one-shot first-step
+//!    block asks `head->slot2` (StepLimitDrv) BEFORE any deduction and re-attaches the body to the
+//!    hex it is standing on when the answer is `0` (`super::movement`'s own module doc).
+//! 3. **Per hex entered thereafter**: [`spend_mp`] takes `mp_per_hex` (a per-route SNAPSHOT) off the
+//!    balance, then [`hex_budget`] decides whether another hex is affordable — in that order
 //!    (`sub_5BBA40`), so the walk stops holding `MP mod price`, which is NOT burned: it stays
 //!    available for a turn or a `use`.
-//! 3. **There is no maximum stored anywhere.** The original's own HUD (`sub_56C440`) calls
+//! 4. **There is no maximum stored anywhere.** The original's own HUD (`sub_56C440`) calls
 //!    `sub_5165F0` afresh every frame as the denominator of the MP bar, so the bar's SCALE drifts
 //!    with the backpack's weight mid-turn. Anything in this port that wants a "of how much" number
 //!    must recompute [`turn_start_mp`] the same way rather than cache one.
@@ -437,24 +442,39 @@ pub fn max_weight(strength: i32, unit_inv: &UnitInv) -> f32 {
     strength as f32 / unit_inv.max_weight_factor
 }
 
-/// Whether `carried_weight` exceeds [`max_weight`] — `StepLimitDrv`'s `sub_581A90` returning `0`
-/// hexes of budget is the ORIGINAL's only observable symptom of this (task brief §7: overload is
-/// "not a separate condition... a filter deciding whether to print the hint"), so this is exposed
-/// as its own predicate rather than folded silently into [`hex_budget`], letting a caller show the
-/// `weight_overload` hint independently of whatever the budget number itself says.
+/// Whether `carried_weight` exceeds [`max_weight`] — `sub_581A90`'s own first test, kept as its
+/// own predicate (as well as being an argument of [`hex_budget`], which is where it actually
+/// DECIDES anything) so a caller can show the `weight_overload` hint independently of whatever the
+/// budget number itself says.
 #[must_use]
 pub fn is_overloaded(carried_weight: f32, strength: i32, unit_inv: &UnitInv) -> bool {
     carried_weight > max_weight(strength, unit_inv)
 }
 
-/// `StepLimitDrv`'s own movement-stopping budget, IN HEXES: `floor(mp / mp_per_hex)`, `0` whenever
-/// `mp` or `mp_per_hex` cannot buy even one hex — the same `0` an overloaded body's `sub_581A90`
-/// returns (task brief §7), reached here structurally: an overloaded body's caller is expected to
-/// pass `mp = 0` (or this function is simply never reached with a real `mp` for one — see
-/// [`character_movement`]'s own doc), not by this function re-deriving overload itself.
+/// `StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`
+/// (`HumanMoveStrategy`'s vtable `0x694904` slot 3), disassembled:
+///
+/// ```text
+/// if (carriedWeight > maxWeight) return 0;   // an OVERLOADED body does not move at all
+/// return sub_5B23E0(stats) / this[+8];       // MP / mp_per_hex, integer divide
+/// ```
+///
+/// **The overload term is an ARGUMENT, not something a caller is trusted to fold in.** An earlier
+/// revision of this function documented a contract ("an overloaded body's caller passes `mp = 0`")
+/// that no caller in this crate actually honoured, so an overloaded body kept its full budget
+/// everywhere the number was read. `sub_581A90` tests weight itself, on every call, before it looks
+/// at MP at all, and so does this — [`CharacterMovement::overloaded`] is computed next to
+/// [`CharacterMovement::mp_per_hex`] precisely so it is always in hand at the call site.
+///
+/// **No combat gate.** Unlike the DEDUCTION side (`sub_518DF0`, [`spend_mp`], which returns early
+/// out of combat), neither `sub_581A90` nor its caller `sub_5C03E0` consults `sub_5C3800` — so this
+/// budget is the same number in and out of combat, and a body that cannot afford a hex is refused
+/// either way. What IS gated on combat is the accessibility overlay's own `sub_530530`
+/// (`sub_5C3800() || cost <= budget + 1`), which is a different function; see
+/// `crate::level::scene::GameScene::overlay_anchor_budget_hexes`.
 #[must_use]
-pub fn hex_budget(mp: i32, mp_per_hex: i32) -> u32 {
-    if mp <= 0 || mp_per_hex <= 0 {
+pub fn hex_budget(mp: i32, mp_per_hex: i32, overloaded: bool) -> u32 {
+    if overloaded || mp <= 0 || mp_per_hex <= 0 {
         return 0;
     }
     (mp / mp_per_hex) as u32
@@ -1069,18 +1089,32 @@ mod tests {
 
     #[test]
     fn hex_budget_floors_rather_than_rounds() {
-        assert_eq!(hex_budget(59, 12), 4); // 59/12 = 4.91...
+        assert_eq!(hex_budget(59, 12, false), 4); // 59/12 = 4.91...
     }
 
     #[test]
     fn hex_budget_is_zero_at_zero_mp() {
-        assert_eq!(hex_budget(0, 12), 0);
+        assert_eq!(hex_budget(0, 12, false), 0);
     }
 
     #[test]
     fn hex_budget_is_zero_when_mp_per_hex_is_non_positive() {
         // Defensive: a real mp_per_hex is always >= 1, but this must not divide by zero/panic.
-        assert_eq!(hex_budget(50, 0), 0);
+        assert_eq!(hex_budget(50, 0, false), 0);
+    }
+
+    /// `sub_581A90` tests carried weight against `max_weight` BEFORE it divides anything, and
+    /// returns `0` when it loses -- an overloaded body's move budget is zero however much MP it is
+    /// holding, which is what stops it walking at all (`sub_5BB8B0`'s first-step gate,
+    /// `super::super::movement::MovingBody::start`).
+    #[test]
+    fn hex_budget_is_zero_for_an_overloaded_body_however_much_mp_it_has() {
+        assert_eq!(
+            hex_budget(999, 1, false),
+            999,
+            "the same body, not overloaded, has a huge budget"
+        );
+        assert_eq!(hex_budget(999, 1, true), 0);
     }
 
     // -----------------------------------------------------------------------------------------

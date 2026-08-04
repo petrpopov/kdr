@@ -198,6 +198,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     let mut turn_start_mp_min = i32::MAX;
     let mut turn_start_mp_max = i32::MIN;
     let mut overloaded_count = 0usize;
+    let mut overloaded_bodies: Vec<String> = Vec::new();
     let mut bodies_with_unweighed_items = 0usize;
     let mut unweighed_category_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut total_bodies = 0usize;
@@ -250,6 +251,10 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
             turn_start_mp_max = turn_start_mp_max.max(movement.turn_start_mp);
             if movement.overloaded {
                 overloaded_count += 1;
+                overloaded_bodies.push(format!(
+                    "{level}/{} ({:.1} of {:.1})",
+                    body.person, movement.carried_weight, movement.max_weight
+                ));
             }
             if !movement.unweighed_items.is_empty() {
                 bodies_with_unweighed_items += 1;
@@ -290,7 +295,16 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     assert_eq!(total_bodies, 735);
     assert_eq!(
         overloaded_count, 1,
-        "exactly one shipped body is over its own max_weight"
+        "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
+    );
+    // M5.7-followup: named, not just counted -- `movepoints::hex_budget` returns `0` for an
+    // overloaded body (`sub_581A90`'s own first test), so this is the ONE shipped body the
+    // first-step gate (`sub_5BB8B0`) refuses to move at all, and the only real-data case
+    // `tests/logic_movement.rs`'s own overload test can be written against.
+    assert_eq!(
+        overloaded_bodies,
+        vec!["police_dept/bik14 (20.4 of 15.2)".to_owned()],
+        "the one overloaded shipped body must stay identifiable"
     );
     assert_eq!(
         unweighed_category_counts,
