@@ -67,16 +67,16 @@
 //!    can layer the exception on top of the closure the caller supplies without touching this
 //!    module.
 //! 2. **`AccessibilityCalcer`'s `globalFlag`** (`sub_5C3800`) is accepted as a plain `bool`
-//!    argument to [`PassField::accessible`] rather than computed. Recon has a working HYPOTHESIS,
-//!    not a confirmed finding: the note at `0x557150` cites the string
-//!    `all_visible_when_moves_unlimited` and a class named `VisMapDetails::UnlimitedMovesSpectator`
-//!    near the same code, and the tactical hex overlay's per-frame draw entry point
-//!    (`sub_585D60` — **not** `sub_585BB0`, which a previous draft of this doc mislabelled; that
-//!    address is only the overlay MANAGER's constructor, see `crate::level::grid_pass`'s own doc
-//!    for the M5.3 recon pass that caught the mix-up) appears to read the SAME flag to decide
-//!    whether to gate the `front_grid` zone highlight at all. Neither citation has been traced
-//!    instruction-by-instruction back to `sub_5C3800` itself, so this stays a documented lead for
-//!    the next session, not an implementation.
+//!    argument to [`PassField::accessible`] rather than computed. M5.7's recon settled WHAT the flag
+//!    is (recon note `0x5C3800`, status `partial`, **Hex-Rays only**): it is combat mode inverted —
+//!    `sub_530530` gates on `sub_5C3800() || cost <= budget + 1`, so OUT OF COMBAT every reachable
+//!    hex is accessible regardless of price, which is exactly what the older
+//!    `all_visible_when_moves_unlimited` / `VisMapDetails::UnlimitedMovesSpectator` lead was pointing
+//!    at. `crate::level::scene::GameScene` derives it live from vision (its own `combat_mode` field);
+//!    the parameter here stays a parameter because THIS module has no business consulting a global.
+//!    Nothing calls [`PassField::accessible`] in this port yet — `GameScene`'s own move-range overlay
+//!    applies the same rule through `GameScene::overlay_anchor_budget_hexes` instead (an unbounded
+//!    budget out of combat) — so the flag reaches the port through that path, not this one.
 //! 3. **A second flood entry point for multi-hex trails (vehicles).** `sub_55D4C0` calls into
 //!    `sub_55A3D0`, reached through the same vtable slot family as the flood (`0x6935B8`) but
 //!    building a footprint bigger than one hex per step. Vehicles enter the port's own scope in
@@ -521,9 +521,14 @@ impl PassField {
     /// `field.accessible(entity_id, /* budget_hexes */ 5, /* global */ true)`.
     ///
     /// `false` when the flood never recorded this entity at all (it was never adjacent to any hex
-    /// the wave actually reached — the original's `cost != -1` check). Otherwise `global` — the
-    /// original's unresolved `sub_5C3800` flag, see the module doc — short-circuits the budget
-    /// check entirely; when it does not, the original compares against `budget_hexes + 1` rather
+    /// the wave actually reached — the original's `cost != -1` check). Otherwise `global` —
+    /// `sub_5C3800`, i.e. **NOT in combat** (module doc; `crate::level::scene::GameScene`'s own
+    /// `combat_mode` is its negation) — short-circuits the budget check entirely, so out of combat
+    /// anything the flood reached at all is accessible however far away it is. `budget_hexes` itself
+    /// is expected to be `hex_budget` of a body's LIVE movement points
+    /// (`crate::logic::movepoints::spend_mp` keeps that balance falling as it walks), not of its
+    /// turn-start snapshot; when the short-circuit does not apply, the original compares against
+    /// `budget_hexes + 1` rather
     /// than `budget_hexes`, because [`Blocker::cost`] already counts the step INTO the occupied hex
     /// — the entity is "reachable" once the mover could stand on the hex NEXT TO it, one hop
     /// cheaper than the recorded cost.

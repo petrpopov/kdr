@@ -383,14 +383,29 @@ pub struct GameScene {
     /// first frame after level entry does ([`Self::begin_next_turn`]); `KeyN` ("end turn" --
     /// [`Self::on_event`]'s own doc explains why this letter) passes it from then on.
     turn: TurnManager,
-    /// M5.6: `sub_5C3800`'s still-unresolved global flag, plain TODO -- see `crate::logic::turn`'s
-    /// own module doc for exactly what it gates. `true` (matching this crate's other two callers of
-    /// the SAME unresolved flag -- [`crate::logic::path::PassField::accessible`]'s and
-    /// [`crate::logic::movepoints::route_cost`]'s own `bool` parameters, whose every current call
-    /// site likewise defaults to "normal accounting") -- nothing in this port can currently set it
-    /// any other way; kept as a real field, not a bare literal at the one call site, so a future
-    /// session that recovers the trigger has exactly one place to wire it into.
-    mp_accounting_enabled: bool,
+    /// M5.7: `sub_5C3800`'s global flag, no longer a TODO -- **combat mode**, i.e. "does the player's
+    /// side currently SEE a hostile body". `sub_5C3800` itself answers `*(dword_7112EC + 16) == 0`,
+    /// and that byte is `1` exactly while a hostile body is visible: `sub_5C3D60` recomputes
+    /// `sub_5C38F0()` ("is any hostile entity visible") and, on a change, enters
+    /// (`sub_5C39D0`) or leaves (`sub_5C3AE0`) combat. Everything that reads it reads it INVERTED --
+    /// hence the name here and on every parameter this is passed to: `true` = in combat = MP
+    /// accounting on.
+    ///
+    /// **Evidence level: Hex-Rays only.** None of `sub_5C3800`/`sub_5C3A80`/`sub_5C38F0`/`sub_5C3D60`
+    /// has been walked instruction-by-instruction, and the "hostile AND visible" reading of
+    /// `sub_576A80` is an inference from context, not a recovered signature (recon note `0x5C3800`,
+    /// status `partial`). What it gates, per that same note: MP deduction (`sub_518DF0`), the
+    /// accessibility overlay (`sub_530530`: out of combat EVERY reachable hex is in range), the
+    /// cursor's price/shortfall readout (`sub_572470`), and turn passing (`sub_557150`: out of
+    /// combat the PLAYER's turn does not pass at all).
+    ///
+    /// Derived by [`Self::recompute_combat_mode`] from this port's own vision
+    /// (`crate::logic::vision`), which really can answer "does body A see body B"; see that method
+    /// for exactly when it is recomputed and what that approximates.
+    combat_mode: bool,
+    /// M5.7 test/capture pin for [`Self::combat_mode`] -- [`Self::debug_pin_combat_mode`]'s own doc.
+    /// `None` in every ordinary session: the flag is then whatever vision says.
+    combat_mode_override: Option<bool>,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -447,11 +462,28 @@ pub struct PopulationPlacement {
     /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
     /// apply to `people.txt` bodies only -- [`crate::logic::movepoints::character_movement`]'s own
     /// doc), or when `Scripts/pol/unit_inv.txt` itself failed to load (diagnosed separately, see
-    /// [`load_population`]'s own `unit_inv` handling). A LOAD-TIME SNAPSHOT, not a live per-turn
-    /// balance -- M5.5b spends this ONCE, up front, per walk (`logic::movement`'s own module doc's
-    /// "movement-point budget" section), not turn to turn; see `crate::logic::movepoints`'s own
-    /// module doc for what a live per-turn balance would still need.
+    /// [`load_population`]'s own `unit_inv` handling).
+    ///
+    /// A LOAD-TIME SNAPSHOT of this body's movement FORMULAS (per-hex price, carried weight, and
+    /// what a fresh turn WOULD hand out) -- the live, spendable balance is [`Self::current_mp`],
+    /// which is a different number the moment the body takes a step.
     pub movement: Option<crate::logic::movepoints::CharacterMovement>,
+    /// M5.7: this body's LIVE movement-point balance -- the `int` the original keeps in
+    /// `stats[+0x0C]` (recon note `0x518DF0`), the one number every MP consumer in this port now
+    /// reads. It falls as the body walks (`crate::logic::movepoints::spend_mp`, once per hex
+    /// entered) and is ASSIGNED -- never added to -- at the start of its side's turn
+    /// (`crate::logic::turn::begin_turn_mp_restore`, `sub_51FCC0`: the previous turn's remainder is
+    /// NOT carried over).
+    ///
+    /// `None` exactly when [`Self::movement`] is `None` (a `tech.txt` vehicle -- which has its own
+    /// separate pool at `core[+64]` in the original, not modelled here at all -- a trader, or no
+    /// `unit_inv.txt`): "this port tracks no MP for this body", which is a different statement from
+    /// `Some(0)`, "this body has spent everything it had".
+    ///
+    /// Initialised at load to [`crate::logic::movepoints::CharacterMovement::turn_start_mp`], i.e.
+    /// as if the body's turn had just begun -- the original's own `sub_530710` does exactly that for
+    /// the side that starts, and `GameScene::load` self-starts the player's turn immediately.
+    pub current_mp: Option<i32>,
     /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed
     /// (`crate::logic::movement::walking_speed`'s own doc), measured once at load time off the
     /// FIRST clip in that pool (deterministic -- any clip in the pool is an equally valid sample,
@@ -527,15 +559,24 @@ struct AnchoredOverlay {
     /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
     /// shape for a value this cheap to keep alongside these two.
     joint: Vec<[f32; 3]>,
-    /// M5.5a: [`Self::anchor`]'s own [`PopulationPlacement::movement`], resolved ONCE alongside
-    /// `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already built for
-    /// `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
+    /// M5.5a: which [`GameScene::population_placements`] entry occupies [`Self::anchor`], resolved
+    /// ONCE alongside `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already
+    /// built for `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
     /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
     /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
     /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
     /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
     /// its way to avoid the equivalent double-allocation for `front` itself.
-    anchor_movement: Option<crate::logic::movepoints::CharacterMovement>,
+    ///
+    /// M5.7 keeps the INDEX rather than a clone of the body's `movement` snapshot: MP is a live
+    /// balance now ([`PopulationPlacement::current_mp`]), and a clone taken at cache-fill time would
+    /// be exactly the stale-snapshot bug this milestone exists to remove. Reading through the index
+    /// costs one bounds-checked `Vec` index and can never disagree with the body itself.
+    anchor_index: Option<usize>,
+    /// The `MP / mp_per_hex` budget `front` was built with -- part of this cache's own invalidation
+    /// check (`GameScene::grid_overlay_layers`), so the highlighted move range SHRINKS as the anchor
+    /// spends its movement points, the way `sub_581A90`'s live read makes it in the original.
+    budget_hexes: u32,
 }
 
 /// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
@@ -1074,7 +1115,11 @@ impl GameScene {
             active_movement: None,
             just_stopped_movement: None,
             turn: TurnManager::new(),
-            mp_accounting_enabled: true,
+            // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
+            // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
+            // (`+16 = 1`) and lets the first visibility recompute settle it.
+            combat_mode: true,
+            combat_mode_override: None,
         };
         // M5.6: the original's own first frame after level entry self-starts side 0's ([`turn::
         // Side::Player`]) turn unconditionally (`crate::logic::turn`'s own module doc) -- this port
@@ -1444,17 +1489,56 @@ impl GameScene {
     /// this path).
     #[must_use]
     fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
+        let index = self.overlay_anchor_index()?;
+        self.population_placements
+            .get(index)
+            .and_then(|placement| placement.movement.as_ref())
+    }
+
+    /// M5.7: which [`Self::population_placements`] entry the overlay anchor's hex holds -- the one
+    /// lookup [`Self::overlay_anchor_movement`] and the live-MP readers below share, with the same
+    /// cache fast path / [`Self::occupancy_by_hex`] slow path split that method's own doc describes.
+    #[must_use]
+    fn overlay_anchor_index(&self) -> Option<usize> {
         let hex = self.overlay_anchor_hex()?;
         if let Some(anchored) = self.anchored_overlay.as_ref() {
             if anchored.anchor == hex {
-                return anchored.anchor_movement.as_ref();
+                return anchored.anchor_index;
             }
         }
         let occupancy = self.occupancy_by_hex();
         let index = occupancy.get(hex).copied().flatten()?;
+        usize::try_from(index).ok()
+    }
+
+    /// M5.7: the overlay anchor's own LIVE movement-point balance
+    /// ([`PopulationPlacement::current_mp`]) -- what every MP consumer in this scene now prices
+    /// against, instead of the body's turn-start snapshot.
+    #[must_use]
+    fn overlay_anchor_current_mp(&self) -> Option<i32> {
         self.population_placements
-            .get(index as usize)
-            .and_then(|placement| placement.movement.as_ref())
+            .get(self.overlay_anchor_index()?)
+            .and_then(|placement| placement.current_mp)
+    }
+
+    /// M5.7: the move-range budget, IN HEXES, of whoever stands on the overlay anchor --
+    /// `sub_581A90`'s own `MP / mp_per_hex` over the LIVE balance, so this shrinks as that body
+    /// walks. Falls back to [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] when there is no movement
+    /// snapshot to compute a real one from (that constant's own doc), and answers "the whole
+    /// reachable area" out of combat -- `sub_530530`'s own `sub_5C3800() || cost <= budget + 1`,
+    /// where the flag being set makes every reachable hex accessible regardless of price.
+    #[must_use]
+    fn overlay_anchor_budget_hexes(&self) -> u32 {
+        let Some(movement) = self.overlay_anchor_movement() else {
+            return GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES;
+        };
+        if !self.combat_mode {
+            return u32::MAX;
+        }
+        movepoints::hex_budget(
+            self.overlay_anchor_current_mp().unwrap_or(0),
+            movement.mp_per_hex,
+        )
     }
 
     /// The currently [`Self::selected`] body's hex, or `None` when nothing is selected (or the
@@ -1598,42 +1682,61 @@ impl GameScene {
             };
         };
 
-        if self.anchored_overlay.as_ref().map(|cached| cached.anchor) != Some(anchor_hex) {
+        // M5.7: the cache is stale when the anchor MOVED **or** when its live move-range budget
+        // changed (the anchor spent MP walking, or got a fresh turn's worth) -- `front` is built
+        // from that budget, and the original's own highlighted range shrinks hex by hex as a body
+        // walks (`sub_581A90` reads the live `stats[+0x0C]`, `Self::overlay_anchor_budget_hexes`).
+        // The budget is only computed when the hex itself already matches, so a genuine anchor
+        // change still pays for exactly one `occupancy_by_hex` allocation, not two.
+        let stale = match self.anchored_overlay.as_ref() {
+            None => true,
+            Some(cached) => {
+                cached.anchor != anchor_hex
+                    || cached.budget_hexes != self.overlay_anchor_budget_hexes()
+            }
+        };
+        if stale {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
-            // M5.5a: whichever body occupies the anchor hex's own movement snapshot, resolved ONCE
-            // here (reusing `occupancy`, already built above for `occupant_lookup`) and cached
-            // verbatim on `AnchoredOverlay` -- both the real `MP / mp_per_hex` budget below AND
-            // `Self::overlay_anchor_movement`'s fast path (`AnchoredOverlay::anchor_movement`'s own
-            // doc) read this SAME resolution, so a cache-miss pays for exactly one
-            // `occupancy_by_hex` allocation, not two or three.
-            let anchor_movement = occupancy
+            // M5.5a: which body occupies the anchor hex, resolved ONCE here (reusing `occupancy`,
+            // already built above for `occupant_lookup`) and cached on `AnchoredOverlay` -- both the
+            // real `MP / mp_per_hex` budget below AND `Self::overlay_anchor_movement`'s fast path
+            // (`AnchoredOverlay::anchor_index`'s own doc) read this SAME resolution, so a cache-miss
+            // pays for exactly one `occupancy_by_hex` allocation, not two or three.
+            let anchor_index = occupancy
                 .get(anchor_hex)
                 .copied()
                 .flatten()
-                .and_then(|index| self.population_placements.get(index as usize))
-                .and_then(|placement| placement.movement.clone());
-            // The real `MP / mp_per_hex` budget (`movepoints::hex_budget`), falling back to the old
-            // fixed placeholder (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is no
-            // movement snapshot at all -- no `unit_inv.txt`, or the anchor is a `tech.txt`/trader
-            // body M5.5a's movement formula does not cover.
-            let budget_hexes = anchor_movement
+                .and_then(|index| usize::try_from(index).ok())
+                .filter(|&index| index < self.population_placements.len());
+            self.anchored_overlay = Some(AnchoredOverlay {
+                anchor: anchor_hex,
+                field,
+                front: Vec::new(),
+                joint: Vec::new(),
+                anchor_index,
+                budget_hexes: 0,
+            });
+            // Read AFTER the (index-carrying) cache entry is in place, so the fast path answers it.
+            let budget_hexes = self.overlay_anchor_budget_hexes();
+            let front = self
+                .anchored_overlay
                 .as_ref()
-                .map(|movement| movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex))
-                .unwrap_or(GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES);
-            let front = field
-                .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                .map(|anchored| {
+                    anchored
+                        .field
+                        .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                })
+                .unwrap_or_default()
                 .into_iter()
                 .map(|index| grid.hexes[index].center)
                 .collect();
             let joint = Self::joint_hexes(grid);
-            self.anchored_overlay = Some(AnchoredOverlay {
-                anchor: anchor_hex,
-                field,
-                front,
-                joint,
-                anchor_movement,
-            });
+            if let Some(anchored) = self.anchored_overlay.as_mut() {
+                anchored.front = front;
+                anchored.joint = joint;
+                anchored.budget_hexes = budget_hexes;
+            }
         }
         // `unwrap`-free by construction: the branch above just set it whenever it was missing or
         // stale, so this is always `Some` here.
@@ -1679,22 +1782,21 @@ impl GameScene {
     /// and the CACHED [`PassField`]'s hop count to [`Self::cursor_target_hex`] (the same field
     /// [`Self::grid_overlay_layers`] itself descends for `path` -- this does not recompute it).
     ///
-    /// `current_mp` is [`crate::logic::movepoints::CharacterMovement::turn_start_mp`] itself, not a
-    /// live remaining balance: this port does not yet spend MP as a body walks (M5.5b), so "how
-    /// much MP is left" and "how much MP did this turn start with" are the same question today --
-    /// see `crate::logic::movepoints`'s own module doc.
+    /// M5.7: `current_mp` is the anchor's LIVE balance
+    /// ([`PopulationPlacement::current_mp`]), not its turn-start snapshot -- the red SHORTFALL the
+    /// player sees (`sub_572470`'s own negative number) has to grow as the body spends its points,
+    /// or a route the body can no longer afford still prices as affordable.
     ///
     /// `None` when there is no overlay anchor at all, the anchor body has no movement snapshot
     /// (`Self::overlay_anchor_movement`'s own doc), [`Self::grid_overlay_layers`] has not been
     /// called yet this anchor (no [`Self::anchored_overlay`] to read a hop count off), or the
     /// cursor is not currently over a hex this field can reach at all.
     ///
-    /// **MP accounting is passed as `true` unconditionally** -- `sub_5C3800`'s own toggle is not
-    /// recovered (`logic::movepoints::route_cost`'s own doc); this is this port's own default,
-    /// same as [`crate::logic::path::PassField::accessible`]'s `global` parameter's own convention
-    /// for the same unresolved flag family.
+    /// MP accounting is [`Self::combat_mode`] -- out of combat `sub_572470` shows the full price and
+    /// never computes a shortfall at all (that field's own doc).
     #[must_use]
     pub fn cursor_route_cost(&self) -> Option<i32> {
+        let current_mp = self.overlay_anchor_current_mp().unwrap_or(0);
         let movement = self.overlay_anchor_movement()?;
         let anchored = self.anchored_overlay.as_ref()?;
         let target = self
@@ -1704,8 +1806,8 @@ impl GameScene {
         Some(movepoints::route_cost(
             hexes,
             movement.mp_per_hex,
-            movement.turn_start_mp,
-            true,
+            current_mp,
+            self.combat_mode,
             movement.overloaded,
         ))
     }
@@ -1926,10 +2028,10 @@ impl GameScene {
         if path.is_empty() {
             return;
         }
-        let budget_hexes = movepoints::hex_budget(
-            movement_snapshot.turn_start_mp,
-            movement_snapshot.mp_per_hex,
-        );
+        // M5.7: the LIVE balance, not the turn-start snapshot -- a body that already walked this
+        // turn gets exactly what it has left (`PopulationPlacement::current_mp`'s own doc).
+        let current_mp = placement.current_mp.unwrap_or(0);
+        let budget_hexes = movepoints::hex_budget(current_mp, movement_snapshot.mp_per_hex);
         let start_position = Vec3::from_array(placement.position);
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
@@ -1938,28 +2040,34 @@ impl GameScene {
             start_facing,
             &path,
             hex_center,
-            budget_hexes,
+            current_mp,
             movement_snapshot.mp_per_hex,
+            self.combat_mode,
             speed,
             DEFAULT_ANISPEED,
         ) else {
             eprintln!(
-                "kdr level {}: body #{index}: affordable budget is 0 hexes ({budget_hexes} of \
-                 {} on the route) -- not moving",
+                "kdr level {}: body #{index}: {current_mp} MP does not buy a single \
+                 {}-MP hex on a {}-hex route -- not moving",
                 self.level_name,
+                movement_snapshot.mp_per_hex,
                 path.len()
             );
             return;
         };
         eprintln!(
-            "kdr level {}: body #{index} sys_name={:?}: walking {} of {} hexes (mp_per_hex={} \
-             turn_start_mp={} speed={speed:.3}u/s)",
+            "kdr level {}: body #{index} sys_name={:?}: walking up to {} of {} hexes \
+             (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s)",
             self.level_name,
             placement.sys_name,
-            budget_hexes.min(path.len() as u32),
+            if self.combat_mode {
+                budget_hexes.min(path.len() as u32)
+            } else {
+                path.len() as u32
+            },
             path.len(),
             movement_snapshot.mp_per_hex,
-            movement_snapshot.turn_start_mp,
+            self.combat_mode,
         );
         self.active_movement = Some(ActiveMovement { index, body });
     }
@@ -1971,28 +2079,38 @@ impl GameScene {
     /// stale spawn-time one -- and clears [`Self::active_movement`]. `facing_degrees` is likewise
     /// refreshed to the mover's own final heading, converted back from radians.
     ///
-    /// Deliberately does NOT touch [`PopulationPlacement::movement`]'s own `turn_start_mp`: this
-    /// port has no live, spendable per-turn MP balance yet (`crate::logic::movepoints`'s own module
-    /// doc, `crate::logic::movement`'s own "movement-point budget" section) -- the MP this walk
-    /// spent is knowable ([`crate::logic::movement::MovingBody::mp_spent`]) but there is nothing to
-    /// subtract it FROM across turns yet, so it is not silently written into a field whose own doc
-    /// says it is a fresh-turn snapshot, not a running balance.
+    /// M5.7: the walker's LIVE movement-point balance
+    /// ([`crate::logic::movement::MovingBody::mp_remaining`]) is written back into its own
+    /// [`PopulationPlacement::current_mp`] on EVERY tick, not just on arrival -- the move-range
+    /// overlay and the cursor price both read that field, and the original's own range shrinks hex
+    /// by hex as a body walks (`sub_581A90` reads the live `stats[+0x0C]`). The route is walked
+    /// whole or cut short by that balance running out (`crate::logic::movement`'s own module doc);
+    /// either way the body's `hex`/`position` end up wherever it actually STOPPED
+    /// ([`crate::logic::movement::MovingBody::reached_hex`]), not at the route's nominal end.
     fn advance_active_movement(&mut self, dt: f32) {
         let Some(active) = self.active_movement.as_mut() else {
             return;
         };
         active.body.advance(dt);
-        if !active.body.is_arrived() {
+        let index = active.index;
+        let live_mp = active.body.mp_remaining();
+        let arrived = active.body.is_arrived();
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            if placement.current_mp.is_some() {
+                placement.current_mp = Some(live_mp);
+            }
+        }
+        if !arrived {
             return;
         }
-        let index = active.index;
+        let Some(active) = self.active_movement.as_ref() else {
+            return;
+        };
         let final_position = active.body.position();
         let final_facing = active.body.facing();
         let final_hex = active
             .body
-            .path()
-            .last()
-            .copied()
+            .reached_hex()
             .or_else(|| self.population_placements.get(index).map(|p| p.hex));
         self.active_movement = None;
         // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
@@ -2017,6 +2135,10 @@ impl GameScene {
         // hex, but not worth relying on) does not read a stale field either.
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+        // M5.7: a body that just moved changed who can see whom -- `sub_5C3A80` is subscribed to
+        // exactly that event in the original (`Self::recompute_combat_mode`'s own doc on how coarse
+        // this port's "at the end of a walk" stand-in is).
+        self.refresh_combat_mode();
     }
 
     /// M5.5b: `(placement index, world position, facing degrees)` of whoever
@@ -2171,9 +2293,16 @@ impl GameScene {
             || "n/a".to_owned(),
             |movement| {
                 format!(
-                    "mp_per_hex={} turn_start_mp={} weight={:.1}/{:.1} overloaded={}",
-                    movement.mp_per_hex,
+                    // M5.7: `mp` is the LIVE balance (`PopulationPlacement::current_mp`), printed
+                    // FIRST and next to the fresh-turn number it is spent down from -- reading only
+                    // `turn_start_mp` here would report a body that has already walked as still
+                    // holding a full turn's worth.
+                    "mp={} of turn_start_mp={} mp_per_hex={} weight={:.1}/{:.1} overloaded={}",
+                    placement
+                        .current_mp
+                        .map_or_else(|| "n/a".to_owned(), |mp| mp.to_string()),
                     movement.turn_start_mp,
+                    movement.mp_per_hex,
                     movement.carried_weight,
                     movement.max_weight,
                     movement.overloaded
@@ -2282,6 +2411,80 @@ impl GameScene {
         )
     }
 
+    /// M5.7: `sub_5C3D60`'s own question -- **is the player's side currently looking at a hostile
+    /// body**, i.e. is combat mode on ([`Self::combat_mode`]'s own doc for what that gates and how
+    /// weak the evidence for the flag itself is).
+    ///
+    /// Reproduced with the machinery this port actually has: for every body of
+    /// [`turn::Side::Player`], ask [`Self::visible_bodies`] (`vision::body_visible`, M5.6: sight
+    /// cone off the body's own `people.txt` row plus a real triangle-level occlusion trace) whether
+    /// it sees any body of [`turn::Side::Enemy`]. Short-circuits on the first pair that answers yes.
+    ///
+    /// **Three deliberate approximations, none of them silent:**
+    /// * *Which bodies count as "hostile"* is [`turn::side_of_team`]`== Some(Side::Enemy)` -- the
+    ///   `team` column, this port's only notion of sides at all. The original asks `sub_576A80`
+    ///   (entity walk `sub_5205F0`, mask `1792`, side `255`), whose exact predicate recon labels a
+    ///   GUESS from context; a real faction-relations table would go here.
+    /// * *Only the PLAYER's side does the looking.* The original's own entity walk is not restricted
+    ///   that way in any recovered code -- but every consumer of the flag (`sub_557150`'s "the
+    ///   player's turn does not pass", the player's own accessibility overlay) is player-facing, and
+    ///   `sub_576080` (the entity the question is asked ON BEHALF OF) is by every indication the
+    ///   player. Recorded rather than assumed away.
+    /// * *When it is recomputed*: at the start of every turn and at the end of every walk this scene
+    ///   drives, not continuously. The original subscribes `sub_5C3A80` to a visibility EVENT, so it
+    ///   flips the instant a body steps into view -- including MID-walk, where it also refills every
+    ///   body's MP (`sub_5C39D0`). This port reproduces neither the mid-walk flip nor that refill;
+    ///   see `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    fn recompute_combat_mode(&self) -> bool {
+        let hostile: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
+            .map(|(index, _)| index)
+            .collect();
+        if hostile.is_empty() {
+            return false;
+        }
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+            })
+            .any(|(index, _)| {
+                self.visible_bodies(index)
+                    .is_some_and(|seen| seen.iter().any(|other| hostile.contains(other)))
+            })
+    }
+
+    /// M5.7: whether combat mode is currently on ([`Self::combat_mode`]'s own doc) -- for a
+    /// test/capture that wants to know which side of `sub_5C3800`'s gate this scene is on.
+    #[must_use]
+    pub fn combat_mode(&self) -> bool {
+        self.combat_mode
+    }
+
+    /// M5.7 test/capture seam: PINS [`Self::combat_mode`] to a chosen value, the same "supply the
+    /// input explicitly instead of letting the scene derive it" convention
+    /// [`Self::set_clock_seconds`] already establishes for the animation clock. The pin sticks:
+    /// [`Self::refresh_combat_mode`] honours it instead of asking vision, so a test can drive a
+    /// whole turn cycle in a chosen mode. Pass `None` to hand the decision back to vision.
+    pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
+        self.combat_mode_override = in_combat;
+        self.refresh_combat_mode();
+    }
+
+    /// M5.7: re-derives [`Self::combat_mode`] -- from [`Self::combat_mode_override`] when a
+    /// test/capture pinned one, from vision ([`Self::recompute_combat_mode`]) otherwise. Called at
+    /// the start of every turn and at the end of every walk this scene drives.
+    fn refresh_combat_mode(&mut self) {
+        self.combat_mode = self
+            .combat_mode_override
+            .unwrap_or_else(|| self.recompute_combat_mode());
+    }
+
     /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
     /// side's turn actually begins, restores its bodies' movement points
     /// ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY implemented step, `crate::logic::
@@ -2289,18 +2492,22 @@ impl GameScene {
     /// [`Self::load`]/[`Self::load_arriving`] (self-starting the first turn) and again by `KeyN`
     /// ("end turn", [`Self::on_event`]) every time after.
     ///
-    /// **This port has no LIVE, spendable per-turn MP balance for "restored" to write into** --
-    /// exactly the same gap [`Self::advance_active_movement`]'s own doc already records for spent
-    /// MP. "Restoring" is therefore observable only in this method's own diagnostic line today
-    /// (matching what [`turn::begin_turn_mp_restore`] returns: `turn_start_mp` recomputed fresh,
-    /// which is already what every body's [`PopulationPlacement::movement`] snapshot always held --
-    /// there is no PRIOR, spent-down value this call actually overwrites yet).
+    /// M5.7: the restore is now a real write into a real live balance
+    /// ([`PopulationPlacement::current_mp`]), and it is an **assignment**, not an addition --
+    /// `sub_51FCC0` stores `max(0, sub_5165F0(person))` outright, so a body that ended its turn with
+    /// MP to spare does NOT start the next one with more than a fresh turn's worth. Unlike the
+    /// deduction side, the refill has no combat gate at all (recon note `0x51FCC0`): MP are handed
+    /// out even out of combat.
+    ///
+    /// [`Self::combat_mode`] is recomputed FIRST -- the turn-passing gate itself
+    /// ([`TurnManager::advance_turn`], `sub_557150`) reads it.
     fn begin_next_turn(&mut self) {
+        self.refresh_combat_mode();
         let ending = self.turn.current_side();
-        let Some(started) = self.turn.advance_turn(self.mp_accounting_enabled) else {
+        let Some(started) = self.turn.advance_turn(self.combat_mode) else {
             eprintln!(
-                "kdr level {}: end turn refused (TODO(sub_5C3800): MP-accounting flag) -- \
-                 {ending:?}'s turn continues",
+                "kdr level {}: end turn refused (sub_5C3800: out of combat, the player's own turn \
+                 does not pass) -- {ending:?}'s turn continues",
                 self.level_name
             );
             return;
@@ -2321,15 +2528,27 @@ impl GameScene {
             });
         let restored = turn::begin_turn_mp_restore(started, bodies);
         let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
+        // `sub_51FCC0`: an ASSIGNMENT into the live balance (this method's own doc) -- whatever the
+        // body had left over is overwritten, never added to.
+        for &(index, mp) in &restored {
+            if let Some(placement) = self.population_placements.get_mut(index) {
+                placement.current_mp = Some(mp);
+            }
+        }
+        // A refilled anchor makes the cached move-range overlay's own budget stale -- see
+        // `Self::grid_overlay_layers`'s cache-key check.
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
         let side_body_count = self
             .population_placements
             .iter()
             .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
             .count();
         eprintln!(
-            "kdr level {}: turn passes ({ending:?} -> {started:?}): {side_body_count} bodies on \
-             {started:?}, {} MP restores totalling {restored_total}",
+            "kdr level {}: turn passes ({ending:?} -> {started:?}, combat_mode={}): \
+             {side_body_count} bodies on {started:?}, {} MP restores totalling {restored_total}",
             self.level_name,
+            self.combat_mode,
             restored.len(),
         );
     }
@@ -3627,19 +3846,12 @@ fn load_population(
     // `team` at all -- `PlacedCharacterInstance`'s own doc).
     let mut placements: Vec<PopulationPlacement> = placed_bodies
         .iter()
-        .map(|body| PopulationPlacement {
-            hex: body.hex,
-            team: body.team.clone(),
-            section: body.section,
-            position: body.position,
-            facing_degrees: body.facing_degrees,
-            sys_name: body.person.clone(),
-            record: body.record,
+        .map(|body| {
             // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
             // `character_movement`'s own `people.people.get` lookup) whenever `body.person` is a
             // `tech.txt`/trader name rather than a `people.txt` one -- see
             // `PopulationPlacement::movement`'s own doc.
-            movement: unit_inv.as_ref().and_then(|inv| {
+            let movement = unit_inv.as_ref().and_then(|inv| {
                 movepoints::character_movement(
                     body,
                     &people,
@@ -3655,24 +3867,37 @@ fn load_population(
                     // at the call site rather than hardcoded inside the module).
                     0,
                 )
-            }),
-            // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
-            // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
-            walk_speed: None,
-            // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
-            // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
-            // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
-            sight: match body.section {
-                Section::People => people
-                    .people
-                    .get(&body.person)
-                    .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
-                Section::Vehicles => people
-                    .tech
-                    .get(&body.person)
-                    .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
-                Section::Traders => None,
-            },
+            });
+            PopulationPlacement {
+                hex: body.hex,
+                team: body.team.clone(),
+                section: body.section,
+                position: body.position,
+                facing_degrees: body.facing_degrees,
+                sys_name: body.person.clone(),
+                record: body.record,
+                // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
+                // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
+                current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
+                movement,
+                // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
+                // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
+                walk_speed: None,
+                // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
+                // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
+                // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
+                sight: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
+                    Section::Vehicles => people
+                        .tech
+                        .get(&body.person)
+                        .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+                    Section::Traders => None,
+                },
+            }
         })
         .collect();
 

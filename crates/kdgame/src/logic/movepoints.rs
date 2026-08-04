@@ -1,20 +1,39 @@
 //! Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn
-//! with, what a whole route costs (and what happens when the mover cannot afford it), and the
-//! separate turn/stance-change counters. Pure logic — nothing here moves a body along a path or
-//! ticks a live per-turn budget; that is M5.5b's job. Every formula below is taken from
-//! [`super::unit_inv::UnitInv`] (`Scripts/pol/unit_inv.txt`), never hardcoded, per this crate's own
-//! "the port must run on shipped data" discipline.
+//! with, what taking a hex costs the live balance, what a whole route costs (and what happens when
+//! the mover cannot afford it), and the separate turn/stance-change counters. Pure logic — nothing
+//! here moves a body along a path (that is [`super::movement`]) or OWNS a balance (that is
+//! `crate::level::scene::PopulationPlacement::current_mp`, one live `i32` per body, exactly like the
+//! original's `stats[+0x0C]`). Every formula below is taken from [`super::unit_inv::UnitInv`]
+//! (`Scripts/pol/unit_inv.txt`), never hardcoded, per this crate's own "the port must run on shipped
+//! data" discipline.
 //!
-//! # The four `sub_*` addresses this module reproduces
+//! # The five `sub_*` addresses this module reproduces
 //!
 //! * [`mp_per_hex`] — `sub_57EA80` (disassembled instruction-by-instruction, task brief).
 //! * [`turn_start_mp`] — `sub_5165F0`'s raw formula, folded together with `sub_5C39D0`'s
 //!   `max(0, value)` clamp (the fill pass that is the ONLY place `sub_5165F0`'s own result is ever
 //!   observed) — see [`turn_start_mp`]'s own doc for why this module does not expose the
 //!   unclamped form separately.
+//! * [`spend_mp`] — `sub_518DF0`, the ONE deduction seam: clamp at zero, no-op out of combat, fire
+//!   an "MP changed" event (Hex-Rays only).
 //! * [`route_cost`] — `sub_572470`'s core, `0x572636`–`0x572690` (disassembled).
 //! * [`hex_budget`] — `sub_581A90`'s observable contract (`StepLimitDrv`'s own budget query):
-//!   `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex` cannot pay for even one hex.
+//!   `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex` cannot pay for even one hex. Callers
+//!   feed it a body's LIVE balance, so it shrinks as that body walks.
+//!
+//! # The MP lifecycle this module's pieces add up to
+//!
+//! 1. **Start of a side's turn**: [`turn_start_mp`] is ASSIGNED to every one of that side's bodies
+//!    (`sub_51FCC0` via [`super::turn::begin_turn_mp_restore`]) — the previous turn's remainder is
+//!    NOT carried over, and the refill is not gated on combat.
+//! 2. **Per hex entered**: [`spend_mp`] takes `mp_per_hex` (a per-route SNAPSHOT) off the balance,
+//!    then [`hex_budget`] decides whether another hex is affordable — in that order
+//!    (`sub_5BBA40`), so the walk stops holding `MP mod price`, which is NOT burned: it stays
+//!    available for a turn or a `use`.
+//! 3. **There is no maximum stored anywhere.** The original's own HUD (`sub_56C440`) calls
+//!    `sub_5165F0` afresh every frame as the denominator of the MP bar, so the bar's SCALE drifts
+//!    with the backpack's weight mid-turn. Anything in this port that wants a "of how much" number
+//!    must recompute [`turn_start_mp`] the same way rather than cache one.
 //!
 //! [`turn_cost`] and [`stance_change_cost`] are this crate's own reproduction of the task brief's
 //! disassembled turn/pose-change facts (no single `sub_*` address was given for either in the
@@ -23,10 +42,14 @@
 //!
 //! # What this module deliberately does NOT track
 //!
-//! * **A live, spendable per-turn MP balance.** [`turn_start_mp`] computes what a fresh turn WOULD
-//!   start with; nothing here subtracts a spent hex from it. `UpdateMPDrv`'s own "subtract
-//!   `mp_per_hex` once per stepped hex, clamp at 0" belongs to M5.5b, which actually moves a body
-//!   along a path.
+//! * **The balance itself.** This module is arithmetic only: [`spend_mp`] takes a balance and hands
+//!   back the new one. WHO owns it (one `i32` per placed body, per the original's `stats[+0x0C]`)
+//!   is `crate::level::scene::PopulationPlacement::current_mp`, and who ticks it down hex by hex is
+//!   [`super::movement::MovingBody`]. A body's MP is no longer a snapshot anywhere in this port.
+//! * **MP spent on anything but movement.** A turn ([`turn_cost`]) and a `use` (3 MP) are real
+//!   costs in the original and are NOT deducted anywhere yet — no live facing/interaction state
+//!   exists to trigger them. Adding one is a single [`spend_mp`] call against the same balance,
+//!   deliberately: nothing about the deduction path needs to change to support them.
 //! * **Live stance/gait state.** [`Stance`]/[`Gait`] are plain enums a caller supplies — this crate
 //!   has no per-body "currently crouched"/"currently running" field yet (no animation-driven
 //!   movement exists before M5.5b), so [`super::spawn_runtime::PlacedCharacter`]'s load-time
@@ -38,10 +61,14 @@
 //!   параметр, не зашивай ноль молча"), so every CALLER passes `0` today, visibly, with its own
 //!   `TODO(M5.5)` comment at the call site — not silently inside this module where a future session
 //!   might miss it.
-//! * **`sub_5C3800`'s "is MP accounting on at all" global toggle.** [`route_cost`] takes it as a
-//!   plain `mp_accounting_enabled: bool` parameter, the same convention
-//!   [`super::path::PassField::accessible`]'s own `global` parameter already uses for the SAME
-//!   unresolved flag family — recon never established what sets or clears it.
+//! * **`sub_5C3800`'s combat-mode flag itself.** [`route_cost`]/[`spend_mp`] take it as a plain
+//!   `mp_accounting_enabled: bool` parameter, the same convention
+//!   [`super::path::PassField::accessible`]'s own `global` parameter already uses for the SAME flag
+//!   — this module has no business consulting a global. M5.7's recon does now establish WHAT it is
+//!   ("the player sees a hostile body", Hex-Rays only — see
+//!   `crate::level::scene::GameScene::combat_mode`, which derives it from
+//!   [`super::vision`]); note the inverted naming: `sub_5C3800` returns `true` when accounting is
+//!   OFF.
 //!
 //! # A negative recon fact, recorded so a future session does not re-derive it
 //!
@@ -69,9 +96,9 @@
 //! [`Stance::Crouch`]/[`Stance::GuardStand`] are all correct and tested against the task brief's
 //! formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing, no
 //! stance-change gate, and no live crouch/run state exist before a later milestone wires them up.
-//! This is scaffolding-ahead-of-use, not dead code to prune: `crate::logic::movement` (M5.5b) is
-//! the first live consumer of [`hex_budget`]/[`route_cost`]/[`mp_per_hex`]; the rest waits for
-//! whichever milestone adds live posture/facing state.
+//! This is scaffolding-ahead-of-use, not dead code to prune: `crate::logic::movement` is the live
+//! consumer of [`hex_budget`]/[`spend_mp`]/[`mp_per_hex`] and `level::scene` of [`route_cost`]; the
+//! rest waits for whichever milestone adds live posture/facing state.
 
 use super::inventory::{self, ContainerContents, ItemInstance};
 use super::item_sets::ItemSets;
@@ -228,6 +255,43 @@ pub fn hex_budget(mp: i32, mp_per_hex: i32) -> u32 {
         return 0;
     }
     (mp / mp_per_hex) as u32
+}
+
+/// `sub_518DF0`: take `cost` MP off a body's LIVE balance, clamped at zero — the ONE deduction seam
+/// in this port, and the only place a movement point is ever actually spent.
+///
+/// ```text
+/// sub_518DF0(stats, delta):                    // delta is NEGATIVE (UpdateMPDrv passes -price)
+///     if (owner_flags & 0x100000) return;      // not reproduced -- see below
+///     if (sub_5C3800() != 0) return;           // out of combat: nothing is deducted at all
+///     v5 = 0; if (delta + mp > 0) v5 = delta + mp;
+///     mp = v5;                                 // clamped at 0, never negative
+///     fire event 0x0A                          // "MP changed" -- the HUD is SUBSCRIBED, not polling
+/// ```
+///
+/// **`mp_accounting_enabled` is `sub_5C3800`'s combat mode, inverted** (`sub_5C3800` returns `true`
+/// when accounting is OFF): `false` = out of combat = this function hands the balance straight back.
+/// `crate::level::scene::GameScene` derives it live from vision (its own `combat_mode` field);
+/// evidence level for the flag itself is Hex-Rays only — see the recon note at `0x5C3800` and
+/// [`route_cost`]'s own parameter of the same family.
+///
+/// **Every future MP source is one call to this function, not its own arithmetic.** Today the only
+/// live caller is [`super::movement::MovingBody`]'s per-hex step (`UpdateMPDrv`, whose own `cost` is
+/// a snapshot — see that type's doc); a turn (`[turn_cost]`, 1 MP per 45° on the shipped data) and a
+/// `use` (3 MP) plug in by calling this with their own cost and writing the result back, with no
+/// change to this function at all (`tests::spend_mp_takes_any_cost_not_just_a_per_hex_one` already
+/// exercises exactly that shape).
+///
+/// **Not reproduced: the `owner_flags & 0x100000` early-out** (an entity-flag bit the original
+/// checks BEFORE the combat gate, so a body carrying it never pays MP at all). Recon never
+/// established what that bit means, and this port carries no entity-flag word to read it from —
+/// recorded here rather than approximated by some invented predicate.
+#[must_use]
+pub fn spend_mp(current_mp: i32, cost: i32, mp_accounting_enabled: bool) -> i32 {
+    if !mp_accounting_enabled {
+        return current_mp;
+    }
+    (current_mp - cost).max(0)
 }
 
 /// `sub_572470`'s core (`0x572636`–`0x572690`): the movement-point PRICE of a route `hexes` hexes
@@ -810,6 +874,42 @@ mod tests {
     fn hex_budget_is_zero_when_mp_per_hex_is_non_positive() {
         // Defensive: a real mp_per_hex is always >= 1, but this must not divide by zero/panic.
         assert_eq!(hex_budget(50, 0), 0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // spend_mp -- `sub_518DF0`
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn spend_mp_subtracts_the_price_from_the_live_balance() {
+        assert_eq!(spend_mp(14, 4, true), 10);
+    }
+
+    #[test]
+    fn spend_mp_clamps_at_zero_rather_than_going_negative() {
+        // `sub_518DF0`: `v5 = 0; if (delta + *(this+3) > 0) v5 = delta + *(this+3);`
+        assert_eq!(spend_mp(2, 4, true), 0);
+    }
+
+    #[test]
+    fn spend_mp_is_a_no_op_out_of_combat() {
+        // `sub_518DF0`'s `if (sub_5C3800() != 0) return;` -- out of combat NOTHING is deducted, and
+        // the balance is handed back untouched rather than clamped/zeroed.
+        assert_eq!(spend_mp(14, 4, false), 14);
+        assert_eq!(spend_mp(2, 4, false), 2);
+    }
+
+    #[test]
+    fn spend_mp_takes_any_cost_not_just_a_per_hex_one() {
+        // The single deduction seam every future MP source plugs into (this function's own doc):
+        // a 45-degree turn (`turn_cost`) and a `use` both go through the SAME call.
+        let after_turn = spend_mp(
+            14,
+            turn_cost(0.0, std::f32::consts::FRAC_PI_4, &shipped()) as i32,
+            true,
+        );
+        assert_eq!(after_turn, 13, "one 45-degree turn costs exactly 1 MP");
+        assert_eq!(spend_mp(after_turn, 3, true), 10, "a `use` costs 3 MP");
     }
 
     // -----------------------------------------------------------------------------------------

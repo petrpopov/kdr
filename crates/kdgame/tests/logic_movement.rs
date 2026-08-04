@@ -13,6 +13,7 @@ use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movement::{step_turn, walking_speed};
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
+use kdgame::logic::turn::side_of_team;
 use kdgame::model::pose::{Clip, DEFAULT_ANISPEED};
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
@@ -171,6 +172,442 @@ fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
         "expected at least 3 of {} maps to exercise a real walk, got {exercised}",
         maps.len()
     );
+}
+
+/// M5.7 corpus gate, the live MP balance on REAL data: a real body on a real map, sent along a real
+/// route longer than it can afford, must stop after exactly `floor(MP / price)` hexes and keep
+/// `MP mod price` in its own `PopulationPlacement::current_mp` -- the remainder the original leaves
+/// for a turn or a `use` (`sub_5BBA40`'s own consequence (2)).
+///
+/// Combat mode is PINNED on (`debug_pin_combat_mode`): on most shipped maps loaded headless the
+/// player's side sees no enemy at all, and `sub_518DF0`'s own gate would then correctly deduct
+/// nothing -- which is a different behaviour, covered by its own test below.
+#[test]
+fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let maps = ["h_house", "science", "bar", "police_dept", "radar"];
+    let mut exercised = 0usize;
+    for level in maps {
+        let Some(mut scene) = load(level) else {
+            continue;
+        };
+        scene.debug_pin_combat_mode(Some(true));
+        let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
+            eprintln!("{level}: no eligible body/route");
+            continue;
+        };
+        let placement = &scene.population_placements()[index];
+        let price = placement.movement.as_ref().unwrap().mp_per_hex;
+        let start_mp = placement
+            .current_mp
+            .expect("a body with a movement snapshot always carries a live balance");
+        assert_eq!(
+            start_mp,
+            placement.movement.as_ref().unwrap().turn_start_mp,
+            "{level}: a freshly loaded body starts its turn on a full turn's worth"
+        );
+        let affordable = kdgame::logic::movepoints::hex_budget(start_mp, price);
+        if affordable == 0 || route_hexes == 0 {
+            eprintln!(
+                "{level}: body #{index} cannot afford a single hex ({start_mp} MP / {price})"
+            );
+            continue;
+        }
+
+        scene.set_possess_any(true);
+        assert!(scene.debug_select_by_hex(start_hex));
+        scene.debug_set_cursor_hex(Some(target_hex));
+        scene.debug_start_move();
+        assert!(
+            scene.is_moving(),
+            "{level}: body #{index} must start walking"
+        );
+        let tick = Duration::from_secs_f32(1.0 / 30.0);
+        let mut ticks = 0usize;
+        while scene.is_moving() && ticks < 100_000 {
+            scene.debug_advance_movement(tick);
+            ticks += 1;
+        }
+        assert!(!scene.is_moving(), "{level}: the walk must finish");
+
+        let remaining = scene.population_placements()[index]
+            .current_mp
+            .expect("the live balance must survive the walk");
+        let walked = u32::try_from((start_mp - remaining) / price).unwrap();
+        let expected_hexes = affordable.min(route_hexes);
+        eprintln!(
+            "{level}: body #{index} {start_mp} MP at {price} MP/hex over a {route_hexes}-hex route: \
+             walked {walked}, {remaining} MP left"
+        );
+        assert_eq!(
+            walked, expected_hexes,
+            "{level}: a body must walk exactly floor(MP / price) hexes of a route it cannot afford"
+        );
+        if route_hexes >= affordable {
+            assert_eq!(
+                remaining,
+                start_mp % price,
+                "{level}: the leftover MP mod price must NOT be burned"
+            );
+        }
+        exercised += 1;
+    }
+    assert!(
+        exercised >= 3,
+        "expected at least 3 maps to exercise a real MP spend, got {exercised}"
+    );
+}
+
+/// The other side of `sub_518DF0`'s gate on real data: out of combat NOTHING is deducted, so the
+/// same body walks the WHOLE route (however long) and ends the walk on the balance it started with.
+#[test]
+fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(false));
+    let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    let placement = &scene.population_placements()[index];
+    let price = placement.movement.as_ref().unwrap().mp_per_hex;
+    let start_mp = placement.current_mp.unwrap();
+    assert!(
+        route_hexes > kdgame::logic::movepoints::hex_budget(start_mp, price),
+        "{level}: this test is only meaningful on a route the body could NOT afford in combat \
+         ({route_hexes} hexes, {start_mp} MP at {price}/hex)"
+    );
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(scene.is_moving());
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    assert!(!scene.is_moving());
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        Some(start_mp),
+        "out of combat sub_518DF0 deducts nothing at all"
+    );
+    assert_eq!(
+        scene.population_placements()[index].hex,
+        target_hex,
+        "out of combat StepLimitDrv never refuses, so the whole route is walked"
+    );
+}
+
+/// `sub_51FCC0` on real data: the start of a side's turn ASSIGNS a fresh turn's worth of MP -- it
+/// does not add to what the body had left. Two full turn cycles in a row must leave the same number,
+/// and a body that spent MP walking must be back at exactly its `turn_start_mp`, never above it.
+#[test]
+fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    // Pinned ON so the player's own turn actually passes (`sub_557150`: out of combat it does not)
+    // and so the walk below really does spend points.
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    let placement = &scene.population_placements()[index];
+    let fresh_turn_mp = placement.movement.as_ref().unwrap().turn_start_mp;
+    let Some(side) = side_of_team(&placement.team) else {
+        eprintln!("skip: this body's team joins no registered side");
+        return;
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    let spent_down = scene.population_placements()[index].current_mp.unwrap();
+    assert!(
+        spent_down < fresh_turn_mp,
+        "{level}: the walk must actually have spent MP ({spent_down} of {fresh_turn_mp})"
+    );
+
+    // Round 1: pass turns until this body's own side starts again.
+    let mut first_restore = None;
+    for _ in 0..8 {
+        scene.debug_end_turn();
+        if scene.current_turn_side() == Some(side) {
+            first_restore = scene.population_placements()[index].current_mp;
+            break;
+        }
+    }
+    assert_eq!(
+        first_restore,
+        Some(fresh_turn_mp),
+        "{level}: the start of a turn restores exactly one turn's worth"
+    );
+
+    // Round 2: a whole further cycle, with NOTHING spent in between -- an implementation that added
+    // instead of assigning would show 2x here.
+    let mut second_restore = None;
+    for _ in 0..8 {
+        scene.debug_end_turn();
+        if scene.current_turn_side() == Some(side) {
+            second_restore = scene.population_placements()[index].current_mp;
+            break;
+        }
+    }
+    assert_eq!(
+        second_restore,
+        Some(fresh_turn_mp),
+        "{level}: a second turn must not stack another turn's worth on top"
+    );
+}
+
+/// M5.7 corpus measurement: combat mode (`sub_5C3800`, `GameScene::combat_mode`) is DERIVED from
+/// vision, not hardcoded -- on a freshly loaded map it can only be on when the player's side has a
+/// body placed at all AND some enemy body is placed for it to see. Reports the real headcounts per
+/// map rather than asserting a number nobody measured.
+#[test]
+fn combat_mode_is_derived_from_vision_not_assumed() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let maps = ["h_house", "science", "bar", "police_dept", "radar"];
+    let mut checked = 0usize;
+    let mut saw_combat = false;
+    for level in maps {
+        let Some(scene) = load(level) else {
+            continue;
+        };
+        let mut player = 0usize;
+        let mut enemy = 0usize;
+        for placement in scene.population_placements() {
+            match side_of_team(&placement.team) {
+                Some(kdgame::logic::turn::Side::Player) => player += 1,
+                Some(kdgame::logic::turn::Side::Enemy) => enemy += 1,
+                _ => {}
+            }
+        }
+        eprintln!(
+            "{level}: {player} player-side / {enemy} enemy-side bodies -> combat_mode={}",
+            scene.combat_mode()
+        );
+        if player == 0 || enemy == 0 {
+            assert!(
+                !scene.combat_mode(),
+                "{level}: nobody on the player's side to see an enemy (or no enemy at all), so \
+                 combat mode cannot be on -- a hardcoded `true` would show up exactly here"
+            );
+        }
+        saw_combat |= scene.combat_mode();
+        checked += 1;
+    }
+    assert!(
+        checked >= 3,
+        "expected at least 3 maps to load, got {checked}"
+    );
+    // Measured: `h_house` places exactly one player-side body, and it really does see one of that
+    // map's 21 enemy-side bodies through `vision::body_visible` -- so the flag is not hardcoded
+    // `false` either. If this ever fires, the vision wiring stopped answering, which is a finding.
+    assert!(
+        saw_combat,
+        "no map reported combat mode ON -- vision is no longer driving the flag at all"
+    );
+}
+
+/// M5.7: a SECOND move in the same turn starts from what the first one left, not from a fresh
+/// turn's worth -- the whole point of a live balance. A body that walked its points down to less
+/// than one hex's price cannot be sent walking again until its side's turn comes round.
+#[test]
+fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    let price = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    let left = scene.population_placements()[index].current_mp.unwrap();
+    assert!(
+        left < price,
+        "{level}: the first walk must have spent the balance down below one hex's price \
+         ({left} left, {price} per hex) for this test to mean anything"
+    );
+    let landed_on = scene.population_placements()[index].hex;
+    assert_ne!(landed_on, start_hex, "{level}: the body must have moved");
+
+    // Second order, same turn, back the way it came -- a route it demonstrably could walk.
+    scene.debug_set_cursor_hex(Some(start_hex));
+    scene.debug_start_move();
+    assert!(
+        !scene.is_moving(),
+        "{level}: with {left} MP left and {price} MP per hex, a second move in the SAME turn must \
+         be refused -- reading the turn-start snapshot here would let the body walk twice"
+    );
+    assert_eq!(
+        scene.population_placements()[index].hex,
+        landed_on,
+        "{level}: the refused order must not have moved the body"
+    );
+}
+
+/// M5.7: the two things the PLAYER sees must both price against the LIVE balance, not the
+/// turn-start snapshot -- the highlighted move range (`sub_530530`/`sub_581A90`, which shrinks hex
+/// by hex as a body walks in the original) and the cursor's own route price/shortfall
+/// (`sub_572470`). Driven through `GameScene`'s real public seams, on a real map.
+#[test]
+fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    let movement = scene.population_placements()[index]
+        .movement
+        .clone()
+        .unwrap();
+    let fresh_turn_mp = movement.turn_start_mp;
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    let front_before = scene.grid_overlay_layers().front.len();
+
+    scene.debug_start_move();
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    let live_mp = scene.population_placements()[index].current_mp.unwrap();
+    assert!(
+        live_mp < fresh_turn_mp,
+        "{level}: the walk must have spent MP for this test to mean anything"
+    );
+
+    // Re-aim at the same far hex from wherever the body ended up, and read both numbers back.
+    scene.debug_set_cursor_hex(Some(target_hex));
+    let layers = scene.grid_overlay_layers();
+    let front_after = layers.front.len();
+    let hops = u32::try_from(layers.path.len()).unwrap();
+    let cost = scene.cursor_route_cost().expect("a priced route");
+    eprintln!(
+        "{level}: after walking, {live_mp} of {fresh_turn_mp} MP left; move-range border \
+         {front_before} -> {front_after} hexes; a {hops}-hex route prices at {cost}"
+    );
+    assert!(
+        front_after < front_before,
+        "{level}: the highlighted move range must SHRINK as the body spends its points \
+         ({front_before} -> {front_after})"
+    );
+    let priced_live = kdgame::logic::movepoints::route_cost(
+        hops,
+        movement.mp_per_hex,
+        live_mp,
+        true,
+        movement.overloaded,
+    );
+    let priced_from_the_stale_snapshot = kdgame::logic::movepoints::route_cost(
+        hops,
+        movement.mp_per_hex,
+        fresh_turn_mp,
+        true,
+        movement.overloaded,
+    );
+    assert_eq!(
+        cost, priced_live,
+        "{level}: the cursor price must be computed against the live balance"
+    );
+    assert_ne!(
+        priced_live, priced_from_the_stale_snapshot,
+        "{level}: this test only discriminates while the two readings actually differ"
+    );
+}
+
+/// Shared setup for the MP tests above: the first body with both a movement snapshot and a walk
+/// speed, plus the farthest hex its own `PassField` reaches and how many hops that is.
+fn pick_a_long_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
+    let grid = scene.debug_grid()?.clone();
+    let sealed = SealedGrid::seal(grid.clone());
+    let (index, start_hex) = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(_, placement)| {
+            placement.section == Section::People
+                && placement.movement.is_some()
+                && placement.walk_speed.is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))?;
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let target_hex = (0..grid.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max_by_key(|&(distance, hex)| (distance, hex))
+        .map(|(_, hex)| hex)?;
+    if target_hex == start_hex {
+        return None;
+    }
+    let hops = field.distance(target_hex)?;
+    Some((index, start_hex, target_hex, hops))
 }
 
 /// M5.5c corpus measurement: over several real shipped maps, how many `Section::People` placements

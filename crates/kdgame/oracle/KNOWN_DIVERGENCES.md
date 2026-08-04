@@ -1993,16 +1993,15 @@ from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`
   site.** This port has no implant/trait system; `movepoints::turn_start_mp` takes the bonus as an
   explicit parameter rather than hardcoding it, and `level::scene::load_population`'s one call site
   passes `0` with its own `TODO(M5.5)` comment, per the task brief's own "не зашивай ноль молча".
-- **`sub_5C3800`'s "is MP accounting on at all" global toggle is not recovered.**
-  `movepoints::route_cost` takes it as a plain `bool` parameter (the same convention
-  `logic::path::PassField::accessible`'s own `global` parameter already uses for the SAME
-  unresolved flag family); every current caller (`GameScene::cursor_route_cost`) passes `true`.
-- **Movement facts are a LOAD-TIME SNAPSHOT, always at `Stance::SimpleStand` + `Gait::Walk`, never
-  a live per-turn balance.** No animation-driven stance/gait state exists before M5.5b, and no hex
-  walked yet subtracts from `turn_start_mp` (`UpdateMPDrv`'s "subtract per stepped hex" is entirely
-  M5.5b's job) -- `PopulationPlacement::movement` is computed exactly once, at level load, and never
-  updated afterward. `GameScene::cursor_route_cost`'s `current_mp` is therefore
-  `turn_start_mp` itself, not a live remaining balance -- today those are the same number.
+- **CLOSED in M5.7 (see that milestone's own section below): `sub_5C3800` is combat mode**, derived
+  live from vision, and the flag reaches `movepoints::route_cost`/`spend_mp` as a real value instead
+  of a hardcoded `true`. Left here, struck through in spirit rather than deleted, so a reader
+  following an M5.5a-era reference lands on the correction.
+- **CLOSED in M5.7: MP is a live, spendable balance** (`PopulationPlacement::current_mp`), deducted
+  per hex entered and assigned afresh at the start of each turn. `PopulationPlacement::movement`
+  remains a load-time snapshot of the FORMULAS (per-hex price, carried weight, what a fresh turn
+  would hand out) and is still always computed at `Stance::SimpleStand` + `Gait::Walk` -- no live
+  stance/gait state exists yet.
 - **`tech.txt` bodies (`Section::Vehicles`) and traders never get a `movepoints::CharacterMovement`
   at all.** `unit_inv.txt`'s formulas are shown (task brief's own worked examples) to apply to
   `people.txt` stats only; `tech.txt` carries its own separate `movepoints` column
@@ -2138,14 +2137,11 @@ feeds the live position/facing to the renderer.
   `species/*.txt` data directly, not by a live session driving a crouch/run key. See M5.5c's own
   section for the pure function (`logic::movement::walking_clip_pool`) this is now ready to reach
   once a future milestone adds live posture/gait state.
-- **MP is spent once, up front, by truncating the path to `hex_budget` hexes before building the
-  spline — never as a live, turn-to-turn balance.** Matches `logic::movepoints`'s own "what this
-  module does NOT track" section (no live per-turn MP balance exists in this port at all yet);
-  `GameScene::advance_active_movement`'s own doc spells out that a completed walk's MP cost
-  (`MovingBody::mp_spent`) is knowable but is not subtracted from `PopulationPlacement::movement`'s
-  `turn_start_mp` anywhere, since there is no multi-turn balance for it to be subtracted FROM yet.
-  A body can therefore be walked its full `hex_budget` again on a very next click with no cost
-  memory between the two moves — a real, expected gap until a turn system exists.
+- **CLOSED in M5.7: MP is no longer spent once, up front, by truncating the path.** `MovingBody`
+  now walks the WHOLE route and deducts per hex entered against a live balance, exactly as
+  `sub_5BBA40` does; a second click in the same turn starts from what the first move left. See M5.7's
+  own section below for what replaced this and for the one pre-check this port keeps that the
+  original does not have.
 - **CLOSED in M5.5c: turning-in-place before the first step now plays `Action::Turn`'s own clip**
   (falling back to `Action::Stay` when a species' own `Turn` cell is empty, same convention as
   `Action::Lazy`'s existing fallback) — see M5.5c's own section below.
@@ -2229,19 +2225,13 @@ vision. Recorded here per this crate's own convention (see every entry above).
   sides matching an internal predicate recon could not resolve (guessed: player-controlled
   drones/vehicles) — not implemented at all, deliberately, rather than guess at an unrecovered
   predicate's shape and risk restoring MP to bodies the original never touches.
-- **Restoring MP has no live balance to write into.** This port still has no spendable per-turn MP
-  field anywhere (`logic::movepoints`'s own "what this module does NOT track" section, unchanged
-  since M5.5a) — `GameScene::begin_next_turn`'s "restore" is therefore only observable in its own
-  stderr diagnostic today (a recomputed `turn_start_mp`, identical to what
-  `PopulationPlacement::movement` already held), not as a running counter that actually got spent
-  down and topped back up. Wiring a real live balance, and having `MovingBody`/a future attack
-  system spend it, is a later milestone's job.
-- **`sub_5C3800`'s global MP-accounting flag stays unresolved, same as M5.2/M5.5's own callers.**
-  `TurnManager::advance_turn`'s `mp_accounting_enabled` parameter is the same still-unrecovered
-  flag `PassField::accessible`/`movepoints::route_cost` already carry as a plain `bool`; every
-  current call site (`GameScene::mp_accounting_enabled`) defaults it to `true` ("normal
-  accounting"), so the one special case it gates (the player's own turn refusing to pass) has never
-  been observed live in this port.
+- **CLOSED in M5.7: restoring MP now writes into a real live balance**
+  (`PopulationPlacement::current_mp`), as an ASSIGNMENT (`sub_51FCC0`) — see that milestone's own
+  section below.
+- **CLOSED in M5.7: `sub_5C3800` is combat mode**, derived from vision, and
+  `TurnManager::advance_turn` is now handed a real value — so the special case it gates (the
+  player's own turn refusing to pass out of combat) IS reachable in this port. See M5.7 below,
+  including how weak the evidence for the flag's own semantics is.
 - **`team` -> `Side` is derived from the shipped `Scripts/Spawn/*.txt` corpus, not a recovered
   binary fact.** `logic::turn::side_of_team` maps exactly the three strings measured to matter
   (`player`/`enemy`/`civilian`); the `none` spelling (35 rows, all `Section::Vehicles`) and empty
@@ -2300,12 +2290,70 @@ vision. Recorded here per this crate's own convention (see every entry above).
   `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
   fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no
   cached per-tile memory of anything ever seen.
-- **No team-wide visibility aggregator.** The original's "the player's team sees a target if ANY
-  member sees it" layer on top of the observer-to-target primitive is not implemented — this port
-  only ever answers "does THIS ONE body see THAT ONE body" (`GameScene::visible_bodies`), for
-  whichever body is currently `Self::selected`.
+- **PARTLY CLOSED in M5.7: a team-wide visibility aggregator now exists, but only as a BOOLEAN.**
+  `GameScene::recompute_combat_mode` asks "does ANY player-side body see ANY enemy-side body" (the
+  original's own `sub_5C38F0`) to derive combat mode. There is still no per-target team visibility
+  (`is this specific enemy visible to my side`), which is what a fog/marker layer would need.
 - **No on-screen visibility overlay.** The task's own "минимально" bar is met by
   `GameScene::select`'s stderr `sees=[...]` list (the same diagnostic line M5.5a already extended
   for movement stats); this direct-`wgpu` scene has no text/HUD compositing path to draw a real
   overlay through at all (the same gap `GameScene::select`'s own doc already explains for why its
   diagnostic goes to stderr, not the screen).
+
+## M5.7 — a live, spendable movement-point balance (`logic::movepoints`, `logic::movement`,
+`logic::turn`, `level::scene`)
+
+Closes the "MP is a snapshot" gap M5.5a/M5.5b/M5.6 each recorded from their own side. MP is now one
+live `i32` per placed body (`level::scene::PopulationPlacement::current_mp`, the original's
+`stats[+0x0C]`), ASSIGNED at the start of its side's turn (`sub_51FCC0`), deducted per hex ENTERED
+(`sub_518DF0` through `movepoints::spend_mp`), and read by every consumer that used to read the
+turn-start snapshot. Recon for all four addresses (`0x518DF0`, `0x51FCC0`, `0x5BBA40`, `0x5C3800`)
+is in `recon/annotations/kdgame.jsonl`.
+
+- **The route is no longer truncated up front, but ONE pre-check remains that the original does not
+  have.** `sub_5BBA40` deducts first and asks `StepLimitDrv` second, so an original body holding
+  less than a single hex's price would enter one hex "for free" (the deduction clamps to zero, then
+  the limit driver stops it). `MovingBody::start` instead refuses to begin at all when
+  `hex_budget(mp, price) == 0`, keeping the refusal this port has always had. Consequence: the
+  observable hex count is exactly `floor(MP / price)` for every input, never `floor + 1`. Whether
+  some earlier gate in the original stops such a move from being ordered at all was not recovered —
+  `sub_5BBA40` is Hex-Rays only.
+- **Combat mode (`sub_5C3800`) is derived from THIS PORT's vision, and the flag's own semantics are
+  Hex-Rays only.** `GameScene::combat_mode` = "any player-side body sees any enemy-side body" via
+  `vision::body_visible`. In the original the question is `sub_5C38F0`'s entity walk (mask `1792`,
+  side `255`) asking `sub_576A80(sub_576080(), e)`, whose "hostile AND visible" reading is an
+  INFERENCE from context (recon note `0x5C3800`, status `partial`); neither it nor
+  `sub_5C3A80`/`sub_5C3D60`/`sub_5C3800` has been walked instruction-by-instruction. "Hostile" here
+  is the shipped `team` column via `turn::side_of_team`, not a recovered faction-relations table,
+  and only the PLAYER's side is treated as doing the looking.
+- **Combat mode is recomputed at turn start and at the end of a walk, not continuously.** The
+  original subscribes `sub_5C3A80` to a visibility EVENT, so it flips the instant a body steps into
+  view — mid-walk included. Two consequences this port does not reproduce: a walk that starts out of
+  combat is never interrupted by an enemy coming into view, and **`sub_5C39D0`'s refill of every
+  body's MP on ENTERING combat is not implemented at all**. `GameScene::debug_pin_combat_mode` is
+  the test/capture seam that pins the flag explicitly.
+- **MP is still spent on nothing but movement.** A turn (`movepoints::turn_cost`, 1 MP per 45° on
+  the shipped data) and a `use` (`unit_inv.txt`'s `movepoints_for_use`, 3) are real costs in the
+  original and are deducted nowhere — no live facing or interaction state exists to trigger them.
+  Adding either is one `movepoints::spend_mp` call against the same balance; the deduction path
+  itself needs no change (`movepoints::spend_mp`'s own doc).
+- **`sub_518DF0`'s `owner_flags & 0x100000` early-out is not reproduced.** The original checks an
+  entity-flag bit BEFORE the combat gate, so a body carrying it never pays MP at all. Recon never
+  established what the bit means and this port carries no entity-flag word to read it from.
+- **The MP MAXIMUM is not stored anywhere, in the original or here.** The original's HUD
+  (`sub_56C440`) recomputes `sub_5165F0` every frame as the bar's denominator, so the scale drifts
+  with backpack weight mid-turn. This port keeps `CharacterMovement::turn_start_mp` as the same
+  recomputable "what a fresh turn would give" number and never treats it as a cap.
+- **Vehicles (`Section::Vehicles`) still have no MP at all.** The original gives them a separate
+  pool (`core[+64]`, setters `sub_51FD00`/`sub_518E70`); `current_mp` is `None` for exactly the
+  bodies `movement` is `None` for, which is a different statement from `Some(0)`.
+- **The move-range overlay is unbounded out of combat, and its cache is keyed on the budget.**
+  `sub_530530`'s `sub_5C3800() || cost <= budget + 1` makes every reachable hex accessible out of
+  combat; `GameScene::overlay_anchor_budget_hexes` returns `u32::MAX` for that case rather than
+  calling `PassField::accessible` (which nothing in this port calls yet).
+- **Numbers measured on real data (`tests/logic_movement.rs`), for the record, not as constants:**
+  `h_house` body #0 walks 26 of a 69-hex route on 104 MP at 4 MP/hex, ending on 0; `science` 10 of
+  83 on 21 MP at 2; `bar` 10 of 79 on 21 at 2; `police_dept` 28 of 84 on 115 at 4 (3 left);
+  `radar` 59 of 82 on 119 at 2 (1 left). After that walk `h_house`'s move-range border falls from
+  214 hexes to 1 and a 44-hex route prices at `-176` (a shortfall, not a price). These drift with
+  any change to carried-weight resolution — see M5.5b's own closing bullet.

@@ -80,20 +80,42 @@
 //! every shipped `mp_per_hex`), while being exact rather than approximate about exactly where each
 //! node is crossed. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
 //!
-//! # Movement-point budget: spent once, up front, not tracked live per tick
+//! # Movement points: a LIVE balance, deducted on entering every hex (`sub_5BBA40`)
 //!
-//! [`MovingBody::start`] truncates the caller's own path (already found unbounded by
-//! [`crate::logic::path::PassField::path_to`]) to `budget_hexes` -- the caller's own
-//! [`crate::logic::movepoints::hex_budget`] result, itself `floor(MP / mp_per_hex)` -- BEFORE
-//! building the spline at all, rather than tracking a live remaining-MP counter this module ticks
-//! down node by node. The OBSERVABLE result is identical either way (a body that can afford exactly
-//! `N` hexes travels exactly `N` and stops on the last one it paid for,
-//! [`crate::logic::movepoints`]'s own module doc: "MP is spent once, per hex, snapshotted at the
-//! start of the move" -- there is no live per-turn MP balance this port tracks node to node yet,
-//! matching that module's own "what this module does NOT track" section), and truncating up front
-//! means [`MovingBody`] never needs to re-consult [`crate::logic::movepoints::hex_budget`] mid-walk.
-//! [`MovingBody::mp_spent`] reports `hexes_traveled * mp_per_hex` for a caller (or a test) that wants
-//! to watch the running total regardless.
+//! The route is built WHOLE -- [`MovingBody::start`] never truncates the caller's path to what the
+//! body can afford. The ORIGINAL has no such pre-check anywhere in the player's click-to-move path:
+//! `MovementController`'s per-step chain (`sub_5BBA40`, **Hex-Rays pseudocode only**) simply runs,
+//! per hex entered, in exactly this order:
+//!
+//! ```text
+//! v3 = head->slot3(activity, mode);   // the step happened: UpdateMPDrv DEDUCTS the price
+//! if (v3 == 0) return false;          // the mover stops ON THE HEX IT IS STANDING ON
+//! v6 = head->slot2(activity, v3);     // StepLimitDrv: sub_581A90 == 0 (MP / price) -> refuse
+//! return v6 != 0;
+//! ```
+//!
+//! [`MovingBody::advance`] reproduces exactly that at every milestone it crosses: deduct
+//! ([`crate::logic::movepoints::spend_mp`], `sub_518DF0`'s clamp-at-zero and combat gate), THEN ask
+//! ([`crate::logic::movepoints::hex_budget`], `sub_581A90`'s `MP / price`) whether another hex is
+//! affordable, stopping on the hex just entered when it is not. Two consequences the truncating
+//! design this replaced could not express:
+//!
+//! * **The leftover `MP mod price` is not burned.** A body with `14` MP at `4` MP/hex stops after 3
+//!   hexes holding `2` MP -- enough for a turn (`movepoints::turn_cost`) or a `use`, which is exactly
+//!   what the original leaves it for.
+//! * **Out of combat nothing is deducted at all** (`sub_518DF0`'s own `sub_5C3800` gate), so
+//!   `StepLimitDrv` never refuses and the WHOLE route is walked -- `mp_accounting_enabled == false`.
+//!
+//! The number of hexes actually walked is unchanged from the truncating design for every reachable
+//! input: `floor(MP / price)`, because [`MovingBody::start`] keeps ONE pre-check of its own (refusing
+//! to start at all when the balance cannot buy a single hex). That pre-check is this port's own, not
+//! the original's -- see [`MovingBody::start`]'s doc and `oracle/KNOWN_DIVERGENCES.md`.
+//!
+//! The price itself is a SNAPSHOT: `sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when
+//! the chain is built, so a stance/gait change mid-route cannot reprice a route already under way.
+//! [`MovingBody`] keeps it as a plain field for the same reason. Any FUTURE MP source (a turn, a
+//! `use`) is one [`crate::logic::movepoints::spend_mp`] call against the same live balance, not new
+//! arithmetic -- see that function's own doc.
 //!
 //! # Turning before the first step (`sub_443A50`/`sub_4492B0`, disassembled)
 //!
@@ -124,7 +146,7 @@
 use glam::Vec3;
 
 use super::facing;
-use super::movepoints::Gait;
+use super::movepoints::{self, Gait};
 use crate::model::pose::Clip;
 use crate::model::species::{Action, Species, Stance, WeaponClass};
 
@@ -371,9 +393,10 @@ pub enum Progress {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovingBody {
     spline: Spline,
-    /// The path this body is ACTUALLY walking -- already truncated to the affordable budget
-    /// (module doc's "movement-point budget" section), in movement order, one entry per
-    /// [`Spline::milestones`] entry.
+    /// The WHOLE route this body was sent along, in movement order, one entry per
+    /// [`Spline::milestones`] entry -- never truncated to what the body can afford (module doc's
+    /// "movement points" section: the original does not truncate either). A body that runs out of
+    /// MP stops part-way along this, with [`Self::hexes_traveled`] short of `path.len()`.
     path: Vec<usize>,
     /// Exact world-space centre of each hex in `path`, parallel to it -- what a crossed node snaps
     /// onto (module doc's "the tick" section).
@@ -400,23 +423,46 @@ pub struct MovingBody {
     anispeed: f32,
     turning: bool,
     arrived: bool,
+    /// The route's own per-hex price -- a SNAPSHOT (`sub_5AD870` writes it into `UpdateMPDrv+12`
+    /// once, when the chain is built), never re-read mid-walk. Module doc.
     mp_per_hex: i32,
+    /// This body's LIVE movement-point balance, ticked down on entering every hex
+    /// ([`crate::logic::movepoints::spend_mp`]) -- the mover's own working copy of what the caller
+    /// keeps per body (`crate::level::scene::PopulationPlacement::current_mp`), read back through
+    /// [`Self::mp_remaining`] so the caller can write it home as the walk proceeds.
+    mp: i32,
+    /// `sub_5C3800`'s combat mode (inverted -- see [`crate::logic::movepoints::spend_mp`]): `false`
+    /// means no deduction happens at all and [`Self::advance`] never refuses another hex.
+    mp_accounting_enabled: bool,
     hexes_traveled: u32,
 }
 
 impl MovingBody {
-    /// Starts a walk from `position`/`facing` along `path` (a hex-index route already found by
-    /// [`crate::logic::path::PassField::path_to`], in movement order, never including the body's own
-    /// starting hex -- that function's own doc), truncated to `budget_hexes`
-    /// ([`crate::logic::movepoints::hex_budget`]'s own output) before a single control point is
-    /// built (module doc's "movement-point budget" section). `hex_center(hex)` resolves a path
-    /// entry's exact world centre (in practice
-    /// [`crate::logic::grid::Grid::hexes`]`[hex].center`).
+    /// Starts a walk from `position`/`facing` along the WHOLE of `path` (a hex-index route already
+    /// found by [`crate::logic::path::PassField::path_to`], in movement order, never including the
+    /// body's own starting hex -- that function's own doc). The route is NOT cut down to what `mp`
+    /// can pay for: [`Self::advance`] deducts `mp_per_hex` on entering each hex and stops the moment
+    /// the balance can no longer buy another one, exactly as `sub_5BBA40` does (module doc's
+    /// "movement points" section). `hex_center(hex)` resolves a path entry's exact world centre (in
+    /// practice [`crate::logic::grid::Grid::hexes`]`[hex].center`).
     ///
-    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `budget_hexes` is
-    /// `0` (cannot even afford the first hex), or `speed`/`anispeed` is not positive ([`walking_speed`]
-    /// returning `0.0` for a body with no usable root motion, or a non-positive `anispeed`, both
-    /// defensive: no shipped body reaches either case).
+    /// `mp` is the body's LIVE balance at the moment the move is ordered (not its turn-start
+    /// snapshot), `mp_per_hex` the route's own price snapshot, and `mp_accounting_enabled`
+    /// `sub_5C3800`'s combat mode ([`crate::logic::movepoints::spend_mp`]'s own doc).
+    ///
+    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `speed`/`anispeed`
+    /// is not positive ([`walking_speed`] returning `0.0` for a body with no usable root motion, or a
+    /// non-positive `anispeed`, both defensive: no shipped body reaches either case), or the live
+    /// balance cannot buy a single hex while accounting is on
+    /// ([`crate::logic::movepoints::hex_budget`]`(mp, mp_per_hex) == 0`).
+    ///
+    /// **That last refusal is this port's own pre-check, not the original's.** `sub_5BBA40` deducts
+    /// FIRST and only then asks, so an original body holding less than one hex's price would take one
+    /// hex for free (`max(0, mp - price)` clamps to zero, then `StepLimitDrv` stops it). Recon
+    /// (`0x5BBA40`, Hex-Rays only) never established whether some earlier gate stops such a move from
+    /// being ordered at all, and this port keeps the refusal it has always had rather than inventing
+    /// a free hex -- so the observable hex count stays exactly `floor(MP / price)` for every input.
+    /// Recorded in `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn start(
@@ -424,17 +470,19 @@ impl MovingBody {
         facing: f32,
         path: &[usize],
         hex_center: impl Fn(usize) -> [f32; 3],
-        budget_hexes: u32,
+        mp: i32,
         mp_per_hex: i32,
+        mp_accounting_enabled: bool,
         speed: f32,
         anispeed: f32,
     ) -> Option<Self> {
-        if path.is_empty() || budget_hexes == 0 || speed <= 0.0 || anispeed <= 0.0 {
+        if path.is_empty() || speed <= 0.0 || anispeed <= 0.0 {
             return None;
         }
-        let affordable = (budget_hexes as usize).min(path.len());
-        let truncated = &path[..affordable];
-        let hex_centers: Vec<Vec3> = truncated
+        if mp_accounting_enabled && movepoints::hex_budget(mp, mp_per_hex) == 0 {
+            return None;
+        }
+        let hex_centers: Vec<Vec3> = path
             .iter()
             .map(|&hex| Vec3::from_array(hex_center(hex)))
             .collect();
@@ -444,7 +492,7 @@ impl MovingBody {
 
         Some(MovingBody {
             spline,
-            path: truncated.to_vec(),
+            path: path.to_vec(),
             hex_centers,
             cursor: 0,
             s: 0.0,
@@ -456,6 +504,8 @@ impl MovingBody {
             turning: !already_facing,
             arrived: false,
             mp_per_hex,
+            mp,
+            mp_accounting_enabled,
             hexes_traveled: 0,
         })
     }
@@ -489,7 +539,20 @@ impl MovingBody {
                 snapped_center = Some(self.hex_centers[self.cursor]);
                 self.hexes_traveled += 1;
                 self.cursor += 1;
+                // `sub_5BBA40`'s own order (module doc): the hex was entered, so UpdateMPDrv bills
+                // for it FIRST...
+                self.mp =
+                    movepoints::spend_mp(self.mp, self.mp_per_hex, self.mp_accounting_enabled);
                 if self.cursor == self.path.len() {
+                    self.arrived = true;
+                    break;
+                }
+                // ...and only then StepLimitDrv is asked whether another one is affordable. Out of
+                // combat it is never asked at all (`spend_mp`'s own gate deducted nothing, so this
+                // would answer the same thing forever).
+                if self.mp_accounting_enabled
+                    && movepoints::hex_budget(self.mp, self.mp_per_hex) == 0
+                {
                     self.arrived = true;
                     break;
                 }
@@ -551,20 +614,53 @@ impl MovingBody {
         self.hexes_traveled
     }
 
-    /// The movement-point cost of [`Self::hexes_traveled`] so far -- `hexes_traveled * mp_per_hex`,
-    /// recomputed from the live counter rather than accumulated separately, so a caller/test can
-    /// observe it grow hex by hex rather than only once at the end (module doc's "movement-point
-    /// budget" section: a single up-front charge would not expose this).
+    /// What [`Self::hexes_traveled`] hexes PRICED at, `hexes_traveled * mp_per_hex` -- the running
+    /// bill, recomputed from the live counter rather than accumulated separately. In combat this is
+    /// exactly how far [`Self::mp_remaining`] has fallen from the balance [`Self::start`] was given
+    /// (unless the balance hit `sub_518DF0`'s zero clamp on the final hex, where the bill exceeds
+    /// what there was left to pay); OUT of combat nothing was actually deducted at all, and this is
+    /// only what the walk WOULD have cost.
     #[must_use]
     pub fn mp_spent(&self) -> i32 {
         i32::try_from(self.hexes_traveled).unwrap_or(i32::MAX) * self.mp_per_hex
     }
 
-    /// The route this body is ACTUALLY walking, already truncated to the affordable budget
-    /// (module doc) -- may be shorter than whatever route [`Self::start`] was originally given.
+    /// This mover's LIVE movement-point balance -- what is left after every hex entered so far, the
+    /// number the caller writes home to its own per-body field
+    /// (`crate::level::scene::PopulationPlacement::current_mp`). Never negative
+    /// (`sub_518DF0`'s clamp), and after a walk that ran out of MP it holds the `MP mod price`
+    /// remainder the original leaves for a turn or a `use` (module doc).
+    #[must_use]
+    pub fn mp_remaining(&self) -> i32 {
+        self.mp
+    }
+
+    /// The route's own per-hex price SNAPSHOT (`sub_5AD870`, module doc) -- fixed for this walk, so
+    /// a stance/gait change mid-route cannot reprice it.
+    #[must_use]
+    pub fn mp_per_hex(&self) -> i32 {
+        self.mp_per_hex
+    }
+
+    /// The WHOLE route this body was sent along (module doc: the original never truncates it to
+    /// what the mover can afford) -- a body that ran out of MP stops with [`Self::hexes_traveled`]
+    /// short of this length, so the LAST entry is not necessarily where it ended up.
     #[must_use]
     pub fn path(&self) -> &[usize] {
         &self.path
+    }
+
+    /// Where this body actually ENDED UP: the last hex of [`Self::path`] it was able to pay for, or
+    /// `None` if it never crossed a single milestone. Distinct from `path().last()` now that a walk
+    /// can stop part-way -- a caller writing the body's own hex back
+    /// (`crate::level::scene::GameScene::advance_active_movement`) must use this, not the route's
+    /// nominal destination.
+    #[must_use]
+    pub fn reached_hex(&self) -> Option<usize> {
+        self.hexes_traveled
+            .checked_sub(1)
+            .and_then(|last| usize::try_from(last).ok())
+            .and_then(|last| self.path.get(last).copied())
     }
 }
 
@@ -908,9 +1004,20 @@ mod tests {
     fn start_pre_aligned(
         start: Vec3,
         centers: &[Vec3],
-        budget_hexes: u32,
+        mp: i32,
         mp_per_hex: i32,
         speed: f32,
+    ) -> MovingBody {
+        start_pre_aligned_with_accounting(start, centers, mp, mp_per_hex, speed, true)
+    }
+
+    fn start_pre_aligned_with_accounting(
+        start: Vec3,
+        centers: &[Vec3],
+        mp: i32,
+        mp_per_hex: i32,
+        speed: f32,
+        mp_accounting_enabled: bool,
     ) -> MovingBody {
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
@@ -923,25 +1030,37 @@ mod tests {
             FRAC_PI_2,
             &path,
             center_of,
-            budget_hexes,
+            mp,
             mp_per_hex,
+            mp_accounting_enabled,
             speed,
             1.0,
         )
         .expect("valid inputs")
     }
 
+    /// Runs a body to a standstill (arrival, or the live balance running out) under a huge `dt`.
+    fn walk_to_a_stop(body: &mut MovingBody) {
+        for _ in 0..100 {
+            if body.is_arrived() {
+                return;
+            }
+            body.advance(0.5);
+        }
+        panic!("the walk never finished");
+    }
+
     #[test]
     fn a_pre_aligned_body_starts_walking_immediately_not_turning() {
         let (start, centers) = straight_line_centers();
-        let body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        let body = start_pre_aligned(start, &centers, 100, 4, 2.0);
         assert_eq!(body.progress(), Progress::Walking);
     }
 
     #[test]
     fn advancing_by_dt_moves_speed_times_dt_of_arc_length_before_the_first_milestone() {
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
         // First milestone (hex 0's own midpoint control point) sits 1.0 arc-length unit ahead
         // (start=-1, midpoint(start,c0)=-0.5, so 0.5 in) -- well past 0.1*2.0=0.2, so this tick
         // does not cross it.
@@ -954,7 +1073,7 @@ mod tests {
     #[test]
     fn nodes_are_crossed_in_order_and_snapped_to_the_exact_hex_centre() {
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
         // Speed 4.0, dt 1.0 -> 4.0 arc-length units in one tick, comfortably covering the first
         // couple of milestones (module doc: "берётся максимум продвижения").
         body.advance(1.0);
@@ -963,7 +1082,7 @@ mod tests {
         // crossing (well before this whole 4.0-unit tick completes past it) must have been exactly
         // that hex's own centre at the instant of crossing -- checked here by re-running with a
         // tick sized to land EXACTLY on the first milestone.
-        let mut precise = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut precise = start_pre_aligned(start, &centers, 100, 4, 4.0);
         // First milestone is at arc length 1.0 (start=-1 -> mid(start,c0)=-0.5 -> that's the
         // MILESTONE for hex 0? No: milestone for hex 0 is the control point *for* hex 0, i.e.
         // mid(c0, c1) is hex 1's own milestone. Hex 0's milestone is control point index 1,
@@ -979,29 +1098,20 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_truncates_the_path_and_the_body_stops_on_the_last_affordable_hex() {
-        // mp=14, mp_per_hex=4 -> floor(14/4) = 3 hexes, out of a 5-hex path.
-        let mp = 14;
-        let mp_per_hex = 4;
-        let budget_hexes = super::super::movepoints::hex_budget(mp, mp_per_hex);
-        assert_eq!(budget_hexes, 3, "sanity: this test's own numbers");
-
+    fn the_live_balance_runs_out_mid_route_and_the_body_stops_there_with_the_remainder_intact() {
+        // mp=14, mp_per_hex=4: the body enters hex 1 (mp 10), hex 2 (mp 6), hex 3 (mp 2) and is then
+        // refused by StepLimitDrv (`2 / 4 == 0`) -- 3 of the 5 hexes, with `14 mod 4 == 2` MP LEFT
+        // OVER (`sub_5BBA40`'s own consequence (2): the remainder does not burn, it stays available
+        // for a turn or a `use`).
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, budget_hexes, mp_per_hex, 100.0);
+        let mut body = start_pre_aligned(start, &centers, 14, 4, 100.0);
         assert_eq!(
             body.path().len(),
-            3,
-            "the path itself must be truncated, not just the walk"
+            5,
+            "the route is built WHOLE -- the original never truncates it up front (sub_5BBA40)"
         );
 
-        // A huge dt: whatever this body can possibly cover, it must stop after exactly 3 hexes.
-        for _ in 0..100 {
-            if body.is_arrived() {
-                break;
-            }
-            body.advance(0.5);
-        }
-        assert!(body.is_arrived());
+        walk_to_a_stop(&mut body);
         assert_eq!(body.hexes_traveled(), 3);
         assert_eq!(
             body.position(),
@@ -1009,6 +1119,62 @@ mod tests {
             "must stop on the 3rd hex, not the 5th"
         );
         assert_eq!(body.mp_spent(), 12);
+        assert_eq!(
+            body.mp_remaining(),
+            2,
+            "`MP mod price` must survive the walk, not be zeroed out by it"
+        );
+    }
+
+    /// The `sub_5BBA40` order -- deduct for the hex just entered, THEN ask `StepLimitDrv` whether
+    /// another one is affordable. With a balance that is an exact multiple of the price, an
+    /// implementation that asked one step too early (or too late) lands on 2 or 4 hexes; only the
+    /// original's own order gives exactly `mp / price`.
+    #[test]
+    fn a_balance_that_is_an_exact_multiple_of_the_price_buys_exactly_that_many_hexes() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, 12, 4, 100.0);
+        walk_to_a_stop(&mut body);
+        assert_eq!(body.hexes_traveled(), 3, "12 / 4 == 3, not 2 and not 4");
+        assert_eq!(body.position(), centers[2]);
+        assert_eq!(body.mp_remaining(), 0);
+    }
+
+    /// `sub_518DF0`'s combat gate, carried through the mover: out of combat NOTHING is deducted, so
+    /// `StepLimitDrv`'s `MP / price` never falls to zero and the WHOLE route is walked.
+    #[test]
+    fn out_of_combat_the_whole_route_is_walked_and_not_one_point_is_spent() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned_with_accounting(start, &centers, 14, 4, 100.0, false);
+        walk_to_a_stop(&mut body);
+        assert_eq!(
+            body.hexes_traveled(),
+            5,
+            "out of combat the affordability question is never asked at all"
+        );
+        assert_eq!(body.position(), centers[4]);
+        assert_eq!(body.mp_remaining(), 14, "the balance must be untouched");
+    }
+
+    /// The price is a SNAPSHOT taken when the chain was built (`sub_5AD870` writes `mp_per_hex` into
+    /// `UpdateMPDrv+12` once): this port keeps it as a field on the mover, so a stance/gait change
+    /// mid-route -- whenever a later milestone adds one -- cannot reprice a route already under way.
+    #[test]
+    fn the_per_hex_price_is_a_snapshot_the_mover_owns_for_the_whole_route() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 100.0);
+        assert_eq!(body.mp_per_hex(), 4);
+        walk_to_a_stop(&mut body);
+        assert_eq!(
+            body.mp_per_hex(),
+            4,
+            "nothing about walking may change the route's own price"
+        );
+        assert_eq!(
+            body.mp_remaining(),
+            100 - 5 * 4,
+            "every one of the 5 hexes was billed at the SNAPSHOT price"
+        );
     }
 
     #[test]
@@ -1019,7 +1185,7 @@ mod tests {
         let (start, centers) = straight_line_centers();
         // A slow speed and small dt so each tick crosses at most one ~1-unit-spaced milestone --
         // otherwise a single large tick could jump straight past 2 hexes to more.
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
         for _ in 0..1000 {
             if body.hexes_traveled() >= 2 {
                 break;
@@ -1031,17 +1197,30 @@ mod tests {
     }
 
     #[test]
-    fn zero_budget_starts_no_walk_at_all() {
+    fn a_balance_that_cannot_pay_for_a_single_hex_starts_no_walk_at_all() {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        assert!(MovingBody::start(start, 0.0, &path, center_of, 0, 4, 2.0, 1.0).is_none());
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 0, 4, true, 2.0, 1.0).is_none(),
+            "no MP at all"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, true, 2.0, 1.0).is_none(),
+            "2 MP does not buy a 4 MP hex -- this port's own pre-check (Self::start's own doc)"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, 2.0, 1.0).is_some(),
+            "out of combat the balance is never consulted at all"
+        );
     }
 
     #[test]
     fn an_empty_path_starts_no_walk_at_all() {
         let center_of = |_hex: usize| [0.0; 3];
-        assert!(MovingBody::start(Vec3::ZERO, 0.0, &[], center_of, 5, 4, 2.0, 1.0).is_none());
+        assert!(
+            MovingBody::start(Vec3::ZERO, 0.0, &[], center_of, 50, 4, true, 2.0, 1.0).is_none()
+        );
     }
 
     #[test]
@@ -1051,17 +1230,8 @@ mod tests {
         let center_of = |hex: usize| centers[hex].to_array();
         // A stored facing of `0` looks along `-Y` (`crate::logic::facing`), 90 deg away from the
         // `+X` direction the path actually goes -- so this body must turn before it walks.
-        let mut body = MovingBody::start(
-            start,
-            0.0,
-            &path,
-            center_of,
-            centers.len() as u32,
-            4,
-            2.0,
-            1.0,
-        )
-        .expect("valid inputs");
+        let mut body = MovingBody::start(start, 0.0, &path, center_of, 100, 4, true, 2.0, 1.0)
+            .expect("valid inputs");
         assert_eq!(body.progress(), Progress::Turning);
         assert_eq!(
             body.position(),
@@ -1094,7 +1264,7 @@ mod tests {
     #[test]
     fn a_walking_body_stores_its_heading_plus_a_quarter_turn() {
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
         // Past `s == 0`, so the facing really comes from the spline tangent (`facing_from_spline`)
         // rather than being the pre-aligned starting value handed back unchanged.
         body.advance(0.3);
@@ -1124,8 +1294,8 @@ mod tests {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        let mut body =
-            MovingBody::start(start, 0.0, &path, center_of, 5, 4, 2.0, 1.0).expect("valid inputs");
+        let mut body = MovingBody::start(start, 0.0, &path, center_of, 100, 4, true, 2.0, 1.0)
+            .expect("valid inputs");
         assert_eq!(body.progress(), Progress::Turning);
         for _ in 0..1000 {
             if body.progress() != Progress::Turning {
