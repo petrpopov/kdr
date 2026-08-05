@@ -11,6 +11,7 @@
 //! [`movepoints`] turns it, plus a [`people::PeopleTables`] row, into movement-point arithmetic:
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
+pub mod accuracy;
 pub mod cursor_manager;
 pub mod facing;
 pub mod grid;
