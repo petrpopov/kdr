@@ -257,6 +257,18 @@ mod tests {
         );
     }
 
+    /// Four concrete integer draws, worked out from the recurrence outside this code: the states
+    /// from seed `1` are `48271`, `182605794`, `1291394886`, `1914720637`, and each draw is
+    /// `(state - 1) mod 7` (none of them is anywhere near the rejection limit). Pins the `- 1` on
+    /// the integer path the way [`the_first_draw_from_seed_one_is_the_state_minus_one_scaled`] pins
+    /// it on the real one -- with `+ 1` this sequence reads `0, 1, 6, 5` instead.
+    #[test]
+    fn the_first_integer_draws_from_seed_one_follow_the_recurrence() {
+        let mut rng = Lehmer::new(1);
+        let drawn: Vec<u32> = (0..4).map(|_| rng.next_below(7)).collect();
+        assert_eq!(drawn, vec![5, 6, 4, 3]);
+    }
+
     #[test]
     fn next_below_one_always_returns_zero() {
         let mut rng = Lehmer::new(42);
