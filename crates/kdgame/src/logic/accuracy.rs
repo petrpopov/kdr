@@ -111,8 +111,61 @@ pub struct ShotInputs {
 /// range is the original's own behaviour, not an oversight to paper over here.
 #[must_use]
 pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
-    // `AAF * fall_off * (dist * ADF)^ADP`, then times the weapon term -- the whole product is the
-    // RANGE PENALTY, and the weapon term only damps it (module doc).
+    // ================================================================================
+    //  READ THIS BEFORE "FIXING" THE BRACKETS BELOW.
+    //
+    //  Two formulas exist for this calculation and they are NOT the same. One is
+    //  written in the shipped data, by the original developers, in the third column of
+    //  `Scripts/pol/unit_inv.txt` next to `accuracy_distance_factor`:
+    //
+    //      WRONG (the data comment):
+    //          accuracy = ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP)
+    //                         * (AWV - weapon_accuracy/AWF)
+    //                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ multiplies EVERYTHING
+    //
+    //      RIGHT (what `sub_527930` actually executes):
+    //          accuracy = ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP
+    //                                                 * (AWV - weapon_accuracy/AWF))
+    //                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    //                                                 multiplies ONLY the range penalty
+    //
+    //  The weapon term sits INSIDE the subtraction, not outside the bracket. Proof, from
+    //  `python3 tools/pe_disasm.py <kdgame.exe> 0x527B76 0x527C08`:
+    //
+    //      0x527B7C  movss xmm0, [0x703ED0]     ; AUF
+    //      0x527B84  mulss xmm0, [ebp-0x18]     ; AUF * unit_accuracy
+    //      0x527B89  movss [ebp+0x10], xmm0     ; ...parked on the stack, untouched for now
+    //      0x527B93  call  0x6402EA             ; xmm0 = powf(dist*ADF, ADP)
+    //      0x527B9D  divss xmm2, [0x703EE0]     ; xmm2 = weapon_accuracy / AWF
+    //      0x527BA5  movss xmm1, [0x703ED4]     ; AAF
+    //      0x527BAD  mulss xmm1, [ebp-0x0C]     ; AAF * fall_off
+    //      0x527BB4  mulss xmm0, xmm1           ; penalty = AAF*fall_off*(dist*ADF)^ADP
+    //      0x527BB8  movss xmm1, [0x703EDC]     ; AWV
+    //      0x527BC0  subss xmm1, xmm2           ; AWV - weapon_accuracy/AWF
+    //      0x527BC4  mulss xmm0, xmm1           ; penalty *= weapon term   <-- INSIDE
+    //      0x527BC8  movss xmm1, [ebp+0x10]     ; only NOW reload AUF*unit_accuracy
+    //      0x527BCD  subss xmm1, xmm0           ; AUF*unit_accuracy - penalty
+    //      0x527BD1  mulss xmm1, [0x703ECC]     ; * ACF  <-- the ONLY remaining multiply
+    //
+    //  Nothing multiplies the bracket a second time; the function goes straight on to the
+    //  stance branch after `0x527BD1`.
+    //
+    //  WHY IT MATTERS. At the shipped `basic_accuracy` of 70% the weapon term is
+    //  `1.01 - 0.70 = 0.31`. Under the comment's reading that 0.31 would also scale the
+    //  shooter's own `AUF * unit_accuracy` -- a marksman with accuracy 50 would contribute
+    //  60 * 0.31 = 18.6 instead of 60. Every shot in the game would be roughly a third as
+    //  likely to land, at every range, with nothing to point at.
+    //
+    //  WHAT THE CODE MEANS. The weapon's accuracy does not scale the shooter at all; it
+    //  DAMPS THE RANGE PENALTY. A better weapon loses less to distance, and a hypothetical
+    //  weapon at `basic_accuracy = 101` (`AWV*AWF`) would zero the term and make distance
+    //  free. That is a coherent design; the comment's version is not.
+    //
+    //  `tests::the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter`
+    //  computes BOTH readings and fails if they ever agree, so a future session that
+    //  "restores" the documented formula has to argue with a red test rather than a
+    //  comment.
+    // ================================================================================
     let ranged = (inputs.distance * inv.accuracy_distance_factor).powf(inv.accuracy_distance_power);
     let weapon_term =
         inv.accuracy_weapon_value - inputs.weapon_accuracy / inv.accuracy_weapon_factor;
