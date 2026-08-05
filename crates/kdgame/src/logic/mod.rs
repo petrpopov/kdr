@@ -30,6 +30,7 @@ pub mod path;
 pub mod people;
 pub mod pick;
 pub mod rng;
+pub mod shot;
 pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
