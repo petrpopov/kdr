@@ -13,6 +13,7 @@
 
 pub mod accuracy;
 pub mod cursor_manager;
+pub mod damage;
 pub mod facing;
 pub mod grid;
 pub mod health;
