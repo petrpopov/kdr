@@ -24,7 +24,7 @@ M6. Урок на будущее: «recon закрыт» проверяется 
 | | команда | время | итог |
 |---|---|---|---|
 | **узкий**, сабагенту на каждой итерации | `fmt -p` + `clippy -p` + только тронутые тест-бинари | секунды | — |
-| **быстрый**, главному агенту перед влитием | `cargo nextest run --workspace -E 'not (binary(level_capture) + binary(level_corpus) + binary(gpu_smoke))'` | **453 с** | 1580 passed, 3 skipped |
+| **быстрый**, главному агенту перед влитием | `cargo nextest run --workspace -E 'not (binary(level_capture) + binary(level_corpus) + binary(gpu_smoke))'` | **428 с** | 1582 passed, 3 skipped |
 | **полный**, перед влитием в `main` | `cargo test --workspace` | ~19 мин | — |
 
 Плюс `cargo fmt --all --check` и `cargo clippy --workspace --all-targets -- -D warnings`.
