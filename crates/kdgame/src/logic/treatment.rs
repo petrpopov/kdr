@@ -40,11 +40,23 @@
 //! Where the effect value itself comes from before `sub_52E540` reads it (`*(payload+25)`) was not
 //! traced, so whether a skill shapes it upstream is unknown -- this module takes it as given.
 //!
-//! And `equipment.txt`'s two `always` medics (`metabolism_accelerator`, `auto_medikit`) reach the
-//! same heal path through a second caller (`sub_5B4490`, via an item in slot `2047` of kind `32`),
-//! which would make their "regeneration" just the ordinary treatment fired automatically -- but how
-//! OFTEN that caller runs was not established. Until it is, this module offers no tick: a caller
-//! decides when to heal.
+//! # Regeneration exists, but only out of an implant
+//!
+//! Health never rises on its own -- no turn tick restores it, and `sub_530710`'s start-of-turn pass
+//! only ever takes health AWAY (its periodic-damage step). The one way a body heals without someone
+//! spending a medikit on it is by WEARING an always-on medic: `equipment.txt`'s
+//! `metabolism_accelerator` (+6) and `auto_medikit` (+9), both `equipment_type = medic`,
+//! `status = always`, `basic_effect_type = health`. Confirmed by the project owner from play, and
+//! matching what recon found: `sub_52E540` has a second caller, `sub_5B4490`, which pulls an item
+//! out of slot `2047` of kind `32` and runs the SAME heal path. So their regeneration is not a
+//! separate mechanic at all -- it is ordinary treatment, fired automatically, and it therefore
+//! repairs the stat penalty exactly the way a medikit does.
+//!
+//! What is still UNRESOLVED is the TICK: how often `sub_5B4490`'s own callers (`sub_5A0BB0`,
+//! `sub_5B85B0`) run -- once a turn, on taking damage, or every frame. That is the only thing
+//! standing between this module and a working regeneration, so this module deliberately offers no
+//! tick of its own: a caller decides when to heal, and the session that pins the frequency wires it
+//! in one place.
 
 use super::health::Health;
 
