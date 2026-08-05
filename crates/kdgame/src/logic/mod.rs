@@ -20,6 +20,7 @@ pub mod health;
 pub mod hex;
 pub mod hold;
 pub mod idle;
+pub mod implants;
 pub mod inventory;
 pub mod item_sets;
 pub mod items;
