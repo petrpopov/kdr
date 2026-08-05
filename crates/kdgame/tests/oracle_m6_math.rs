@@ -15,6 +15,7 @@
 //! одну и ту же single-точность в том же порядке. Эпсилон спрятал бы ровно ту ошибку (лишнее
 //! промежуточное округление, переставленные множители), ради которой оракл и заводился.
 
+use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
 use kdgame::logic::damage;
 use kdgame::logic::grenade;
 use kdgame::logic::rng::Lehmer;
@@ -58,6 +59,10 @@ fn gold(name: &str) -> Vec<Vec<String>> {
         .map(|line| line.split('\t').map(str::to_owned).collect())
         .collect()
 }
+
+/// Угол конуса, с которым снималась `shot_accuracy.tsv`: широкий нарочно, чтобы ни ранний
+/// выход, ни интерполяция не срабатывали и мерялась сама формула.
+const WIDE_CONE_DEGREES: f32 = 45.0;
 
 fn f32_from_hex(text: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
@@ -192,5 +197,108 @@ fn the_tear_apart_threshold_matches_the_original() {
     assert!(
         torn > 0 && intact > 0,
         "сетка обязана покрывать обе стороны порога"
+    );
+}
+
+/// Точность СТРЕЛЬБЫ, `sub_527930`, исполненная целиком: 6912 точек по шести осям
+/// (меткость бойца, меткость ствола, затухание, дистанция, режим огня, стойка).
+///
+/// Угол конуса в таблице широкий нарочно, поэтому меряется САМА формула — ни ранний выход,
+/// ни интерполяция не срабатывают. Финальный зажим в `[0, 100]` и усечение к нулю входят в
+/// измеренный ответ, поэтому порт зовётся через [`accuracy::resolve_with_cone`] с радиусом
+/// заведомо больше `max_scatter`.
+#[test]
+fn shot_accuracy_matches_the_original() {
+    let Some(inv) = shipped() else { return };
+    let rows = gold("shot_accuracy.tsv");
+    assert_eq!(rows.len(), 6912, "таблица усохла — перегенерировать?");
+    let mut zeroes = 0;
+    let mut hundreds = 0;
+    for row in rows {
+        let inputs = ShotInputs {
+            unit_accuracy: row[0].parse::<i32>().expect("меткость бойца") as f32,
+            weapon_accuracy: row[1].parse::<i32>().expect("меткость ствола") as f32,
+            falloff: row[2].parse::<i32>().expect("затухание") as f32,
+            distance: f32_from_hex(&row[3]),
+            sitting: row[5] == "1",
+            mode: match row[4].as_str() {
+                "0" => FireMode::Aimed,
+                "1" => FireMode::Snapshot,
+                "2" => FireMode::Autoshot,
+                other => panic!("неизвестный режим огня {other}"),
+            },
+        };
+        let expected: i32 = row[6].parse().expect("точность");
+        let got = accuracy::shot_accuracy(&inv, inputs, WIDE_CONE_DEGREES);
+        assert_eq!(
+            got, expected,
+            "боец {} ствол {} затухание {} дистанция {} режим {} сидя {}: порт {got}, оригинал {expected}",
+            row[0], row[1], row[2], inputs.distance, row[4], row[5]
+        );
+        if expected == 0 {
+            zeroes += 1;
+        }
+        if expected == 100 {
+            hundreds += 1;
+        }
+    }
+    // Обе стороны зажима обязаны присутствовать: без них тест не отличил бы порт, который
+    // зажим вообще не делает (а до этой сессии он его и не делал).
+    assert!(
+        zeroes > 0 && hundreds > 0,
+        "нулей {zeroes}, сотен {hundreds}"
+    );
+}
+
+/// Гейт конуса, та же функция при разных углах разброса. Здесь мерялся ИСХОД гейта, поэтому
+/// таблица и разрешает три режима: «сразу 100», интерполяция, чистая формула.
+#[test]
+fn the_cone_gate_matches_the_original() {
+    let Some(inv) = shipped() else { return };
+    let rows = gold("shot_cone_gate.tsv");
+    assert_eq!(rows.len(), 64);
+    let inputs_at = |distance: f32| ShotInputs {
+        unit_accuracy: 50.0,
+        weapon_accuracy: 70.0,
+        falloff: 1.0,
+        distance,
+        sitting: false,
+        mode: FireMode::Aimed,
+    };
+    let mut inside = 0;
+    let mut blended = 0;
+    let mut beyond = 0;
+    for row in rows {
+        let angle = f32_from_hex(&row[0]);
+        let distance = f32_from_hex(&row[1]);
+        let expected_radius = f32_from_hex(&row[2]);
+        let expected: i32 = row[3].parse().expect("точность");
+
+        // Радиус конуса порт считает сам -- сверяем и его, чтобы расхождение в тригонометрии
+        // не спряталось за совпадением итога.
+        let radius = accuracy::cone_radius(distance, angle);
+        assert!(
+            (radius - expected_radius).abs() <= expected_radius.abs() * 1e-6 + 1e-7,
+            "угол {angle}, дистанция {distance}: радиус порта {radius}, оригинала {expected_radius}"
+        );
+
+        let got = accuracy::shot_accuracy(&inv, inputs_at(distance), angle);
+        assert_eq!(
+            got, expected,
+            "угол {angle}, дистанция {distance}, радиус {expected_radius}: порт {got}, оригинал {expected}"
+        );
+
+        if expected_radius < inv.accuracy_min_scatter {
+            inside += 1;
+            assert_eq!(expected, 100, "внутри конуса оригинал обязан давать 100");
+        } else if expected_radius < inv.accuracy_max_scatter {
+            blended += 1;
+        } else {
+            beyond += 1;
+        }
+    }
+    assert!(
+        inside > 0 && blended > 0 && beyond > 0,
+        "сетка обязана покрыть все три режима: внутри {inside}, между {blended}, дальше {beyond}"
     );
 }

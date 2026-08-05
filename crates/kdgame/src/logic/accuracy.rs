@@ -35,19 +35,43 @@
 //! whatever junk that slot held, and the error would have been invisible -- wrong accuracy at every
 //! range, with no crash to point at it.
 //!
-//! # What this module does NOT reproduce
+//! # The cone gate -- no longer a guess, MEASURED
 //!
-//! `accuracy_min_scatter`/`accuracy_max_scatter` gate the whole calculation in the original: they
-//! are NOT percentages but DISTANCE thresholds compared against a cone radius, and around them sits
-//! a block of geometry (`0x527939`..`0x527B40`) this port has not read instruction by instruction.
-//! The reading recon offered -- return `100` outright inside the inner radius, interpolate toward
-//! `100` between the two, use the raw formula beyond the outer one -- is plausible and matches where
-//! the constants are loaded, but "plausible" is exactly the standard this project keeps getting
-//! burned by, and the same recon round's headline claim about the formula turned out to be wrong.
+//! `accuracy_min_scatter`/`accuracy_max_scatter` are NOT percentages. They are compared against a
+//! **cone radius**: the weapon's own spread angle, in degrees, at `[info+0x98]`, turned into a
+//! radius at the target's range by
 //!
-//! So [`shot_accuracy_percent`] is the formula and its two modifiers, which ARE verified line by
-//! line, and the cone gate is left for a session that reads that block. A caller wiring up real
-//! shooting needs to know it is missing; hiding it behind a guess would be worse.
+//! ```text
+//! cone_radius = distance_2d * tan(angle * pi / 180)
+//! ```
+//!
+//! (`0x527985`..`0x52799D`: the angle is multiplied by `1/180` at VA `0x68A240` and by `pi` at VA
+//! `0x684A00`, then handed to `__libm_sse2_tanf` -- an import resolved through the IAT, not a
+//! function of this binary.) [`cone_radius`] is that.
+//!
+//! What the two thresholds then do was, until now, a plausible retelling this module refused to
+//! implement. It has since been **executed**: the emulator oracle runs the original's own bytes over
+//! a grid of angles and ranges (`crates/kdgame/oracle/EMULATOR-ORACLE.md`,
+//! `oracle/gold/shot_cone_gate.tsv`). The retelling was right in shape, and the whole tail is now
+//! known -- [`shot_accuracy`]:
+//!
+//! * `cone_radius < min_scatter` -- the target is well inside the cone: **`100`, immediately**. The
+//!   original does not even compute the formula (it returns at `0x5279F7`).
+//! * `cone_radius < max_scatter` -- the formula is evaluated NOT at the target's real range but at
+//!   [`aim_range_after_cone`], and the result is blended toward `100`:
+//!   `clamped + (100 - clamped) * (1 - (cone_radius - min) / (max - min))`. At the inner threshold
+//!   that is `100`, at the outer one it is the formula exactly.
+//! * otherwise -- the formula at the real range, clamped.
+//!
+//! ⚠️ And the clamp is real: the tail puts the percentage into `0..=100` **before** truncating
+//! (`0x527C94`..`0x527CAC`). [`percent_as_int`] alone does NOT clamp -- it is the bare `cvttss2si`
+//! and answers `-3` for `-3.9`, which no shot in the original ever produces. Callers want
+//! [`shot_accuracy`].
+//!
+//! Both halves of the tail were found by the oracle DISAGREEING with a first attempt at them, not by
+//! reading: the clamp showed up as 1541 zero-valued rows the port answered negatively, and the
+//! aim-point push showed up as a two-point gap at one angle. Neither would have been visible to a
+//! test written from the disassembly the way the rest of this module was.
 
 use super::unit_inv::UnitInv;
 
@@ -190,9 +214,69 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
 }
 
 /// The original's own final step: truncate TOWARD ZERO (`cvttss2si`), not round.
+///
+/// ⚠️ Does NOT clamp. The clamp lives in the tail, next to the cone gate -- see
+/// [`resolve_with_cone`], which is what a caller wiring up real shooting wants.
 #[must_use]
 pub fn percent_as_int(percent: f32) -> i32 {
     percent.trunc() as i32
+}
+
+/// The largest percentage the original will report: `100.0f` at VA `0x682AC4`.
+pub const ACCURACY_MAX: f32 = 100.0;
+
+/// The cone radius at a target's range: `distance * tan(angle)`, the angle in DEGREES (module doc).
+///
+/// `angle_degrees` is the weapon info's `+0x98`. `distance` is the 2-D (x, y) range from the shooter
+/// to the aim point -- the original ignores height here, unlike the distance the formula itself uses.
+#[must_use]
+pub fn cone_radius(distance: f32, angle_degrees: f32) -> f32 {
+    distance * (angle_degrees * std::f32::consts::PI / 180.0).tan()
+}
+
+/// The range the formula is evaluated at once the cone has had its say (`0x527A10`..`0x527A98`).
+///
+/// Between the two thresholds the original does not use the real range: it pushes the aim point
+/// AWAY from the shooter by the factor `max_scatter / cone_radius`, and only then measures. The
+/// algebra collapses -- with `cone_radius = distance * tan(angle)` the pushed range is
+/// `max_scatter / tan(angle)`, i.e. **the range at which the cone would be exactly `max_scatter`
+/// wide**, whatever the target's own range was. Outside the band the aim point is untouched.
+///
+/// (The original computes the factor from the 3-D distance over the 2-D one and then multiplies by
+/// the 3-D distance again, so both cancel; the push itself only moves x and y, which is all the
+/// formula reads.)
+#[must_use]
+pub fn aim_range_after_cone(inv: &UnitInv, distance: f32, cone_radius: f32) -> f32 {
+    if cone_radius >= inv.accuracy_min_scatter && cone_radius < inv.accuracy_max_scatter {
+        distance * inv.accuracy_max_scatter / cone_radius
+    } else {
+        distance
+    }
+}
+
+/// The whole of `sub_527930`: the cone gate, the formula at whatever range the gate leaves, the
+/// clamp and the truncation, in the original's own order.
+///
+/// `cone_angle_degrees` is the weapon info's `+0x98`. This is what a caller wiring up real shooting
+/// wants; [`shot_accuracy_percent`] on its own is the middle step and does not know about the cone.
+#[must_use]
+pub fn shot_accuracy(inv: &UnitInv, inputs: ShotInputs, cone_angle_degrees: f32) -> i32 {
+    let radius = cone_radius(inputs.distance, cone_angle_degrees);
+    // Inside the inner threshold the original returns before computing anything at all.
+    if radius < inv.accuracy_min_scatter {
+        return percent_as_int(ACCURACY_MAX);
+    }
+    let ranged = ShotInputs {
+        distance: aim_range_after_cone(inv, inputs.distance, radius),
+        ..inputs
+    };
+    let clamped = shot_accuracy_percent(inv, ranged).clamp(0.0, ACCURACY_MAX);
+    if radius < inv.accuracy_max_scatter {
+        let span = inv.accuracy_max_scatter - inv.accuracy_min_scatter;
+        let blend = 1.0 - (radius - inv.accuracy_min_scatter) / span;
+        return percent_as_int(clamped + (ACCURACY_MAX - clamped) * blend);
+    }
+    percent_as_int(clamped)
 }
 
 #[cfg(test)]

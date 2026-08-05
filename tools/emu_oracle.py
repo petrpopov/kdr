@@ -71,6 +71,12 @@ DEFAULT_BINARY = Path.home() / ".cache/kdr-recon/kdgame/bin/kdgame.exe"
 STACK_BASE = 0x0200_0000
 STACK_SIZE = 0x0010_0000
 
+#: Место под ПОДДЕЛЬНЫЕ объекты. Функция, у которой заглушены геттеры, всё равно читает у
+#: возвращённого указателя отдельные поля напрямую (`[info+0x98]`, `[info+0x30]`) — их надо
+#: куда-то положить. Заглушка возвращает адрес отсюда, а вызывающий заранее заполняет поля.
+SCRATCH_BASE = 0x0300_0000
+SCRATCH_SIZE = 0x0001_0000
+
 _GP_REGS = {
     "eax": UC_X86_REG_EAX,
     "ebx": UC_X86_REG_EBX,
@@ -112,6 +118,7 @@ class Emulator:
         self.uc = Uc(UC_ARCH_X86, UC_MODE_32)
         self._map_image(pe)
         self.uc.mem_map(STACK_BASE, STACK_SIZE)
+        self.uc.mem_map(SCRATCH_BASE, SCRATCH_SIZE)
         self._faults: list[tuple[int, int]] = []
         self.uc.hook_add(UC_HOOK_MEM_INVALID, self._on_invalid)
         self._stubs: dict[int, "Callable[[Emulator], int]"] = {}
@@ -215,6 +222,29 @@ class Emulator:
     def reg(self, name: str) -> int:
         return self.uc.reg_read(_GP_REGS[name])
 
+    def set_reg(self, name: str, value: int) -> None:
+        self.uc.reg_write(_GP_REGS[name], value & 0xFFFF_FFFF)
+
+    def xmm_f32(self, name: str = "xmm0") -> float:
+        raw = self.uc.reg_read(_XMM_REGS[name])
+        return struct.unpack("<f", raw.to_bytes(16, "little")[:4])[0]
+
+    def set_xmm_f32(self, value: float, name: str = "xmm0") -> None:
+        """Записать `f32` в младшее слово регистра, СОХРАНИВ остальные три.
+
+        `movss` в оригинале трогает только младшее слово; заглушка обязана вести себя так же,
+        иначе она бы затирала то, что код положил рядом.
+        """
+        raw = self.uc.reg_read(_XMM_REGS[name]).to_bytes(16, "little")
+        self.uc.reg_write(
+            _XMM_REGS[name],
+            int.from_bytes(struct.pack("<f", value) + raw[4:], "little"),
+        )
+
+    def read_stack(self, offset: int = 0) -> int:
+        """Слово по `[esp + offset]` — то, что заглушка видит вместо аргументов вызова."""
+        return struct.unpack("<I", self.uc.mem_read(self.reg("esp") + offset, 4))[0]
+
     def run(
         self,
         start: int,
@@ -222,6 +252,7 @@ class Emulator:
         regs: dict[str, int] | None = None,
         stack: list[float | int] | None = None,
         ret: str = "eax",
+        own_prologue: bool = False,
         timeout_us: int = 1_000_000,
     ) -> float | int:
         """Исполнить `[start, stop)` и вернуть результат.
@@ -249,14 +280,20 @@ class Emulator:
         # пролога (её `ret` берёт [entry_esp]), и когда запущена после него (её `pop ebp`
         # съедает [entry_esp], а `ret` берёт [entry_esp+4]).
         self.uc.mem_write(self.entry_esp, struct.pack("<I", stop))
-        self.uc.mem_write(self.entry_esp + 4, struct.pack("<I", stop))
+        if not own_prologue:
+            self.uc.mem_write(self.entry_esp + 4, struct.pack("<I", stop))
+        # Куда лягут аргументы, зависит от того, откуда запущена функция. Запущенная ПОСЛЕ
+        # своего пролога, она уже видит `ebp = frame` и читает `[ebp+8]`. Запущенная СО своего
+        # пролога (`own_prologue`), она сама сделает `push ebp`, и её `[ebp+8]` окажется на
+        # `entry_esp + 4` -- ровно там, куда положил бы аргументы настоящий `call`.
+        arguments = (frame + 8) if not own_prologue else (self.entry_esp + 4)
         for index, value in enumerate(stack or []):
             packed = (
                 struct.pack("<f", value)
                 if isinstance(value, float)
                 else struct.pack("<i", value)
             )
-            self.uc.mem_write(frame + 8 + 4 * index, packed)
+            self.uc.mem_write(arguments + 4 * index, packed)
 
         self.uc.reg_write(UC_X86_REG_EBP, frame)
         self.uc.reg_write(UC_X86_REG_ESP, self.entry_esp)
