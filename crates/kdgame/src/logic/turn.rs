@@ -1,9 +1,11 @@
 //! M5.6: whose turn it is, and what happens the instant a side's turn begins -- `sub_557150` (the
 //! turn-passing "crutch", **Hex-Rays pseudocode only**, faction codes confirmed by the debug
-//! manager's own strings) and `sub_530710` (the start-of-turn handler, **Hex-Rays pseudocode
-//! only**). Neither address has been walked instruction-by-instruction; both readings are as
-//! literal a reproduction of the decompiled pseudocode as this port can manage, same evidence
-//! standard [`super::path`]'s own flood carries for its own Hex-Rays-only stage.
+//! manager's own strings) and `sub_530710` (the start-of-turn handler). `sub_557150` has not been
+//! walked instruction-by-instruction; its reading is as literal a reproduction of the decompiled
+//! pseudocode as this port can manage, same evidence standard [`super::path`]'s own flood carries
+//! for its own Hex-Rays-only stage. **`sub_530710` was walked with the disassembler in full for M6**
+//! (recon note `0x530710`, 2026-08-05) -- its own section below is disassembler-grade, not
+//! Hex-Rays pseudocode.
 //!
 //! # Three sides, fixed registration order (`sub_557150`)
 //!
@@ -69,7 +71,9 @@
 //!
 //! # Start-of-turn (`sub_530710`) -- ONLY step 1 is implemented
 //!
-//! The handler walks every body belonging to the side whose turn just began and, per body, in order:
+//! Disassembler-grade (recon note `0x530710`, 2026-08-05; field indices below are confirmed byte
+//! offsets, not Hex-Rays-printed decimal field numbers). The handler walks every body belonging to
+//! the side whose turn just began and, per body, in order:
 //!
 //! 1. **restore movement points** -- `sub_51FCC0`: `stats[+12] = max(0, turn_start_mp)`, an
 //!    ASSIGNMENT, so the previous turn's leftover MP is NOT carried over.
@@ -80,15 +84,39 @@
 //!    this function's own contract holds whatever a future caller feeds it. Unlike the deduction
 //!    side ([`super::movepoints::spend_mp`]), the refill is NOT gated on combat mode -- recon note
 //!    `0x51FCC0` records that absence explicitly.
-//! 2. regenerate HP toward `maxHp` -- **not implemented, TODO**: this crate tracks no live HP field
-//!    on any placed body at all.
-//! 3. apply periodic damage/status effects, then shift a "what the last turn looked like" history
-//!    snapshot -- **not implemented, TODO**: no status-effect system exists in this port yet.
+//! 2. a conditional call to `sub_514480`, gated on `sub_516740(...) < sub_4BB400(...)`, passing
+//!    `sub_537F90(sub_5B23E0(a1)) * 10.0f` -- **not implemented, TODO**: recon walked this call but
+//!    could not resolve what field `sub_514480` writes to, so there is nothing established here to
+//!    port. This is **not** HP regeneration: an earlier reading of this step guessed "regenerate HP
+//!    toward `maxHp`" from the pre-disassembly pseudocode, but the disassembly does not say that,
+//!    and it would also contradict this game's own established fact that HP regeneration does not
+//!    exist at all (healing is `TreatmentManager`/`MedikitThing`-only, M6.7). What `sub_514480`'s
+//!    target field actually is remains unresolved.
+//! 3. **periodic damage**: a non-zero `person[+0xC4]` (the field the game's own damage-type table
+//!    tags `6` = flame, recon note `0x52FB70`) is negated and applied through `sub_5142C0` -- the
+//!    SAME single writer of live HP this module's own health type mirrors
+//!    ([`super::health::Health`], recon note `0x5142C0`) -- then two rescale calls
+//!    (`sub_526BE0`/`sub_526B50`) run and a `{amount, type}` record is built for step 5's own
+//!    broadcast, below. If the HP pool is empty afterward, the handler returns immediately through
+//!    `sub_518BC0` (the death/"entity drops out" trampoline, recon note `0x518BC0`) -- an EARLY
+//!    exit that skips every later step for this body. **Not implemented, TODO**: this module has no
+//!    per-turn damage source to read yet, and `sub_518BC0`'s early-exit death path is not wired.
 //! 4. update standing effect modifiers -- **not implemented, TODO**: same gap as step 3.
-//! 5. **hex trigger**: a non-empty trigger field on the body's own standing hex (fire/acid) applies
-//!    its effect -- **not implemented, TODO**: [`super::grid::HexProperty`] carries no trigger field
-//!    this module could read yet.
-//! 6. death check if HP reached zero -- **not implemented, TODO**: depends on step 2's HP field.
+//! 5. a non-zero `person[+0xE8]` is negated and applied through `sub_518DF0` -- **the SAME
+//!    `pool[+0x0C]` movement-point field step 1 just assigned**, through the identical function
+//!    [`super::movepoints::spend_mp`] already uses for per-hex deduction (recon note `0x518DF0`,
+//!    already established by M5.7). Unconditionally afterward, `sub_51FED0` shifts a five-channel
+//!    turn-history ring buffer and `sub_5299B0` broadcasts an `aiu_entity_damaged`-shaped event over
+//!    up to three `{amount, type}` pairs whenever any is non-zero (step 3's periodic-damage record
+//!    is one of those pairs). **Not implemented, TODO**: nothing in this port writes `person[+0xE8]`
+//!    or reads it, so step 1's MP assignment stands uncorrected -- recorded as a live divergence in
+//!    `oracle/KNOWN_DIVERGENCES.md`'s M5.6 section (this port currently OVER-GRANTS movement points
+//!    to any body whose `+0xE8` is non-zero at turn start), with who writes that field UNRESOLVED.
+//! 6. gated on `sub_515EE0` (a flag at `+0x118`) being clear: the body's own standing hex's trigger
+//!    cell fires through the `sub_584B60` singleton's vtable slot 8 with code `15` (a hex
+//!    fire/acid trigger), followed by a second empty-pool death check -- **not implemented, TODO**:
+//!    [`super::grid::HexProperty`] carries no trigger field this module could read yet, and this
+//!    port has no live HP field for the death check to test.
 //!
 //! A second pass, for the PLAYER side only, walks bodies of OTHER sides matching an internal
 //! predicate recon could not resolve (a guess: player-controlled drones/vehicles) -- **not

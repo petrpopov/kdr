@@ -2215,11 +2215,12 @@ Whose turn it is, and who can see whom, both now exist; both rest on Hex-Rays-on
 the turn side and on a hex-grid approximation (not a real triangle trace) for the LOS half of
 vision. Recorded here per this crate's own convention (see every entry above).
 
-- **`sub_557150` (turn passing) and `sub_530710` (start-of-turn) are Hex-Rays pseudocode only** --
-  neither has been walked instruction-by-instruction, unlike `sub_5800B0`/`sub_5801B0`/`sub_5193A0`
-  (the vision half, all three disassembled in full). `logic::turn`'s own module doc carries the
-  same evidence-quality caveat `logic::path`'s own flood (`sub_55A080`) already established for
-  this crate.
+- **`sub_557150` (turn passing) is Hex-Rays pseudocode only** -- it has not been walked
+  instruction-by-instruction, unlike `sub_5800B0`/`sub_5801B0`/`sub_5193A0` (the vision half, all
+  three disassembled in full). `logic::turn`'s own module doc carries the same evidence-quality
+  caveat `logic::path`'s own flood (`sub_55A080`) already established for this crate.
+  **`sub_530710` (start-of-turn) is no longer in this bucket: M6 walked it with the disassembler in
+  full** (recon note `0x530710`, 2026-08-05) -- see the M6 bullet below for what that changed.
 - **Start-of-turn implements ONLY step 1 (restore MP) of `sub_530710`'s six-step list.** HP
   regeneration, periodic damage/status effects (and the turn-history snapshot shift that goes with
   them), standing-effect updates, hex triggers (fire/acid on the standing hex), and the death check
@@ -2228,6 +2229,18 @@ vision. Recorded here per this crate's own convention (see every entry above).
   sides matching an internal predicate recon could not resolve (guessed: player-controlled
   drones/vehicles) — not implemented at all, deliberately, rather than guess at an unrecovered
   predicate's shape and risk restoring MP to bodies the original never touches.
+- **M6: `sub_530710` has since been walked instruction-by-instruction (recon note `0x530710`,
+  2026-08-05) — this bullet's "step 1 only" gap is now KNOWN to matter, not just incomplete.**
+  Step 1 (`sub_51FCC0`) ASSIGNS `pool[+3]` (this port's `PopulationPlacement::current_mp`) the
+  fresh turn-start balance; step 5 (`sub_518DF0`, a non-zero `person[+0xE8]`) SUBTRACTS from that
+  SAME `pool[+3]` field afterwards, through the identical function `movepoints::spend_mp` already
+  uses for per-hex deduction. **Divergence: this port, implementing step 1 alone, hands every body
+  MORE movement points than the original would for any body whose `+0xE8` field is non-zero at the
+  start of its turn** (step 5's subtraction never runs here). **Cause: known** — step 5 is simply
+  unported, same as steps 2-4 and 6 already were. **Not fixed, because there is nothing to fix it
+  with**: recon could not identify who writes `person[+0xE8]` or what game-facts drive it (recon
+  note `0x530710`'s own "UNRESOLVED" line) — reproducing step 5 today would mean inventing the
+  write side of a field this port has no reader for at all, not porting a recovered behaviour.
 - **CLOSED in M5.7: restoring MP now writes into a real live balance**
   (`PopulationPlacement::current_mp`), as an ASSIGNMENT (`sub_51FCC0`) — see that milestone's own
   section below.

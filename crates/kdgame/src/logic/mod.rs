@@ -14,6 +14,7 @@
 pub mod cursor_manager;
 pub mod facing;
 pub mod grid;
+pub mod health;
 pub mod hex;
 pub mod hold;
 pub mod idle;
