@@ -25,6 +25,7 @@ use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
 use crate::logic::grid::Grid;
+use crate::logic::health;
 use crate::logic::hex::SealedGrid;
 use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
@@ -626,6 +627,27 @@ pub struct PopulationPlacement {
     /// stats back a trader at all) or an unresolved `sys_name` -- see
     /// [`crate::logic::vision::spectator_for`]'s own doc for the matching lookup this mirrors.
     pub sight: Option<(f32, f32)>,
+    /// M6.1: this body's LIVE HP pool -- the `dword` the original keeps at `pool[+7]`
+    /// (`crate::logic::health`'s own module doc, recon note `0x5142C0`: the pool is reached through
+    /// `sub_516680(person) = *(person+19)`, and `sub_5142C0` is the ONLY writer, clamping every
+    /// change to `0..=max`). [`crate::logic::health::Health::apply_delta`] is that same clamp; a
+    /// future damage/healing task writes through it, not by touching `current`/`max` directly.
+    ///
+    /// Read straight off the SAME `people`/`tech` row [`Self::sight`] already reads (`health`
+    /// column, `people::PersonInfo::health` / `people::TechInfo::health`) -- `Section::Traders`
+    /// and an unresolved `sys_name` both fall through to `None`, matching every other per-species
+    /// snapshot this struct already carries for exactly those two cases.
+    ///
+    /// Like [`Self::current_mp`], `None` here is a DIFFERENT statement from "this body has 0 HP" --
+    /// it means "this port tracks no health for this body at all" (a trader has none to track; the
+    /// original's own `sub_516680` would find no pool object either, since a trader is never a
+    /// `GraphHuman`/`GraphTech`). A live `Some(health)` with `health.current == 0` is the real dead
+    /// state [`crate::logic::health::Health::is_dead`] tests for; `None` is never that.
+    ///
+    /// Initialised at load to [`crate::logic::health::Health::full`] -- a freshly placed body
+    /// appears whole (`current == max`), the same "no save/load exists yet" reasoning
+    /// [`Self::current_mp`]'s own doc already gives for why nothing here starts partway spent.
+    pub health: Option<crate::logic::health::Health>,
 }
 
 impl PopulationPlacement {
@@ -4686,6 +4708,20 @@ fn load_population(
                         .tech
                         .get(&body.person)
                         .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+                    Section::Traders => None,
+                },
+                // M6.1: same section match as `sight` immediately above, off the same two tables'
+                // `health` column (`PopulationPlacement::health`'s own doc) -- a freshly placed
+                // body appears whole (`Health::full`).
+                health: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| health::Health::full(person.health)),
+                    Section::Vehicles => people
+                        .tech
+                        .get(&body.person)
+                        .map(|tech| health::Health::full(tech.health)),
                     Section::Traders => None,
                 },
             }

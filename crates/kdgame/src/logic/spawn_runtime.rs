@@ -62,30 +62,33 @@
 //!
 //! # Equipment column mapping
 //!
-//! The original packs a body's loadout into 7 columns, in this order: `implants`, `grenades`,
-//! `weapons`, `knee_left`, `knee_right`, `armour`, `ammunition`. [`super::spawn::SpawnEntry`]'s own
-//! 7 item fields are named differently (`hands`, `implants`, `backpack`, `body`, `head`,
-//! `knee_left`, `knee_right` — [`super::spawn::ITEM_COLUMNS`]'s order, the shipped file's column
-//! order). By meaning, not by position, 5 of the 7 line up cleanly:
+//! The original's 7 item columns are **the same 7 this crate parses**, and each one fills its own
+//! range of the body's flat slot vector. `sub_54C000` pairs them on the stack as
+//! `(slot group, column ordinal)`; both halves are proved from bytes in
+//! [`super::death`]'s module doc, which owns the slot machine:
 //!
-//! | original    | this crate   |
-//! |-------------|--------------|
-//! | `implants`  | `implants`   |
-//! | `weapons`   | `hands`      |
-//! | `armour`    | `body`       |
-//! | `knee_left` | `knee_left`  |
-//! | `knee_right`| `knee_right` |
+//! | column       | slot group | slots     |
+//! |--------------|------------|-----------|
+//! | `head`       | 1          | `1`       |
+//! | `body`       | 2          | `2`       |
+//! | `hands`      | 3          | `3`       |
+//! | `knee_left`  | 4          | `4..8`    |
+//! | `knee_right` | 5          | `8..12`   |
+//! | `implants`   | 6          | `12..22`  |
+//! | `backpack`   | 7          | `22..`    |
 //!
-//! That leaves two original columns with **no counterpart in this crate's type** — `grenades` and
-//! `ammunition` — and two of this crate's fields with **no counterpart among the original's 7** —
-//! `backpack` and `head` (a headwear slot the original's 7-column equipment list simply does not
-//! have room for; `backpack` likewise names no equivalent). [`ITEM_SLOTS`] resolves all 7 of THIS
-//! crate's fields regardless, in [`super::spawn::ITEM_COLUMNS`]'s order — this port has nothing
-//! else to do with a `grenades`/`ammunition` distinction it never parsed a column for, and dropping
-//! `backpack`/`head` on the floor would silently lose data the shipped tables do carry. Each
-//! `(~ …)` cell resolved this way consumes one integer draw ([`Lehmer::next_below`]); this port's
-//! own choice of per-body ordering (direction first, then the 7 item slots in the table's column
-//! order) is not recovered from the original and is called out here rather than presented as fact.
+//! An earlier reading of the same pair array had the original packing a loadout into `implants`,
+//! `grenades`, `weapons`, `knee_left`, `knee_right`, `armour`, `ammunition`, and had `backpack` and
+//! `head` with no counterpart at all. That was wrong on both counts — it took each pair's second
+//! number for a slot id and named the columns from a vocabulary the spawn table does not use. See
+//! [`super::death`] and recon note `0x54C000` for the disassembly that replaced it.
+//!
+//! [`ITEM_SLOTS`] resolves all 7 fields in [`super::spawn::ITEM_COLUMNS`]'s order (the shipped
+//! file's column order, which is NOT the pair array's order — the original resolves every column by
+//! name, so neither order is binding). Each `(~ …)` cell resolved this way consumes one integer draw
+//! ([`Lehmer::next_below`]); this port's own choice of per-body ordering (direction first, then the
+//! 7 item slots in the table's column order) is not recovered from the original and is called out
+//! here rather than presented as fact.
 use super::facing::facing_degrees_from_clock_hour;
 use super::grid::Grid;
 use super::people::PeopleTables;

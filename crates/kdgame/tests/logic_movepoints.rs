@@ -59,9 +59,14 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
     assert_eq!(inv.movepoints_for_use, 3);
 }
 
-/// The file's OTHER 28 rows (accuracy/grenade/stat-cap constants, out of this milestone's scope) --
-/// pinned by name and count so a future session growing `UnitInv` sees exactly what shrinks out of
-/// this list, and a future data change to the file is visible here rather than silently absorbed.
+/// The file's OTHER 7 rows (5 character-creation stat caps this crate does not model, plus two gore
+/// flags -- `blood`/`all_visible_when_moves_unlimited` -- neither of which is combat math) -- pinned
+/// by name and count so a future session growing `UnitInv` sees exactly what shrinks out of this
+/// list, and a future data change to the file is visible here rather than silently absorbed.
+///
+/// M6 update: this list shrank from 28 to 7 when `UnitInv` grew the 21 `accuracy_*`/`grenade_*`/
+/// `explosion_damage_base` combat-math keys (M6.3/M6.4/M6.6) -- see `unit_inv.rs`'s own module doc
+/// for the disassembly proof that every one of those 21 keys is stored raw, with no transform.
 #[test]
 fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
     let Some(assets) = assets() else { return };
@@ -74,34 +79,45 @@ fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
             "strength+wisdom_max",
             "strength+accuracy_max",
             "accuracy+drive_max",
-            "accuracy_distance_factor",
-            "accuracy_common_factor",
-            "accuracy_unit_factor",
-            "accuracy_ammo_factor",
-            "accuracy_distance_power",
-            "accuracy_weapon_value",
-            "accuracy_weapon_factor",
-            "accuracy_sit_factor",
-            "snapshot_accuracy_factor",
-            "autoshot_accuracy_factor",
-            "accuracy_fall_factor",
-            "grenade_max_bounce",
-            "grenade_throw_factor1",
-            "grenade_throw_factor2",
-            "grenade_throw_factor3",
-            "grenade_throw_factor4",
-            "grenade_accuracy_factor",
-            "grenade_distance_factor",
-            "accuracy_min_scatter",
-            "accuracy_max_scatter",
-            "explosion_damage_base",
             "blood",
             "all_visible_when_moves_unlimited",
         ],
-        "unit_inv.txt's non-movement rows changed shape -- update UnitInv's scope or this pin"
+        "unit_inv.txt's non-combat rows changed shape -- update UnitInv's scope or this pin"
     );
-    // 11 known + 28 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
-    assert_eq!(load.unrecognized.len(), 28);
+    // 32 known + 7 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
+    assert_eq!(load.unrecognized.len(), 7);
+}
+
+/// The 21 `accuracy_*`/`grenade_*`/`explosion_damage_base` combat-math keys M6 added to `UnitInv`,
+/// read straight off the shipped file's bytes -- the corpus-side twin of
+/// `unit_inv.rs`'s own `all_twenty_one_combat_math_keys_read_the_documented_values` synthetic-fixture
+/// test, proving the real file agrees with that fixture's values, not just the parser's own logic.
+#[test]
+fn the_twenty_one_combat_math_keys_match_the_shipped_file_exactly() {
+    let Some(assets) = assets() else { return };
+    let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
+    let inv = load.inv;
+    assert_eq!(inv.accuracy_common_factor, 1.0);
+    assert_eq!(inv.accuracy_unit_factor, 1.2);
+    assert_eq!(inv.accuracy_ammo_factor, 1.0);
+    assert_eq!(inv.accuracy_distance_factor, 1.0);
+    assert_eq!(inv.accuracy_distance_power, 1.1);
+    assert_eq!(inv.accuracy_weapon_value, 1.01);
+    assert_eq!(inv.accuracy_weapon_factor, 100.0);
+    assert_eq!(inv.accuracy_sit_factor, 0.25);
+    assert_eq!(inv.snapshot_accuracy_factor, 2.0);
+    assert_eq!(inv.autoshot_accuracy_factor, 2.5);
+    assert_eq!(inv.accuracy_fall_factor, 1.0);
+    assert_eq!(inv.accuracy_min_scatter, 0.3);
+    assert_eq!(inv.accuracy_max_scatter, 0.6);
+    assert_eq!(inv.grenade_max_bounce, 1);
+    assert_eq!(inv.grenade_throw_factor1, 7.0);
+    assert_eq!(inv.grenade_throw_factor2, 0.07);
+    assert_eq!(inv.grenade_throw_factor3, 10.0);
+    assert_eq!(inv.grenade_throw_factor4, 10.0);
+    assert_eq!(inv.grenade_accuracy_factor, 90.0);
+    assert_eq!(inv.grenade_distance_factor, 3.3);
+    assert_eq!(inv.explosion_damage_base, 70.0);
 }
 
 /// Every `people.txt` row's [`movepoints::mp_per_hex`]/[`movepoints::turn_start_mp`] (STATS only --

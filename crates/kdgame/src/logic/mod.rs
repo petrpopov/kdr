@@ -11,12 +11,18 @@
 //! [`movepoints`] turns it, plus a [`people::PeopleTables`] row, into movement-point arithmetic:
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
+pub mod accuracy;
 pub mod cursor_manager;
+pub mod damage;
+pub mod death;
 pub mod facing;
+pub mod grenade;
 pub mod grid;
+pub mod health;
 pub mod hex;
 pub mod hold;
 pub mod idle;
+pub mod implants;
 pub mod inventory;
 pub mod item_sets;
 pub mod items;
@@ -29,6 +35,7 @@ pub mod path;
 pub mod people;
 pub mod pick;
 pub mod rng;
+pub mod shot;
 pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
@@ -36,6 +43,7 @@ pub mod table;
 pub mod tables;
 pub mod things;
 pub mod transitions;
+pub mod treatment;
 pub mod turn;
 pub mod unit_inv;
 pub mod vision;

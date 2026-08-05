@@ -21,15 +21,33 @@ use crate::shell::Assets;
 use std::collections::BTreeMap;
 
 /// Damage flavour shared by weapons, ammunition and grenades.
+///
+/// The variants and their [`DamageType::code`]s are the original's own, recovered from the
+/// spelling-to-number table `sub_52FB70` (recon note `0x52FB70`, disassembled in full 2026-08-05).
+/// Like the `hold_type` and `suit` tables, it is a chain of EXACT string compares — never a prefix
+/// match — so a misspelt cell falls through rather than being taken for its nearest neighbour.
+///
+/// The codes matter because the damage dispatcher `sub_5844B0` switches on them, and the switch is
+/// not ordered the way the table is: `strike`/`energy`/`explosive` (1/3/5) reach HP with NO
+/// resistance applied, while exactly the three flavours that HAVE a `people.txt` resistance column
+/// are the three resisted branches — `shock` (2) against `shock_res`, `electric` (4) against
+/// `electric_res`, `flame` (6) against `flame_res`. That the count of resisted codes and the count
+/// of resistance columns agree is the cross-check that the recovered numbering is the right one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DamageType {
     None,
     Strike,
-    Energy,
     Shock,
+    Energy,
     Electric,
+    /// Accepted by the original's parser but authored on ZERO shipped rows — measured across
+    /// `weapons.txt`, `ammunition.txt` and `grenades.txt`, whose six columns between them spell
+    /// only `none` 118, `strike` 77, `energy` 17, `flame` 12, `shock` 11 and `electric` 3 times.
+    /// Kept anyway so a data overlay that does author it parses as the original would, instead of
+    /// collapsing to [`DamageType::Unknown`].
+    Explosive,
     Flame,
-    /// A spelling not in the shipped corpus.
+    /// A spelling the original's own table does not list either.
     Unknown,
 }
 
@@ -39,11 +57,31 @@ impl DamageType {
         match value.trim() {
             "none" | "" | "-" => DamageType::None,
             "strike" => DamageType::Strike,
-            "energy" => DamageType::Energy,
             "shock" => DamageType::Shock,
+            "energy" => DamageType::Energy,
             "electric" => DamageType::Electric,
+            "explosive" => DamageType::Explosive,
             "flame" => DamageType::Flame,
             _ => DamageType::Unknown,
+        }
+    }
+
+    /// The number `sub_52FB70` returns for this spelling — what the damage dispatcher switches on.
+    ///
+    /// [`DamageType::Unknown`] has no code of its own: the original's table simply never assigns
+    /// one, so this returns `None` rather than inventing a sentinel that some future `match` would
+    /// then treat as a real flavour.
+    #[must_use]
+    pub const fn code(self) -> Option<i32> {
+        match self {
+            DamageType::None => Some(0),
+            DamageType::Strike => Some(1),
+            DamageType::Shock => Some(2),
+            DamageType::Energy => Some(3),
+            DamageType::Electric => Some(4),
+            DamageType::Explosive => Some(5),
+            DamageType::Flame => Some(6),
+            DamageType::Unknown => None,
         }
     }
 }
@@ -465,6 +503,61 @@ mod tests {
 
     fn row_of(header: &str, record: &str) -> Table {
         Table::parse("t.txt", format!("{header}\r\n{record}\r\n").as_bytes()).expect("parse")
+    }
+
+    /// Every spelling `sub_52FB70` lists, mapped to the number it returns. Pinned individually
+    /// rather than as a loop, so a mutation that swaps two arms is caught by name.
+    #[test]
+    fn damage_type_codes_match_the_originals_own_table() {
+        for (spelling, expected, code) in [
+            ("none", DamageType::None, 0),
+            ("strike", DamageType::Strike, 1),
+            ("shock", DamageType::Shock, 2),
+            ("energy", DamageType::Energy, 3),
+            ("electric", DamageType::Electric, 4),
+            ("explosive", DamageType::Explosive, 5),
+            ("flame", DamageType::Flame, 6),
+        ] {
+            assert_eq!(
+                DamageType::parse(spelling),
+                expected,
+                "parsing {spelling:?}"
+            );
+            assert_eq!(expected.code(), Some(code), "code of {spelling:?}");
+        }
+    }
+
+    /// The pairing that makes the numbering credible: exactly the three flavours with a
+    /// `people.txt` resistance column are the three the dispatcher (`sub_5844B0`) resists, and they
+    /// are the even codes. A future edit that renumbers the table breaks this.
+    #[test]
+    fn the_resisted_flavours_are_exactly_the_three_with_a_resistance_column() {
+        let resisted = [DamageType::Shock, DamageType::Electric, DamageType::Flame];
+        for flavour in resisted {
+            let code = flavour.code().expect("a listed flavour has a code");
+            assert_eq!(code % 2, 0, "{flavour:?} is resisted, so its code is even");
+        }
+        for flavour in [
+            DamageType::Strike,
+            DamageType::Energy,
+            DamageType::Explosive,
+        ] {
+            let code = flavour.code().expect("a listed flavour has a code");
+            assert_eq!(code % 2, 1, "{flavour:?} is unresisted, so its code is odd");
+        }
+    }
+
+    /// `-` and an empty cell are the tables' own "none" spellings; anything the original's table
+    /// does not list has no code at all, rather than a sentinel a `match` could mistake for a real
+    /// flavour.
+    #[test]
+    fn an_unlisted_spelling_has_no_code() {
+        assert_eq!(DamageType::parse("-"), DamageType::None);
+        assert_eq!(DamageType::parse(""), DamageType::None);
+        assert_eq!(DamageType::parse("plasma"), DamageType::Unknown);
+        assert_eq!(DamageType::Unknown.code(), None);
+        // Exact compare, never a prefix: the original's table would not take this for `flame`.
+        assert_eq!(DamageType::parse("flamethrower"), DamageType::Unknown);
     }
 
     #[test]
