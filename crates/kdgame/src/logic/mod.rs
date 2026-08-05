@@ -16,6 +16,7 @@ pub mod cursor_manager;
 pub mod damage;
 pub mod death;
 pub mod facing;
+pub mod grenade;
 pub mod grid;
 pub mod health;
 pub mod hex;
