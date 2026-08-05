@@ -61,9 +61,9 @@
 //!   live gait (`…::gait`, `GraphHuman+44`) written through [`set_gait`]. Both setters reprice that
 //!   body's [`CharacterMovement::mp_per_hex`] on the spot the way `sub_583730` does, and the stance
 //!   one bills [`stance_change_cost`] through [`spend_mp`]. A body's load-time snapshot is still
-//!   built at [`Stance::SimpleStand`] + [`Gait::Walk`], because that is what the original's own
-//!   `GraphHuman` constructor defaults to (`sub_545720`, recon note `0x449800`), not because
-//!   nothing can change it.
+//!   built at [`Stance::SimpleStand`] + [`Gait::Walk`], because that is how the original's own
+//!   freshly constructed `GraphHuman` BEHAVES (`sub_545720` writes `0`/`0`/`2` and every reader
+//!   tests `== 1` — [`Stance`]'s own doc), not because nothing can change it.
 //! * **Strength bonus from implants/traits** (the original's `+0x54` field). [`turn_start_mp`]
 //!   takes it as an explicit `strength_bonus: i32` parameter rather than hardcoding `0` inside this
 //!   module — this crate has no implant/trait system yet (M5.5a's own task brief: "заложи
@@ -141,9 +141,14 @@ use crate::model::species::WeaponClass;
 /// the same per-hex cost as an ordinary standing one; the reverse direction never needs to produce
 /// `Suit` at all, since nothing about a MOVEMENT cost implies scuba gear).
 ///
-/// [`Stance::SimpleStand`] is [`Default`] because that is what the original's own `GraphHuman`
-/// constructor writes: `sub_545720` defaults to walk/stand/Simple (recon note `0x449800`,
-/// `understood`).
+/// [`Stance::SimpleStand`] is [`Default`] because that is how the original's own `GraphHuman`
+/// BEHAVES from construction — **not because the constructor writes a `2` there**. `sub_545720`
+/// writes `+44 = 0` (gait), `+48 = 0` (tactical stance) and `+52 = 2` (the standing sub-mode), all
+/// three disassembled at `0x545763`+ (recon note `0x545720`); every reader of `+48` in the whole
+/// binary tests it strictly `== 1` (recon note `0x527930`'s exhaustive sweep of all seven), so a
+/// freshly built body is "not crouching", which is what this default means. See
+/// [`stance_change_cost`] for the ONE place that `0` is not equivalent to a `2` — a quirk this port
+/// does not reproduce, deliberately, and whose reachability is an open recon question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Stance {
     #[default]
@@ -166,9 +171,11 @@ impl Stance {
 /// `crate::level::scene::PopulationPlacement::run_speed`/`walk_speed` (how fast that clip carries
 /// it).
 ///
-/// [`Gait::Walk`] is [`Default`] because the original's own resting state is walking: recon found no
-/// explicit initialiser for `+44` at all and every read of it tests `== 1`, so anything that is not
-/// literally "running" behaves as a walk (`0x545F70`'s note, status `understood`).
+/// [`Gait::Walk`] is [`Default`] because the original's own resting state is walking: `sub_545720`
+/// initialises `+44` to `0`, not to the `2` that spells "walk", and every read of the field tests
+/// it `== 1` — so anything that is not literally "running" behaves as a walk (recon notes
+/// `0x545F70` and `0x545720`, the latter disassembled). Unlike the stance field, `0` and `2` are
+/// interchangeable here in every respect: nothing bills a gait change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Gait {
     #[default]
@@ -190,9 +197,13 @@ pub enum Gait {
 /// **This inference used to have a second support, and no longer does.** An earlier revision of this
 /// doc corroborated it with "`species/space.txt` is the one species whose `Suit Stand` block carries
 /// real clips". Re-measured over all 34 stance-matrix `species/*.txt` (overlay `kdr_scripts` above
-/// `datavz`): **18 files carry a BYTE-IDENTICAL, fully populated `Suit` block of 39 clips** —
-/// `army`, `armyuser`, `art_master`, `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`,
-/// `newarmyuser`, `space`, `women_army` — and all 18 fill that block's `Run` row
+/// `datavz`): **18 files carry an IDENTICAL-BY-CONTENT, fully populated `Suit` block of 39 clip
+/// references (23 filled cells, under `Freehands` and `Cannon` only)** — `army`, `armyuser`,
+/// `art_master`, `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`, `newarmyuser`, `space`,
+/// `women_army`. **17 of those 18 blocks are byte-identical**; `art_master.txt`'s differs, in
+/// trailing tab padding alone (measured by hashing the 16 raw records of each block, then
+/// re-hashing them with trailing whitespace stripped: 2 distinct hashes become 1). All 18 fill that
+/// block's `Run` row
 /// (`space_f_run`/`space_run`). So `space.txt` is not special at all, and the `Suit` block is not
 /// evidence about scuba armour. The conclusion `6 == scuba` stands, but now on ONE leg (the column
 /// order above) rather than two. Recorded as an inference (recon note `0x514A70` carries the same
@@ -631,6 +642,23 @@ pub fn turn_cost(from_angle: f32, to_angle: f32, unit_inv: &UnitInv) -> u32 {
 ///     sub_518DF0(mp, v16);                          // spend_mp
 /// }
 /// ```
+///
+/// # OPEN: the original's very first stance flip may be free, and this port always bills it
+///
+/// `sub_545720` constructs the mode object with `+48 = 0`, not `2` ([`Stance`]'s own doc,
+/// disassembled). The billing test above is `(new == 1 && old == 2) || (new == 2 && old == 1)` and
+/// `old == 0` satisfies neither, so the FIRST crouch of a body whose `+48` is still the
+/// constructor's `0` costs the original nothing — the field is written, the `0x18` event fires, and
+/// `sub_518DF0` is never called. This port has no `0` state at all ([`Stance`] is a three-value
+/// enum), so it bills that first flip like any other.
+///
+/// **Not fixed, because reachability is unestablished.** Whether any live body ever reaches the
+/// crouch button with `+48` still `0` depends on whether something overwrites it to `2` during
+/// spawn (candidates `sub_547770`, `sub_4463A0`, `sub_633AB0` — none traced), and that has not been
+/// settled by recon or by a live run (recon note `0x545720`, `UNRESOLVED`). Inventing a fourth
+/// "never posed yet" stance to reproduce a possibly-unreachable 7 MP discount would be a bigger
+/// invention than the discount is worth; recorded here and in `oracle/KNOWN_DIVERGENCES.md` so it
+/// is not rediscovered as a bug.
 #[must_use]
 pub fn stance_change_cost(from: Stance, to: Stance, unit_inv: &UnitInv) -> i32 {
     if from.is_crouching() == to.is_crouching() {
@@ -665,13 +693,21 @@ pub fn can_crouch(wears_scuba: bool) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StanceRefusal {
     /// `sub_527F40`'s own case: `if (mp >= dword_703EA4) return 1; if (a2) *a2 = 3; return 0;` —
-    /// the body cannot afford [`stance_change_cost`], so the change does not happen at all and the
-    /// caller is handed reason code [`StanceRefusal::REASON_NOT_ENOUGH_MP`] (which is what greys
-    /// the original's own button out).
+    /// the body cannot afford [`stance_change_cost`], so nothing happens at all and the caller is
+    /// handed reason code [`StanceRefusal::REASON_NOT_ENOUGH_MP`].
+    ///
+    /// **Code `3` is a MESSAGE, not a greyed-out button.** `sub_527F40`'s only caller is
+    /// `sub_561630`, which on a `0` return feeds the code straight to `sub_52F380` (case `3` ->
+    /// the localised string `aiu_no_mps`) and shows it with `sub_56E350` — so the player clicks a
+    /// live button and is told "not enough movement points". What actually greys the two buttons
+    /// out is `sub_571D00`, which calls `sub_464830(v3, 1, sub_514AF0(...))` for `game.button.sit`
+    /// and `sub_464830(v3, 0, sub_514A70(...))` for `game.button.run` — the `canCrouch`/`canRun`
+    /// PREDICATES ([`can_crouch`]/[`can_run`]), which never look at a balance. An earlier revision
+    /// of this doc said code `3` greyed the button; it does not (recon note `0x573240`).
     NotEnoughMovePoints,
     /// [`can_crouch`] said no — the body is in a scuba suit. The original expresses this as the
-    /// `game.button.sit` button's `enabled` state rather than as a refusal code, so there is no
-    /// original reason number for this one.
+    /// `game.button.sit` button's `enabled` state (`sub_571D00`, above) rather than as a refusal
+    /// code, so there is no original reason number for this one.
     SuitForbidsCrouching,
 }
 
@@ -716,13 +752,14 @@ pub struct StanceChange {
 /// request a stance, get back the stance the body actually ends up in and what it owes for it.
 ///
 /// ```text
-/// // sub_527F40, the gate the UI consults before ever calling the setter:
+/// // sub_527F40, the gate the BUTTON HANDLER runs before either field write (sub_561630 wraps it
+/// // and shows `aiu_no_mps` on a refusal -- `StanceRefusal::NotEnoughMovePoints`'s own doc):
 /// if (mp >= dword_703EA4) return 1;                 // dword_703EA4 = mps_for_pose_change = 7
-/// if (a2) *a2 = 3;                                  // refusal code 3, greys the icon out
+/// if (a2) *a2 = 3;                                  // refusal code 3, shown to the player
 /// return 0;
 ///
 /// // sub_545FC0(modeObj, a2), the setter itself:
-/// if (a2 == 1) { *(this+12) = 1; sub_449800(body, 4); }                  // crouch: matrix row Sit
+/// if (a2 == 1) { if (sub_514AF0(body)) { *(this+12) = 1; sub_449800(body, 4); } }  // crouch: row Sit
 /// else if (a2 == 2) { *(this+12) = 2; sub_449800(body, (*(this+13) != 2) + 1); }  // stand up
 /// ...
 /// if (v8 == 1 && v9 == 2 || v8 == 2 && v9 == 1) {   // a REAL 1<->2 flip
@@ -732,7 +769,7 @@ pub struct StanceChange {
 /// if (*(this+12) != v9) sub_518BA0(entity, 0x18, 0);   // "the pose changed" event
 /// ```
 ///
-/// # The three facts this function's shape encodes
+/// # The four facts this function's shape encodes
 ///
 /// **The price is charged for the FLIP, not for the write.** `Simple Stand <-> Guard Stand` writes
 /// the animation-matrix row and costs nothing, because `sub_545FC0`'s billing test is literally
@@ -744,13 +781,22 @@ pub struct StanceChange {
 /// simply not written, and `sub_527F40` hands a reason code back up
 /// ([`StanceRefusal::REASON_NOT_ENOUGH_MP`]).
 ///
+/// **The MP gate comes FIRST, the suit veto SECOND — the order matters for the reason code.**
+/// `sub_527F40` runs in the button handler, before either field write; `sub_514AF0` (the scuba
+/// check) lives INSIDE `sub_545FC0`'s `a2 == 1` branch, so it is only reached once the balance has
+/// already cleared. A scuba-suited body that is also too poor is therefore refused by the original
+/// with code `3` (`aiu_no_mps`), not silently by the suit — and this function is ordered to match.
+/// An earlier revision tested the suit first, which produced the same non-change with a different
+/// reason handed out.
+///
 /// **The pre-check is not gated on combat, deliberately.** `sub_527F40` compares the raw balance
 /// against `7` with no `sub_5C3800` call anywhere in it — so a body too poor to pay cannot change
 /// posture even out of combat, where [`spend_mp`] would then have deducted nothing. That is
 /// reproduced rather than "fixed": out of combat this port's balances sit at
-/// [`turn_start_mp`] (nothing ever deducts), so the only bodies it can bite are ones whose
-/// turn-start MP is under `7` to begin with — which is a real, shipped population (an overloaded
-/// or very weak body) and exactly the population the original refuses too.
+/// [`turn_start_mp`] ([`spend_mp`] hands the balance straight back when accounting is off), so the
+/// only bodies it can bite THERE are ones whose turn-start MP is under `7` to begin with — a real,
+/// shipped population (an overloaded or very weak body) and exactly the population the original
+/// refuses too. In combat it also bites any body that has already spent itself below `7`.
 ///
 /// **There is no transition animation to wait for.** `sub_449800` swaps the matrix row and calls
 /// `vtable+116(this, rand(), a3, 0.5f)` — a 0.5 s cross-fade, nothing more. The 7 MP leave the
@@ -758,11 +804,19 @@ pub struct StanceChange {
 ///
 /// `requested` being the CURRENT stance returns `changed: false, cost: 0, refused: None` — not a
 /// refusal: the body is already standing/crouching as asked.
+///
+/// `current_mp` is an [`Option`] because this port does not keep a balance for every body it can
+/// pose: `None` means "no balance exists to compare against" (a vehicle, a trader —
+/// `crate::level::scene::PopulationPlacement::current_mp`), and the gate is then SKIPPED rather
+/// than treated as a balance of `0`. Reading a missing balance as zero refused every such body
+/// outright while [`set_gait`] happily wrote its field — an asymmetry the original does not have
+/// (`sub_527F40` reads a real balance off every entity it is handed). Nothing is billed for such a
+/// body either, since the caller has no field to deduct from.
 #[must_use]
 pub fn set_stance(
     current: Stance,
     requested: Stance,
-    current_mp: i32,
+    current_mp: Option<i32>,
     can_crouch: bool,
     unit_inv: &UnitInv,
 ) -> StanceChange {
@@ -775,14 +829,16 @@ pub fn set_stance(
     if requested == current {
         return unchanged(None);
     }
+    let cost = stance_change_cost(current, requested, unit_inv);
+    // `sub_527F40`, run by the caller BEFORE `sub_545FC0` is entered at all. The gate only has
+    // anything to say about a change that actually costs something -- `Simple Stand <-> Guard
+    // Stand` is free and is never put in front of it.
+    if cost > 0 && current_mp.is_some_and(|mp| mp < cost) {
+        return unchanged(Some(StanceRefusal::NotEnoughMovePoints));
+    }
+    // `sub_514AF0`, inside `sub_545FC0`'s crouch branch -- reached only once the gate above passed.
     if requested.is_crouching() && !can_crouch {
         return unchanged(Some(StanceRefusal::SuitForbidsCrouching));
-    }
-    let cost = stance_change_cost(current, requested, unit_inv);
-    // `sub_527F40`: the gate only has anything to say about a change that actually costs something
-    // -- `Simple Stand <-> Guard Stand` is free and is never put in front of it.
-    if cost > 0 && current_mp < cost {
-        return unchanged(Some(StanceRefusal::NotEnoughMovePoints));
     }
     StanceChange {
         stance: requested,
@@ -878,7 +934,8 @@ pub struct CharacterMovement {
 ///
 /// `stance`/`gait` are the values to compute this SNAPSHOT at, not live state this function reads:
 /// every current caller ([`super::spawn_runtime`]'s own callers in `level::scene`) passes
-/// [`Stance::SimpleStand`] + [`Gait::Walk`], the original's own `sub_545720` constructor default.
+/// [`Stance::SimpleStand`] + [`Gait::Walk`], the posture a freshly constructed `GraphHuman`
+/// behaves as ([`Stance`]'s own doc on what `sub_545720` literally writes).
 /// A body's gait (M5.8) and stance (M5.9) both DO change afterwards
 /// (`crate::level::scene::PopulationPlacement::gait`/`stance`), and the one field of
 /// [`CharacterMovement`] that depends on either — [`CharacterMovement::mp_per_hex`] — is recomputed
@@ -1491,7 +1548,13 @@ mod tests {
 
     #[test]
     fn crouching_from_standing_bills_exactly_mps_for_pose_change() {
-        let change = set_stance(Stance::SimpleStand, Stance::Crouch, 100, true, &shipped());
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(100),
+            true,
+            &shipped(),
+        );
         assert_eq!(
             change,
             StanceChange {
@@ -1505,7 +1568,13 @@ mod tests {
 
     #[test]
     fn standing_up_from_a_crouch_bills_the_same_seven_mp() {
-        let change = set_stance(Stance::Crouch, Stance::SimpleStand, 100, true, &shipped());
+        let change = set_stance(
+            Stance::Crouch,
+            Stance::SimpleStand,
+            Some(100),
+            true,
+            &shipped(),
+        );
         assert_eq!(change.stance, Stance::SimpleStand);
         assert!(change.changed);
         assert_eq!(change.cost, 7);
@@ -1513,7 +1582,7 @@ mod tests {
 
     #[test]
     fn asking_for_the_stance_a_body_is_already_in_is_free_and_is_not_a_change() {
-        let change = set_stance(Stance::Crouch, Stance::Crouch, 100, true, &shipped());
+        let change = set_stance(Stance::Crouch, Stance::Crouch, Some(100), true, &shipped());
         assert_eq!(
             change,
             StanceChange {
@@ -1533,7 +1602,7 @@ mod tests {
             Stance::GuardStand,
             // Deliberately BELOW `mps_for_pose_change`: a free change must never meet the
             // `sub_527F40` gate at all.
-            0,
+            Some(0),
             true,
             &shipped(),
         );
@@ -1546,7 +1615,13 @@ mod tests {
     #[test]
     fn a_body_that_cannot_afford_seven_mp_does_not_change_stance_at_all() {
         for mp in 0..7 {
-            let change = set_stance(Stance::SimpleStand, Stance::Crouch, mp, true, &shipped());
+            let change = set_stance(
+                Stance::SimpleStand,
+                Stance::Crouch,
+                Some(mp),
+                true,
+                &shipped(),
+            );
             assert_eq!(
                 change,
                 StanceChange {
@@ -1561,7 +1636,13 @@ mod tests {
             );
         }
         // Exactly `mps_for_pose_change` is enough: `sub_527F40` tests `mp >= 7`, not `mp > 7`.
-        let change = set_stance(Stance::SimpleStand, Stance::Crouch, 7, true, &shipped());
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(7),
+            true,
+            &shipped(),
+        );
         assert!(change.changed);
         assert_eq!(change.cost, 7);
     }
@@ -1581,7 +1662,13 @@ mod tests {
     fn a_scuba_suit_forbids_crouching_but_never_standing_up() {
         assert!(!can_crouch(true));
         assert!(can_crouch(false));
-        let refused = set_stance(Stance::SimpleStand, Stance::Crouch, 100, false, &shipped());
+        let refused = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(100),
+            false,
+            &shipped(),
+        );
         assert_eq!(
             refused,
             StanceChange {
@@ -1593,18 +1680,53 @@ mod tests {
         );
         // `canCrouch` gates the CROUCH direction only -- a suited body that somehow got crouched
         // (a script, a save) must still be able to stand back up.
-        let allowed = set_stance(Stance::Crouch, Stance::SimpleStand, 100, false, &shipped());
+        let allowed = set_stance(
+            Stance::Crouch,
+            Stance::SimpleStand,
+            Some(100),
+            false,
+            &shipped(),
+        );
         assert!(allowed.changed);
         assert_eq!(allowed.cost, 7);
     }
 
     #[test]
-    fn the_scuba_veto_is_checked_before_the_mp_gate() {
-        // Both would refuse; the ORDER matters for which reason the caller reports, and
-        // `sub_514AF0` is what the button's `enabled` state reads before `sub_527F40` is ever
-        // consulted.
-        let change = set_stance(Stance::SimpleStand, Stance::Crouch, 0, false, &shipped());
+    fn the_mp_gate_is_checked_before_the_scuba_veto() {
+        // Both would refuse; the ORDER matters for which reason the caller reports. `sub_527F40`
+        // runs in the BUTTON HANDLER, before `sub_545FC0` is entered at all, while `sub_514AF0`
+        // sits inside `sub_545FC0`'s crouch branch -- so a suited body that is also too poor is
+        // refused with code 3 (`aiu_no_mps`). An earlier revision of this file had the two the
+        // other way round and asserted it.
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(0),
+            false,
+            &shipped(),
+        );
+        assert_eq!(change.refused, Some(StanceRefusal::NotEnoughMovePoints));
+        // With the balance cleared, the suit is what refuses.
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(7),
+            false,
+            &shipped(),
+        );
         assert_eq!(change.refused, Some(StanceRefusal::SuitForbidsCrouching));
+    }
+
+    #[test]
+    fn a_body_this_port_keeps_no_balance_for_is_not_gated() {
+        // `None` is "no balance exists to compare against" (a vehicle, a trader), not "a balance
+        // of zero" -- reading it as zero refused every such body while `set_gait` wrote its field.
+        let change = set_stance(Stance::SimpleStand, Stance::Crouch, None, true, &shipped());
+        assert!(change.changed);
+        assert_eq!(change.stance, Stance::Crouch);
+        // The price is still REPORTED; the caller has no field to deduct it from.
+        assert_eq!(change.cost, 7);
+        assert_eq!(change.refused, None);
     }
 
     // -----------------------------------------------------------------------------------------

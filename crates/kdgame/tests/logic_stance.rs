@@ -87,6 +87,28 @@ fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
         .map(|(index, placement)| (index, placement.hex))
 }
 
+/// The EXACT complement of [`first_crouchable`]: the first placed `Section::People` body this port
+/// resolved a standing walk speed for but NO crouched one, i.e. a body whose own
+/// `Sit`/`<weapon class>`/`Walk` cell is blank in the shipped data. `first_crouchable` skips these
+/// by construction (it requires `crouch_walk_speed.is_some()`), so every crouch test above is blind
+/// to them -- which is how "crouching freezes this body where it stands" survived M5.9's whole
+/// corpus gate. Measured over all 32 shipped maps: 31 of the 718 routable bodies are in this set,
+/// 25 `prostitute.txt` under `Freehands` and 6 `space.txt` under `Cannon`, on 11 maps.
+fn first_without_a_crouch_walk_clip(scene: &GameScene) -> Option<(usize, usize)> {
+    scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(_, placement)| {
+            placement.section == Section::People
+                && placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && placement.crouch_walk_speed.is_none()
+                && placement.can_crouch()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+}
+
 fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
     &scene.population_placements()[index]
 }
@@ -526,6 +548,91 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
     );
 }
 
+/// The M5.9 review's second blocking finding: a body whose own `Sit`/`<class>`/`Walk` cell is blank
+/// used to become IMMOBILE the moment it crouched -- `move_speed()` returned `None` and
+/// `start_move_to_cursor` refuses to route a body it has no speed for. That is a tactical veto the
+/// original does not have (movement while crouched is ungated, recon note `0x527930`) and it
+/// contradicts this port's own stated rule that a blank `Sit` block is a RENDER fallback only.
+/// `PopulationPlacement::move_speed` now falls back to the standing cell's measured speed.
+///
+/// Deliberately driven from `first_without_a_crouch_walk_clip`, the exact set every other test in
+/// this file skips. `redhot` is used because it places 11 of the 31 such bodies in the corpus; the
+/// test FAILS rather than skips if none is found, so a data/loader change that empties the set is
+/// reported instead of silently disarming the assertion.
+#[test]
+fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "redhot";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let (index, start_hex) = first_without_a_crouch_walk_clip(&scene).expect(
+        "redhot must still place a body whose Sit/<class>/Walk cell is blank (25 prostitutes and \
+         6 spacemarines are such bodies corpus-wide) -- without one this test asserts nothing",
+    );
+    let standing_speed = placement(&scene, index).walk_speed.expect("measured");
+    assert!(
+        placement(&scene, index).crouch_walk_speed.is_none(),
+        "the whole point of this body is that its own Sit/Walk cell resolved no clip"
+    );
+
+    let grid = scene.debug_grid().expect("redhot has a grid").clone();
+    let sealed = SealedGrid::seal(grid.clone());
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let Some(target_hex) = (0..grid.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .filter(|&(distance, _)| distance > 0)
+        .min_by_key(|&(distance, hex)| (distance, hex))
+        .map(|(_, hex)| hex)
+    else {
+        panic!("{level}: body #{index} reaches no hex at all");
+    };
+
+    scene.debug_pin_combat_mode(Some(false));
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    let sit = scene.set_stance(index, Stance::Crouch).expect("in range");
+    assert!(
+        sit.changed,
+        "this body must actually crouch -- the blank clip cell is not a tactical veto"
+    );
+    assert_eq!(
+        placement(&scene, index).move_speed(),
+        Some(standing_speed),
+        "a crouched body with no Sit/Walk clip keeps its STANDING measured speed, because the \
+         standing block's clips are what the renderer falls back to"
+    );
+
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: body #{index} ({:?}) must still be routable while crouched",
+        placement(&scene, index).sys_name
+    );
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    assert!(!scene.is_moving());
+    assert_eq!(
+        placement(&scene, index).hex,
+        target_hex,
+        "and it must actually arrive"
+    );
+    eprintln!(
+        "{level}: crouched body #{index} ({:?}) with a blank Sit/Walk cell walked hex {start_hex} \
+         -> {target_hex} in {ticks} ticks at its standing {standing_speed:.3} u/s",
+        placement(&scene, index).sys_name
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // The two mutually exclusive toggles -- `Switch2Run` / `Switch2Sit` / `Switch2Stand`
 // ---------------------------------------------------------------------------------------------
@@ -581,6 +688,142 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
     scene.switch_to_stand(index);
     assert_eq!(placement(&scene, index).stance, Stance::SimpleStand);
     assert_eq!(placement(&scene, index).gait, Gait::Walk);
+}
+
+/// The M5.9 review's blocking finding: the `sub_527F40` gate the three button handlers run sits in
+/// FRONT of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled,
+/// recon note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied
+/// to it. The port used to apply the gait half of a refused click, which walked a running body that
+/// was refused the crouch and put a crouched body into the crouch+run combination this port's own
+/// docs call unreachable.
+#[test]
+fn a_gated_posture_button_writes_neither_field() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let Some((index, _)) = first_crouchable(&scene) else {
+        eprintln!("skip: {level} has no crouchable body");
+        return;
+    };
+    if !placement(&scene, index).can_run {
+        eprintln!("skip: {level}'s first crouchable body may not run standing");
+        return;
+    }
+    let cost = shipped_unit_inv().mps_for_pose_change;
+    scene.debug_pin_combat_mode(Some(true));
+
+    // ---- a RUNNING body, too poor, presses "sit": stance AND gait must both survive.
+    scene.switch_to_run(index);
+    assert_eq!(placement(&scene, index).gait, Gait::Run);
+    assert_eq!(placement(&scene, index).stance, Stance::SimpleStand);
+    let priced = placement(&scene, index)
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+    scene.debug_set_current_mp(index, cost - 1);
+    let (stance, gait) = scene.switch_to_sit(index);
+    assert_eq!(
+        stance.expect("in range").refused,
+        Some(StanceRefusal::NotEnoughMovePoints)
+    );
+    assert!(!gait.expect("in range").changed);
+    assert_eq!(
+        placement(&scene, index).stance,
+        Stance::SimpleStand,
+        "a gated Switch2Sit must not write the stance"
+    );
+    assert_eq!(
+        placement(&scene, index).gait,
+        Gait::Run,
+        "a gated Switch2Sit must not write the GAIT either -- `je ret` jumps over both writes"
+    );
+    assert_eq!(
+        placement(&scene, index).current_mp.unwrap(),
+        cost - 1,
+        "a gated click spends nothing"
+    );
+    assert_eq!(
+        placement(&scene, index)
+            .movement
+            .as_ref()
+            .unwrap()
+            .mp_per_hex,
+        priced,
+        "a gated click reprices nothing"
+    );
+
+    // ---- a CROUCHING body, too poor, presses "run": same, in the other direction.
+    scene.debug_set_current_mp(index, cost);
+    scene.switch_to_sit(index);
+    assert_eq!(placement(&scene, index).stance, Stance::Crouch);
+    assert_eq!(placement(&scene, index).gait, Gait::Walk);
+    scene.debug_set_current_mp(index, cost - 1);
+    let (stance, gait) = scene.switch_to_run(index);
+    assert_eq!(
+        stance.expect("in range").refused,
+        Some(StanceRefusal::NotEnoughMovePoints)
+    );
+    assert!(!gait.expect("in range").changed);
+    assert_eq!(
+        placement(&scene, index).stance,
+        Stance::Crouch,
+        "a gated Switch2Run must not stand the body up"
+    );
+    assert_eq!(
+        placement(&scene, index).gait,
+        Gait::Walk,
+        "a gated Switch2Run must not write the gait -- crouch+run is unreachable, gate or no gate"
+    );
+
+    // ---- `Switch2Stand` is gated the same way, out of a crouch.
+    let (stance, gait) = scene.switch_to_stand(index);
+    assert_eq!(
+        stance.expect("in range").refused,
+        Some(StanceRefusal::NotEnoughMovePoints)
+    );
+    assert!(!gait.expect("in range").changed);
+    assert_eq!(placement(&scene, index).stance, Stance::Crouch);
+
+    // ---- and the `jne skip_gate` half: an ALREADY standing body is not gated at all, because the
+    // button flips nothing it has to pay for. `Switch2Run` at ZERO MP still writes the gait.
+    scene.debug_set_current_mp(index, cost);
+    scene.switch_to_stand(index);
+    assert_eq!(placement(&scene, index).stance, Stance::SimpleStand);
+    scene.debug_set_current_mp(index, 0);
+    let (stance, gait) = scene.switch_to_run(index);
+    assert_eq!(
+        stance.expect("in range").refused,
+        None,
+        "a standing body's Switch2Run never reaches sub_527F40 -- `jne skip_gate`"
+    );
+    assert!(gait.expect("in range").changed);
+    assert_eq!(placement(&scene, index).gait, Gait::Run);
+    assert_eq!(placement(&scene, index).current_mp.unwrap(), 0);
+
+    // ---- the `je ret` half: "sit" on an already crouching body returns before `sub_545F70`, so it
+    // writes NOTHING, not even the gait -- unlike the other two handlers, whose head test is
+    // `jne skip_gate`. **Mutation-tested and NOT killed, deliberately reported as such:** through
+    // the three buttons alone, a crouching body is always already walking, so falling through to
+    // the writes produces the identical state. The distinction is only observable through the
+    // `GameScene::set_stance`/`set_gait` seams, which can assemble crouch+run; it is reproduced
+    // because the disassembly says so, not because anything reachable depends on it.
+    scene.debug_set_current_mp(index, 100);
+    scene.switch_to_sit(index);
+    assert_eq!(placement(&scene, index).stance, Stance::Crouch);
+    let before = placement(&scene, index).current_mp.unwrap();
+    let (stance, gait) = scene.switch_to_sit(index);
+    assert!(!stance.expect("in range").changed);
+    assert!(!gait.expect("in range").changed);
+    assert_eq!(placement(&scene, index).stance, Stance::Crouch);
+    assert_eq!(placement(&scene, index).gait, Gait::Walk);
+    assert_eq!(placement(&scene, index).current_mp.unwrap(), before);
 }
 
 /// The same exclusion through the two keys' own toggles, which is what a player actually drives:

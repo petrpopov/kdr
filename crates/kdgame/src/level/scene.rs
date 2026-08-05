@@ -542,7 +542,10 @@ pub struct PopulationPlacement {
     /// standing; recon note `0x545FC0`). Written ONLY through [`GameScene::set_stance`], which
     /// applies `sub_527F40`'s MP pre-check and `sub_514AF0`'s scuba veto and bills
     /// `mps_for_pose_change` (`7`); [`crate::logic::movepoints::Stance::SimpleStand`] at load,
-    /// exactly what the original's own `GraphHuman` constructor writes (`sub_545720`).
+    /// which is how a freshly constructed `GraphHuman` behaves — `sub_545720` writes a literal `0`
+    /// into `+48` and every reader tests `== 1` ([`crate::logic::movepoints::Stance`]'s own doc,
+    /// and [`crate::logic::movepoints::stance_change_cost`] for the one place that `0` is NOT
+    /// equivalent to a `2`).
     ///
     /// Like [`Self::gait`], it survives the end of a turn
     /// ([`crate::logic::turn::begin_turn_mp_restore`] does not touch it) -- the original keeps both
@@ -633,14 +636,37 @@ impl PopulationPlacement {
     /// measures each of the four cells' first clip and reads the right one here
     /// ([`Self::run_speed`]'s own doc).
     ///
-    /// The `.or(...)` fallbacks are belt-and-braces, not reachable paths: a body is only ever put
-    /// into [`crate::logic::movepoints::Gait::Run`] when its CURRENT stance's `Run` cell resolved a
-    /// clip ([`Self::can_run`], recomputed per stance), which is the same condition the matching
-    /// speed being `Some` is derived from.
+    /// The within-stance `run -> walk` fallback is belt-and-braces, not a reachable path: a body is
+    /// only ever put into [`crate::logic::movepoints::Gait::Run`] when its CURRENT stance's `Run`
+    /// cell resolved a clip ([`Self::can_run`], recomputed per stance), which is the same condition
+    /// the matching speed being `Some` is derived from.
+    ///
+    /// # The crouch -> stand fallback IS reachable, and exists so crouching cannot immobilise a body
+    ///
+    /// A shipped species may leave its whole `Sit` block blank, or leave just the ONE
+    /// `Sit`/`<class>`/`Walk` cell a given body sits in blank, in which case
+    /// [`Self::crouch_walk_speed`] is `None` and this method used to return `None` outright — and
+    /// [`GameScene::start_move_to_cursor`] refuses to route a body it has no speed for. **Crouching
+    /// would then freeze the body where it stands**, which the original never does: the crouch path
+    /// never looks at a clip at all (`crate::logic::movepoints::can_crouch`'s own doc), movement
+    /// while crouched is allowed with no separate gate anywhere (recon note `0x527930`), and this
+    /// port already states in two places that a blank `Sit` block is a RENDER fallback and never a
+    /// tactical veto ([`resolve_stance_pools`]'s doc). Falling back to the STANDING cell's measured
+    /// speed keeps that promise: the body crouches, pays its 7 MP, pays the doubled per-hex price,
+    /// and still walks — at its standing rate.
+    ///
+    /// Measured over all 32 shipped maps: **31 of the 718 routable placed `Section::People` bodies
+    /// take this fallback** — 25 `prostitute.txt`/`Freehands` and 6 `space.txt`/`Cannon`, spread
+    /// over 11 maps (`redhot` alone has 11). The residual divergence is cosmetic and recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`: those bodies play a standing IDLE while they travel, because
+    /// `SkinPass`'s own empty-pool fallback resolves an empty `Walk` pool to `Stay`.
     #[must_use]
     pub fn move_speed(&self) -> Option<f32> {
         let (walk, run) = if self.stance.is_crouching() {
-            (self.crouch_walk_speed, self.crouch_run_speed)
+            (
+                self.crouch_walk_speed.or(self.walk_speed),
+                self.crouch_run_speed.or(self.run_speed),
+            )
         } else {
             (self.walk_speed, self.run_speed)
         };
@@ -679,14 +705,18 @@ impl PopulationPlacement {
 /// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
 /// cursor-driven route target this way.
 ///
-/// **No separate `limit` field for M5.5a's real move budget.** `MP` is not yet a LIVE, spendable
-/// balance in this port (`crate::logic::movepoints`'s own module doc: no hex has been walked yet,
-/// no MP has been spent) -- [`GameScene::overlay_anchor_movement`]'s
-/// [`crate::logic::movepoints::CharacterMovement::turn_start_mp`]/`mp_per_hex` are themselves
-/// already a pure function of [`GameScene::overlay_anchor_hex`] alone (computed once, at level
-/// load, in [`PopulationPlacement::movement`]), so `anchor` already invalidates the budget whenever
-/// it could change. A `limit` field becomes necessary again the moment M5.5b starts spending MP
-/// turn to turn -- flagged here so that connection is not rediscovered from scratch.
+/// **Still no `limit` field, even though MP became a live balance in M5.7.** An earlier revision of
+/// this doc justified the omission with "`MP` is not yet a LIVE, spendable balance in this port",
+/// which stopped being true the moment [`PopulationPlacement::current_mp`] started being deducted
+/// (M5.7) and repriced (M5.8/M5.9). The budget is now a live number that the anchor alone does NOT
+/// determine, and keying this struct on it was measured to be the wrong fix: the flood is `O(grid)`
+/// and re-running it whenever the balance ticks cost 87.2 ms against 15.1 ms on `radar`. Every
+/// producer of a budget change therefore drops the cache EXPLICITLY instead --
+/// [`GameScene::invalidate_move_range`] from [`GameScene::set_gait`]/[`GameScene::set_stance`], and
+/// the matching pair of lines on the walk/turn-boundary paths. Adding a `limit` field here would
+/// re-introduce that cost, not fix a staleness bug; the invariant to keep is "every write to a
+/// balance or a per-hex price is followed by an explicit drop", which
+/// `tests/logic_stance.rs::crouching_shrinks_the_highlighted_move_range` pins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GridOverlayKey {
     /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
@@ -2548,6 +2578,13 @@ impl GameScene {
     /// `sub_44E1C0`) -- that half is a port simplification, not a reproduced behaviour, and is
     /// written up as such in `oracle/KNOWN_DIVERGENCES.md`.
     ///
+    /// **This is the STANCE AXIS ALONE, not a button.** The original never changes a stance without
+    /// also writing a gait: all three of its posture buttons go through [`Self::switch_posture`],
+    /// which runs `sub_527F40` in FRONT of both writes. [`Self::switch_posture`] is this method's
+    /// only caller in the crate; this seam stays public because it is the one that isolates
+    /// `sub_545FC0` for a test, and it carries its own copy of the same gate (through
+    /// [`movepoints::set_stance`]) so that calling it directly cannot bill an unaffordable change.
+    ///
     /// `None` when `index` is out of range, or when this level has no `unit_inv.txt` at all --
     /// without [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] there is no price to check
     /// against and no `sub_527F40` gate to run, so refusing outright is the honest answer rather
@@ -2563,7 +2600,11 @@ impl GameScene {
         let change = movepoints::set_stance(
             placement.stance,
             requested,
-            placement.current_mp.unwrap_or(0),
+            // `None`, not `0`: a body this port keeps no balance for (a vehicle, a trader) has
+            // nothing for `sub_527F40` to compare against, and the gate is skipped for it rather
+            // than refusing it outright -- `movepoints::set_stance`'s own doc on why reading a
+            // missing balance as zero made this asymmetric with `Self::set_gait`.
+            placement.current_mp,
             placement.can_crouch(),
             &unit_inv,
         );
@@ -2609,14 +2650,114 @@ impl GameScene {
         self.grid_overlay_dirty = true;
     }
 
-    /// M5.9: `Switch2Run` (`sub_5731D0`) -- gait `1` AND stance `2`, the two field writes that
-    /// button makes. Returns both halves' verdicts.
+    /// M5.9: the body shared by all three posture BUTTONS (`Switch2Sit` `sub_573240`,
+    /// `Switch2Run` `sub_5731D0`, `Switch2Stand` `sub_5732F0`), all three 112 bytes long and
+    /// identical bar the two pushed immediates and the sense of the head branch. Disassembled from
+    /// the shipped binary (not read out of Hex-Rays, which had this shape wrong for the port's
+    /// first attempt -- recon note `0x573240`):
     ///
-    /// The stance half runs FIRST so the gait half's own `can_run` veto is evaluated against the
-    /// stance the body ends up in (a body may have a `Run` clip standing and none crouched --
-    /// `PopulationPlacement::run_clips_by_stance`). A refused stance half (not enough MP) still
-    /// lets the gait half run, matching the original: `sub_5731D0` makes both writes
-    /// unconditionally and `sub_527F40` only ever greys the BUTTON out.
+    /// ```text
+    /// sub_573240 (Sit)                     sub_5731D0 (Run) / sub_5732F0 (Stand)
+    ///   call sub_5164E0                      call sub_5164E0
+    ///   cmp  [eax+0x30], 1                   cmp  [eax+0x30], 1
+    ///   je   ret          ; already sitting  jne  skip_gate    ; already standing -> no gate
+    ///   call sub_561630   ; the MP gate      call sub_561630
+    ///   test al, al                          test al, al
+    ///   je   ret          ; < 7 MP: NOTHING  je   ret          ; < 7 MP: NOTHING
+    ///   call sub_56CBF0   ; the crew gate  skip_gate:
+    ///   jne  ret                             call sub_56CBF0 / jne ret
+    ///   call sub_545F70(gait)                call sub_545F70(gait)
+    ///   call sub_545FC0(stance)              call sub_545FC0(stance)
+    /// ```
+    ///
+    /// **The `je ret` after the MP gate jumps over BOTH field writes.** A body that cannot afford
+    /// `mps_for_pose_change` does not get half the click applied: it keeps its stance AND its gait,
+    /// so a running body refused the crouch keeps running. An earlier revision of this port called
+    /// `set_stance` and `set_gait` unconditionally on the reading that `sub_5731D0` "makes both
+    /// writes unconditionally and `sub_527F40` only ever greys the BUTTON out" -- both halves of
+    /// that sentence are false (the gate is inside the handler, and code `3` is a message, not a
+    /// greyed button: `movepoints::StanceRefusal::NotEnoughMovePoints`'s own doc). The visible
+    /// symptom was a live `h_house` body with 3 MP being walked by a refused crouch, and a
+    /// crouched body being put into the crouch+run combination this port's own docs call
+    /// unreachable.
+    ///
+    /// **The gate is skipped when the button would not flip the tactical field**, which is what the
+    /// `cmp [+0x30], 1` head test does: there is nothing to pay for, so `Switch2Run` on an already
+    /// standing body sets the gait even at `0` MP. `Switch2Sit` differs in one detail -- its head
+    /// test is an early `ret`, so pressing "sit" on an already crouching body writes NOTHING, not
+    /// even the gait; the other two proceed to their writes.
+    ///
+    /// Within the writes, the stance half runs FIRST (the original's order is gait then stance) so
+    /// that the gait half's own `can_run` veto is evaluated against the stance the body ends up in
+    /// -- a body may have a `Run` clip standing and none crouched
+    /// ([`PopulationPlacement::run_clips_by_stance`]). That reordering is a port choice and is
+    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; it cannot change an outcome the MP gate above
+    /// already decided, because the gate now precedes both.
+    ///
+    /// The third gate, `sub_56CBF0`, is not modelled: it refuses the click for a body riding in a
+    /// vehicle crew (`aiu_in_crew`, reason `6`) and this port has no crews at all
+    /// (`oracle/KNOWN_DIVERGENCES.md`).
+    ///
+    /// `(None, None)` only when `index` is out of range or this level has no `unit_inv.txt`
+    /// ([`Self::set_stance`]); a gated refusal reports both halves as unchanged, with the stance
+    /// half carrying [`movepoints::StanceRefusal::NotEnoughMovePoints`].
+    fn switch_posture(
+        &mut self,
+        index: usize,
+        requested_stance: movepoints::Stance,
+        requested_gait: movepoints::Gait,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        let Some(unit_inv) = self.unit_inv else {
+            return (None, None);
+        };
+        let Some(placement) = self.population_placements.get(index) else {
+            return (None, None);
+        };
+        let stance = placement.stance;
+        let gait = placement.gait;
+        let unchanged = |refused| {
+            (
+                Some(movepoints::StanceChange {
+                    stance,
+                    changed: false,
+                    cost: 0,
+                    refused,
+                }),
+                Some(movepoints::GaitChange {
+                    gait,
+                    changed: false,
+                    vetoed: false,
+                }),
+            )
+        };
+        if stance.is_crouching() == requested_stance.is_crouching() {
+            // `cmp [+0x30], 1` did not take the branch that leads to the gate. For `Switch2Sit`
+            // (`requested_stance` crouching) that is the `je ret` -- the whole handler returns.
+            if requested_stance.is_crouching() {
+                return unchanged(None);
+            }
+            // For `Switch2Run`/`Switch2Stand` it is `jne skip_gate`: no flip, nothing to pay,
+            // straight to the writes.
+        } else {
+            // `call sub_561630 / test al, al / je ret` -- `sub_527F40` compares the RAW balance
+            // against `mps_for_pose_change`, not against what this particular flip costs, and a
+            // failure returns before either `sub_545F70` or `sub_545FC0` is reached.
+            let price = unit_inv.mps_for_pose_change;
+            if placement.current_mp.is_some_and(|mp| mp < price) {
+                return unchanged(Some(movepoints::StanceRefusal::NotEnoughMovePoints));
+            }
+        }
+        let stance = self.set_stance(index, requested_stance);
+        let gait = self.set_gait(index, requested_gait);
+        (stance, gait)
+    }
+
+    /// M5.9: `Switch2Run` (`sub_5731D0`) -- gait `1` AND stance `2`, the two field writes that
+    /// button makes, behind the MP gate they share ([`Self::switch_posture`]). Returns both halves'
+    /// verdicts.
     pub fn switch_to_run(
         &mut self,
         index: usize,
@@ -2624,14 +2765,17 @@ impl GameScene {
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     ) {
-        let stance = self.set_stance(index, movepoints::Stance::SimpleStand);
-        let gait = self.set_gait(index, movepoints::Gait::Run);
-        (stance, gait)
+        self.switch_posture(
+            index,
+            movepoints::Stance::SimpleStand,
+            movepoints::Gait::Run,
+        )
     }
 
     /// M5.9: `Switch2Sit` (`sub_573240`) -- gait `2` AND stance `1`. **Sitting down forces a walk**,
     /// which is why the crouch+run combination is unreachable from the original's UI at all (recon
-    /// note `0x527930`) and is unreachable here.
+    /// note `0x527930`) and is unreachable here. The MP gate covers both writes
+    /// ([`Self::switch_posture`]).
     pub fn switch_to_sit(
         &mut self,
         index: usize,
@@ -2639,13 +2783,12 @@ impl GameScene {
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     ) {
-        let stance = self.set_stance(index, movepoints::Stance::Crouch);
-        let gait = self.set_gait(index, movepoints::Gait::Walk);
-        (stance, gait)
+        self.switch_posture(index, movepoints::Stance::Crouch, movepoints::Gait::Walk)
     }
 
     /// M5.9: `Switch2Stand` (`sub_5732F0`) -- gait `2` AND stance `2`, i.e. the "neither button
-    /// pressed" state of the original's two mutually exclusive toggles.
+    /// pressed" state of the original's two mutually exclusive toggles, behind the same MP gate
+    /// ([`Self::switch_posture`]).
     pub fn switch_to_stand(
         &mut self,
         index: usize,
@@ -2653,9 +2796,11 @@ impl GameScene {
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     ) {
-        let stance = self.set_stance(index, movepoints::Stance::SimpleStand);
-        let gait = self.set_gait(index, movepoints::Gait::Walk);
-        (stance, gait)
+        self.switch_posture(
+            index,
+            movepoints::Stance::SimpleStand,
+            movepoints::Gait::Walk,
+        )
     }
 
     /// M5.9: the `game.button.sit` toggle on the SELECTED body -- what the `KeyC` binding runs
@@ -4518,7 +4663,8 @@ fn load_population(
                 crouch_run_speed: None,
                 run_clips_by_stance: [0, 0],
                 gait: movepoints::Gait::Walk,
-                // M5.9: `sub_545720`'s own constructor default -- walk / stand / Simple.
+                // M5.9: how a freshly constructed `GraphHuman` behaves -- walk / stand / Simple
+                // (`movepoints::Stance`'s doc: `sub_545720` writes 0/0/2, readers test `== 1`).
                 stance: movepoints::Stance::SimpleStand,
                 // M5.9: read here, from the tables this function still has open, because
                 // `can_crouch`/`can_run` both need it long after they are dropped

@@ -2486,10 +2486,14 @@ in `recon/annotations/kdgame.jsonl`.
     `scuba` — NOT the numeric order. Re-measured off the shipped file. `scuba` is last either way,
     so it is still `6`, but the inference rests on the measured order, not on a guessed one.
   - "corroborated by `space.txt` being the only species whose `Suit Stand` block carries clips" is
-    false. Re-measured over all 34 stance-matrix `species/*.txt`: **18 files carry a
-    byte-identical, fully populated `Suit` block of 39 clips each** (`army`, `armyuser`,
-    `art_master`, `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`, `newarmyuser`, `space`,
-    `women_army`), and **all 18 fill that block's `Run` row** (`space_f_run`/`space_run`). So the
+    false. Re-measured over all 34 stance-matrix `species/*.txt`: **18 files carry an
+    identical-by-content, fully populated `Suit` block of 39 clip references each** — 23 filled
+    cells, under `Freehands` and `Cannon` only — (`army`, `armyuser`, `art_master`,
+    `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`, `newarmyuser`, `space`, `women_army`),
+    and **all 18 fill that block's `Run` row** (`space_f_run`/`space_run`). **"Byte-identical" was
+    itself over-stated (M5.9 review):** hashing the 16 raw records of each block gives 2 distinct
+    hashes, not 1 — `art_master.txt`'s block differs from the other 17 in trailing tab padding
+    alone, and the two hashes collapse to one once trailing whitespace is stripped. So the
     `Suit` block says nothing about scuba armour, and it also weakens the "the veto exists so the
     engine is never asked for a missing clip" reading: for the scuba half of `sub_514A70`, that
     reading does not hold. **The `6 == scuba` conclusion now stands on ONE leg, not two.** Settling
@@ -2548,8 +2552,10 @@ Stance becomes a live per-body field (`level::scene::PopulationPlacement::stance
 the one deduction seam (`movepoints::spend_mp`), reprices the body's hex (`sub_583730`: crouching
 multiplies by `hex_cost_crouch_factor` = `2.0`, first, before the run divide), redraws the move
 range, recomputes `can_run` for the new stance, and hands the renderer the `Sit` block's own clip
-pools (`sub_449800`). Recon for all of it is in `recon/annotations/kdgame.jsonl`
-(`0x545FC0`, `0x449800`, `0x527930`, `0x514A70`, `0x4463A0`).
+pools (`sub_449800`). The three UI buttons reach it through `GameScene::switch_posture`, which is
+where the `sub_527F40` gate that covers BOTH field writes lives. Recon for all of it is in
+`recon/annotations/kdgame.jsonl` (`0x545FC0`, `0x449800`, `0x527930`, `0x514A70`, `0x4463A0`,
+`0x573240`, `0x545720`).
 
 **Measured on real data by `tests/logic_stance.rs`, for the record, not as constants.** `h_house`
 body #0 (`loris`, `women_army`/`Freehands`, dexterity 80): `mp_per_hex` 4 standing → 8 crouched; MP
@@ -2568,10 +2574,10 @@ stance-dependent `can_run` verdict**.
 - **`GuardStand` is unreachable, on purpose and with a stated reason.** `sub_545FC0` picks between
   the two standing sub-modes with `(*(this+13) != 2) + 1`, i.e. off `GraphHuman+52` ("alertness"),
   which this port models nowhere — so every stand-up in this port lands on `SimpleStand`, the value
-  that expression yields for the constructor's own default (`sub_545720`). Both standing sub-modes
-  cost the same (`0` to cross between them) and price the same hex, so the only thing missing is
-  which animation block a standing body idles in. `movepoints::Stance::GuardStand` stays in the enum
-  and stays tested, with no live producer.
+  that expression yields for a freshly constructed body. Both standing sub-modes cost the same (`0`
+  to cross between them) and price the same hex, so the only thing missing is which animation block
+  a standing body idles in. `movepoints::Stance::GuardStand` stays in the enum and stays tested,
+  with no live producer.
 - **A crouched body whose species has a blank `Sit` block keeps its STANDING idle clips**, instead
   of playing nothing. `StancePools::stay` is every other action's fallback and must be non-empty
   (`GpuError::EmptyClipPool` validates that at build time), and whole shipped species leave the
@@ -2579,8 +2585,40 @@ stance-dependent `can_run` verdict**.
   has neither a `Stay` nor a `Lazy` clip (both measured, both diagnosed at load). The original has
   no such fallback: `sub_44A000` would index a cell whose count is `0`. **This is a port
   necessity, not a reproduced behaviour**, and it is deliberately a RENDER fallback and not a
-  tactical one: such a body still crouches, still pays 7 MP, and still pays the doubled hex price,
-  because the original's own stance path never looks at a clip (`movepoints::can_crouch`'s own doc).
+  tactical one: such a body still crouches, still pays 7 MP, still pays the doubled hex price, and
+  **still walks** (next bullet), because the original's own stance path never looks at a clip
+  (`movepoints::can_crouch`'s own doc).
+- **A crouched body whose own `Sit`/`<class>`/`Walk` cell is blank travels at its STANDING measured
+  speed, and used to be frozen solid instead.** `PopulationPlacement::move_speed` returned `None`
+  for such a body and `start_move_to_cursor` refuses to route a body it has no speed for, so
+  crouching immobilised it — a tactical veto the original does not have (movement while crouched is
+  ungated; recon note `0x527930` swept every reader of the stance flag) and a direct contradiction
+  of the previous bullet's own "render fallback, not a tactical one". `move_speed` now falls back to
+  the standing cell (`crouch_walk_speed.or(walk_speed)`, and the same for the run row). **The
+  M5.9 corpus gate could not see this**: `tests/logic_stance.rs::first_crouchable` requires
+  `crouch_walk_speed.is_some()`, i.e. it selected around exactly the affected population.
+  `first_without_a_crouch_walk_clip` is its complement and
+  `a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate` drives one.
+  - **Re-measured, because the count that motivated this was over-stated.** 11 of the 34
+    stance-matrix `species/*.txt` leave the whole `Sit`/`Walk` ROW blank (`armchair`,
+    `bardrinker`, `civilian`, `laybench`, `layground`, `personnel`, `rg`, `sleeper`, `space`,
+    `stripper`, `stripper3`) — but the population that matters is per `(species, weapon class)`
+    CELL and per placed body, and it is neither those 11 species nor all of their bodies. Over
+    all 32 shipped maps: **31 of the 718 routable placed `Section::People` bodies** lose their
+    crouched walk clip — **25 `prostitute.txt`/`Freehands`** (a species that is NOT in the
+    blank-row 11: its `Sit`/`Walk` row is 5/8 filled, just not in the column every placed
+    prostitute sits in) and **6 `space.txt`/`Cannon`** — spread over 11 maps (`redhot` 11, then
+    `command`/`crossroad`/`energy`/`freezone` 3 each, `china_town`/`club_out` 2,
+    `bar`/`gigamarket`/`stone_park`/`suburbia` 1). Of the other 10 blank-row species, three
+    (`civilian`, `laybench`, `personnel`) are never placed at all, and the remaining seven place
+    17 bodies that have **no standing walk speed either** — they were already unroutable in every
+    stance, so the crouch takes nothing from them.
+  - **Residual, cosmetic, unfixed:** those 31 bodies play a standing IDLE while they travel, not a
+    walk cycle, because `SkinPass`'s empty-pool fallback (`Instance::pool_for`) resolves an empty
+    `Walk` pool to `Stay`. Extending the crouch block's `stay_fallback` to `walk`/`run` as well
+    would fix the look, but the `run` half would also change `run_clips_by_stance[1]` and with it
+    the measured "26 of 735 bodies have a stance-dependent `can_run` verdict" — a bigger, untested
+    change than the visual is worth today. Flagged here rather than done.
 - **`can_run` is now recomputed per stance, and used to be wrong.** M5.8 resolved `sub_514A70`'s
   clip-count term once, at `SimpleStand`, and treated the verdict as a property of the BODY. It is a
   property of the `(stance, class, Run)` CELL: `mortimer.txt` fills `Run` under seven of eight
@@ -2589,6 +2627,61 @@ stance-dependent `can_run` verdict**.
   keeps both counts and `set_stance` re-runs both `can_run` and `sub_545F70`'s own veto, so a body
   that loses its `Run` clip by crouching is walked rather than left running into a blank cell —
   the same thing `sub_520290` does after an equipment change.
+- **The three posture buttons gate BOTH of their field writes on MP, and this port used to apply
+  half a refused click.** Disassembled from the shipped binary (recon note `0x573240`; the
+  pseudocode this was first read out of had the shape wrong): `Switch2Sit`/`Switch2Run`/
+  `Switch2Stand` are one function with two immediates swapped — `cmp [+0x30], 1`, then
+  `call sub_561630` (which wraps `sub_527F40`), then `test al, al / je ret`, and only then
+  `sub_545F70(gait)` + `sub_545FC0(stance)`. **That `je ret` jumps over both writes**, so a body
+  that cannot afford `mps_for_pose_change` keeps its stance AND its gait: a running body refused
+  the crouch goes on running. M5.9 shipped with `set_stance` and `set_gait` called
+  unconditionally, on the (doubly false) reading that the handler writes both fields regardless and
+  that `sub_527F40` merely greys the button out — the observed symptom was a live `h_house` body
+  with 3 MP being walked by a refused crouch, and a crouched body assembling the crouch+run
+  combination the next bullet calls unreachable. Now shared as `GameScene::switch_posture`, gate
+  first, pinned by `tests/logic_stance.rs::a_gated_posture_button_writes_neither_field`.
+  - The head test means **the gate applies only when the button actually flips the tactical
+    field**: `Switch2Run`/`Switch2Stand` on an already standing body take `jne skip_gate` and set
+    the gait at `0` MP. `Switch2Sit` on an already crouching body takes an early `ret` and writes
+    nothing at all — reproduced, but behaviourally unobservable through the buttons alone (a
+    crouching body is always already walking), and reported as an unkilled mutation in the test.
+  - **Within the writes this port still runs the stance half FIRST, where the original runs the
+    gait half first**, so that `sub_545F70`'s `can_run` veto is evaluated against the stance the
+    body ends up in (`run_clips_by_stance`). That ordering choice is unchanged from M5.9 and cannot
+    change an outcome the gate already decided.
+  - **Refusal code `3` is a MESSAGE, not a greyed-out button.** `sub_561630` feeds it to
+    `sub_52F380` case `3` → the string `aiu_no_mps` → `sub_56E350`, i.e. the player clicks a live
+    button and is told why. What greys the buttons is `sub_571D00`:
+    `sub_464830(v3, 1, sub_514AF0(...))` for `game.button.sit` and
+    `sub_464830(v3, 0, sub_514A70(...))` for `game.button.run` — the `canCrouch`/`canRun`
+    predicates, which never look at a balance. M5.9's docs said code `3` greyed the button;
+    corrected in place.
+  - **A third gate exists and is not modelled: `sub_56CBF0`.** It reads `sub_515EE0` (`*(this+280)`
+    off `sub_538050`) and, when non-zero, shows reason `6` (`aiu_in_crew`) and swallows the click —
+    apparently "this fighter is riding in a vehicle crew". Harmless today (this port has no crews,
+    so the predicate is constantly false) and recorded so it is not mistaken for a missing check.
+  - **The vetoes are ordered MP-then-suit, which is the original's order and not the port's first
+    guess.** `sub_527F40` runs in the handler, before `sub_545FC0` is entered; `sub_514AF0` (scuba)
+    lives *inside* `sub_545FC0`'s crouch branch. So a scuba body that is also too poor is refused
+    with code `3`, not silently by the suit. Same non-change either way, different reason handed
+    out; `movepoints::set_stance` is now ordered to match
+    (`tests::the_mp_gate_is_checked_before_the_scuba_veto`, which previously asserted the reverse).
+  - **A body this port keeps no MP balance for is not gated at all.** `PopulationPlacement::
+    current_mp` is `None` for a vehicle/trader; `set_stance` used to read that as a balance of `0`
+    and refuse every such body outright, while `set_gait` wrote its field happily. `movepoints::
+    set_stance` now takes `Option<i32>` and skips the gate on `None` — the original always has a
+    real balance to read, so refusing was the invention, not skipping.
+- **The original's very first stance flip may be free, and this port always bills it.**
+  `sub_545720` constructs `GraphHuman` with `+44 = 0`, `+48 = 0`, `+52 = 2` (disassembled) — *not*
+  the `2`/`2` an earlier revision of `movepoints::Stance`'s doc claimed. Behaviourally that is
+  "walking, not crouching", because every reader tests `== 1`, so the port's `SimpleStand`/`Walk`
+  default is right. But `sub_545FC0`'s billing test is `(new == 1 && old == 2) || (new == 2 &&
+  old == 1)`, which `old == 0` satisfies neither: the first crouch of a body still holding the
+  constructor's `0` writes the field, fires `0x18`, and never calls `sub_518DF0`. Whether any live
+  body ever reaches the button in that state is **unresolved** — it depends on whether spawn
+  overwrites `+48` (candidates `sub_547770`, `sub_4463A0`, `sub_633AB0`, none traced; recon note
+  `0x545720`). Not reproduced: a fourth "never posed" stance would be a larger invention than a
+  possibly-unreachable 7 MP discount.
 - **Crouch+run is unreachable through this port's UI, exactly as it is through the original's.**
   `Switch2Sit` (`sub_573240`) forces a walk and `Switch2Run` (`sub_5731D0`) forces standing, so the
   two toggles are mutually exclusive; the combination is reachable in the ENGINE (the script-level
