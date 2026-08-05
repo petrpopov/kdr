@@ -5,6 +5,7 @@
 //! unavailable, same shared-`Occupancy` two-pass population shape).
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::facing;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::people::PeopleTables;
@@ -49,20 +50,23 @@ fn level_seed(level: &str) -> u32 {
     })
 }
 
-/// Thin wrapper over [`vision::spectator_for`] -- converts `PlacedCharacter::facing`'s own
-/// clock-hour unit (`logic::spawn_runtime`'s module doc) into degrees the same way
-/// `level::scene`'s own `CLOCK_HOUR_DEGREES` constant does (`360.0 / 12.0`, kept as a literal here
-/// since that constant is `pub(super)` and not reachable from an integration test), then radians,
-/// before handing off to the real, already-tested production function.
+/// Thin wrapper over [`vision::spectator_for`] -- takes `PlacedCharacter::facing_degrees` (already
+/// a STORED facing in degrees: the clock-hour conversion happens inside the `direction` tokenizer,
+/// `logic::spawn_runtime`'s module doc) straight into radians, exactly as `level::scene`'s own
+/// spawn path does, before handing off to the real, already-tested production function.
+///
+/// It used to open-code `hour * 360/12` here, and then to call
+/// `facing::facing_degrees_from_clock_hour` a second time on an already-converted value -- both are
+/// the same class of defect, a second copy of a convention, which is what
+/// `docs/bugs/2026-08-04-walking-sideways.md` was caused by.
 fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Spectator> {
     let eye_xy = [body.position[0], body.position[1]];
-    let facing_degrees = body.facing * (360.0 / 12.0);
     vision::spectator_for(
         body.section,
         &body.person,
         people,
         eye_xy,
-        facing_degrees.to_radians(),
+        body.facing_degrees.to_radians(),
     )
 }
 
@@ -376,8 +380,10 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
 
     let a_position = [0.0, 0.0, 0.0];
     let b_position = [3.0, 0.0, 0.0];
-    let a_facing = 0.0; // +X, i.e. facing directly toward b
-    let b_facing = std::f32::consts::PI; // -X, i.e. facing directly toward a
+    // Stored facings (`logic::facing`'s invariant), built the same way a walking body's is: `a`
+    // looks along `+X` (straight at `b`), `b` looks back along `-X`.
+    let a_facing = facing::facing_from_heading(glam::Vec2::new(1.0, 0.0));
+    let b_facing = facing::facing_from_heading(glam::Vec2::new(-1.0, 0.0));
 
     let spectator_a = Spectator::for_person(
         [a_position[0], a_position[1]],

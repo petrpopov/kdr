@@ -21,7 +21,8 @@ use super::shader::{
 };
 use super::shadow_pass::{ShadowPass, ShadowPassSetup};
 use super::skin_pass::{
-    IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
+    IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass,
+    SkinPassSetup, StancePools,
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
@@ -514,21 +515,29 @@ pub struct PlacedCharacterInstance {
     /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
     /// refuses to start a walk without a non-empty one).
     pub walk_clip_pool: Arc<[Arc<Clip>]>,
+    /// M5.8: this body's `(SimpleStand, class, Run)` cell -- the row a walker plays instead of
+    /// [`Self::walk_clip_pool`] while its own `crate::level::scene::PopulationPlacement::gait` is
+    /// `crate::logic::movepoints::Gait::Run`. Frequently empty (10 of the 37 shipped species carry
+    /// no `Run` clips at all, and `Autocannon`/`Rocket` columns are blank in almost every species
+    /// that does); a body whose pool is empty simply can never be put into `Gait::Run` at all
+    /// (`crate::logic::movepoints::can_run`), so this pool being empty and the body running are
+    /// mutually exclusive by construction, not by luck.
+    pub run_clip_pool: Arc<[Arc<Clip>]>,
     /// M5.5c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
     /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
     /// contract as [`Self::walk_clip_pool`].
     pub turn_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
-    /// World-space rotation about the world's `+Z` axis, in DEGREES -- already converted from the
-    /// shipped `direction` cell's clock-face reading (`crate::level::scene::CLOCK_HOUR_DEGREES`,
-    /// "hour times 30"), not that raw reading itself. **Still an assumption, not a measured fact**:
-    /// the shipped cell's unit is not established anywhere in the corpus or the disassembly
-    /// (`crate::logic::spawn_runtime::resolve_direction`'s own doc), but the measured data range
-    /// (`1.0..=12.0` over all 31 levels' `direction` cells, no exceptions) is what rules out reading
-    /// it as bare degrees or radians -- both of those would leave the whole population facing one
-    /// narrow sector instead of spanning a full circle. See `oracle/KNOWN_DIVERGENCES.md`'s M4.6
-    /// entry.
+    /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
+    /// ([`crate::logic::facing`]'s own invariant, `sub_449660`: the world matrix is literally
+    /// `RotZ(stored)`, which is what this field feeds), copied verbatim from
+    /// `crate::logic::spawn_runtime::PlacedCharacter::facing_degrees` -- the shipped `direction`
+    /// cell's clock hour was converted back at TOKENIZE time, where the original converts it
+    /// (`sub_54A140`'s `-(h + 6) * 30`, disassembled -- NOT the "hour times 30" this port assumed
+    /// until `docs/bugs/2026-08-04-walking-sideways.md`). The direction the body LOOKS is
+    /// [`crate::logic::facing::forward`] of this angle, a quarter turn away from it; nothing that
+    /// derives a direction from this field may open-code that quarter turn.
     pub facing_degrees: f32,
     /// Deterministic per-body seed for [`Self::clip_pool`]'s re-picks (`crate::logic::rng::Lehmer`)
     /// -- drawn once, at population time, from the SAME stream that placed this body, so a
@@ -2546,6 +2555,15 @@ pub struct GpuLevel {
     /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
     /// `take_stopped_movement_action`'s own docs for how that scene drives this.
     pending_character_action_overrides: Vec<(usize, Action)>,
+    /// M5.9: `(character index, that stance's clip pools)` pairs
+    /// [`Self::set_character_stance_pools_override`] queued but [`Self::render`] has not yet
+    /// applied — same "caller sets, `render` applies" contract as
+    /// [`Self::pending_character_action_overrides`]. Like an action override and unlike a transform
+    /// override, this is a single "switch now" request rather than a per-frame pin: the pools stay
+    /// swapped on the instance until something swaps them again, so
+    /// `crate::level::scene::GameScene` pushes exactly one entry per actual stance change, not one
+    /// per frame.
+    pending_character_stance_pools: Vec<(usize, StancePools)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -2925,6 +2943,7 @@ impl GpuLevel {
                     },
                     lazy_pool: Arc::clone(&character.lazy_clip_pool),
                     walk_pool: Arc::clone(&character.walk_clip_pool),
+                    run_pool: Arc::clone(&character.run_clip_pool),
                     turn_pool: Arc::clone(&character.turn_clip_pool),
                     held_kind: character.held_kind,
                 })
@@ -3030,6 +3049,7 @@ impl GpuLevel {
             pending_grid_overlay: None,
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
+            pending_character_stance_pools: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3249,6 +3269,18 @@ impl GpuLevel {
                 characters.set_transform(index, position, facing_degrees);
             }
         }
+        // M5.9: consumes whatever `Self::set_character_stance_pools_override` queued, BEFORE the
+        // action overrides below -- a stance swap changes WHICH ROW of the clip matrix every action
+        // resolves against (`sub_449800`), so a body that crouches and starts walking in the same
+        // frame must have its `Walk` request resolved against the crouch row, not the standing one.
+        // (The reverse order also ends up correct, since a pool swap re-picks the current action
+        // itself; this order is the one that matches the original's own call sequence, where
+        // `sub_545FC0` runs on the click and the movement code requests its action afterwards.)
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, pools) in self.pending_character_stance_pools.drain(..) {
+                characters.set_character_stance_pools(index, pools, clock_seconds);
+            }
+        }
         // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
         // `render` call -- same "apply before this call's own `update`" ordering as the transform
         // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
@@ -3453,6 +3485,15 @@ impl GpuLevel {
     pub fn set_character_action_override(&mut self, index: usize, action: Action) {
         self.pending_character_action_overrides
             .push((index, action));
+    }
+
+    /// M5.9: queues a request for body `index` to switch to a different stance block's clip pools
+    /// right now (`SkinPass::set_character_stance_pools`'s own doc — `sub_449800`, the whole
+    /// animation side of the original's stance change). [`Self::render`]'s NEXT call applies it,
+    /// same "caller sets, `render` applies" contract as
+    /// [`Self::set_character_action_override`]; `index` is the same index that method uses.
+    pub fn set_character_stance_pools_override(&mut self, index: usize, pools: StancePools) {
+        self.pending_character_stance_pools.push((index, pools));
     }
 
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
@@ -4775,6 +4816,7 @@ mod tests {
             // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
             lazy_clip_pool: Arc::from(Vec::new()),
             walk_clip_pool: Arc::from(Vec::new()),
+            run_clip_pool: Arc::from(Vec::new()),
             turn_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,

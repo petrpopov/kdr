@@ -4,6 +4,7 @@
 //! unavailable).
 
 use kdgame::logic::grid::Grid;
+use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::movepoints::{self, Gait, Stance};
@@ -12,6 +13,9 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::unit_inv;
+use kdgame::model::skel::Skel;
+use kdgame::model::skin_mesh::clip_logical_path;
+use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -196,6 +200,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     let mut turn_start_mp_min = i32::MAX;
     let mut turn_start_mp_max = i32::MIN;
     let mut overloaded_count = 0usize;
+    let mut overloaded_bodies: Vec<String> = Vec::new();
     let mut bodies_with_unweighed_items = 0usize;
     let mut unweighed_category_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut total_bodies = 0usize;
@@ -248,6 +253,10 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
             turn_start_mp_max = turn_start_mp_max.max(movement.turn_start_mp);
             if movement.overloaded {
                 overloaded_count += 1;
+                overloaded_bodies.push(format!(
+                    "{level}/{} ({:.1} of {:.1})",
+                    body.person, movement.carried_weight, movement.max_weight
+                ));
             }
             if !movement.unweighed_items.is_empty() {
                 bodies_with_unweighed_items += 1;
@@ -288,7 +297,18 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     assert_eq!(total_bodies, 735);
     assert_eq!(
         overloaded_count, 1,
-        "exactly one shipped body is over its own max_weight"
+        "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
+    );
+    // M5.7-followup: named, not just counted -- `movepoints::hex_budget` returns `0` for an
+    // overloaded body (`sub_581A90`'s own first test), so this is the only real-data case
+    // `tests/logic_movement.rs`'s own OVERLOAD test can be written against. It is NOT the only body
+    // the first-step gate (`sub_5BB8B0`) refuses -- an earlier revision of this comment said it was,
+    // and three more bodies with a `turn_start_mp` of `0` disprove it; see
+    // `the_bodies_the_first_step_gate_refuses_in_both_modes` below, which measures that list whole.
+    assert_eq!(
+        overloaded_bodies,
+        vec!["police_dept/bik14 (20.4 of 15.2)".to_owned()],
+        "the one overloaded shipped body must stay identifiable"
     );
     assert_eq!(
         unweighed_category_counts,
@@ -322,6 +342,320 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         "expected energy/spacemarine's carried_weight to be 43.2, got {}",
         worst_weight.0
     );
+}
+
+/// **Exactly which shipped bodies `sub_5BB8B0`'s first-step gate refuses before combat is even
+/// asked about** -- `movepoints::hex_budget(turn_start_mp, mp_per_hex, overloaded) == 0`, evaluated
+/// on every `Section::People` body the corpus places, in the state a body is actually loaded in
+/// (`Stance::SimpleStand`/`Gait::Walk`, and a fresh turn's balance -- `PopulationPlacement`'s own
+/// `current_mp` starts on `turn_start_mp`).
+///
+/// The gate has no combat term at all (neither `sub_581A90` nor `sub_5C03E0` consults `sub_5C3800`;
+/// only the DEDUCTION `sub_518DF0` does), so a body on this list cannot be walked in EITHER mode.
+/// The point of naming them: a doc claiming the un-gating "changes nothing on shipped data except
+/// the overloaded body" was three bodies short, and only a measurement can keep such a sentence
+/// honest. Overload is one of the two ways onto this list; **the other, larger one is simply
+/// `turn_start_mp < mp_per_hex`** -- a body whose whole turn does not buy one hex.
+#[test]
+fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
+    let Some(assets) = assets() else { return };
+    let unit_inv = unit_inv::load(&assets)
+        .expect("unit_inv.txt must parse")
+        .inv;
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+    let item_tables = ItemTables::load(&assets).expect("item tables must parse");
+    let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");
+
+    let levels = shipped_levels(&assets);
+    assert_eq!(levels.len(), SHIPPED_LEVELS);
+
+    let mut refused: Vec<String> = Vec::new();
+    let mut refused_crouched = 0usize;
+    let mut total_bodies = 0usize;
+
+    for level in &levels {
+        let table = load_spawn_table(&assets, level)
+            .unwrap_or_else(|error| panic!("{level}: spawn table must parse: {error}"));
+        let grid_bytes = assets
+            .grid_bytes(level)
+            .unwrap_or_else(|error| panic!("{level}.grid must be readable: {error}"));
+        let grid = Grid::parse(level, &grid_bytes)
+            .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+        let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
+            accumulator.wrapping_mul(31).wrapping_add(u32::from(byte))
+        });
+        let mut rng = Lehmer::new(seed);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        let phase0 = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
+
+        for body in initial.placed.iter().chain(phase0.placed.iter()) {
+            if body.section != Section::People {
+                continue;
+            }
+            total_bodies += 1;
+            let movement = movepoints::character_movement(
+                body,
+                &people,
+                &item_tables,
+                &item_sets,
+                &unit_inv,
+                Stance::SimpleStand,
+                Gait::Walk,
+                0,
+            )
+            .expect("a Section::People body must resolve against people.txt");
+            if movepoints::hex_budget(
+                movement.turn_start_mp,
+                movement.mp_per_hex,
+                movement.overloaded,
+            ) == 0
+            {
+                refused.push(format!(
+                    "{level}/{} (turn_start_mp={} mp_per_hex={} overloaded={})",
+                    body.person, movement.turn_start_mp, movement.mp_per_hex, movement.overloaded
+                ));
+            }
+            // The SAME bodies, crouched (`sub_583730` multiplies the hex by
+            // `hex_cost_crouch_factor`) -- reachable in this port through `GameScene::switch_to_sit`,
+            // so this is not a hypothetical state.
+            let crouched = movepoints::character_movement(
+                body,
+                &people,
+                &item_tables,
+                &item_sets,
+                &unit_inv,
+                Stance::Crouch,
+                Gait::Walk,
+                0,
+            )
+            .expect("a Section::People body must resolve against people.txt");
+            if movepoints::hex_budget(
+                crouched.turn_start_mp,
+                crouched.mp_per_hex,
+                crouched.overloaded,
+            ) == 0
+            {
+                refused_crouched += 1;
+            }
+        }
+    }
+    refused.sort();
+
+    eprintln!(
+        "corpus (both spawn passes, {} maps, {total_bodies} Section::People bodies): the \
+         first-step gate refuses {} of them standing, {refused_crouched} crouched: {refused:#?}",
+        levels.len(),
+        refused.len()
+    );
+
+    assert_eq!(
+        refused,
+        vec![
+            "cybercenter/mortimer (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+            "police_dept/bik14 (turn_start_mp=34 mp_per_hex=7 overloaded=true)".to_owned(),
+            "prison/speaker (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+            "reactor/roby_soul (turn_start_mp=0 mp_per_hex=12 overloaded=false)".to_owned(),
+        ],
+        "the bodies `MovingBody::start` refuses in BOTH modes must stay named, not just counted"
+    );
+    // Crouching DOUBLES the hex price (`hex_cost_crouch_factor`), so the natural worry is that a
+    // crouched body joins this list -- a state `GameScene::switch_to_sit` really can put a body in.
+    // Measured: it does not, the list is the same 4. The three `turn_start_mp = 0` bodies are
+    // refused at any price at all, and no other shipped body's turn-start balance is small enough
+    // to be refused at double price either.
+    assert_eq!(
+        refused_crouched,
+        refused.len(),
+        "crouching prices a hex at double and must not, on shipped data, refuse anybody new"
+    );
+}
+
+/// M5.8 corpus gate for `sub_514A70`: run [`movepoints::can_run`] over every `Section::People` body
+/// the whole shipped corpus places, with all three of its terms resolved off real data -- worn
+/// armour (`armors.txt`'s `suit` column through `item_sets.txt`), the species-matrix column the
+/// `hands` cell puts the body in (`hold::weapon_class_of`), and whether that column's `Run` cell
+/// resolves any clip name at all.
+///
+/// Pins the exact veto counts per REASON, so that (a) the "bodies that cannot run" population is a
+/// measured number rather than a claim, and (b) a regression that quietly drops one of the three
+/// terms shows up as a changed count instead of as a still-plausible total.
+#[test]
+fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
+    let Some(assets) = assets() else { return };
+    let people = PeopleTables::load(&assets).expect("people.txt must parse");
+    let item_tables = ItemTables::load(&assets).expect("item tables must parse");
+    let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");
+
+    let levels = shipped_levels(&assets);
+    assert_eq!(levels.len(), SHIPPED_LEVELS);
+
+    let mut species_cache: BTreeMap<String, Option<Species>> = BTreeMap::new();
+    // Normalized clip path -> whether its `.SKEL` actually reads and parses, so the whole corpus
+    // pass opens each shipped clip at most once.
+    let mut clip_cache: BTreeMap<String, bool> = BTreeMap::new();
+    let mut total = 0usize;
+    let mut can_run = 0usize;
+    let mut scuba = 0usize;
+    let mut heavy_class = 0usize;
+    let mut no_run_clip = 0usize;
+    let mut vetoed_species: BTreeMap<String, usize> = BTreeMap::new();
+
+    for level in &levels {
+        let table = load_spawn_table(&assets, level)
+            .unwrap_or_else(|error| panic!("{level}: spawn table must parse: {error}"));
+        let grid_bytes = assets
+            .grid_bytes(level)
+            .unwrap_or_else(|error| panic!("{level}.grid must be readable: {error}"));
+        let grid = Grid::parse(level, &grid_bytes)
+            .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
+        let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
+            accumulator.wrapping_mul(31).wrapping_add(u32::from(byte))
+        });
+        let mut rng = Lehmer::new(seed);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        let phase0 = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
+
+        for body in initial.placed.iter().chain(phase0.placed.iter()) {
+            if body.section != Section::People {
+                continue;
+            }
+            let Some(person) = people.people.get(&body.person) else {
+                continue;
+            };
+            total += 1;
+            let class = hold::weapon_class_of(&item_sets, &item_tables, body);
+            let species = species_cache
+                .entry(person.animations.clone())
+                .or_insert_with(|| {
+                    assets
+                        .asset_bytes(&person.animations)
+                        .ok()
+                        .and_then(|bytes| Species::parse(&person.animations, &bytes).ok())
+                });
+            // M5.9 review fix: count the clips that RESOLVE, not the names the cell spells.
+            // The live loader's third `can_run` term is `IdlePools::run.len()`, and
+            // `level::scene::resolve_clip_pool` silently drops (diagnosed, not fatal) every name
+            // whose `.SKEL` does not read or parse -- so counting names here was measuring a
+            // different predicate from the one the game runs, and would have missed a cell that
+            // names only clips the tree never shipped. Same `clip_logical_path` prefix, same
+            // `Skel::parse`, same nine-LOADED-clips bound (`MAX_CLIPS_PER_CELL`).
+            let run_clips = species.as_ref().map_or(0, |species| {
+                resolved_clip_count(
+                    &assets,
+                    species.clips(SpeciesStance::SimpleStand, class, Action::Run),
+                    &mut clip_cache,
+                )
+            });
+            let wears_scuba = movepoints::wears_scuba(body, &item_tables, &item_sets);
+
+            if wears_scuba {
+                // Recorded finding (M5.8 mutation testing): on the shipped corpus the scuba term is
+                // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`, and
+                // `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
+                // clip-count term already refuses it. Deleting `!wears_scuba` from `can_run` changes
+                // no verdict anywhere in this corpus; only `movepoints`' own unit tests catch it.
+                // Asserted rather than merely noted, so a future data/species change that makes the
+                // two terms diverge shows up HERE as a failure that has to be re-measured.
+                assert_eq!(
+                    run_clips, 0,
+                    "{level}: {:?} wears scuba AND has run clips -- the two veto terms have stopped \
+                     coinciding on shipped data, which is a finding worth re-measuring",
+                    body.person
+                );
+            }
+            if movepoints::can_run(wears_scuba, class, run_clips) {
+                can_run += 1;
+                continue;
+            }
+            // Reason breakdown, in `sub_514A70`'s own test order -- a body can trip more than one.
+            if wears_scuba {
+                scuba += 1;
+            } else if matches!(class, WeaponClass::Autocannon | WeaponClass::Rocket) {
+                heavy_class += 1;
+            } else {
+                no_run_clip += 1;
+            }
+            *vetoed_species
+                .entry(format!("{}/{class:?}", person.animations))
+                .or_default() += 1;
+        }
+    }
+
+    eprintln!(
+        "can_run over {total} placed Section::People bodies ({} maps, both spawn passes): \
+         may run {can_run}, vetoed by scuba {scuba}, by autocannon/rocket {heavy_class}, \
+         by a blank Run cell {no_run_clip}; vetoed species/class: {vetoed_species:?}",
+        levels.len()
+    );
+
+    assert_eq!(
+        total, 735,
+        "same body population the weight gate above counts"
+    );
+    assert_eq!(can_run + scuba + heavy_class + no_run_clip, total);
+    // Measured by this test, not predicted. `scuba` is the `armor_5` (= `armor (mars_dril_m2)`,
+    // `suit = scuba`) rows on `crossroad`/`energy`, every one of them a `spacemarine` -- whose
+    // species `space.txt` has no `Simple Stand` Run clips either, so both halves fire and the scuba
+    // half is the one reported, because `sub_514A70` tests it first.
+    assert_eq!(scuba, 6);
+    assert_eq!(heavy_class, 30);
+    assert_eq!(no_run_clip, 17);
+    assert_eq!(can_run, 682);
+    // The one shipped body where the CLASS term is doing work the clip-count term cannot:
+    // `big_rat.txt`'s `Simple Stand`/`Autocannon`/`Run` cell is FILLED, so only `sub_514A70`'s own
+    // `weapon[+180] == 4` keeps this port agreeing with the original here. Drop the class term from
+    // `can_run` and this entry disappears while every other count survives.
+    assert_eq!(
+        vetoed_species
+            .get("scripts/species/big_rat.txt/Autocannon")
+            .copied(),
+        Some(1),
+        "police_dept's `bik14` (an autocannon-carrying big_rat) must be vetoed by the CLASS term"
+    );
+    // ...and the mirror image: nothing shipped hits the two species whose `Cannon` column has a
+    // `Walk` clip but no `Run` one, which is the one place this port's clip-count term REFUSES a
+    // body the original would have let run (`movepoints::can_run`'s own doc).
+    for species in ["armyuser.txt", "newarmyuser.txt"] {
+        assert_eq!(
+            vetoed_species
+                .get(&format!("scripts/species/{species}/Cannon"))
+                .copied(),
+            None,
+            "no shipped body reaches the {species} Cannon divergence"
+        );
+    }
+}
+
+/// How many of `references`' clip names actually RESOLVE to a parseable `.SKEL` -- the same count
+/// `level::scene::resolve_clip_pool` arrives at for the same cell, reproduced here (an integration
+/// test binary cannot reach that private function) so this file's `can_run` gate runs the same
+/// third term the live loader does. `MAX_CLIPS_PER_CELL` (9 LOADED clips) is reproduced too: the
+/// original's own tokenizer loop stops there.
+fn resolved_clip_count(
+    assets: &Assets,
+    references: &[String],
+    cache: &mut BTreeMap<String, bool>,
+) -> usize {
+    const MAX_CLIPS_PER_CELL: usize = 9;
+    let mut resolved = 0usize;
+    for reference in references {
+        if resolved == MAX_CLIPS_PER_CELL {
+            break;
+        }
+        let logical = clip_logical_path(reference);
+        let loads = *cache.entry(logical.to_lowercase()).or_insert_with(|| {
+            assets
+                .asset_bytes(&logical)
+                .ok()
+                .is_some_and(|bytes| Skel::parse(&logical, &bytes).is_ok())
+        });
+        if loads {
+            resolved += 1;
+        }
+    }
+    resolved
 }
 
 const SHIPPED_LEVELS: usize = 31;

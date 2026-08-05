@@ -147,6 +147,7 @@
 //! check too (module doc above), so this is not a further simplification beyond what the original
 //! itself does.
 
+use super::facing;
 use super::grid::EDGES;
 use super::hex::{self, SealedGrid};
 use super::people::PeopleTables;
@@ -200,11 +201,12 @@ pub fn sample_points(position: [f32; 3], crouching: bool) -> [[f32; 3]; 2] {
 pub struct Spectator {
     /// World X/Y only -- see the module doc's "Everything here is 2D" note.
     eye_xy: [f32; 2],
-    /// `cos(facing_radians)` in THIS crate's own facing convention -- `sub_5800B0`'s own
-    /// precomputed facing cache, adapted to this port's axis convention; see [`Self::new`]'s own
-    /// doc for why this is not the disassembly's literal `cos(facing - pi/2)`.
+    /// `cos(facing_radians - pi/2)` -- `sub_5800B0`'s own precomputed facing cache (`+0x2C`),
+    /// reproduced literally. The `-pi/2` is not an adjustment this module invents: it is how the
+    /// stored facing scalar is turned into a direction everywhere, see
+    /// [`crate::logic::facing`]/[`Self::new`].
     ca: f32,
-    /// `sin(facing_radians)`, same cache and same adaptation.
+    /// `sin(facing_radians - pi/2)`, the same cache's `+0x30`.
     sa: f32,
     radius: f32,
     radius_sq: f32,
@@ -217,30 +219,22 @@ impl Spectator {
     /// Builds a spectator from raw `people.txt`/`tech.txt`-shaped numbers: `sight_radius` in world
     /// units (== hexes, see the module doc), `sight_angle_degrees_full` the FULL cone width in
     /// degrees (never a half-angle -- see the module doc's "Units" section for the disassembled
-    /// evidence), `facing_radians` in [`super::movement`]'s own `atan2` convention (`0` = `+X`,
-    /// increasing toward `+Y`), and the hardcoded `inner_radius` the caller's spectator KIND uses
-    /// ([`PERSON_INNER_RADIUS`]/[`TECH_INNER_RADIUS`] -- an optics-item override is not modeled, see
-    /// the module doc). `radius` is pulled up to `inner_radius` when the hardcoded constant is
-    /// larger, matching `sub_5800B0`'s own caller (module doc).
+    /// evidence), `facing_radians` the body's STORED facing in the one convention this port has
+    /// ([`crate::logic::facing`]: `heading + pi/2`, `0` looks along `-Y`), and the hardcoded
+    /// `inner_radius` the caller's spectator KIND uses ([`PERSON_INNER_RADIUS`]/
+    /// [`TECH_INNER_RADIUS`] -- an optics-item override is not modeled, see the module doc).
+    /// `radius` is pulled up to `inner_radius` when the hardcoded constant is larger, matching
+    /// `sub_5800B0`'s own caller (module doc).
     ///
-    /// **A deliberate deviation from the literal `ca = cos(facing - pi/2)` / `sa = sin(facing -
-    /// pi/2)` the disassembly shows.** That `-pi/2` rotates the ORIGINAL's own raw internal facing
-    /// scalar (a clock-face/compass-style bearing where `0` means `+Y`, increasing CLOCKWISE toward
-    /// `+X`) into an ordinary XY forward vector -- but this crate settled on its OWN facing
-    /// convention back in M5.5b ([`super::movement`]'s own module doc: `atan2`, `0` = `+X`,
-    /// increasing counter-clockwise toward `+Y`), and every existing caller in this crate already
-    /// feeds a body's `facing_degrees.to_radians()` straight into that convention with no further
-    /// remap (`level::scene::GameScene::start_move_to_cursor`'s own `start_facing`). Re-deriving the
-    /// original's `-pi/2` shift on top of an ALREADY-remapped angle would rotate every spectator's
-    /// forward direction 90 degrees off from where this crate's own movement/rendering code says the
-    /// body is actually looking. So [`Self::new`] computes the forward vector directly as
-    /// `(cos(facing_radians), sin(facing_radians))` -- no extra rotation -- which is what makes
-    /// `facing_radians` here consistent with every other `facing`-shaped value this crate already
-    /// hands around. The cone WIDTH (`cos(fov/2)`) and every range check are axis-convention-
-    /// independent and are reproduced exactly as disassembled either way; only the axis this port's
-    /// own "facing" already points along changes. See
-    /// `tests::full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis` -- the test this
-    /// choice was found and pinned against.
+    /// The forward vector is `sub_5800B0`'s own literal `(cos(facing - pi/2), sin(facing - pi/2))`,
+    /// obtained here from [`facing::forward`] rather than open-coded -- that `-pi/2` is the whole
+    /// definition of what a stored facing IS, not a per-consumer adjustment. (M5.6 shipped this
+    /// without the shift, to line the cone up with bodies that were themselves being rotated
+    /// wrongly; `docs/bugs/2026-08-04-walking-sideways.md` is what that cost. The rule this file
+    /// now follows: a consumer never compensates, it asks [`crate::logic::facing`].) The cone WIDTH
+    /// (`cos(fov/2)`) and every range check are axis-convention-independent and were always
+    /// reproduced exactly as disassembled -- see
+    /// `tests::full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`.
     #[must_use]
     pub fn new(
         eye_xy: [f32; 2],
@@ -251,10 +245,11 @@ impl Spectator {
     ) -> Self {
         let radius = sight_radius.max(inner_radius);
         let half_fov = sight_angle_degrees_full.to_radians() * 0.5;
+        let forward = facing::forward(facing_radians);
         Spectator {
             eye_xy,
-            ca: facing_radians.cos(),
-            sa: facing_radians.sin(),
+            ca: forward.x,
+            sa: forward.y,
             radius,
             radius_sq: radius * radius,
             inner_radius,
@@ -584,11 +579,16 @@ mod tests {
     // Spectator::point_in_cone -- geometry only, no grid needed
     // -----------------------------------------------------------------------------------------
 
+    /// Every spectator below is built with a STORED facing (`crate::logic::facing`'s invariant),
+    /// so "looking along `+X`" is `pi/2`, not `0` -- this names it once instead of spelling
+    /// `FRAC_PI_2` at each call site with a comment explaining it again.
+    const LOOKING_ALONG_PLUS_X: f32 = std::f32::consts::FRAC_PI_2;
+
     #[test]
     fn a_point_inside_inner_radius_is_visible_regardless_of_angle() {
-        // facing +X (0 rad); inner_radius 3.0; a point DIRECTLY BEHIND the spectator (-2, 0) is
-        // still inside inner_radius -- the cone must not even be checked.
-        let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 10.0, 3.0);
+        // inner_radius 3.0; a point DIRECTLY BEHIND the spectator (-2, 0) is still inside
+        // inner_radius -- the cone must not even be checked.
+        let spectator = Spectator::new([0.0, 0.0], LOOKING_ALONG_PLUS_X, 20.0, 10.0, 3.0);
         assert!(spectator.point_in_cone([-2.0, 0.0]));
     }
 
@@ -613,9 +613,10 @@ mod tests {
     fn full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis() {
         // The mutation this catches: treating the shipped `sight_angle` as a HALF angle (60 deg)
         // instead of the full cone (120 deg, i.e. 60 deg either side of facing) would make 55
-        // degrees off-axis invisible too. facing +X; both test points are well outside
-        // inner_radius so the cone genuinely gets checked.
-        let spectator = Spectator::for_person([0.0, 0.0], 0.0, 20.0, 120.0);
+        // degrees off-axis invisible too. Both test points are well outside inner_radius so the
+        // cone genuinely gets checked, and both are measured off `+X` -- which is what
+        // `LOOKING_ALONG_PLUS_X` makes this spectator's own axis.
+        let spectator = Spectator::for_person([0.0, 0.0], LOOKING_ALONG_PLUS_X, 20.0, 120.0);
         let at_55 = [
             55.0f32.to_radians().cos() * 10.0,
             55.0f32.to_radians().sin() * 10.0,
@@ -632,6 +633,42 @@ mod tests {
             !spectator.point_in_cone(at_65),
             "65 degrees off-axis must be outside a 120-degree full cone"
         );
+    }
+
+    /// **The regression test for the M5.6 compensation** that
+    /// `docs/bugs/2026-08-04-walking-sideways.md` traced the defect to: a spectator must see along
+    /// the direction the body it belongs to is WALKING. The facing here is built exactly the way
+    /// `logic::movement` builds one ([`facing::facing_from_heading`]), and the cone is narrow
+    /// enough (`40 deg` full, `20` either side) that a quarter turn either way is decisively
+    /// outside it -- so a cone that dropped, doubled or flipped the sign of `sub_5800B0`'s own
+    /// `-pi/2` fails on every one of these headings instead of passing by symmetry on some.
+    #[test]
+    fn the_cone_looks_along_the_direction_its_own_facing_came_from() {
+        let diagonal = glam::Vec2::new(1.0, 2.0).normalize();
+        for heading in [
+            glam::Vec2::new(1.0, 0.0),
+            glam::Vec2::new(0.0, 1.0),
+            glam::Vec2::new(-1.0, 0.0),
+            glam::Vec2::new(0.0, -1.0),
+            diagonal,
+        ] {
+            let stored = facing::facing_from_heading(heading);
+            let spectator = Spectator::new([0.0, 0.0], stored, 20.0, 40.0, 3.0);
+            let ahead = heading * 10.0;
+            let left = glam::Vec2::new(-heading.y, heading.x) * 10.0;
+            let right = -left;
+            let behind = -ahead;
+            assert!(
+                spectator.point_in_cone(ahead.into()),
+                "heading {heading:?}: a point straight ahead must be in the cone"
+            );
+            for (name, off_axis) in [("left", left), ("right", right), ("behind", behind)] {
+                assert!(
+                    !spectator.point_in_cone(off_axis.into()),
+                    "heading {heading:?}: the point to the {name} must be outside a 40-degree cone"
+                );
+            }
+        }
     }
 
     #[test]

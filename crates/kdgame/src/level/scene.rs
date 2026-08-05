@@ -17,6 +17,7 @@ use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
 };
+use super::skin_pass::StancePools;
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
@@ -60,7 +61,7 @@ use skin_ui::scene::{
     UiMouseButton, UiWheelDelta,
 };
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -260,6 +261,27 @@ pub struct GameScene {
     /// a future selection feature reads the same list by a different rule instead of `load_population`
     /// growing a second bespoke return field for it.
     population_placements: Vec<PopulationPlacement>,
+    /// M5.9: both stance blocks' resolved clip pools per body, parallel to
+    /// [`Self::population_placements`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
+    /// reads the entry for the stance a body just moved to and queues it for the renderer
+    /// ([`Self::pending_stance_pools`]) -- the port's `sub_449800`.
+    stance_pools: Vec<Option<BodyPools>>,
+    /// M5.9: `(placement index, that stance's pools)` waiting for the next [`Self::render`] to hand
+    /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
+    /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
+    /// [`Self::just_stopped_movement`] already uses for a one-shot action push. A `Vec` rather than
+    /// an `Option` purely because nothing structurally limits a frame to one stance change (a
+    /// future AI/script caller could do several), unlike `active_movement`, which really is one
+    /// body at a time.
+    pending_stance_pools: Vec<(usize, StancePools)>,
+    /// M5.8: the level's own `Scripts/pol/unit_inv.txt` constants, kept because a gait change has to
+    /// REPRICE a body's hex on the spot (`sub_583730`, which is `sub_57EA80`'s formula re-run) and
+    /// [`crate::logic::movepoints::mp_per_hex`] needs the file's factors to do that. The only two
+    /// inputs that formula takes are a dexterity (already on
+    /// [`crate::logic::movepoints::CharacterMovement`]) and these constants, so nothing else of the
+    /// table set this scene throws away after [`load_population`] has to be kept alive alongside it.
+    /// `None` exactly when every placement's `movement` is `None` (`PopulationAssembly::unit_inv`).
+    unit_inv: Option<unit_inv::UnitInv>,
     /// M5.3: `KeyG` toggle for the tactical hex overlay debug layers (`level/grid_pass.rs`).
     grid_overlay_visible: bool,
     /// M5.3: the overlay's four layers, cached and keyed by [`GridOverlayKey`] so a frame where
@@ -383,14 +405,29 @@ pub struct GameScene {
     /// first frame after level entry does ([`Self::begin_next_turn`]); `KeyN` ("end turn" --
     /// [`Self::on_event`]'s own doc explains why this letter) passes it from then on.
     turn: TurnManager,
-    /// M5.6: `sub_5C3800`'s still-unresolved global flag, plain TODO -- see `crate::logic::turn`'s
-    /// own module doc for exactly what it gates. `true` (matching this crate's other two callers of
-    /// the SAME unresolved flag -- [`crate::logic::path::PassField::accessible`]'s and
-    /// [`crate::logic::movepoints::route_cost`]'s own `bool` parameters, whose every current call
-    /// site likewise defaults to "normal accounting") -- nothing in this port can currently set it
-    /// any other way; kept as a real field, not a bare literal at the one call site, so a future
-    /// session that recovers the trigger has exactly one place to wire it into.
-    mp_accounting_enabled: bool,
+    /// M5.7: `sub_5C3800`'s global flag, no longer a TODO -- **combat mode**, i.e. "does the player's
+    /// side currently SEE a hostile body". `sub_5C3800` itself answers `*(dword_7112EC + 16) == 0`,
+    /// and that byte is `1` exactly while a hostile body is visible: `sub_5C3D60` recomputes
+    /// `sub_5C38F0()` ("is any hostile entity visible") and, on a change, enters
+    /// (`sub_5C39D0`) or leaves (`sub_5C3AE0`) combat. Everything that reads it reads it INVERTED --
+    /// hence the name here and on every parameter this is passed to: `true` = in combat = MP
+    /// accounting on.
+    ///
+    /// **Evidence level: Hex-Rays only.** None of `sub_5C3800`/`sub_5C3A80`/`sub_5C38F0`/`sub_5C3D60`
+    /// has been walked instruction-by-instruction, and the "hostile AND visible" reading of
+    /// `sub_576A80` is an inference from context, not a recovered signature (recon note `0x5C3800`,
+    /// status `partial`). What it gates, per that same note: MP deduction (`sub_518DF0`), the
+    /// accessibility overlay (`sub_530530`: out of combat EVERY reachable hex is in range), the
+    /// cursor's price/shortfall readout (`sub_572470`), and turn passing (`sub_557150`: out of
+    /// combat the PLAYER's turn does not pass at all).
+    ///
+    /// Derived by [`Self::recompute_combat_mode`] from this port's own vision
+    /// (`crate::logic::vision`), which really can answer "does body A see body B"; see that method
+    /// for exactly when it is recomputed and what that approximates.
+    combat_mode: bool,
+    /// M5.7 test/capture pin for [`Self::combat_mode`] -- [`Self::debug_pin_combat_mode`]'s own doc.
+    /// `None` in every ordinary session: the flag is then whatever vision says.
+    combat_mode_override: Option<bool>,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -427,11 +464,14 @@ pub struct PopulationPlacement {
     /// a per-mouse-move picker ([`crate::logic::pick::pick_ray`]) does not need `&Grid` just to
     /// build its body candidate list.
     pub position: [f32; 3],
-    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- the SAME
-    /// `placed.facing * CLOCK_HOUR_DEGREES` conversion the drawn instance carries, kept here too so
+    /// M5.5b: `PlacedCharacterInstance::facing_degrees`'s own value for this body -- copied
+    /// verbatim from [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`], the same
+    /// already-converted angle the drawn instance carries, kept here too so
     /// [`GameScene::start_move_to_cursor`] can compute a body's turn-before-walking heading
     /// ([`crate::logic::movement::MovingBody::start`]) without re-deriving it from the raw
-    /// clock-face reading a second time.
+    /// clock-face reading a second time. In the stored convention throughout
+    /// ([`crate::logic::facing`]): `RotZ(facing_degrees)` is the body's world transform, and the
+    /// direction it LOOKS is [`crate::logic::facing::forward`] of it, never the angle itself.
     pub facing_degrees: f32,
     /// [`crate::logic::spawn_runtime::PlacedCharacter::person`] -- the `sys_name` this body was
     /// created from, matching the task brief's own "show its `sys_name`" wording.
@@ -444,12 +484,31 @@ pub struct PopulationPlacement {
     /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
     /// apply to `people.txt` bodies only -- [`crate::logic::movepoints::character_movement`]'s own
     /// doc), or when `Scripts/pol/unit_inv.txt` itself failed to load (diagnosed separately, see
-    /// [`load_population`]'s own `unit_inv` handling). A LOAD-TIME SNAPSHOT, not a live per-turn
-    /// balance -- M5.5b spends this ONCE, up front, per walk (`logic::movement`'s own module doc's
-    /// "movement-point budget" section), not turn to turn; see `crate::logic::movepoints`'s own
-    /// module doc for what a live per-turn balance would still need.
+    /// [`load_population`]'s own `unit_inv` handling).
+    ///
+    /// A LOAD-TIME SNAPSHOT of this body's movement FORMULAS (per-hex price, carried weight, and
+    /// what a fresh turn WOULD hand out) -- the live, spendable balance is [`Self::current_mp`],
+    /// which is a different number the moment the body takes a step.
     pub movement: Option<crate::logic::movepoints::CharacterMovement>,
-    /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed
+    /// M5.7: this body's LIVE movement-point balance -- the `int` the original keeps in
+    /// `stats[+0x0C]` (recon note `0x518DF0`), the one number every MP consumer in this port now
+    /// reads. It falls as the body walks (`crate::logic::movepoints::spend_mp`, once per hex
+    /// entered) and is ASSIGNED -- never added to -- at the start of its side's turn
+    /// (`crate::logic::turn::begin_turn_mp_restore`, `sub_51FCC0`: the previous turn's remainder is
+    /// NOT carried over).
+    ///
+    /// `None` exactly when [`Self::movement`] is `None` (a `tech.txt` vehicle -- which has its own
+    /// separate pool at `core[+64]` in the original, not modelled here at all -- a trader, or no
+    /// `unit_inv.txt`): "this port tracks no MP for this body", which is a different statement from
+    /// `Some(0)`, "this body has spent everything it had".
+    ///
+    /// Initialised at load to [`crate::logic::movepoints::CharacterMovement::turn_start_mp`], i.e.
+    /// as if the body's turn had just begun -- the original's own `sub_530710` does exactly that for
+    /// the side that starts, and `GameScene::load` self-starts the player's turn immediately.
+    pub current_mp: Option<i32>,
+    /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed -- the `Run` row's
+    /// sibling measurement is [`Self::run_speed`], and which of the two a moving body is actually
+    /// given depends on its live [`Self::gait`]
     /// (`crate::logic::movement::walking_speed`'s own doc), measured once at load time off the
     /// FIRST clip in that pool (deterministic -- any clip in the pool is an equally valid sample,
     /// and every caller wants the SAME number for a given body regardless of which variant its idle
@@ -458,6 +517,106 @@ pub struct PopulationPlacement {
     /// `None` for), or when the resolved `Walk` pool is empty (no `*_wk_*`/`*_walk_*` clips at all
     /// for this species/class -- rare but not unheard of on the shipped corpus).
     pub walk_speed: Option<f32>,
+    /// M5.8: this body's own `SimpleStand`/`class`/**`Run`** root-motion speed, measured exactly the
+    /// way [`Self::walk_speed`] is (same [`crate::logic::movement::walking_speed`], same
+    /// first-clip-of-the-pool rule) but off the `Run` row of the species matrix. `None` whenever
+    /// that pool is empty -- which is the same condition [`Self::can_run`] is `false` for, so a body
+    /// this port ever puts into [`crate::logic::movepoints::Gait::Run`] always has a number here.
+    ///
+    /// **The original has no run-speed constant.** Running is faster purely because the `Run` clip's
+    /// own root track travels further per second than the `Walk` clip's does (measured on
+    /// `human.txt`/`Pistol`: `p_st_walk` `2.70 u/s`, `p_st_run` `5.14 u/s` at the shipped
+    /// `anispeed = 1.5`), so a port that measured only `Walk` and then ran the body at that speed
+    /// would be inventing a number the data never states. Hence two fields, not a multiplier.
+    pub run_speed: Option<f32>,
+    /// M5.8: this body's LIVE gait -- the original's `GraphHuman+44` (`1` running, `2` walking;
+    /// recon note `0x545F70`). Written ONLY through [`GameScene::set_gait`], which applies
+    /// `sub_545F70`'s veto; [`crate::logic::movepoints::Gait::Walk`] at load, exactly as the
+    /// original starts.
+    ///
+    /// It survives the end of a turn on purpose ([`crate::logic::turn::begin_turn_mp_restore`] does
+    /// not touch it): the original keeps the flag across turns and even across a save/load, where it
+    /// is re-validated through `canRun` on the way back in (`0x545F70`'s note).
+    pub gait: crate::logic::movepoints::Gait,
+    /// M5.9: this body's LIVE stance -- the original's `GraphHuman+48` (`1` crouching, `2`
+    /// standing; recon note `0x545FC0`). Written ONLY through [`GameScene::set_stance`], which
+    /// applies `sub_527F40`'s MP pre-check and `sub_514AF0`'s scuba veto and bills
+    /// `mps_for_pose_change` (`7`); [`crate::logic::movepoints::Stance::SimpleStand`] at load,
+    /// which is how a freshly constructed `GraphHuman` behaves — `sub_545720` writes a literal `0`
+    /// into `+48` and every reader tests `== 1` ([`crate::logic::movepoints::Stance`]'s own doc,
+    /// and [`crate::logic::movepoints::stance_change_cost`] for the one place that `0` is NOT
+    /// equivalent to a `2`).
+    ///
+    /// Like [`Self::gait`], it survives the end of a turn
+    /// ([`crate::logic::turn::begin_turn_mp_restore`] does not touch it) -- the original keeps both
+    /// fields across turns and writes them to the save.
+    ///
+    /// **`GuardStand` is unreachable in this port.** The original picks between the two standing
+    /// sub-modes with `sub_545FC0`'s `(*(this+13) != 2) + 1`, reading `GraphHuman+52` (alertness),
+    /// which nothing here models; every stand-up therefore lands on `SimpleStand`, the value that
+    /// expression yields for the constructor's own default. Recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    pub stance: crate::logic::movepoints::Stance,
+    /// M5.9: `sub_514AF0`'s (`canCrouch`) only input -- whether this body's `body` slot holds an
+    /// armour whose `armors.txt` `suit` column reads `scuba`
+    /// ([`crate::logic::movepoints::wears_scuba`]). Kept as its own field, rather than recomputed,
+    /// because the tables it is derived from (`item_sets.txt`, `armors.txt`) are dropped when
+    /// [`load_population`] returns -- the same reason [`Self::sight`]/[`Self::movement`] are
+    /// snapshots.
+    ///
+    /// It is ALSO one of [`Self::can_run`]'s three terms, which is why a body carrying it can have
+    /// `can_run` recomputed at a stance change without reopening any table.
+    pub wears_scuba: bool,
+    /// M5.9: [`Self::walk_speed`]'s twin, measured off the **`Sit`** block's `Walk` row instead of
+    /// the standing one -- what a CROUCHING body travels at. `None` when that cell resolves no clip
+    /// (common: whole species leave the `Sit` block blank, `civilian.txt` among them).
+    pub crouch_walk_speed: Option<f32>,
+    /// M5.9: [`Self::run_speed`]'s twin, off the `Sit` block's `Run` row. Reachable only through a
+    /// script-level `SetRun` in the original, never through its UI (`Switch2Sit` forces a walk) --
+    /// and likewise unreachable through this port's own two toggles, so this is measured for
+    /// completeness and for [`Self::can_run`]'s recomputation, not because anything walks on it
+    /// today.
+    pub crouch_run_speed: Option<f32>,
+    /// M5.9: how many `Run` clips each stance block actually RESOLVED for this body --
+    /// `[standing, crouching]`, indexed by [`Self::stance`]`.is_crouching()`. This is
+    /// [`crate::logic::movepoints::can_run`]'s third term, kept per stance so [`Self::can_run`] can
+    /// be recomputed the moment the stance changes without reopening the species file.
+    ///
+    /// **Why this had to become per-stance (M5.9 review finding).** `can_run` was resolved once, at
+    /// `SimpleStand`, and then treated as a property of the BODY -- but its clip-count term is a
+    /// property of the `(stance, class, Run)` CELL. `mortimer.txt` is the shipped counterexample,
+    /// measured: its `Simple Stand` block fills `Run` under seven of the eight weapon classes (all
+    /// but `Cannon`), while its `Sit` block fills it under `Grenade` ALONE -- so a crouched
+    /// Mortimer holding anything but a grenade may not run, even though the standing verdict for
+    /// the very same body says he may.
+    pub run_clips_by_stance: [usize; 2],
+    /// M5.8: `sub_514A70`'s verdict for this body, resolved ONCE at load from the three things it
+    /// depends on -- the armour worn in the `body` slot, the weapon class the `hands` slot put this
+    /// body in, and whether its species/class actually carries a `Run` clip
+    /// ([`crate::logic::movepoints::can_run`]'s own doc for all three).
+    ///
+    /// **M5.9: recomputed on every stance change** ([`GameScene::set_stance`]), because the third
+    /// term reads the CURRENT stance's own `Run` cell -- see [`Self::run_clips_by_stance`].
+    ///
+    /// **The original re-validates this**, because all three inputs can change: `sub_520290` re-runs
+    /// `setGait` after an equipment change, and a body already running is walked by the same veto.
+    /// This port has no live equipment changes at all (a body's `hands`/`body` cells are fixed at
+    /// spawn), so a load-time resolution is exact here rather than a snapshot that can go stale --
+    /// the moment inventory becomes mutable, this field has to be recomputed at that seam and
+    /// [`GameScene::set_gait`] re-run, which is why the veto lives in a `pub` predicate rather than
+    /// inline in the loader.
+    pub can_run: bool,
+    /// M5.8: which `species/*.txt` COLUMN this body's `hands` slot put it in
+    /// (`sub_548020` -> `crate::logic::hold::weapon_class_of`) -- resolved during the same pass that
+    /// resolves its clip pools, and kept because it is one of [`Self::can_run`]'s three inputs and
+    /// the only one that is not otherwise recoverable from this struct. Nothing else in the loaded
+    /// scene retains it: `PlacedCharacterInstance` keeps the resolved POOLS, not the column they
+    /// came from, and the spawn-time `PlacedCharacter` this was derived from is consumed by
+    /// [`load_population`].
+    ///
+    /// `None` for [`Section::Vehicles`]/[`Section::Traders`] and for any body whose species/skin
+    /// failed to resolve -- the same population every other load-time field here is `None` for.
+    pub weapon_class: Option<WeaponClass>,
     /// M5.6: `(sight_radius, sight_angle_degrees_full)` off this body's own `people.txt`/`tech.txt`
     /// row -- a load-time snapshot of exactly the two columns
     /// [`crate::logic::vision::Spectator::new`] needs, kept here (rather than storing a whole
@@ -469,20 +628,95 @@ pub struct PopulationPlacement {
     pub sight: Option<(f32, f32)>,
 }
 
+impl PopulationPlacement {
+    /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
+    /// now -- picked by BOTH live posture axes, `(stance, gait)`, out of the four measurements this
+    /// struct carries. There is no speed constant and no run/crouch multiplier anywhere in the
+    /// original: `sub_44E1C0` derives every speed from the clip that is playing, so the port
+    /// measures each of the four cells' first clip and reads the right one here
+    /// ([`Self::run_speed`]'s own doc).
+    ///
+    /// The within-stance `run -> walk` fallback is belt-and-braces, not a reachable path: a body is
+    /// only ever put into [`crate::logic::movepoints::Gait::Run`] when its CURRENT stance's `Run`
+    /// cell resolved a clip ([`Self::can_run`], recomputed per stance), which is the same condition
+    /// the matching speed being `Some` is derived from.
+    ///
+    /// # The crouch -> stand fallback IS reachable, and exists so crouching cannot immobilise a body
+    ///
+    /// A shipped species may leave its whole `Sit` block blank, or leave just the ONE
+    /// `Sit`/`<class>`/`Walk` cell a given body sits in blank, in which case
+    /// [`Self::crouch_walk_speed`] is `None` and this method used to return `None` outright — and
+    /// [`GameScene::start_move_to_cursor`] refuses to route a body it has no speed for. **Crouching
+    /// would then freeze the body where it stands**, which the original never does: the crouch path
+    /// never looks at a clip at all (`crate::logic::movepoints::can_crouch`'s own doc), movement
+    /// while crouched is allowed with no separate gate anywhere (recon note `0x527930`), and this
+    /// port already states in two places that a blank `Sit` block is a RENDER fallback and never a
+    /// tactical veto ([`resolve_stance_pools`]'s doc). Falling back to the STANDING cell's measured
+    /// speed keeps that promise: the body crouches, pays its 7 MP, pays the doubled per-hex price,
+    /// and still walks — at its standing rate.
+    ///
+    /// Measured over all 32 shipped maps: **31 of the 718 routable placed `Section::People` bodies
+    /// take this fallback** — 25 `prostitute.txt`/`Freehands` and 6 `space.txt`/`Cannon`, spread
+    /// over 11 maps (`redhot` alone has 11). The residual divergence is cosmetic and recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`: those bodies play a standing IDLE while they travel, because
+    /// `SkinPass`'s own empty-pool fallback resolves an empty `Walk` pool to `Stay`.
+    #[must_use]
+    pub fn move_speed(&self) -> Option<f32> {
+        let (walk, run) = if self.stance.is_crouching() {
+            (
+                self.crouch_walk_speed.or(self.walk_speed),
+                self.crouch_run_speed.or(self.run_speed),
+            )
+        } else {
+            (self.walk_speed, self.run_speed)
+        };
+        match self.gait {
+            movepoints::Gait::Run => run.or(walk),
+            movepoints::Gait::Walk => walk,
+        }
+    }
+
+    /// M5.9: `sub_514AF0` (`canCrouch`) for this body -- the scuba check and nothing else
+    /// ([`crate::logic::movepoints::can_crouch`]'s own doc on why it is not `can_run` with terms
+    /// switched off). This is the `enabled` state of the original's own `game.button.sit`.
+    #[must_use]
+    pub fn can_crouch(&self) -> bool {
+        movepoints::can_crouch(self.wears_scuba)
+    }
+
+    /// M5.9: [`crate::logic::movepoints::can_run`] re-evaluated for `stance` -- the SAME three
+    /// terms as at load, with the clip-count one read out of [`Self::run_clips_by_stance`] for the
+    /// stance in question rather than for the one this body happens to be in.
+    /// [`GameScene::set_stance`] writes the result into [`Self::can_run`].
+    #[must_use]
+    fn can_run_in(&self, stance: movepoints::Stance) -> bool {
+        let run_clips = self.run_clips_by_stance[usize::from(stance.is_crouching())];
+        // `weapon_class` is `None` only for a body this port resolved no species/skin for at all,
+        // which is also a body whose `run_clips_by_stance` is `[0, 0]` -- so the verdict is `false`
+        // either way and the fallback never decides anything on its own.
+        let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);
+        movepoints::can_run(self.wears_scuba, class, run_clips)
+    }
+}
+
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
 /// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
 /// one of these inputs actually changes, not on every render call while the overlay is visible.
 /// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
 /// cursor-driven route target this way.
 ///
-/// **No separate `limit` field for M5.5a's real move budget.** `MP` is not yet a LIVE, spendable
-/// balance in this port (`crate::logic::movepoints`'s own module doc: no hex has been walked yet,
-/// no MP has been spent) -- [`GameScene::overlay_anchor_movement`]'s
-/// [`crate::logic::movepoints::CharacterMovement::turn_start_mp`]/`mp_per_hex` are themselves
-/// already a pure function of [`GameScene::overlay_anchor_hex`] alone (computed once, at level
-/// load, in [`PopulationPlacement::movement`]), so `anchor` already invalidates the budget whenever
-/// it could change. A `limit` field becomes necessary again the moment M5.5b starts spending MP
-/// turn to turn -- flagged here so that connection is not rediscovered from scratch.
+/// **Still no `limit` field, even though MP became a live balance in M5.7.** An earlier revision of
+/// this doc justified the omission with "`MP` is not yet a LIVE, spendable balance in this port",
+/// which stopped being true the moment [`PopulationPlacement::current_mp`] started being deducted
+/// (M5.7) and repriced (M5.8/M5.9). The budget is now a live number that the anchor alone does NOT
+/// determine, and keying this struct on it was measured to be the wrong fix: the flood is `O(grid)`
+/// and re-running it whenever the balance ticks cost 87.2 ms against 15.1 ms on `radar`. Every
+/// producer of a budget change therefore drops the cache EXPLICITLY instead --
+/// [`GameScene::invalidate_move_range`] from [`GameScene::set_gait`]/[`GameScene::set_stance`], and
+/// the matching pair of lines on the walk/turn-boundary paths. Adding a `limit` field here would
+/// re-introduce that cost, not fix a staleness bug; the invariant to keep is "every write to a
+/// balance or a per-hex price is followed by an explicit drop", which
+/// `tests/logic_stance.rs::crouching_shrinks_the_highlighted_move_range` pins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GridOverlayKey {
     /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
@@ -524,15 +758,20 @@ struct AnchoredOverlay {
     /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
     /// shape for a value this cheap to keep alongside these two.
     joint: Vec<[f32; 3]>,
-    /// M5.5a: [`Self::anchor`]'s own [`PopulationPlacement::movement`], resolved ONCE alongside
-    /// `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already built for
-    /// `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
+    /// M5.5a: which [`GameScene::population_placements`] entry occupies [`Self::anchor`], resolved
+    /// ONCE alongside `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already
+    /// built for `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
     /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
     /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
     /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
     /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
     /// its way to avoid the equivalent double-allocation for `front` itself.
-    anchor_movement: Option<crate::logic::movepoints::CharacterMovement>,
+    ///
+    /// M5.7 keeps the INDEX rather than a clone of the body's `movement` snapshot: MP is a live
+    /// balance now ([`PopulationPlacement::current_mp`]), and a clone taken at cache-fill time would
+    /// be exactly the stale-snapshot bug this milestone exists to remove. Reading through the index
+    /// costs one bounds-checked `Vec` index and can never disagree with the body itself.
+    anchor_index: Option<usize>,
 }
 
 /// M5.3: a fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
@@ -931,6 +1170,10 @@ impl GameScene {
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
         let mut population_placements = Vec::new();
+        let mut stance_pools = Vec::new();
+        // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
+        // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
+        let mut unit_inv = None;
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -945,6 +1188,8 @@ impl GameScene {
             character_summary = population.summary;
             squad = population.squad;
             population_placements = population.placements;
+            stance_pools = population.stance_pools;
+            unit_inv = population.unit_inv;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -1044,6 +1289,9 @@ impl GameScene {
             grid_diagnostic,
             squad,
             population_placements,
+            stance_pools,
+            pending_stance_pools: Vec::new(),
+            unit_inv,
             grid_overlay_visible: false,
             grid_overlay: None,
             grid_overlay_dirty: true,
@@ -1071,7 +1319,11 @@ impl GameScene {
             active_movement: None,
             just_stopped_movement: None,
             turn: TurnManager::new(),
-            mp_accounting_enabled: true,
+            // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
+            // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
+            // (`+16 = 1`) and lets the first visibility recompute settle it.
+            combat_mode: true,
+            combat_mode_override: None,
         };
         // M5.6: the original's own first frame after level entry self-starts side 0's ([`turn::
         // Side::Player`]) turn unconditionally (`crate::logic::turn`'s own module doc) -- this port
@@ -1441,17 +1693,63 @@ impl GameScene {
     /// this path).
     #[must_use]
     fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
+        let index = self.overlay_anchor_index()?;
+        self.population_placements
+            .get(index)
+            .and_then(|placement| placement.movement.as_ref())
+    }
+
+    /// M5.7: which [`Self::population_placements`] entry the overlay anchor's hex holds -- the one
+    /// lookup [`Self::overlay_anchor_movement`] and the live-MP readers below share, with the same
+    /// cache fast path / [`Self::occupancy_by_hex`] slow path split that method's own doc describes.
+    #[must_use]
+    fn overlay_anchor_index(&self) -> Option<usize> {
         let hex = self.overlay_anchor_hex()?;
         if let Some(anchored) = self.anchored_overlay.as_ref() {
             if anchored.anchor == hex {
-                return anchored.anchor_movement.as_ref();
+                return anchored.anchor_index;
             }
         }
         let occupancy = self.occupancy_by_hex();
         let index = occupancy.get(hex).copied().flatten()?;
+        usize::try_from(index).ok()
+    }
+
+    /// M5.7: the overlay anchor's own LIVE movement-point balance
+    /// ([`PopulationPlacement::current_mp`]) -- what every MP consumer in this scene now prices
+    /// against, instead of the body's turn-start snapshot.
+    #[must_use]
+    fn overlay_anchor_current_mp(&self) -> Option<i32> {
         self.population_placements
-            .get(index as usize)
-            .and_then(|placement| placement.movement.as_ref())
+            .get(self.overlay_anchor_index()?)
+            .and_then(|placement| placement.current_mp)
+    }
+
+    /// M5.7: the move-range budget, IN HEXES, of whoever stands on the overlay anchor --
+    /// `sub_581A90`'s own `MP / mp_per_hex` over the LIVE balance
+    /// ([`crate::logic::movepoints::hex_budget`], which also answers `0` for an overloaded body).
+    ///
+    /// **The combat check comes FIRST, before anything about the anchor is looked at.** This is
+    /// `sub_530530`'s own short-circuit (`sub_5C3800() || cost <= budget + 1`, disassembled at
+    /// `0x530550`): out of combat every reachable hex is accessible, whatever body the overlay is
+    /// anchored on and whether or not this port could compute a real budget for it. An earlier
+    /// revision asked for the movement snapshot first, so out of combat a body WITH a snapshot got
+    /// `u32::MAX` while a vehicle/trader without one got the 6-hex debug fallback -- two rules where
+    /// the original has one. [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] is now what it says it is: a
+    /// fallback for "no real number can be had", reachable only in combat.
+    #[must_use]
+    fn overlay_anchor_budget_hexes(&self) -> u32 {
+        if !self.combat_mode {
+            return u32::MAX;
+        }
+        let Some(movement) = self.overlay_anchor_movement() else {
+            return GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES;
+        };
+        movepoints::hex_budget(
+            self.overlay_anchor_current_mp().unwrap_or(0),
+            movement.mp_per_hex,
+            movement.overloaded,
+        )
     }
 
     /// The currently [`Self::selected`] body's hex, or `None` when nothing is selected (or the
@@ -1580,6 +1878,49 @@ impl GameScene {
     /// M5.4: both wave-search queries pass [`Self::occupancy_by_hex`] as `occupant` (task brief
     /// requirement 6) instead of M5.3's `|_| None` -- a placed body genuinely blocks the flood now,
     /// so `front`/`path` route around occupied hexes rather than through them.
+    ///
+    /// # When `front` is rebuilt -- and why NOT while a body is walking
+    ///
+    /// The move-range highlight is layer `1` of the original's own grid-overlay renderer
+    /// (`sub_5478C0(1, …)`), and exactly two functions ever publish that layer:
+    ///
+    /// * `sub_527060(entity)` -- floods from `entity` (`sub_55C270(…, 0, 3)`) and republishes layer
+    ///   `1` (the `push 1` at `0x5270ee`, read off the bytes -- Hex-Rays misattributes that push to
+    ///   `sub_546870`, which takes no arguments at all; `crate::logic::path::PassField::border`'s
+    ///   own doc has the artefact written out). Its callers are `sub_572720`/`sub_572760`
+    ///   (selection) and `sub_5731D0`/`sub_573240`/`sub_5732F0`
+    ///   (`Switch2Run`/`Switch2Sit`/`Switch2Stand`, which reprice the hex).
+    /// * `sub_5C1E80` -- called from ONE place, `sub_5C27D0`, and only on the branch that has just
+    ///   unlinked a FINISHED activity and found the activity list empty
+    ///   (`if (**this == *this) sub_5C1E80();`).
+    ///
+    /// So the original rebuilds the highlight on selection, on a gait/stance change, and when the
+    /// activity queue DRAINS -- i.e. once the walk is over, from the hex the body actually ended on.
+    /// It does not rebuild it per hex entered: what shrinks visibly during a walk is layer `0`, the
+    /// PATH line, which `PathShowDrv` (`sub_5C0300`) pops one point off per step. This port matches
+    /// that: the cache is keyed on the anchor hex, and the three events above drop it explicitly
+    /// (`Self::try_select` via the anchor changing, `Self::set_gait`,
+    /// `Self::advance_active_movement` on arrival), plus one the original has no counterpart for --
+    /// [`Self::refresh_combat_mode`] flipping, since this port's own out-of-combat range is
+    /// unbounded. `tests/logic_movement.rs`'s
+    /// `the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking` pins the "not per hex
+    /// entered" half of this against a real map, and fails if the cache is treated as always stale.
+    ///
+    /// **Evidence level.** "Exactly two functions publish layer `1`" is MEASURED, not inferred: the
+    /// slot is `sub_5478C0`'s own first stack argument, and all six of its call sites in the image
+    /// were disassembled and read (`push <slot>` immediately before the `call sub_546870` whose
+    /// return becomes `ecx`):
+    ///
+    /// ```text
+    /// sub_5C0190  slot 0 (path)     sub_527060  slot 1 (FRONT)
+    /// sub_5C0300  slot 0 (path)     sub_5C1E80  slot 1 (FRONT)
+    /// sub_526E50  slot 2 (joint)    sub_526FB0  slot 3 (land)
+    /// ```
+    ///
+    /// -- which also confirms `PathShowDrv` (`sub_5C0300`) touches layer `0` and never `1`, and
+    /// independently corroborates `grid_pass`'s own `SLOT_PATH`/`SLOT_FRONT`/`SLOT_JOINT`/
+    /// `SLOT_LAND` numbering. Everything else named here -- WHO calls `sub_527060`, `sub_5C27D0`'s
+    /// drained-queue branch, what `PathShowDrv` pops per step -- is still **Hex-Rays only**.
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
         let Some(grid) = self.grid.as_ref() else {
@@ -1595,42 +1936,58 @@ impl GameScene {
             };
         };
 
-        if self.anchored_overlay.as_ref().map(|cached| cached.anchor) != Some(anchor_hex) {
+        // The cache is stale when the anchor MOVED, and otherwise only when something explicitly
+        // drops it -- see this method's own doc for the exact set of events the ORIGINAL rebuilds
+        // the highlight on, and which `self.anchored_overlay = None` reproduces each. It is
+        // deliberately NOT keyed on the live budget: an M5.7 revision was, which re-ran the whole
+        // `PassField::compute` flood on every hex a body walked over AND drew each of those floods
+        // from the body's STALE hex, since `placement.hex` is only written on arrival. Measured on
+        // `radar`, one 643-tick walk with this method called per tick: 87.2 ms keyed on the budget
+        // against 15.1 ms keyed on the anchor alone.
+        let stale = match self.anchored_overlay.as_ref() {
+            None => true,
+            Some(cached) => cached.anchor != anchor_hex,
+        };
+        if stale {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
-            // M5.5a: whichever body occupies the anchor hex's own movement snapshot, resolved ONCE
-            // here (reusing `occupancy`, already built above for `occupant_lookup`) and cached
-            // verbatim on `AnchoredOverlay` -- both the real `MP / mp_per_hex` budget below AND
-            // `Self::overlay_anchor_movement`'s fast path (`AnchoredOverlay::anchor_movement`'s own
-            // doc) read this SAME resolution, so a cache-miss pays for exactly one
-            // `occupancy_by_hex` allocation, not two or three.
-            let anchor_movement = occupancy
+            // M5.5a: which body occupies the anchor hex, resolved ONCE here (reusing `occupancy`,
+            // already built above for `occupant_lookup`) and cached on `AnchoredOverlay` -- both the
+            // real `MP / mp_per_hex` budget below AND `Self::overlay_anchor_movement`'s fast path
+            // (`AnchoredOverlay::anchor_index`'s own doc) read this SAME resolution, so a cache-miss
+            // pays for exactly one `occupancy_by_hex` allocation, not two or three.
+            let anchor_index = occupancy
                 .get(anchor_hex)
                 .copied()
                 .flatten()
-                .and_then(|index| self.population_placements.get(index as usize))
-                .and_then(|placement| placement.movement.clone());
-            // The real `MP / mp_per_hex` budget (`movepoints::hex_budget`), falling back to the old
-            // fixed placeholder (`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`'s own doc) when there is no
-            // movement snapshot at all -- no `unit_inv.txt`, or the anchor is a `tech.txt`/trader
-            // body M5.5a's movement formula does not cover.
-            let budget_hexes = anchor_movement
+                .and_then(|index| usize::try_from(index).ok())
+                .filter(|&index| index < self.population_placements.len());
+            self.anchored_overlay = Some(AnchoredOverlay {
+                anchor: anchor_hex,
+                field,
+                front: Vec::new(),
+                joint: Vec::new(),
+                anchor_index,
+            });
+            // Read AFTER the (index-carrying) cache entry is in place, so the fast path answers it.
+            let budget_hexes = self.overlay_anchor_budget_hexes();
+            let front = self
+                .anchored_overlay
                 .as_ref()
-                .map(|movement| movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex))
-                .unwrap_or(GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES);
-            let front = field
-                .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                .map(|anchored| {
+                    anchored
+                        .field
+                        .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                })
+                .unwrap_or_default()
                 .into_iter()
                 .map(|index| grid.hexes[index].center)
                 .collect();
             let joint = Self::joint_hexes(grid);
-            self.anchored_overlay = Some(AnchoredOverlay {
-                anchor: anchor_hex,
-                field,
-                front,
-                joint,
-                anchor_movement,
-            });
+            if let Some(anchored) = self.anchored_overlay.as_mut() {
+                anchored.front = front;
+                anchored.joint = joint;
+            }
         }
         // `unwrap`-free by construction: the branch above just set it whenever it was missing or
         // stale, so this is always `Some` here.
@@ -1676,22 +2033,21 @@ impl GameScene {
     /// and the CACHED [`PassField`]'s hop count to [`Self::cursor_target_hex`] (the same field
     /// [`Self::grid_overlay_layers`] itself descends for `path` -- this does not recompute it).
     ///
-    /// `current_mp` is [`crate::logic::movepoints::CharacterMovement::turn_start_mp`] itself, not a
-    /// live remaining balance: this port does not yet spend MP as a body walks (M5.5b), so "how
-    /// much MP is left" and "how much MP did this turn start with" are the same question today --
-    /// see `crate::logic::movepoints`'s own module doc.
+    /// M5.7: `current_mp` is the anchor's LIVE balance
+    /// ([`PopulationPlacement::current_mp`]), not its turn-start snapshot -- the red SHORTFALL the
+    /// player sees (`sub_572470`'s own negative number) has to grow as the body spends its points,
+    /// or a route the body can no longer afford still prices as affordable.
     ///
     /// `None` when there is no overlay anchor at all, the anchor body has no movement snapshot
     /// (`Self::overlay_anchor_movement`'s own doc), [`Self::grid_overlay_layers`] has not been
     /// called yet this anchor (no [`Self::anchored_overlay`] to read a hop count off), or the
     /// cursor is not currently over a hex this field can reach at all.
     ///
-    /// **MP accounting is passed as `true` unconditionally** -- `sub_5C3800`'s own toggle is not
-    /// recovered (`logic::movepoints::route_cost`'s own doc); this is this port's own default,
-    /// same as [`crate::logic::path::PassField::accessible`]'s `global` parameter's own convention
-    /// for the same unresolved flag family.
+    /// MP accounting is [`Self::combat_mode`] -- out of combat `sub_572470` shows the full price and
+    /// never computes a shortfall at all (that field's own doc).
     #[must_use]
     pub fn cursor_route_cost(&self) -> Option<i32> {
+        let current_mp = self.overlay_anchor_current_mp().unwrap_or(0);
         let movement = self.overlay_anchor_movement()?;
         let anchored = self.anchored_overlay.as_ref()?;
         let target = self
@@ -1701,8 +2057,8 @@ impl GameScene {
         Some(movepoints::route_cost(
             hexes,
             movement.mp_per_hex,
-            movement.turn_start_mp,
-            true,
+            current_mp,
+            self.combat_mode,
             movement.overloaded,
         ))
     }
@@ -1874,7 +2230,9 @@ impl GameScene {
     /// unreachable from it, the selected body carries no [`PopulationPlacement::movement`]/
     /// [`PopulationPlacement::walk_speed`] snapshot (a vehicle/trader, `unit_inv.txt` unavailable,
     /// or a species with no measurable `Walk` clip), or the affordable budget
-    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes.
+    /// ([`crate::logic::movepoints::hex_budget`]) is zero hexes -- too few MP for one hex, or an
+    /// overloaded body, both of which `sub_5BB8B0`'s first-step gate refuses outright, in or out of
+    /// combat ([`crate::logic::movement::MovingBody::start`]'s own doc).
     ///
     /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
     /// port has no move queue (that struct's own doc).
@@ -1903,11 +2261,15 @@ impl GameScene {
             );
             return;
         };
-        let Some(speed) = placement.walk_speed else {
+        // M5.8/M5.9: the speed of the clip this body is about to ACTUALLY play, picked by BOTH
+        // live posture axes -- `PopulationPlacement::move_speed`'s own doc. There is no run-speed
+        // multiplier and no crouch-speed multiplier anywhere in the original; the difference is
+        // entirely which clip's own root track is playing.
+        let Some(speed) = placement.move_speed() else {
             eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no measurable Walk root-motion speed \
-                 -- cannot walk it",
-                self.level_name, placement.sys_name
+                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
+                 speed -- cannot move it",
+                self.level_name, placement.sys_name, placement.stance, placement.gait
             );
             return;
         };
@@ -1923,10 +2285,9 @@ impl GameScene {
         if path.is_empty() {
             return;
         }
-        let budget_hexes = movepoints::hex_budget(
-            movement_snapshot.turn_start_mp,
-            movement_snapshot.mp_per_hex,
-        );
+        // M5.7: the LIVE balance, not the turn-start snapshot -- a body that already walked this
+        // turn gets exactly what it has left (`PopulationPlacement::current_mp`'s own doc).
+        let current_mp = placement.current_mp.unwrap_or(0);
         let start_position = Vec3::from_array(placement.position);
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
@@ -1935,28 +2296,43 @@ impl GameScene {
             start_facing,
             &path,
             hex_center,
-            budget_hexes,
+            current_mp,
             movement_snapshot.mp_per_hex,
+            movement_snapshot.overloaded,
+            self.combat_mode,
             speed,
             DEFAULT_ANISPEED,
         ) else {
             eprintln!(
-                "kdr level {}: body #{index}: affordable budget is 0 hexes ({budget_hexes} of \
-                 {} on the route) -- not moving",
+                "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
+                 first-step gate)",
                 self.level_name,
+                if movement_snapshot.overloaded {
+                    format!(
+                        "carrying {:.1} of a {:.1} limit",
+                        movement_snapshot.carried_weight, movement_snapshot.max_weight
+                    )
+                } else {
+                    format!(
+                        "{current_mp} MP does not buy a single {}-MP hex",
+                        movement_snapshot.mp_per_hex
+                    )
+                },
                 path.len()
             );
             return;
         };
         eprintln!(
-            "kdr level {}: body #{index} sys_name={:?}: walking {} of {} hexes (mp_per_hex={} \
-             turn_start_mp={} speed={speed:.3}u/s)",
+            "kdr level {}: body #{index} sys_name={:?}: {:?}/{:?} up to {} of {} hexes \
+             (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s)",
             self.level_name,
             placement.sys_name,
-            budget_hexes.min(path.len() as u32),
+            placement.stance,
+            placement.gait,
+            body.affordable_hexes(),
             path.len(),
             movement_snapshot.mp_per_hex,
-            movement_snapshot.turn_start_mp,
+            self.combat_mode,
         );
         self.active_movement = Some(ActiveMovement { index, body });
     }
@@ -1968,28 +2344,40 @@ impl GameScene {
     /// stale spawn-time one -- and clears [`Self::active_movement`]. `facing_degrees` is likewise
     /// refreshed to the mover's own final heading, converted back from radians.
     ///
-    /// Deliberately does NOT touch [`PopulationPlacement::movement`]'s own `turn_start_mp`: this
-    /// port has no live, spendable per-turn MP balance yet (`crate::logic::movepoints`'s own module
-    /// doc, `crate::logic::movement`'s own "movement-point budget" section) -- the MP this walk
-    /// spent is knowable ([`crate::logic::movement::MovingBody::mp_spent`]) but there is nothing to
-    /// subtract it FROM across turns yet, so it is not silently written into a field whose own doc
-    /// says it is a fresh-turn snapshot, not a running balance.
+    /// M5.7: the walker's LIVE movement-point balance
+    /// ([`crate::logic::movement::MovingBody::mp_remaining`]) is written back into its own
+    /// [`PopulationPlacement::current_mp`] on EVERY tick, not just on arrival. The NUMBER is what
+    /// the original keeps live mid-walk: `sub_518DF0` fires event `0x0A` on every deduction and the
+    /// HUD is subscribed to it. (The highlighted move RANGE is not -- see
+    /// [`Self::grid_overlay_layers`]'s "when `front` is rebuilt" section; it is rebuilt once, when
+    /// the activity queue drains.) The route is walked whole or cut short by that balance running
+    /// out (`crate::logic::movement`'s own module doc); either way the body's `hex`/`position` end
+    /// up wherever it actually STOPPED ([`crate::logic::movement::MovingBody::reached_hex`]), not at
+    /// the route's nominal end.
     fn advance_active_movement(&mut self, dt: f32) {
         let Some(active) = self.active_movement.as_mut() else {
             return;
         };
         active.body.advance(dt);
-        if !active.body.is_arrived() {
+        let index = active.index;
+        let live_mp = active.body.mp_remaining();
+        let arrived = active.body.is_arrived();
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            if placement.current_mp.is_some() {
+                placement.current_mp = Some(live_mp);
+            }
+        }
+        if !arrived {
             return;
         }
-        let index = active.index;
+        let Some(active) = self.active_movement.as_ref() else {
+            return;
+        };
         let final_position = active.body.position();
         let final_facing = active.body.facing();
         let final_hex = active
             .body
-            .path()
-            .last()
-            .copied()
+            .reached_hex()
             .or_else(|| self.population_placements.get(index).map(|p| p.hex));
         self.active_movement = None;
         // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
@@ -2014,6 +2402,10 @@ impl GameScene {
         // hex, but not worth relying on) does not read a stale field either.
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+        // M5.7: a body that just moved changed who can see whom -- `sub_5C3A80` is subscribed to
+        // exactly that event in the original (`Self::recompute_combat_mode`'s own doc on how coarse
+        // this port's "at the end of a walk" stand-in is).
+        self.refresh_combat_mode();
     }
 
     /// M5.5b: `(placement index, world position, facing degrees)` of whoever
@@ -2037,20 +2429,27 @@ impl GameScene {
     /// [`Self::active_movement_transform`] -- `crate::logic::movement::action_for`'s own table,
     /// applied to this walker's live [`crate::logic::movement::MovingBody::progress`].
     ///
-    /// `gait` is hardcoded to [`movepoints::Gait::Walk`] -- this port has no LIVE running toggle
-    /// yet, exactly the same hardcode [`load_population`]'s own `movepoints::Gait::Walk` call
-    /// already makes for [`PopulationPlacement::movement`] (`crate::logic::movepoints`'s own module
-    /// doc, "what this module does NOT track" -- live gait state). [`movement::action_for`] itself
-    /// already has a real `Gait::Run` arm ready for whenever a future milestone adds one; this call
-    /// site is the one place that would need to start reading a live value instead.
+    /// M5.8: `gait` is the WALKING BODY's own live [`PopulationPlacement::gait`], so a body put into
+    /// [`movepoints::Gait::Run`] actually plays the species matrix's `Run` row rather than its
+    /// `Walk` one (the original picks the row by mask, `8` vs `0x100`, recon note `0x5476B0`). This
+    /// used to be a hardcoded `Gait::Walk` -- it is the one call site that had to start reading a
+    /// live value.
+    ///
+    /// Falls back to [`movepoints::Gait::Walk`] if the walker's own placement has somehow gone
+    /// (impossible in practice: [`Self::population_placements`] never shrinks after load), rather
+    /// than dropping the action entirely -- a walking body must always be given SOME action to play.
     ///
     /// `None` whenever nobody is walking, same as [`Self::active_movement_transform`].
     #[must_use]
     pub fn active_movement_action(&self) -> Option<(usize, Action)> {
         let active = self.active_movement.as_ref()?;
+        let gait = self
+            .population_placements
+            .get(active.index)
+            .map_or(movepoints::Gait::Walk, |placement| placement.gait);
         Some((
             active.index,
-            movement::action_for(active.body.progress(), movepoints::Gait::Walk),
+            movement::action_for(active.body.progress(), gait),
         ))
     }
 
@@ -2088,6 +2487,415 @@ impl GameScene {
     #[must_use]
     pub fn is_moving(&self) -> bool {
         self.active_movement.is_some()
+    }
+
+    /// M5.8: `sub_545F70` applied to ONE placed body -- request a gait, get back what that body's
+    /// gait actually became ([`movepoints::GaitChange`]), with `sub_514A70`'s veto already applied
+    /// ([`PopulationPlacement::can_run`]).
+    ///
+    /// A real change does three things beyond writing the field, all of them the port's stand-in for
+    /// the events the original broadcasts:
+    ///
+    /// 1. **Reprices the body's hex** (`sub_583730`, whose formula is literally
+    ///    [`movepoints::mp_per_hex`]'s):
+    ///    [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] is recomputed in place from
+    ///    the body's own dexterity and this level's [`Self::unit_inv`]. Nothing else on that
+    ///    snapshot depends on gait, so nothing else is recomputed.
+    /// 2. **Drops the move-range overlay cache** ([`Self::anchored_overlay`]), because the highlight
+    ///    is `MP / mp_per_hex` hexes wide and that number just changed. The original's own overlay
+    ///    is subscribed to the `0x15` event `sub_583730` fires for exactly this reason, so it
+    ///    redraws the instant the button is clicked -- and so does this.
+    /// 3. **Leaves an in-flight walk alone.** `sub_5AD870` snapshots the price into `UpdateMPDrv+12`
+    ///    when the mover is built (`crate::logic::movement`'s own module doc), so a gait change
+    ///    mid-route cannot reprice a route already under way in the original either. The change
+    ///    takes effect on the NEXT route.
+    ///
+    /// **A gait change costs nothing** -- `sub_545F70` touches no MP at all, unlike the stance
+    /// setter it sits next to (`sub_545FC0`, `mps_for_pose_change` = 7). Nothing here calls
+    /// [`movepoints::spend_mp`].
+    ///
+    /// `None` when `index` is out of range. A body with no
+    /// [`PopulationPlacement::movement`] snapshot (a vehicle, a trader) still gets its field
+    /// written and its verdict reported -- there is simply no price to recompute for it.
+    pub fn set_gait(
+        &mut self,
+        index: usize,
+        requested: movepoints::Gait,
+    ) -> Option<movepoints::GaitChange> {
+        let unit_inv = self.unit_inv;
+        let placement = self.population_placements.get_mut(index)?;
+        let change = movepoints::set_gait(placement.gait, requested, placement.can_run);
+        placement.gait = change.gait;
+        if !change.changed {
+            // `sub_545F70`'s own `if (v4 && v3 != result)`: no event, so nothing downstream is
+            // invalidated either. This early return is the whole reason `changed` is reported.
+            return Some(change);
+        }
+        // `sub_583730` -- M5.9: `stance` is now a live READ, not the `Stance::SimpleStand` literal
+        // this line carried while the port had no stance field.
+        let stance = placement.stance;
+        if let (Some(unit_inv), Some(movement)) = (unit_inv, placement.movement.as_mut()) {
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, change.gait, &unit_inv);
+        }
+        self.invalidate_move_range();
+        Some(change)
+    }
+
+    /// M5.9: `sub_545FC0` (with its `sub_527F40` pre-check) applied to ONE placed body -- request a
+    /// stance, get back what that body's stance actually became
+    /// ([`movepoints::StanceChange`]), with `sub_514AF0`'s scuba veto
+    /// ([`PopulationPlacement::can_crouch`]) already applied.
+    ///
+    /// A real change does five things beyond writing the field:
+    ///
+    /// 1. **Bills [`movepoints::StanceChange::cost`]** (`7` on the shipped data for a real
+    ///    standing<->crouching flip, `0` for `Simple <-> Guard`) through the ONE deduction seam,
+    ///    [`movepoints::spend_mp`] -- so it is combat-gated exactly like a walked hex, and clamped
+    ///    at zero the same way. `sub_545FC0` calls `sub_518DF0` with `-mps_for_pose_change` and
+    ///    nothing else.
+    /// 2. **Reprices the body's hex** (`sub_583730`, the same call [`Self::set_gait`] makes):
+    ///    crouching multiplies `mp_per_hex` by `hex_cost_crouch_factor` (`2.0`), FIRST, before the
+    ///    run divide ([`movepoints::mp_per_hex`]'s own doc on why that order is coded literally).
+    /// 3. **Recomputes [`PopulationPlacement::can_run`]** for the new stance, because its
+    ///    clip-count term reads the CURRENT stance's own `Run` cell
+    ///    ([`PopulationPlacement::run_clips_by_stance`]). A body that stands up into a stance whose
+    ///    `Run` cell is blank is walked by the same veto `sub_520290` applies after an equipment
+    ///    change -- so the gait is re-run through [`movepoints::set_gait`] here, which is exactly
+    ///    what that function's refuse-by-substitution is for.
+    /// 4. **Drops the move-range overlay cache**, because the highlight is `MP / mp_per_hex` hexes
+    ///    wide and BOTH of those numbers just changed. The original's own overlay is subscribed to
+    ///    `sub_583730`'s `0x15` event for exactly this reason.
+    /// 5. **Hands the renderer the other stance block's clip pools** ([`Self::stance_pools`] ->
+    ///    [`Self::pending_stance_pools`]) -- `sub_449800`, which is the WHOLE animation side of a
+    ///    stance change: no transition clip exists, only a `0.5 s` cross-fade
+    ///    (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
+    ///
+    /// **A route already under way is NOT repriced**, same as [`Self::set_gait`]: `sub_5AD870`
+    /// snapshots the price into `UpdateMPDrv+12` when the mover is built, so neither the original
+    /// nor this port reprices one. This port additionally does not change the moving body's SPEED
+    /// mid-route, which the original WOULD (it derives speed from the clip that is playing,
+    /// `sub_44E1C0`) -- that half is a port simplification, not a reproduced behaviour, and is
+    /// written up as such in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// **This is the STANCE AXIS ALONE, not a button.** The original never changes a stance without
+    /// also writing a gait: all three of its posture buttons go through [`Self::switch_posture`],
+    /// which runs `sub_527F40` in FRONT of both writes. [`Self::switch_posture`] is this method's
+    /// only caller in the crate; this seam stays public because it is the one that isolates
+    /// `sub_545FC0` for a test, and it carries its own copy of the same gate (through
+    /// [`movepoints::set_stance`]) so that calling it directly cannot bill an unaffordable change.
+    ///
+    /// `None` when `index` is out of range, or when this level has no `unit_inv.txt` at all --
+    /// without [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] there is no price to check
+    /// against and no `sub_527F40` gate to run, so refusing outright is the honest answer rather
+    /// than billing an invented `0`.
+    pub fn set_stance(
+        &mut self,
+        index: usize,
+        requested: movepoints::Stance,
+    ) -> Option<movepoints::StanceChange> {
+        let unit_inv = self.unit_inv?;
+        let combat_mode = self.combat_mode;
+        let placement = self.population_placements.get_mut(index)?;
+        let change = movepoints::set_stance(
+            placement.stance,
+            requested,
+            // `None`, not `0`: a body this port keeps no balance for (a vehicle, a trader) has
+            // nothing for `sub_527F40` to compare against, and the gate is skipped for it rather
+            // than refusing it outright -- `movepoints::set_stance`'s own doc on why reading a
+            // missing balance as zero made this asymmetric with `Self::set_gait`.
+            placement.current_mp,
+            placement.can_crouch(),
+            &unit_inv,
+        );
+        if !change.changed {
+            // `sub_545FC0`'s own `if (*(this+12) != v9)`: no `0x18` event, so nothing downstream is
+            // invalidated, nothing is billed, and the renderer is not told anything either.
+            return Some(change);
+        }
+        placement.stance = change.stance;
+        if let Some(current_mp) = placement.current_mp.as_mut() {
+            *current_mp = movepoints::spend_mp(*current_mp, change.cost, combat_mode);
+        }
+        // `sub_514A70` re-run for the new stance (point 3 above), then `sub_545F70` re-applied so a
+        // body whose new stance has no `Run` clip is walked rather than left running into a blank
+        // cell.
+        placement.can_run = placement.can_run_in(change.stance);
+        let gait = movepoints::set_gait(placement.gait, placement.gait, placement.can_run).gait;
+        placement.gait = gait;
+        let stance = change.stance;
+        if let Some(movement) = placement.movement.as_mut() {
+            // `sub_583730`, the same formula `Self::set_gait` re-runs -- crouch multiplies first.
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
+        }
+        if let Some(Some(pools)) = self.stance_pools.get(index) {
+            let pools = if stance.is_crouching() {
+                pools.crouch.clone()
+            } else {
+                pools.stand.clone()
+            };
+            self.pending_stance_pools.push((index, pools));
+        }
+        self.invalidate_move_range();
+        Some(change)
+    }
+
+    /// The two lines every posture setter ends with: the cached move-range flood
+    /// ([`Self::anchored_overlay`]) was computed against a per-hex price that just changed, so it is
+    /// dropped and the overlay is marked for a rebuild. The original broadcasts `0x15`
+    /// (`sub_583730`) and its own overlay is subscribed to it; this is that subscription.
+    fn invalidate_move_range(&mut self) {
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+    }
+
+    /// M5.9: the body shared by all three posture BUTTONS (`Switch2Sit` `sub_573240`,
+    /// `Switch2Run` `sub_5731D0`, `Switch2Stand` `sub_5732F0`), all three 112 bytes long and
+    /// identical bar the two pushed immediates and the sense of the head branch. Disassembled from
+    /// the shipped binary (not read out of Hex-Rays, which had this shape wrong for the port's
+    /// first attempt -- recon note `0x573240`):
+    ///
+    /// ```text
+    /// sub_573240 (Sit)                     sub_5731D0 (Run) / sub_5732F0 (Stand)
+    ///   call sub_5164E0                      call sub_5164E0
+    ///   cmp  [eax+0x30], 1                   cmp  [eax+0x30], 1
+    ///   je   ret          ; already sitting  jne  skip_gate    ; already standing -> no gate
+    ///   call sub_561630   ; the MP gate      call sub_561630
+    ///   test al, al                          test al, al
+    ///   je   ret          ; < 7 MP: NOTHING  je   ret          ; < 7 MP: NOTHING
+    ///   call sub_56CBF0   ; the crew gate  skip_gate:
+    ///   jne  ret                             call sub_56CBF0 / jne ret
+    ///   call sub_545F70(gait)                call sub_545F70(gait)
+    ///   call sub_545FC0(stance)              call sub_545FC0(stance)
+    /// ```
+    ///
+    /// **The `je ret` after the MP gate jumps over BOTH field writes.** A body that cannot afford
+    /// `mps_for_pose_change` does not get half the click applied: it keeps its stance AND its gait,
+    /// so a running body refused the crouch keeps running. An earlier revision of this port called
+    /// `set_stance` and `set_gait` unconditionally on the reading that `sub_5731D0` "makes both
+    /// writes unconditionally and `sub_527F40` only ever greys the BUTTON out" -- both halves of
+    /// that sentence are false (the gate is inside the handler, and code `3` is a message, not a
+    /// greyed button: `movepoints::StanceRefusal::NotEnoughMovePoints`'s own doc). The visible
+    /// symptom was a live `h_house` body with 3 MP being walked by a refused crouch, and a
+    /// crouched body being put into the crouch+run combination this port's own docs call
+    /// unreachable.
+    ///
+    /// **The gate is skipped when the button would not flip the tactical field**, which is what the
+    /// `cmp [+0x30], 1` head test does: there is nothing to pay for, so `Switch2Run` on an already
+    /// standing body sets the gait even at `0` MP. `Switch2Sit` differs in one detail -- its head
+    /// test is an early `ret`, so pressing "sit" on an already crouching body writes NOTHING, not
+    /// even the gait; the other two proceed to their writes.
+    ///
+    /// Within the writes, the stance half runs FIRST (the original's order is gait then stance) so
+    /// that the gait half's own `can_run` veto is evaluated against the stance the body ends up in
+    /// -- a body may have a `Run` clip standing and none crouched
+    /// ([`PopulationPlacement::run_clips_by_stance`]). That reordering is a port choice and is
+    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; it cannot change an outcome the MP gate above
+    /// already decided, because the gate now precedes both.
+    ///
+    /// The third gate, `sub_56CBF0`, is not modelled: it refuses the click for a body riding in a
+    /// vehicle crew (`aiu_in_crew`, reason `6`) and this port has no crews at all
+    /// (`oracle/KNOWN_DIVERGENCES.md`).
+    ///
+    /// `(None, None)` only when `index` is out of range or this level has no `unit_inv.txt`
+    /// ([`Self::set_stance`]); a gated refusal reports both halves as unchanged, with the stance
+    /// half carrying [`movepoints::StanceRefusal::NotEnoughMovePoints`].
+    fn switch_posture(
+        &mut self,
+        index: usize,
+        requested_stance: movepoints::Stance,
+        requested_gait: movepoints::Gait,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        let Some(unit_inv) = self.unit_inv else {
+            return (None, None);
+        };
+        let Some(placement) = self.population_placements.get(index) else {
+            return (None, None);
+        };
+        let stance = placement.stance;
+        let gait = placement.gait;
+        let unchanged = |refused| {
+            (
+                Some(movepoints::StanceChange {
+                    stance,
+                    changed: false,
+                    cost: 0,
+                    refused,
+                }),
+                Some(movepoints::GaitChange {
+                    gait,
+                    changed: false,
+                    vetoed: false,
+                }),
+            )
+        };
+        if stance.is_crouching() == requested_stance.is_crouching() {
+            // `cmp [+0x30], 1` did not take the branch that leads to the gate. For `Switch2Sit`
+            // (`requested_stance` crouching) that is the `je ret` -- the whole handler returns.
+            if requested_stance.is_crouching() {
+                return unchanged(None);
+            }
+            // For `Switch2Run`/`Switch2Stand` it is `jne skip_gate`: no flip, nothing to pay,
+            // straight to the writes.
+        } else {
+            // `call sub_561630 / test al, al / je ret` -- `sub_527F40` compares the RAW balance
+            // against `mps_for_pose_change`, not against what this particular flip costs, and a
+            // failure returns before either `sub_545F70` or `sub_545FC0` is reached.
+            let price = unit_inv.mps_for_pose_change;
+            if placement.current_mp.is_some_and(|mp| mp < price) {
+                return unchanged(Some(movepoints::StanceRefusal::NotEnoughMovePoints));
+            }
+        }
+        let stance = self.set_stance(index, requested_stance);
+        let gait = self.set_gait(index, requested_gait);
+        (stance, gait)
+    }
+
+    /// M5.9: `Switch2Run` (`sub_5731D0`) -- gait `1` AND stance `2`, the two field writes that
+    /// button makes, behind the MP gate they share ([`Self::switch_posture`]). Returns both halves'
+    /// verdicts.
+    pub fn switch_to_run(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        self.switch_posture(
+            index,
+            movepoints::Stance::SimpleStand,
+            movepoints::Gait::Run,
+        )
+    }
+
+    /// M5.9: `Switch2Sit` (`sub_573240`) -- gait `2` AND stance `1`. **Sitting down forces a walk**,
+    /// which is why the crouch+run combination is unreachable from the original's UI at all (recon
+    /// note `0x527930`) and is unreachable here. The MP gate covers both writes
+    /// ([`Self::switch_posture`]).
+    pub fn switch_to_sit(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        self.switch_posture(index, movepoints::Stance::Crouch, movepoints::Gait::Walk)
+    }
+
+    /// M5.9: `Switch2Stand` (`sub_5732F0`) -- gait `2` AND stance `2`, i.e. the "neither button
+    /// pressed" state of the original's two mutually exclusive toggles, behind the same MP gate
+    /// ([`Self::switch_posture`]).
+    pub fn switch_to_stand(
+        &mut self,
+        index: usize,
+    ) -> (
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    ) {
+        self.switch_posture(
+            index,
+            movepoints::Stance::SimpleStand,
+            movepoints::Gait::Walk,
+        )
+    }
+
+    /// M5.9: the `game.button.sit` toggle on the SELECTED body -- what the `KeyC` binding runs
+    /// ([`GpuScene::on_event`]). A standing body sits ([`Self::switch_to_sit`]), a crouching one
+    /// stands back up ([`Self::switch_to_stand`]), exactly like the original's two-state button.
+    ///
+    /// `None` when nothing is selected.
+    pub fn toggle_selected_stance(
+        &mut self,
+    ) -> Option<(
+        Option<movepoints::StanceChange>,
+        Option<movepoints::GaitChange>,
+    )> {
+        let index = self.selected?;
+        let crouching = self.population_placements.get(index)?.stance.is_crouching();
+        Some(if crouching {
+            self.switch_to_stand(index)
+        } else {
+            self.switch_to_sit(index)
+        })
+    }
+
+    /// M5.8/M5.9: the `game.button.run` toggle on the SELECTED body -- what the `KeyB` binding runs
+    /// (see [`GpuScene::on_event`]). A walking body is put into [`Self::switch_to_run`] (gait `1`,
+    /// stance `2`), a running one back into [`Self::switch_to_stand`] (gait `2`, stance `2`), which
+    /// is exactly the pressed/unpressed pair of the original's own two-state button.
+    ///
+    /// **Completed in M5.9.** Through M5.8 this wrote the gait alone, because no live stance field
+    /// existed to force -- so pressing "run" while crouched left the body crouching, which the
+    /// original's `sub_5731D0` never does. Both halves are written now, so the two toggles
+    /// (`KeyB` here, `KeyC` -> [`Self::toggle_selected_stance`]) are mutually exclusive the way the
+    /// original's two buttons are.
+    ///
+    /// The original has no HOTKEY for either (recon note `0x545F70`: nothing in
+    /// `Scripts/Interface/*.txt` binds one; they are buttons in the bottom panel), so the keys
+    /// themselves are this port's addition -- recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Returns the GAIT half's verdict, the one `KeyB`'s own diagnostic prints; the stance half is
+    /// reachable through [`Self::switch_to_run`]/[`Self::switch_to_stand`] for a caller that wants
+    /// both. `None` when nothing is selected.
+    pub fn toggle_selected_gait(&mut self) -> Option<movepoints::GaitChange> {
+        let index = self.selected?;
+        let running = self.population_placements.get(index)?.gait == movepoints::Gait::Run;
+        let (_, gait) = if running {
+            self.switch_to_stand(index)
+        } else {
+            self.switch_to_run(index)
+        };
+        gait
+    }
+
+    /// M5.9 test/capture seam: what [`Self::set_stance`] has queued for the renderer and
+    /// [`Self::render`] has not yet handed to
+    /// [`GpuLevel::set_character_stance_pools_override`] -- `(placement index, that stance's five
+    /// clip pools)`. Exists so a headless test can assert that a body which just crouched was given
+    /// its `Sit` block's OWN pools (by measuring the queued `walk` pool's root motion and comparing
+    /// it against [`PopulationPlacement::crouch_walk_speed`]) without a GPU in the process.
+    #[must_use]
+    pub fn debug_pending_stance_pools(&self) -> &[(usize, StancePools)] {
+        &self.pending_stance_pools
+    }
+
+    /// M5.9 test/capture seam: overwrite body `index`'s live movement-point balance
+    /// ([`PopulationPlacement::current_mp`]) -- the ONE state a test needs to reach the
+    /// `sub_527F40` refusal path deterministically, without walking a body most of the way across a
+    /// map first to drain it. A no-op for a body this port tracks no MP for at all
+    /// (`current_mp == None`, a vehicle/trader), which must not silently GAIN a balance here.
+    pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            if placement.current_mp.is_some() {
+                placement.current_mp = Some(mp);
+            }
+        }
+    }
+
+    /// M5.8: the move-range budget IN HEXES of whoever the overlay is anchored on -- what the
+    /// highlighted zone's width actually is ([`Self::overlay_anchor_budget_hexes`]'s public seam),
+    /// so a test can watch it widen when a body starts running instead of inferring it from the
+    /// border polygon's vertex count.
+    #[must_use]
+    pub fn debug_move_budget_hexes(&self) -> u32 {
+        self.overlay_anchor_budget_hexes()
+    }
+
+    /// Test/capture seam: the per-hex price the walk currently under way was BUILT with
+    /// ([`crate::logic::movement::MovingBody::mp_per_hex`], `sub_5AD870`'s snapshot into
+    /// `UpdateMPDrv+12`), or `None` when nothing is walking. Exists so a test can tell that snapshot
+    /// apart from the body's own live [`crate::logic::movepoints::CharacterMovement::mp_per_hex`],
+    /// which [`Self::set_gait`] can change mid-route -- without it, "the price is a snapshot" can
+    /// only be asserted as `4 == 4` against a field nothing was able to write.
+    #[must_use]
+    pub fn debug_active_route_price(&self) -> Option<i32> {
+        self.active_movement
+            .as_ref()
+            .map(|active| active.body.mp_per_hex())
     }
 
     /// M5.4: the ONE gate every path into [`Self::select`] goes through --
@@ -2168,12 +2976,29 @@ impl GameScene {
             || "n/a".to_owned(),
             |movement| {
                 format!(
-                    "mp_per_hex={} turn_start_mp={} weight={:.1}/{:.1} overloaded={}",
-                    movement.mp_per_hex,
+                    // M5.7: `mp` is the LIVE balance (`PopulationPlacement::current_mp`), printed
+                    // FIRST and next to the fresh-turn number it is spent down from -- reading only
+                    // `turn_start_mp` here would report a body that has already walked as still
+                    // holding a full turn's worth.
+                    // M5.8 appends the live gait and whether this body may run at all -- the two
+                    // fields `KeyB` writes, so a play-tester can tell "the key did nothing" from
+                    // "the veto refused it" without reading the key handler's own line. M5.9 adds
+                    // the live stance and whether the body may crouch, for the same reason and for
+                    // `KeyC`.
+                    "mp={} of turn_start_mp={} mp_per_hex={} weight={:.1}/{:.1} overloaded={} \
+                     gait={:?} can_run={} stance={:?} can_crouch={}",
+                    placement
+                        .current_mp
+                        .map_or_else(|| "n/a".to_owned(), |mp| mp.to_string()),
                     movement.turn_start_mp,
+                    movement.mp_per_hex,
                     movement.carried_weight,
                     movement.max_weight,
-                    movement.overloaded
+                    movement.overloaded,
+                    placement.gait,
+                    placement.can_run,
+                    placement.stance,
+                    placement.can_crouch()
                 )
             },
         );
@@ -2247,6 +3072,52 @@ impl GameScene {
     /// whenever [`Self::world_trace`] is empty (a level with no `general/basis` at all).
     #[must_use]
     fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
+        self.visible_bodies_matching(index, |_| true)
+    }
+
+    /// [`Self::visible_bodies`] restricted to the targets `keep` accepts, by
+    /// [`Self::population_placements`] index. [`Self::visible_targets`]'s own iterator, collected.
+    #[must_use]
+    fn visible_bodies_matching(
+        &self,
+        index: usize,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<Vec<usize>> {
+        Some(self.visible_targets(index, keep)?.collect())
+    }
+
+    /// [`Self::visible_bodies_matching`]'s question reduced to a yes/no, **and evaluated lazily**:
+    /// stops at the first target that answers `true` instead of tracing every remaining one. The
+    /// one caller that only ever asked `!is_empty()` is [`Self::recompute_combat_mode`], which runs
+    /// once per turn start and per finished walk over every player-vs-enemy PAIR on the map --
+    /// collecting the whole list there paid for a full triangle trace to every hostile body beyond
+    /// the first visible one, all of it discarded by the very next expression.
+    ///
+    /// `false` (not `None`) when there is no grid or no [`Self::spectator_of`] for `index` at all:
+    /// a body that cannot look cannot see anybody, which is the only thing a caller of THIS shape
+    /// can do with the distinction anyway.
+    #[must_use]
+    fn sees_any_matching(&self, index: usize, keep: impl Fn(usize) -> bool) -> bool {
+        self.visible_targets(index, keep)
+            .is_some_and(|mut targets| targets.next().is_some())
+    }
+
+    /// The shared body of the two methods above: every OTHER placement `keep` accepts that the body
+    /// at `index` can currently see, **as a lazy iterator** -- nothing is traced until it is pulled.
+    ///
+    /// **`keep` runs BEFORE the trace, and that is the whole point of this method existing.** A
+    /// `vision::body_visible` call ends in a triangle-level occlusion trace against
+    /// [`Self::world_trace`] -- by a wide margin the most expensive thing on this path -- so a
+    /// caller that only cares about SOME of the bodies (`Self::recompute_combat_mode`: only hostile
+    /// ones) must say so here rather than filter the answer afterwards. An M5.7 revision did filter
+    /// afterwards, paying for a full occlusion trace to every friendly and civilian body on the map
+    /// only to discard it.
+    #[must_use]
+    fn visible_targets<'a>(
+        &'a self,
+        index: usize,
+        keep: impl Fn(usize) -> bool + 'a,
+    ) -> Option<impl Iterator<Item = usize> + 'a> {
         let grid = self.sealed_grid.as_ref()?;
         let observer = self.population_placements.get(index)?;
         let spectator = self.spectator_of(index)?;
@@ -2261,8 +3132,8 @@ impl GameScene {
             self.population_placements
                 .iter()
                 .enumerate()
-                .filter(|&(other_index, _)| other_index != index)
-                .filter(|&(_, target)| {
+                .filter(move |&(other_index, _)| other_index != index && keep(other_index))
+                .filter(move |&(_, target)| {
                     vision::body_visible(
                         &spectator,
                         observer_eye,
@@ -2274,9 +3145,97 @@ impl GameScene {
                         Some(&self.world_trace),
                     )
                 })
-                .map(|(other_index, _)| other_index)
-                .collect(),
+                .map(|(other_index, _)| other_index),
         )
+    }
+
+    /// M5.7: `sub_5C3D60`'s own question -- **is the player's side currently looking at a hostile
+    /// body**, i.e. is combat mode on ([`Self::combat_mode`]'s own doc for what that gates and how
+    /// weak the evidence for the flag itself is).
+    ///
+    /// Reproduced with the machinery this port actually has: for every body of
+    /// [`turn::Side::Player`], ask [`Self::visible_bodies`] (`vision::body_visible`, M5.6: sight
+    /// cone off the body's own `people.txt` row plus a real triangle-level occlusion trace) whether
+    /// it sees any body of [`turn::Side::Enemy`]. Short-circuits on the first pair that answers yes.
+    ///
+    /// **Three deliberate approximations, none of them silent:**
+    /// * *Which bodies count as "hostile"* is [`turn::side_of_team`]`== Some(Side::Enemy)` -- the
+    ///   `team` column, this port's only notion of sides at all. The original asks `sub_576A80`
+    ///   (entity walk `sub_5205F0`, mask `1792`, side `255`), whose exact predicate recon labels a
+    ///   GUESS from context; a real faction-relations table would go here.
+    /// * *Only the PLAYER's side does the looking.* The original's own entity walk is not restricted
+    ///   that way in any recovered code -- but every consumer of the flag (`sub_557150`'s "the
+    ///   player's turn does not pass", the player's own accessibility overlay) is player-facing, and
+    ///   `sub_576080` (the entity the question is asked ON BEHALF OF) is by every indication the
+    ///   player. Recorded rather than assumed away.
+    /// * *When it is recomputed*: at the start of every turn and at the end of every walk this scene
+    ///   drives, not continuously. The original subscribes `sub_5C3A80` to a visibility EVENT, so it
+    ///   flips the instant a body steps into view -- including MID-walk, where it also refills every
+    ///   body's MP (`sub_5C39D0`). This port reproduces neither the mid-walk flip nor that refill;
+    ///   see `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    fn recompute_combat_mode(&self) -> bool {
+        let hostile: HashSet<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
+            .map(|(index, _)| index)
+            .collect();
+        if hostile.is_empty() {
+            return false;
+        }
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+            })
+            .any(|(index, _)| {
+                // The hostile filter is handed DOWN, so only player-vs-enemy pairs are ever traced
+                // (`Self::visible_targets`'s own doc on why filtering afterwards is not the same
+                // thing), and the trace stops at the FIRST hostile body that is visible
+                // (`Self::sees_any_matching`) rather than building a list nothing reads.
+                self.sees_any_matching(index, |other| hostile.contains(&other))
+            })
+    }
+
+    /// M5.7: whether combat mode is currently on ([`Self::combat_mode`]'s own doc) -- for a
+    /// test/capture that wants to know which side of `sub_5C3800`'s gate this scene is on.
+    #[must_use]
+    pub fn combat_mode(&self) -> bool {
+        self.combat_mode
+    }
+
+    /// M5.7 test/capture seam: PINS [`Self::combat_mode`] to a chosen value, the same "supply the
+    /// input explicitly instead of letting the scene derive it" convention
+    /// [`Self::set_clock_seconds`] already establishes for the animation clock. The pin sticks:
+    /// [`Self::refresh_combat_mode`] honours it instead of asking vision, so a test can drive a
+    /// whole turn cycle in a chosen mode. Pass `None` to hand the decision back to vision.
+    pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
+        self.combat_mode_override = in_combat;
+        self.refresh_combat_mode();
+    }
+
+    /// M5.7: re-derives [`Self::combat_mode`] -- from [`Self::combat_mode_override`] when a
+    /// test/capture pinned one, from vision ([`Self::recompute_combat_mode`]) otherwise. Called at
+    /// the start of every turn and at the end of every walk this scene drives.
+    ///
+    /// A flag that actually CHANGED value drops the cached move-range overlay: this port's own
+    /// out-of-combat range is unbounded (`Self::overlay_anchor_budget_hexes`), so the highlight's
+    /// width depends on the flag even when the anchor has not moved. See
+    /// [`Self::grid_overlay_layers`]'s "when `front` is rebuilt" section for the events the ORIGINAL
+    /// rebuilds on -- this is the one addition to that list, and it exists because of a port
+    /// decision (unbounded out-of-combat range), not because the original does it.
+    fn refresh_combat_mode(&mut self) {
+        let before = self.combat_mode;
+        self.combat_mode = self
+            .combat_mode_override
+            .unwrap_or_else(|| self.recompute_combat_mode());
+        if self.combat_mode != before {
+            self.anchored_overlay = None;
+            self.grid_overlay_dirty = true;
+        }
     }
 
     /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
@@ -2286,18 +3245,22 @@ impl GameScene {
     /// [`Self::load`]/[`Self::load_arriving`] (self-starting the first turn) and again by `KeyN`
     /// ("end turn", [`Self::on_event`]) every time after.
     ///
-    /// **This port has no LIVE, spendable per-turn MP balance for "restored" to write into** --
-    /// exactly the same gap [`Self::advance_active_movement`]'s own doc already records for spent
-    /// MP. "Restoring" is therefore observable only in this method's own diagnostic line today
-    /// (matching what [`turn::begin_turn_mp_restore`] returns: `turn_start_mp` recomputed fresh,
-    /// which is already what every body's [`PopulationPlacement::movement`] snapshot always held --
-    /// there is no PRIOR, spent-down value this call actually overwrites yet).
+    /// M5.7: the restore is now a real write into a real live balance
+    /// ([`PopulationPlacement::current_mp`]), and it is an **assignment**, not an addition --
+    /// `sub_51FCC0` stores `max(0, sub_5165F0(person))` outright, so a body that ended its turn with
+    /// MP to spare does NOT start the next one with more than a fresh turn's worth. Unlike the
+    /// deduction side, the refill has no combat gate at all (recon note `0x51FCC0`): MP are handed
+    /// out even out of combat.
+    ///
+    /// [`Self::combat_mode`] is recomputed FIRST -- the turn-passing gate itself
+    /// ([`TurnManager::advance_turn`], `sub_557150`) reads it.
     fn begin_next_turn(&mut self) {
+        self.refresh_combat_mode();
         let ending = self.turn.current_side();
-        let Some(started) = self.turn.advance_turn(self.mp_accounting_enabled) else {
+        let Some(started) = self.turn.advance_turn(self.combat_mode) else {
             eprintln!(
-                "kdr level {}: end turn refused (TODO(sub_5C3800): MP-accounting flag) -- \
-                 {ending:?}'s turn continues",
+                "kdr level {}: end turn refused (sub_5C3800: out of combat, the player's own turn \
+                 does not pass) -- {ending:?}'s turn continues",
                 self.level_name
             );
             return;
@@ -2318,15 +3281,28 @@ impl GameScene {
             });
         let restored = turn::begin_turn_mp_restore(started, bodies);
         let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
+        // `sub_51FCC0`: an ASSIGNMENT into the live balance (this method's own doc) -- whatever the
+        // body had left over is overwritten, never added to.
+        for &(index, mp) in &restored {
+            if let Some(placement) = self.population_placements.get_mut(index) {
+                placement.current_mp = Some(mp);
+            }
+        }
+        // A refilled anchor makes the cached move-range overlay stale (it was built against the
+        // pre-refill budget) without moving its hex, so the cache has to be dropped by hand -- see
+        // `Self::grid_overlay_layers`'s own "when `front` is rebuilt" section.
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
         let side_body_count = self
             .population_placements
             .iter()
             .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
             .count();
         eprintln!(
-            "kdr level {}: turn passes ({ending:?} -> {started:?}): {side_body_count} bodies on \
-             {started:?}, {} MP restores totalling {restored_total}",
+            "kdr level {}: turn passes ({ending:?} -> {started:?}, combat_mode={}): \
+             {side_body_count} bodies on {started:?}, {} MP restores totalling {restored_total}",
             self.level_name,
+            self.combat_mode,
             restored.len(),
         );
     }
@@ -3386,6 +4362,19 @@ struct PopulationAssembly {
     /// [`GameScene::population_placements`]'s own doc for why this is a slim projection of the
     /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
     placements: Vec<PopulationPlacement>,
+    /// M5.8: the `Scripts/pol/unit_inv.txt` constants this load read, handed back so
+    /// [`GameScene::set_gait`] can REPRICE a body's hex (`sub_583730`) without re-reading the file
+    /// or keeping the whole table set alive. `None` under exactly the condition every placement's
+    /// `movement` is `None` for: the file itself failed to load.
+    ///
+    /// A `Copy` struct of eleven `f32`s ([`crate::logic::unit_inv::UnitInv`]) -- cheap enough to
+    /// hand up by value, which is why this is a scene-level field rather than a per-placement copy.
+    unit_inv: Option<unit_inv::UnitInv>,
+    /// M5.9: both stance blocks' resolved clip pools per placed body, parallel to `placements` --
+    /// `None` for every body no species backs (a vehicle, a trader, a failed skin). This is what
+    /// [`GameScene::set_stance`] hands the renderer when a body crouches or stands up
+    /// (`sub_449800`); see [`BodyPools`]'s own doc.
+    stance_pools: Vec<Option<BodyPools>>,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -3394,20 +4383,6 @@ struct PopulationAssembly {
 /// into its valid range regardless, so this only needs to spread seeds widely, not cover the full
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
-
-/// Degrees per clock-face hour (`360.0 / 12.0`), the M4.8 review's fix for
-/// [`crate::logic::spawn_runtime::PlacedCharacter::facing`]: measured directly over every shipped
-/// `direction` cell in all 31 levels' `Scripts/Spawn/*.txt` (1377 raw arc endpoints, min `1.0`, max
-/// `12.0`, no exceptions) -- a 12-hour dial, not a bare angle. Reading the raw reading as DEGREES
-/// (the M4.6 shape this replaces) put the whole population's facing inside one 12-degree sector;
-/// reading it as RADIANS (considered and rejected at the time, `KNOWN_DIVERGENCES.md`'s M4.6 entry)
-/// would have been narrower still (roughly 1/57th as wide), so neither previous argument singled
-/// out "hour times 30" as the one alternative that actually spans a full 360 degrees the way the
-/// shipped `"12-1, 4-6"`-style ranges suggest they are meant to. Still an assumption, not a
-/// recovered fact: the renderer-side unit is nowhere in the corpus or the disassembly
-/// (`spawn_runtime::resolve_direction`'s own doc) -- this is the measured DATA RANGE ruling out the
-/// two units this port could otherwise have picked, not proof of which one the original used.
-pub(super) const CLOCK_HOUR_DEGREES: f32 = 360.0 / 12.0;
 
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
@@ -3446,11 +4421,13 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///
 /// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
 /// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
-/// (`PlacedCharacterInstance::facing_degrees`) is [`crate::logic::spawn_runtime::PlacedCharacter::facing`]
-/// (a clock-face reading, `1.0..=12.0` measured across every shipped `direction` cell in all 31
-/// levels -- see that field's own doc) turned into world degrees by [`CLOCK_HOUR_DEGREES`] (an
-/// explicit assumption, see `KNOWN_DIVERGENCES.md`'s M4.6 entry for why "hour * 30" rather than the
-/// raw reading itself).
+/// (`PlacedCharacterInstance::facing_degrees`) is
+/// [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`] copied verbatim. **This file
+/// performs no facing conversion of its own any more.** The clock hour became a stored angle where
+/// the original converts it, inside the `direction` tokenizer
+/// (`crate::logic::spawn_runtime::parse_direction_arcs`, `sub_54A140`'s disassembled
+/// `-(h + 6) * 30`); converting here instead is what let a squad member's "no direction data"
+/// sentinel be re-read as twelve o'clock, see `docs/bugs/2026-08-04-walking-sideways.md`.
 ///
 /// # Squad carry-over (M4's last piece)
 ///
@@ -3499,6 +4476,10 @@ fn load_population(
         summary: "none".to_owned(),
         squad,
         placements: Vec::new(),
+        // No body was placed at all, so there is nothing whose hex price could ever be recomputed
+        // -- see `PopulationAssembly::unit_inv`.
+        unit_inv: None,
+        stance_pools: Vec::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -3636,19 +4617,12 @@ fn load_population(
     // `team` at all -- `PlacedCharacterInstance`'s own doc).
     let mut placements: Vec<PopulationPlacement> = placed_bodies
         .iter()
-        .map(|body| PopulationPlacement {
-            hex: body.hex,
-            team: body.team.clone(),
-            section: body.section,
-            position: body.position,
-            facing_degrees: body.facing * CLOCK_HOUR_DEGREES,
-            sys_name: body.person.clone(),
-            record: body.record,
+        .map(|body| {
             // M5.5a: `None` whenever `unit_inv.txt` failed to load, OR (structurally, via
             // `character_movement`'s own `people.people.get` lookup) whenever `body.person` is a
             // `tech.txt`/trader name rather than a `people.txt` one -- see
             // `PopulationPlacement::movement`'s own doc.
-            movement: unit_inv.as_ref().and_then(|inv| {
+            let movement = unit_inv.as_ref().and_then(|inv| {
                 movepoints::character_movement(
                     body,
                     &people,
@@ -3664,24 +4638,57 @@ fn load_population(
                     // at the call site rather than hardcoded inside the module).
                     0,
                 )
-            }),
-            // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
-            // `placements[placement_index].walk_speed = ...` write site further down (M5.5b).
-            walk_speed: None,
-            // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
-            // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
-            // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
-            sight: match body.section {
-                Section::People => people
-                    .people
-                    .get(&body.person)
-                    .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
-                Section::Vehicles => people
-                    .tech
-                    .get(&body.person)
-                    .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
-                Section::Traders => None,
-            },
+            });
+            PopulationPlacement {
+                hex: body.hex,
+                team: body.team.clone(),
+                section: body.section,
+                position: body.position,
+                facing_degrees: body.facing_degrees,
+                sys_name: body.person.clone(),
+                record: body.record,
+                // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
+                // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
+                current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
+                movement,
+                // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
+                // `placements[placement_index].walk_speed = ...` write site further down (M5.5b,
+                // M5.8, M5.9). A body that never reaches that write site (a vehicle, a trader, or
+                // one whose species/skin fails to resolve) keeps these: no measured speeds, no
+                // resolved `Run` cells, and `can_run = false`, which is the correct answer for a
+                // body this port has no gait system for at all rather than a placeholder.
+                walk_speed: None,
+                run_speed: None,
+                crouch_walk_speed: None,
+                crouch_run_speed: None,
+                run_clips_by_stance: [0, 0],
+                gait: movepoints::Gait::Walk,
+                // M5.9: how a freshly constructed `GraphHuman` behaves -- walk / stand / Simple
+                // (`movepoints::Stance`'s doc: `sub_545720` writes 0/0/2, readers test `== 1`).
+                stance: movepoints::Stance::SimpleStand,
+                // M5.9: read here, from the tables this function still has open, because
+                // `can_crouch`/`can_run` both need it long after they are dropped
+                // (`PopulationPlacement::wears_scuba`'s own doc). A vehicle/trader wears no armour
+                // this port models, and `wears_scuba` on one is `false` for the same reason it is
+                // on an unarmoured person: no `body` cell resolves to a scuba armour.
+                wears_scuba: movepoints::wears_scuba(body, &item_tables, &item_sets),
+                can_run: false,
+                weapon_class: None,
+                // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
+                // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
+                // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
+                sight: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
+                    Section::Vehicles => people
+                        .tech
+                        .get(&body.person)
+                        .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+                    Section::Traders => None,
+                },
+            }
         })
         .collect();
 
@@ -3690,7 +4697,12 @@ fn load_population(
     let mut clip_caches = ClipCaches {
         pools: BTreeMap::new(),
         clips: BTreeMap::new(),
+        species: BTreeMap::new(),
     };
+    // M5.9: parallel to `placements` -- `None` for every body that never resolves a species (a
+    // vehicle, a trader, a failed skin), filled in the people loop below. `GameScene::stance_pools`
+    // is what this becomes; see `BodyPools`'s own doc for why the level keeps both blocks.
+    let mut stance_pools: Vec<Option<BodyPools>> = (0..placements.len()).map(|_| None).collect();
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
     // Which species-matrix column each body ended up in, for the load summary -- the one place
@@ -3812,7 +4824,7 @@ fn load_population(
         // pool is an equally valid sample, and this needs exactly ONE deterministic number, not a
         // per-variant one). `None` when the pool itself is empty -- diagnosed, not silently
         // swallowed, since a body with no measurable walk speed cannot be sent on a route later.
-        let walk_speed = match idle_pools.walk.first() {
+        let walk_speed = match idle_pools.stand.walk.first() {
             Some(clip) => Some(movement::walking_speed(clip, DEFAULT_ANISPEED)),
             None => {
                 diagnostics.insert(format!(
@@ -3823,18 +4835,54 @@ fn load_population(
                 None
             }
         };
+        // M5.8/M5.9: the other three cells' speeds, measured exactly the way `walk_speed` just was
+        // -- the `Run` row standing, and both rows again in the `Sit` block. An empty pool is NOT
+        // diagnosed for any of these three (unlike `walk`'s): most shipped species/class cells
+        // genuinely have no run clip, 166 of 272 `Sit`/`Run` cells are blank and whole species
+        // leave the entire `Sit` block blank (measured), and `can_run`/the crouch `Stay` fallback
+        // turn those into a veto and a render fallback rather than into a fault.
+        let measure = |pool: &Arc<[Arc<Clip>]>| {
+            pool.first()
+                .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED))
+        };
+        let run_speed = measure(&idle_pools.stand.run);
+        let crouch_walk_speed = measure(&idle_pools.crouch.walk);
+        let crouch_run_speed = measure(&idle_pools.crouch.run);
+        // M5.9: `can_run`'s clip-count term is a property of the `(stance, class, Run)` CELL, so
+        // both stance blocks' counts are kept and the live verdict is recomputed whenever the
+        // stance changes (`PopulationPlacement::run_clips_by_stance`'s own doc).
+        let run_clips_by_stance = [idle_pools.stand.run.len(), idle_pools.crouch.run.len()];
+        // `sub_514A70`, resolved from this body's worn armour, its species-matrix column, and
+        // whether the STANDING column's `Run` cell resolved anything at all -- standing because
+        // that is the stance a body starts in (`movepoints::can_run`'s own doc for what each term
+        // rests on).
+        let can_run = movepoints::can_run(
+            movepoints::wears_scuba(&placed, &item_tables, &item_sets),
+            class,
+            run_clips_by_stance[0],
+        );
         if let Some(entry) = placements.get_mut(placement_index) {
             entry.walk_speed = walk_speed;
+            entry.run_speed = run_speed;
+            entry.crouch_walk_speed = crouch_walk_speed;
+            entry.crouch_run_speed = crouch_run_speed;
+            entry.run_clips_by_stance = run_clips_by_stance;
+            entry.can_run = can_run;
+            entry.weapon_class = Some(class);
+        }
+        if let Some(slot) = stance_pools.get_mut(placement_index) {
+            *slot = Some(idle_pools.clone());
         }
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
         characters.push(PlacedCharacterInstance {
             kind,
-            clip_pool: idle_pools.stay,
-            lazy_clip_pool: idle_pools.lazy,
-            walk_clip_pool: idle_pools.walk,
-            turn_clip_pool: idle_pools.turn,
+            clip_pool: idle_pools.stand.stay,
+            lazy_clip_pool: idle_pools.stand.lazy,
+            walk_clip_pool: idle_pools.stand.walk,
+            run_clip_pool: idle_pools.stand.run,
+            turn_clip_pool: idle_pools.stand.turn,
             position: placed.position,
-            facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
+            facing_degrees: placed.facing_degrees,
             rng_seed,
             held_kind,
         });
@@ -3869,6 +4917,8 @@ fn load_population(
         summary,
         squad,
         placements,
+        unit_inv,
+        stance_pools,
     }
 }
 
@@ -3958,9 +5008,10 @@ fn resolve_vehicle_body(
         clip_pool: idle_pools.stay,
         lazy_clip_pool: idle_pools.lazy,
         walk_clip_pool: idle_pools.walk,
+        run_clip_pool: idle_pools.run,
         turn_clip_pool: idle_pools.turn,
         position: placed.position,
-        facing_degrees: placed.facing * CLOCK_HOUR_DEGREES,
+        facing_degrees: placed.facing_degrees,
         rng_seed,
         held_kind: None,
     });
@@ -4070,9 +5121,10 @@ fn resolve_character_kind(
     Some(index)
 }
 
-/// Both idle pools one placed body needs (M4.9, `crate::level::skin_pass`'s module doc's "Idle
-/// dispatch" section): the default `Action::Stay` pool and the occasional `Action::Lazy` fidget
-/// `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into.
+/// Every clip pool one placed body needs: the default `Action::Stay` pool and the occasional
+/// `Action::Lazy` fidget `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into (M4.9,
+/// `crate::level::skin_pass`'s module doc's "Idle dispatch" section), plus the three a MOVING body
+/// plays -- `Walk`/`Turn` (M5.5c) and `Run` (M5.8).
 /// The two caches [`resolve_idle_pools`] and [`resolve_action_pool`] thread through the whole
 /// population loop: resolved clip POOLS keyed by `"<species path>\0<class>\0<action>"`, and the
 /// individual `Clip`s those pools are made of keyed by normalized clip path (a clip named by
@@ -4081,29 +5133,38 @@ fn resolve_character_kind(
 struct ClipCaches {
     pools: BTreeMap<String, Arc<[Arc<Clip>]>>,
     clips: BTreeMap<String, Arc<Clip>>,
+    /// M5.9: parsed `species/*.txt` files, keyed by normalized path. Added when the crouch block
+    /// became a second reader of the same file: before this, `resolve_idle_pools` re-read and
+    /// re-parsed the whole species file once per PLACED BODY (a 60-body level with 4 species parsed
+    /// it 60 times), and asking for a second stance block would simply have doubled that.
+    /// `None` records a file that failed to read or parse, so a broken species is diagnosed once
+    /// rather than once per body.
+    species: BTreeMap<String, Option<Arc<Species>>>,
 }
 
-struct IdlePools {
-    stay: Arc<[Arc<Clip>]>,
-    /// May be empty -- `crate::level::skin_pass::IdleInstanceSetup::lazy_pool`'s own doc.
-    lazy: Arc<[Arc<Clip>]>,
-    /// M5.5b/M5.5c: `SimpleStand`/`class`/`Walk` -- resolved the SAME way `stay`/`lazy` are
-    /// (cached, individually-loaded clips). Two consumers: [`PopulationPlacement::walk_speed`]'s
-    /// own root-motion measurement (`logic::movement::walking_speed`, M5.5b), and (M5.5c) the live
-    /// renderer's idle dispatch itself, via [`PlacedCharacterInstance::walk_clip_pool`] --
-    /// `crate::level::skin_pass::Instance::request_action` switches into this pool the instant
-    /// `crate::level::scene::GameScene`'s one walker starts moving. May be empty, same as `lazy`.
-    walk: Arc<[Arc<Clip>]>,
-    /// M5.5c: `SimpleStand`/`class`/`Turn` -- resolved the same way, feeding
-    /// [`PlacedCharacterInstance::turn_clip_pool`] for the same walker's in-place turn phase
-    /// (`crate::logic::movement::Progress::Turning`). May be empty, same as `lazy`/`walk`.
-    turn: Arc<[Arc<Clip>]>,
+/// M5.9: both stance blocks' resolved pools for ONE placed body -- what
+/// [`resolve_idle_pools`] hands back now that a body can crouch. `stand` is the
+/// `Simple Stand` block (every pool this loader has resolved since M4.9); `crouch` is the `Sit`
+/// block, resolved by the identical machinery one stance index over.
+///
+/// Kept for the whole level (`GameScene::stance_pools`), not consumed at load: a live stance change
+/// (`sub_449800`) is exactly "hand the renderer the OTHER one of these two", and re-resolving a
+/// species file mid-frame is not something this scene is set up to do.
+#[derive(Clone)]
+struct BodyPools {
+    stand: StancePools,
+    /// The `Sit` block. Its `stay` is guaranteed non-empty the same way `stand`'s is -- see
+    /// [`resolve_stance_pools`]'s own fallback chain, which ends at `stand.stay` for a species whose
+    /// whole `Sit` block is blank (`civilian.txt`; measured).
+    crouch: StancePools,
 }
 
-/// Resolves (and caches, by normalized species path + weapon class + action) both idle pools for
-/// `species_path` (`people.txt`'s `animations` column): `Species::clips(SimpleStand, class, Stay)`
-/// and `..Lazy)`, individually cached by normalized clip path too (a clip referenced by several
-/// species files, or by both actions of the SAME file, loads once).
+/// Resolves (and caches, by normalized species path + weapon class + action) both stance blocks'
+/// five clip pools each for `species_path` (`people.txt`'s `animations` column):
+/// `Species::clips(stance, class, Stay)` and `..Lazy)`/`..Walk)`/`..Run)`/`..Turn)` for
+/// `Stance::SimpleStand` and (M5.9) for `Stance::Sit`, individually cached by normalized clip path
+/// too (a clip referenced by several species files, by two cells of the same file, or by BOTH
+/// stance blocks -- which the `Sit` block does constantly -- loads once).
 ///
 /// `class` is the column [`crate::logic::hold::weapon_class_of`] derived from what the body is
 /// holding (M4 phase A) -- it used to be hardcoded to [`WeaponClass::Freehands`] here.
@@ -4112,115 +5173,175 @@ struct IdlePools {
 /// doc's `-` marker) falls back to its OWN `Lazy` pool for `Stay` too (diagnosed, not silent) --
 /// see `oracle/KNOWN_DIVERGENCES.md`'s M4.9 entry for why: a body's default action always needs
 /// SOMETHING to play, and `Lazy` is the only other pool this cell resolution ever has on hand.
-/// `None` only when the species file itself does not resolve, or BOTH cells resolve to nothing
-/// playable; a clip within either cell that individually fails to load is skipped (diagnosed)
-/// rather than discarding the whole pool.
+/// `None` only when the species file itself does not resolve, or BOTH of the STANDING block's
+/// cells resolve to nothing playable; a clip within either cell that individually fails to load is
+/// skipped (diagnosed) rather than discarding the whole pool. A blank `Sit` block is never fatal --
+/// it falls back to the standing `Stay` pool ([`resolve_stance_pools`]).
 fn resolve_idle_pools(
     assets: &Assets,
     species_path: &str,
     class: WeaponClass,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<IdlePools> {
-    let species_bytes = match assets.asset_bytes(species_path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
-            return None;
-        }
-    };
-    let species = match Species::parse(species_path, &species_bytes) {
-        Ok(species) => species,
-        Err(error) => {
-            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
-            return None;
-        }
-    };
-    let lazy = resolve_action_pool(
+) -> Option<BodyPools> {
+    let species = cached_species(assets, species_path, caches, diagnostics)?;
+    let stand = resolve_stance_pools(
         assets,
         species_path,
         &species,
         class,
-        Action::Lazy,
+        Stance::SimpleStand,
+        None,
         caches,
         diagnostics,
     );
-    let stay_own = resolve_action_pool(
-        assets,
-        species_path,
-        &species,
-        class,
-        Action::Stay,
-        caches,
-        diagnostics,
-    );
-    let stay = if stay_own.is_empty() {
-        if !lazy.is_empty() {
-            diagnostics.insert(format!(
-                "population: species {species_path:?}: SimpleStand/{class:?}/Stay cell is empty, \
-                 falling back to its Lazy pool as the default idle action too"
-            ));
-        }
-        Arc::clone(&lazy)
-    } else {
-        stay_own
-    };
-    if stay.is_empty() {
+    if stand.stay.is_empty() {
         diagnostics.insert(format!(
             "population: species {species_path:?}: neither its SimpleStand/{class:?}/Stay nor \
              Lazy cell resolved any clip"
         ));
         return None;
     }
-    // M5.5b/M5.5c: resolved the same way as `stay`/`lazy` above -- see [`IdlePools::walk`]'s own
-    // doc for both of its consumers.
-    let walk = resolve_action_pool(
+    // M5.9: the SAME five cells, one stance index over. `stand.stay` is the last-resort fallback
+    // for the crouch block's own `stay`, which is why it is resolved first and passed in here.
+    let crouch = resolve_stance_pools(
         assets,
         species_path,
         &species,
         class,
-        Action::Walk,
+        Stance::Sit,
+        Some(&stand.stay),
         caches,
         diagnostics,
     );
-    // M5.5c: same reasoning as `walk` -- see [`IdlePools::turn`]'s own doc.
-    let turn = resolve_action_pool(
-        assets,
-        species_path,
-        &species,
-        class,
-        Action::Turn,
-        caches,
-        diagnostics,
-    );
-    Some(IdlePools {
-        stay,
-        lazy,
-        walk,
-        turn,
-    })
+    Some(BodyPools { stand, crouch })
 }
 
-/// Resolves (and caches, by normalized species path + `class` + `action`) one `(SimpleStand,
-/// class, action)` cell's clip pool -- shared by [`resolve_idle_pools`]'s `Stay` and `Lazy`
-/// fetches. May return an empty pool (the cell reads `-`/blank in the data, or every named clip
-/// individually failed to load); the caller decides what an empty result means for that action.
+/// Reads (and caches) one `species/*.txt`. Split out of [`resolve_idle_pools`] when a second stance
+/// block became a second reader of the same file -- see [`ClipCaches::species`] for what this saves.
+fn cached_species(
+    assets: &Assets,
+    species_path: &str,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<Arc<Species>> {
+    let key = species_path.to_lowercase();
+    if let Some(cached) = caches.species.get(&key) {
+        return cached.clone();
+    }
+    let parsed = assets
+        .asset_bytes(species_path)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| Species::parse(species_path, &bytes).map_err(|error| error.to_string()));
+    let parsed = match parsed {
+        Ok(species) => Some(Arc::new(species)),
+        Err(error) => {
+            diagnostics.insert(format!("population: species {species_path:?}: {error}"));
+            None
+        }
+    };
+    caches.species.insert(key, parsed.clone());
+    parsed
+}
+
+/// ONE stance block's five pools ([`StancePools`]), resolved by [`resolve_action_pool`] cell by
+/// cell.
 ///
-/// `class` is part of the cache key, not just the lookup: the same species file feeds a
-/// rifle-carrying body and a bare-handed one on the same level, and they must not share a pool.
+/// `stay_fallback` is the pool to use when this block's own `Stay` AND `Lazy` cells both resolve
+/// nothing -- `None` for the standing block (there is nothing further to fall back to, and an empty
+/// result there fails the body outright, M4.9's own rule), `Some(&standing stay)` for the crouch
+/// block. **That fallback is a port necessity, not a reproduced behaviour**: `StancePools::stay` is
+/// every other action's own fallback and must never be empty, and whole shipped species leave the
+/// entire `Sit` block blank (`civilian.txt`, measured) while still being perfectly able to crouch
+/// tactically -- the original charges its 7 MP with no clip lookup anywhere in the path
+/// (`crate::logic::movepoints::can_crouch`'s own doc). A crouched civilian in this port therefore
+/// keeps standing IDLE clips; it does not fail to crouch, and it is not refused the posture.
+#[allow(clippy::too_many_arguments)] // one per real input; grouping would move the count, not cut it
+fn resolve_stance_pools(
+    assets: &Assets,
+    species_path: &str,
+    species: &Species,
+    class: WeaponClass,
+    stance: Stance,
+    stay_fallback: Option<&Arc<[Arc<Clip>]>>,
+    caches: &mut ClipCaches,
+    diagnostics: &mut BTreeSet<String>,
+) -> StancePools {
+    let pool = |action: Action, caches: &mut ClipCaches, diagnostics: &mut BTreeSet<String>| {
+        resolve_action_pool(
+            assets,
+            species_path,
+            species,
+            class,
+            stance,
+            action,
+            caches,
+            diagnostics,
+        )
+    };
+    let lazy = pool(Action::Lazy, caches, diagnostics);
+    let stay_own = pool(Action::Stay, caches, diagnostics);
+    let stay = if stay_own.is_empty() {
+        if !lazy.is_empty() {
+            diagnostics.insert(format!(
+                "population: species {species_path:?}: {stance:?}/{class:?}/Stay cell is empty, \
+                 falling back to its Lazy pool as the default idle action too"
+            ));
+            Arc::clone(&lazy)
+        } else {
+            // Both blank. The standing block has nothing further to try (the caller turns that into
+            // a skipped body); the crouch block borrows the standing `stay` -- see this function's
+            // own doc for why that is a render fallback and not a tactical one.
+            match stay_fallback {
+                Some(fallback) => {
+                    diagnostics.insert(format!(
+                        "population: species {species_path:?}: {stance:?}/{class:?} has neither a \
+                         Stay nor a Lazy clip -- a body in this stance keeps its standing idle"
+                    ));
+                    Arc::clone(fallback)
+                }
+                None => stay_own,
+            }
+        }
+    } else {
+        stay_own
+    };
+    StancePools {
+        stay,
+        lazy,
+        walk: pool(Action::Walk, caches, diagnostics),
+        run: pool(Action::Run, caches, diagnostics),
+        turn: pool(Action::Turn, caches, diagnostics),
+    }
+}
+
+/// Resolves (and caches, by normalized species path + `stance` + `class` + `action`) one
+/// `(stance, class, action)` cell's clip pool -- shared by all five of [`resolve_stance_pools`]'s
+/// fetches (`Stay`, `Lazy`, `Walk`, `Run`, `Turn`), for both stance blocks. May return an empty
+/// pool (the cell reads `-`/blank in the data, or every named clip individually failed to load);
+/// the caller decides what an empty result means for that action.
+///
+/// `class` AND `stance` are both part of the cache key, not just the lookup: the same species file
+/// feeds a rifle-carrying body and a bare-handed one on the same level, and a standing body and a
+/// crouched one, and none of those pairs may share a pool.
+#[allow(clippy::too_many_arguments)] // one per real input; grouping would move the count, not cut it
 fn resolve_action_pool(
     assets: &Assets,
     species_path: &str,
     species: &Species,
     class: WeaponClass,
+    stance: Stance,
     action: Action,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
 ) -> Arc<[Arc<Clip>]> {
     resolve_clip_pool(
         assets,
-        format!("{}\0{class:?}\0{action:?}", species_path.to_lowercase()),
-        species.clips(Stance::SimpleStand, class, action),
+        format!(
+            "{}\0{stance:?}\0{class:?}\0{action:?}",
+            species_path.to_lowercase()
+        ),
+        species.clips(stance, class, action),
         clip_logical_path,
         caches,
         diagnostics,
@@ -4250,7 +5371,7 @@ fn resolve_vehicle_idle_pools(
     vehicle: &VehicleAnim,
     caches: &mut ClipCaches,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<IdlePools> {
+) -> Option<StancePools> {
     let pool = |action: Action, clips: &[String], caches: &mut ClipCaches, diagnostics: &mut _| {
         resolve_clip_pool(
             assets,
@@ -4288,11 +5409,13 @@ fn resolve_vehicle_idle_pools(
     // comment below once implied, but wiring either through here would still need a movement
     // system this port does not have for vehicles yet).
     let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    let run: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     let turn: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
-    Some(IdlePools {
+    Some(StancePools {
         stay,
         lazy,
         walk,
+        run,
         turn,
     })
 }
@@ -4487,6 +5610,86 @@ impl GpuScene for GameScene {
                     // other single-shot binding in this handler.
                     self.begin_next_turn();
                 }
+                if pressed && !repeat && code == KeyCode::KeyB {
+                    // M5.8/M5.9: the `game.button.run` toggle for the SELECTED body --
+                    // `Switch2Run`/`Switch2Stand`, BOTH of their field writes since M5.9
+                    // (`Self::toggle_selected_gait`'s own doc).
+                    //
+                    // **The original has NO hotkey for this at all** (recon note `0x545F70`:
+                    // nothing in `Scripts/Interface/*.txt` binds one; it is a two-state button in
+                    // the bottom panel), so the key is this port's own addition and is recorded as a
+                    // divergence in `oracle/KNOWN_DIVERGENCES.md`. `KeyR` -- the obvious mnemonic --
+                    // has been the camera reset since M2, and rebinding a tested key to free a
+                    // letter is a worse trade than picking a free one; `KeyB` is unbound and is the
+                    // initial of the label the original's own button carries in Russian («бег»).
+                    // `!repeat`, like every other single-shot binding here: a held key
+                    // must flip the gait once per PRESS, not dozens of times a second.
+                    let selected = self.selected;
+                    if let (Some(index), Some(change)) = (selected, self.toggle_selected_gait()) {
+                        if change.vetoed {
+                            eprintln!(
+                                "kdr level {}: body #{index} cannot run (scuba suit, an \
+                                 autocannon/rocket in hand, or no Run clip for its species, weapon \
+                                 class and current stance) -- staying on {:?}",
+                                self.level_name, change.gait
+                            );
+                        } else {
+                            eprintln!(
+                                "kdr level {}: body #{index} gait = {:?}{}",
+                                self.level_name,
+                                change.gait,
+                                if change.changed { "" } else { " (unchanged)" }
+                            );
+                        }
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyC {
+                    // M5.9: the `game.button.sit` toggle for the SELECTED body --
+                    // `Switch2Sit`/`Switch2Stand` (`Self::toggle_selected_stance`'s own doc), which
+                    // costs `mps_for_pose_change` = 7 MP per real flip.
+                    //
+                    // Same standing as `KeyB` above: the original binds NO key to this either, so
+                    // `KeyC` is this port's own addition (recorded in
+                    // `oracle/KNOWN_DIVERGENCES.md`). It was left deliberately unbound by M5.8 for
+                    // exactly this milestone. `!repeat`: a held `C` must not drain 7 MP a frame.
+                    let selected = self.selected;
+                    if let (Some(index), Some((stance, _))) =
+                        (selected, self.toggle_selected_stance())
+                    {
+                        match stance {
+                            None => eprintln!(
+                                "kdr level {}: body #{index} has no stance to change -- this level \
+                                 loaded no Scripts/pol/unit_inv.txt",
+                                self.level_name
+                            ),
+                            Some(change) => match change.refused {
+                                Some(movepoints::StanceRefusal::NotEnoughMovePoints) => eprintln!(
+                                    "kdr level {}: body #{index} cannot afford a pose change \
+                                     (needs {} MP, has {}) -- reason code {}",
+                                    self.level_name,
+                                    self.unit_inv.map_or(0, |inv| inv.mps_for_pose_change),
+                                    self.population_placements
+                                        .get(index)
+                                        .and_then(|placement| placement.current_mp)
+                                        .unwrap_or(0),
+                                    movepoints::StanceRefusal::REASON_NOT_ENOUGH_MP,
+                                ),
+                                Some(movepoints::StanceRefusal::SuitForbidsCrouching) => eprintln!(
+                                    "kdr level {}: body #{index} is in a scuba suit and cannot \
+                                     crouch (sub_514AF0)",
+                                    self.level_name
+                                ),
+                                None => eprintln!(
+                                    "kdr level {}: body #{index} stance = {:?} (cost {} MP{})",
+                                    self.level_name,
+                                    change.stance,
+                                    change.cost,
+                                    if change.changed { "" } else { ", unchanged" }
+                                ),
+                            },
+                        }
+                    }
+                }
                 if pressed && code == KeyCode::Escape {
                     // M5.4: a selection is cleared FIRST, before the mouse is ever released -- the
                     // task brief's own ordering ("сначала гасит залипшие режимы, и только потом
@@ -4653,6 +5856,10 @@ impl GpuScene for GameScene {
         let active_movement_transform = self.active_movement_transform();
         let active_movement_action = self.active_movement_action();
         let stopped_movement_action = self.take_stopped_movement_action();
+        // M5.9: whatever `Self::set_stance` queued since the last frame -- taken here, alongside
+        // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
+        // mutable borrow of `self` for the rest of this block).
+        let stance_pools: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -4687,6 +5894,13 @@ impl GpuScene for GameScene {
             }
             if let Some((index, action)) = stopped_movement_action {
                 gpu.set_character_action_override(index, action);
+            }
+            // M5.9: `sub_449800` -- the body's whole clip-matrix row changes when it crouches or
+            // stands up. `GpuLevel::render` applies these BEFORE the action overrides it also
+            // queued, so a body that crouches and starts walking in one frame resolves its `Walk`
+            // against the crouch row (that method's own ordering comment).
+            for (index, pools) in stance_pools {
+                gpu.set_character_stance_pools_override(index, pools);
             }
             if let Err(error) = gpu.render(
                 frame,
@@ -5450,6 +6664,70 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         real_level("h_house")
     }
 
+    /// **This file must apply NO facing conversion of its own.** A carried squad member has no
+    /// spawn row, so `logic::squad::land` gives it the "no direction in the data" sentinel --
+    /// `logic::facing`'s stored `0.0`, a body looking along `-Y`. If this file ever converts a
+    /// facing again (the shape it had until `docs/bugs/2026-08-04-walking-sideways.md`), that
+    /// `0.0` meets `facing_degrees_from_clock_hour`'s `hour == 0 -> 12` guard and arrives as
+    /// `-540` -- looking along `+Y`, 180 degrees wrong, on every level transition.
+    ///
+    /// `tests/logic_population.rs`'s corpus gate cannot see this: it only loads levels WITHOUT an
+    /// incoming squad, so every body it checks came from a real `direction` cell and a
+    /// conversion moved back downstream would still land its bodies in the legal `[-540, -210]`.
+    /// The squad path is the one that tells the two designs apart, which is why the check lives
+    /// here, on a real shipped level, going through the private arrival loader.
+    #[test]
+    fn a_carried_squad_member_arrives_on_the_stored_zero_facing_unconverted() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        // Form a real squad off one shipped level, then arrive on another with it in hand --
+        // exactly what `go_through_exit` does.
+        let source = GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load");
+        let squad = source.squad().clone();
+        assert!(
+            !squad.is_empty(),
+            "h_house must supply a player squad for this test to mean anything"
+        );
+        let arrived = GameScene::load_arriving(
+            assets,
+            "prison",
+            IncomingSquad {
+                squad,
+                landing_point: None,
+            },
+        )
+        .expect("prison must load with an incoming squad");
+
+        let landed: Vec<&PopulationPlacement> = arrived
+            .population_placements()
+            .iter()
+            .filter(|placement| placement.record == 0)
+            .collect();
+        assert!(
+            !landed.is_empty(),
+            "the carried squad must actually be among the arrival's placements (record 0 is \
+             `squad::land`'s own marker)"
+        );
+        for placement in landed {
+            assert_eq!(
+                placement.facing_degrees, 0.0,
+                "carried body {:?} arrived on facing_degrees {} -- this file converted a facing \
+                 that was already converted",
+                placement.sys_name, placement.facing_degrees
+            );
+            let looking = crate::logic::facing::forward(placement.facing_degrees.to_radians());
+            assert!(
+                (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
+                "carried body {:?} must look along -Y, got {looking:?}",
+                placement.sys_name
+            );
+        }
+    }
+
     #[test]
     fn a_slot_h_house_does_not_use_stays_on_h_house() {
         let Some(mut scene) = real_h_house() else {
@@ -5702,7 +6980,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             section: Section::Vehicles,
             hex: 0,
             position: [1.0, 2.0, 3.0],
-            facing: 3.0,
+            facing_degrees: -270.0,
             team: "army".to_owned(),
             label: "lbl".to_owned(),
             record: 7,
@@ -5716,6 +6994,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut clip_caches = ClipCaches {
             pools: BTreeMap::new(),
             clips: BTreeMap::new(),
+            species: BTreeMap::new(),
         };
         let mut rng = Lehmer::new(1);
         let mut characters = Vec::new();
@@ -5770,6 +7049,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut caches = ClipCaches {
             pools: BTreeMap::new(),
             clips: BTreeMap::new(),
+            species: BTreeMap::new(),
         };
         let mut diagnostics = BTreeSet::new();
         let pool = resolve_clip_pool(
@@ -6303,7 +7583,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .overlay_anchor_movement()
             .cloned()
             .expect("h_house's squad anchor must resolve a movement snapshot");
-        let expected_budget = movepoints::hex_budget(movement.turn_start_mp, movement.mp_per_hex);
+        let expected_budget = movepoints::hex_budget(
+            movement.turn_start_mp,
+            movement.mp_per_hex,
+            movement.overloaded,
+        );
         eprintln!(
             "h_house squad anchor: mp_per_hex={} turn_start_mp={} -> budget={expected_budget} hexes \
              (old fixed placeholder was {GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES})",

@@ -1339,6 +1339,25 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
     divergence of the character pass as a whole (a real back-to-front pass over transparent
     character pieces does not exist in this port yet), not as a defect the held-prop work
     introduced.
+- **RESOLVED (`m5-finish`, `docs/bugs/2026-08-04-walking-sideways.md`): the clock-hour conversion is
+  no longer an assumption, and "hour times 30" was WRONG.** The spawn-table tokenizer `sub_54A140`
+  converts the number where it reads it: `v4 = C; if (C > 12) v4 = C % 12; if (v4 == 0) v4 = 12;`
+  then `out = -((30 * (v4 + 6)) * pi/180)`, i.e. **`facing_degrees = -(h + 6) * 30`**. That differs
+  from the reading below by `60h + 180` — a mirroring that agrees only at 3 and 9 o'clock — and it
+  reads as an ordinary world-space clock face once combined with the stored-facing invariant
+  (`crate::logic::facing`, `sub_449660`/`sub_44F260`/`sub_5800B0`): 12 o'clock looks along `+Y`, 3
+  along `+X`, and the hand sweeps clockwise. The conversion now lives in
+  `logic::facing::facing_degrees_from_clock_hour` and nowhere else, and it now runs where the
+  original runs it — **per token, inside `logic::spawn_runtime::parse_direction_arcs`**, before any
+  arc is assembled or rolled. There is NO remaining difference in placement. An interim revision did
+  convert after the roll (affine, so the angles agreed on every shipped endpoint — all 1377 are
+  inside `1..=12`), but that put the `>12`/`==0` guard downstream of the empty-cell sentinel, which
+  is itself a `0`, and turned "no direction data" into twelve o'clock: 180 degrees wrong on every
+  carried squad member (`logic::squad::land`, which is the only shipped caller that reaches the
+  sentinel — 0 of the 725 shipped spawn rows leave `direction` empty, measured in
+  `tests/logic_spawn.rs`). See `docs/bugs/2026-08-04-walking-sideways.md`'s own follow-up section.
+  The rest of this entry is kept as the record of what the port believed before the tokenizer was
+  disassembled:
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
   turned into world DEGREES about `+Z` by "hour times 30" — still an explicit assumption, but now
   one anchored to a measured data range, not the self-contradicting argument this replaces.**
@@ -1685,14 +1704,17 @@ state machine) is now what decides what a standing body plays next, not a blind 
   only an occasional fidget a `Stay`-clip-finish rolls into (`idle::dispatch`'s `rand() < 2000`
   out of `32768`, ~6.1%), never the default. **Measured consequence for the play-test symptom**:
   `Data_unpacked/datavz/Animations/Anims/characters/f_st_stay_01.SKEL`'s real shipped duration is
-  `3.9` (already-`anispeed`-scaled) `= 1.95` real seconds (measured directly with
+  `3.9` (already-`anispeed`-scaled) `= 2.60` real seconds (measured directly with
   `Skel::parse`/`Clip::duration`, not assumed). The geometric mean number of `Stay`-clip-finishes
   before one finally rolls `Lazy` is `1 / (2000/32768) ~ 16.4`, so the expected real-time interval
-  between two fidgets is `~16.4 * 1.95s ~ 32` real seconds -- an order of magnitude less frequent
+  between two fidgets is `~16.4 * 2.60s ~ 43` real seconds -- an order of magnitude less frequent
   than the ~3s the bug report described, matching "the crowd barely fidgets" rather than "the crowd
-  fidgets constantly". (`f_st_lazy_01`/`f_st_lazy_02`, the two `Lazy` variants, measure `3.32`/`3.02`
+  fidgets constantly". (`f_st_lazy_01`/`f_st_lazy_02`, the two `Lazy` variants, measure `4.42`/`4.02`
   real seconds respectively -- not relevant to the interval ABOVE the fidget itself, only to how
-  long each fidget, once entered, lasts on screen.)
+  long each fidget, once entered, lasts on screen.) **These real-second figures were recomputed on
+  2026-08-04** when `DEFAULT_ANISPEED` was corrected from `2.0` to the shipped `1.5` (see the M5.5b
+  entry below); the clip-time durations they divide (`3.9`, `6.633`, `6.033`) are properties of the
+  shipped `.SKEL` files and did not change.
 - **`Lazy -> Lazy` is impossible by construction, not just unlikely.** `idle::dispatch` only rolls
   when the FINISHING action is `Stay`; every other one-shot action (`Lazy` included) always
   resolves to `Stay`. A body can only reach `Lazy` again after at least one intervening `Stay` clip.
@@ -1971,16 +1993,15 @@ from `Scripts/pol/unit_inv.txt` and the task brief's disassembly of `sub_57EA80`
   site.** This port has no implant/trait system; `movepoints::turn_start_mp` takes the bonus as an
   explicit parameter rather than hardcoding it, and `level::scene::load_population`'s one call site
   passes `0` with its own `TODO(M5.5)` comment, per the task brief's own "не зашивай ноль молча".
-- **`sub_5C3800`'s "is MP accounting on at all" global toggle is not recovered.**
-  `movepoints::route_cost` takes it as a plain `bool` parameter (the same convention
-  `logic::path::PassField::accessible`'s own `global` parameter already uses for the SAME
-  unresolved flag family); every current caller (`GameScene::cursor_route_cost`) passes `true`.
-- **Movement facts are a LOAD-TIME SNAPSHOT, always at `Stance::SimpleStand` + `Gait::Walk`, never
-  a live per-turn balance.** No animation-driven stance/gait state exists before M5.5b, and no hex
-  walked yet subtracts from `turn_start_mp` (`UpdateMPDrv`'s "subtract per stepped hex" is entirely
-  M5.5b's job) -- `PopulationPlacement::movement` is computed exactly once, at level load, and never
-  updated afterward. `GameScene::cursor_route_cost`'s `current_mp` is therefore
-  `turn_start_mp` itself, not a live remaining balance -- today those are the same number.
+- **CLOSED in M5.7 (see that milestone's own section below): `sub_5C3800` is combat mode**, derived
+  live from vision, and the flag reaches `movepoints::route_cost`/`spend_mp` as a real value instead
+  of a hardcoded `true`. Left here, struck through in spirit rather than deleted, so a reader
+  following an M5.5a-era reference lands on the correction.
+- **CLOSED in M5.7: MP is a live, spendable balance** (`PopulationPlacement::current_mp`), deducted
+  per hex entered and assigned afresh at the start of each turn. `PopulationPlacement::movement`
+  remains a load-time snapshot of the FORMULAS (per-hex price, carried weight, what a fresh turn
+  would hand out) and is still always computed at `Stance::SimpleStand` + `Gait::Walk` -- no live
+  stance/gait state exists yet.
 - **`tech.txt` bodies (`Section::Vehicles`) and traders never get a `movepoints::CharacterMovement`
   at all.** `unit_inv.txt`'s formulas are shown (task brief's own worked examples) to apply to
   `people.txt` stats only; `tech.txt` carries its own separate `movepoints` column
@@ -2081,10 +2102,34 @@ feeds the live position/facing to the renderer.
   formula only ever looks at ONE clip (the one the mover was constructed against) too — this is
   not a simplification relative to the original, just a specific, deterministic choice of WHICH
   clip when several exist.
+- **CORRECTED (`m5-finish`, 2026-08-04, `docs/bugs/2026-08-04-walk-speed-too-fast.md`): the whole
+  game ran 33% too fast, because `DEFAULT_ANISPEED` was read off the wrong word.** M4 took the
+  `2.0` (`0x40000000`) sitting in `.data` at `0x6F1EAC` for `game.anispeed`'s compile-time default.
+  That word is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config
+  lookup before anything reads it; the real default is in `sub_4908A0`'s config-default list, read
+  as instruction bytes at `0x4909d4` (`C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f`, right
+  before `push offset "game.anispeed"`), and the shipped `system.cfg` overrides nothing. The
+  formula in `walking_speed` was never wrong -- `anispeed` enters exactly once, as `sub_44E1C0`
+  does it -- only the constant was. Measured effect on shipped data: `p_st_walk` (human/Pistol)
+  went from `3.601` to `2.700` u/s (= hexes/s, the grid pitch is `1.0`), `f_st_civwalk` from
+  `1.900` to `1.425`; the in-place turn rate (`sub_443A50` scales by the same `anispeed`) went from
+  `480 deg/s` to `360 deg/s`; every animation now plays at 3/4 of its former rate. Every real-second
+  figure anywhere in this file that divides a clip-time duration by `anispeed` was recomputed with
+  it (the M4.9 entry's fidget interval above).
+- **`game.anispeed` is a compile-time constant in this port, not a config lookup.** The original
+  reads it from the settings registry, and its options screen writes it there
+  (`gameplay.anispeed.track`, range `0.5..=5.0`). This port's `core::config::SystemConfig` covers
+  the `system.*` boot keys only; wiring a live `game.anispeed` would have to reach `level::skin_pass`'s
+  per-body playback clock and `logic::movement`'s speed/turn rate in one step, or a body's legs
+  would stop matching its travel. With no such key in the shipped `system.cfg`, and no settings
+  screen in this port to write one, the observable behaviour is identical.
 - **CLOSED in M5.5c (see that milestone's own section below): the renderer now DOES switch a
   walking body's clip to `Action::Walk`/`Turn`, and back to `Action::Stay` once it stops.** Left
   here, struck through in spirit rather than deleted, so a reader following an M5.5b-era reference
   to this bullet lands on the explanation of what changed rather than a dangling citation.
+- **CLOSED in M5.8 (gait) and M5.9 (stance): both posture axes are live per body now.** The
+  paragraph below is the M5.5c-era statement, left in place so an older reference lands on the
+  correction rather than on a dangling citation.
 - **Crouch (`Stance::Sit`) and a live `Gait::Run` toggle are STILL not wired into a live walk at
   all (unchanged by M5.5c).** `PlacedCharacterInstance` and `PopulationPlacement::movement` are
   still always computed at `Stance::SimpleStand` + `Gait::Walk` (M5.5a's own snapshot default) —
@@ -2095,14 +2140,11 @@ feeds the live position/facing to the renderer.
   `species/*.txt` data directly, not by a live session driving a crouch/run key. See M5.5c's own
   section for the pure function (`logic::movement::walking_clip_pool`) this is now ready to reach
   once a future milestone adds live posture/gait state.
-- **MP is spent once, up front, by truncating the path to `hex_budget` hexes before building the
-  spline — never as a live, turn-to-turn balance.** Matches `logic::movepoints`'s own "what this
-  module does NOT track" section (no live per-turn MP balance exists in this port at all yet);
-  `GameScene::advance_active_movement`'s own doc spells out that a completed walk's MP cost
-  (`MovingBody::mp_spent`) is knowable but is not subtracted from `PopulationPlacement::movement`'s
-  `turn_start_mp` anywhere, since there is no multi-turn balance for it to be subtracted FROM yet.
-  A body can therefore be walked its full `hex_budget` again on a very next click with no cost
-  memory between the two moves — a real, expected gap until a turn system exists.
+- **CLOSED in M5.7: MP is no longer spent once, up front, by truncating the path.** `MovingBody`
+  now walks the WHOLE route and deducts per hex entered against a live balance, exactly as
+  `sub_5BBA40` does; a second click in the same turn starts from what the first move left. See M5.7's
+  own section below for what replaced this and for the one pre-check this port keeps that the
+  original does not have.
 - **CLOSED in M5.5c: turning-in-place before the first step now plays `Action::Turn`'s own clip**
   (falling back to `Action::Stay` when a species' own `Turn` cell is empty, same convention as
   `Action::Lazy`'s existing fallback) — see M5.5c's own section below.
@@ -2186,19 +2228,13 @@ vision. Recorded here per this crate's own convention (see every entry above).
   sides matching an internal predicate recon could not resolve (guessed: player-controlled
   drones/vehicles) — not implemented at all, deliberately, rather than guess at an unrecovered
   predicate's shape and risk restoring MP to bodies the original never touches.
-- **Restoring MP has no live balance to write into.** This port still has no spendable per-turn MP
-  field anywhere (`logic::movepoints`'s own "what this module does NOT track" section, unchanged
-  since M5.5a) — `GameScene::begin_next_turn`'s "restore" is therefore only observable in its own
-  stderr diagnostic today (a recomputed `turn_start_mp`, identical to what
-  `PopulationPlacement::movement` already held), not as a running counter that actually got spent
-  down and topped back up. Wiring a real live balance, and having `MovingBody`/a future attack
-  system spend it, is a later milestone's job.
-- **`sub_5C3800`'s global MP-accounting flag stays unresolved, same as M5.2/M5.5's own callers.**
-  `TurnManager::advance_turn`'s `mp_accounting_enabled` parameter is the same still-unrecovered
-  flag `PassField::accessible`/`movepoints::route_cost` already carry as a plain `bool`; every
-  current call site (`GameScene::mp_accounting_enabled`) defaults it to `true` ("normal
-  accounting"), so the one special case it gates (the player's own turn refusing to pass) has never
-  been observed live in this port.
+- **CLOSED in M5.7: restoring MP now writes into a real live balance**
+  (`PopulationPlacement::current_mp`), as an ASSIGNMENT (`sub_51FCC0`) — see that milestone's own
+  section below.
+- **CLOSED in M5.7: `sub_5C3800` is combat mode**, derived from vision, and
+  `TurnManager::advance_turn` is now handed a real value — so the special case it gates (the
+  player's own turn refusing to pass out of combat) IS reachable in this port. See M5.7 below,
+  including how weak the evidence for the flag's own semantics is.
 - **`team` -> `Side` is derived from the shipped `Scripts/Spawn/*.txt` corpus, not a recovered
   binary fact.** `logic::turn::side_of_team` maps exactly the three strings measured to matter
   (`player`/`enemy`/`civilian`); the `none` spelling (35 rows, all `Section::Vehicles`) and empty
@@ -2240,28 +2276,461 @@ vision. Recorded here per this crate's own convention (see every entry above).
   reason about two floors stacked at different heights over the same hex -- is now closed too by
   construction: `gameplay_trace_geometry` traces the level's real geometry regardless of which hex
   a body stands on.
-- **The observer's own facing axis convention is NOT the disassembly's literal `cos(facing -
-  pi/2)`/`sin(facing - pi/2)`.** `logic::vision::Spectator::new` computes its forward vector
-  directly as `(cos(facing_radians), sin(facing_radians))` in THIS crate's own `atan2` convention
-  (`logic::movement`'s own module doc, already the convention every `facing_degrees.to_radians()`
-  call site in `level::scene` uses) rather than re-deriving the original's separate `-pi/2` shift
-  (which converts a DIFFERENT raw internal representation — a compass/clock-style bearing — into an
-  XY vector). Reproducing the literal disassembled formula on top of an already-remapped angle
-  would rotate every spectator's cone 90 degrees off from where the body is actually drawn facing.
-  The cone WIDTH and every range check are unaffected either way; only which world axis "facing"
-  points along changes. See `logic::vision::Spectator::new`'s own doc for the full reasoning and
-  the test (`full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`) this choice is
-  pinned against.
+- **WITHDRAWN — this was not a divergence, it was the bug (`m5-finish`,
+  `docs/bugs/2026-08-04-walking-sideways.md`).** M5.6 shipped `Spectator::new` computing its
+  forward vector as `(cos(facing), sin(facing))` instead of `sub_5800B0`'s literal
+  `(cos(facing - pi/2), sin(facing - pi/2))`, reasoning that the port's stored facing was in a
+  different convention from the original's. It was not: the original's stored `Person+0x170` is
+  `heading + pi/2` (`sub_449660` hands that very scalar to a pure `RotZ`, `sub_44F260` writes
+  `atan2(dx, -dy)`), and the port's own `logic::movement` was the thing that had drifted, storing a
+  bare `atan2(dy, dx)`. The visible symptom was a body walking sideways; the cone had simply been
+  lined up with the wrongly-rotated body. Both sides are fixed and the `-pi/2` is back, literal.
+  The conversion now exists in exactly one place, `logic::facing`, and no consumer may compensate
+  locally — see that module's doc for the invariant and its four disassembled proofs, and
+  `logic::vision::tests::the_cone_looks_along_the_direction_its_own_facing_came_from` for the
+  regression test.
 - **No fog of war, deliberately.** Neither this port nor the disassembly has one — see
   `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
   fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no
   cached per-tile memory of anything ever seen.
-- **No team-wide visibility aggregator.** The original's "the player's team sees a target if ANY
-  member sees it" layer on top of the observer-to-target primitive is not implemented — this port
-  only ever answers "does THIS ONE body see THAT ONE body" (`GameScene::visible_bodies`), for
-  whichever body is currently `Self::selected`.
+- **PARTLY CLOSED in M5.7: a team-wide visibility aggregator now exists, but only as a BOOLEAN.**
+  `GameScene::recompute_combat_mode` asks "does ANY player-side body see ANY enemy-side body" (the
+  original's own `sub_5C38F0`) to derive combat mode. There is still no per-target team visibility
+  (`is this specific enemy visible to my side`), which is what a fog/marker layer would need.
 - **No on-screen visibility overlay.** The task's own "минимально" bar is met by
   `GameScene::select`'s stderr `sees=[...]` list (the same diagnostic line M5.5a already extended
   for movement stats); this direct-`wgpu` scene has no text/HUD compositing path to draw a real
   overlay through at all (the same gap `GameScene::select`'s own doc already explains for why its
   diagnostic goes to stderr, not the screen).
+
+## M5.7 — a live, spendable movement-point balance (`logic::movepoints`, `logic::movement`,
+`logic::turn`, `level::scene`)
+
+Closes the "MP is a snapshot" gap M5.5a/M5.5b/M5.6 each recorded from their own side. MP is now one
+live `i32` per placed body (`level::scene::PopulationPlacement::current_mp`, the original's
+`stats[+0x0C]`), ASSIGNED at the start of its side's turn (`sub_51FCC0`), deducted per hex ENTERED
+(`sub_518DF0` through `movepoints::spend_mp`), and read by every consumer that used to read the
+turn-start snapshot. Recon for all four addresses (`0x518DF0`, `0x51FCC0`, `0x5BBA40`, `0x5C3800`)
+is in `recon/annotations/kdgame.jsonl`.
+
+- **NOT a divergence, and this entry used to claim it was: the pre-check in `MovingBody::start`.**
+  The M5.7 revision of this list recorded "the original would take one hex for free, this port
+  refuses to start" as a known divergence, reasoning from `sub_5BBA40` alone (deduct first, ask
+  second). A follow-up disassembly of `sub_5BB8B0` (`MoveActivity::step`, vtable `0x697E8C` slot 1)
+  disproved it: the activity's one-shot first-step block calls `head->slot2(activity, 1)` — the
+  QUERY, not the deduction — BEFORE the mover is ever started, and on a `0` answer calls `sub_55CD10`
+  to re-attach the body to the hex it is standing on. `StepLimitDrv::slot2` is `sub_5C03E0`, whose
+  `[this+0x14]` flag is cleared only when `sub_581A90` (`MP / mp_per_hex`, or `0` when overloaded)
+  returns `0`. So `MP = 2` at `price = 4` walks **zero** hexes in the original too, and the port's
+  refusal is a faithful reproduction, not an invention. The related theory that
+  `AccessibilityCalcer`'s `+1` (`sub_530530`) was "the same free-step mechanism" is likewise
+  disproved: `blockTable` stores the cost of entering an OCCUPIED hex and the mover has to stand
+  NEXT to it, so reaching an entity needs `cost - 1` steps — that `+1` is about `use`/line-of-fire
+  accessibility, not about movement. Recon notes `0x5BB8B0` and `0x530530` carry both findings.
+- **The first-step gate has no combat term, and this port no longer adds one.** Neither `sub_581A90`
+  nor `sub_5C03E0` consults `sub_5C3800`; only the DEDUCTION (`sub_518DF0`) does. An M5.7 revision
+  wrote the gate as `mp_accounting_enabled && hex_budget(…) == 0`, which switched the whole
+  pre-check off out of combat. It is now unconditional.
+  **It changes the behaviour of four shipped bodies, not one** — measured over all 735
+  `Section::People` bodies the 31 maps place, both spawn passes
+  (`tests/logic_movepoints.rs`'s `the_bodies_the_first_step_gate_refuses_in_both_modes`, which names
+  them so this claim cannot rot again):
+
+  | body | `turn_start_mp` | `mp_per_hex` | overloaded |
+  | --- | --- | --- | --- |
+  | `cybercenter/mortimer` | 0 | 12 | no |
+  | `police_dept/bik14` | 34 | 7 | **yes** |
+  | `prison/speaker` | 0 | 12 | no |
+  | `reactor/roby_soul` | 0 | 12 | no |
+
+  Each of them walked its whole route out of combat before this change and now refuses to move in
+  either mode, which is what `sub_581A90` (`MP / price`, no combat term) does too.
+  **The earlier wording here — "on shipped data this changes nothing for a body with MP … every
+  body always has a full turn's worth" — was wrong on its own terms**: a full turn's worth can BE
+  `0`, because `sub_5165F0` is `max(0, strength * 1.5 - carried_weight * 1.1)` and it bottoms out
+  for three shipped story bodies. Overload is one of the two roads onto this list, not the only one.
+  Crouching (which doubles the hex price) adds nobody to the list — also measured, same test: the
+  three `turn_start_mp = 0` bodies are refused at any price at all, and no other shipped body's
+  turn-start balance is small enough to be refused at double price either.
+- **An overloaded body could not be stopped by anything, and now is.** `sub_581A90` tests
+  `carriedWeight > maxWeight` before it divides anything and returns `0`. `movepoints::hex_budget`
+  used to document a contract — "an overloaded body's caller passes `mp = 0`" — that not one of its
+  three callers honoured, so an overloaded body kept its full move range and walked normally.
+  Overload is now an argument of `hex_budget` itself, threaded through `MovingBody` (both the
+  first-step gate and the per-step re-ask) and `GameScene::overlay_anchor_budget_hexes`.
+  **It is observable on shipped data, on exactly one body**: `police_dept`'s `bik14` carries `20.4`
+  against a `15.2` limit — the only overloaded body among all 735 placed `Section::People` bodies on
+  all 31 maps (`tests/logic_movepoints.rs` now names it, not just counts it). It holds `34` MP at
+  `7` MP/hex, so before this fix it walked 4 hexes; it now cannot be walked at all, in or out of
+  combat (`tests/logic_movement.rs`'s `the_one_overloaded_shipped_body_cannot_be_walked_at_all`).
+- **Combat mode (`sub_5C3800`) is derived from THIS PORT's vision, and the flag's own semantics are
+  Hex-Rays only.** `GameScene::combat_mode` = "any player-side body sees any enemy-side body" via
+  `vision::body_visible`. In the original the question is `sub_5C38F0`'s entity walk (mask `1792`,
+  side `255`) asking `sub_576A80(sub_576080(), e)`, whose "hostile AND visible" reading is an
+  INFERENCE from context (recon note `0x5C3800`, status `partial`); neither it nor
+  `sub_5C3A80`/`sub_5C3D60`/`sub_5C3800` has been walked instruction-by-instruction. "Hostile" here
+  is the shipped `team` column via `turn::side_of_team`, not a recovered faction-relations table,
+  and only the PLAYER's side is treated as doing the looking.
+- **Combat mode is recomputed at turn start and at the end of a walk, not continuously.** The
+  original subscribes `sub_5C3A80` to a visibility EVENT, so it flips the instant a body steps into
+  view — mid-walk included. Two consequences this port does not reproduce: a walk that starts out of
+  combat is never interrupted by an enemy coming into view, and **`sub_5C39D0`'s refill of every
+  body's MP on ENTERING combat is not implemented at all**. `GameScene::debug_pin_combat_mode` is
+  the test/capture seam that pins the flag explicitly.
+- **MP is still spent on nothing but movement.** A turn (`movepoints::turn_cost`, 1 MP per 45° on
+  the shipped data) and a `use` (`unit_inv.txt`'s `movepoints_for_use`, 3) are real costs in the
+  original and are deducted nowhere — no live facing or interaction state exists to trigger them.
+  Adding either is one `movepoints::spend_mp` call against the same balance; the deduction path
+  itself needs no change (`movepoints::spend_mp`'s own doc).
+- **`sub_518DF0`'s `owner_flags & 0x100000` early-out is not reproduced.** The original checks an
+  entity-flag bit BEFORE the combat gate, so a body carrying it never pays MP at all. Recon never
+  established what the bit means and this port carries no entity-flag word to read it from.
+- **The MP MAXIMUM is not stored anywhere, in the original or here.** The original's HUD
+  (`sub_56C440`) recomputes `sub_5165F0` every frame as the bar's denominator, so the scale drifts
+  with backpack weight mid-turn. This port keeps `CharacterMovement::turn_start_mp` as the same
+  recomputable "what a fresh turn would give" number and never treats it as a cap.
+- **Vehicles (`Section::Vehicles`) still have no MP at all.** The original gives them a separate
+  pool (`core[+64]`, setters `sub_51FD00`/`sub_518E70`); `current_mp` is `None` for exactly the
+  bodies `movement` is `None` for, which is a different statement from `Some(0)`.
+- **The move-range overlay is unbounded out of combat.** `sub_530530`'s
+  `sub_5C3800() || cost <= budget + 1` makes every reachable hex accessible out of combat;
+  `GameScene::overlay_anchor_budget_hexes` returns `u32::MAX` for that case rather than calling
+  `PassField::accessible` (which nothing in this port calls yet). That check now runs FIRST, before
+  the anchor's movement snapshot is looked at — an M5.7 revision asked for the snapshot first, so
+  out of combat a person got `u32::MAX` while a vehicle/trader got the 6-hex debug fallback.
+- **The move-range highlight is NOT rebuilt per hex entered, and an M5.7 revision made it so.**
+  Keying the `AnchoredOverlay` cache on the live budget re-ran a full `PassField::compute` flood on
+  every hex a body walked over, and every one of those floods was drawn from the body's STALE hex,
+  because `placement.hex` is only written on arrival — a shape the original never produces.
+  Measured on `radar`, one 643-tick walk with `grid_overlay_layers` called every tick: **87.2 ms**
+  keyed on the budget against **15.1 ms** keyed on the anchor alone. Recon settles what the original
+  does: the highlight is grid layer `1`
+  (`sub_5478C0(1, …)`), published by exactly two functions — `sub_527060` (from selection,
+  `sub_572720`/`sub_572760`, and from `Switch2Run`/`Switch2Sit`/`Switch2Stand`,
+  `sub_5731D0`/`sub_573240`/`sub_5732F0`) and `sub_5C1E80`, whose only caller `sub_5C27D0` runs it
+  on the branch that has just unlinked a FINISHED activity and found the queue empty. What visibly
+  shrinks DURING a walk is layer `0`, the path line, which `PathShowDrv` (`sub_5C0300`) pops one
+  point off per step. So the cache is now keyed on the anchor hex alone and dropped explicitly at
+  selection, at `set_gait`, and on arrival — plus on a combat-mode flip, which is this port's own
+  addition (its out-of-combat range is unbounded, so the flag changes the width). **Evidence level:
+  Hex-Rays only** for all five functions named. What the original DOES update live mid-walk is the
+  MP number, through `sub_518DF0`'s `0x0A` event — `PopulationPlacement::current_mp` is still
+  written home on every tick, and `tests/logic_movement.rs`'s
+  `the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking` samples it mid-walk
+  rather than after arrival (every other MP test in that file reads it only once the walk is over,
+  which a port that wrote the balance home on arrival alone would pass too).
+- **Numbers measured on real data (`tests/logic_movement.rs`), for the record, not as constants:**
+  `h_house` body #0 walks 26 of a 69-hex route on 104 MP at 4 MP/hex, ending on 0; `science` 10 of
+  83 on 21 MP at 2; `bar` 10 of 79 on 21 at 2; `police_dept` 28 of 84 on 115 at 4 (3 left);
+  `radar` 59 of 82 on 119 at 2 (1 left). After that walk `h_house`'s move-range border falls from
+  214 hexes to 1 and a 44-hex route prices at `-176` (a shortfall, not a price). These drift with
+  any change to carried-weight resolution — see M5.5b's own closing bullet.
+
+## M5.8 — walk and run, live (`logic::movepoints`, `logic::movement`, `level::scene`,
+`level::skin_pass`, `level::gpu`)
+
+Gait becomes a live per-body field (`level::scene::PopulationPlacement::gait`, the original's
+`GraphHuman+44`: `1` running, `2` walking), written only through `GameScene::set_gait` —
+`sub_545F70` — with `sub_514A70`'s veto applied by `movepoints::can_run`. Changing it reprices the
+body's hex on the spot (`sub_583730`), redraws the move range, picks the species matrix's `Run` row
+instead of its `Walk` row (`sub_5476B0`'s mask `0x100` vs `8`) and moves the body at that clip's own
+root-motion speed. Recon for all four addresses (`0x545F70`, `0x514A70`, `0x583730`, `0x5476B0`) is
+in `recon/annotations/kdgame.jsonl`.
+
+- **`KeyB` toggles the gait, and the original has NO hotkey for this at all.** The original ships two
+  two-state buttons in the bottom panel (`game.button.run`/`game.button.sit`,
+  `Scripts/Interface/Game.txt`); recon found nothing in `Scripts/Interface/*.txt` binding a key to
+  either. This port has no HUD to click, so the toggle is a key, and the key is this port's own
+  addition. `KeyR` — the obvious mnemonic — has been the camera reset since M2; `KeyB` is the initial
+  of the label the original's own button carries in Russian («бег»). It acts on the SELECTED body,
+  which is what the original's button does too. (M5.9 took `KeyC` for the crouch toggle, which M5.8
+  had left unbound for exactly that.)
+- **CLOSED in M5.9: `Switch2Run` was only half implemented.** `sub_5731D0` writes TWO fields — gait
+  `1` AND stance `2` (stand up) — and its siblings `Switch2Sit`/`Switch2Stand` are the other two
+  combinations. Through M5.8 this port had no live stance field, so `toggle_selected_gait` wrote the
+  gait alone. All three are now assembled from the two setters
+  (`GameScene::switch_to_run`/`switch_to_sit`/`switch_to_stand`) — see the M5.9 section below.
+- **`can_run` asks a THIRD question the original does not.** `sub_514A70` refuses a scuba suit
+  (`armour[+100] == 6`) and two weapon classes (`weapon[+180] == 4`/`5`); this port refuses those AND
+  a body whose own `(stance, class, Run)` species cell resolves no clip. The extra term is what makes
+  the veto's purpose explicit — measured over all 35 bipedal `species/*.txt` across both overlays,
+  88 stance blocks carry any `Run` clip, and 61 of them blank exactly the `Autocannon` and `Rocket`
+  columns of that row while filling the same columns of `Walk` (21 more blank nothing, because their
+  `Walk` row has no clip in those columns either; 6 differ). Consequences:
+  - **This port refuses where the original would not**, for the 10 species whose `Simple Stand`
+    `Run` CELLS are all blank and for `armyuser.txt`/`newarmyuser.txt`'s `Cannon` column (a `Walk`
+    clip, no `Run` clip; `sub_514A70` does not test `cannon`). **Zero shipped bodies reach the
+    `Cannon` case** (measured, `tests/logic_movepoints.rs`); the original would run them into a
+    blank cell.
+    - **CORRECTED, M5.9 review: "no `Run` row at all" was wrong wording.** The `Run` ROW is present
+      in every stance-matrix file; the CELLS are what is empty. Nine of the ten (`armchair`,
+      `bardrinker`, `laybench`, `layground`, `personnel`, `rg`, `sleeper`, `stripper`, `stripper3`)
+      have a `Run` row of eight `-` markers. The tenth, `small_rat.txt`, is not a stance matrix at
+      all: it is a two-line `vehicle.txt`-shaped row (measured), so it genuinely has no `Run` row —
+      and this port's `Species::parse` never resolves it to a matrix either.
+    - **The 17-body divergence this produces is UNOBSERVABLE, not merely rare.** All nine
+      stance-matrix files above have an equally blank `Walk` row: they are decorative bodies (an
+      armchair, a bar drinker, a sleeper, a stripper) that cannot walk anywhere in this port at all
+      (`GameScene::start_move_to_cursor` refuses a body with no measurable walk speed). A body that
+      never moves cannot be observed to run or not run.
+  - **The class term is not redundant**: `big_rat.txt` DOES fill its `Autocannon`/`Run` cell, and
+    `police_dept`'s `bik14` is a real shipped body carrying an autocannon. Without the class term
+    this port would let it run where `sub_514A70` does not.
+- **The `4`/`5`/`6` codes were never disassembled**, and this port does not claim otherwise. The
+  `hold_type` enum table behind `weapon[+180]` was not read (recon note `0x514A70`, `status:
+  partial`); `movepoints::SCUBA_SUIT` records the same for `armour[+100] == 6` meaning
+  `armors.txt`'s `suit = scuba` — that mapping is an inference from the six shipped spellings being
+  1-based in the order the column first spells them. **CORRECTED, M5.9 review.** Two things in the
+  sentence above were wrong when it was written:
+  - The order of first appearance in `armors.txt` is `norm`, `suit1`, `suit2`, **`suit4`, `suit3`**,
+    `scuba` — NOT the numeric order. Re-measured off the shipped file. `scuba` is last either way,
+    so it is still `6`, but the inference rests on the measured order, not on a guessed one.
+  - "corroborated by `space.txt` being the only species whose `Suit Stand` block carries clips" is
+    false. Re-measured over all 34 stance-matrix `species/*.txt`: **18 files carry an
+    identical-by-content, fully populated `Suit` block of 39 clip references each** — 23 filled
+    cells, under `Freehands` and `Cannon` only — (`army`, `armyuser`, `art_master`,
+    `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`, `newarmyuser`, `space`, `women_army`),
+    and **all 18 fill that block's `Run` row** (`space_f_run`/`space_run`). **"Byte-identical" was
+    itself over-stated (M5.9 review):** hashing the 16 raw records of each block gives 2 distinct
+    hashes, not 1 — `art_master.txt`'s block differs from the other 17 in trailing tab padding
+    alone, and the two hashes collapse to one once trailing whitespace is stripped. So the
+    `Suit` block says nothing about scuba armour, and it also weakens the "the veto exists so the
+    engine is never asked for a missing clip" reading: for the scuba half of `sub_514A70`, that
+    reading does not hold. **The `6 == scuba` conclusion now stands on ONE leg, not two.** Settling
+    it properly means disassembling `armors.txt`'s own loader, which nobody has done.
+- **On shipped data the scuba term changes no verdict.** All 6 scuba-wearing bodies (`spacemarine`
+  on `crossroad`/`energy`, wearing `armor_5` = `armor (mars_dril_m2)`) belong to `space.txt`, whose
+  `Simple Stand` block has no `Run` clip in any column — so the clip-count term already refuses them.
+  Deleting `!wears_scuba` from `can_run` fails only that module's unit tests, never the corpus gate
+  (verified by mutation). The corpus test now asserts the coincidence explicitly so a data change
+  that breaks it is a failure rather than a silent drift.
+- **Re-validation on equipment change is not reproduced, because equipment cannot change.**
+  `sub_520290` re-runs `setGait` after an equipment change and the same veto walks a running body;
+  the original also re-runs `canRun` when loading a save. This port fixes a body's `hands`/`body`
+  cells at spawn and has no saves, so `PopulationPlacement::can_run` is resolved once at load. The
+  veto lives in a `pub` predicate precisely so the seam exists the moment inventory becomes mutable.
+- **A gait change mid-route does not reprice the route already under way**, in either the original
+  (`sub_5AD870` snapshots the price into `UpdateMPDrv+12` when the mover is built) or here
+  (`MovingBody` keeps `mp_per_hex` as a plain field). **The SPEED half of this bullet used to cite
+  the same `sub_5AD870` and was wrong to (M5.9 review): that function snapshots the PRICE, not the
+  speed.** The original derives a moving body's speed from the clip that is actually playing
+  (`sub_44E1C0`), and a mid-route gait or stance change swaps that clip — so the original's body
+  would change speed mid-stride and this port's does not, because `MovingBody` was handed a single
+  `speed` at `start`. That is a port simplification with no disassembled backing, not a reproduced
+  behaviour. Both halves stay as they are (the CLIP does switch mid-route here, M5.5c/M5.8/M5.9, so
+  a mid-route change is visibly inconsistent: new animation, old travel rate); fixing it means
+  giving `MovingBody` a live speed source rather than a number, which is a `logic::movement` change
+  no milestone has needed yet.
+- **Run speed is not a constant anywhere, and is not a multiplier here.** The original derives every
+  speed from the clip actually playing (`sub_44E1C0`); this port measures the `Run` row's first clip
+  the same way it already measured the `Walk` row's, into
+  `PopulationPlacement::run_speed`/`walk_speed`. Measured on the shipped data at the shipped
+  `anispeed = 1.5`: `human`/`Pistol` `p_st_walk` `2.70 u/s` vs `p_st_run` `5.14 u/s`;
+  `h_house`'s `loris` (`women_army`/`Freehands`) `w_f_st_walk` `2.195 u/s` vs `w_f_st_run`
+  `5.823 u/s`. These are measurements, not targets — nothing in the original states them.
+- **Numbers measured on real data, for the record.** `h_house` body #0 (`loris`, dexterity 80):
+  `4` MP/hex walking, `3` running; its move range widens from 26 hexes (565 grid hexes in range,
+  214-hex border) to 34 (1200 in range, 364-hex border) the instant the gait flips; the same 70-hex
+  route takes 982 ticks walking and 376 running at 1/30 s. Corpus-wide, 682 of 735 placed
+  `Section::People` bodies may run (30 refused for an autocannon/rocket, 17 for a blank `Run` cell,
+  6 for a scuba suit).
+- **Gait survives the end of a turn and is never billed.** `sub_545F70` touches no MP (unlike
+  `sub_545FC0`, the stance setter, which bills `mps_for_pose_change` = 7), and
+  `turn::begin_turn_mp_restore` does not reset the field — matching the original, which keeps it
+  across turns and writes it to the save.
+- **Only the PLAYER's own selected body can be put into `Gait::Run` in practice.** The original also
+  lets scripts (`sub_5B6C50`/`sub_5B6DD0` = `SetRun`/`SetWalk`) and panic (`sub_598AB0`, a 10-tick
+  flight) set it, and AI (`sub_5AD870`) reads the TARGET's gait. None of those systems exists in this
+  port, so nothing but `KeyB`/`GameScene::set_gait` ever writes the field.
+
+## M5.9 — crouch, live (`logic::movepoints`, `level::scene`, `level::skin_pass`, `level::gpu`)
+
+Stance becomes a live per-body field (`level::scene::PopulationPlacement::stance`, the original's
+`GraphHuman+48`: `1` crouching, `2` standing), written only through `GameScene::set_stance` —
+`sub_545FC0` with its `sub_527F40` pre-check — with `sub_514AF0`'s scuba veto applied by
+`movepoints::can_crouch`. A real standing↔crouching flip bills `mps_for_pose_change` (`7`) through
+the one deduction seam (`movepoints::spend_mp`), reprices the body's hex (`sub_583730`: crouching
+multiplies by `hex_cost_crouch_factor` = `2.0`, first, before the run divide), redraws the move
+range, recomputes `can_run` for the new stance, and hands the renderer the `Sit` block's own clip
+pools (`sub_449800`). The three UI buttons reach it through `GameScene::switch_posture`, which is
+where the `sub_527F40` gate that covers BOTH field writes lives. Recon for all of it is in
+`recon/annotations/kdgame.jsonl` (`0x545FC0`, `0x449800`, `0x527930`, `0x514A70`, `0x4463A0`,
+`0x573240`, `0x545720`).
+
+**Measured on real data by `tests/logic_stance.rs`, for the record, not as constants.** `h_house`
+body #0 (`loris`, `women_army`/`Freehands`, dexterity 80): `mp_per_hex` 4 standing → 8 crouched; MP
+104 → 97 → 90 across two flips; walk speed `w_f_st_walk` 2.195 u/s standing vs `w_f_sit_walk`
+1.765 u/s crouched, so the same 70-hex route takes 982 ticks standing and 1219 crouched at 1/30 s.
+`crossroad` + `energy` place 6 scuba-suited bodies, all of which are refused the crouch. `h_house`
+body #0's move range falls from 26 hexes to 12 the instant it crouches, and the drawn border with
+it, from 214 hexes to 65. Across all 32 shipped maps, **26 of 735 placed people have a
+stance-dependent `can_run` verdict**.
+
+- **`KeyC` toggles the crouch, and the original has NO hotkey for this either.** Same standing as
+  M5.8's `KeyB`: the original ships two mutually exclusive two-state buttons in the bottom panel
+  (`game.button.run`/`game.button.sit`, `Scripts/Interface/Game.txt`) and recon found nothing in
+  `Scripts/Interface/*.txt` binding a key to either. `KeyC` was left deliberately unbound by M5.8
+  for exactly this. It acts on the SELECTED body, which is what the original's button does.
+- **`GuardStand` is unreachable, on purpose and with a stated reason.** `sub_545FC0` picks between
+  the two standing sub-modes with `(*(this+13) != 2) + 1`, i.e. off `GraphHuman+52` ("alertness"),
+  which this port models nowhere — so every stand-up in this port lands on `SimpleStand`, the value
+  that expression yields for a freshly constructed body. Both standing sub-modes cost the same (`0`
+  to cross between them) and price the same hex, so the only thing missing is which animation block
+  a standing body idles in. `movepoints::Stance::GuardStand` stays in the enum and stays tested,
+  with no live producer.
+- **A crouched body whose species has a blank `Sit` block keeps its STANDING idle clips**, instead
+  of playing nothing. `StancePools::stay` is every other action's fallback and must be non-empty
+  (`GpuError::EmptyClipPool` validates that at build time), and whole shipped species leave the
+  entire `Sit` block blank — `civilian.txt` does, and `prostitute.txt`'s `Sit`/`Freehands` column
+  has neither a `Stay` nor a `Lazy` clip (both measured, both diagnosed at load). The original has
+  no such fallback: `sub_44A000` would index a cell whose count is `0`. **This is a port
+  necessity, not a reproduced behaviour**, and it is deliberately a RENDER fallback and not a
+  tactical one: such a body still crouches, still pays 7 MP, still pays the doubled hex price, and
+  **still walks** (next bullet), because the original's own stance path never looks at a clip
+  (`movepoints::can_crouch`'s own doc).
+- **A crouched body whose own `Sit`/`<class>`/`Walk` cell is blank travels at its STANDING measured
+  speed, and used to be frozen solid instead.** `PopulationPlacement::move_speed` returned `None`
+  for such a body and `start_move_to_cursor` refuses to route a body it has no speed for, so
+  crouching immobilised it — a tactical veto the original does not have (movement while crouched is
+  ungated; recon note `0x527930` swept every reader of the stance flag) and a direct contradiction
+  of the previous bullet's own "render fallback, not a tactical one". `move_speed` now falls back to
+  the standing cell (`crouch_walk_speed.or(walk_speed)`, and the same for the run row). **The
+  M5.9 corpus gate could not see this**: `tests/logic_stance.rs::first_crouchable` requires
+  `crouch_walk_speed.is_some()`, i.e. it selected around exactly the affected population.
+  `first_without_a_crouch_walk_clip` is its complement and
+  `a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate` drives one.
+  - **Re-measured, because the count that motivated this was over-stated.** 11 of the 34
+    stance-matrix `species/*.txt` leave the whole `Sit`/`Walk` ROW blank (`armchair`,
+    `bardrinker`, `civilian`, `laybench`, `layground`, `personnel`, `rg`, `sleeper`, `space`,
+    `stripper`, `stripper3`) — but the population that matters is per `(species, weapon class)`
+    CELL and per placed body, and it is neither those 11 species nor all of their bodies. Over
+    all 32 shipped maps: **31 of the 718 routable placed `Section::People` bodies** lose their
+    crouched walk clip — **25 `prostitute.txt`/`Freehands`** (a species that is NOT in the
+    blank-row 11: its `Sit`/`Walk` row is 5/8 filled, just not in the column every placed
+    prostitute sits in) and **6 `space.txt`/`Cannon`** — spread over 11 maps (`redhot` 11, then
+    `command`/`crossroad`/`energy`/`freezone` 3 each, `china_town`/`club_out` 2,
+    `bar`/`gigamarket`/`stone_park`/`suburbia` 1). Of the other 10 blank-row species, three
+    (`civilian`, `laybench`, `personnel`) are never placed at all, and the remaining seven place
+    17 bodies that have **no standing walk speed either** — they were already unroutable in every
+    stance, so the crouch takes nothing from them.
+  - **Residual, cosmetic, unfixed:** those 31 bodies play a standing IDLE while they travel, not a
+    walk cycle, because `SkinPass`'s empty-pool fallback (`Instance::pool_for`) resolves an empty
+    `Walk` pool to `Stay`. Extending the crouch block's `stay_fallback` to `walk`/`run` as well
+    would fix the look, but the `run` half would also change `run_clips_by_stance[1]` and with it
+    the measured "26 of 735 bodies have a stance-dependent `can_run` verdict" — a bigger, untested
+    change than the visual is worth today. Flagged here rather than done.
+- **`can_run` is now recomputed per stance, and used to be wrong.** M5.8 resolved `sub_514A70`'s
+  clip-count term once, at `SimpleStand`, and treated the verdict as a property of the BODY. It is a
+  property of the `(stance, class, Run)` CELL: `mortimer.txt` fills `Run` under seven of eight
+  weapon classes standing and under `Grenade` alone crouched (measured), so the same Mortimer's
+  verdict genuinely differs between the two postures. `PopulationPlacement::run_clips_by_stance`
+  keeps both counts and `set_stance` re-runs both `can_run` and `sub_545F70`'s own veto, so a body
+  that loses its `Run` clip by crouching is walked rather than left running into a blank cell —
+  the same thing `sub_520290` does after an equipment change.
+- **The three posture buttons gate BOTH of their field writes on MP, and this port used to apply
+  half a refused click.** Disassembled from the shipped binary (recon note `0x573240`; the
+  pseudocode this was first read out of had the shape wrong): `Switch2Sit`/`Switch2Run`/
+  `Switch2Stand` are one function with two immediates swapped — `cmp [+0x30], 1`, then
+  `call sub_561630` (which wraps `sub_527F40`), then `test al, al / je ret`, and only then
+  `sub_545F70(gait)` + `sub_545FC0(stance)`. **That `je ret` jumps over both writes**, so a body
+  that cannot afford `mps_for_pose_change` keeps its stance AND its gait: a running body refused
+  the crouch goes on running. M5.9 shipped with `set_stance` and `set_gait` called
+  unconditionally, on the (doubly false) reading that the handler writes both fields regardless and
+  that `sub_527F40` merely greys the button out — the observed symptom was a live `h_house` body
+  with 3 MP being walked by a refused crouch, and a crouched body assembling the crouch+run
+  combination the next bullet calls unreachable. Now shared as `GameScene::switch_posture`, gate
+  first, pinned by `tests/logic_stance.rs::a_gated_posture_button_writes_neither_field`.
+  - The head test means **the gate applies only when the button actually flips the tactical
+    field**: `Switch2Run`/`Switch2Stand` on an already standing body take `jne skip_gate` and set
+    the gait at `0` MP. `Switch2Sit` on an already crouching body takes an early `ret` and writes
+    nothing at all — reproduced, but behaviourally unobservable through the buttons alone (a
+    crouching body is always already walking), and reported as an unkilled mutation in the test.
+  - **Within the writes this port still runs the stance half FIRST, where the original runs the
+    gait half first**, so that `sub_545F70`'s `can_run` veto is evaluated against the stance the
+    body ends up in (`run_clips_by_stance`). That ordering choice is unchanged from M5.9 and cannot
+    change an outcome the gate already decided.
+  - **Refusal code `3` is a MESSAGE, not a greyed-out button.** `sub_561630` feeds it to
+    `sub_52F380` case `3` → the string `aiu_no_mps` → `sub_56E350`, i.e. the player clicks a live
+    button and is told why. What greys the buttons is `sub_571D00`:
+    `sub_464830(v3, 1, sub_514AF0(...))` for `game.button.sit` and
+    `sub_464830(v3, 0, sub_514A70(...))` for `game.button.run` — the `canCrouch`/`canRun`
+    predicates, which never look at a balance. M5.9's docs said code `3` greyed the button;
+    corrected in place.
+  - **A third gate exists and is not modelled: `sub_56CBF0`.** It reads `sub_515EE0` (`*(this+280)`
+    off `sub_538050`) and, when non-zero, shows reason `6` (`aiu_in_crew`) and swallows the click —
+    apparently "this fighter is riding in a vehicle crew". Harmless today (this port has no crews,
+    so the predicate is constantly false) and recorded so it is not mistaken for a missing check.
+  - **The vetoes are ordered MP-then-suit, which is the original's order and not the port's first
+    guess.** `sub_527F40` runs in the handler, before `sub_545FC0` is entered; `sub_514AF0` (scuba)
+    lives *inside* `sub_545FC0`'s crouch branch. So a scuba body that is also too poor is refused
+    with code `3`, not silently by the suit. Same non-change either way, different reason handed
+    out; `movepoints::set_stance` is now ordered to match
+    (`tests::the_mp_gate_is_checked_before_the_scuba_veto`, which previously asserted the reverse).
+  - **A body this port keeps no MP balance for is not gated at all.** `PopulationPlacement::
+    current_mp` is `None` for a vehicle/trader; `set_stance` used to read that as a balance of `0`
+    and refuse every such body outright, while `set_gait` wrote its field happily. `movepoints::
+    set_stance` now takes `Option<i32>` and skips the gate on `None` — the original always has a
+    real balance to read, so refusing was the invention, not skipping.
+- **The original's very first stance flip may be free, and this port always bills it.**
+  `sub_545720` constructs `GraphHuman` with `+44 = 0`, `+48 = 0`, `+52 = 2` (disassembled) — *not*
+  the `2`/`2` an earlier revision of `movepoints::Stance`'s doc claimed. Behaviourally that is
+  "walking, not crouching", because every reader tests `== 1`, so the port's `SimpleStand`/`Walk`
+  default is right. But `sub_545FC0`'s billing test is `(new == 1 && old == 2) || (new == 2 &&
+  old == 1)`, which `old == 0` satisfies neither: the first crouch of a body still holding the
+  constructor's `0` writes the field, fires `0x18`, and never calls `sub_518DF0`. Whether any live
+  body ever reaches the button in that state is **unresolved** — it depends on whether spawn
+  overwrites `+48` (candidates `sub_547770`, `sub_4463A0`, `sub_633AB0`, none traced; recon note
+  `0x545720`). Not reproduced: a fourth "never posed" stance would be a larger invention than a
+  possibly-unreachable 7 MP discount.
+- **Crouch+run is unreachable through this port's UI, exactly as it is through the original's.**
+  `Switch2Sit` (`sub_573240`) forces a walk and `Switch2Run` (`sub_5731D0`) forces standing, so the
+  two toggles are mutually exclusive; the combination is reachable in the ENGINE (the script-level
+  `SetRun`, `sub_5B6C50`, does not touch stance) and nothing in this port plays that role.
+  Consequence for the data: the `Sit`/`Run` cells are effectively dead. Measured across the 34
+  stance-matrix `species/*.txt`, of the 272 `(species, class)` cells of the `Sit` block, **166 leave
+  `Run` blank, 100 name a clip DIFFERENT from the same column's `Sit`/`Walk` — and almost all of
+  those name a STANDING run (`f_st_run`, `p_st_run`), so a crouched body told to run would visibly
+  stand up and sprint — and only 6 name the same clip as `Walk`.** (An earlier revision of
+  `logic::movement::walking_clip_pool`'s doc claimed the `Sit` block's `Run` cell "resolves to the
+  IDENTICAL crawl clip its own `Walk` cell does on every species measured". That was false and was
+  never backed by a test; it is corrected in place.)
+- **The stance flag does NOT make this port's cylindrical body picking wrong**, which an earlier
+  reading of `logic::pick`'s own simplification assumed it would. Recon's exhaustive sweep of all
+  seven readers of `*(sub_5164E0(x) + 48) == 1` (note `0x527930`) found the hit/pick volume is not
+  among them, and neither are eye height, line of sight or visibility: the original never consults
+  a body's posture when sizing what a ray can hit or what a spectator can see. So neither
+  `BODY_PICK_RADIUS`/`BODY_PICK_HEIGHT` nor `logic::vision::sample_points` becomes less faithful
+  because bodies can now crouch. What is still open is unchanged and has nothing to do with stance:
+  the original traces the POSED MESH, so a crouched body's real silhouette is shorter than `1.9`
+  there and the cylinder over-covers it — as it already over-covers a standing body mid-clip.
+- **Accuracy is NOT wired.** `sub_527930` multiplies the SHOOTER's accuracy by
+  `1 + accuracy_sit_factor` (`×1.25` on the shipped file) when the shooter is crouched, read off the
+  shooter (`a4`), not the target (`a5`). There is no shooting in this port yet, so the factor is
+  read by nothing; the recon note records it and `unit_inv.rs` already parses the constant.
+- **A stance change mid-route swaps the clip but not the speed.** Same divergence M5.8's own
+  mid-route bullet now states honestly for the gait: `MovingBody` is handed one `speed` at `start`,
+  while the original derives speed from the clip that is playing (`sub_44E1C0`). Both a gait and a
+  stance change mid-walk are therefore visibly inconsistent here (new animation, old travel rate).
+  Neither is forbidden, because forbidding one would be an invention too.
+- **`GameScene::set_gait`/`set_stance` dropping `anchored_overlay` is load-bearing, not "dead
+  insurance".** An M5.8 review reported that mutation survived the removal of that line, on the
+  reading that the overlay cache invalidates itself by comparing the budget. It does not:
+  `grid_overlay_layers` keys `AnchoredOverlay` on the anchor HEX alone and is deliberately NOT keyed
+  on the budget (an M5.7 revision that was cost 87.2 ms against 15.1 ms on `radar`), so without the
+  explicit drop the DRAWN border keeps its old width until the body moves. Nothing tested the drawn
+  border, which is why the mutation survived; `tests/logic_stance.rs::crouching_shrinks_the_
+  highlighted_move_range` now asserts it, and re-running that mutation kills it (measured: `h_house`
+  body #0's border stays at 214 hexes instead of falling to 65, while the budget number still
+  correctly reads 26 -> 12). The line stays, now shared as `GameScene::invalidate_move_range`.
+- **`Species::parse` is now called once per species file per level, not once per placed body.**
+  `ClipCaches::species` was added when the crouch block became a second reader of the same file.
+  Not a behaviour change; recorded because the old cost was quietly quadratic in a level's roster.
+- **The M5.8 corpus gate counted the wrong thing, and the correction changes no number today.**
+  `tests/logic_movepoints.rs` measured `can_run`'s clip-count term as `species.clips(...).len()`
+  (names a cell SPELLS) while the live loader counts `IdlePools::run.len()` (names whose `.SKEL`
+  actually opened — `resolve_clip_pool` drops the rest, diagnosed). The gate now resolves clips the
+  same way. Re-measured over all 32 shipped maps through the live path: **682 of 735 placed
+  `Section::People` bodies may run (6 refused for a scuba suit, 30 for an autocannon/rocket, 17 for
+  no resolved `Run` clip) — identical to the old numbers, because 0 shipped bodies name a `Run` clip
+  whose `.SKEL` fails to resolve.** The fix is about the gate measuring the predicate the game runs,
+  not about a number that was wrong.

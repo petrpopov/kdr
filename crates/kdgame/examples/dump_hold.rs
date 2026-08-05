@@ -190,14 +190,14 @@ fn main() {
                 // visual feature, and framing a camera on a body that actually carries a rifle
                 // needs to know where that body stands.
                 println!(
-                    "{:22} record {:3} at {:7.2},{:7.2},{:7.2} dir={:4.1} hands={:22} {:?} \
+                    "{:22} record {:3} at {:7.2},{:7.2},{:7.2} facing={:7.1}deg hands={:22} {:?} \
                      class={:?} skin={}",
                     body.person,
                     body.record,
                     body.position[0],
                     body.position[1],
                     body.position[2],
-                    body.facing,
+                    body.facing_degrees,
                     name,
                     item.kind,
                     class,

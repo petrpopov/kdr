@@ -46,27 +46,40 @@
 //! number of empty slots, not "skip exactly four"), matching the container's own 7-slot shape rather
 //! than hardcoding a 3-side special case.
 //!
-//! # The one unresolved special case (`sub_5C3800`)
+//! # The out-of-combat special case (`sub_5C3800`)
 //!
-//! When a still-unrecovered global flag is SET (the same flag [`super::path::PassField::accessible`]
-//! and [`super::movepoints::route_cost`] already accept as a plain `bool` parameter rather than
-//! resolve themselves -- recon has never pinned down what sets or clears it) AND the CURRENT side is
-//! [`Side::Player`], the turn does not pass at all when a hand-off is attempted. [`TurnManager::
-//! advance_turn`] takes this as its own `mp_accounting_enabled: bool` parameter (`false` reproduces
-//! the flag being SET, same inverted-naming convention [`super::movepoints::route_cost`]'s own
-//! parameter uses) and returns `None` without moving `current` when it applies -- TODO for a future
-//! session that recovers `sub_5C3800`'s real trigger.
+//! When the game is OUT OF COMBAT and the CURRENT side is [`Side::Player`], the turn does not pass at
+//! all when a hand-off is attempted -- `sub_557150`'s own branch. [`TurnManager::advance_turn`] takes
+//! this as its own `mp_accounting_enabled: bool` parameter (`false` = out of combat = the flag
+//! `sub_5C3800` reports SET, the same inverted-naming convention
+//! [`super::movepoints::route_cost`]/[`super::movepoints::spend_mp`] and
+//! [`super::path::PassField::accessible`]'s `global` already use) and returns `None` without moving
+//! `current` when it applies.
+//!
+//! **What the flag IS** (recon note `0x5C3800`, status `partial`): `sub_5C3800` returns
+//! `*(dword_7112EC + 16) == 0`, and that byte is the combat-mode flag -- `1` exactly while the
+//! player can SEE a hostile body. `sub_5C3D60`/`sub_5C3A80` (the latter subscribed to a visibility
+//! event) recompute `sub_5C38F0()` and, on a change, enter (`sub_5C39D0`, which also refills every
+//! body's MP) or leave (`sub_5C3AE0`) combat. `crate::level::scene::GameScene` derives it live from
+//! this port's own vision (`crate::logic::vision`) -- its `combat_mode` field's own doc.
+//!
+//! **Evidence level: Hex-Rays only.** None of those four functions has been walked
+//! instruction-by-instruction, and "hostile AND visible" is an inference about `sub_576A80` from
+//! context, not a recovered signature.
 //!
 //! # Start-of-turn (`sub_530710`) -- ONLY step 1 is implemented
 //!
 //! The handler walks every body belonging to the side whose turn just began and, per body, in order:
 //!
-//! 1. **restore movement points** -- `max(0, turn_start_mp)`. [`begin_turn_mp_restore`] is this
-//!    step, and the ONLY one this module implements. The `max(0, ...)` clamp needs no extra code
-//!    here: [`super::movepoints::turn_start_mp`] already applies it at snapshot time (that
-//!    function's own doc: "the ONLY place the original ever lets this value be observed is after
-//!    that clamp runs"), so a caller handing this module an already-computed `turn_start_mp` is
-//!    handing over an already-clamped number.
+//! 1. **restore movement points** -- `sub_51FCC0`: `stats[+12] = max(0, turn_start_mp)`, an
+//!    ASSIGNMENT, so the previous turn's leftover MP is NOT carried over.
+//!    [`begin_turn_mp_restore`] is this step, and the ONLY one this module implements; the caller
+//!    (`level::scene::GameScene::begin_next_turn`) stores what it returns into each body's own live
+//!    balance (`PopulationPlacement::current_mp`). The `max(0, ...)` clamp is applied here as well
+//!    as at snapshot time ([`super::movepoints::turn_start_mp`] already clamps its own result), so
+//!    this function's own contract holds whatever a future caller feeds it. Unlike the deduction
+//!    side ([`super::movepoints::spend_mp`]), the refill is NOT gated on combat mode -- recon note
+//!    `0x51FCC0` records that absence explicitly.
 //! 2. regenerate HP toward `maxHp` -- **not implemented, TODO**: this crate tracks no live HP field
 //!    on any placed body at all.
 //! 3. apply periodic damage/status effects, then shift a "what the last turn looked like" history
@@ -192,8 +205,10 @@ impl TurnManager {
             }
             Some(slot) => {
                 if !mp_accounting_enabled && self.slots[slot] == Some(Side::Player) {
-                    // TODO(sub_5C3800): recon never established what sets/clears this flag -- see
-                    // the module doc's "one unresolved special case" section.
+                    // `sub_557150`'s own branch. What sets and clears the flag IS established --
+                    // combat mode, "the player can see a hostile body", recomputed by
+                    // `sub_5C3D60`/`sub_5C3A80`; see the module doc's "the out-of-combat special
+                    // case (`sub_5C3800`)" section for the whole chain and its evidence level.
                     return None;
                 }
                 self.current = Some(self.next_filled_slot(slot));
@@ -226,6 +241,24 @@ impl TurnManager {
 /// [`super::spawn::Section::Vehicles`]/[`super::spawn::Section::Traders`], or `unit_inv.txt` failing
 /// to load). Returns `(index, restored_mp)` for exactly the bodies whose [`side_of_team`] equals
 /// `side` and that DO carry a movement snapshot -- in `bodies`' own iteration order.
+///
+/// # The caller ASSIGNS this, it never adds it (`sub_51FCC0`)
+///
+/// ```text
+/// sub_51FCC0(stats, value):  v5 = 0; if (value > 0) v5 = value;
+///                            *(this + 3) = v5;          // an outright STORE
+///                            sub_50F660(..., 0xA, 0);   // "MP changed" event
+/// ```
+///
+/// So **the previous turn's leftover MP is not carried over**: a body that ended its turn holding
+/// `2` MP starts the next one on exactly `turn_start_mp`, not `turn_start_mp + 2`. The `max(0, ...)`
+/// clamp is applied here as well as at snapshot time
+/// ([`super::movepoints::turn_start_mp`] already clamps its own result) -- cheap, and it keeps this
+/// function's contract true no matter what a future caller feeds it.
+///
+/// **The refill has no combat gate**, unlike the deduction side ([`super::movepoints::spend_mp`]'s
+/// own `sub_5C3800` early-out): recon note `0x51FCC0` records the absence explicitly, so MP are
+/// handed out at the start of a turn even with no enemy in sight.
 #[must_use]
 pub fn begin_turn_mp_restore<'a, I>(side: Side, bodies: I) -> Vec<(usize, i32)>
 where
@@ -234,7 +267,7 @@ where
     bodies
         .into_iter()
         .filter(|&(_, team, _)| side_of_team(team) == Some(side))
-        .filter_map(|(index, _, turn_start_mp)| turn_start_mp.map(|mp| (index, mp)))
+        .filter_map(|(index, _, turn_start_mp)| turn_start_mp.map(|mp| (index, mp.max(0))))
         .collect()
 }
 
@@ -310,7 +343,7 @@ mod tests {
         assert_eq!(
             turn.advance_turn(false),
             None,
-            "TODO(sub_5C3800): the flag must stop the PLAYER's own turn from passing"
+            "sub_5C3800 set (out of combat) must stop the PLAYER's own turn from passing"
         );
         assert_eq!(
             turn.current_side(),
@@ -360,6 +393,15 @@ mod tests {
     fn bodies_without_a_movement_snapshot_are_skipped_not_defaulted_to_zero() {
         let bodies = vec![(0usize, "player", None), (1, "player", Some(30))];
         assert_eq!(begin_turn_mp_restore(Side::Player, bodies), vec![(1, 30)]);
+    }
+
+    #[test]
+    fn a_negative_snapshot_is_clamped_to_zero_not_handed_through() {
+        // `sub_51FCC0`'s own `v5 = 0; if (value > 0) v5 = value;` -- a caller that ever computes a
+        // negative turn-start value (an overloaded body under some future formula) must not be able
+        // to ASSIGN a negative live balance through this.
+        let bodies = vec![(0usize, "player", Some(-30))];
+        assert_eq!(begin_turn_mp_restore(Side::Player, bodies), vec![(0, 0)]);
     }
 
     #[test]

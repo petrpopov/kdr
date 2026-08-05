@@ -1,20 +1,44 @@
 //! Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn
-//! with, what a whole route costs (and what happens when the mover cannot afford it), and the
-//! separate turn/stance-change counters. Pure logic — nothing here moves a body along a path or
-//! ticks a live per-turn budget; that is M5.5b's job. Every formula below is taken from
-//! [`super::unit_inv::UnitInv`] (`Scripts/pol/unit_inv.txt`), never hardcoded, per this crate's own
-//! "the port must run on shipped data" discipline.
+//! with, what taking a hex costs the live balance, what a whole route costs (and what happens when
+//! the mover cannot afford it), and the separate turn/stance-change counters. Pure logic — nothing
+//! here moves a body along a path (that is [`super::movement`]) or OWNS a balance (that is
+//! `crate::level::scene::PopulationPlacement::current_mp`, one live `i32` per body, exactly like the
+//! original's `stats[+0x0C]`). Every formula below is taken from [`super::unit_inv::UnitInv`]
+//! (`Scripts/pol/unit_inv.txt`), never hardcoded, per this crate's own "the port must run on shipped
+//! data" discipline.
 //!
-//! # The four `sub_*` addresses this module reproduces
+//! # The five `sub_*` addresses this module reproduces
 //!
 //! * [`mp_per_hex`] — `sub_57EA80` (disassembled instruction-by-instruction, task brief).
 //! * [`turn_start_mp`] — `sub_5165F0`'s raw formula, folded together with `sub_5C39D0`'s
 //!   `max(0, value)` clamp (the fill pass that is the ONLY place `sub_5165F0`'s own result is ever
 //!   observed) — see [`turn_start_mp`]'s own doc for why this module does not expose the
 //!   unclamped form separately.
+//! * [`spend_mp`] — `sub_518DF0`, the ONE deduction seam: clamp at zero, no-op out of combat, fire
+//!   an "MP changed" event (Hex-Rays only).
 //! * [`route_cost`] — `sub_572470`'s core, `0x572636`–`0x572690` (disassembled).
-//! * [`hex_budget`] — `sub_581A90`'s observable contract (`StepLimitDrv`'s own budget query):
-//!   `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex` cannot pay for even one hex.
+//! * [`hex_budget`] — the whole of `sub_581A90` (`StepLimitDrv`'s own budget query, disassembled):
+//!   `0` for an OVERLOADED body, otherwise `MP / mp_per_hex`, floored, `0` once MP or `mp_per_hex`
+//!   cannot pay for even one hex. Callers feed it a body's LIVE balance, so it shrinks as that body
+//!   walks. It has NO combat gate, unlike [`spend_mp`].
+//!
+//! # The MP lifecycle this module's pieces add up to
+//!
+//! 1. **Start of a side's turn**: [`turn_start_mp`] is ASSIGNED to every one of that side's bodies
+//!    (`sub_51FCC0` via [`super::turn::begin_turn_mp_restore`]) — the previous turn's remainder is
+//!    NOT carried over, and the refill is not gated on combat.
+//! 2. **Before the FIRST step of a route**: [`hex_budget`] is asked whether the body can afford a
+//!    hex at all, and a body that cannot does not move one inch — `sub_5BB8B0`'s one-shot first-step
+//!    block asks `head->slot2` (StepLimitDrv) BEFORE any deduction and re-attaches the body to the
+//!    hex it is standing on when the answer is `0` (`super::movement`'s own module doc).
+//! 3. **Per hex entered thereafter**: [`spend_mp`] takes `mp_per_hex` (a per-route SNAPSHOT) off the
+//!    balance, then [`hex_budget`] decides whether another hex is affordable — in that order
+//!    (`sub_5BBA40`), so the walk stops holding `MP mod price`, which is NOT burned: it stays
+//!    available for a turn or a `use`.
+//! 4. **There is no maximum stored anywhere.** The original's own HUD (`sub_56C440`) calls
+//!    `sub_5165F0` afresh every frame as the denominator of the MP bar, so the bar's SCALE drifts
+//!    with the backpack's weight mid-turn. Anything in this port that wants a "of how much" number
+//!    must recompute [`turn_start_mp`] the same way rather than cache one.
 //!
 //! [`turn_cost`] and [`stance_change_cost`] are this crate's own reproduction of the task brief's
 //! disassembled turn/pose-change facts (no single `sub_*` address was given for either in the
@@ -23,25 +47,37 @@
 //!
 //! # What this module deliberately does NOT track
 //!
-//! * **A live, spendable per-turn MP balance.** [`turn_start_mp`] computes what a fresh turn WOULD
-//!   start with; nothing here subtracts a spent hex from it. `UpdateMPDrv`'s own "subtract
-//!   `mp_per_hex` once per stepped hex, clamp at 0" belongs to M5.5b, which actually moves a body
-//!   along a path.
-//! * **Live stance/gait state.** [`Stance`]/[`Gait`] are plain enums a caller supplies — this crate
-//!   has no per-body "currently crouched"/"currently running" field yet (no animation-driven
-//!   movement exists before M5.5b), so [`super::spawn_runtime::PlacedCharacter`]'s load-time
-//!   [`CharacterMovement`] snapshot below is always computed at [`Stance::SimpleStand`] +
-//!   [`Gait::Walk`] — see that struct's own doc.
+//! * **The balance itself.** This module is arithmetic only: [`spend_mp`] takes a balance and hands
+//!   back the new one. WHO owns it (one `i32` per placed body, per the original's `stats[+0x0C]`)
+//!   is `crate::level::scene::PopulationPlacement::current_mp`, and who ticks it down hex by hex is
+//!   [`super::movement::MovingBody`]. A body's MP is no longer a snapshot anywhere in this port.
+//! * **MP spent on anything but movement.** A turn ([`turn_cost`]) and a `use` (3 MP) are real
+//!   costs in the original and are NOT deducted anywhere yet — no live facing/interaction state
+//!   exists to trigger them. Adding one is a single [`spend_mp`] call against the same balance,
+//!   deliberately: nothing about the deduction path needs to change to support them.
+//! * **Neither [`Stance`] nor [`Gait`] is in this list any more.** M5.9 gave every placed body a
+//!   live stance (`crate::level::scene::PopulationPlacement::stance`, the original's
+//!   `GraphHuman+48`: `1` crouching, `2` standing) written through [`set_stance`], next to M5.8's
+//!   live gait (`…::gait`, `GraphHuman+44`) written through [`set_gait`]. Both setters reprice that
+//!   body's [`CharacterMovement::mp_per_hex`] on the spot the way `sub_583730` does, and the stance
+//!   one bills [`stance_change_cost`] through [`spend_mp`]. A body's load-time snapshot is still
+//!   built at [`Stance::SimpleStand`] + [`Gait::Walk`], because that is how the original's own
+//!   freshly constructed `GraphHuman` BEHAVES (`sub_545720` writes `0`/`0`/`2` and every reader
+//!   tests `== 1` — [`Stance`]'s own doc), not because nothing can change it.
 //! * **Strength bonus from implants/traits** (the original's `+0x54` field). [`turn_start_mp`]
 //!   takes it as an explicit `strength_bonus: i32` parameter rather than hardcoding `0` inside this
 //!   module — this crate has no implant/trait system yet (M5.5a's own task brief: "заложи
 //!   параметр, не зашивай ноль молча"), so every CALLER passes `0` today, visibly, with its own
 //!   `TODO(M5.5)` comment at the call site — not silently inside this module where a future session
 //!   might miss it.
-//! * **`sub_5C3800`'s "is MP accounting on at all" global toggle.** [`route_cost`] takes it as a
-//!   plain `mp_accounting_enabled: bool` parameter, the same convention
-//!   [`super::path::PassField::accessible`]'s own `global` parameter already uses for the SAME
-//!   unresolved flag family — recon never established what sets or clears it.
+//! * **`sub_5C3800`'s combat-mode flag itself.** [`route_cost`]/[`spend_mp`] take it as a plain
+//!   `mp_accounting_enabled: bool` parameter, the same convention
+//!   [`super::path::PassField::accessible`]'s own `global` parameter already uses for the SAME flag
+//!   — this module has no business consulting a global. M5.7's recon does now establish WHAT it is
+//!   ("the player sees a hostile body", Hex-Rays only — see
+//!   `crate::level::scene::GameScene::combat_mode`, which derives it from
+//!   [`super::vision`]); note the inverted naming: `sub_5C3800` returns `true` when accounting is
+//!   OFF.
 //!
 //! # A negative recon fact, recorded so a future session does not re-derive it
 //!
@@ -65,13 +101,17 @@
 //!
 //! # API surface exercised only by this module's own tests, not yet by a live caller
 //!
-//! [`turn_cost`], [`stance_change_cost`], [`max_weight`], [`is_overloaded`], [`Gait::Run`], and
-//! [`Stance::Crouch`]/[`Stance::GuardStand`] are all correct and tested against the task brief's
-//! formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing, no
-//! stance-change gate, and no live crouch/run state exist before a later milestone wires them up.
-//! This is scaffolding-ahead-of-use, not dead code to prune: `crate::logic::movement` (M5.5b) is
-//! the first live consumer of [`hex_budget`]/[`route_cost`]/[`mp_per_hex`]; the rest waits for
-//! whichever milestone adds live posture/facing state.
+//! [`turn_cost`], [`max_weight`] and [`is_overloaded`] are correct and tested against the task
+//! brief's formulas, but nothing in `level::scene` calls them yet — no live turn-cost billing
+//! exists before a later milestone wires it up. This is scaffolding-ahead-of-use, not dead code to
+//! prune: `crate::logic::movement` is the live consumer of [`hex_budget`]/[`spend_mp`]/
+//! [`mp_per_hex`] and `level::scene` of [`route_cost`]/[`set_gait`]/[`set_stance`]; the rest waits
+//! for whichever milestone adds live facing state. [`Gait::Run`] LEFT this list in M5.8 (see
+//! [`set_gait`]) and [`Stance::Crouch`]/[`stance_change_cost`]/[`can_crouch`] in M5.9 (see
+//! [`set_stance`]). [`Stance::GuardStand`] is the one posture left with no live producer: the
+//! original reaches it through `sub_545FC0`'s `(*(this+13) != 2) + 1` sub-mode, and this port has
+//! no live `GraphHuman+52` "alertness" field to make that expression ever pick `2` (`set_stance`'s
+//! own doc).
 
 use super::inventory::{self, ContainerContents, ItemInstance};
 use super::item_sets::ItemSets;
@@ -79,6 +119,7 @@ use super::items::{ItemKind, ItemTables};
 use super::people::PeopleTables;
 use super::spawn_runtime::PlacedCharacter;
 use super::unit_inv::UnitInv;
+use crate::model::species::WeaponClass;
 
 /// A body's movement posture — [`is_crouching`](Stance::is_crouching) is the only thing
 /// [`mp_per_hex`] reads; [`stance_change_cost`] is the only place the `SimpleStand`/`GuardStand`
@@ -99,8 +140,18 @@ use super::unit_inv::UnitInv;
 /// the task brief's formula only ever reads a binary crouch/not-crouch flag, so a scuba body pays
 /// the same per-hex cost as an ordinary standing one; the reverse direction never needs to produce
 /// `Suit` at all, since nothing about a MOVEMENT cost implies scuba gear).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// [`Stance::SimpleStand`] is [`Default`] because that is how the original's own `GraphHuman`
+/// BEHAVES from construction — **not because the constructor writes a `2` there**. `sub_545720`
+/// writes `+44 = 0` (gait), `+48 = 0` (tactical stance) and `+52 = 2` (the standing sub-mode), all
+/// three disassembled at `0x545763`+ (recon note `0x545720`); every reader of `+48` in the whole
+/// binary tests it strictly `== 1` (recon note `0x527930`'s exhaustive sweep of all seven), so a
+/// freshly built body is "not crouching", which is what this default means. See
+/// [`stance_change_cost`] for the ONE place that `0` is not equivalent to a `2` — a quirk this port
+/// does not reproduce, deliberately, and whose reachability is an open recon question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Stance {
+    #[default]
     SimpleStand,
     GuardStand,
     Crouch,
@@ -113,11 +164,234 @@ impl Stance {
     }
 }
 
-/// A body's movement speed for [`mp_per_hex`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A body's movement speed — the original's `GraphHuman+44` (recon note `0x545F70`, decompiled),
+/// where `1` is running and `2` is walking. Written only through [`set_gait`], which is what applies
+/// [`can_run`]'s veto; read by [`mp_per_hex`] (the price of a hex),
+/// [`super::movement::action_for`] (which clip row a moving body plays) and
+/// `crate::level::scene::PopulationPlacement::run_speed`/`walk_speed` (how fast that clip carries
+/// it).
+///
+/// [`Gait::Walk`] is [`Default`] because the original's own resting state is walking: `sub_545720`
+/// initialises `+44` to `0`, not to the `2` that spells "walk", and every read of the field tests
+/// it `== 1` — so anything that is not literally "running" behaves as a walk (recon notes
+/// `0x545F70` and `0x545720`, the latter disassembled). Unlike the stance field, `0` and `2` are
+/// interchangeable here in every respect: nothing bills a gait change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Gait {
+    #[default]
     Walk,
     Run,
+}
+
+/// `armors.txt`'s `suit` cell for a scuba suit — the ONE value [`can_run`]'s armour half rejects.
+///
+/// **Data, not disassembly.** The original tests `armour[+100] == 6` (`sub_53BC40`, called from
+/// `sub_514A70`); the table that turns the `suit` column's six shipped spellings into those small
+/// integers was never read with a disassembler. `6` lands on `scuba` if that enum is 1-based over
+/// the six values in the order the column first spells them, which — measured directly off
+/// `Scripts/Logic/armors.txt`, not assumed — is `norm`, `suit1`, `suit2`, **`suit4`, `suit3`**,
+/// `scuba`. Note the `suit4`/`suit3` inversion: the order is NOT the numeric one a reader would
+/// guess, and since the whole inference rests on that order it has to be the measured one. `scuba`
+/// is last either way, so it is `6` either way.
+///
+/// **This inference used to have a second support, and no longer does.** An earlier revision of this
+/// doc corroborated it with "`species/space.txt` is the one species whose `Suit Stand` block carries
+/// real clips". Re-measured over all 34 stance-matrix `species/*.txt` (overlay `kdr_scripts` above
+/// `datavz`): **18 files carry an IDENTICAL-BY-CONTENT, fully populated `Suit` block of 39 clip
+/// references (23 filled cells, under `Freehands` and `Cannon` only)** — `army`, `armyuser`,
+/// `art_master`, `dancer1`..`dancer9`, `destroyer`, `giant`, `newarmy`, `newarmyuser`, `space`,
+/// `women_army`. **17 of those 18 blocks are byte-identical**; `art_master.txt`'s differs, in
+/// trailing tab padding alone (measured by hashing the 16 raw records of each block, then
+/// re-hashing them with trailing whitespace stripped: 2 distinct hashes become 1). All 18 fill that
+/// block's `Run` row
+/// (`space_f_run`/`space_run`). So `space.txt` is not special at all, and the `Suit` block is not
+/// evidence about scuba armour. The conclusion `6 == scuba` stands, but now on ONE leg (the column
+/// order above) rather than two. Recorded as an inference (recon note `0x514A70` carries the same
+/// correction, `status: partial`), not as a recovered constant.
+pub const SCUBA_SUIT: &str = "scuba";
+
+/// The [`PlacedCharacter::items`] slot worn armour comes from — the original's `slot[+8]` filtered by
+/// `classOf(...) == 16` (`sub_514A70`). `crate::logic::hold::HANDS_SLOT`'s sibling.
+pub const BODY_SLOT: &str = "body";
+
+/// `sub_514A70`'s armour half: does this body's [`BODY_SLOT`] cell resolve to an armour whose
+/// `armors.txt` `suit` column reads [`SCUBA_SUIT`]?
+///
+/// The cell is an `item_sets.txt` key on every shipped row ([`character_movement`]'s own doc), so it
+/// is expanded through [`inventory::fill`] exactly the way [`weigh_equipment_cell`] already expands
+/// it, with the same direct-[`ItemTables`] fallback for a hand-authored/modded raw `sys_name`.
+/// The FIRST armour a cell resolves to decides the answer, matching `sub_514A70`'s single
+/// `slot[+8]` read — no shipped `body` cell resolves to more than one armour (measured: the shipped
+/// scuba cell, `armor_5`, is the single call `armor (mars_dril_m2)`).
+#[must_use]
+pub fn wears_scuba(character: &PlacedCharacter, items: &ItemTables, sets: &ItemSets) -> bool {
+    character
+        .items
+        .iter()
+        .filter(|(slot, _)| *slot == BODY_SLOT)
+        .flat_map(|(_, names)| names)
+        .any(|name| worn_armor_suit(name, items, sets) == Some(SCUBA_SUIT))
+}
+
+/// The `suit` cell of the first armour ONE equipment-cell name expands to, or `None` when it
+/// expands to no armour at all — [`wears_scuba`]'s per-cell half.
+fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Option<&'a str> {
+    match inventory::fill(name, sets, items) {
+        ContainerContents::Filled(instantiated) => instantiated
+            .items
+            .iter()
+            .find_map(|item| match item {
+                ItemInstance::Armor(armor) => Some(armor.common.sys_name.as_str()),
+                _ => None,
+            })
+            .and_then(|sys_name| items.armors.get(sys_name))
+            .map(|armor| armor.suit.as_str()),
+        // Not an `item_sets.txt` key at all: a raw `armors.txt` `sys_name` (zero shipped cells take
+        // this path -- `character_movement`'s own doc -- but a modded one still has to be read).
+        ContainerContents::UnknownSet(set_name) => {
+            items.armors.get(&set_name).map(|armor| armor.suit.as_str())
+        }
+        ContainerContents::Empty | ContainerContents::UnparsedSet(_) => None,
+    }
+}
+
+/// `sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter
+/// what was asked for.
+///
+/// ```text
+/// canRun(ch):
+///   armour = body slot's armour, if any
+///   weapon = held item
+///   if armour && armour[+100] == 6:  return false   // scuba suit
+///   if !weapon:                      return true
+///   if weapon[+180] == 5:            return false   // rocket
+///   if weapon[+180] == 4:            return false   // autocannon
+///   return true
+/// ```
+///
+/// # What each of the three terms rests on
+///
+/// **`wears_scuba`** — [`wears_scuba`], i.e. the `armors.txt` `suit` column. Disassembly gets as far
+/// as `armour[+100] == 6`; that `6` meaning `scuba` is an inference, see [`SCUBA_SUIT`].
+///
+/// **`class`** — `WeaponClass::Autocannon`/`WeaponClass::Rocket`, which this port derives from the
+/// item's `hold_type` cell through the FULLY disassembled three-hop chain
+/// `sub_535B70` → `sub_547A50` → `sub_449850` ([`WeaponClass::from_hold_type`]'s own table). What is
+/// NOT disassembled is the other end: that `weapon[+180] == 4` is `autocannon` and `== 5` is
+/// `rocket`. That is the recon note's own inference (`0x514A70`, `status: partial`), corroborated
+/// below but not read out of a table.
+///
+/// **`run_clip_count`** — how many clips the body's own `(stance, class, Run)` cell resolves
+/// ([`super::movement::walking_clip_pool`]). This term is not in the original at all; it is what
+/// makes the veto's PURPOSE explicit, and it is what corroborates the inference above. Measured over
+/// all 35 bipedal `species/*.txt` files across both overlays (`kdr_scripts` shadowing `datavz`) --
+/// 34 of which are stance matrices; the 35th, `small_rat.txt`, is a two-line `vehicle.txt`-shaped
+/// row and contributes no blocks at all -- 88 stance blocks carry any `Run` clips, and of those:
+///
+/// * **61 blank exactly `{Autocannon, Rocket}`** relative to their own `Walk` row — precisely
+///   `sub_514A70`'s own two weapon cases;
+/// * 21 blank nothing at all, because their `Walk` row has no `Autocannon`/`Rocket` clip either
+///   (every `Suit` block, plus `big_rat`/`mortimer`'s standing blocks);
+/// * 6 differ, listed below.
+///
+/// The veto exists so the state machine is never asked for a clip the data does not carry.
+///
+/// # The six blocks where the two rules disagree, and which way
+///
+/// * `armyuser.txt` and `newarmyuser.txt` (`Simple Stand`, `Guard Stand`) blank the `Cannon` column
+///   of `Run` as well. `sub_514A70` does not veto `cannon`, so the ORIGINAL would let such a body
+///   run and then look up a blank cell; this port refuses instead. **Zero shipped bodies reach
+///   this** (measured over all 31 `Scripts/Spawn/*.txt`: no `armyuser`/`newarmyuser` body carries a
+///   cannon-class item).
+/// * `big_rat.txt` fills `Autocannon` in `Run` (`Simple Stand`) — the clip EXISTS, so the
+///   clip-count term alone would let it run, and the class term is what keeps this port and
+///   `sub_514A70` agreeing. `police_dept` record 42 (`bik14`, `white_wolf_normal`) is a real
+///   shipped body that exercises exactly this.
+/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason — unreachable
+///   until a live `GuardStand` posture exists.
+/// * `mortimer.txt`'s `Sit` block, whose `Run` row is filled ONLY under `Grenade` — live since
+///   M5.9, and the corpus test `mortimer_can_only_run_crouched_with_a_grenade` is what pins it.
+///
+/// A body whose species resolves NO `Run` clip at all is likewise refused here and would not be by
+/// the original. **Corrected in the M5.9 review: the `Run` ROW is present in every stance-matrix
+/// file; what is empty is its CELLS.** Ten files have an all-blank `Simple Stand`/`Run` row —
+/// `armchair`, `bardrinker`, `laybench`, `layground`, `personnel`, `rg`, `sleeper`, `small_rat`,
+/// `stripper`, `stripper3` — and of those, `small_rat.txt` is not a stance matrix at all but a
+/// single `vehicle.txt`-shaped row (2 lines total; measured), so it has no `Run` row in the sense
+/// the other nine do. All nine of the rest have an equally blank `Walk` row: they are decorative
+/// bodies (an armchair, a bar drinker, a sleeper, a stripper) that never walk anywhere, which is
+/// why this divergence is unobservable rather than merely rare — see
+/// `oracle/KNOWN_DIVERGENCES.md`.
+///
+/// # Measured over the whole shipped corpus (`tests/logic_movepoints.rs`)
+///
+/// Of the 735 `Section::People` bodies the 31 shipped spawn tables place, **682 may run**; 30 are
+/// refused for carrying an autocannon or a rocket launcher, 17 because their species has no `Run`
+/// clips, and 6 for wearing a scuba suit.
+///
+/// **Those 6 are refused twice over**: every scuba-wearing body shipped is a `spacemarine`, whose
+/// species `space.txt` has no `Simple Stand` `Run` clip in ANY column. So the scuba term changes no
+/// verdict on real data at all — deleting it fails only this module's own unit tests, never the
+/// corpus gate (verified by mutation, M5.8). It stays because `sub_514A70` tests it FIRST and
+/// because `canCrouch` (`sub_514AF0`) is nothing but that same test.
+#[must_use]
+pub fn can_run(wears_scuba: bool, class: WeaponClass, run_clip_count: usize) -> bool {
+    !wears_scuba
+        && !matches!(class, WeaponClass::Autocannon | WeaponClass::Rocket)
+        && run_clip_count > 0
+}
+
+/// What one [`set_gait`] call did — the original's `sub_545F70` distinguishes exactly these cases,
+/// because only a REAL change broadcasts its `0x17` ("gait changed") event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaitChange {
+    /// What the body's gait IS after the call — never what was merely asked for.
+    pub gait: Gait,
+    /// `true` when this call actually changed it (`sub_545F70`'s own `v3 != result`). The port's
+    /// analogue of the `0x17` broadcast is invalidating whatever has to be recomputed —
+    /// `mp_per_hex`, the move-range overlay — so asking for the gait a body is already in must not
+    /// cost a wave flood.
+    pub changed: bool,
+    /// `true` when [`Gait::Run`] was requested and [`can_run`] refused it. The original REFUSES BY
+    /// SUBSTITUTION, never by rejection: `result = 2` (walk), the field is written regardless, and
+    /// the caller is told nothing. This flag exists only so the port can print a diagnostic.
+    pub vetoed: bool,
+}
+
+/// `sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually
+/// ends up in.
+///
+/// ```text
+/// setGait(this, gait):
+///   v3 = *(this + 44)                                  // the previous gait
+///   owner = vslot20(*(this + 32))
+///   if (!owner || !canRun(owner)) result = 2           // FORCED walk, not a refusal
+///   else                          result = gait
+///   *(this + 44) = result
+///   if (owner && v3 != result) broadcast(owner, 0x17)  // only a REAL change is announced
+/// ```
+///
+/// **A gait change is free.** Nothing in `sub_545F70` touches movement points, unlike its
+/// stance-changing twin `sub_545FC0` (which bills [`stance_change_cost`], `7` MP on the shipped
+/// data). A body may flip between walking and running as often as it likes inside one turn.
+///
+/// **Composing this with [`set_stance`] is the whole of `Switch2Run`.** The original's three
+/// bottom-panel buttons are each exactly two field writes: `Switch2Run` (`sub_5731D0`) is
+/// `gait = 1, stance = 2`, `Switch2Sit` (`sub_573240`) is `gait = 2, stance = 1`, `Switch2Stand`
+/// (`sub_5732F0`) is `gait = 2, stance = 2`. This function is the first of that pair and
+/// [`set_stance`] (M5.9) is the second; the three are assembled in
+/// `crate::level::scene::GameScene::switch_to_run`/`switch_to_sit`/`switch_to_stand`. This one
+/// deliberately still knows nothing about stance.
+#[must_use]
+pub fn set_gait(current: Gait, requested: Gait, can_run: bool) -> GaitChange {
+    // `if (!canRun) result = 2 else result = a2` -- the veto substitutes a walk for WHATEVER was
+    // asked, it does not skip the write and it does not report failure.
+    let gait = if can_run { requested } else { Gait::Walk };
+    GaitChange {
+        gait,
+        changed: gait != current,
+        vetoed: requested == Gait::Run && !can_run,
+    }
 }
 
 /// `sub_57EA80`: the movement-point cost of crossing ONE hex, disassembled instruction-by-
@@ -207,27 +481,79 @@ pub fn max_weight(strength: i32, unit_inv: &UnitInv) -> f32 {
     strength as f32 / unit_inv.max_weight_factor
 }
 
-/// Whether `carried_weight` exceeds [`max_weight`] — `StepLimitDrv`'s `sub_581A90` returning `0`
-/// hexes of budget is the ORIGINAL's only observable symptom of this (task brief §7: overload is
-/// "not a separate condition... a filter deciding whether to print the hint"), so this is exposed
-/// as its own predicate rather than folded silently into [`hex_budget`], letting a caller show the
-/// `weight_overload` hint independently of whatever the budget number itself says.
+/// Whether `carried_weight` exceeds [`max_weight`] — `sub_581A90`'s own first test, kept as its
+/// own predicate (as well as being an argument of [`hex_budget`], which is where it actually
+/// DECIDES anything) so a caller can show the `weight_overload` hint independently of whatever the
+/// budget number itself says.
 #[must_use]
 pub fn is_overloaded(carried_weight: f32, strength: i32, unit_inv: &UnitInv) -> bool {
     carried_weight > max_weight(strength, unit_inv)
 }
 
-/// `StepLimitDrv`'s own movement-stopping budget, IN HEXES: `floor(mp / mp_per_hex)`, `0` whenever
-/// `mp` or `mp_per_hex` cannot buy even one hex — the same `0` an overloaded body's `sub_581A90`
-/// returns (task brief §7), reached here structurally: an overloaded body's caller is expected to
-/// pass `mp = 0` (or this function is simply never reached with a real `mp` for one — see
-/// [`character_movement`]'s own doc), not by this function re-deriving overload itself.
+/// `StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`
+/// (`HumanMoveStrategy`'s vtable `0x694904` slot 3), disassembled:
+///
+/// ```text
+/// if (carriedWeight > maxWeight) return 0;   // an OVERLOADED body does not move at all
+/// return sub_5B23E0(stats) / this[+8];       // MP / mp_per_hex, integer divide
+/// ```
+///
+/// **The overload term is an ARGUMENT, not something a caller is trusted to fold in.** An earlier
+/// revision of this function documented a contract ("an overloaded body's caller passes `mp = 0`")
+/// that no caller in this crate actually honoured, so an overloaded body kept its full budget
+/// everywhere the number was read. `sub_581A90` tests weight itself, on every call, before it looks
+/// at MP at all, and so does this — [`CharacterMovement::overloaded`] is computed next to
+/// [`CharacterMovement::mp_per_hex`] precisely so it is always in hand at the call site.
+///
+/// **No combat gate.** Unlike the DEDUCTION side (`sub_518DF0`, [`spend_mp`], which returns early
+/// out of combat), neither `sub_581A90` nor its caller `sub_5C03E0` consults `sub_5C3800` — so this
+/// budget is the same number in and out of combat, and a body that cannot afford a hex is refused
+/// either way. What IS gated on combat is the accessibility overlay's own `sub_530530`
+/// (`sub_5C3800() || cost <= budget + 1`), which is a different function; see
+/// `crate::level::scene::GameScene::overlay_anchor_budget_hexes`.
 #[must_use]
-pub fn hex_budget(mp: i32, mp_per_hex: i32) -> u32 {
-    if mp <= 0 || mp_per_hex <= 0 {
+pub fn hex_budget(mp: i32, mp_per_hex: i32, overloaded: bool) -> u32 {
+    if overloaded || mp <= 0 || mp_per_hex <= 0 {
         return 0;
     }
     (mp / mp_per_hex) as u32
+}
+
+/// `sub_518DF0`: take `cost` MP off a body's LIVE balance, clamped at zero — the ONE deduction seam
+/// in this port, and the only place a movement point is ever actually spent.
+///
+/// ```text
+/// sub_518DF0(stats, delta):                    // delta is NEGATIVE (UpdateMPDrv passes -price)
+///     if (owner_flags & 0x100000) return;      // not reproduced -- see below
+///     if (sub_5C3800() != 0) return;           // out of combat: nothing is deducted at all
+///     v5 = 0; if (delta + mp > 0) v5 = delta + mp;
+///     mp = v5;                                 // clamped at 0, never negative
+///     fire event 0x0A                          // "MP changed" -- the HUD is SUBSCRIBED, not polling
+/// ```
+///
+/// **`mp_accounting_enabled` is `sub_5C3800`'s combat mode, inverted** (`sub_5C3800` returns `true`
+/// when accounting is OFF): `false` = out of combat = this function hands the balance straight back.
+/// `crate::level::scene::GameScene` derives it live from vision (its own `combat_mode` field);
+/// evidence level for the flag itself is Hex-Rays only — see the recon note at `0x5C3800` and
+/// [`route_cost`]'s own parameter of the same family.
+///
+/// **Every future MP source is one call to this function, not its own arithmetic.** Today the only
+/// live caller is [`super::movement::MovingBody`]'s per-hex step (`UpdateMPDrv`, whose own `cost` is
+/// a snapshot — see that type's doc); a turn (`[turn_cost]`, 1 MP per 45° on the shipped data) and a
+/// `use` (3 MP) plug in by calling this with their own cost and writing the result back, with no
+/// change to this function at all (`tests::spend_mp_takes_any_cost_not_just_a_per_hex_one` already
+/// exercises exactly that shape).
+///
+/// **Not reproduced: the `owner_flags & 0x100000` early-out** (an entity-flag bit the original
+/// checks BEFORE the combat gate, so a body carrying it never pays MP at all). Recon never
+/// established what that bit means, and this port carries no entity-flag word to read it from —
+/// recorded here rather than approximated by some invented predicate.
+#[must_use]
+pub fn spend_mp(current_mp: i32, cost: i32, mp_accounting_enabled: bool) -> i32 {
+    if !mp_accounting_enabled {
+        return current_mp;
+    }
+    (current_mp - cost).max(0)
 }
 
 /// `sub_572470`'s core (`0x572636`–`0x572690`): the movement-point PRICE of a route `hexes` hexes
@@ -304,17 +630,221 @@ pub fn turn_cost(from_angle: f32, to_angle: f32, unit_inv: &UnitInv) -> u32 {
     (delta / threshold).ceil() as u32
 }
 
-/// The task brief's `mps_for_pose_change` gate: `Simple Stand <-> Guard Stand` costs nothing (both
-/// count as "standing" — [`Stance::is_crouching`] is `false` for both), only a transition that
-/// actually crosses the standing/crouching line costs
+/// `sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs
+/// nothing (both count as "standing" — [`Stance::is_crouching`] is `false` for both), only a
+/// transition that actually crosses the standing/crouching line costs
 /// [`UnitInv::mps_for_pose_change`](super::unit_inv::UnitInv::mps_for_pose_change) (`7` on the
 /// shipped file).
+///
+/// ```text
+/// if (v8 == 1 && v9 == 2 || v8 == 2 && v9 == 1) {   // the REAL 1<->2 flip, nothing else
+///     v16 = -dword_703EA4;                          // mps_for_pose_change = 7
+///     sub_518DF0(mp, v16);                          // spend_mp
+/// }
+/// ```
+///
+/// # OPEN: the original's very first stance flip may be free, and this port always bills it
+///
+/// `sub_545720` constructs the mode object with `+48 = 0`, not `2` ([`Stance`]'s own doc,
+/// disassembled). The billing test above is `(new == 1 && old == 2) || (new == 2 && old == 1)` and
+/// `old == 0` satisfies neither, so the FIRST crouch of a body whose `+48` is still the
+/// constructor's `0` costs the original nothing — the field is written, the `0x18` event fires, and
+/// `sub_518DF0` is never called. This port has no `0` state at all ([`Stance`] is a three-value
+/// enum), so it bills that first flip like any other.
+///
+/// **Not fixed, because reachability is unestablished.** Whether any live body ever reaches the
+/// crouch button with `+48` still `0` depends on whether something overwrites it to `2` during
+/// spawn (candidates `sub_547770`, `sub_4463A0`, `sub_633AB0` — none traced), and that has not been
+/// settled by recon or by a live run (recon note `0x545720`, `UNRESOLVED`). Inventing a fourth
+/// "never posed yet" stance to reproduce a possibly-unreachable 7 MP discount would be a bigger
+/// invention than the discount is worth; recorded here and in `oracle/KNOWN_DIVERGENCES.md` so it
+/// is not rediscovered as a bug.
 #[must_use]
 pub fn stance_change_cost(from: Stance, to: Stance, unit_inv: &UnitInv) -> i32 {
     if from.is_crouching() == to.is_crouching() {
         0
     } else {
         unit_inv.mps_for_pose_change
+    }
+}
+
+/// `sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is
+/// [`can_run`]'s FIRST test and nothing else** — the scuba-suit check, without the two weapon-class
+/// terms and without [`can_run`]'s port-only clip-count term (recon note `0x514A70`: "Близнец
+/// `sub_514AF0` = `canCrouch()`, только проверка скафандра").
+///
+/// A separate function rather than a call into [`can_run`] with the other terms stubbed out,
+/// precisely because the two vetoes are NOT the same set of tests and a reader must not be able to
+/// mistake them for one predicate with a flag.
+///
+/// **This port does NOT add a "has a `Sit` clip" term here, unlike [`can_run`]'s `run_clip_count`.**
+/// The `Sit` block is empty for whole species that nevertheless crouch fine tactically
+/// (`civilian.txt`'s entire block is blank; measured), and stance is billed and priced whether or
+/// not an animation exists for it — the original charges its 7 MP through `sub_545FC0` with no clip
+/// lookup anywhere in the path. The port's answer to an empty `Sit` block is a RENDER fallback
+/// (`crate::level::scene::StancePools`), not a veto.
+#[must_use]
+pub fn can_crouch(wears_scuba: bool) -> bool {
+    !wears_scuba
+}
+
+/// Why [`set_stance`] refused a requested posture. `None` on [`StanceChange::refused`] means the
+/// posture asked for is the posture the body is now in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StanceRefusal {
+    /// `sub_527F40`'s own case: `if (mp >= dword_703EA4) return 1; if (a2) *a2 = 3; return 0;` —
+    /// the body cannot afford [`stance_change_cost`], so nothing happens at all and the caller is
+    /// handed reason code [`StanceRefusal::REASON_NOT_ENOUGH_MP`].
+    ///
+    /// **Code `3` is a MESSAGE, not a greyed-out button.** `sub_527F40`'s only caller is
+    /// `sub_561630`, which on a `0` return feeds the code straight to `sub_52F380` (case `3` ->
+    /// the localised string `aiu_no_mps`) and shows it with `sub_56E350` — so the player clicks a
+    /// live button and is told "not enough movement points". What actually greys the two buttons
+    /// out is `sub_571D00`, which calls `sub_464830(v3, 1, sub_514AF0(...))` for `game.button.sit`
+    /// and `sub_464830(v3, 0, sub_514A70(...))` for `game.button.run` — the `canCrouch`/`canRun`
+    /// PREDICATES ([`can_crouch`]/[`can_run`]), which never look at a balance. An earlier revision
+    /// of this doc said code `3` greyed the button; it does not (recon note `0x573240`).
+    NotEnoughMovePoints,
+    /// [`can_crouch`] said no — the body is in a scuba suit. The original expresses this as the
+    /// `game.button.sit` button's `enabled` state (`sub_571D00`, above) rather than as a refusal
+    /// code, so there is no original reason number for this one.
+    SuitForbidsCrouching,
+}
+
+impl StanceRefusal {
+    /// `sub_527F40`'s `*a2 = 3`.
+    pub const REASON_NOT_ENOUGH_MP: i32 = 3;
+
+    /// The original's own numeric refusal code, where it has one.
+    #[must_use]
+    pub fn reason_code(self) -> Option<i32> {
+        match self {
+            StanceRefusal::NotEnoughMovePoints => Some(Self::REASON_NOT_ENOUGH_MP),
+            StanceRefusal::SuitForbidsCrouching => None,
+        }
+    }
+}
+
+/// What one [`set_stance`] call did — [`GaitChange`]'s sibling, with the two things a stance change
+/// has and a gait change does not: a PRICE, and the possibility of being refused outright.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StanceChange {
+    /// What the body's stance IS after the call — never what was merely asked for.
+    pub stance: Stance,
+    /// `true` when this call actually changed it (`sub_545FC0`'s own `if (*(this+12) != v9)`, the
+    /// test that decides whether event `0x18` is broadcast). The port's analogue of that broadcast
+    /// is invalidating what has to be recomputed — `mp_per_hex`, the move-range overlay, the body's
+    /// clip pools — so asking for the stance a body is already in must not cost a wave flood.
+    ///
+    /// A `Simple Stand -> Guard Stand` request WOULD set this (the field changes) while costing
+    /// `0` — see [`Self::cost`].
+    pub changed: bool,
+    /// What [`stance_change_cost`] billed: `7` on the shipped data for a real standing<->crouching
+    /// flip, `0` for everything else, including a refused change. The CALLER is what actually
+    /// deducts it, through [`spend_mp`] — this module never owns a balance (module doc).
+    pub cost: i32,
+    /// Why nothing happened, when nothing happened. `Some(_)` implies `changed == false` and
+    /// `cost == 0`.
+    pub refused: Option<StanceRefusal>,
+}
+
+/// `sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:
+/// request a stance, get back the stance the body actually ends up in and what it owes for it.
+///
+/// ```text
+/// // sub_527F40, the gate the BUTTON HANDLER runs before either field write (sub_561630 wraps it
+/// // and shows `aiu_no_mps` on a refusal -- `StanceRefusal::NotEnoughMovePoints`'s own doc):
+/// if (mp >= dword_703EA4) return 1;                 // dword_703EA4 = mps_for_pose_change = 7
+/// if (a2) *a2 = 3;                                  // refusal code 3, shown to the player
+/// return 0;
+///
+/// // sub_545FC0(modeObj, a2), the setter itself:
+/// if (a2 == 1) { if (sub_514AF0(body)) { *(this+12) = 1; sub_449800(body, 4); } }  // crouch: row Sit
+/// else if (a2 == 2) { *(this+12) = 2; sub_449800(body, (*(this+13) != 2) + 1); }  // stand up
+/// ...
+/// if (v8 == 1 && v9 == 2 || v8 == 2 && v9 == 1) {   // a REAL 1<->2 flip
+///     v16 = -dword_703EA4;
+///     sub_518DF0(mp, v16);                          // 7 MP, immediately
+/// }
+/// if (*(this+12) != v9) sub_518BA0(entity, 0x18, 0);   // "the pose changed" event
+/// ```
+///
+/// # The four facts this function's shape encodes
+///
+/// **The price is charged for the FLIP, not for the write.** `Simple Stand <-> Guard Stand` writes
+/// the animation-matrix row and costs nothing, because `sub_545FC0`'s billing test is literally
+/// `1<->2` on the TACTICAL field (`+48`), which both standing sub-modes share
+/// ([`stance_change_cost`]).
+///
+/// **A refusal is a refusal, not a substitution.** This is the opposite of [`set_gait`], where
+/// `sub_545F70` writes `2` over whatever was asked and tells the caller nothing: here the field is
+/// simply not written, and `sub_527F40` hands a reason code back up
+/// ([`StanceRefusal::REASON_NOT_ENOUGH_MP`]).
+///
+/// **The MP gate comes FIRST, the suit veto SECOND — the order matters for the reason code.**
+/// `sub_527F40` runs in the button handler, before either field write; `sub_514AF0` (the scuba
+/// check) lives INSIDE `sub_545FC0`'s `a2 == 1` branch, so it is only reached once the balance has
+/// already cleared. A scuba-suited body that is also too poor is therefore refused by the original
+/// with code `3` (`aiu_no_mps`), not silently by the suit — and this function is ordered to match.
+/// An earlier revision tested the suit first, which produced the same non-change with a different
+/// reason handed out.
+///
+/// **The pre-check is not gated on combat, deliberately.** `sub_527F40` compares the raw balance
+/// against `7` with no `sub_5C3800` call anywhere in it — so a body too poor to pay cannot change
+/// posture even out of combat, where [`spend_mp`] would then have deducted nothing. That is
+/// reproduced rather than "fixed": out of combat this port's balances sit at
+/// [`turn_start_mp`] ([`spend_mp`] hands the balance straight back when accounting is off), so the
+/// only bodies it can bite THERE are ones whose turn-start MP is under `7` to begin with — a real,
+/// shipped population (an overloaded or very weak body) and exactly the population the original
+/// refuses too. In combat it also bites any body that has already spent itself below `7`.
+///
+/// **There is no transition animation to wait for.** `sub_449800` swaps the matrix row and calls
+/// `vtable+116(this, rand(), a3, 0.5f)` — a 0.5 s cross-fade, nothing more. The 7 MP leave the
+/// balance instantly and the body is in the new posture instantly.
+///
+/// `requested` being the CURRENT stance returns `changed: false, cost: 0, refused: None` — not a
+/// refusal: the body is already standing/crouching as asked.
+///
+/// `current_mp` is an [`Option`] because this port does not keep a balance for every body it can
+/// pose: `None` means "no balance exists to compare against" (a vehicle, a trader —
+/// `crate::level::scene::PopulationPlacement::current_mp`), and the gate is then SKIPPED rather
+/// than treated as a balance of `0`. Reading a missing balance as zero refused every such body
+/// outright while [`set_gait`] happily wrote its field — an asymmetry the original does not have
+/// (`sub_527F40` reads a real balance off every entity it is handed). Nothing is billed for such a
+/// body either, since the caller has no field to deduct from.
+#[must_use]
+pub fn set_stance(
+    current: Stance,
+    requested: Stance,
+    current_mp: Option<i32>,
+    can_crouch: bool,
+    unit_inv: &UnitInv,
+) -> StanceChange {
+    let unchanged = |refused| StanceChange {
+        stance: current,
+        changed: false,
+        cost: 0,
+        refused,
+    };
+    if requested == current {
+        return unchanged(None);
+    }
+    let cost = stance_change_cost(current, requested, unit_inv);
+    // `sub_527F40`, run by the caller BEFORE `sub_545FC0` is entered at all. The gate only has
+    // anything to say about a change that actually costs something -- `Simple Stand <-> Guard
+    // Stand` is free and is never put in front of it.
+    if cost > 0 && current_mp.is_some_and(|mp| mp < cost) {
+        return unchanged(Some(StanceRefusal::NotEnoughMovePoints));
+    }
+    // `sub_514AF0`, inside `sub_545FC0`'s crouch branch -- reached only once the gate above passed.
+    if requested.is_crouching() && !can_crouch {
+        return unchanged(Some(StanceRefusal::SuitForbidsCrouching));
+    }
+    StanceChange {
+        stance: requested,
+        changed: true,
+        cost,
+        refused: None,
     }
 }
 
@@ -402,10 +932,17 @@ pub struct CharacterMovement {
 /// never resolves here and this function correctly, structurally, returns `None` for one rather
 /// than silently applying a person-shaped formula to a machine.
 ///
-/// `stance`/`gait` are load-time parameters, not live state — see the module doc's "what this
-/// module does NOT track" section; every current caller
-/// ([`super::spawn_runtime`]'s own callers in `level::scene`) passes [`Stance::SimpleStand`] +
-/// [`Gait::Walk`], the original's own resting default. `strength_bonus` is likewise a caller-
+/// `stance`/`gait` are the values to compute this SNAPSHOT at, not live state this function reads:
+/// every current caller ([`super::spawn_runtime`]'s own callers in `level::scene`) passes
+/// [`Stance::SimpleStand`] + [`Gait::Walk`], the posture a freshly constructed `GraphHuman`
+/// behaves as ([`Stance`]'s own doc on what `sub_545720` literally writes).
+/// A body's gait (M5.8) and stance (M5.9) both DO change afterwards
+/// (`crate::level::scene::PopulationPlacement::gait`/`stance`), and the one field of
+/// [`CharacterMovement`] that depends on either — [`CharacterMovement::mp_per_hex`] — is recomputed
+/// through [`mp_per_hex`] at that moment (`GameScene::set_gait`/`set_stance`, both reproducing
+/// `sub_583730`) rather than by calling this whole function again: nothing else here depends on
+/// posture at all.
+/// `strength_bonus` is likewise a caller-
 /// supplied `0` today (implants/traits do not exist in this port yet) — see [`turn_start_mp`]'s own
 /// doc for why that literal lives at the CALL SITE, not inside this function.
 #[must_use]
@@ -798,18 +1335,68 @@ mod tests {
 
     #[test]
     fn hex_budget_floors_rather_than_rounds() {
-        assert_eq!(hex_budget(59, 12), 4); // 59/12 = 4.91...
+        assert_eq!(hex_budget(59, 12, false), 4); // 59/12 = 4.91...
     }
 
     #[test]
     fn hex_budget_is_zero_at_zero_mp() {
-        assert_eq!(hex_budget(0, 12), 0);
+        assert_eq!(hex_budget(0, 12, false), 0);
     }
 
     #[test]
     fn hex_budget_is_zero_when_mp_per_hex_is_non_positive() {
         // Defensive: a real mp_per_hex is always >= 1, but this must not divide by zero/panic.
-        assert_eq!(hex_budget(50, 0), 0);
+        assert_eq!(hex_budget(50, 0, false), 0);
+    }
+
+    /// `sub_581A90` tests carried weight against `max_weight` BEFORE it divides anything, and
+    /// returns `0` when it loses -- an overloaded body's move budget is zero however much MP it is
+    /// holding, which is what stops it walking at all (`sub_5BB8B0`'s first-step gate,
+    /// `super::super::movement::MovingBody::start`).
+    #[test]
+    fn hex_budget_is_zero_for_an_overloaded_body_however_much_mp_it_has() {
+        assert_eq!(
+            hex_budget(999, 1, false),
+            999,
+            "the same body, not overloaded, has a huge budget"
+        );
+        assert_eq!(hex_budget(999, 1, true), 0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // spend_mp -- `sub_518DF0`
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn spend_mp_subtracts_the_price_from_the_live_balance() {
+        assert_eq!(spend_mp(14, 4, true), 10);
+    }
+
+    #[test]
+    fn spend_mp_clamps_at_zero_rather_than_going_negative() {
+        // `sub_518DF0`: `v5 = 0; if (delta + *(this+3) > 0) v5 = delta + *(this+3);`
+        assert_eq!(spend_mp(2, 4, true), 0);
+    }
+
+    #[test]
+    fn spend_mp_is_a_no_op_out_of_combat() {
+        // `sub_518DF0`'s `if (sub_5C3800() != 0) return;` -- out of combat NOTHING is deducted, and
+        // the balance is handed back untouched rather than clamped/zeroed.
+        assert_eq!(spend_mp(14, 4, false), 14);
+        assert_eq!(spend_mp(2, 4, false), 2);
+    }
+
+    #[test]
+    fn spend_mp_takes_any_cost_not_just_a_per_hex_one() {
+        // The single deduction seam every future MP source plugs into (this function's own doc):
+        // a 45-degree turn (`turn_cost`) and a `use` both go through the SAME call.
+        let after_turn = spend_mp(
+            14,
+            turn_cost(0.0, std::f32::consts::FRAC_PI_4, &shipped()) as i32,
+            true,
+        );
+        assert_eq!(after_turn, 13, "one 45-degree turn costs exactly 1 MP");
+        assert_eq!(spend_mp(after_turn, 3, true), 10, "a `use` costs 3 MP");
     }
 
     // -----------------------------------------------------------------------------------------
@@ -956,6 +1543,193 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------------------------
+    // set_stance / can_crouch -- `sub_545FC0` with its `sub_527F40` pre-check
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn crouching_from_standing_bills_exactly_mps_for_pose_change() {
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(100),
+            true,
+            &shipped(),
+        );
+        assert_eq!(
+            change,
+            StanceChange {
+                stance: Stance::Crouch,
+                changed: true,
+                cost: 7,
+                refused: None,
+            }
+        );
+    }
+
+    #[test]
+    fn standing_up_from_a_crouch_bills_the_same_seven_mp() {
+        let change = set_stance(
+            Stance::Crouch,
+            Stance::SimpleStand,
+            Some(100),
+            true,
+            &shipped(),
+        );
+        assert_eq!(change.stance, Stance::SimpleStand);
+        assert!(change.changed);
+        assert_eq!(change.cost, 7);
+    }
+
+    #[test]
+    fn asking_for_the_stance_a_body_is_already_in_is_free_and_is_not_a_change() {
+        let change = set_stance(Stance::Crouch, Stance::Crouch, Some(100), true, &shipped());
+        assert_eq!(
+            change,
+            StanceChange {
+                stance: Stance::Crouch,
+                changed: false,
+                cost: 0,
+                // NOT a refusal: the body is already crouching, which is what was asked for.
+                refused: None,
+            }
+        );
+    }
+
+    #[test]
+    fn crossing_between_the_two_standing_sub_modes_changes_the_field_but_costs_nothing() {
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::GuardStand,
+            // Deliberately BELOW `mps_for_pose_change`: a free change must never meet the
+            // `sub_527F40` gate at all.
+            Some(0),
+            true,
+            &shipped(),
+        );
+        assert_eq!(change.stance, Stance::GuardStand);
+        assert!(change.changed);
+        assert_eq!(change.cost, 0);
+        assert_eq!(change.refused, None);
+    }
+
+    #[test]
+    fn a_body_that_cannot_afford_seven_mp_does_not_change_stance_at_all() {
+        for mp in 0..7 {
+            let change = set_stance(
+                Stance::SimpleStand,
+                Stance::Crouch,
+                Some(mp),
+                true,
+                &shipped(),
+            );
+            assert_eq!(
+                change,
+                StanceChange {
+                    // The stance STAYS -- `sub_545FC0` is never entered, unlike `set_gait`'s
+                    // refuse-by-substitution.
+                    stance: Stance::SimpleStand,
+                    changed: false,
+                    cost: 0,
+                    refused: Some(StanceRefusal::NotEnoughMovePoints),
+                },
+                "{mp} MP must not buy a 7-MP pose change"
+            );
+        }
+        // Exactly `mps_for_pose_change` is enough: `sub_527F40` tests `mp >= 7`, not `mp > 7`.
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(7),
+            true,
+            &shipped(),
+        );
+        assert!(change.changed);
+        assert_eq!(change.cost, 7);
+    }
+
+    #[test]
+    fn the_refusal_carries_sub_527f40s_own_reason_code_three() {
+        assert_eq!(
+            StanceRefusal::NotEnoughMovePoints.reason_code(),
+            Some(StanceRefusal::REASON_NOT_ENOUGH_MP)
+        );
+        assert_eq!(StanceRefusal::REASON_NOT_ENOUGH_MP, 3);
+        // The scuba veto is the button's `enabled` state in the original, not a coded refusal.
+        assert_eq!(StanceRefusal::SuitForbidsCrouching.reason_code(), None);
+    }
+
+    #[test]
+    fn a_scuba_suit_forbids_crouching_but_never_standing_up() {
+        assert!(!can_crouch(true));
+        assert!(can_crouch(false));
+        let refused = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(100),
+            false,
+            &shipped(),
+        );
+        assert_eq!(
+            refused,
+            StanceChange {
+                stance: Stance::SimpleStand,
+                changed: false,
+                cost: 0,
+                refused: Some(StanceRefusal::SuitForbidsCrouching),
+            }
+        );
+        // `canCrouch` gates the CROUCH direction only -- a suited body that somehow got crouched
+        // (a script, a save) must still be able to stand back up.
+        let allowed = set_stance(
+            Stance::Crouch,
+            Stance::SimpleStand,
+            Some(100),
+            false,
+            &shipped(),
+        );
+        assert!(allowed.changed);
+        assert_eq!(allowed.cost, 7);
+    }
+
+    #[test]
+    fn the_mp_gate_is_checked_before_the_scuba_veto() {
+        // Both would refuse; the ORDER matters for which reason the caller reports. `sub_527F40`
+        // runs in the BUTTON HANDLER, before `sub_545FC0` is entered at all, while `sub_514AF0`
+        // sits inside `sub_545FC0`'s crouch branch -- so a suited body that is also too poor is
+        // refused with code 3 (`aiu_no_mps`). An earlier revision of this file had the two the
+        // other way round and asserted it.
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(0),
+            false,
+            &shipped(),
+        );
+        assert_eq!(change.refused, Some(StanceRefusal::NotEnoughMovePoints));
+        // With the balance cleared, the suit is what refuses.
+        let change = set_stance(
+            Stance::SimpleStand,
+            Stance::Crouch,
+            Some(7),
+            false,
+            &shipped(),
+        );
+        assert_eq!(change.refused, Some(StanceRefusal::SuitForbidsCrouching));
+    }
+
+    #[test]
+    fn a_body_this_port_keeps_no_balance_for_is_not_gated() {
+        // `None` is "no balance exists to compare against" (a vehicle, a trader), not "a balance
+        // of zero" -- reading it as zero refused every such body while `set_gait` wrote its field.
+        let change = set_stance(Stance::SimpleStand, Stance::Crouch, None, true, &shipped());
+        assert!(change.changed);
+        assert_eq!(change.stance, Stance::Crouch);
+        // The price is still REPORTED; the caller has no field to deduct it from.
+        assert_eq!(change.cost, 7);
+        assert_eq!(change.refused, None);
+    }
+
+    // -----------------------------------------------------------------------------------------
     // character_movement
     // -----------------------------------------------------------------------------------------
 
@@ -1004,7 +1778,7 @@ mod tests {
             section: super::super::spawn::Section::People,
             hex: 0,
             position: [0.0; 3],
-            facing: 0.0,
+            facing_degrees: 0.0,
             team: "player".to_owned(),
             label: String::new(),
             record: 1,
@@ -1228,6 +2002,154 @@ mod tests {
             movement.unweighed_items,
             ["unparsed_set(broken_set)", "unknown_set(does_not_exist)"]
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // can_run / set_gait / wears_scuba -- `sub_514A70` and `sub_545F70`
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_body_with_a_run_clip_and_no_scuba_may_run() {
+        assert!(can_run(false, WeaponClass::Pistol, 1));
+    }
+
+    #[test]
+    fn an_empty_run_cell_vetoes_running() {
+        // The 10 shipped species with no `Run` row at all, and every `-` cell in one that has it.
+        assert!(!can_run(false, WeaponClass::Pistol, 0));
+    }
+
+    #[test]
+    fn scuba_vetoes_running_even_with_a_run_clip_available() {
+        // `sub_514A70`'s FIRST test, and the only one `canCrouch` (`sub_514AF0`) shares.
+        assert!(!can_run(true, WeaponClass::Pistol, 3));
+    }
+
+    #[test]
+    fn autocannon_and_rocket_veto_running_even_where_the_clip_exists() {
+        // `big_rat.txt`'s own `Simple Stand`/`Autocannon`/`Run` cell IS filled -- the class term is
+        // the only thing that keeps this port agreeing with `sub_514A70` there (this function's own
+        // doc). A mutation dropping the class term passes every other test in this module.
+        assert!(!can_run(false, WeaponClass::Autocannon, 3));
+        assert!(!can_run(false, WeaponClass::Rocket, 3));
+        // ...and `Cannon` is NOT in that list: `sub_514A70` tests only 4 and 5.
+        assert!(can_run(false, WeaponClass::Cannon, 3));
+    }
+
+    #[test]
+    fn requesting_run_when_it_is_vetoed_yields_a_walk_not_a_refusal() {
+        // `sub_545F70`: `result = 2` and the field IS written -- the caller gets a walking body,
+        // never an error.
+        let change = set_gait(Gait::Walk, Gait::Run, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(!change.changed, "walking body asked to run stays walking");
+        assert!(change.vetoed);
+    }
+
+    #[test]
+    fn a_veto_walks_a_body_that_was_already_running() {
+        // The re-validation path (`sub_520290` runs this after an equipment change): whatever the
+        // field held, `!canRun` forces `2`, and THAT is a real change.
+        let change = set_gait(Gait::Run, Gait::Run, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(change.changed);
+        assert!(change.vetoed);
+    }
+
+    #[test]
+    fn switching_to_run_is_a_change_switching_to_it_twice_is_not() {
+        // `sub_545F70`'s `if (v4 && v3 != result)` -- only a REAL change broadcasts `0x17`.
+        let first = set_gait(Gait::Walk, Gait::Run, true);
+        assert_eq!(first.gait, Gait::Run);
+        assert!(first.changed);
+        assert!(!first.vetoed);
+
+        let second = set_gait(first.gait, Gait::Run, true);
+        assert_eq!(second.gait, Gait::Run);
+        assert!(
+            !second.changed,
+            "asking for the gait a body is already in is not a change"
+        );
+        assert!(!second.vetoed);
+    }
+
+    #[test]
+    fn switching_back_to_walk_is_a_change_and_is_never_vetoed() {
+        let change = set_gait(Gait::Run, Gait::Walk, false);
+        assert_eq!(change.gait, Gait::Walk);
+        assert!(change.changed);
+        assert!(
+            !change.vetoed,
+            "a veto is about REFUSING a run, and nothing refuses a walk"
+        );
+    }
+
+    #[test]
+    fn walk_is_the_default_gait() {
+        assert_eq!(Gait::default(), Gait::Walk);
+    }
+
+    /// A `body` slot naming an `item_sets.txt` row whose armour's `suit` column reads `scuba` --
+    /// the shape of the shipped `armor_5` = `armor (mars_dril_m2)` cell, whose armour's own `suit`
+    /// cell is `scuba`.
+    #[test]
+    fn wears_scuba_reads_the_suit_column_through_the_item_set_expansion() {
+        let mut items = fixture_items();
+        let scuba = {
+            let mut armor = items.armors["light_armor"].clone();
+            armor.common = common("space_armor");
+            armor.suit = SCUBA_SUIT.to_owned();
+            armor
+        };
+        items.armors.insert("space_armor".to_owned(), scuba);
+        let sets = crate::logic::table::Table::parse(
+            "item_sets.txt",
+            "sys_name\tcontent\tcaliber\tdescription\r\n\
+             armor_set\tarmor(light_armor)\t\t\r\n\
+             scuba_set\tarmor(space_armor)\t\t\r\n"
+                .as_bytes(),
+        )
+        .map(|table| ItemSets::from_table(&table))
+        .expect("parse");
+
+        let plain = placed("hacker", vec![("body", vec!["armor_set".to_owned()])]);
+        assert!(!wears_scuba(&plain, &items, &sets));
+
+        let diver = placed("hacker", vec![("body", vec!["scuba_set".to_owned()])]);
+        assert!(wears_scuba(&diver, &items, &sets));
+
+        // The SLOT matters: `sub_514A70` reads `slot[+8]`, the worn-armour slot, not the backpack.
+        let carrying = placed("hacker", vec![("backpack", vec!["scuba_set".to_owned()])]);
+        assert!(
+            !wears_scuba(&carrying, &items, &sets),
+            "a scuba suit in the backpack is not being worn"
+        );
+    }
+
+    #[test]
+    fn wears_scuba_also_reads_a_bare_armors_txt_sys_name() {
+        let mut items = fixture_items();
+        let scuba = {
+            let mut armor = items.armors["light_armor"].clone();
+            armor.common = common("space_armor");
+            armor.suit = SCUBA_SUIT.to_owned();
+            armor
+        };
+        items.armors.insert("space_armor".to_owned(), scuba);
+        let sets = ItemSets::default();
+        let diver = placed("hacker", vec![("body", vec!["space_armor".to_owned()])]);
+        assert!(wears_scuba(&diver, &items, &sets));
+    }
+
+    #[test]
+    fn running_reprices_a_hex_exactly_as_mp_per_hex_says_it_should() {
+        // The one number a gait change is observable through: dexterity 75 walks at 4 MP/hex and
+        // runs at 3 (`hex_cost_run_factor = 1.31`).
+        let inv = shipped();
+        let walking = mp_per_hex(75, Stance::SimpleStand, Gait::Walk, &inv);
+        let running = mp_per_hex(75, Stance::SimpleStand, Gait::Run, &inv);
+        assert_eq!((walking, running), (4, 3));
+        assert!(running < walking);
     }
 
     #[test]

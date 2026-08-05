@@ -43,6 +43,12 @@ pub const HELD_ITEM_BONE: &str = "Bip01 R Hand";
 /// The entity world matrix (`sub_444CB0`'s `this+404`) for a body standing at `position` and
 /// facing `facing_degrees` about `+Z`.
 ///
+/// `facing_degrees` is the STORED facing ([`crate::logic::facing`]'s own invariant), and this
+/// raw `RotZ(stored)` is exactly what the original builds: `sub_449660` hands the very scalar it
+/// stores in `Person+0x170` to `sub_4B6840`, which writes `m11=cos m12=sin m21=-sin m22=cos` and
+/// nothing else, and that matrix goes straight to `SetTransform(D3DTRANSFORMSTATE_WORLD)`. So no
+/// `+-pi/2` belongs here, and the model's own local `-Y` is what ends up pointing forward.
+///
 /// Deliberately the SAME placement `crate::level::skin_pass::Instance` applies to its own skinned
 /// vertices (`self.rotation * local + self.position`, `rotation =
 /// Quat::from_rotation_z(facing_degrees.to_radians())`) rather than an independently derived one:

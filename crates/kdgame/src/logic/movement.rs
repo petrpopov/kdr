@@ -32,6 +32,15 @@
 //! pool" mechanism, and the original's own formula only ever looks at ONE clip too (the one the
 //! mover is constructed against).
 //!
+//! **M5.8: this is measured per GAIT, not once per body.** There is no run-speed constant either --
+//! running is faster purely because the `Run` row's clip carries the root further per second than the
+//! `Walk` row's does (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s` against `p_st_run` `5.14 u/s` at
+//! the shipped `anispeed = 1.5`). `crate::level::scene` therefore measures BOTH rows at load
+//! (`PopulationPlacement::walk_speed`/`run_speed`) and hands [`MovingBody::start`] the one belonging
+//! to the clip the body will actually be playing, which [`action_for`] picks from its live gait. A
+//! port that measured only `Walk` and applied a multiplier would be stating a number the data never
+//! does.
+//!
 //! # The spline (`sub_4504F0`) -- corner-cutting, not a polyline through hex centers
 //!
 //! **`sub_4504F0` is Hex-Rays pseudocode only, not disassembled** -- unlike [`crate::logic::path`]'s
@@ -80,20 +89,76 @@
 //! every shipped `mp_per_hex`), while being exact rather than approximate about exactly where each
 //! node is crossed. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
 //!
-//! # Movement-point budget: spent once, up front, not tracked live per tick
+//! # Movement points: a LIVE balance, gated once and then deducted on entering every hex
 //!
-//! [`MovingBody::start`] truncates the caller's own path (already found unbounded by
-//! [`crate::logic::path::PassField::path_to`]) to `budget_hexes` -- the caller's own
-//! [`crate::logic::movepoints::hex_budget`] result, itself `floor(MP / mp_per_hex)` -- BEFORE
-//! building the spline at all, rather than tracking a live remaining-MP counter this module ticks
-//! down node by node. The OBSERVABLE result is identical either way (a body that can afford exactly
-//! `N` hexes travels exactly `N` and stops on the last one it paid for,
-//! [`crate::logic::movepoints`]'s own module doc: "MP is spent once, per hex, snapshotted at the
-//! start of the move" -- there is no live per-turn MP balance this port tracks node to node yet,
-//! matching that module's own "what this module does NOT track" section), and truncating up front
-//! means [`MovingBody`] never needs to re-consult [`crate::logic::movepoints::hex_budget`] mid-walk.
-//! [`MovingBody::mp_spent`] reports `hexes_traveled * mp_per_hex` for a caller (or a test) that wants
-//! to watch the running total regardless.
+//! The route is built WHOLE -- [`MovingBody::start`] never truncates the caller's path to what the
+//! body can afford. What the original DOES have is a single gate in front of the FIRST step, and
+//! then a per-step deduct-then-ask chain. Both are reproduced.
+//!
+//! ## The first-step gate (`sub_5BB8B0` = `MoveActivity::step`, DISASSEMBLED)
+//!
+//! `MoveActivity`'s vtable (`0x697E8C`) slot 1 opens with a block guarded by a one-shot flag at
+//! `+0x25`, so it runs exactly once per activity, before the mover is ever started:
+//!
+//! ```text
+//! 005bb8b6  cmp byte [edi+0x25], 0    ; "first step" flag -- already stepped? skip the block
+//! 005bb8c3  mov byte [edi+0x25], 0    ; so this runs EXACTLY ONCE
+//! 005bb8c7  call 0x55d000             ; detach the body from the hex it stands on
+//! 005bb8cc  mov ecx, [edi+0x0C]       ; head of the Drv chain
+//! 005bb8db  call [eax+8]              ; head->slot2(activity, 1) -- an "am I ALLOWED to" QUERY,
+//!                                     ;   slot 2, NOT slot 3: nothing is deducted here
+//! 005bb8e0  jne 0x5bb90c              ; allowed -> start the mover
+//! 005bb8ea  call 0x55cd10             ; REFUSED: re-attach the body to the hex it is standing on
+//! ```
+//!
+//! `StepLimitDrv::slot2` is `sub_5C03E0`: it runs its visitor (`sub_5C0440`) and then tests
+//! `[this+0x14]`, refusing with reason `6` when it is `0`. The constructor (`sub_5C03A0`) sets that
+//! field to `1`; the visitor only ever CLEARS it, and only when the move strategy's own slot 3 --
+//! [`crate::logic::movepoints::hex_budget`]'s `sub_581A90` for a human -- returned `0`. So a body
+//! whose budget is `0` (too few MP for one hex, or overloaded) is re-attached to its own hex and
+//! **does not move at all**: `MP = 2` at `price = 4` walks ZERO hexes, not one "free" one.
+//!
+//! [`MovingBody::start`] returning `None` is exactly this gate, and it is deliberately NOT
+//! conditioned on combat mode: neither `sub_581A90` nor `sub_5C03E0` consults `sub_5C3800` at all
+//! (only the DEDUCTION, `sub_518DF0`, does), so out of combat the original refuses an unaffordable
+//! move just the same -- it simply never takes anything off the balance once the move is under way.
+//!
+//! ## The per-step chain (`sub_5BBA40`, Hex-Rays pseudocode only)
+//!
+//! Once the mover is running, `MovementController`'s per-step chain runs, per hex entered, in
+//! exactly this order:
+//!
+//! ```text
+//! v3 = head->slot3(activity, mode);   // the step happened: UpdateMPDrv DEDUCTS the price
+//! if (v3 == 0) return false;          // the mover stops ON THE HEX IT IS STANDING ON
+//! v6 = head->slot2(activity, v3);     // StepLimitDrv: sub_581A90 == 0 (MP / price) -> refuse
+//! return v6 != 0;
+//! ```
+//!
+//! [`MovingBody::advance`] reproduces exactly that at every milestone it crosses: deduct
+//! ([`crate::logic::movepoints::spend_mp`], `sub_518DF0`'s clamp-at-zero and combat gate), THEN ask
+//! ([`crate::logic::movepoints::hex_budget`], `sub_581A90`'s `MP / price`) whether another hex is
+//! affordable, stopping on the hex just entered when it is not. Two consequences the truncating
+//! design this replaced could not express:
+//!
+//! * **The leftover `MP mod price` is not burned.** A body with `14` MP at `4` MP/hex stops after 3
+//!   hexes holding `2` MP -- enough for a turn (`movepoints::turn_cost`) or a `use`, which is exactly
+//!   what the original leaves it for.
+//! * **Out of combat nothing is deducted at all** (`sub_518DF0`'s own `sub_5C3800` gate), so
+//!   `StepLimitDrv` never refuses and the WHOLE route is walked -- `mp_accounting_enabled == false`.
+//!   Note this is the DEDUCTION's gate only: the first-step gate above still applies out of combat,
+//!   because `sub_581A90` has no combat gate of its own.
+//!
+//! The number of hexes actually walked is therefore `min(floor(MP / price), route length)` in
+//! combat, and the whole route out of it. (An earlier revision of this line said "exactly
+//! `floor(MP / price)`", which is only the case for a route the body cannot afford whole -- the
+//! common case is a short route it pays for with points to spare.)
+//!
+//! The price itself is a SNAPSHOT: `sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when
+//! the chain is built, so a stance/gait change mid-route cannot reprice a route already under way.
+//! [`MovingBody`] keeps it as a plain field for the same reason. Any FUTURE MP source (a turn, a
+//! `use`) is one [`crate::logic::movepoints::spend_mp`] call against the same live balance, not new
+//! arithmetic -- see that function's own doc.
 //!
 //! # Turning before the first step (`sub_443A50`/`sub_4492B0`, disassembled)
 //!
@@ -106,13 +171,25 @@
 //! without a whole [`MovingBody`].
 //!
 //! Facing WHILE walking is not turn-rate-limited at all -- it is read directly off the spline's own
-//! local tangent (`atan2` between the sample half a unit of arc length back and the current sample;
-//! at `s == 0` the body's already-turned heading is kept, since sampling half a unit *behind* the
-//! start would run off the spline's own domain) -- see [`MovingBody::facing`]'s own doc.
+//! local tangent (`sub_44F260`: `atan2` between the sample half a unit of arc length back and the
+//! current sample; at `s == 0` the body's already-turned heading is kept, since sampling half a
+//! unit *behind* the start would run off the spline's own domain) -- see [`MovingBody::facing`]'s
+//! own doc.
+//!
+//! # What a `facing` in this module MEANS
+//!
+//! Every angle this module reads or writes -- [`MovingBody::start`]'s `facing` argument,
+//! [`MovingBody::facing`]'s own result, both of [`step_turn`]'s angles -- is in the single stored
+//! convention [`crate::logic::facing`] defines and proves: `heading + pi/2`, so `0` looks along
+//! `-Y` and `pi/2` along `+X`, exactly what `sub_449660` keeps in `Person+0x170` and what
+//! `RotZ(facing)` (this port's own `skin_pass`/`attachment` transform) expects. This module does
+//! not convert to or from that convention anywhere except through [`facing::facing_from_heading`];
+//! a consumer that needs a DIRECTION out of one of these angles calls [`facing::forward`].
 
 use glam::Vec3;
 
-use super::movepoints::Gait;
+use super::facing;
+use super::movepoints::{self, Gait};
 use crate::model::pose::Clip;
 use crate::model::species::{Action, Species, Stance, WeaponClass};
 
@@ -132,7 +209,22 @@ pub const ORIGINAL_TICK_STEP: f32 = 0.1;
 
 /// `sub_44E1C0`'s root-motion speed formula (module doc): how fast a body travels while playing
 /// `clip`, in world units per REAL elapsed second, at playback multiplier `anispeed`
-/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `2.0`).
+/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `1.5`).
+///
+/// `anispeed` enters the RESULT once, in the denominator -- but not because the numerator ignores
+/// it. `sub_44E1C0`'s own shape, disassembled: `sub_455920` samples the root track at
+/// `(t - startTime) * anispeed` (`0x455933 mulss xmm0, [0x6f1eac]` -- it DOES multiply), and it is
+/// asked for `t = endTime`, which `sub_4566E0` had already written as
+/// `startTime + clipLength / anispeed` (`0x456734 divss`). The two cancel: the sample lands on
+/// exactly `clipLength`, so the numerator comes out as the clip's whole root displacement whatever
+/// `anispeed` is. The denominator `endTime - startTime = clipLength / anispeed` is real seconds
+/// (`0x44e3c3 subss`, `0x44e3ca divss`). So the multiplier appears three times and survives once --
+/// worth stating precisely, because "the numerator does not depend on `anispeed`" is a conclusion,
+/// not the mechanism, and reading it as the mechanism is how a future session ends up "fixing" the
+/// sampler. The mover's tick (`sub_4501A0`) does not touch `anispeed` at all. Measured on
+/// shipped data: `p_st_walk` (human/Pistol) moves its root `2.46045` u over a clip length of
+/// `1.366667`, so `2.70 u/s` at the shipped default -- one hex step takes a little over a third of
+/// a second (`tests/logic_movement.rs` pins exactly this).
 ///
 /// `0.0` when `anispeed` or the clip's own [`Clip::duration`] is not positive -- both defensive: no
 /// shipped clip has a zero/negative duration, and no shipped `anispeed` is not positive either, but
@@ -310,11 +402,18 @@ pub fn step_turn(current: f32, target: f32, dt: f32, anispeed: f32) -> (f32, boo
     (normalize_angle(current + step), false)
 }
 
+/// The stored facing ([`crate::logic::facing`]'s own invariant) of a body stepping along `delta`,
+/// or `fallback` when `delta` has no XY direction to read at all (a purely vertical step, or a
+/// degenerate zero one -- `atan2` would answer some arbitrary axis angle for those rather than
+/// "unchanged", which is what a body that did not move horizontally must keep).
+///
+/// The conversion itself is NOT open-coded here: it is `facing::facing_from_heading`, the single
+/// place this port defines what a facing scalar means (`sub_44F260`'s own `atan2(dx, -dy)`).
 fn heading_towards(delta: Vec3, fallback: f32) -> f32 {
     if delta.x.abs() < 1.0e-6 && delta.y.abs() < 1.0e-6 {
         fallback
     } else {
-        delta.y.atan2(delta.x)
+        facing::facing_from_heading(delta.truncate())
     }
 }
 
@@ -337,9 +436,10 @@ pub enum Progress {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovingBody {
     spline: Spline,
-    /// The path this body is ACTUALLY walking -- already truncated to the affordable budget
-    /// (module doc's "movement-point budget" section), in movement order, one entry per
-    /// [`Spline::milestones`] entry.
+    /// The WHOLE route this body was sent along, in movement order, one entry per
+    /// [`Spline::milestones`] entry -- never truncated to what the body can afford (module doc's
+    /// "movement points" section: the original does not truncate either). A body that runs out of
+    /// MP stops part-way along this, with [`Self::hexes_traveled`] short of `path.len()`.
     path: Vec<usize>,
     /// Exact world-space centre of each hex in `path`, parallel to it -- what a crossed node snaps
     /// onto (module doc's "the tick" section).
@@ -352,7 +452,10 @@ pub struct MovingBody {
     /// section: a just-crossed node's position is the hex's own exact centre for that instant, which
     /// generally differs from the spline's own interior control point there).
     position: Vec3,
-    /// Current facing, radians, `atan2` convention (`0` = `+X`, increasing toward `+Y`).
+    /// Current facing, radians, in the ONE convention this port has
+    /// ([`crate::logic::facing`]'s own module doc, `sub_449660`'s stored `Person+0x170`): the
+    /// heading rotated by `+pi/2`, so `0` looks along `-Y` and `pi/2` looks along `+X`. Use
+    /// [`facing::forward`] to get the direction out of it -- never `cos`/`sin` of it directly.
     facing: f32,
     /// The heading [`Self::advance`]'s [`Progress::Turning`] phase is turning toward -- the first
     /// spline segment's own direction (module doc).
@@ -363,23 +466,76 @@ pub struct MovingBody {
     anispeed: f32,
     turning: bool,
     arrived: bool,
+    /// The route's own per-hex price -- a SNAPSHOT (`sub_5AD870` writes it into `UpdateMPDrv+12`
+    /// once, when the chain is built), never re-read mid-walk. Module doc.
     mp_per_hex: i32,
+    /// This body's LIVE movement-point balance, ticked down on entering every hex
+    /// ([`crate::logic::movepoints::spend_mp`]) -- the mover's own working copy of what the caller
+    /// keeps per body (`crate::level::scene::PopulationPlacement::current_mp`), read back through
+    /// [`Self::mp_remaining`] so the caller can write it home as the walk proceeds.
+    mp: i32,
+    /// `sub_5C3800`'s combat mode (inverted -- see [`crate::logic::movepoints::spend_mp`]): `false`
+    /// means no deduction happens at all and [`Self::advance`] never refuses another hex.
+    mp_accounting_enabled: bool,
+    /// Whether this body is carrying more than [`crate::logic::movepoints::max_weight`] --
+    /// `sub_581A90`'s own first test, which makes its whole budget `0` regardless of MP
+    /// ([`crate::logic::movepoints::hex_budget`]). Carried here rather than folded into `mp` at the
+    /// call site so BOTH the first-step gate and the per-step re-ask see it, exactly as the original
+    /// re-runs the same strategy method for both.
+    overloaded: bool,
     hexes_traveled: u32,
 }
 
 impl MovingBody {
-    /// Starts a walk from `position`/`facing` along `path` (a hex-index route already found by
-    /// [`crate::logic::path::PassField::path_to`], in movement order, never including the body's own
-    /// starting hex -- that function's own doc), truncated to `budget_hexes`
-    /// ([`crate::logic::movepoints::hex_budget`]'s own output) before a single control point is
-    /// built (module doc's "movement-point budget" section). `hex_center(hex)` resolves a path
-    /// entry's exact world centre (in practice
-    /// [`crate::logic::grid::Grid::hexes`]`[hex].center`).
+    /// Starts a walk from `position`/`facing` along the WHOLE of `path` (a hex-index route already
+    /// found by [`crate::logic::path::PassField::path_to`], in movement order, never including the
+    /// body's own starting hex -- that function's own doc). The route is NOT cut down to what `mp`
+    /// can pay for: [`Self::advance`] deducts `mp_per_hex` on entering each hex and stops the moment
+    /// the balance can no longer buy another one, exactly as `sub_5BBA40` does (module doc's
+    /// "movement points" section). `hex_center(hex)` resolves a path entry's exact world centre (in
+    /// practice [`crate::logic::grid::Grid::hexes`]`[hex].center`).
     ///
-    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `budget_hexes` is
-    /// `0` (cannot even afford the first hex), or `speed`/`anispeed` is not positive ([`walking_speed`]
-    /// returning `0.0` for a body with no usable root motion, or a non-positive `anispeed`, both
-    /// defensive: no shipped body reaches either case).
+    /// `mp` is the body's LIVE balance at the moment the move is ordered (not its turn-start
+    /// snapshot), `mp_per_hex` the route's own price snapshot, `overloaded` whether it is carrying
+    /// more than it can ([`crate::logic::movepoints::is_overloaded`]), and `mp_accounting_enabled`
+    /// `sub_5C3800`'s combat mode ([`crate::logic::movepoints::spend_mp`]'s own doc).
+    ///
+    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `speed`/`anispeed`
+    /// is not positive ([`walking_speed`] returning `0.0` for a body with no usable root motion, or a
+    /// non-positive `anispeed`, both defensive: no shipped body reaches either case), or the body's
+    /// budget cannot buy a single hex
+    /// ([`crate::logic::movepoints::hex_budget`]`(mp, mp_per_hex, overloaded) == 0`).
+    ///
+    /// **That last refusal is the ORIGINAL's own first-step gate, reproduced** -- `sub_5BB8B0`'s
+    /// one-shot block asks `head->slot2` (`StepLimitDrv::sub_5C03E0` -> `sub_581A90`) BEFORE any
+    /// deduction and, on `0`, calls `sub_55CD10` to re-attach the body to the hex it is standing on
+    /// (module doc's "the first-step gate", disassembled). A body that cannot afford one hex, or is
+    /// overloaded, therefore walks ZERO hexes rather than one "free" one.
+    ///
+    /// **It is deliberately not conditioned on `mp_accounting_enabled`**: `sub_581A90` and
+    /// `sub_5C03E0` have no `sub_5C3800` gate at all -- only the deduction does -- so the original
+    /// refuses an unaffordable move out of combat too.
+    ///
+    /// **This is observable on FOUR shipped bodies, not one** (measured over all 735
+    /// `Section::People` bodies the 31 shipped maps place, both spawn passes --
+    /// `tests/logic_movepoints.rs`'s `the_bodies_the_first_step_gate_refuses_in_both_modes` names
+    /// every one of them and is the only reason this paragraph can be trusted):
+    ///
+    /// ```text
+    /// cybercenter/mortimer    turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// police_dept/bik14       turn_start_mp=34  mp_per_hex=7   overloaded=TRUE
+    /// prison/speaker          turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// reactor/roby_soul       turn_start_mp=0   mp_per_hex=12  overloaded=false
+    /// ```
+    ///
+    /// A previous revision of this doc claimed the un-gating "changes nothing on shipped data,
+    /// since ... every body starts its turn on a full
+    /// [`crate::logic::movepoints::turn_start_mp`]". That reasoning was wrong: a full turn's worth
+    /// can itself be `0` (`sub_5165F0`'s `max(0, strength * 1.5 - weight * 1.1)` bottoms out for
+    /// three shipped story bodies), and `0` MP buys no hex at any price. Those three used to walk
+    /// their whole route out of combat and now do not move in either mode -- which is what the
+    /// original does too, since `sub_581A90` answers `MP / price` with no combat term to skip it.
+    /// Overload is only ONE of the two roads onto that list.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn start(
@@ -387,17 +543,20 @@ impl MovingBody {
         facing: f32,
         path: &[usize],
         hex_center: impl Fn(usize) -> [f32; 3],
-        budget_hexes: u32,
+        mp: i32,
         mp_per_hex: i32,
+        overloaded: bool,
+        mp_accounting_enabled: bool,
         speed: f32,
         anispeed: f32,
     ) -> Option<Self> {
-        if path.is_empty() || budget_hexes == 0 || speed <= 0.0 || anispeed <= 0.0 {
+        if path.is_empty() || speed <= 0.0 || anispeed <= 0.0 {
             return None;
         }
-        let affordable = (budget_hexes as usize).min(path.len());
-        let truncated = &path[..affordable];
-        let hex_centers: Vec<Vec3> = truncated
+        if movepoints::hex_budget(mp, mp_per_hex, overloaded) == 0 {
+            return None;
+        }
+        let hex_centers: Vec<Vec3> = path
             .iter()
             .map(|&hex| Vec3::from_array(hex_center(hex)))
             .collect();
@@ -407,7 +566,7 @@ impl MovingBody {
 
         Some(MovingBody {
             spline,
-            path: truncated.to_vec(),
+            path: path.to_vec(),
             hex_centers,
             cursor: 0,
             s: 0.0,
@@ -419,6 +578,9 @@ impl MovingBody {
             turning: !already_facing,
             arrived: false,
             mp_per_hex,
+            mp,
+            mp_accounting_enabled,
+            overloaded,
             hexes_traveled: 0,
         })
     }
@@ -452,7 +614,20 @@ impl MovingBody {
                 snapped_center = Some(self.hex_centers[self.cursor]);
                 self.hexes_traveled += 1;
                 self.cursor += 1;
+                // `sub_5BBA40`'s own order (module doc): the hex was entered, so UpdateMPDrv bills
+                // for it FIRST...
+                self.mp =
+                    movepoints::spend_mp(self.mp, self.mp_per_hex, self.mp_accounting_enabled);
                 if self.cursor == self.path.len() {
+                    self.arrived = true;
+                    break;
+                }
+                // ...and only then StepLimitDrv is asked whether another one is affordable. It is
+                // asked in EVERY mode, exactly as `sub_5C03E0`/`sub_581A90` are (neither consults
+                // `sub_5C3800`); out of combat the answer simply never changes, because `spend_mp`'s
+                // own gate deducted nothing and the balance that passed `Self::start`'s gate is
+                // still there.
+                if movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded) == 0 {
                     self.arrived = true;
                     break;
                 }
@@ -514,20 +689,83 @@ impl MovingBody {
         self.hexes_traveled
     }
 
-    /// The movement-point cost of [`Self::hexes_traveled`] so far -- `hexes_traveled * mp_per_hex`,
-    /// recomputed from the live counter rather than accumulated separately, so a caller/test can
-    /// observe it grow hex by hex rather than only once at the end (module doc's "movement-point
-    /// budget" section: a single up-front charge would not expose this).
+    /// What [`Self::hexes_traveled`] hexes PRICED at, `hexes_traveled * mp_per_hex` -- the running
+    /// bill, recomputed from the live counter rather than accumulated separately. In combat this is
+    /// exactly how far [`Self::mp_remaining`] has fallen from the balance [`Self::start`] was given
+    /// (unless the balance hit `sub_518DF0`'s zero clamp on the final hex, where the bill exceeds
+    /// what there was left to pay); OUT of combat nothing was actually deducted at all, and this is
+    /// only what the walk WOULD have cost.
     #[must_use]
     pub fn mp_spent(&self) -> i32 {
         i32::try_from(self.hexes_traveled).unwrap_or(i32::MAX) * self.mp_per_hex
     }
 
-    /// The route this body is ACTUALLY walking, already truncated to the affordable budget
-    /// (module doc) -- may be shorter than whatever route [`Self::start`] was originally given.
+    /// This mover's LIVE movement-point balance -- what is left after every hex entered so far, the
+    /// number the caller writes home to its own per-body field
+    /// (`crate::level::scene::PopulationPlacement::current_mp`). Never negative
+    /// (`sub_518DF0`'s clamp), and after a walk that ran out of MP it holds the `MP mod price`
+    /// remainder the original leaves for a turn or a `use` (module doc).
+    #[must_use]
+    pub fn mp_remaining(&self) -> i32 {
+        self.mp
+    }
+
+    /// The route's own per-hex price SNAPSHOT (`sub_5AD870`, module doc) -- fixed for this walk, so
+    /// a stance/gait change mid-route cannot reprice it.
+    #[must_use]
+    pub fn mp_per_hex(&self) -> i32 {
+        self.mp_per_hex
+    }
+
+    /// How many more hexes of [`Self::path`] this mover will actually walk: `StepLimitDrv`'s own
+    /// budget ([`crate::logic::movepoints::hex_budget`]) capped by what is left of the route, and
+    /// simply the whole remainder out of combat, where nothing is ever deducted. Exists so a caller
+    /// that wants to REPORT "this walk will get N of M hexes" reads it off the mover that already
+    /// decided, instead of re-running the same arithmetic beside it and risking the two disagreeing.
+    ///
+    /// **The `!mp_accounting_enabled` branch is not redundant, and it does not contradict
+    /// [`Self::advance`]'s "the budget is asked in EVERY mode".** Those are two different
+    /// questions. `advance` asks a PER-HEX one ("can one more be paid for") whose answer out of
+    /// combat never changes, because [`crate::logic::movepoints::spend_mp`] deducted nothing and
+    /// [`Self::start`]'s gate already established it is not `0`. This method asks a WHOLE-ROUTE one
+    /// ("how many of these will be walked"), and out of combat the answer is all of them however
+    /// small the balance is. Dropping the branch would not make the two agree -- it would make this
+    /// method under-report by exactly `route length - MP / price`, which on a real map is most of
+    /// the route: `radar`'s own `agent` holds `119` MP at `2` MP/hex and `hex_budget` answers `59`
+    /// for it, while out of combat it walks every hex it was sent along
+    /// (`tests/logic_movement.rs`'s
+    /// `out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point` is that same
+    /// behaviour on a real map). Pinned at unit level by
+    /// `affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance`.
+    #[must_use]
+    pub fn affordable_hexes(&self) -> u32 {
+        let remaining =
+            u32::try_from(self.path.len().saturating_sub(self.cursor)).unwrap_or(u32::MAX);
+        if !self.mp_accounting_enabled {
+            return remaining;
+        }
+        movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded).min(remaining)
+    }
+
+    /// The WHOLE route this body was sent along (module doc: the original never truncates it to
+    /// what the mover can afford) -- a body that ran out of MP stops with [`Self::hexes_traveled`]
+    /// short of this length, so the LAST entry is not necessarily where it ended up.
     #[must_use]
     pub fn path(&self) -> &[usize] {
         &self.path
+    }
+
+    /// Where this body actually ENDED UP: the last hex of [`Self::path`] it was able to pay for, or
+    /// `None` if it never crossed a single milestone. Distinct from `path().last()` now that a walk
+    /// can stop part-way -- a caller writing the body's own hex back
+    /// (`crate::level::scene::GameScene::advance_active_movement`) must use this, not the route's
+    /// nominal destination.
+    #[must_use]
+    pub fn reached_hex(&self) -> Option<usize> {
+        self.hexes_traveled
+            .checked_sub(1)
+            .and_then(|last| usize::try_from(last).ok())
+            .and_then(|last| self.path.get(last).copied())
     }
 }
 
@@ -562,15 +800,29 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
 /// four STANCE BLOCKS to read that row's `class` column from
 /// ([`crate::model::species::Species::clips`]'s own positional lookup).
 ///
-/// This crate has no LIVE crouch state yet (`crate::logic::movepoints`'s own module doc, "what this
-/// module does NOT track"), so every caller in `crate::level::scene` passes
-/// [`Stance::SimpleStand`] today -- but the function itself takes `stance` as a real parameter, not
-/// a hardcoded one, because the shipped DATA already gets the crouched case right for free once a
-/// future milestone starts passing [`Stance::Sit`] here: that block's own `Run` cell resolves to
-/// the IDENTICAL crawl clip its own `Walk` cell does on every species measured (`tests/
-/// logic_movement.rs`'s corpus test, e.g. `dwarf.txt`'s `Sit/Freehands` column: `Run` and `Walk`
-/// both read `dwarf_f_sit_walk`) -- there is no separate "crouched run" clip to invent, only this
-/// same lookup to reuse.
+/// BOTH arguments are live per body since M5.9: `gait` is
+/// `crate::level::scene::PopulationPlacement::gait` (M5.8) and `stance` is
+/// `…::stance` (M5.9, the original's `GraphHuman+48`), so a crouched body really does play its
+/// species' `Sit` block here.
+///
+/// **A previous revision of this doc claimed the `Sit` block's `Run` cell "resolves to the IDENTICAL
+/// crawl clip its own `Walk` cell does on every species measured". That is false, and it was never
+/// backed by a test.** Re-measured over all 34 stance-matrix `species/*.txt` (overlay
+/// `kdr_scripts` above `datavz`), across the 8 weapon-class columns of the `Sit` block:
+///
+/// * **166 of 272 cells leave `Sit`/`Run` blank** — the common case by far;
+/// * **100 name a clip DIFFERENT from the same column's `Sit`/`Walk`**, and almost all of those
+///   name a STANDING run (`f_st_run`, `p_st_run`, `women_army/w_f_st_run`), i.e. a crouched body
+///   asked to run would visibly stand up and sprint;
+/// * **only 6 name the same clip as `Walk`** (`dwarf.txt`'s `Sit`/`Rifle` is one of them, and it
+///   still is not the `Freehands` column the old doc cited).
+///
+/// This is exactly why the original makes crouch+run UNREACHABLE from the UI: `Switch2Sit` forces
+/// a walk and `Switch2Run` forces standing (recon note `0x527930`). This port reproduces that
+/// mutual exclusion in `crate::level::scene::GameScene::switch_to_sit`/`switch_to_run`, so the
+/// `(Sit, Run)` cell is only reachable through the script-level `SetRun`, which does not exist
+/// here. The function still takes both as real parameters — the data lookup itself is correct for
+/// the combination, whether or not any UI can produce it.
 ///
 /// Returns clip NAMES, not loaded [`Clip`]s -- this module (module doc: "Pure logic ... nothing
 /// here loads either from disk") never touches an [`crate::shell::Assets`] handle; resolving a name
@@ -871,38 +1123,64 @@ mod tests {
     fn start_pre_aligned(
         start: Vec3,
         centers: &[Vec3],
-        budget_hexes: u32,
+        mp: i32,
         mp_per_hex: i32,
         speed: f32,
     ) -> MovingBody {
+        start_pre_aligned_with_accounting(start, centers, mp, mp_per_hex, speed, true)
+    }
+
+    fn start_pre_aligned_with_accounting(
+        start: Vec3,
+        centers: &[Vec3],
+        mp: i32,
+        mp_per_hex: i32,
+        speed: f32,
+        mp_accounting_enabled: bool,
+    ) -> MovingBody {
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        // Every centre lies along +X from `start`, so the first segment's own heading is 0 -- start
-        // already facing that.
+        // Every centre lies along +X from `start`, so the first segment's own heading is `+X` --
+        // which is a STORED facing of `pi/2`, not `0` (`crate::logic::facing`'s invariant: stored
+        // is heading plus a quarter turn). Start already facing that, so these tests never enter
+        // the turning phase.
         MovingBody::start(
             start,
-            0.0,
+            FRAC_PI_2,
             &path,
             center_of,
-            budget_hexes,
+            mp,
             mp_per_hex,
+            false, // not overloaded -- `overloaded_starts_no_walk_at_all` covers the other case
+            mp_accounting_enabled,
             speed,
             1.0,
         )
         .expect("valid inputs")
     }
 
+    /// Runs a body to a standstill (arrival, or the live balance running out) under a huge `dt`.
+    fn walk_to_a_stop(body: &mut MovingBody) {
+        for _ in 0..100 {
+            if body.is_arrived() {
+                return;
+            }
+            body.advance(0.5);
+        }
+        panic!("the walk never finished");
+    }
+
     #[test]
     fn a_pre_aligned_body_starts_walking_immediately_not_turning() {
         let (start, centers) = straight_line_centers();
-        let body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        let body = start_pre_aligned(start, &centers, 100, 4, 2.0);
         assert_eq!(body.progress(), Progress::Walking);
     }
 
     #[test]
     fn advancing_by_dt_moves_speed_times_dt_of_arc_length_before_the_first_milestone() {
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 2.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
         // First milestone (hex 0's own midpoint control point) sits 1.0 arc-length unit ahead
         // (start=-1, midpoint(start,c0)=-0.5, so 0.5 in) -- well past 0.1*2.0=0.2, so this tick
         // does not cross it.
@@ -915,7 +1193,7 @@ mod tests {
     #[test]
     fn nodes_are_crossed_in_order_and_snapped_to_the_exact_hex_centre() {
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
         // Speed 4.0, dt 1.0 -> 4.0 arc-length units in one tick, comfortably covering the first
         // couple of milestones (module doc: "берётся максимум продвижения").
         body.advance(1.0);
@@ -924,7 +1202,7 @@ mod tests {
         // crossing (well before this whole 4.0-unit tick completes past it) must have been exactly
         // that hex's own centre at the instant of crossing -- checked here by re-running with a
         // tick sized to land EXACTLY on the first milestone.
-        let mut precise = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut precise = start_pre_aligned(start, &centers, 100, 4, 4.0);
         // First milestone is at arc length 1.0 (start=-1 -> mid(start,c0)=-0.5 -> that's the
         // MILESTONE for hex 0? No: milestone for hex 0 is the control point *for* hex 0, i.e.
         // mid(c0, c1) is hex 1's own milestone. Hex 0's milestone is control point index 1,
@@ -940,29 +1218,20 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_truncates_the_path_and_the_body_stops_on_the_last_affordable_hex() {
-        // mp=14, mp_per_hex=4 -> floor(14/4) = 3 hexes, out of a 5-hex path.
-        let mp = 14;
-        let mp_per_hex = 4;
-        let budget_hexes = super::super::movepoints::hex_budget(mp, mp_per_hex);
-        assert_eq!(budget_hexes, 3, "sanity: this test's own numbers");
-
+    fn the_live_balance_runs_out_mid_route_and_the_body_stops_there_with_the_remainder_intact() {
+        // mp=14, mp_per_hex=4: the body enters hex 1 (mp 10), hex 2 (mp 6), hex 3 (mp 2) and is then
+        // refused by StepLimitDrv (`2 / 4 == 0`) -- 3 of the 5 hexes, with `14 mod 4 == 2` MP LEFT
+        // OVER (`sub_5BBA40`'s own consequence (2): the remainder does not burn, it stays available
+        // for a turn or a `use`).
         let (start, centers) = straight_line_centers();
-        let mut body = start_pre_aligned(start, &centers, budget_hexes, mp_per_hex, 100.0);
+        let mut body = start_pre_aligned(start, &centers, 14, 4, 100.0);
         assert_eq!(
             body.path().len(),
-            3,
-            "the path itself must be truncated, not just the walk"
+            5,
+            "the route is built WHOLE -- the original never truncates it up front (sub_5BBA40)"
         );
 
-        // A huge dt: whatever this body can possibly cover, it must stop after exactly 3 hexes.
-        for _ in 0..100 {
-            if body.is_arrived() {
-                break;
-            }
-            body.advance(0.5);
-        }
-        assert!(body.is_arrived());
+        walk_to_a_stop(&mut body);
         assert_eq!(body.hexes_traveled(), 3);
         assert_eq!(
             body.position(),
@@ -970,6 +1239,94 @@ mod tests {
             "must stop on the 3rd hex, not the 5th"
         );
         assert_eq!(body.mp_spent(), 12);
+        assert_eq!(
+            body.mp_remaining(),
+            2,
+            "`MP mod price` must survive the walk, not be zeroed out by it"
+        );
+    }
+
+    /// The `sub_5BBA40` order -- deduct for the hex just entered, THEN ask `StepLimitDrv` whether
+    /// another one is affordable. With a balance that is an exact multiple of the price, an
+    /// implementation that asked one step too early (or too late) lands on 2 or 4 hexes; only the
+    /// original's own order gives exactly `mp / price`.
+    #[test]
+    fn a_balance_that_is_an_exact_multiple_of_the_price_buys_exactly_that_many_hexes() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, 12, 4, 100.0);
+        walk_to_a_stop(&mut body);
+        assert_eq!(body.hexes_traveled(), 3, "12 / 4 == 3, not 2 and not 4");
+        assert_eq!(body.position(), centers[2]);
+        assert_eq!(body.mp_remaining(), 0);
+    }
+
+    /// `sub_518DF0`'s combat gate, carried through the mover: out of combat NOTHING is deducted, so
+    /// `StepLimitDrv`'s `MP / price` never falls to zero and the WHOLE route is walked.
+    #[test]
+    fn out_of_combat_the_whole_route_is_walked_and_not_one_point_is_spent() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned_with_accounting(start, &centers, 14, 4, 100.0, false);
+        walk_to_a_stop(&mut body);
+        assert_eq!(
+            body.hexes_traveled(),
+            5,
+            "out of combat the affordability question is never asked at all"
+        );
+        assert_eq!(body.position(), centers[4]);
+        assert_eq!(body.mp_remaining(), 14, "the balance must be untouched");
+    }
+
+    /// [`MovingBody::affordable_hexes`]'s out-of-combat branch, which a review read as unreachable
+    /// by value. It is not: out of combat the mover walks the whole route however small the
+    /// balance, so the number a caller REPORTS has to be the whole remainder -- `hex_budget` alone
+    /// would under-report it. `14` MP at `4` MP/hex divides to `3`, and this body walks all `5`.
+    #[test]
+    fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance() {
+        let (start, centers) = straight_line_centers();
+        let mut out_of_combat =
+            start_pre_aligned_with_accounting(start, &centers, 14, 4, 100.0, false);
+        assert_eq!(
+            movepoints::hex_budget(14, 4, false),
+            3,
+            "the arithmetic this branch deliberately does NOT report out of combat"
+        );
+        assert_eq!(out_of_combat.affordable_hexes(), 5);
+        // ...and the walk it predicts is the walk that actually happens.
+        walk_to_a_stop(&mut out_of_combat);
+        assert_eq!(out_of_combat.hexes_traveled(), 5);
+        assert_eq!(
+            out_of_combat.affordable_hexes(),
+            0,
+            "nothing left of the route"
+        );
+
+        // The same body IN combat is the case `hex_budget` answers, and the two must differ here
+        // or this test would pass on a mover that ignored the mode entirely.
+        let in_combat = start_pre_aligned(start, &centers, 14, 4, 100.0);
+        assert_eq!(in_combat.affordable_hexes(), 3);
+    }
+
+    /// Every hex of a route is billed at the ONE price the mover was constructed with (`sub_5AD870`
+    /// writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv chain is built).
+    ///
+    /// **This test cannot prove the SNAPSHOT half on its own**, and does not pretend to: nothing at
+    /// this level is able to write `mp_per_hex` after construction, so asserting it still reads `4`
+    /// afterwards would only be comparing a constant to itself. The real test for that lives in
+    /// `tests/logic_movement.rs`
+    /// (`a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way`), where
+    /// `GameScene::set_gait` -- live since M5.8 -- genuinely reprices the body mid-route.
+    #[test]
+    fn every_hex_of_a_route_is_billed_at_the_price_the_mover_was_built_with() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 100.0);
+        assert_eq!(body.mp_per_hex(), 4);
+        walk_to_a_stop(&mut body);
+        assert_eq!(body.hexes_traveled(), 5);
+        assert_eq!(
+            body.mp_remaining(),
+            100 - 5 * 4,
+            "every one of the 5 hexes was billed at the SAME price"
+        );
     }
 
     #[test]
@@ -980,7 +1337,7 @@ mod tests {
         let (start, centers) = straight_line_centers();
         // A slow speed and small dt so each tick crosses at most one ~1-unit-spaced milestone --
         // otherwise a single large tick could jump straight past 2 hexes to more.
-        let mut body = start_pre_aligned(start, &centers, centers.len() as u32, 4, 4.0);
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
         for _ in 0..1000 {
             if body.hexes_traveled() >= 2 {
                 break;
@@ -991,18 +1348,74 @@ mod tests {
         assert_eq!(body.mp_spent(), 8);
     }
 
+    /// `sub_5BB8B0`'s first-step gate: `head->slot2` is asked BEFORE anything is deducted, and a
+    /// `0` answer re-attaches the body to the hex it is standing on -- so a body that cannot afford
+    /// one hex walks ZERO hexes, never one "free" one. The gate has no combat term of its own
+    /// (`sub_581A90`/`sub_5C03E0` never call `sub_5C3800`), so it applies in both modes.
     #[test]
-    fn zero_budget_starts_no_walk_at_all() {
+    fn a_balance_that_cannot_pay_for_a_single_hex_starts_no_walk_at_all() {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        assert!(MovingBody::start(start, 0.0, &path, center_of, 0, 4, 2.0, 1.0).is_none());
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 0, 4, false, true, 2.0, 1.0).is_none(),
+            "no MP at all"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, true, 2.0, 1.0).is_none(),
+            "2 MP does not buy a 4 MP hex"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, false, 2.0, 1.0).is_none(),
+            "and the gate has no combat term: sub_581A90 refuses out of combat just the same"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 4, 4, false, true, 2.0, 1.0).is_some(),
+            "exactly one hex's worth is enough to set off"
+        );
+    }
+
+    /// The other half of `sub_581A90`: `carried_weight > max_weight` makes the budget `0` before MP
+    /// is even divided, so the same first-step gate refuses an overloaded body outright -- with a
+    /// balance that would otherwise buy the whole route many times over.
+    #[test]
+    fn an_overloaded_body_starts_no_walk_at_all_however_much_mp_it_holds() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, true, 2.0, 1.0)
+                .is_none(),
+            "1000 MP at 4 MP/hex, but overloaded"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, false, 2.0, 1.0)
+                .is_none(),
+            "and out of combat too -- sub_581A90 has no combat gate"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, false, true, 2.0, 1.0)
+                .is_some(),
+            "the SAME body, not overloaded, walks"
+        );
     }
 
     #[test]
     fn an_empty_path_starts_no_walk_at_all() {
         let center_of = |_hex: usize| [0.0; 3];
-        assert!(MovingBody::start(Vec3::ZERO, 0.0, &[], center_of, 5, 4, 2.0, 1.0).is_none());
+        assert!(MovingBody::start(
+            Vec3::ZERO,
+            0.0,
+            &[],
+            center_of,
+            50,
+            4,
+            false,
+            true,
+            2.0,
+            1.0
+        )
+        .is_none());
     }
 
     #[test]
@@ -1010,18 +1423,11 @@ mod tests {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        // Facing +Y (90 deg away from the +X direction the path actually goes).
-        let mut body = MovingBody::start(
-            start,
-            FRAC_PI_2,
-            &path,
-            center_of,
-            centers.len() as u32,
-            4,
-            2.0,
-            1.0,
-        )
-        .expect("valid inputs");
+        // A stored facing of `0` looks along `-Y` (`crate::logic::facing`), 90 deg away from the
+        // `+X` direction the path actually goes -- so this body must turn before it walks.
+        let mut body =
+            MovingBody::start(start, 0.0, &path, center_of, 100, 4, false, true, 2.0, 1.0)
+                .expect("valid inputs");
         assert_eq!(body.progress(), Progress::Turning);
         assert_eq!(
             body.position(),
@@ -1039,6 +1445,66 @@ mod tests {
         assert_eq!(body.progress(), Progress::Walking);
         body.advance(0.1);
         assert!(body.position().distance(start) > 0.0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The facing convention (`crate::logic::facing`) as this module actually stores it
+    // -----------------------------------------------------------------------------------------
+
+    /// A body physically walking along `+X` must store `pi/2`, and [`facing::forward`] of what it
+    /// stores must point back along `+X` -- i.e. the angle this module hands to
+    /// `skin_pass`/`vision` is `sub_44F260`'s `atan2(dx, -dy)`, not a bare `atan2(dy, dx)`.
+    /// **This is the walking-sideways defect's own regression test**
+    /// (`docs/bugs/2026-08-04-walking-sideways.md`): before the fix this stored `0`, and the body
+    /// was drawn with `RotZ(0)` -- a quarter turn away from where its feet were going.
+    #[test]
+    fn a_walking_body_stores_its_heading_plus_a_quarter_turn() {
+        let (start, centers) = straight_line_centers();
+        let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
+        // Past `s == 0`, so the facing really comes from the spline tangent (`facing_from_spline`)
+        // rather than being the pre-aligned starting value handed back unchanged.
+        body.advance(0.3);
+        assert_eq!(
+            body.progress(),
+            Progress::Walking,
+            "sanity: actually moving"
+        );
+        assert!(
+            signed_delta(body.facing(), FRAC_PI_2).abs() < 1.0e-4,
+            "walking +X must store pi/2, got {}",
+            body.facing()
+        );
+        let forward = facing::forward(body.facing());
+        assert!(
+            (forward - glam::Vec2::new(1.0, 0.0)).length() < 1.0e-4,
+            "the stored facing must look back along the direction of travel, got {forward:?}"
+        );
+    }
+
+    /// The same convention on the OTHER side of the module: the turn-before-walking target
+    /// [`MovingBody::start`] computes is in stored units too, so a body that starts out looking
+    /// `-Y` (stored `0`) and is sent along `+X` turns through exactly a quarter turn, not a half
+    /// one and not none at all.
+    #[test]
+    fn the_turn_target_is_in_stored_units_too() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        let mut body =
+            MovingBody::start(start, 0.0, &path, center_of, 100, 4, false, true, 2.0, 1.0)
+                .expect("valid inputs");
+        assert_eq!(body.progress(), Progress::Turning);
+        for _ in 0..1000 {
+            if body.progress() != Progress::Turning {
+                break;
+            }
+            body.advance(0.01);
+        }
+        assert!(
+            signed_delta(body.facing(), FRAC_PI_2).abs() < 1.0e-4,
+            "after turning toward a +X route the stored facing must be pi/2, got {}",
+            body.facing()
+        );
     }
 
     // -----------------------------------------------------------------------------------------

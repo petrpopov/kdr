@@ -79,8 +79,9 @@ pub fn side_of(team: &str) -> TargetSide {
 
 /// Everything about one squad member this port carries across a level transition. Deliberately
 /// smaller than [`PlacedCharacter`]: `section` is always [`Section::People`] (see [`Squad::form`]'s
-/// own doc for why), and `hex`/`position`/`facing`/`team`/`record` are all either re-derived at
-/// arrival ([`land`]) or meaningless once a body is no longer tied to one `SpawnEntry` row.
+/// own doc for why), and `hex`/`position`/`facing_degrees`/`team`/`record` are all either
+/// re-derived at arrival ([`land`]) or meaningless once a body is no longer tied to one
+/// `SpawnEntry` row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SquadMember {
     /// `sys_name` into `people.txt`, matching [`PlacedCharacter::person`].
@@ -207,7 +208,14 @@ pub fn land(
             section: Section::People,
             hex,
             position: grid.hexes[hex].center,
-            facing: 0.0,
+            // A carried squad has no spawn row, so it takes exactly the branch a body with no
+            // `direction` data takes in the original: the STORED facing `0.0`
+            // (`crate::logic::spawn_runtime::resolve_direction`'s own sentinel, `sub_54B1D0`'s
+            // `return 0.0`, and the `0` a body reset writes into `Person+0x170` in `sub_436830`),
+            // i.e. looking along `-Y`. This is a finished angle in degrees, NOT a clock hour --
+            // running it through `facing::facing_degrees_from_clock_hour` would read it as twelve
+            // o'clock and turn every squad member 180 degrees around.
+            facing_degrees: 0.0,
             team: PLAYER_TEAM.to_owned(),
             label: member.label.clone(),
             record: 0,
@@ -308,7 +316,7 @@ mod tests {
             section,
             hex: 0,
             position: [0.0; 3],
-            facing: 12.0,
+            facing_degrees: -540.0,
             team: team.to_owned(),
             label: "lbl".to_owned(),
             record: 7,
@@ -477,7 +485,40 @@ mod tests {
         assert_eq!(placed[0].team, PLAYER_TEAM);
         assert_eq!(placed[0].position, grid.hexes[1].center);
         assert_eq!(placed[0].section, Section::People);
-        assert_eq!(placed[0].facing, 0.0, "no data-driven heading exists");
+        assert_eq!(
+            placed[0].facing_degrees, 0.0,
+            "no data-driven heading exists, so a landed body takes the SAME `no direction` \
+             branch a spawn row with an empty `direction` cell takes -- the stored facing 0.0"
+        );
+    }
+
+    /// A landed squad member and an empty-`direction` spawn body are one branch, not two: both
+    /// must end up looking the same way (`-Y`). Pinned across the module boundary because the two
+    /// values are produced in different files and drifted apart once already -- `land` wrote a
+    /// literal `0.0` meaning "stored zero" while `resolve_direction`'s `0.0` was still a raw clock
+    /// hour that a downstream conversion turned into twelve o'clock, 180 degrees away.
+    #[test]
+    fn a_landed_body_looks_the_same_way_as_a_body_with_no_direction_data() {
+        use crate::logic::facing;
+        use crate::logic::rng::Lehmer;
+        use crate::logic::spawn_runtime::resolve_direction;
+
+        let grid = line_grid(2);
+        let squad = squad_of(&["a"]);
+        let landed = land(&squad, &grid, &[1], &mut fresh(&grid));
+
+        let mut rng = Lehmer::new(7);
+        let no_data = resolve_direction("", &mut rng);
+
+        assert_eq!(
+            landed[0].facing_degrees, no_data,
+            "the two `no direction` sources must agree exactly"
+        );
+        let looking = facing::forward(landed[0].facing_degrees.to_radians());
+        assert!(
+            (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
+            "a landed body must look along -Y, got {looking:?}"
+        );
     }
 
     #[test]

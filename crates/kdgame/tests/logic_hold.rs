@@ -201,7 +201,7 @@ fn body_holding(item: Option<&str>) -> PlacedCharacter {
         section: Section::People,
         hex: 0,
         position: [0.0; 3],
-        facing: 0.0,
+        facing_degrees: 0.0,
         team: String::new(),
         label: String::new(),
         record: 1,

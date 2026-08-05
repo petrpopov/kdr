@@ -107,9 +107,10 @@
 //!
 //! [`super::gpu::PlacedCharacterInstance::facing_degrees`] rotates the body's already-deformed,
 //! model-space vertices about world `+Z` BEFORE translating by [`Instance::position`]
-//! (`world = rotation * deformed_local + position`) -- see that field's own doc for why this is a
-//! documented assumption (already converted from a clock-face reading via
-//! `crate::level::scene::CLOCK_HOUR_DEGREES`, not the raw shipped number), not a measured fact.
+//! (`world = rotation * deformed_local + position`) -- exactly `sub_449660`'s own `RotZ(stored)`
+//! world matrix, so this pass consumes the stored facing RAW and must keep doing so; see
+//! [`crate::logic::facing`] for the invariant and that field's own doc for how the shipped
+//! clock-hour reading gets there.
 //!
 //! # Only the base stage draws; no lighting, no vertex color; cull_mode: None
 //!
@@ -134,6 +135,13 @@ use crate::model::attachment;
 use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
 use crate::model::species::Action;
+
+/// M5.9: the cross-fade a STANCE change plays, in clip seconds — `sub_449800`'s own literal
+/// `0x3F000000` (= `0.5f`) fourth argument to `setAnimation`, read straight off the decompilation
+/// (recon note `0x545FC0`). Deliberately NOT [`idle::requested_blend_seconds`]'s per-action table:
+/// the original hardcodes this one constant for every stance change of every action, and there is
+/// no transition CLIP at all — this half-second blend is the whole of the animation.
+pub const STANCE_BLEND_SECONDS: f32 = 0.5;
 
 /// One vertex of a skinned body's deformed mesh. Position is already in world space
 /// ([`Instance::update`] applies the body's rotation and placement); there is no color attribute
@@ -211,6 +219,16 @@ pub struct IdleInstanceSetup {
     /// itself derived from this SAME pool being non-empty (`crate::level::scene::load_population`'s
     /// own `walk_speed` computation).
     pub walk_pool: Arc<[Arc<Clip>]>,
+    /// M5.8: the body's `(SimpleStand, class, Run)` cell -- the SAME thing `walk_pool` is, one row
+    /// down the species matrix, entered whenever the walker's own
+    /// `crate::level::scene::PopulationPlacement::gait` is `crate::logic::movepoints::Gait::Run`
+    /// (`crate::logic::movement::action_for`'s own table; the original picks the row by mask, `8`
+    /// for `Walk` and `0x100` for `Run`, recon note `0x5476B0`). May be empty and often IS -- 10 of
+    /// the 37 shipped species carry no `Run` clips at all -- but a body whose pool is empty can
+    /// never be RUNNING either: that is exactly the case
+    /// `crate::logic::movepoints::can_run` vetoes at load time, so the `Stay` fallback below is a
+    /// defensive backstop here rather than a reachable path.
+    pub run_pool: Arc<[Arc<Clip>]>,
     /// M5.5c: the body's `(SimpleStand, class, Turn)` cell -- what [`Instance::request_action`]
     /// switches into while the same walker is turning in place before its first step
     /// ([`crate::logic::movement::Progress::Turning`]). May be empty, with the same Stay fallback
@@ -226,6 +244,31 @@ pub struct IdleInstanceSetup {
     /// per-`(kind, piece)` bind group and index buffer — so two bodies carrying the same weapon,
     /// and a body whose weapon skin is also somebody's body skin, all share one entry.
     pub held_kind: Option<usize>,
+}
+
+/// M5.9: the five clip pools ONE stance block of a body's `species/*.txt` resolves to — exactly
+/// [`IdleInstanceSetup`]'s own five, extracted so a live stance change
+/// (`crate::level::scene::GameScene::set_stance`, the original's `sub_545FC0` -> `sub_449800`) can
+/// hand a body a whole different matrix ROW without rebuilding the body.
+///
+/// **This IS what `sub_449800` does.** Stance lives at `Person+336` and is nothing but an index
+/// into the clip matrix (`count[136*stance + 8*action + class]`, `clips[1360*stance + ...]`, recon
+/// note `0x449800`): changing it changes which clips every action resolves to, and nothing else.
+/// The port has no single flat matrix — it resolves and loads each cell's pool at level load — so
+/// "change the stance index" becomes "swap the resolved pools", which is the same operation on the
+/// same data.
+///
+/// `stay` must be non-empty: it is every other action's fallback ([`Instance::pool_for`]), and
+/// `crate::level::gpu::GpuError::EmptyClipPool` already validates that invariant at build time.
+/// `crate::level::scene`'s crouch resolver keeps it by falling back to the body's STANDING `Stay`
+/// pool when a species leaves its whole `Sit` block blank (`civilian.txt` does; measured).
+#[derive(Clone)]
+pub struct StancePools {
+    pub stay: Arc<[Arc<Clip>]>,
+    pub lazy: Arc<[Arc<Clip>]>,
+    pub walk: Arc<[Arc<Clip>]>,
+    pub run: Arc<[Arc<Clip>]>,
+    pub turn: Arc<[Arc<Clip>]>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -295,6 +338,9 @@ struct Instance {
     /// The body's `Action::Walk` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::walk_pool`]'s
     /// own doc).
     walk_pool: Arc<[Arc<Clip>]>,
+    /// The body's `Action::Run` pool (M5.8) -- may be empty ([`IdleInstanceSetup::run_pool`]'s own
+    /// doc).
+    run_pool: Arc<[Arc<Clip>]>,
     /// The body's `Action::Turn` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::turn_pool`]'s
     /// own doc).
     turn_pool: Arc<[Arc<Clip>]>,
@@ -389,6 +435,7 @@ impl SkinPass {
                 // test fixtures, module doc) -- same empty-pool-shared-across-every-body shortcut
                 // `lazy_pool` already took here.
                 walk_pool: Arc::clone(&empty_lazy_pool),
+                run_pool: Arc::clone(&empty_lazy_pool),
                 turn_pool: Arc::clone(&empty_lazy_pool),
                 held_kind: None,
             })
@@ -580,13 +627,30 @@ impl SkinPass {
     /// M5.5c: requests body `index` switch to `action` right now (`Instance::request_action`'s own
     /// doc -- `sub_448B40`'s externally-triggered switch, not [`Self::update`]'s own
     /// clip-finished dispatch). `crate::level::scene::GameScene`'s one walker is the real caller,
-    /// putting a body into `Action::Walk`/`Action::Turn` while it moves and back to `Action::Stay`
+    /// putting a body into `Action::Walk`/`Action::Run`/`Action::Turn` while it moves and back to `Action::Stay`
     /// the instant it stops. Out of range `index` is a silent no-op, same convention as
     /// [`Self::set_transform`].
     pub fn set_character_action(&mut self, index: usize, action: Action, clock_seconds: f32) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
             instance.request_action(kind, action, clock_seconds);
+        }
+    }
+
+    /// M5.9: hands body `index` a different stance block's clip pools ([`StancePools`]) and
+    /// re-picks whatever it is currently playing out of the new row, cross-fading over
+    /// [`STANCE_BLEND_SECONDS`] — `sub_449800`, which is the ENTIRE animation side of the
+    /// original's stance change (`sub_545FC0` calls nothing else). Out of range `index` is a silent
+    /// no-op, same convention as [`Self::set_transform`]/[`Self::set_character_action`].
+    pub fn set_character_stance_pools(
+        &mut self,
+        index: usize,
+        pools: StancePools,
+        clock_seconds: f32,
+    ) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            let kind = &self.kinds[instance.kind];
+            instance.set_stance_pools(kind, pools, clock_seconds);
         }
     }
 
@@ -955,18 +1019,18 @@ impl KindPiece {
 
 impl Instance {
     /// Which pool `action` plays from (module doc's "Idle dispatch" section, M5.5c's own doc on
-    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::turn_pool`]): `Lazy`/`Walk`/`Turn` each
-    /// fall back to [`Self::stay_pool`] when their own pool is empty (`Self::resolved_next_action`
-    /// is what actually enforces this fallback for a NEWLY chosen action; this helper just has to
-    /// agree with it for whichever action is already current). `Run` has no pool of its own -- this
-    /// port never resolves a live `Gait::Run` (`crate::logic::movepoints`'s own "no live crouch/run
-    /// state" doc), so nothing ever requests it -- and every remaining [`Action`] is likewise
+    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::run_pool`]/
+    /// [`IdleInstanceSetup::turn_pool`]): `Lazy`/`Walk`/`Run`/`Turn` each fall back to
+    /// [`Self::stay_pool`] when their own pool is empty (`Self::resolved_next_action` is what
+    /// actually enforces this fallback for a NEWLY chosen action; this helper just has to agree with
+    /// it for whichever action is already current). Every remaining [`Action`] is likewise
     /// defensively mapped to [`Self::stay_pool`], since this crate's dispatch/request surface cannot
     /// make `current_action` anything else.
     fn pool_for(&self, action: Action) -> &Arc<[Arc<Clip>]> {
         match action {
             Action::Lazy if !self.lazy_pool.is_empty() => &self.lazy_pool,
             Action::Walk if !self.walk_pool.is_empty() => &self.walk_pool,
+            Action::Run if !self.run_pool.is_empty() => &self.run_pool,
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             _ => &self.stay_pool,
         }
@@ -982,6 +1046,7 @@ impl Instance {
         let empty = match action {
             Action::Lazy => self.lazy_pool.is_empty(),
             Action::Walk => self.walk_pool.is_empty(),
+            Action::Run => self.run_pool.is_empty(),
             Action::Turn => self.turn_pool.is_empty(),
             _ => false,
         };
@@ -996,10 +1061,12 @@ impl Instance {
     /// [`Self::update`]'s own internal `sub_443880` dispatch, which only ever runs once the CURRENT
     /// clip has finished, `request_action` can interrupt a clip mid-playback. This is what
     /// [`crate::level::scene::GameScene`]'s one walker uses to put a body into `Action::Walk`/
-    /// `Action::Turn` the instant it starts moving/turning, and back to `Action::Stay` the instant
-    /// it stops (`crate::logic::movement::action_for`'s own doc) -- nothing else in this crate ever
-    /// calls this with `Walk`/`Turn` today, so this is also the first live exerciser of
-    /// [`idle::should_restart`]/[`idle::requested_blend_seconds`]'s `Walk`/`Turn` arms.
+    /// `Action::Run`/`Action::Turn` the instant it starts moving/turning, and back to `Action::Stay`
+    /// the instant it stops (`crate::logic::movement::action_for`'s own doc) -- nothing else in this
+    /// crate ever calls this with `Walk`/`Run`/`Turn` today, so this is also the first live
+    /// exerciser of [`idle::should_restart`]/[`idle::requested_blend_seconds`]'s `Walk`/`Run`/`Turn`
+    /// arms. Which of `Walk` and `Run` arrives is the walking body's own live gait (M5.8,
+    /// `crate::level::scene::PopulationPlacement::gait`).
     ///
     /// A no-op (module doc's `sub_448B40`'s own early exit, [`idle::should_restart`]) when
     /// `requested` (after [`Self::resolved_next_action`]'s empty-pool fallback) is already
@@ -1038,6 +1105,66 @@ impl Instance {
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
+    /// `sub_449800`: swap this body's whole clip-matrix ROW (its stance block) and re-pick the
+    /// action it is already playing out of the new row, cross-fading from the pose on screen RIGHT
+    /// NOW over [`STANCE_BLEND_SECONDS`].
+    ///
+    /// ```text
+    /// sub_449800(person, mask, a3):
+    ///     person[336] = BitScanForward(mask)          // the stance index -- i.e. the matrix row
+    ///     vtable+116(this, rand(), a3, 0x3F000000)    // = setAnimation(rand(), a3, 0.5f)
+    /// ```
+    ///
+    /// Three details this reproduces literally rather than approximating:
+    ///
+    /// * **The clip is RE-PICKED, not carried over.** `sub_44A000` takes the caller's random value
+    ///   and does `rand() % count` against the NEW row's own count (recon note `0x44A000`), so a
+    ///   body crouching mid-`Stay` does not keep clip 2 of the old row, it draws a fresh one.
+    /// * **The blend is a flat `0.5 f`**, not [`idle::requested_blend_seconds`]'s per-action table
+    ///   — `sub_449800` passes the constant itself. Still capped by the incoming clip's own
+    ///   duration, exactly as every other blend in this module is
+    ///   ([`crate::model::pose::Clip::blend_duration`]).
+    /// * **The ACTION does not change.** A crouching body that was walking keeps walking, out of
+    ///   the `Sit` block's `Walk` cell — the original never touches `Person+86` (the action mask)
+    ///   here at all. [`Self::resolved_next_action`] is still applied, because the new row's cell
+    ///   for that action may be blank where the old one was not (`civilian.txt`'s whole `Sit`
+    ///   block is; measured), and this module's invariant is that `current_clip` always indexes a
+    ///   pool that has it.
+    fn set_stance_pools(&mut self, kind: &Kind, pools: StancePools, clock_seconds: f32) {
+        // Sample what is on screen at this instant, BEFORE the pools move under us -- the same
+        // "the outgoing half is the current pose, not the outgoing clip's last frame" reasoning
+        // `Self::request_action` already documents for an interrupted clip.
+        let current_pool = self.pool_for(self.current_action);
+        let current_duration = current_pool[self.current_clip].duration();
+        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let time = raw_time.clamp(0.0, current_duration.max(0.0));
+        let outgoing_pose = current_pool[self.current_clip].sample(time);
+
+        let StancePools {
+            stay,
+            lazy,
+            walk,
+            run,
+            turn,
+        } = pools;
+        self.stay_pool = stay;
+        self.lazy_pool = lazy;
+        self.walk_pool = walk;
+        self.run_pool = run;
+        self.turn_pool = turn;
+
+        self.current_action = self.resolved_next_action(self.current_action);
+        let next_pool = Arc::clone(self.pool_for(self.current_action));
+        let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
+        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.clip_start_clock = clock_seconds;
+        self.previous_pose = Some(outgoing_pose);
+        self.blend_duration = next_pool[self.current_clip].blend_duration(STANCE_BLEND_SECONDS);
+        // A binding only stays valid for the clip it was resolved against (module doc).
+        let rebind_pose = next_pool[self.current_clip].sample(0.0);
+        self.binding = kind.mesh.bind_to(&rebind_pose);
+    }
+
     /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc),
     /// always from [`Action::Stay`] (the default idle action), and allocates its per-piece vertex
     /// buffers. The first clip never blends: there is no previous pose to blend from
@@ -1052,6 +1179,7 @@ impl Instance {
             base,
             lazy_pool,
             walk_pool,
+            run_pool,
             turn_pool,
             held_kind: _,
         } = setup;
@@ -1082,6 +1210,7 @@ impl Instance {
             stay_pool: base.clip_pool,
             lazy_pool,
             walk_pool,
+            run_pool,
             turn_pool,
             rng,
             current_action: Action::Stay,
@@ -1535,9 +1664,11 @@ mod tests {
             },
             lazy_pool: Arc::from(lazy_pool),
             // M5.5c: the Stay/Lazy-only tests calling this helper never request `Action::Walk`/
-            // `Action::Turn`, so an empty pool here is inert for them -- `build_test_pass_with_idle_pools`
-            // below is the richer helper the new walk/turn tests use instead.
+            // `Action::Run`/`Action::Turn`, so an empty pool here is inert for them --
+            // `build_test_pass_with_idle_pools` below is the richer helper the walk/run/turn tests
+            // use instead.
             walk_pool: Arc::from(Vec::new()),
+            run_pool: Arc::from(Vec::new()),
             turn_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
@@ -1555,14 +1686,15 @@ mod tests {
         Some((queue, pass))
     }
 
-    /// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`turn_pool` too (M5.5c) --
-    /// for the `request_action`/`set_character_action` integration tests below, which need a body
-    /// that actually HAS something to switch into.
+    /// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`run_pool`/`turn_pool` too
+    /// (M5.5c, M5.8) -- for the `request_action`/`set_character_action` integration tests below,
+    /// which need a body that actually HAS something to switch into.
     #[allow(clippy::too_many_arguments)]
     fn build_test_pass_with_idle_pools(
         stay_pool: Vec<Arc<Clip>>,
         lazy_pool: Vec<Arc<Clip>>,
         walk_pool: Vec<Arc<Clip>>,
+        run_pool: Vec<Arc<Clip>>,
         turn_pool: Vec<Arc<Clip>>,
         position: [f32; 3],
         facing_degrees: f32,
@@ -1603,6 +1735,7 @@ mod tests {
             },
             lazy_pool: Arc::from(lazy_pool),
             walk_pool: Arc::from(walk_pool),
+            run_pool: Arc::from(run_pool),
             turn_pool: Arc::from(turn_pool),
             held_kind: None,
         }];
@@ -1681,9 +1814,9 @@ mod tests {
     /// takes `update`'s unblended `pose` (dropping the `previous_pose`/`blend_duration` cross-fade
     /// branch entirely) leaves every existing test green -- none of them samples a point inside an
     /// active cross-fade window. A single-clip pool built from [`moving_clip`] (bone moving `(0,0,0)`
-    /// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 2.0` so one real playthrough
-    /// takes `10.0 / 2.0 = 5.0` wall-clock seconds) always re-picks the SAME clip on loop (a
-    /// length-one pool has nothing else to draw), so `clock_seconds = 5.1` lands `0.2` (scaled) past
+    /// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 1.5` so one real playthrough
+    /// takes `10.0 / 1.5 = 6.6667` wall-clock seconds) always re-picks the SAME clip on loop (a
+    /// length-one pool has nothing else to draw), so `clock_seconds = 6.8` lands `0.2` (scaled) past
     /// a deterministic switch, inside the default `0.5`-scaled blend window `Clip::blend_duration`
     /// caps this clip's request to.
     #[test]
@@ -1694,13 +1827,13 @@ mod tests {
             eprintln!("skip: no wgpu adapter");
             return;
         };
-        pass.update(&queue, 5.1);
+        pass.update(&queue, 6.8);
         let vertex = pass
             .character_world_vertices(0)
             .next()
             .expect("one instance, one vertex");
         // Hand-computed expectation (module doc's own numbers): a single `update` jump from
-        // creation straight to `5.1` still clears the idle-dispatch throttle (`5.1 - 0.0 >=
+        // creation straight to `6.8` still clears the idle-dispatch throttle (`6.8 - 0.0 >=
         // idle::UPDATE_THROTTLE_SECONDS`), so the switch still happens on this one call. The
         // finished loop's last pose froze at bone position (20, 0, 0); `Stay`'s pool has only this
         // one clip (a length-one pool, `lazy_pool` empty, so `dispatch`'s `Stay -> Lazy` roll always
@@ -1894,7 +2027,7 @@ mod tests {
     /// M4.6's shape) would already have switched/restarted the clip by the SECOND assertion below,
     /// changing the sampled position away from the frozen end-of-clip value this test expects.
     ///
-    /// The fixture's `Stay` clip finishes (real time) at `0.1 / 2.0 = 0.05`s; `idle::
+    /// The fixture's `Stay` clip finishes (real time) at `0.137 / 1.5 = 0.091`s; `idle::
     /// UPDATE_THROTTLE_SECONDS` is `~0.333`, so a call at `clock = 0.3` is well past the clip's own
     /// end but still short of the FIRST time the throttle is even allowed to check for it (module
     /// doc's "own throttle" section) -- the render must simply hold the clip's last frame, not
@@ -1917,7 +2050,7 @@ mod tests {
             eprintln!("skip: no wgpu adapter");
             return;
         };
-        // Past the clip's own end (raw_time = 0.28 * 2.0 = 0.56 > duration 0.1) but the throttle
+        // Past the clip's own end (raw_time = 0.28 * 1.5 = 0.42 > duration 0.137) but the throttle
         // has NEVER fired yet (0.28 - 0.0 = 0.28 < idle::UPDATE_THROTTLE_SECONDS): the render must
         // hold the clip's LAST frame (bone x=100, +1 bind offset = 101), not restart it.
         pass.update(&queue, 0.28);
@@ -1978,7 +2111,7 @@ mod tests {
             })
             .expect("~6.1% of seeds succeed; 10_000 seeds must contain at least one");
 
-        // Duration 0.1 (scaled): finishes in real time at 0.1 / 2.0 = 0.05s, well before the
+        // Duration 0.1 (scaled): finishes in real time at 0.1 / 1.5 = 0.067s, well before the
         // throttle even allows a check, so the actual switch happens on the FIRST call past
         // `idle::UPDATE_THROTTLE_SECONDS`. Duration 2.0 (scaled) for `Lazy`: long enough that it has
         // not ALSO finished (and dispatched back to `Stay`, `Lazy`'s own one-shot rule) by the time
@@ -1992,14 +2125,14 @@ mod tests {
             return;
         };
         // Past the throttle (0.4 - 0.0 = 0.4 >= idle::UPDATE_THROTTLE_SECONDS): the Stay clip has
-        // long finished (raw_time = 0.8 > duration 0.1), so the dispatch check runs, rolls (this
+        // long finished (raw_time = 0.6 > duration 0.1), so the dispatch check runs, rolls (this
         // seed's guaranteed success), and switches to Lazy.
         pass.update(&queue, 0.4);
-        // Comfortably past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`,
-        // capped by `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the
-        // UNCAPPED request of `0.9` applies directly): raw_time since the switch is
-        // `(0.7 - clip_start_after_switch) * 2.0`, comfortably over `0.9`, so the blend has fully
-        // settled on Lazy's own pose, not still averaging in Stay's frozen one.
+        // Past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`, capped by
+        // `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the UNCAPPED request of
+        // `0.9` applies directly): the switch left `clip_start_clock` at `0.1 / 1.5 = 0.067`, so
+        // raw_time since it is `(0.7 - 0.067) * 1.5 = 0.95`, past `0.9`, and the blend has fully
+        // settled on Lazy's own pose rather than still averaging in Stay's frozen one.
         pass.update(&queue, 0.7);
         let vertex = pass
             .character_world_vertices(0)
@@ -2031,6 +2164,7 @@ mod tests {
             Vec::new(),
             walk_pool,
             Vec::new(),
+            Vec::new(),
             [0.0, 0.0, 0.0],
             0.0,
             1,
@@ -2054,6 +2188,77 @@ mod tests {
         );
     }
 
+    /// M5.8: the same switch, one row further down the species matrix. `Action::Run` must play the
+    /// body's OWN `Run` pool, not its `Walk` pool and not `Stay` -- the renderer half of "running
+    /// picks the `Run` row" (`crate::logic::movement::action_for`). The three pools carry three
+    /// distinct positions precisely so a mutation collapsing `Run` onto either neighbour is visible
+    /// as a wrong number rather than as a passing test.
+    #[test]
+    fn set_character_action_run_plays_the_run_pool_not_the_walk_pool() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
+        let run_pool = vec![Arc::new(constant_position_clip(900.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            walk_pool,
+            run_pool,
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        pass.set_character_action(0, Action::Run, 0.0);
+        pass.update(&queue, 0.6);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 901.0).abs() < 1e-2,
+            "requesting Action::Run must play the Run pool (bone x=900, +1 bind offset = 901), \
+             not the Walk pool's 501 and not Stay's 1: got {vertex:?}"
+        );
+    }
+
+    /// M5.8's own empty-pool fallback (the same one `Lazy`/`Turn` already have): a body whose `Run`
+    /// cell is blank in the data falls back to `Stay`, never to an empty-pool index panic. Not a
+    /// reachable path for a real body -- `crate::logic::movepoints::can_run` refuses to put one into
+    /// `Gait::Run` at all when this pool is empty -- but `request_action` itself must not depend on
+    /// that being true.
+    #[test]
+    fn requesting_run_with_an_empty_run_pool_falls_back_to_stay() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        pass.set_character_action(0, Action::Run, 0.0);
+        pass.update(&queue, 0.6);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 1.0).abs() < 1e-2,
+            "an empty Run pool must fall back to Stay (bone x=0, +1 bind offset = 1): got {vertex:?}"
+        );
+    }
+
     /// Once walking, `Instance::update`'s own LOOPING-group auto-dispatch (`crate::logic::idle::
     /// dispatch`'s `Walk`/`Turn`/`Run` branch) must keep the SAME action, only re-picking a variant
     /// -- this is the "Walk/Turn/Run branches ... get real inputs" wiring the task asks for:
@@ -2073,6 +2278,7 @@ mod tests {
             stay_pool,
             Vec::new(),
             walk_pool,
+            Vec::new(),
             Vec::new(),
             [0.0, 0.0, 0.0],
             0.0,
@@ -2106,13 +2312,14 @@ mod tests {
     #[test]
     fn repeating_the_same_action_request_does_not_restart_the_clip() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
-        // Long enough (5s real, at anispeed 2.0) that it does not finish/reroll on its own within
+        // Long enough (6.7s real, at the shipped anispeed 1.5) that it does not finish/reroll within
         // this test's own timeline, isolating "did the repeated request itself restart it".
         let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 10.0))];
         let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
+            Vec::new(),
             Vec::new(),
             [0.0, 0.0, 0.0],
             0.0,
@@ -2155,6 +2362,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
             Vec::new(),
+            Vec::new(),
             [0.0, 0.0, 0.0],
             0.0,
             1,
@@ -2189,6 +2397,7 @@ mod tests {
             stay_pool,
             Vec::new(),
             walk_pool,
+            Vec::new(),
             Vec::new(),
             [0.0, 0.0, 0.0],
             0.0,
@@ -2362,6 +2571,7 @@ mod tests {
             },
             lazy_pool: Arc::from(Vec::new()),
             walk_pool: Arc::from(Vec::new()),
+            run_pool: Arc::from(Vec::new()),
             turn_pool: Arc::from(Vec::new()),
             held_kind: Some(1),
         }];
