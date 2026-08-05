@@ -50,3 +50,6 @@ scratch/
 # IDA .i64/.idb can be 100s of MB, must never be committed).
 /kdr-recon-cache/
 /.kdr-recon-cache/
+
+# cargo-mutants scratch output (see docs/history/2026-08-05-mutations-deferred.md)
+/mutants.out/
