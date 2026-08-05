@@ -53,3 +53,6 @@ scratch/
 
 # cargo-mutants scratch output (see docs/history/2026-08-05-mutations-deferred.md)
 /mutants.out/
+
+# Эмулятор-оракл: venv с unicorn (crates/kdgame/oracle/EMULATOR-ORACLE.md)
+/.venv-emu/
