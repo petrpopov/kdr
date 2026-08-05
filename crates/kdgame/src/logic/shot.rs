@@ -58,8 +58,28 @@
 
 use glam::{Mat4, Vec3};
 
+use super::accuracy::FireMode;
+use super::items::WeaponInfo;
 use super::pick::{ray_vs_vertical_cylinder, BodyCandidate, BODY_PICK_HEIGHT, BODY_PICK_RADIUS};
 use super::world_trace::WorldTrace;
+
+/// What a SNAPSHOT costs, as a divisor of the weapon's `mp_to_shot` -- see [`mp_cost`].
+///
+/// This is a COMPILED-IN constant, not a data one. `sub_531020` (the `Scripts/pol/unit_inv.txt`
+/// loader) has a branch for the key `snapshot_mps_factor`, but the shipped file does not contain it
+/// (`grep -ac mps_factor` over the 39-row file returns `0`), so the executable's own initialiser is
+/// what the game actually runs on. Read straight out of `.data` at VA `0x703F20`: bytes
+/// `00 00 20 40` = `2.5f`.
+pub const SNAPSHOT_MP_FACTOR: f32 = 2.5;
+
+/// What an AUTOSHOT costs, as a divisor of `mp_to_shot`. Same provenance as
+/// [`SNAPSHOT_MP_FACTOR`]: `.data` at VA `0x703F24`, bytes `00 00 C0 3F` = `1.5f`, and the key
+/// `autoshot_mps_factor` is likewise absent from the shipped file.
+///
+/// Note it is SMALLER than the snapshot's divisor, so a burst costs MORE than a snap shot -- which
+/// lines up with the accuracy side, where a burst is also the least accurate of the three
+/// ([`super::accuracy`]).
+pub const AUTOSHOT_MP_FACTOR: f32 = 1.5;
 
 /// The mask `sub_5BDE90` builds the line-of-fire tracer with -- see the module doc's table.
 pub const LINE_OF_FIRE_MASK: u32 = 128;
@@ -135,6 +155,56 @@ impl TracerMask {
 #[must_use]
 pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec3) -> Vec3 {
     body_world.transform_point3(weapon_bone_local.transform_point3(barrel_local))
+}
+
+/// What one shot costs in movement points, or `None` when the weapon cannot fire in that mode at
+/// all.
+///
+/// # `mp_to_shot` is the AIMED price, not a per-mode one
+///
+/// The column looked wrong at first sight and it is worth recording why it is not. Measured over
+/// the shipped tables: `mp_to_shot` runs `10..112`, while a body's whole turn is
+/// `1.5*strength - 1.1*weight` and `people.txt`'s median strength is `18` -- about 27 points. On
+/// those numbers 44 of the 49 shipped weapons would cost more than an average body's ENTIRE turn,
+/// which reads like a units mismatch (a percentage of the pool, say).
+///
+/// It is not. `mp_to_shot` is the price of the most expensive mode, aimed fire, taken as-is; the
+/// two cheaper modes are that same number DIVIDED, by [`SNAPSHOT_MP_FACTOR`] and
+/// [`AUTOSHOT_MP_FACTOR`]. A 90-point rifle is 90 aimed, 36 snapped, 60 on burst -- and a snap shot
+/// at 36 is on the order of one ordinary turn, which is what a tactical game would want.
+///
+/// # Evidence, and its ONE weak spot
+///
+/// The field is `WeaponInfo+0x90`, a plain `int`: `sub_5401D0` reads it with the integer
+/// `operator>>` thunk at `0x68195C` into `[ebx+0x90]`, with no scaling anywhere in the parser.
+/// (Hex-Rays drops the destination operand for this column, as it does for six of its neighbours --
+/// the sixth time this binary's pseudocode has lost information this port needed.)
+///
+/// **The divisors are proven from the weapon TOOLTIP, `sub_53AFE0`, not from the deduction site.**
+/// That function prints three numbers separated by `"/"`: `mp_to_shot`, then
+/// `(int)((float)mp_to_shot / snapshot_mps_factor)`, then -- only when `qty_in_auto_shot > 1` --
+/// `(int)((float)mp_to_shot / autoshot_mps_factor)`, and a literal `"-"` otherwise. Recon did NOT
+/// find the code that actually debits the pool when the shot is taken (the shooting-side analogue
+/// of movement's `sub_5BBA40`), so this reproduces the number the original SHOWS the player. That
+/// is a strong source -- a tooltip that lied about its own cost would be a shipped bug -- but it is
+/// one step removed from the debit, and a session that finds the debit should check it against this.
+///
+/// # No autoshot without a burst
+///
+/// The tooltip's `"-"` branch is a real rule, not a display quirk: a weapon whose `qty_in_auto_shot`
+/// is `1` or less has no burst mode, and this returns `None` for it. Measured: 21 of the 49 shipped
+/// weapons are in that group.
+///
+/// Truncation is toward zero (`cvttss2si`), matching [`super::accuracy::percent_as_int`].
+#[must_use]
+pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> Option<i32> {
+    let aimed = weapon.mp_to_shot;
+    match mode {
+        FireMode::Aimed => Some(aimed),
+        FireMode::Snapshot => Some((aimed as f32 / SNAPSHOT_MP_FACTOR).trunc() as i32),
+        FireMode::Autoshot => (weapon.qty_in_auto_shot > 1)
+            .then(|| (aimed as f32 / AUTOSHOT_MP_FACTOR).trunc() as i32),
+    }
 }
 
 /// What, if anything, stands between the muzzle and the aim point.
@@ -262,6 +332,100 @@ mod tests {
 
     fn body(id: u32, base: [f32; 3]) -> BodyCandidate {
         BodyCandidate { id, base }
+    }
+
+    /// A weapon carrying only the two columns [`mp_cost`] reads; everything else is filler.
+    fn weapon(mp_to_shot: i32, qty_in_auto_shot: i32) -> WeaponInfo {
+        WeaponInfo {
+            common: crate::logic::items::ItemCommon {
+                sys_name: "test".to_owned(),
+                name: "Test".to_owned(),
+                basic_cost: 0,
+                item_model: String::new(),
+                item_shader: String::new(),
+                item_width: 0,
+                item_height: 0,
+                description: String::new(),
+            },
+            weight: 0.0,
+            min_rank: 0,
+            hold_type: "rifle".to_owned(),
+            strength: 0,
+            wisdom: 0,
+            caliber: 0.0,
+            qty_in_aim_shot: 1,
+            qty_in_auto_shot,
+            mp_to_shot,
+            mp_to_reload: 0,
+            basic_damage: 0,
+            additional_damage: 0,
+            basic_damage_type: crate::logic::items::DamageType::None,
+            additional_damage_type: crate::logic::items::DamageType::None,
+            range: 0,
+            basic_quality: 0,
+            basic_accuracy_percent: 0,
+            shot_sound: String::new(),
+            autoshot_sound: String::new(),
+            ammo_load_sound: String::new(),
+            hold_model: String::new(),
+            flash_effect_name: String::new(),
+            barrel: None,
+            shell: None,
+            max_scatter: 0,
+        }
+    }
+
+    /// The three prices of one shipped-looking rifle: aimed is the column verbatim, the other two
+    /// are it divided.
+    #[test]
+    fn aimed_fire_costs_the_column_and_the_other_modes_divide_it() {
+        let rifle = weapon(90, 3);
+        assert_eq!(mp_cost(&rifle, FireMode::Aimed), Some(90));
+        assert_eq!(mp_cost(&rifle, FireMode::Snapshot), Some(36));
+        assert_eq!(mp_cost(&rifle, FireMode::Autoshot), Some(60));
+    }
+
+    /// A burst costs MORE than a snap shot -- the divisors are not ordered the way the mode names
+    /// suggest, and getting them the wrong way round would make the least accurate mode also the
+    /// cheapest.
+    #[test]
+    fn a_burst_costs_more_than_a_snap_shot() {
+        let rifle = weapon(90, 3);
+        let snap = mp_cost(&rifle, FireMode::Snapshot).expect("snapshot always available");
+        let burst = mp_cost(&rifle, FireMode::Autoshot).expect("this weapon has a burst");
+        assert!(
+            burst > snap,
+            "burst {burst} must cost more than snap {snap}"
+        );
+        assert!(mp_cost(&rifle, FireMode::Aimed) > Some(burst));
+    }
+
+    /// 21 of the 49 shipped weapons have `qty_in_auto_shot == 1` and simply have no burst -- the
+    /// tooltip's own `"-"` branch.
+    #[test]
+    fn a_weapon_without_a_burst_has_no_autoshot_price() {
+        let pistol = weapon(20, 1);
+        assert_eq!(mp_cost(&pistol, FireMode::Autoshot), None);
+        // The other two modes are unaffected.
+        assert_eq!(mp_cost(&pistol, FireMode::Aimed), Some(20));
+        assert_eq!(mp_cost(&pistol, FireMode::Snapshot), Some(8));
+    }
+
+    /// Truncation toward zero, not rounding: `10 / 2.5` is exact, `17 / 2.5 = 6.8` must floor to 6.
+    #[test]
+    fn the_divided_price_truncates_rather_than_rounding() {
+        assert_eq!(mp_cost(&weapon(10, 1), FireMode::Snapshot), Some(4));
+        assert_eq!(mp_cost(&weapon(17, 1), FireMode::Snapshot), Some(6));
+        assert_eq!(mp_cost(&weapon(112, 4), FireMode::Autoshot), Some(74));
+    }
+
+    /// The two divisors are the executable's own compiled-in values, NOT rows of
+    /// `Scripts/pol/unit_inv.txt` -- pinned so an edit that "moves them to the config where they
+    /// belong" has to notice the shipped file does not carry them.
+    #[test]
+    fn the_mode_divisors_are_the_compiled_in_values() {
+        assert_eq!(SNAPSHOT_MP_FACTOR, 2.5);
+        assert_eq!(AUTOSHOT_MP_FACTOR, 1.5);
     }
 
     #[test]
