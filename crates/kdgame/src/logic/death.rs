@@ -90,6 +90,31 @@
 //! It is a reserved head of the vector, and [`Inventory::place`] is the only way this port can put
 //! anything there at all.
 //!
+//! # Where a dropped item lands (`sub_546160`)
+//!
+//! Not on the hex centre. `sub_546900` turns the corpse's world position into hex coordinates,
+//! `sub_546160` looks that hex up in the grid (`x + y * width`, 56 bytes a hex) and takes its centre
+//! -- then SCATTERS it, drawing four reals in this order (disassembled at `0x5461A6..0x546232`, with
+//! all three constants read from `.data` rather than from Hex-Rays):
+//!
+//! ```text
+//! magX = draw() * 0.45      // 0x692630 = 0x3EE66666
+//! magY = draw() * 0.45
+//! x = centre.x + (draw() < 0.5 ? -magX : magX)   // 0x682AB4 = 0.5, comiss/jbe
+//! y = centre.y + (draw() < 0.5 ? -magY : magY)   // negation is xorps with the sign mask 0x682330
+//! z = centre.z                                    // untouched -- items land at hex height
+//! ```
+//!
+//! So each item lands somewhere in a `0.9 x 0.9` square centred on the hex, and each one costs FOUR
+//! draws off the real-valued generator ([`super::rng::Lehmer::next_f32`]) -- [`scatter_drop`]. Note
+//! the magnitude and the sign are separate draws, so the distribution is symmetric but NOT uniform
+//! over the square: it is the triangle-free product of two `|U| * 0.45` marginals.
+//!
+//! The registry itself (`sub_53DD60`, over the lazily-created global at `dword_70FD10`) is a vector
+//! of `(item, handle)` pairs that REUSES the first freed entry before appending, and writes the
+//! entry's index back into the item -- into the very field that held its slot index while it was in
+//! a storage. [`WorldDrops`] is that vector.
+//!
 //! # The tail this module states but does not model
 //!
 //! After the two passes the original calls `sub_548450(x, 1)` -- which writes a byte at `+8` and
@@ -104,7 +129,16 @@
 //! the table mapping an item to its type bit was never recovered, so [`Inventory`] iterates groups
 //! whole rather than pretending to a filter it cannot evaluate.
 
+use super::rng::Lehmer;
 use std::ops::Range;
+
+/// Half-width of the square a dropped item scatters over, VA `0x692630` (`0x3EE66666`, which is
+/// what `0.45` rounds to in single precision). See the module doc's drop section.
+pub const DROP_SCATTER: f32 = 0.45;
+
+/// The threshold `sub_546160` compares each sign draw against, VA `0x682AB4`. A draw strictly BELOW
+/// it flips the offset negative (`comiss` + `jbe`, so the equal case does NOT flip).
+pub const DROP_SIGN_THRESHOLD: f32 = 0.5;
 
 /// Slot-group boundaries, VA `0x690014`, read from the raw PE. Group `g` covers
 /// `[GROUP_STARTS[g], GROUP_STARTS[g + 1])` for `g < 7`; group 7 is open-ended (the original's own
@@ -280,17 +314,13 @@ impl<T> Inventory<T> {
 
     /// Current slot count -- the `(this[16] - this[15]) >> 2` both `sub_520630` and `sub_516F50`
     /// compute. Grows only when the backpack overflows its fixed range.
+    ///
+    /// Deliberately NOT called `len`: a storage always has at least [`FIXED_SLOTS`] slots, so the
+    /// `is_empty` that clippy would then demand alongside it could only ever answer `false`. The
+    /// question worth asking is [`Inventory::is_empty_of_items`].
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub fn slot_count(&self) -> usize {
         self.slots.len()
-    }
-
-    /// Never true: a storage always has [`FIXED_SLOTS`] slots. Present because clippy asks for it
-    /// next to [`Inventory::len`], and because "no slots" and "no items" are different questions --
-    /// [`Inventory::is_empty_of_items`] answers the second.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
     }
 
     /// Whether every slot is free.
@@ -324,14 +354,14 @@ impl<T> Inventory<T> {
     /// `CasusImprovisus`, reported here as [`GroupFull`].
     pub fn insert(&mut self, group: Group, item: T) -> Result<usize, GroupFull> {
         let target = group.insert_target();
-        let range = target.range(self.len());
+        let range = target.range(self.slot_count());
         if let Some(free) = range.clone().find(|slot| self.slots[*slot].is_none()) {
             self.slots[free] = Some(item);
             return Ok(free);
         }
         if target == Group::Backpack {
             self.slots.push(Some(item));
-            return Ok(self.len() - 1);
+            return Ok(self.slot_count() - 1);
         }
         Err(GroupFull { group: target })
     }
@@ -345,14 +375,14 @@ impl<T> Inventory<T> {
     /// empty slots, with the type mask left at the death path's own `2047` (accept all).
     pub fn iter_group(&self, group: Group) -> impl Iterator<Item = (usize, &T)> {
         group
-            .range(self.len())
+            .range(self.slot_count())
             .filter_map(|slot| self.slots[slot].as_ref().map(|item| (slot, item)))
     }
 
     /// Empty a group, in the same order [`Inventory::iter_group`] walks it.
     pub fn drain_group(&mut self, group: Group) -> Vec<T> {
         let slots: Vec<usize> = group
-            .range(self.len())
+            .range(self.slot_count())
             .filter(|slot| self.slots[*slot].is_some())
             .collect();
         slots
@@ -399,6 +429,140 @@ pub const fn corpse_fate(entity_flags: u32) -> CorpseFate {
     } else {
         CorpseFate::CorpseState
     }
+}
+
+/// Whether a sign draw pushes its offset to the negative side.
+///
+/// `sub_546160` compares with `comiss` against [`DROP_SIGN_THRESHOLD`] and skips the negation on
+/// `jbe`, so the threshold itself does NOT flip: the test is strictly below, not at-or-below.
+#[must_use]
+pub fn sign_flips(draw: f32) -> bool {
+    draw < DROP_SIGN_THRESHOLD
+}
+
+/// `sub_546160`'s scatter: where ONE dropped item lands, given the centre of the hex it fell on.
+///
+/// Four draws off `rng`, in the original's own order -- both magnitudes first, then both signs (see
+/// the module doc). Height is copied through untouched. The arithmetic is done in `f32` because the
+/// original's is: `mulss`, then `xorps` with a sign mask, then `addss`.
+pub fn scatter_drop(hex_centre: [f32; 3], rng: &mut Lehmer) -> [f32; 3] {
+    let magnitude_x = rng.next_f32() * DROP_SCATTER;
+    let magnitude_y = rng.next_f32() * DROP_SCATTER;
+    let offset_x = if sign_flips(rng.next_f32()) {
+        -magnitude_x
+    } else {
+        magnitude_x
+    };
+    let offset_y = if sign_flips(rng.next_f32()) {
+        -magnitude_y
+    } else {
+        magnitude_y
+    };
+    [
+        hex_centre[0] + offset_x,
+        hex_centre[1] + offset_y,
+        hex_centre[2],
+    ]
+}
+
+/// One item lying on the ground, as `sub_53DD60` records it: the item, and where it landed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundItem<T> {
+    pub item: T,
+    pub position: [f32; 3],
+}
+
+/// The world's registry of dropped things -- `sub_53DD60` over the global at `dword_70FD10`.
+///
+/// A vector with holes rather than a compacting list: removing an item leaves its entry free, and
+/// the next drop REUSES the earliest free entry before the vector is allowed to grow. That is what
+/// makes the returned index meaningful, and the original writes it back into the item itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldDrops<T> {
+    entries: Vec<Option<GroundItem<T>>>,
+}
+
+impl<T> Default for WorldDrops<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> WorldDrops<T> {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Put an item on the ground, returning the registry index it took -- the earliest free entry,
+    /// or a fresh one at the end.
+    pub fn add(&mut self, item: T, position: [f32; 3]) -> usize {
+        let ground = GroundItem { item, position };
+        match self.entries.iter().position(Option::is_none) {
+            Some(free) => {
+                self.entries[free] = Some(ground);
+                free
+            }
+            None => {
+                self.entries.push(Some(ground));
+                self.entries.len() - 1
+            }
+        }
+    }
+
+    /// Pick an item back up, freeing its entry for the next drop to reuse.
+    pub fn take(&mut self, index: usize) -> Option<GroundItem<T>> {
+        self.entries.get_mut(index).and_then(Option::take)
+    }
+
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<&GroundItem<T>> {
+        self.entries.get(index).and_then(Option::as_ref)
+    }
+
+    /// How many entries the vector holds, holes included -- the original's `(end - begin) / 8`.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Every item actually lying on the ground, with its index. Holes are skipped.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &GroundItem<T>)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| entry.as_ref().map(|ground| (index, ground)))
+    }
+}
+
+/// The whole of a body's death: empty its storage, then put what survived on the ground around
+/// `hex_centre`, one [`scatter_drop`] per item.
+///
+/// Returns the registry indices of the dropped items, in drop order, alongside the implants that
+/// were destroyed instead -- destroyed items never touch `world`, and cost no draws.
+pub fn die_over_hex<T>(
+    inventory: &mut Inventory<T>,
+    world: &mut WorldDrops<T>,
+    hex_centre: [f32; 3],
+    rng: &mut Lehmer,
+) -> (Vec<T>, Vec<usize>) {
+    let spoils = strip_on_death(inventory);
+    let indices = spoils
+        .dropped
+        .into_iter()
+        .map(|item| {
+            let position = scatter_drop(hex_centre, rng);
+            world.add(item, position)
+        })
+        .collect();
+    (spoils.destroyed, indices)
 }
 
 #[cfg(test)]
@@ -489,9 +653,10 @@ mod tests {
     #[test]
     fn a_fresh_inventory_is_all_fixed_slots_and_no_items() {
         let inventory: Inventory<&str> = Inventory::new();
-        assert_eq!(inventory.len(), FIXED_SLOTS);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS);
         assert!(inventory.is_empty_of_items());
-        assert!(!inventory.is_empty());
+        // "No items" is not "no slots": every one of the 22 is there, just free.
+        assert_eq!(inventory.iter_group(Group::Everything).count(), 0);
     }
 
     /// An insert lands on the first free slot of its own range, and a second insert into a
@@ -525,9 +690,9 @@ mod tests {
     fn the_backpack_grows_instead_of_refusing() {
         let mut inventory = Inventory::new();
         assert_eq!(inventory.insert(Group::Backpack, "first"), Ok(22));
-        assert_eq!(inventory.len(), FIXED_SLOTS + 1);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS + 1);
         assert_eq!(inventory.insert(Group::Backpack, "second"), Ok(23));
-        assert_eq!(inventory.len(), FIXED_SLOTS + 2);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS + 2);
         assert_eq!(inventory.slot(23), Some(&"second"));
     }
 
@@ -540,7 +705,7 @@ mod tests {
         inventory.insert(Group::Backpack, "second").expect("grows");
         assert_eq!(inventory.take(22), Some("first"));
         assert_eq!(inventory.insert(Group::Backpack, "third"), Ok(22));
-        assert_eq!(inventory.len(), FIXED_SLOTS + 2);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS + 2);
     }
 
     /// Both non-destinations redirect to the backpack (`sub_516F50`'s opening rewrite), so nothing
@@ -588,6 +753,10 @@ mod tests {
     #[test]
     fn death_destroys_the_implants_and_drops_the_rest_in_slot_order() {
         let mut inventory = loaded_body();
+        assert!(
+            !inventory.is_empty_of_items(),
+            "a loaded body carries items"
+        );
         let spoils = strip_on_death(&mut inventory);
         assert_eq!(spoils.destroyed, vec!["electric_implant"]);
         assert_eq!(
@@ -661,7 +830,7 @@ mod tests {
         for name in ["a", "b", "c"] {
             inventory.insert(Group::Backpack, name).expect("grows");
         }
-        assert_eq!(inventory.len(), FIXED_SLOTS + 3);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS + 3);
         let spoils = strip_on_death(&mut inventory);
         assert_eq!(spoils.dropped, vec!["a", "b", "c"]);
     }
@@ -672,7 +841,7 @@ mod tests {
     fn place_refuses_a_slot_past_the_end() {
         let mut inventory: Inventory<&str> = Inventory::new();
         assert_eq!(inventory.place(FIXED_SLOTS, "nowhere"), Some("nowhere"));
-        assert_eq!(inventory.len(), FIXED_SLOTS);
+        assert_eq!(inventory.slot_count(), FIXED_SLOTS);
     }
 
     /// The closing branch on the entity's own bit.
@@ -683,6 +852,169 @@ mod tests {
         assert_eq!(corpse_fate(0), CorpseFate::CorpseState);
         assert_eq!(corpse_fate(!VANISH_BIT), CorpseFate::CorpseState);
         assert_eq!(corpse_fate(VANISH_BIT | 0x1), CorpseFate::RemovedFromScene);
+    }
+
+    /// Both scatter constants are the dwords in the binary, pinned by BITS so a decimal literal
+    /// that merely rounds near them would fail.
+    #[test]
+    fn the_scatter_constants_are_the_dwords_in_the_binary() {
+        assert_eq!(DROP_SCATTER.to_bits(), 0x3EE6_6666);
+        assert_eq!(DROP_SIGN_THRESHOLD.to_bits(), 0x3F00_0000);
+    }
+
+    /// A drop stays inside the `0.9 x 0.9` square around the hex centre, and never moves in z.
+    #[test]
+    fn a_drop_lands_within_the_scatter_square_at_hex_height() {
+        let mut rng = Lehmer::new(99);
+        let centre = [10.0, -4.0, 2.5];
+        for _ in 0..500 {
+            let landed = scatter_drop(centre, &mut rng);
+            assert!((landed[0] - centre[0]).abs() <= DROP_SCATTER);
+            assert!((landed[1] - centre[1]).abs() <= DROP_SCATTER);
+            assert_eq!(landed[2], centre[2]);
+        }
+    }
+
+    /// Exactly four draws per item, in the original's order: magnitude x, magnitude y, sign x,
+    /// sign y. Reproduced by hand off an identically seeded stream -- a mutation that reorders the
+    /// draws, or spends a fifth, moves the result.
+    #[test]
+    fn the_scatter_spends_four_draws_in_the_originals_order() {
+        let mut rng = Lehmer::new(4242);
+        let landed = scatter_drop([0.0, 0.0, 0.0], &mut rng);
+
+        let mut mirror = Lehmer::new(4242);
+        let magnitude_x = mirror.next_f32() * DROP_SCATTER;
+        let magnitude_y = mirror.next_f32() * DROP_SCATTER;
+        let sign_x = mirror.next_f32();
+        let sign_y = mirror.next_f32();
+        let expected_x = if sign_flips(sign_x) {
+            -magnitude_x
+        } else {
+            magnitude_x
+        };
+        let expected_y = if sign_flips(sign_y) {
+            -magnitude_y
+        } else {
+            magnitude_y
+        };
+        assert_eq!(landed, [expected_x, expected_y, 0.0]);
+
+        // Four draws consumed and no more: the two streams stay in step afterwards.
+        assert_eq!(rng.next_f32(), mirror.next_f32());
+    }
+
+    /// Both signs are actually reachable -- a mutation pinning one branch would fail here.
+    #[test]
+    fn the_scatter_reaches_both_sides_of_the_hex() {
+        let mut rng = Lehmer::new(7);
+        let mut left = false;
+        let mut right = false;
+        for _ in 0..200 {
+            let landed = scatter_drop([0.0, 0.0, 0.0], &mut rng);
+            if landed[0] < 0.0 {
+                left = true;
+            }
+            if landed[0] > 0.0 {
+                right = true;
+            }
+        }
+        assert!(left && right, "left {left}, right {right}");
+    }
+
+    /// The threshold is exclusive below, matching `comiss` + `jbe`: a draw of exactly `0.5` does
+    /// NOT flip, the ulp below it does, and the whole upper half does not. Checked on the rule
+    /// itself, since no seed is guaranteed to hand out an exact `0.5`.
+    #[test]
+    fn only_a_draw_strictly_below_the_threshold_flips_the_sign() {
+        assert!(!sign_flips(DROP_SIGN_THRESHOLD));
+        assert!(sign_flips(f32::from_bits(
+            DROP_SIGN_THRESHOLD.to_bits() - 1
+        )));
+        assert!(sign_flips(0.0));
+        assert!(!sign_flips(1.0));
+    }
+
+    /// The registry appends while it has no holes.
+    #[test]
+    fn world_drops_append_in_order() {
+        let mut world = WorldDrops::new();
+        assert!(world.is_empty());
+        assert_eq!(world.add("a", [0.0; 3]), 0);
+        assert!(!world.is_empty());
+        assert_eq!(world.add("b", [1.0; 3]), 1);
+        assert_eq!(world.len(), 2);
+        assert_eq!(world.get(1).map(|ground| ground.item), Some("b"));
+    }
+
+    /// Picking an item up leaves a hole, and the next drop takes the EARLIEST hole rather than the
+    /// end -- `sub_53DD60` scans from the beginning before it grows the vector.
+    #[test]
+    fn world_drops_reuse_the_earliest_hole_before_growing() {
+        let mut world = WorldDrops::new();
+        for name in ["a", "b", "c"] {
+            world.add(name, [0.0; 3]);
+        }
+        assert_eq!(world.take(2).map(|ground| ground.item), Some("c"));
+        assert_eq!(world.take(0).map(|ground| ground.item), Some("a"));
+        assert_eq!(world.add("d", [0.0; 3]), 0);
+        assert_eq!(world.add("e", [0.0; 3]), 2);
+        assert_eq!(world.add("f", [0.0; 3]), 3);
+        assert_eq!(world.len(), 4);
+    }
+
+    /// Taking the same entry twice, or one past the end, is `None` rather than a panic.
+    #[test]
+    fn taking_a_free_or_missing_entry_is_none() {
+        let mut world = WorldDrops::new();
+        world.add("a", [0.0; 3]);
+        assert!(world.take(0).is_some());
+        assert!(world.take(0).is_none());
+        assert!(world.take(9).is_none());
+    }
+
+    /// Iteration skips holes and reports the surviving indices.
+    #[test]
+    fn world_drop_iteration_skips_holes() {
+        let mut world = WorldDrops::new();
+        for name in ["a", "b", "c"] {
+            world.add(name, [0.0; 3]);
+        }
+        world.take(1);
+        let seen: Vec<(usize, &str)> = world
+            .iter()
+            .map(|(index, ground)| (index, ground.item))
+            .collect();
+        assert_eq!(seen, vec![(0, "a"), (2, "c")]);
+    }
+
+    /// Death end to end: the implants are destroyed and cost no draws, everything else reaches the
+    /// ground around the corpse's hex.
+    #[test]
+    fn dying_over_a_hex_scatters_the_drops_and_burns_four_draws_each() {
+        let mut inventory = loaded_body();
+        let mut world = WorldDrops::new();
+        let mut rng = Lehmer::new(2026);
+        let centre = [5.0, 6.0, 1.0];
+
+        let (destroyed, indices) = die_over_hex(&mut inventory, &mut world, centre, &mut rng);
+
+        assert_eq!(destroyed, vec!["electric_implant"]);
+        assert_eq!(indices, vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(world.iter().count(), 6);
+        assert!(world
+            .iter()
+            .all(
+                |(_, ground)| (ground.position[0] - centre[0]).abs() <= DROP_SCATTER
+                    && ground.position[2] == centre[2]
+            ));
+
+        // Six dropped items, four draws each, and the implant spent none.
+        let mut mirror = Lehmer::new(2026);
+        for _ in 0..24 {
+            let _ = mirror.next_f32();
+        }
+        assert_eq!(rng.next_f32(), mirror.next_f32());
     }
 
     /// A full group reports itself in words a log can carry.

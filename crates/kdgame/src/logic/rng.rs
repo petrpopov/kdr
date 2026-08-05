@@ -1,26 +1,34 @@
-//! Stand-in for the original's Lehmer/Park–Miller PRNG (`sub_510BE0` seeds it, `sub_510C20`
-//! advances it and turns the state into a `[0,1)` float; a second entry point, also named
-//! `sub_510C20` in the decompile but taking an `n` argument, hands back an integer in `[0, n)` and
-//! is backed by `sub_50B750`).
+//! Stand-in for the original's Lehmer/Park–Miller PRNG. There are TWO entry points, and they are
+//! two separate generators, each with its own state word:
+//!
+//! * `sub_510BE0()` — the REAL-valued draw. `state702B4C = sub_510E40(48271, state702B4C)`, then
+//!   `(state702B4C - 1) * dword_702B50`. 19 call sites.
+//! * `sub_510C20(n)` — the INTEGER draw over `0..n`. Builds `{0, n - 1, n - 1}` on the stack and
+//!   hands it to `sub_50B750(range, &dword_702B40)`, which advances `dword_702B44`. 17 call sites.
+//!
+//! `sub_510E40(a, seed)` is Schrage's method for `a * seed mod (2^31 - 1)` — the split the original's
+//! 32-bit arithmetic needed and this port does not.
 //!
 //! # What is measured, and what is an honest approximation
 //!
 //! Measured (from the disassembly, not just the decompile — Hex-Rays is known to lie about float
 //! constants in this binary, see `docs/04-recon-corpus.md`): the state transition is
-//! `seed = 48271 * seed mod (2^31 - 1)`, the textbook Park–Miller "minimal standard" multiplier
-//! and modulus. 19 call sites in `kdgame.exe` use the real-valued draw, 17 use the integer one.
+//! `seed = 48271 * seed mod (2^31 - 1)`, the textbook Park–Miller "minimal standard" multiplier and
+//! modulus, and the real-valued scale `dword_702B50` is `0x30000000` read straight out of the PE's
+//! `.data`, i.e. exactly `2^-31` ([`REAL_SCALE`]).
 //!
 //! **UNRESOLVED, and deliberately left that way rather than guessed:**
-//! * What seeds the generator at process/level start (`sub_510BE0`'s caller chain was not traced).
+//! * What seeds either generator at process/level start. `dword_702B4C` sits in `.data` as a literal
+//!   ZERO, which is the recurrence's absorbing fixed point, so something must write it before the
+//!   first draw; the only candidate seeder (`sub_67B9A0`) has no `CALL` anywhere in `.text`.
 //!   [`Lehmer::new`] takes an explicit seed for exactly this reason — this module does not invent a
 //!   "the game always starts from seed X" fact it cannot back up.
-//! * The exact bit-for-bit algorithm of `sub_50B750`, the integer-in-range routine. The corpus notes
-//!   record that it reads its own global (`dword_702B40`), separate from the float path's
-//!   (`dword_702B50`) — i.e. the original very likely runs two INDEPENDENT generator instances, not
-//!   one shared stream feeding both an integer and a float consumer.
+//! * The exact bit-for-bit algorithm of `sub_50B750`, the integer-in-range routine.
 //!
-//! Given that second gap, this module makes one explicit simplifying choice: **[`Lehmer`] is a
-//! single stream.** [`Lehmer::next_below`] does not reach for a second, separately-seeded Lehmer
+//! The original's two states (`dword_702B4C` for the real draw, `dword_702B44` for the integer one)
+//! are now proved to be distinct words, so it runs two INDEPENDENT streams. Given the seeding gap
+//! above, this module makes one explicit simplifying choice: **[`Lehmer`] is a single stream.**
+//! [`Lehmer::next_below`] does not reach for a second, separately-seeded Lehmer
 //! state; it draws from the SAME stream [`Lehmer::next_f32`] uses, via honest rejection sampling
 //! (see below) rather than a biased `% n`. This means a replay built on this module cannot be
 //! expected to reproduce the original's exact random SEQUENCE call-for-call (that would need the
@@ -45,6 +53,14 @@ const MODULUS: u32 = 0x7FFF_FFFF;
 /// The multiplier `sub_510E40` uses (Park–Miller–Carta's revised "minimal standard II" constant,
 /// not the older `16807` — measured directly from the disassembly, see the module doc).
 const MULTIPLIER: u64 = 48_271;
+/// `dword_702B50`, the scale `sub_510BE0` multiplies `(state - 1)` by: bit pattern `0x30000000` in
+/// the shipped `.data`, i.e. exactly `2^-31`. Read from the PE, not from Hex-Rays.
+///
+/// Note this is NOT `1 / (MODULUS - 1)`, the mathematically exact map onto `[0, 1)`: the original
+/// divides by `2^31` while its state only reaches `2^31 - 2`, and single precision then rounds the
+/// top of that range up, so the draw is closed at one (see [`Lehmer::next_f32`]). This port uses the
+/// original's constant, so its draws are the original's draws and not a tidier rescaling of them.
+pub const REAL_SCALE: f32 = f32::from_bits(0x3000_0000);
 
 /// One Lehmer/Park–Miller generator stream. See the module doc for what this approximates and
 /// where the approximation is honest about a gap in the original.
@@ -81,19 +97,20 @@ impl Lehmer {
         self.seed
     }
 
-    /// One draw in `[0.0, 1.0)`, approximating `sub_510C20`'s real-valued form.
+    /// One draw — `sub_510BE0`, exactly: advance, then `(seed - 1) * `[`REAL_SCALE`].
     ///
-    /// The original scales `(seed - 1)` by a global constant (`dword_702B50`) this port has not
-    /// recovered; the constant used here (`1.0 / (MODULUS - 1)`) is the mathematically exact value
-    /// for mapping the generator's `1..=MODULUS - 1` output range onto `[0.0, 1.0)`, not a guess at
-    /// the original's literal bit pattern.
+    /// The range is `[0.0, 1.0]`, CLOSED at the top, and that is the original's own behaviour rather
+    /// than a rounding slip here. `sub_510BE0` is `cvtdq2ps` (one rounding of `state - 1` into
+    /// single precision) followed by `mulss` by a power of two (exact), so the 62 largest states all
+    /// land on exactly `1.0f`. Computing the product in `f64` and rounding once at the end, as this
+    /// does, is the same value for every state, because scaling by `2^-31` is exact in both.
     #[must_use]
     pub fn next_f32(&mut self) -> f32 {
         let seed = self.step();
-        // `seed` is `1..=MODULUS - 1`, so `seed - 1` is `0..=MODULUS - 2`: `MODULUS - 1` distinct
-        // values, computed in `f64` first since `MODULUS` does not fit `f32`'s 24-bit mantissa
-        // exactly and a direct `u32 as f32` cast would silently round the input.
-        (f64::from(seed - 1) / f64::from(MODULUS - 1)) as f32
+        // `seed` is `1..=MODULUS - 1`, so `seed - 1` is `0..=MODULUS - 2`, computed in `f64` first
+        // since `MODULUS` does not fit `f32`'s 24-bit mantissa exactly and a direct `u32 as f32`
+        // cast would silently round the input before it is ever scaled.
+        (f64::from(seed - 1) * f64::from(REAL_SCALE)) as f32
     }
 
     /// One draw in `0..n`, approximating the integer form (`sub_510C20(n)` / `sub_50B750`).
@@ -167,12 +184,39 @@ mod tests {
         assert_eq!(last, 399_268_537);
     }
 
+    /// [`REAL_SCALE`] is the shipped `.data` word `dword_702B50`, whose bit pattern `0x30000000` is
+    /// `2^-31` exactly -- checked against the NUMBER rather than restating the bits it is built
+    /// from, and against `1 / (MODULUS - 1)`, the tidier constant this replaced.
+    #[test]
+    fn the_real_scale_is_the_dword_in_the_binary() {
+        assert_eq!(f64::from(REAL_SCALE), 1.0 / 2_147_483_648.0);
+        assert_eq!(REAL_SCALE, 2.0f32.powi(-31));
+        assert_ne!(f64::from(REAL_SCALE), 1.0 / f64::from(MODULUS - 1));
+    }
+
+    /// The draw is CLOSED at the top: the largest states round to exactly `1.0`. See
+    /// [`Lehmer::next_f32`]'s own doc -- this is the original's arithmetic, not a rounding accident
+    /// of the port, and a consumer that assumes `[0, 1)` is assuming something false.
+    #[test]
+    fn the_top_of_the_range_is_exactly_one_and_is_reachable() {
+        let scaled = |value: u32| (f64::from(value) * f64::from(REAL_SCALE)) as f32;
+        // `MODULUS - 1` is the largest state, so `MODULUS - 2` is the largest `state - 1`.
+        assert_eq!(scaled(MODULUS - 2), 1.0);
+        // `2^31 - 64` is where single precision starts rounding up: half an ulp below one is
+        // `2^-25`, and `2^-25 * 2^31` is 64.
+        let first_one = 2_147_483_584;
+        assert_eq!(scaled(first_one), 1.0);
+        assert!(scaled(first_one - 1) < 1.0);
+        // The size of that band, which the module doc quotes.
+        assert_eq!((MODULUS - 2) - first_one + 1, 62);
+    }
+
     #[test]
     fn next_f32_stays_in_zero_one() {
         let mut rng = Lehmer::new(12345);
         for _ in 0..2000 {
             let value = rng.next_f32();
-            assert!((0.0..1.0).contains(&value), "{value} out of range");
+            assert!((0.0..=1.0).contains(&value), "{value} out of range");
         }
     }
 
