@@ -17,6 +17,7 @@
 
 use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
 use kdgame::logic::damage;
+use kdgame::logic::explosion;
 use kdgame::logic::grenade;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::unit_inv::{self, UnitInv};
@@ -300,5 +301,97 @@ fn the_cone_gate_matches_the_original() {
     assert!(
         inside > 0 && blended > 0 && beyond > 0,
         "сетка обязана покрыть все три режима: внутри {inside}, между {blended}, дальше {beyond}"
+    );
+}
+
+// -- M6.5: площадной взрыв ---------------------------------------------------------------
+//
+// Обе таблицы сняты ИСПОЛНЕНИЕМ двух кусков `sub_430BD0` (ядро `ParadiseExpMan`) прямо из
+// `kdgame.exe`; перегенерация -- `.venv-emu/bin/python tools/gen_gold_explosion.py`.
+// Целиком функция неисполнима (живые списки сцены, аллокаторы STL, красно-чёрное дерево), но
+// вся её арифметика лежит двумя сплошными кусками без вызовов, и они исполняются как есть.
+
+/// Коробка, с которой снималась `explosion_distance.tsv`. Нарочно несимметричная и не в начале
+/// координат: симметричная спрятала бы путаницу осей и минимума с максимумом.
+const ORACLE_BOX_LOW: [f32; 3] = [-1.5, 2.0, 0.25];
+const ORACLE_BOX_HIGH: [f32; 3] = [0.5, 6.0, 2.25];
+
+#[test]
+fn the_distance_to_a_body_matches_the_original_bit_for_bit() {
+    let rows = gold("explosion_distance.tsv");
+    assert!(
+        rows.len() >= 100,
+        "таблица подозрительно короткая: {}",
+        rows.len()
+    );
+
+    let mut inside = 0;
+    let mut outside = 0;
+    for row in &rows {
+        let point = [
+            f32_from_hex(&row[0]),
+            f32_from_hex(&row[1]),
+            f32_from_hex(&row[2]),
+        ];
+        let expected = f32_from_hex(&row[3]);
+        let got = explosion::distance_to_box(point, ORACLE_BOX_LOW, ORACLE_BOX_HIGH);
+        assert_eq!(
+            got.to_bits(),
+            expected.to_bits(),
+            "точка {point:?}: порт {got}, оригинал {expected}"
+        );
+        if expected == 0.0 {
+            inside += 1;
+        } else {
+            outside += 1;
+        }
+    }
+    // Сетка обязана покрыть и точки ВНУТРИ коробки (нулевой зазор по всем осям), и снаружи:
+    // без первых не проверяется зажим зазора нулём, без вторых -- сама длина.
+    assert!(
+        inside > 0 && outside > 0,
+        "сетка обязана покрыть оба случая: внутри {inside}, снаружи {outside}"
+    );
+}
+
+#[test]
+fn the_blast_falloff_matches_the_original_bit_for_bit() {
+    let rows = gold("explosion_falloff.tsv");
+    assert!(
+        rows.len() >= 10,
+        "таблица подозрительно короткая: {}",
+        rows.len()
+    );
+
+    let mut flat = 0;
+    let mut decaying = 0;
+    for row in &rows {
+        let distance = f32_from_hex(&row[0]);
+        let expected = f32_from_hex(&row[1]);
+        let got = explosion::falloff(distance);
+        assert_eq!(
+            got.to_bits(),
+            expected.to_bits(),
+            "дистанция {distance}: порт {got}, оригинал {expected}"
+        );
+        if expected == 1.0 {
+            flat += 1;
+        } else {
+            decaying += 1;
+        }
+        // Отвергнутая гипотеза: затухание -- НЕ обратный квадрат. Проверяем это на самом
+        // оригинале, а не на порте: если бы оригинал считал квадрат, тут бы совпало.
+        if distance > 1.0 {
+            let inverse_square = 1.0 / (distance * distance);
+            assert_ne!(
+                expected, inverse_square,
+                "дистанция {distance}: оригинал совпал с обратным КВАДРАТОМ -- \
+                 значит показатель прочитан неверно"
+            );
+        }
+    }
+    assert!(
+        flat > 0 && decaying > 0,
+        "сетка обязана покрыть обе ветки: плоская {flat}, затухающая {decaying}"
     );
 }

@@ -15,6 +15,7 @@ pub mod accuracy;
 pub mod cursor_manager;
 pub mod damage;
 pub mod death;
+pub mod explosion;
 pub mod facing;
 pub mod grenade;
 pub mod grid;
