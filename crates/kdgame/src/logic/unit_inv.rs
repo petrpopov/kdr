@@ -7,24 +7,47 @@
 //! [`super::table::Table`], whose whole contract (named columns, a header row) this file simply
 //! does not have.
 //!
-//! # Scope: 11 of the shipped 39 rows
+//! # Scope: 32 of the shipped 39 rows
 //!
 //! The file carries 39 non-blank rows (measured directly against the shipped file; see
 //! `tests/logic_movepoints.rs`'s own corpus gate) covering FOUR unrelated subsystems: movement
-//! (this module's own 11 keys, M5.5a's whole scope), ranged accuracy (`accuracy_*`), grenade
-//! throwing (`grenade_*`), and a handful of character-creation stat caps
-//! (`dexterity_max`/`strength+*_max`) nothing in this crate reads yet. [`UnitInv`] only types the
-//! 11 keys [`super::movepoints`] needs; every other row is still READ (so a malformed LINE
-//! anywhere in the file fails the whole load loudly, not just the rows this module happens to
-//! want) but not kept.
+//! (this module's first 11 keys, M5.5a's whole scope), ranged accuracy (`accuracy_*`, 15 keys),
+//! grenade throwing (`grenade_*` plus `explosion_damage_base`, 8 keys — M6's own addition, unblocking
+//! M6.3/M6.4/M6.6), and a handful of character-creation stat caps this crate does not model at all
+//! (`dexterity_max`, `strength+dexterity_max`, `strength+wisdom_max`, `strength+accuracy_max`,
+//! `accuracy+drive_max`) plus two flags (`blood`, `all_visible_when_moves_unlimited`) that are not
+//! combat math — those 7 stay unrecognized. [`UnitInv`] types 32 of the 39 keys; every other row is
+//! still READ (so a malformed LINE anywhere in the file fails the whole load loudly, not just the
+//! rows this module happens to want) but not kept.
+//!
+//! # `accuracy_*`/`grenade_*`/`explosion_damage_base`: proven raw, by exhaustive disassembly
+//!
+//! Unlike `turn_angle_for_1mp` (see below), none of the 21 combat-math keys added on top of the
+//! original 11 movement keys carry ANY transform in the original loader (`sub_531020`,
+//! `0x531020`–`0x53239F`). This is not a per-key spot check: `python3 tools/pe_disasm.py
+//! ~/.cache/kdr-recon/kdgame/bin/kdgame.exe 0x531020 0x532400` disassembles the WHOLE function, and
+//! grepping that output for `mulss|divss|addss|subss|cvtsi2ss|cvttss2si` returns exactly ONE hit in
+//! the entire function body — the `turn_angle_for_1mp` multiply at `0x5313bd`. Every other float
+//! store in the function (all 19 `f32` keys below) is a bare `call sub_41B580` (a
+//! `stringstream >> float` parser — confirmed from its own decompiled signature) immediately
+//! followed by `fstp`/`movss` straight to the field's storage `dword_...`, with no arithmetic
+//! between parse and store. `grenade_max_bounce` (the one `i32` among the 21) goes through
+//! `sub_4060B0` (`stringstream >> int`) and a bare `mov`, the same pattern
+//! `mps_for_pose_change`/`movepoints_for_use` already used. This also settles the type of the four
+//! keys that LOOK integer-valued in the file (`accuracy_fall_factor` = `1`, `grenade_throw_factor1`
+//! = `7`, `grenade_throw_factor3`/`grenade_throw_factor4` = `10`, `grenade_accuracy_factor` = `90`,
+//! `explosion_damage_base` = `70`): the original still runs them through the FLOAT parser and stores
+//! them as `f32`, so this port does too, rather than going by the file's own decimal-point-free
+//! spelling.
 //!
 //! # Unknown key handling: diagnostic, not silent, and not an error
 //!
 //! The original's own loader is a chain of `if (name == "dexterity_max") ... else if (name ==
 //! "strength+dexterity_max") ...` — a row whose name matches NONE of its branches is simply never
 //! written anywhere, with no log line, no error, nothing observable at all. This reader keeps that
-//! same "does not fail the load" behaviour for a row [`UnitInv`] does not (yet) need — an
-//! `accuracy_*`/`grenade_*`/`*_max` row is scope this module has not grown into, not a fault — but
+//! same "does not fail the load" behaviour for a row [`UnitInv`] does not (yet) need — the 5
+//! `*_max` stat caps and the `blood`/`all_visible_when_moves_unlimited` flags are scope this module
+//! has not grown into (character creation and gore toggles, not combat math), not a fault — but
 //! does NOT throw it away as silently as the original does: every unrecognized name is collected
 //! into [`UnitInvLoad::unrecognized`] instead, matching this crate's general "diagnose, don't drop"
 //! convention ([`super::inventory::Instantiated::unresolved`],
@@ -58,10 +81,10 @@ use crate::shell::Assets;
 /// the module doc).
 pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";
 
-/// The 11 `Scripts/pol/unit_inv.txt` rows [`super::movepoints`] needs — see the module doc for why
-/// this is 11 of the shipped 39, and for the unknown/missing-key rules. Every field name matches
-/// the shipped `name` column verbatim (`hex_cost_factor1`, not a Rust-cased rename), so a reader
-/// cross-checking this struct against the file does not have to translate names.
+/// 32 of `Scripts/pol/unit_inv.txt`'s 39 rows — see the module doc for why this is 32 (not 39), and
+/// for the unknown/missing-key rules. Every field name matches the shipped `name` column verbatim
+/// (`hex_cost_factor1`, not a Rust-cased rename), so a reader cross-checking this struct against the
+/// file does not have to translate names.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitInv {
     pub hex_cost_factor1: f32,
@@ -77,6 +100,67 @@ pub struct UnitInv {
     pub mps_for_turn_strength_factor: f32,
     pub mps_for_turn_weight_factor: f32,
     pub movepoints_for_use: i32,
+
+    // -- Ranged accuracy constants (M6.3/M6.4) -- the shipped file's own comment column spells the
+    // formula this whole group feeds (`Scripts/pol/unit_inv.txt` row 16): `accuracy =
+    // ACF * (AUF * unit_accuracy - AAF * fall_off * (dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)`.
+    // Every field here is proven raw (`sub_41B580` float-parse, bare `movss` store, no arithmetic in
+    // between) by the module doc's exhaustive `mulss|divss|addss|subss` grep over the whole loader.
+    pub accuracy_common_factor: f32,
+    pub accuracy_unit_factor: f32,
+    pub accuracy_ammo_factor: f32,
+    pub accuracy_distance_factor: f32,
+    pub accuracy_distance_power: f32,
+    pub accuracy_weapon_value: f32,
+    pub accuracy_weapon_factor: f32,
+    /// `accuracy = accuracy + accuracy * accuracy_sit_factor` (shipped comment) — the sitting/crouch
+    /// accuracy bonus.
+    pub accuracy_sit_factor: f32,
+    /// `accuracy = accuracy / snapshot_accuracy_factor` (shipped comment) — divisor, not multiplier;
+    /// the field itself is stored raw (see the module doc's disassembly proof), the division belongs
+    /// to whichever M6.4 caller applies the formula.
+    pub snapshot_accuracy_factor: f32,
+    /// `accuracy = accuracy / autoshot_accuracy_factor` (shipped comment), mirroring
+    /// [`Self::snapshot_accuracy_factor`].
+    pub autoshot_accuracy_factor: f32,
+    /// `accuracy = accuracy - accuracy_fall_factor * dist` (shipped comment). The file spells this
+    /// row's value as a decimal-point-free `1`, but the original's loader still runs it through the
+    /// FLOAT parser and stores it as `f32` — see the module doc's disassembly proof.
+    pub accuracy_fall_factor: f32,
+    pub accuracy_min_scatter: f32,
+    pub accuracy_max_scatter: f32,
+
+    // -- Grenade throwing constants (M6.6) -- `grenade_throw_factor1..4` feed the shipped comment's
+    // own formula (row 28): `r = (GTF1 - GTF2*(dexterity-GTF3))*dist/GTF4`. Like the accuracy group,
+    // every field here (including the four that look integer-valued in the file) is proven raw by
+    // the same exhaustive disassembly grep; see the module doc.
+    /// Integer in BOTH the file (`1`) and the original's own storage — the ONE key in this group
+    /// parsed with `sub_4060B0` (`stringstream >> int`, bare `mov` store) rather than the float
+    /// parser every other key in this struct (besides the other `i32` movement fields above) uses.
+    pub grenade_max_bounce: i32,
+    /// File spells this `7` (no decimal point), but the original loader parses it as `f32` anyway —
+    /// see the module doc's disassembly proof.
+    pub grenade_throw_factor1: f32,
+    pub grenade_throw_factor2: f32,
+    /// File spells this `10` (no decimal point), but the original loader parses it as `f32` anyway —
+    /// see the module doc's disassembly proof.
+    pub grenade_throw_factor3: f32,
+    /// File spells this `10` (no decimal point), but the original loader parses it as `f32` anyway —
+    /// see the module doc's disassembly proof.
+    pub grenade_throw_factor4: f32,
+    /// `accuracy = grenade_accuracy_factor / dist` (shipped comment). File spells this `90` (no
+    /// decimal point), but the original loader parses it as `f32` anyway — see the module doc's
+    /// disassembly proof.
+    pub grenade_accuracy_factor: f32,
+    /// `max_throw_distance = strength / grenade_distance_factor` (shipped comment).
+    pub grenade_distance_factor: f32,
+
+    /// Explosion base damage constant. File spells this `70` (no decimal point), but the original
+    /// loader parses it as `f32` anyway — see the module doc's disassembly proof. (`sub_531020` also
+    /// reads a sibling `explosion_damage_factor` key at `0x70FC44` that this file never ships a row
+    /// for — out of this struct's scope, since [`UnitInvLoad::unrecognized`] only ever lists names
+    /// this reader actually SAW in the file, and that name never appears in the shipped 39 rows.)
+    pub explosion_damage_base: f32,
 }
 
 impl UnitInv {
@@ -91,15 +175,15 @@ impl UnitInv {
     }
 }
 
-/// What [`load`] returns: the 11 typed fields, plus every row name this reader saw but does not
+/// What [`load`] returns: the 32 typed fields, plus every row name this reader saw but does not
 /// currently type — see the module doc's "unknown key handling" section for why this is a
 /// diagnostic, not silently dropped and not an error.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitInvLoad {
     pub inv: UnitInv,
-    /// Row names outside [`UnitInv`]'s own 11 fields, in file order. Non-empty on the real shipped
-    /// file today (28 rows: `accuracy_*`, `grenade_*`, the `*_max` stat caps — see
-    /// `tests/logic_movepoints.rs`'s own corpus gate for the exact count) — an EMPTY list here
+    /// Row names outside [`UnitInv`]'s own 32 fields, in file order. Non-empty on the real shipped
+    /// file today (7 rows: the 5 `*_max` stat caps plus `blood`/`all_visible_when_moves_unlimited` —
+    /// see `tests/logic_movepoints.rs`'s own corpus gate for the exact list) — an EMPTY list here
     /// would mean the file shrank to exactly this module's own scope, not that something broke.
     pub unrecognized: Vec<String>,
 }
@@ -116,7 +200,7 @@ pub enum UnitInvError {
         line: usize,
         text: String,
     },
-    /// One of [`UnitInv`]'s 11 required keys never appeared in the file at all — see the module
+    /// One of [`UnitInv`]'s 32 required keys never appeared in the file at all — see the module
     /// doc for why this is a hard error rather than a fabricated default.
     MissingKey {
         key: &'static str,
@@ -208,6 +292,27 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut mps_for_turn_strength_factor = None;
     let mut mps_for_turn_weight_factor = None;
     let mut movepoints_for_use = None;
+    let mut accuracy_common_factor = None;
+    let mut accuracy_unit_factor = None;
+    let mut accuracy_ammo_factor = None;
+    let mut accuracy_distance_factor = None;
+    let mut accuracy_distance_power = None;
+    let mut accuracy_weapon_value = None;
+    let mut accuracy_weapon_factor = None;
+    let mut accuracy_sit_factor = None;
+    let mut snapshot_accuracy_factor = None;
+    let mut autoshot_accuracy_factor = None;
+    let mut accuracy_fall_factor = None;
+    let mut accuracy_min_scatter = None;
+    let mut accuracy_max_scatter = None;
+    let mut grenade_max_bounce = None;
+    let mut grenade_throw_factor1 = None;
+    let mut grenade_throw_factor2 = None;
+    let mut grenade_throw_factor3 = None;
+    let mut grenade_throw_factor4 = None;
+    let mut grenade_accuracy_factor = None;
+    let mut grenade_distance_factor = None;
+    let mut explosion_damage_base = None;
     let mut unrecognized = Vec::new();
 
     for (name, value) in rows {
@@ -239,6 +344,69 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "movepoints_for_use" => {
                 movepoints_for_use = Some(integer("movepoints_for_use", value)?)
             }
+            "accuracy_common_factor" => {
+                accuracy_common_factor = Some(number("accuracy_common_factor", value)?);
+            }
+            "accuracy_unit_factor" => {
+                accuracy_unit_factor = Some(number("accuracy_unit_factor", value)?);
+            }
+            "accuracy_ammo_factor" => {
+                accuracy_ammo_factor = Some(number("accuracy_ammo_factor", value)?);
+            }
+            "accuracy_distance_factor" => {
+                accuracy_distance_factor = Some(number("accuracy_distance_factor", value)?);
+            }
+            "accuracy_distance_power" => {
+                accuracy_distance_power = Some(number("accuracy_distance_power", value)?);
+            }
+            "accuracy_weapon_value" => {
+                accuracy_weapon_value = Some(number("accuracy_weapon_value", value)?);
+            }
+            "accuracy_weapon_factor" => {
+                accuracy_weapon_factor = Some(number("accuracy_weapon_factor", value)?);
+            }
+            "accuracy_sit_factor" => {
+                accuracy_sit_factor = Some(number("accuracy_sit_factor", value)?);
+            }
+            "snapshot_accuracy_factor" => {
+                snapshot_accuracy_factor = Some(number("snapshot_accuracy_factor", value)?);
+            }
+            "autoshot_accuracy_factor" => {
+                autoshot_accuracy_factor = Some(number("autoshot_accuracy_factor", value)?);
+            }
+            "accuracy_fall_factor" => {
+                accuracy_fall_factor = Some(number("accuracy_fall_factor", value)?);
+            }
+            "accuracy_min_scatter" => {
+                accuracy_min_scatter = Some(number("accuracy_min_scatter", value)?);
+            }
+            "accuracy_max_scatter" => {
+                accuracy_max_scatter = Some(number("accuracy_max_scatter", value)?);
+            }
+            "grenade_max_bounce" => {
+                grenade_max_bounce = Some(integer("grenade_max_bounce", value)?);
+            }
+            "grenade_throw_factor1" => {
+                grenade_throw_factor1 = Some(number("grenade_throw_factor1", value)?);
+            }
+            "grenade_throw_factor2" => {
+                grenade_throw_factor2 = Some(number("grenade_throw_factor2", value)?);
+            }
+            "grenade_throw_factor3" => {
+                grenade_throw_factor3 = Some(number("grenade_throw_factor3", value)?);
+            }
+            "grenade_throw_factor4" => {
+                grenade_throw_factor4 = Some(number("grenade_throw_factor4", value)?);
+            }
+            "grenade_accuracy_factor" => {
+                grenade_accuracy_factor = Some(number("grenade_accuracy_factor", value)?);
+            }
+            "grenade_distance_factor" => {
+                grenade_distance_factor = Some(number("grenade_distance_factor", value)?);
+            }
+            "explosion_damage_base" => {
+                explosion_damage_base = Some(number("explosion_damage_base", value)?);
+            }
             _ => unrecognized.push(name.clone()),
         }
     }
@@ -261,6 +429,27 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "mps_for_turn_weight_factor",
         )?,
         movepoints_for_use: require(movepoints_for_use, "movepoints_for_use")?,
+        accuracy_common_factor: require(accuracy_common_factor, "accuracy_common_factor")?,
+        accuracy_unit_factor: require(accuracy_unit_factor, "accuracy_unit_factor")?,
+        accuracy_ammo_factor: require(accuracy_ammo_factor, "accuracy_ammo_factor")?,
+        accuracy_distance_factor: require(accuracy_distance_factor, "accuracy_distance_factor")?,
+        accuracy_distance_power: require(accuracy_distance_power, "accuracy_distance_power")?,
+        accuracy_weapon_value: require(accuracy_weapon_value, "accuracy_weapon_value")?,
+        accuracy_weapon_factor: require(accuracy_weapon_factor, "accuracy_weapon_factor")?,
+        accuracy_sit_factor: require(accuracy_sit_factor, "accuracy_sit_factor")?,
+        snapshot_accuracy_factor: require(snapshot_accuracy_factor, "snapshot_accuracy_factor")?,
+        autoshot_accuracy_factor: require(autoshot_accuracy_factor, "autoshot_accuracy_factor")?,
+        accuracy_fall_factor: require(accuracy_fall_factor, "accuracy_fall_factor")?,
+        accuracy_min_scatter: require(accuracy_min_scatter, "accuracy_min_scatter")?,
+        accuracy_max_scatter: require(accuracy_max_scatter, "accuracy_max_scatter")?,
+        grenade_max_bounce: require(grenade_max_bounce, "grenade_max_bounce")?,
+        grenade_throw_factor1: require(grenade_throw_factor1, "grenade_throw_factor1")?,
+        grenade_throw_factor2: require(grenade_throw_factor2, "grenade_throw_factor2")?,
+        grenade_throw_factor3: require(grenade_throw_factor3, "grenade_throw_factor3")?,
+        grenade_throw_factor4: require(grenade_throw_factor4, "grenade_throw_factor4")?,
+        grenade_accuracy_factor: require(grenade_accuracy_factor, "grenade_accuracy_factor")?,
+        grenade_distance_factor: require(grenade_distance_factor, "grenade_distance_factor")?,
+        explosion_damage_base: require(explosion_damage_base, "explosion_damage_base")?,
     };
     Ok(UnitInvLoad { inv, unrecognized })
 }
@@ -287,12 +476,18 @@ fn integer(key: &'static str, value: &str) -> Result<i32, UnitInvError> {
 mod tests {
     use super::*;
 
-    /// The shipped 11 movement rows, in file order, with a handful of the other-subsystem rows
-    /// mixed in around them (matching the real file's own interleaving) plus the file's own
-    /// trailing blank line — a synthetic fixture rather than the real file, so this test does not
-    /// need disk access.
+    /// The real shipped file's own 39 non-blank rows, in the real file's own order and with the
+    /// real file's own values (measured directly against
+    /// `Scripts/pol/unit_inv.txt`), plus the file's own trailing blank line — a synthetic fixture
+    /// (not the real file, so this test does not need disk access) but byte-for-byte the same
+    /// `name\tvalue` pairs the shipped file carries, so this doubles as this module's own record of
+    /// the full 39-row shape.
     const FIXTURE: &str = "\
 dexterity_max\t100\tcomment\r\n\
+strength+dexterity_max\t190\tcomment\r\n\
+strength+wisdom_max\t220\tcomment\r\n\
+strength+accuracy_max\t190\tcomment\r\n\
+accuracy+drive_max\t250\tcomment\r\n\
 turn_angle_for_1mp\t90.0\tcomment\r\n\
 mps_for_pose_change\t7\tcomment\r\n\
 hex_cost_factor1\t10.0\r\n\
@@ -304,7 +499,29 @@ max_weight_factor\t2.5\tcomment\r\n\
 mps_for_turn_strength_factor\t1.5\tcomment\r\n\
 mps_for_turn_weight_factor\t1.1\r\n\
 accuracy_distance_factor\t1.0\tcomment\r\n\
+accuracy_common_factor\t1.0\r\n\
+accuracy_unit_factor\t1.2\r\n\
+accuracy_ammo_factor\t1.0\r\n\
+accuracy_distance_power\t1.1\r\n\
+accuracy_weapon_value\t1.01\r\n\
+accuracy_weapon_factor\t100.0\r\n\
+accuracy_sit_factor\t0.25\tcomment\r\n\
+snapshot_accuracy_factor\t2.0\tcomment\r\n\
+autoshot_accuracy_factor\t2.5\tcomment\r\n\
+accuracy_fall_factor\t1\tcomment\r\n\
+grenade_max_bounce\t1\tcomment\r\n\
+grenade_throw_factor1\t7\tcomment\r\n\
+grenade_throw_factor2\t0.07\r\n\
+grenade_throw_factor3\t10\r\n\
+grenade_throw_factor4\t10\r\n\
+grenade_accuracy_factor\t90\tcomment\r\n\
+grenade_distance_factor\t3.3\tcomment\r\n\
+accuracy_min_scatter\t0.3\r\n\
+accuracy_max_scatter\t0.6\r\n\
 movepoints_for_use\t3\r\n\
+explosion_damage_base\t70\r\n\
+blood\t1\r\n\
+all_visible_when_moves_unlimited\t1\r\n\
 \r\n";
 
     fn fixture_load() -> UnitInvLoad {
@@ -312,7 +529,7 @@ movepoints_for_use\t3\r\n\
     }
 
     #[test]
-    fn all_eleven_known_keys_read_the_documented_values() {
+    fn all_eleven_movement_keys_read_the_documented_values() {
         let load = fixture_load();
         assert_eq!(load.inv.hex_cost_factor1, 10.0);
         assert_eq!(load.inv.hex_cost_factor2, 1.2);
@@ -325,6 +542,36 @@ movepoints_for_use\t3\r\n\
         assert_eq!(load.inv.mps_for_turn_strength_factor, 1.5);
         assert_eq!(load.inv.mps_for_turn_weight_factor, 1.1);
         assert_eq!(load.inv.movepoints_for_use, 3);
+    }
+
+    /// The M6 addition: the 21 accuracy/grenade/explosion combat-math keys, proven raw (no
+    /// transform) by the module doc's exhaustive disassembly grep — see the module doc for the
+    /// evidence. `grenade_max_bounce` is the one `i32` here; every other key is `f32`, including the
+    /// four the shipped file spells without a decimal point.
+    #[test]
+    fn all_twenty_one_combat_math_keys_read_the_documented_values() {
+        let load = fixture_load();
+        assert_eq!(load.inv.accuracy_common_factor, 1.0);
+        assert_eq!(load.inv.accuracy_unit_factor, 1.2);
+        assert_eq!(load.inv.accuracy_ammo_factor, 1.0);
+        assert_eq!(load.inv.accuracy_distance_factor, 1.0);
+        assert_eq!(load.inv.accuracy_distance_power, 1.1);
+        assert_eq!(load.inv.accuracy_weapon_value, 1.01);
+        assert_eq!(load.inv.accuracy_weapon_factor, 100.0);
+        assert_eq!(load.inv.accuracy_sit_factor, 0.25);
+        assert_eq!(load.inv.snapshot_accuracy_factor, 2.0);
+        assert_eq!(load.inv.autoshot_accuracy_factor, 2.5);
+        assert_eq!(load.inv.accuracy_fall_factor, 1.0);
+        assert_eq!(load.inv.accuracy_min_scatter, 0.3);
+        assert_eq!(load.inv.accuracy_max_scatter, 0.6);
+        assert_eq!(load.inv.grenade_max_bounce, 1);
+        assert_eq!(load.inv.grenade_throw_factor1, 7.0);
+        assert_eq!(load.inv.grenade_throw_factor2, 0.07);
+        assert_eq!(load.inv.grenade_throw_factor3, 10.0);
+        assert_eq!(load.inv.grenade_throw_factor4, 10.0);
+        assert_eq!(load.inv.grenade_accuracy_factor, 90.0);
+        assert_eq!(load.inv.grenade_distance_factor, 3.3);
+        assert_eq!(load.inv.explosion_damage_base, 70.0);
     }
 
     #[test]
@@ -343,11 +590,19 @@ movepoints_for_use\t3\r\n\
     }
 
     #[test]
-    fn a_row_outside_the_known_eleven_is_diagnosed_not_dropped_silently() {
+    fn a_row_outside_the_known_thirty_two_is_diagnosed_not_dropped_silently() {
         let load = fixture_load();
         assert_eq!(
             load.unrecognized,
-            ["dexterity_max", "accuracy_distance_factor"]
+            [
+                "dexterity_max",
+                "strength+dexterity_max",
+                "strength+wisdom_max",
+                "strength+accuracy_max",
+                "accuracy+drive_max",
+                "blood",
+                "all_visible_when_moves_unlimited",
+            ]
         );
     }
 
@@ -391,7 +646,8 @@ movepoints_for_use\t3\r\n\
     #[test]
     fn blank_lines_including_a_trailing_one_are_not_rows() {
         let rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
-        // 13 data rows in the fixture above; the trailing blank line contributes nothing.
-        assert_eq!(rows.len(), 13);
+        // 39 data rows in the fixture above (the real shipped file's own full row count); the
+        // trailing blank line contributes nothing.
+        assert_eq!(rows.len(), 39);
     }
 }
