@@ -9,6 +9,13 @@
 //! level placing zero bodies, two bodies sharing a hex), not exact totals -- those are read off
 //! the printed output instead of hardcoded, since the shipped spawn tables are the source of
 //! truth, not a number typed into this file.
+//!
+//! `every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit` also carries the M6.1
+//! `PopulationPlacement::health` corpus gate (formerly its own `tests/logic_health.rs`), folded
+//! into this test's existing per-level `GameScene::load` + `scene.population_placements()` sweep
+//! rather than repeating a third independent full-corpus load -- `docs/05-process-speed.md` rule 3
+//! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
+//! measurement joins an existing sweep instead of adding one.
 
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
@@ -438,6 +445,29 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 /// It also pins that the population's facings genuinely SPREAD (more than a couple of distinct
 /// 30-degree buckets across a level), which is what caught the pre-M4.8 "read the raw cell as
 /// degrees" bug and would catch any future collapse to a constant.
+///
+/// # M6.1: also the `PopulationPlacement::health` corpus gate
+///
+/// This function additionally carries the health measurement the M6.1 task brief asked to be
+/// pinned before any code was written, riding the SAME per-level `GameScene::load` +
+/// `scene.population_placements()` sweep above rather than opening a third independent full-corpus
+/// load next to this file's own `rendered_population_matches_populate_across_every_shipped_level`
+/// (`docs/05-process-speed.md` rule 3: these full sweeps, not the exclusion list, are the real
+/// remaining lever on fast-gate time). It checks three things, per placement:
+///
+/// * a freshly placed body's health snapshot always starts full -- `Health::full`'s own contract
+///   (`current == max`), so a future loader change that starts a body partway spent (there is no
+///   save/load yet to justify one) is caught corpus-wide, not just on whichever level a
+///   hand-written test happens to touch;
+/// * `None` only ever means `Section::Traders` or an unresolved `sys_name`, mirroring
+///   `PopulationPlacement::sight`'s own doc exactly (same section match, same two tables) --
+///   `none_unresolved` must be zero, since every shipped People/Vehicles `sys_name` is expected to
+///   resolve against `people.txt`/`tech.txt`;
+/// * the exact corpus-wide split, pinned against the 2026-08-05 measurement (`cargo nextest run -p
+///   kdgame -E 'binary(logic_population)'`, all shipped levels with a `Scripts/Spawn` table,
+///   default `KDR_GAME_DIR`): `checked` (every placed body this loop already counts once, above)
+///   is `943`, of which `929` resolve a live HP pool and `14` are `Section::Traders`. Re-derive the
+///   same way rather than hand-editing these numbers if a shipped table or map roster ever changes.
 #[test]
 fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let base = game_dir();
@@ -463,6 +493,12 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let mut checked = 0usize;
     let mut buckets: BTreeSet<i32> = BTreeSet::new();
     let mut any_level = false;
+    // Health accumulators (M6.1) -- `checked` above already counts one per placement here, so it
+    // doubles as the health measurement's own "total placed bodies" without a second counter.
+    let (mut health_some, mut health_none_traders, mut health_none_unresolved) =
+        (0usize, 0usize, 0usize);
+    let mut min_max = i32::MAX;
+    let mut max_max = i32::MIN;
     for level in &levels {
         let scene = match GameScene::load(Rc::clone(&assets), level) {
             Ok(scene) => scene,
@@ -483,6 +519,27 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
             );
             checked += 1;
             buckets.insert((degrees / 30.0).round() as i32);
+
+            match placement.health {
+                Some(health) => {
+                    health_some += 1;
+                    assert_eq!(
+                        health.current, health.max,
+                        "{level}: a freshly placed body ({}) must start with current == max, got \
+                         {health:?}",
+                        placement.sys_name
+                    );
+                    min_max = min_max.min(health.max);
+                    max_max = max_max.max(health.max);
+                }
+                None => {
+                    if placement.section == Section::Traders {
+                        health_none_traders += 1;
+                    } else {
+                        health_none_unresolved += 1;
+                    }
+                }
+            }
         }
     }
     assert!(any_level, "expected at least one shipped level to load");
@@ -496,5 +553,31 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
         "the shipped population's facings must actually spread around the dial, got {} distinct \
          buckets -- a collapse to one or two means the conversion stopped reading the hour",
         buckets.len()
+    );
+
+    assert_eq!(
+        health_none_unresolved, 0,
+        "every shipped People/Vehicles sys_name is expected to resolve against \
+         people.txt/tech.txt -- a nonzero count here means a placed body's species is missing \
+         from the table, not a trader"
+    );
+    eprintln!(
+        "health over {} shipped maps: {health_some} of {checked} placed bodies get a live HP \
+         pool ({health_none_traders} None for Section::Traders, {health_none_unresolved} None \
+         for an unresolved sys_name); max HP ranges {min_max}..={max_max} across the resolved \
+         bodies",
+        levels.len()
+    );
+    assert_eq!(
+        checked, 943,
+        "total placed bodies across the shipped corpus"
+    );
+    assert_eq!(
+        health_some, 929,
+        "placed bodies that resolve a live HP pool"
+    );
+    assert_eq!(
+        health_none_traders, 14,
+        "placed Section::Traders bodies (never have HP)"
     );
 }
