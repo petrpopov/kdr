@@ -45,8 +45,37 @@
 //! exactly four zone columns, but which code selects which column was never recovered -- so this
 //! module names its zones after the columns and leaves the numeric correspondence to whoever wires
 //! the original's own zone codes. Self-consistent as long as the caller picks the zone by meaning.
+//!
+//! # What `explosion_damage_base` really is: the threshold that tears a body apart
+//!
+//! It is NOT the damage an explosion deals. `sub_584D60` sums what all three damage slots actually
+//! took off the body and then runs one comparison, disassembled at `0x584E74..0x584E9B`:
+//!
+//! ```text
+//! total >= total * explosion_damage_factor + explosion_damage_base   ->   entity |= 0x200000
+//! ```
+//!
+//! `explosion_damage_base` is the `unit_inv.txt` key (global `0x703F54`, shipped `70`, and `70.0f`
+//! is also its compiled-in `.data` default). `explosion_damage_factor` is a SECOND key at global
+//! `0x70FC44` that the shipped file **never has a row for**; the global lives in `.bss`, so it is
+//! zero at runtime and the rule reduces to a flat `total >= 70` ([`EXPLOSION_DAMAGE_FACTOR`]).
+//!
+//! And `0x200000` is exactly the bit [`super::death::corpse_fate`] branches on. So the two halves
+//! join up: **a body that loses 70 or more points in ONE damage event is blown apart** -- when it
+//! then dies, `sub_546430` unregisters it from the scene instead of leaving a corpse, so there is no
+//! body and no loot on the ground. That closes what the death path recorded as UNRESOLVED ("what
+//! selects the bit"). [`tears_the_body_apart`] is the comparison.
+//!
+//! # The hit reaction, and what state `3` is one of
+//!
+//! Straight after the same comparison, a body that is still alive gets a state pushed at
+//! `info->vtable[6]`: `cmp total, 40 / mov ecx, 4 / cmov g, 7`, so **over 40** points plays `7` and
+//! anything less plays `4` ([`hit_reaction`]). Death pushes `3` through the same slot
+//! (`sub_582180`), which is how we know `3` belongs to this family of state codes rather than being
+//! a flag -- what each code renders is still unread.
 
 use super::items::{ArmorInfo, DamageType};
+use super::unit_inv::UnitInv;
 
 /// Where a shot landed. Named after `armors.txt`'s own four columns rather than the original's
 /// numeric zone codes -- see the module doc's last paragraph for why the numbering is not claimed.
@@ -177,6 +206,75 @@ pub fn route(amount: f32, damage_type: DamageType, resistances: Resistances) -> 
         },
         DamageType::None | DamageType::Unknown => DamageOutcome::Nothing,
     }
+}
+
+/// `explosion_damage_factor`, the second term of the tear-apart rule (module doc).
+///
+/// Zero, and not a guess: the key exists in `sub_531020`'s reader chain and writes global
+/// `0x70FC44`, but `Scripts/pol/unit_inv.txt` ships no row for it, the global sits in `.bss` (so the
+/// image has no initialiser to read), and `sub_584D60` is its only other toucher. Nothing can put
+/// anything else there. It is a named constant rather than an inlined `0.0` so that the rule below
+/// still reads as the original's two-term comparison.
+pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
+
+/// The state `info->vtable[6]` is pushed after a body takes damage and survives.
+///
+/// The numbers are the original's own; what each one renders was not read. [`super::death`]'s
+/// `CorpseState` is `3` through the same slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitReaction {
+    /// `4` -- up to and including 40 points.
+    Light,
+    /// `7` -- more than 40 points.
+    Heavy,
+}
+
+impl HitReaction {
+    /// The number the original pushes.
+    #[must_use]
+    pub const fn code(self) -> i32 {
+        match self {
+            HitReaction::Light => 4,
+            HitReaction::Heavy => 7,
+        }
+    }
+}
+
+/// `cmp total, 40 / cmovg`: strictly MORE than 40 points is the heavy reaction (module doc).
+#[must_use]
+pub const fn hit_reaction(total_damage: i32) -> HitReaction {
+    if total_damage > 40 {
+        HitReaction::Heavy
+    } else {
+        HitReaction::Light
+    }
+}
+
+/// Whether one damage event blows the body apart, setting `0x200000` -- the general two-term rule,
+/// `total >= total * factor + base` (module doc).
+///
+/// Both terms are taken explicitly because only ONE of them is ever supplied by data: see
+/// [`tears_the_body_apart`], which is the call a caller normally wants.
+#[must_use]
+pub fn tears_the_body_apart_with(total_damage: i32, base: f32, factor: f32) -> bool {
+    // `cvtdq2ps` first, then one `mulss` and one `addss`, then `comiss` -- all single precision,
+    // reproduced in the same order and width.
+    let total = total_damage as f32;
+    total >= total * factor + base
+}
+
+/// Whether one damage event blows the body apart, at the shipped constants: `total >= 70`.
+///
+/// Reads `explosion_damage_base` off the table and pairs it with [`EXPLOSION_DAMAGE_FACTOR`], which
+/// no table can override. When this answers `true` the body carries [`super::death::VANISH_BIT`],
+/// and dying with that bit set leaves no corpse and drops nothing.
+#[must_use]
+pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
+    tears_the_body_apart_with(
+        total_damage,
+        inv.explosion_damage_base,
+        EXPLOSION_DAMAGE_FACTOR,
+    )
 }
 
 #[cfg(test)]
@@ -342,5 +440,100 @@ mod tests {
         let r = Resistances::default();
         assert_eq!(route(100.0, DamageType::None, r), DamageOutcome::Nothing);
         assert_eq!(route(100.0, DamageType::Unknown, r), DamageOutcome::Nothing);
+    }
+
+    /// The shipped constants, matching `unit_inv.rs`'s own value for `explosion_damage_base` (the
+    /// file is pinned by the real-data gate in `tests/logic_movepoints.rs`). Only the one field
+    /// matters here; the rest are the shipped numbers so nothing reads as arbitrary.
+    fn shipped() -> UnitInv {
+        UnitInv {
+            hex_cost_factor1: 10.0,
+            hex_cost_factor2: 1.2,
+            hex_cost_factor3: 100.0,
+            hex_cost_run_factor: 1.31,
+            hex_cost_crouch_factor: 2.0,
+            turn_angle_for_1mp: 90.0,
+            mps_for_pose_change: 7,
+            max_weight_factor: 2.5,
+            mps_for_turn_strength_factor: 1.5,
+            mps_for_turn_weight_factor: 1.1,
+            movepoints_for_use: 3,
+            accuracy_common_factor: 1.0,
+            accuracy_unit_factor: 1.2,
+            accuracy_ammo_factor: 1.0,
+            accuracy_distance_factor: 1.0,
+            accuracy_distance_power: 1.1,
+            accuracy_weapon_value: 1.01,
+            accuracy_weapon_factor: 100.0,
+            accuracy_sit_factor: 0.25,
+            snapshot_accuracy_factor: 2.0,
+            autoshot_accuracy_factor: 2.5,
+            accuracy_fall_factor: 1.0,
+            accuracy_min_scatter: 0.3,
+            accuracy_max_scatter: 0.6,
+            grenade_max_bounce: 1,
+            grenade_throw_factor1: 7.0,
+            grenade_throw_factor2: 0.07,
+            grenade_throw_factor3: 10.0,
+            grenade_throw_factor4: 10.0,
+            grenade_accuracy_factor: 90.0,
+            grenade_distance_factor: 3.3,
+            explosion_damage_base: 70.0,
+        }
+    }
+
+    /// The unshipped second term is zero, so the whole rule is a flat `total >= 70`. Pinned as a
+    /// value, because the whole reading of `explosion_damage_base` rests on it.
+    #[test]
+    fn the_unshipped_factor_is_zero() {
+        assert_eq!(EXPLOSION_DAMAGE_FACTOR, 0.0);
+    }
+
+    /// The threshold at the shipped constants, on both sides and exactly on it -- the comparison is
+    /// `>=`, so 70 itself tears the body apart.
+    #[test]
+    fn seventy_points_in_one_event_tears_the_body_apart() {
+        let inv = shipped();
+        assert!(!tears_the_body_apart(69, &inv));
+        assert!(tears_the_body_apart(70, &inv));
+        assert!(tears_the_body_apart(200, &inv));
+        assert!(!tears_the_body_apart(0, &inv));
+    }
+
+    /// Damage that HEALS (the over-100 resistance case above) is a negative total, and a negative
+    /// total is nowhere near the threshold.
+    #[test]
+    fn a_healing_event_never_tears_the_body_apart() {
+        let inv = shipped();
+        assert!(!tears_the_body_apart(-90, &inv));
+    }
+
+    /// The general two-term rule, exercised with a factor the shipped data cannot supply: at
+    /// `factor = 0.5` the threshold doubles, because `total >= total/2 + base` is `total >= 2*base`.
+    #[test]
+    fn a_nonzero_factor_moves_the_threshold() {
+        assert!(!tears_the_body_apart_with(139, 70.0, 0.5));
+        assert!(tears_the_body_apart_with(140, 70.0, 0.5));
+        // A factor at or above one makes the rule unsatisfiable for positive damage -- the original
+        // has no guard against that either.
+        assert!(!tears_the_body_apart_with(1_000_000, 70.0, 1.0));
+    }
+
+    /// The reaction split, on both sides of the `cmovg` and exactly on it: 40 is still light.
+    #[test]
+    fn over_forty_points_plays_the_heavy_reaction() {
+        assert_eq!(hit_reaction(1), HitReaction::Light);
+        assert_eq!(hit_reaction(40), HitReaction::Light);
+        assert_eq!(hit_reaction(41), HitReaction::Heavy);
+        assert_eq!(hit_reaction(1000), HitReaction::Heavy);
+    }
+
+    /// The codes the original pushes, and the fact that they differ from death's own `3`.
+    #[test]
+    fn the_reaction_codes_are_the_originals() {
+        assert_eq!(HitReaction::Light.code(), 4);
+        assert_eq!(HitReaction::Heavy.code(), 7);
+        assert_ne!(HitReaction::Light.code(), 3);
+        assert_ne!(HitReaction::Heavy.code(), 3);
     }
 }

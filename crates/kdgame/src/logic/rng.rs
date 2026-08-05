@@ -211,6 +211,28 @@ mod tests {
         assert_eq!((MODULUS - 2) - first_one + 1, 62);
     }
 
+    /// One concrete draw, worked out from the recurrence rather than recorded from this code: from
+    /// seed `1` the state advances to `48271 * 1 mod (2^31 - 1)` = `48271`, and `sub_510BE0`
+    /// subtracts ONE before scaling. Pins the `- 1` -- mutation testing found nothing else did, and
+    /// `+ 1` or a dropped subtraction shifts every draw in the game by one step of the scale.
+    #[test]
+    fn the_first_draw_from_seed_one_is_the_state_minus_one_scaled() {
+        let mut rng = Lehmer::new(1);
+        assert_eq!(rng.next_f32(), 48_270.0 * REAL_SCALE);
+        // The neighbours a mutated subtraction would produce, spelled out so the failure message
+        // says which way it went.
+        assert_ne!(48_270.0 * REAL_SCALE, 48_272.0 * REAL_SCALE);
+        assert_ne!(48_270.0 * REAL_SCALE, 48_271.0 * REAL_SCALE);
+    }
+
+    /// The other end of the same `- 1`: a state of `1` draws exactly zero. Reached from the seed
+    /// `48271^-1 mod (2^31 - 1)`, computed outside this code.
+    #[test]
+    fn the_state_that_lands_on_one_draws_exactly_zero() {
+        let mut rng = Lehmer::new(1_899_818_559);
+        assert_eq!(rng.next_f32(), 0.0);
+    }
+
     #[test]
     fn next_f32_stays_in_zero_one() {
         let mut rng = Lehmer::new(12345);

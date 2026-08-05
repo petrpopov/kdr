@@ -121,9 +121,18 @@
 //! forwards `flag || (global & 2)` to the scene node's `vtable[76]` -- and then branches on bit
 //! `0x200000` of the ENTITY: set means `sub_546430` (which unregisters the object and writes `-1`
 //! over its scene id, i.e. it leaves the world), clear means `storage->vtable[6](3)` whose float
-//! result is discarded. [`corpse_fate`] is that branch and nothing more. What selects the bit, and
-//! what state `3` means, are both still UNRESOLVED; neither has a representation here to be wrong
-//! about.
+//! result is discarded. [`corpse_fate`] is that branch and nothing more.
+//!
+//! **What sets the bit is now known**, and it is the damage pipeline:
+//! [`super::damage::tears_the_body_apart`]. `sub_584D60` sums the points one damage event actually
+//! took off the body and sets `0x200000` when that total reaches `explosion_damage_base`, i.e. `70`
+//! at the shipped constants. So the bit means "blown apart", and a body that loses 70 or more in one
+//! hit leaves neither a corpse nor anything on the ground. See `damage`'s module doc for the
+//! disassembly.
+//!
+//! What state `3` RENDERS is still unread, but it is no longer a mystery number: the same
+//! `vtable[6]` takes `4` and `7` for the light and heavy hit reactions
+//! ([`super::damage::hit_reaction`]), so `3` is one of a family of state codes.
 //!
 //! Type masks are not modelled either. Every call in the death path passes `2047` (accept all), and
 //! the table mapping an item to its type bit was never recovered, so [`Inventory`] iterates groups
