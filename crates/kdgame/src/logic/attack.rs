@@ -22,6 +22,7 @@
 use super::accuracy::{self, FireMode, ShotInputs};
 use super::damage::{self, DamageOutcome, HitReaction, HitZone, Resistances};
 use super::health::Health;
+use super::hit_zone;
 use super::items::{ArmorInfo, WeaponInfo};
 use super::pick::BodyCandidate;
 use super::rng::Lehmer;
@@ -46,7 +47,6 @@ pub struct Shooter<'a> {
 pub struct Target<'a> {
     pub aim: Vec3,
     pub armor: Option<&'a ArmorInfo>,
-    pub zone: HitZone,
     pub from_rear: bool,
     pub resistances: Resistances,
     /// Cloned by value; the modified pool is returned in `ShotResolved::health_after`.
@@ -77,6 +77,9 @@ pub struct ShotResolved {
     /// the original never drew one at all -- [`hits`]'s own doc.
     pub roll: Option<f32>,
     pub hit: bool,
+    /// Where the shot landed -- rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a
+    /// miss, because the original only reaches its zone roll once a hit is established.
+    pub zone: Option<HitZone>,
     /// `None` on a miss.
     pub outcome: Option<DamageOutcome>,
     /// The target's HP pool after the shot. On a miss this equals the input pool.
@@ -122,10 +125,9 @@ pub fn hit_probability(accuracy_percent: i32) -> f32 {
 /// `[0, 100]`, which the emulator oracle checks), and if one ever did it would simply never hit:
 /// `p` is then negative and every roll is `>= 0.0`.
 ///
-/// ⚠️ **This fixes only the first draw of a shot.** A LANDED shot spends a second one on the hit
-/// zone ([`super::hit_zone::roll_zone`], `sub_584AF0`), and [`resolve_shot`] does not make it --
-/// it takes the zone from its caller. So the generator stream still parts company with the
-/// original's from the first hit onward; closing that means wiring `hit_zone` into the shot.
+/// A LANDED shot then spends a SECOND draw on the hit zone (`sub_584AF0`); [`resolve_shot`] makes
+/// it, so the two-draw-per-hit / one-draw-per-miss shape of the original's generator stream is
+/// reproduced as a whole.
 ///
 /// Split out of [`resolve_shot`] so this one decision can be tested at its exact boundaries without
 /// driving the accuracy formula to a chosen value -- which its cone gate makes impossible for
@@ -207,6 +209,7 @@ pub fn resolve_shot(
             accuracy_percent,
             roll,
             hit: false,
+            zone: None,
             outcome: None,
             health_after: target.health,
             reaction: None,
@@ -215,6 +218,11 @@ pub fn resolve_shot(
     }
 
     // Step 7: hit.
+    // 7a-: WHERE it landed. The zone is a second, independent draw (`sub_584AF0`) and it happens
+    // only once a hit is established -- so a miss must never consume it, or the generator parts
+    // company with the original's from the next shot on.
+    let zone = hit_zone::roll_zone(rng);
+
     // 7a: base damage. The weapon's `additional_damage` / `additional_damage_type` are NOT applied
     // here -- how the original combines two damage components is unrecovered by recon, and
     // summing them "by meaning" would invent a number the original never produces.
@@ -224,7 +232,7 @@ pub fn resolve_shot(
     let after_armour = damage::amount_after_armour_and_range(
         base,
         target.armor,
-        target.zone,
+        zone,
         target.from_rear,
         distance,
         damage_falloff,
@@ -270,6 +278,7 @@ pub fn resolve_shot(
         accuracy_percent,
         roll,
         hit: true,
+        zone: Some(zone),
         outcome: Some(outcome),
         health_after,
         reaction,

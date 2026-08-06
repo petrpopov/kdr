@@ -5,7 +5,7 @@ use kdgame::logic::accuracy::FireMode;
 use kdgame::logic::attack::{
     hit_probability, hits, lands, resolve_shot, Shooter, ShotRejected, Target,
 };
-use kdgame::logic::damage::{HitZone, Resistances};
+use kdgame::logic::damage::Resistances;
 use kdgame::logic::health::Health;
 use kdgame::logic::items::{DamageType, ItemCommon, WeaponInfo};
 use kdgame::logic::pick::BodyCandidate;
@@ -118,7 +118,6 @@ fn mode_unavailable_does_not_advance_rng() {
     let target = Target {
         aim: Vec3::new(10.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
@@ -160,7 +159,6 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
     let target = Target {
         aim: Vec3::new(5.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
@@ -222,7 +220,6 @@ fn blocked_line_of_fire_spends_no_mp() {
     let target = Target {
         aim: Vec3::new(10.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
@@ -268,7 +265,6 @@ fn a_hit_removes_exact_damage_without_armour() {
     let target = Target {
         aim: Vec3::new(1.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: health_before,
@@ -311,7 +307,6 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
     let target_lethal = Target {
         aim: Vec3::new(1.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: Health {
@@ -489,7 +484,6 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     let target = Target {
         aim: Vec3::new(100.0, 0.0, 0.0),
         armor: None,
-        zone: HitZone::Body,
         from_rear: false,
         resistances: Resistances::default(),
         health: health_before,

@@ -9,7 +9,7 @@ use glam::Vec3;
 use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
 use kdgame::logic::attack::{self, Shooter, Target};
 use kdgame::logic::blast::{self, BlastHit, BlastTarget};
-use kdgame::logic::damage::{HitZone, Resistances};
+use kdgame::logic::damage::Resistances;
 use kdgame::logic::explosion::Blast;
 use kdgame::logic::grenade;
 use kdgame::logic::health::Health;
@@ -89,7 +89,6 @@ fn main() {
                 let target = Target {
                     aim: Vec3::new(dist, 0.0, 0.0),
                     armor: None,
-                    zone: HitZone::Body,
                     from_rear: false,
                     resistances: Resistances::default(),
                     health,
