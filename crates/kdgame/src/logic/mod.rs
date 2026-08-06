@@ -12,6 +12,7 @@
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
 pub mod accuracy;
+pub mod attack;
 pub mod cursor_manager;
 pub mod damage;
 pub mod death;
