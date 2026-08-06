@@ -63,6 +63,12 @@ from unicorn.x86_const import (
     UC_X86_REG_ESP,
     UC_X86_REG_XMM0,
     UC_X86_REG_XMM1,
+    UC_X86_REG_XMM2,
+    UC_X86_REG_XMM3,
+    UC_X86_REG_XMM4,
+    UC_X86_REG_XMM5,
+    UC_X86_REG_XMM6,
+    UC_X86_REG_XMM7,
 )
 
 DEFAULT_BINARY = Path.home() / ".cache/kdr-recon/kdgame/bin/kdgame.exe"
@@ -88,7 +94,16 @@ _GP_REGS = {
     "esp": UC_X86_REG_ESP,
 }
 
-_XMM_REGS = {"xmm0": UC_X86_REG_XMM0, "xmm1": UC_X86_REG_XMM1}
+_XMM_REGS = {
+    "xmm0": UC_X86_REG_XMM0,
+    "xmm1": UC_X86_REG_XMM1,
+    "xmm2": UC_X86_REG_XMM2,
+    "xmm3": UC_X86_REG_XMM3,
+    "xmm4": UC_X86_REG_XMM4,
+    "xmm5": UC_X86_REG_XMM5,
+    "xmm6": UC_X86_REG_XMM6,
+    "xmm7": UC_X86_REG_XMM7,
+}
 
 
 def _align_down(value: int, page: int = 0x1000) -> int:
@@ -241,6 +256,15 @@ class Emulator:
             int.from_bytes(struct.pack("<f", value) + raw[4:], "little"),
         )
 
+    def zero_xmm(self, name: str) -> None:
+        """Обнулить регистр ЦЕЛИКОМ.
+
+        Нужно, когда исполняется не функция целиком, а её середина: код мог получить нулевой
+        регистр от предшествующего `xorps`, оставшегося за границей исполняемого куска, и
+        пользуется им как константой нуля.
+        """
+        self.uc.reg_write(_XMM_REGS[name], 0)
+
     def read_stack(self, offset: int = 0) -> int:
         """Слово по `[esp + offset]` — то, что заглушка видит вместо аргументов вызова."""
         return struct.unpack("<I", self.uc.mem_read(self.reg("esp") + offset, 4))[0]
@@ -319,7 +343,7 @@ class Emulator:
     def _read_result(self, ret: str) -> float | int:
         if ret == "eax":
             return struct.unpack("<i", struct.pack("<I", self.uc.reg_read(UC_X86_REG_EAX)))[0]
-        if ret in ("xmm0_f32", "xmm1_f32"):
+        if ret.endswith("_f32") and ret.split("_")[0] in _XMM_REGS:
             raw = self.uc.reg_read(_XMM_REGS[ret.split("_")[0]])
             return struct.unpack("<f", raw.to_bytes(16, "little")[:4])[0]
         if ret == "st0_f32":
