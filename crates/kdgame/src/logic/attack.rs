@@ -8,7 +8,7 @@
 //! shot::line_of_fire   -- does anything stand in the way?
 //! accuracy::shot_accuracy -- what are the odds, after the cone gate?
 //! rng::Lehmer          -- the draw
-//! damage::amount_after_armour_and_range / route -- what the hit is worth
+//! damage::shot_slots + apply_block -- what the hit is worth, three slots of it
 //! health::Health::apply_delta -- where it lands
 //! ```
 //!
@@ -20,10 +20,10 @@
 //! (M7.2) and to the player's cursor; this is the resolver both of them call.
 
 use super::accuracy::{self, FireMode, ShotInputs};
-use super::damage::{self, DamageOutcome, HitReaction, HitZone, Resistances};
+use super::damage::{self, BlockOutcome, HitReaction, HitZone, Resistances};
 use super::health::Health;
 use super::hit_zone;
-use super::items::{ArmorInfo, WeaponInfo};
+use super::items::{AmmoInfo, ArmorInfo, WeaponInfo};
 use super::pick::BodyCandidate;
 use super::rng::Lehmer;
 use super::shot::{self, LineOfFire};
@@ -35,6 +35,10 @@ use glam::Vec3;
 pub struct Shooter<'a> {
     pub muzzle: Vec3,
     pub weapon: &'a WeaponInfo,
+    /// The cartridge loaded into that weapon. It is NOT optional in spirit -- the base damage slot
+    /// takes its TYPE from here, so a shot without one deals no base damage at all
+    /// ([`damage::shot_slots`]).
+    pub ammo: Option<&'a AmmoInfo>,
     /// The `accuracy` column of the shooter's `people.txt` row.
     pub unit_accuracy: f32,
     pub sitting: bool,
@@ -80,8 +84,8 @@ pub struct ShotResolved {
     /// Where the shot landed -- rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a
     /// miss, because the original only reaches its zone roll once a hit is established.
     pub zone: Option<HitZone>,
-    /// `None` on a miss.
-    pub outcome: Option<DamageOutcome>,
+    /// What the hit was worth, all three damage slots of it. `None` on a miss.
+    pub damage: Option<BlockOutcome>,
     /// The target's HP pool after the shot. On a miss this equals the input pool.
     pub health_after: Health,
     /// `None` on a miss or if the target died.
@@ -210,7 +214,7 @@ pub fn resolve_shot(
             roll,
             hit: false,
             zone: None,
-            outcome: None,
+            damage: None,
             health_after: target.health,
             reaction: None,
             died: false,
@@ -223,53 +227,34 @@ pub fn resolve_shot(
     // company with the original's from the next shot on.
     let zone = hit_zone::roll_zone(rng);
 
-    // 7a: base damage. The weapon's `additional_damage` / `additional_damage_type` are NOT applied
-    // here -- how the original combines two damage components is unrecovered by recon, and
-    // summing them "by meaning" would invent a number the original never produces.
-    let base = shooter.weapon.basic_damage as f32;
-
-    // 7b: armour and range.
-    let after_armour = damage::amount_after_armour_and_range(
-        base,
+    // 7b: the damage block -- THREE slots, built from the weapon AND the cartridge, each scaled by
+    // armour and range and then applied through its own type. `damage::apply_block`'s doc carries
+    // the asymmetry between slot 1 and the other two.
+    let block = damage::apply_block(
+        damage::shot_slots(shooter.weapon, shooter.ammo),
         target.armor,
         zone,
         target.from_rear,
         distance,
         damage_falloff,
-    );
-
-    // 7c: resistance routing.
-    let outcome = damage::route(
-        after_armour,
-        shooter.weapon.basic_damage_type,
         target.resistances,
     );
 
-    // 7d: apply the outcome to the pool.
+    // 7c: apply what reached the HP pool.
     let mut health_after = target.health;
-    match &outcome {
-        DamageOutcome::Health(points) => {
-            health_after.apply_delta(-points);
-        }
-        // UnmodelledPool / Nothing: the HP pool is NOT touched -- the original routes these
-        // to pools this port does not model, or does nothing at all.
-        DamageOutcome::UnmodelledPool { .. } | DamageOutcome::Nothing => {}
-    }
+    health_after.apply_delta(-block.health_lost);
 
-    // 7e: death check.
+    // 7d: death check.
     let died = health_after.is_dead();
 
-    // 7f: hit reaction.
-    let reaction = match &outcome {
-        DamageOutcome::Health(points) => {
-            if died {
-                None
-            } else {
-                Some(damage::hit_reaction(*points))
-            }
-        }
-        // No reaction for unmodelled or nothing.
-        DamageOutcome::UnmodelledPool { .. } | DamageOutcome::Nothing => None,
+    // 7e: hit reaction. The original pushes a state for EVERY surviving target, off the block total
+    // rather than off one slot -- so a hit that took nothing off the pool still plays the light
+    // reaction. Its own gate (bit `0x10` of the damager's flags) is not modelled; see
+    // `damage::apply_block`.
+    let reaction = if died {
+        None
+    } else {
+        Some(damage::hit_reaction(block.total))
     };
 
     Ok(ShotResolved {
@@ -279,7 +264,7 @@ pub fn resolve_shot(
         roll,
         hit: true,
         zone: Some(zone),
-        outcome: Some(outcome),
+        damage: Some(block),
         health_after,
         reaction,
         died,

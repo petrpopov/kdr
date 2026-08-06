@@ -3485,7 +3485,8 @@ impl GameScene {
         ) else {
             return false;
         };
-        let Some(weapon) = carried::weapon_in_hands(&shooter_body.inventory, &self.item_tables)
+        let Some((weapon, ammo)) =
+            carried::weapon_in_hands_with_ammo(&shooter_body.inventory, &self.item_tables)
         else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon",
@@ -3521,6 +3522,7 @@ impl GameScene {
         let shooter = attack::Shooter {
             muzzle,
             weapon,
+            ammo,
             unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: shooter_body.current_mp.unwrap_or(0),
@@ -3578,16 +3580,35 @@ impl GameScene {
                 if let Some(body) = self.population_placements.get_mut(target_index) {
                     body.health = Some(shot.health_after);
                 }
+                // The three damage slots, spelled out: the whole point of the block is that they
+                // are applied separately, so a log that folded them into one number would hide
+                // exactly the thing worth watching.
+                let damage_note = match &shot.damage {
+                    None => String::new(),
+                    Some(block) => {
+                        let slots: Vec<String> = block
+                            .slots
+                            .iter()
+                            .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
+                            .collect();
+                        format!(
+                            ", dmg {} -> hp -{}, total {}",
+                            slots.join(" + "),
+                            block.health_lost,
+                            block.total
+                        )
+                    }
+                };
                 eprintln!(
                     "kdr level {}: shot {shooter_index} -> {target_index}: {} at {:.1} units, \
-                     acc {}%, roll {:?}, zone {:?}, {:?}, hp {} -> {}{}",
+                     acc {}%, roll {:?}, zone {:?}{}, hp {} -> {}{}",
                     self.level_name,
                     if shot.hit { "HIT" } else { "miss" },
                     shot.distance,
                     shot.accuracy_percent,
                     shot.roll,
                     shot.zone,
-                    shot.outcome,
+                    damage_note,
                     health.current,
                     shot.health_after.current,
                     if shot.died { ", DEAD" } else { "" },

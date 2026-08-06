@@ -191,9 +191,27 @@ pub fn weapon_in_hands<'a>(
     inventory: &Inventory<Carried>,
     tables: &'a ItemTables,
 ) -> Option<&'a WeaponInfo> {
+    weapon_in_hands_with_ammo(inventory, tables).map(|(weapon, _ammo)| weapon)
+}
+
+/// The weapon a body is holding AND the cartridge loaded into it.
+///
+/// Both halves are needed to fire: the base damage slot of a shot is
+/// `weapon.basic_damage + ammo.basic_damage` and takes its TYPE from the cartridge
+/// ([`super::damage::shot_slots`]), so a caller that resolves only the weapon deals no base damage
+/// at all.
+///
+/// The ammunition is `None` when the weapon carries no cartridge name, or carries one
+/// `ammunition.txt` no longer has a row for -- the same "the table is the truth" rule the rest of
+/// this module follows.
+#[must_use]
+pub fn weapon_in_hands_with_ammo<'a>(
+    inventory: &Inventory<Carried>,
+    tables: &'a ItemTables,
+) -> Option<(&'a WeaponInfo, Option<&'a AmmoInfo>)> {
     for (_slot, item) in inventory.iter_group(Group::Hands) {
         if let Some(weapon) = item.weapon(tables) {
-            return Some(weapon);
+            return Some((weapon, item.ammo(tables)));
         }
     }
     None

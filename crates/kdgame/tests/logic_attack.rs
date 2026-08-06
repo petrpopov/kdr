@@ -7,7 +7,7 @@ use kdgame::logic::attack::{
 };
 use kdgame::logic::damage::Resistances;
 use kdgame::logic::health::Health;
-use kdgame::logic::items::{DamageType, ItemCommon, WeaponInfo};
+use kdgame::logic::items::{AmmoInfo, DamageType, ItemCommon, WeaponInfo};
 use kdgame::logic::pick::BodyCandidate;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::shot::LineOfFire;
@@ -63,6 +63,31 @@ fn weapon(
     }
 }
 
+/// The base damage slot of a shot is `weapon.basic + ammo.basic` and takes its TYPE from the
+/// cartridge, so every test that expects damage has to load one. This one carries NO damage of its
+/// own, which keeps the existing expectations below reading as "the weapon's own number"; the sum
+/// and the type are pinned by their own tests.
+const PLAIN_AMMO_DAMAGE: i32 = 0;
+
+fn ammo(basic_damage: i32, basic_damage_type: DamageType) -> AmmoInfo {
+    AmmoInfo {
+        common: common("test_ammo"),
+        caliber: 0.0,
+        shells_effect: String::new(),
+        basic_damage,
+        additional_damage: 0,
+        basic_damage_type,
+        additional_damage_type: DamageType::None,
+        range: 100,
+        falloff_level: 0,
+        damage_falloff: 0,
+        basic_quality: 0,
+        damage_radius: 0.0,
+        trace_effect: String::new(),
+        hit_effect: String::new(),
+    }
+}
+
 fn shipped_inv() -> UnitInv {
     UnitInv {
         hex_cost_factor1: 10.0,
@@ -106,11 +131,13 @@ fn mode_unavailable_does_not_advance_rng() {
     let inv = shipped_inv();
     // qty_in_auto_shot = 1 => no autoshot.
     let w = weapon(20, 1, 10, DamageType::Strike, 70);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let mut rng = Lehmer::new(42);
     let before = rng;
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 50.0,
         sitting: false,
         current_mp: 100,
@@ -144,10 +171,12 @@ fn mode_unavailable_does_not_advance_rng() {
 fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
     let inv = shipped_inv();
     let w = weapon(30, 3, 10, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     // Aimed costs exactly 30.
     let shooter_ok = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 50.0,
         sitting: false,
         current_mp: 30,
@@ -205,9 +234,11 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
 fn blocked_line_of_fire_spends_no_mp() {
     let inv = shipped_inv();
     let w = weapon(20, 3, 10, DamageType::Strike, 70);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 50.0,
         sitting: false,
         current_mp: 100,
@@ -254,9 +285,11 @@ fn a_hit_removes_exact_damage_without_armour() {
     let inv = shipped_inv();
     let damage = 42;
     let w = weapon(20, 3, damage, DamageType::Strike, 70);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 50.0,
         sitting: false,
         current_mp: 100,
@@ -295,9 +328,11 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
     let inv = shipped_inv();
     let damage = 50;
     let w = weapon(20, 3, damage, DamageType::Strike, 70);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 50.0,
         sitting: false,
         current_mp: 100,
@@ -470,6 +505,7 @@ fn a_certain_shot_leaves_the_generator_untouched() {
 fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     let inv = shipped_inv();
     let w = weapon(20, 3, 10, DamageType::Strike, 0);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let health_before = Health {
         current: 73,
         max: 100,
@@ -477,6 +513,7 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
+        ammo: Some(&a),
         unit_accuracy: 0.0,
         sitting: false,
         current_mp: 100,
@@ -511,9 +548,131 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     // Aimed cost of this weapon, read off its own `mp_to_shot` -- a miss still pays in full.
     assert_eq!(result.mp_spent, 20);
     assert_eq!(result.health_after, health_before);
-    assert_eq!(result.outcome, None);
+    assert_eq!(result.damage, None);
     assert_eq!(result.reaction, None);
     assert!(!result.died);
     // The rejected hypothesis: a miss does not shave even a single point off the pool.
     assert_ne!(result.health_after.current, health_before.current - 1);
+}
+
+/// M7: the three damage slots, end to end through a real shot.
+///
+/// The weapon here is typed `none` on its own base column -- 22 of the 49 shipped rows are, `k16`
+/// among them -- and it still wounds, because the base slot is typed by the CARTRIDGE. That is the
+/// exact defect a live run caught after the arithmetic tests and the emulator oracle both passed:
+/// every formula was right and the input to one of them came from the wrong column.
+#[test]
+fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
+    let inv = shipped_inv();
+    let mut w = weapon(20, 3, 6, DamageType::None, 70);
+    w.additional_damage = 10;
+    w.additional_damage_type = DamageType::Shock;
+    let mut a = ammo(15, DamageType::Strike);
+    a.additional_damage = 20;
+    a.additional_damage_type = DamageType::Flame;
+
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        // A shock resistance that must bite on slot 2 and touch nothing else.
+        resistances: Resistances {
+            shock: 50,
+            electric: 0,
+            flame: 0,
+        },
+        health: Health::full(100),
+    };
+    let result = resolve_shot(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Aimed,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut Lehmer::new(1),
+    )
+    .expect("shot must succeed");
+
+    assert!(result.hit);
+    let block = result.damage.expect("a hit carries a damage block");
+    // Base slot: 6 + 15, typed by the ammunition.
+    assert_eq!(block.slots[0].scaled, 21);
+    assert_eq!(block.slots[0].damage_type, DamageType::Strike);
+    // Weapon's additional slot: shock, halved by resistance, into a pool the port does not model.
+    assert_eq!(block.slots[1].damage_type, DamageType::Shock);
+    // Ammunition's additional slot: flame, unresisted here, straight to HP.
+    assert_eq!(block.slots[2].damage_type, DamageType::Flame);
+    // HP loses base + flame and nothing of the shock.
+    assert_eq!(block.health_lost, 41);
+    assert_eq!(result.health_after.current, 59);
+    // The rejected reading -- the one that shipped before this fix: the weapon's own base type is
+    // `none`, so a port reading it deals ZERO.
+    assert_ne!(result.health_after.current, 100);
+    // Only the base slot counts toward the total, so this 41-point hit is still the LIGHT reaction.
+    assert_eq!(block.total, 21);
+    assert_eq!(
+        result.reaction,
+        Some(kdgame::logic::damage::HitReaction::Light)
+    );
+}
+
+/// A hit that takes nothing off the pool still reports a reaction: the original pushes a state for
+/// every surviving target off the block total, not off one slot's outcome.
+#[test]
+fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
+    let inv = shipped_inv();
+    let w = weapon(20, 3, 10, DamageType::Strike, 70);
+    // No cartridge at all: the base slot has no type and every slot is skipped.
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: None,
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(100),
+    };
+    let result = resolve_shot(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Aimed,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut Lehmer::new(1),
+    )
+    .expect("shot must succeed");
+
+    assert!(result.hit);
+    let block = result.damage.expect("a hit carries a damage block");
+    assert_eq!(block.health_lost, 0);
+    assert_eq!(block.total, 0);
+    assert_eq!(result.health_after.current, 100);
+    assert!(!result.died);
+    assert_eq!(
+        result.reaction,
+        Some(kdgame::logic::damage::HitReaction::Light)
+    );
+    assert_ne!(result.reaction, None, "only death silences the reaction");
 }

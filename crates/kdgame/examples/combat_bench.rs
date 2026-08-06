@@ -59,17 +59,26 @@ fn main() {
     );
     println!("{}", "-".repeat(80));
 
+    // Every weapon is benched WITH a cartridge, matched on caliber the way the game's own loadouts
+    // do: the base damage slot is `weapon.basic + ammo.basic` and takes its TYPE from the ammo, so
+    // a bare weapon deals nothing at all and would bench as a row of zeroes.
     let weapons: Vec<_> = tables
         .weapons
         .iter()
-        .filter(|(_, w)| w.basic_damage > 0)
+        .filter_map(|(name, w)| {
+            let ammo = tables
+                .ammunition
+                .values()
+                .find(|a| a.caliber == w.caliber && a.basic_damage + w.basic_damage > 0)?;
+            Some((name, w, ammo))
+        })
         .take(8)
         .collect();
 
     let mut rng = Lehmer::new(1);
     let mut total_shots = 0u64;
 
-    for (name, weapon) in &weapons {
+    for (name, weapon, ammo) in &weapons {
         for &dist in &DISTANCES {
             let mut hits = 0u32;
             let mut total_damage = 0i64;
@@ -81,6 +90,7 @@ fn main() {
                 let shooter = Shooter {
                     muzzle: Vec3::ZERO,
                     weapon,
+                    ammo: Some(ammo),
                     unit_accuracy: UNIT_ACCURACY,
                     sitting: false,
                     current_mp: 10_000,
@@ -109,9 +119,9 @@ fn main() {
                     Ok(resolved) => {
                         if resolved.hit {
                             hits += 1;
-                            if let Some(kdgame::logic::damage::DamageOutcome::Health(dmg)) =
-                                resolved.outcome
-                            {
+                            // The whole block, not one slot: what the body actually lost.
+                            if let Some(block) = resolved.damage {
+                                let dmg = block.health_lost;
                                 total_damage += dmg as i64;
                                 min_damage = min_damage.min(dmg);
                                 max_damage = max_damage.max(dmg);
