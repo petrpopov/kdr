@@ -13,6 +13,7 @@
 
 pub mod accuracy;
 pub mod attack;
+pub mod blast;
 pub mod cursor_manager;
 pub mod damage;
 pub mod death;
