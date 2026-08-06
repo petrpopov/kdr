@@ -52,3 +52,472 @@
 //! It does not schedule, drive or contain any AI, and it is not wired to the scene or to any key --
 //! that is the next task. [`super::turn`] keeps [`super::turn::Side`] and
 //! [`super::turn::begin_turn_mp_restore`]; this ring is the thing that will eventually call them.
+
+/// The original's own container size -- seven slots for side players.
+pub const SLOTS: usize = 7;
+
+/// The container's own sentinel value for `current`: "no turn has begun yet".
+pub const NO_TURN: usize = 7;
+
+/// Side code of the player's own side (`sub_557150`'s literal `4`).
+pub const PLAYER_SIDE_CODE: i32 = 4;
+
+/// One seat of the ring: anything that can be ticked once per frame and report a finished turn.
+pub trait SidePlayer: std::fmt::Debug {
+    /// The faction code this player takes its turn under: `4` player, `2` enemy, `8` civilians.
+    fn side_code(&self) -> i32;
+
+    /// One frame of this player. `done` is `None` for a side that is not the current one, and
+    /// `Some(flag)` for the current one; writing `true` into it means "my side has finished".
+    fn tick(&mut self, done: Option<&mut bool>);
+}
+
+/// What one frame of the driver produced, in the order the original fires it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnEvent {
+    /// A side's turn just began.
+    Started { side: i32 },
+    /// A side's turn just ended.
+    Ended { side: i32 },
+    /// The `game_new_*_turn` script message the original sends on a side change.
+    Message(&'static str),
+}
+
+#[derive(Debug)]
+pub struct TurnRing {
+    slots: [Option<Box<dyn SidePlayer>>; SLOTS],
+    current: usize,
+}
+
+impl Default for TurnRing {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TurnRing {
+    /// An empty ring parked on the [`NO_TURN`] sentinel.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| None),
+            current: NO_TURN,
+        }
+    }
+
+    /// Seat a player in `slot`. Panics if `slot >= SLOTS`.
+    pub fn seat(&mut self, slot: usize, player: Box<dyn SidePlayer>) {
+        self.slots[slot] = Some(player);
+    }
+
+    /// The slot whose turn it is, or [`NO_TURN`] before the first turn has begun.
+    #[must_use]
+    pub fn current(&self) -> usize {
+        self.current
+    }
+
+    /// The side code seated in `slot`, or `None` for an empty one. Every use below sits on the
+    /// invariant that [`Self::current`] always indexes an OCCUPIED slot -- it is set only to `0`
+    /// (behind the slot-0 gate) or to a slot the advance loop just found occupied -- but the
+    /// invariant is carried in the type rather than asserted with `unwrap`.
+    fn side_code_at(&self, slot: usize) -> Option<i32> {
+        self.slots[slot].as_ref().map(|player| player.side_code())
+    }
+
+    /// One frame of the driver. Returns the events it produced, in order.
+    #[must_use]
+    pub fn frame(&mut self, out_of_combat_player_keeps_turn: bool) -> Vec<TurnEvent> {
+        let mut events = Vec::new();
+
+        // -- gate on slot 0: an empty one stops the whole driver, whatever the later slots hold
+        let Some(slot_zero_side) = self.side_code_at(0) else {
+            return events;
+        };
+
+        // -- sentinel branch: the first turn begins, and nothing is ticked on this frame
+        if self.current == NO_TURN {
+            self.current = 0;
+            events.push(TurnEvent::Started {
+                side: slot_zero_side,
+            });
+            return events;
+        }
+
+        // -- tick non-current slots with None
+        for i in 0..SLOTS {
+            if i != self.current {
+                if let Some(player) = self.slots[i].as_mut() {
+                    player.tick(None);
+                }
+            }
+        }
+
+        // -- tick the current slot with Some, and read back whether its side is finished
+        let mut done = false;
+        if let Some(player) = self.slots[self.current].as_mut() {
+            player.tick(Some(&mut done));
+        }
+
+        if !done {
+            return events;
+        }
+
+        // -- the current side's turn ended
+        let Some(side) = self.side_code_at(self.current) else {
+            return events;
+        };
+        events.push(TurnEvent::Ended { side });
+
+        // -- out of combat the player keeps the turn: no advance, no message, but the "began"
+        //    event below still fires for the very same side
+        if !(out_of_combat_player_keeps_turn && side == PLAYER_SIDE_CODE) {
+            // -- advance to the next occupied slot; always at least one step, so a lone player
+            //    hands the turn back to itself
+            for step in 1..=SLOTS {
+                let candidate = (self.current + step) % SLOTS;
+                if self.slots[candidate].is_some() {
+                    self.current = candidate;
+                    break;
+                }
+            }
+
+            // -- the script message for the new side's code; any other code sends nothing at all
+            match self.side_code_at(self.current) {
+                Some(2) => events.push(TurnEvent::Message("game_new_enemy_turn")),
+                Some(PLAYER_SIDE_CODE) => events.push(TurnEvent::Message("game_new_turn")),
+                Some(8) => events.push(TurnEvent::Message("game_new_neutral_turn")),
+                _ => {}
+            }
+        }
+
+        if let Some(new_side) = self.side_code_at(self.current) {
+            events.push(TurnEvent::Started { side: new_side });
+        }
+
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Log {
+        none_ticks: u32,
+        some_ticks: u32,
+    }
+
+    #[derive(Debug)]
+    struct Fake {
+        side: i32,
+        reports_done: bool,
+        log: Rc<RefCell<Log>>,
+    }
+
+    impl SidePlayer for Fake {
+        fn side_code(&self) -> i32 {
+            self.side
+        }
+        fn tick(&mut self, done: Option<&mut bool>) {
+            match done {
+                None => self.log.borrow_mut().none_ticks += 1,
+                Some(flag) => {
+                    self.log.borrow_mut().some_ticks += 1;
+                    *flag = self.reports_done;
+                }
+            }
+        }
+    }
+
+    fn fake(side: i32, reports_done: bool) -> (Box<dyn SidePlayer>, Rc<RefCell<Log>>) {
+        let log = Rc::new(RefCell::new(Log::default()));
+        let player = Fake {
+            side,
+            reports_done,
+            log: Rc::clone(&log),
+        };
+        (Box::new(player), log)
+    }
+
+    #[test]
+    fn empty_ring() {
+        let mut ring = TurnRing::new();
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), NO_TURN);
+    }
+
+    #[test]
+    fn gate_on_slot_zero() {
+        let (p1, log1) = fake(2, false);
+        let mut ring = TurnRing::new();
+        ring.seat(1, p1);
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), NO_TURN);
+        assert_eq!(log1.borrow().none_ticks, 0);
+        assert_eq!(log1.borrow().some_ticks, 0);
+    }
+
+    #[test]
+    fn sentinel_branch_starts_slot_zero() {
+        let (p0, log0) = fake(4, false);
+        let (p1, log1) = fake(2, false);
+        let (p2, log2) = fake(8, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        ring.seat(2, p2);
+
+        let events = ring.frame(false);
+        assert_eq!(events, vec![TurnEvent::Started { side: 4 }]);
+        assert_eq!(ring.current(), 0);
+        assert_eq!(log0.borrow().none_ticks, 0);
+        assert_eq!(log0.borrow().some_ticks, 0);
+        assert_eq!(log1.borrow().none_ticks, 0);
+        assert_eq!(log1.borrow().some_ticks, 0);
+        assert_eq!(log2.borrow().none_ticks, 0);
+        assert_eq!(log2.borrow().some_ticks, 0);
+    }
+
+    #[test]
+    fn non_current_tick_none_current_tick_some() {
+        let (p0, log0) = fake(4, false);
+        let (p1, log1) = fake(2, false);
+        let (p2, log2) = fake(8, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        ring.seat(2, p2);
+
+        // frame 1 -- sentinel branch
+        let _ = ring.frame(false);
+        // frame 2 -- tick loop
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(log0.borrow().some_ticks, 1);
+        assert_eq!(log0.borrow().none_ticks, 0);
+        assert_eq!(log1.borrow().none_ticks, 1);
+        assert_eq!(log1.borrow().some_ticks, 0);
+        assert_eq!(log2.borrow().none_ticks, 1);
+        assert_eq!(log2.borrow().some_ticks, 0);
+    }
+
+    #[test]
+    fn not_done_no_events_no_move() {
+        let (p0, _log0) = fake(4, false);
+        let (p1, _log1) = fake(2, false);
+        let (p2, _log2) = fake(8, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        ring.seat(2, p2);
+
+        let _ = ring.frame(false);
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), 0);
+    }
+
+    #[test]
+    fn done_advances_and_skips_empty() {
+        let (p0, _log0) = fake(4, true);
+        let (p3, _log3) = fake(2, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(3, p3);
+
+        // frame 1 -- sentinel
+        let _ = ring.frame(false);
+        // frame 2 -- done triggers advance
+        let events = ring.frame(false);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 4 },
+                TurnEvent::Message("game_new_enemy_turn"),
+                TurnEvent::Started { side: 2 },
+            ]
+        );
+        assert_eq!(ring.current(), 3);
+    }
+
+    #[test]
+    fn message_matches_side_code() {
+        // code 2
+        {
+            let (p0, _l0) = fake(4, true);
+            let (p1, _l1) = fake(2, false);
+            let mut ring = TurnRing::new();
+            ring.seat(0, p0);
+            ring.seat(1, p1);
+            let _ = ring.frame(false);
+            let events = ring.frame(false);
+            assert_eq!(
+                events,
+                vec![
+                    TurnEvent::Ended { side: 4 },
+                    TurnEvent::Message("game_new_enemy_turn"),
+                    TurnEvent::Started { side: 2 },
+                ]
+            );
+        }
+        // code 4
+        {
+            let (p0, _l0) = fake(4, true);
+            let (p1, _l1) = fake(4, false);
+            let mut ring = TurnRing::new();
+            ring.seat(0, p0);
+            ring.seat(1, p1);
+            let _ = ring.frame(false);
+            let events = ring.frame(false);
+            assert_eq!(
+                events,
+                vec![
+                    TurnEvent::Ended { side: 4 },
+                    TurnEvent::Message("game_new_turn"),
+                    TurnEvent::Started { side: 4 },
+                ]
+            );
+        }
+        // code 8
+        {
+            let (p0, _l0) = fake(4, true);
+            let (p1, _l1) = fake(8, false);
+            let mut ring = TurnRing::new();
+            ring.seat(0, p0);
+            ring.seat(1, p1);
+            let _ = ring.frame(false);
+            let events = ring.frame(false);
+            assert_eq!(
+                events,
+                vec![
+                    TurnEvent::Ended { side: 4 },
+                    TurnEvent::Message("game_new_neutral_turn"),
+                    TurnEvent::Started { side: 8 },
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_side_code_no_message() {
+        let (p0, _l0) = fake(4, true);
+        let (p1, _l1) = fake(1, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        let _ = ring.frame(false);
+        let events = ring.frame(false);
+        assert_eq!(
+            events,
+            vec![TurnEvent::Ended { side: 4 }, TurnEvent::Started { side: 1 },]
+        );
+        assert!(!events.iter().any(|e| matches!(e, TurnEvent::Message(_))));
+    }
+
+    #[test]
+    fn out_of_combat_player_keeps_turn() {
+        let (p0, _l0) = fake(4, true);
+        let (p1, _l1) = fake(2, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        let _ = ring.frame(false);
+        let events = ring.frame(true);
+        assert_eq!(
+            events,
+            vec![TurnEvent::Ended { side: 4 }, TurnEvent::Started { side: 4 },]
+        );
+        assert_eq!(ring.current(), 0);
+    }
+
+    #[test]
+    fn out_of_combat_enemy_passes_turn() {
+        let (p0, _l0) = fake(2, true);
+        let (p1, _l1) = fake(4, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        let _ = ring.frame(false);
+        let events = ring.frame(true);
+        assert_eq!(ring.current(), 1);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 2 },
+                TurnEvent::Message("game_new_turn"),
+                TurnEvent::Started { side: 4 },
+            ]
+        );
+    }
+
+    #[test]
+    fn in_combat_player_passes_turn() {
+        let (p0, _l0) = fake(4, true);
+        let (p1, _l1) = fake(2, false);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(1, p1);
+        let _ = ring.frame(false);
+        let events = ring.frame(false);
+        assert_eq!(ring.current(), 1);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 4 },
+                TurnEvent::Message("game_new_enemy_turn"),
+                TurnEvent::Started { side: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn wraps_from_last_slot_to_zero() {
+        let (p0, _l0) = fake(4, true);
+        let (p6, _l6) = fake(2, true);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        ring.seat(6, p6);
+        // frame 1 -- sentinel -> current = 0
+        let _ = ring.frame(false);
+        // frame 2 -- slot 0 done -> current = 6
+        let _ = ring.frame(false);
+        assert_eq!(ring.current(), 6);
+        // frame 3 -- slot 6 done -> current = 0
+        let events = ring.frame(false);
+        assert_eq!(ring.current(), 0);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 2 },
+                TurnEvent::Message("game_new_turn"),
+                TurnEvent::Started { side: 4 },
+            ]
+        );
+    }
+
+    #[test]
+    fn single_player_returns_to_self() {
+        let (p0, _l0) = fake(4, true);
+        let mut ring = TurnRing::new();
+        ring.seat(0, p0);
+        // frame 1 -- sentinel
+        let _ = ring.frame(false);
+        assert_eq!(ring.current(), 0);
+        // frame 2 -- done -> advance wraps to 0
+        let events = ring.frame(false);
+        assert_eq!(ring.current(), 0);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 4 },
+                TurnEvent::Message("game_new_turn"),
+                TurnEvent::Started { side: 4 },
+            ]
+        );
+    }
+}
