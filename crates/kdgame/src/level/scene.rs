@@ -21,9 +21,13 @@ use super::skin_pass::StancePools;
 use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
+use crate::logic::accuracy;
+use crate::logic::attack;
+use crate::logic::carried;
 use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
+use crate::logic::damage;
 use crate::logic::grid::Grid;
 use crate::logic::health;
 use crate::logic::hex::SealedGrid;
@@ -31,6 +35,7 @@ use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
+use crate::logic::loadout;
 use crate::logic::movement;
 use crate::logic::movepoints;
 use crate::logic::path::PassField;
@@ -413,6 +418,17 @@ pub struct GameScene {
     /// the other two are `turn_ring::ComputerPlayer` stubs that finish in one frame, which is what
     /// the original's own leaf nodes do with no combat to think about (that type's own doc).
     turn_ring: TurnRing,
+    /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
+    /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
+    item_tables: ItemTables,
+    /// M7.8: the scene's own generator. The original keeps two global states and draws from them
+    /// for every combat decision; this port had none outside level generation at all, so a shot
+    /// fired from the running game had nothing to roll against.
+    ///
+    /// Seeded from the level name, the same way the population's own generator is, so a session is
+    /// reproducible. ⚠️ What the ORIGINAL seeds its generators with is unresolved (recon note
+    /// `0x510BE0`), so this is the port's own choice and not a recovered one.
+    rng: Lehmer,
     /// M5.7: `sub_5C3800`'s global flag, no longer a TODO -- **combat mode**, i.e. "does the player's
     /// side currently SEE a hostile body". `sub_5C3800` itself answers `*(dword_7112EC + 16) == 0`,
     /// and that byte is `1` exactly while a hostile body is visible: `sub_5C3D60` recomputes
@@ -654,6 +670,20 @@ pub struct PopulationPlacement {
     /// Initialised at load to [`crate::logic::health::Health::full`] -- a freshly placed body
     /// appears whole (`current == max`), the same "no save/load exists yet" reasoning
     /// [`Self::current_mp`]'s own doc already gives for why nothing here starts partway spent.
+    /// M7.8: what this body actually carries, resolved ONCE at load through
+    /// [`crate::logic::loadout::equip`] and made owning by [`crate::logic::carried::carry`].
+    ///
+    /// Before this the seven spawn columns were read for the animation class and then dropped with
+    /// the rest of `PlacedCharacter`, so nothing in the running game could be fired, spent or
+    /// stripped.
+    pub inventory: crate::logic::death::Inventory<crate::logic::carried::Carried>,
+    /// M7.8: the `accuracy` column of this body's own `people.txt` row -- the shooter term of the
+    /// accuracy formula. Cached for the same reason [`Self::sight`] is: the table does not outlive
+    /// the load. `None` for a vehicle or a trader.
+    pub accuracy: Option<f32>,
+    /// M7.8: the three resistance columns of the same row. Zero for a body no row backs -- which
+    /// is what an unresisted hit means, not a placeholder.
+    pub resistances: crate::logic::damage::Resistances,
     pub health: Option<crate::logic::health::Health>,
 }
 
@@ -1209,6 +1239,8 @@ impl GameScene {
         // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
         // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
         let mut unit_inv = None;
+        // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
+        let mut item_tables = ItemTables::default();
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -1225,6 +1257,7 @@ impl GameScene {
             population_placements = population.placements;
             stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
+            item_tables = population.item_tables;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -1354,6 +1387,8 @@ impl GameScene {
             active_movement: None,
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
+            item_tables,
+            rng: Lehmer::new(level_population_seed(level_name)),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
             // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
             // (`+16 = 1`) and lets the first visibility recompute settle it.
@@ -3401,6 +3436,175 @@ impl GameScene {
         );
     }
 
+    /// M7.8: fire the SELECTED body's weapon at whatever body the cursor is over.
+    ///
+    /// The first thing in this port that spends the combat arithmetic on live bodies:
+    /// `attack::resolve_shot` runs the whole chain (mode cost -> move points -> line of fire ->
+    /// accuracy -> hit roll -> zone roll -> armour -> resistance -> HP pool), the move points and
+    /// the target's health are written back, and the outcome is logged.
+    ///
+    /// ⚠️ **The key is this port's own.** The original fires from its bottom-panel weapon buttons,
+    /// and what binds them is not recovered; a divergence is recorded rather than a guess dressed
+    /// up as a finding.
+    ///
+    /// Returns `false` when nothing was fired at all, with the reason logged: nothing selected, no
+    /// body under the cursor, the shooter holding no weapon, or the shot rejected outright.
+    fn fire_at_cursor(&mut self) -> bool {
+        let Some(shooter_index) = self.selected else {
+            eprintln!(
+                "kdr level {}: no body selected to fire with",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+            eprintln!(
+                "kdr level {}: no body under the cursor to fire at",
+                self.level_name
+            );
+            return false;
+        };
+        let target_index = id as usize;
+        if target_index == shooter_index {
+            eprintln!(
+                "kdr level {}: a body cannot fire at itself",
+                self.level_name
+            );
+            return false;
+        }
+        let Some(inv) = self.unit_inv else {
+            eprintln!(
+                "kdr level {}: no unit_inv.txt, no shot arithmetic",
+                self.level_name
+            );
+            return false;
+        };
+        let (Some(shooter_body), Some(target_body)) = (
+            self.population_placements.get(shooter_index),
+            self.population_placements.get(target_index),
+        ) else {
+            return false;
+        };
+        let Some(weapon) = carried::weapon_in_hands(&shooter_body.inventory, &self.item_tables)
+        else {
+            eprintln!(
+                "kdr level {}: body {shooter_index} holds no weapon",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(health) = target_body.health else {
+            eprintln!(
+                "kdr level {}: body {target_index} has no HP pool to shoot at",
+                self.level_name
+            );
+            return false;
+        };
+        // Muzzle and aim both sit at eye height, the same point vision already traces between --
+        // this port has no barrel bone wired up, and `shot_bone` is an open recon debt.
+        let muzzle = Vec3::new(
+            shooter_body.position[0],
+            shooter_body.position[1],
+            vision::eye_height(
+                shooter_body.position[2],
+                shooter_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let aim = Vec3::new(
+            target_body.position[0],
+            target_body.position[1],
+            vision::eye_height(
+                target_body.position[2],
+                target_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let shooter = attack::Shooter {
+            muzzle,
+            weapon,
+            unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
+            sitting: shooter_body.stance == movepoints::Stance::Crouch,
+            current_mp: shooter_body.current_mp.unwrap_or(0),
+        };
+        let armor = target_body
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .find_map(|(_, item)| item.armor(&self.item_tables));
+        let target = attack::Target {
+            aim,
+            armor,
+            from_rear: false,
+            resistances: target_body.resistances,
+            health,
+        };
+        // Every OTHER body is a potential blocker on the line -- the shooter and the target
+        // themselves must be excluded, which is `shot::line_of_fire`'s own contract.
+        let bystanders: Vec<BodyCandidate> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != shooter_index && index != target_index)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect();
+        let resolved = attack::resolve_shot(
+            &inv,
+            &shooter,
+            &target,
+            accuracy::FireMode::Aimed,
+            // Both falloff terms are unresolved in recon (`accuracy::ShotInputs::falloff` and
+            // `damage::after_falloff`), so the neutral values are passed deliberately rather than
+            // a guessed column being wired in silently.
+            1.0,
+            0.0,
+            SHOT_CONE_ANGLE_DEGREES,
+            Some(&self.world_trace),
+            &bystanders,
+            &mut self.rng,
+        );
+        match resolved {
+            Err(rejected) => {
+                eprintln!(
+                    "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
+                    self.level_name
+                );
+                false
+            }
+            Ok(shot) => {
+                if let Some(body) = self.population_placements.get_mut(shooter_index) {
+                    body.current_mp = body.current_mp.map(|mp| mp - shot.mp_spent);
+                }
+                if let Some(body) = self.population_placements.get_mut(target_index) {
+                    body.health = Some(shot.health_after);
+                }
+                eprintln!(
+                    "kdr level {}: shot {shooter_index} -> {target_index}: {} at {:.1} units, \
+                     acc {}%, roll {:?}, zone {:?}, {:?}, hp {} -> {}{}",
+                    self.level_name,
+                    if shot.hit { "HIT" } else { "miss" },
+                    shot.distance,
+                    shot.accuracy_percent,
+                    shot.roll,
+                    shot.zone,
+                    shot.outcome,
+                    health.current,
+                    shot.health_after.current,
+                    if shot.died { ", DEAD" } else { "" },
+                );
+                // The move-range overlay was priced against the pre-shot budget.
+                self.anchored_overlay = None;
+                self.grid_overlay_dirty = true;
+                true
+            }
+        }
+    }
+
+    /// M7.8 test/capture hook: fires exactly the way the key does.
+    pub fn debug_fire_at_cursor(&mut self) -> bool {
+        self.fire_at_cursor()
+    }
+
     /// M7.1 test/capture hook: ends the current side's turn the same way `KeyN` would -- the request
     /// goes to the seated player, and ONE frame of the driver is pumped, which is exactly what the
     /// next [`GpuScene::tick`] would have done. Mirrors [`Self::debug_start_move`]'s existing "drive
@@ -4478,6 +4682,10 @@ struct PopulationAssembly {
     /// [`GameScene::set_stance`] hands the renderer when a body crouches or stands up
     /// (`sub_449800`); see [`BodyPools`]'s own doc.
     stance_pools: Vec<Option<BodyPools>>,
+    /// M7.8: the item tables this load read, handed up so the SCENE can own them. A carried item
+    /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
+    /// tables alive for the whole level -- they used to die with this function.
+    item_tables: ItemTables,
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -4486,6 +4694,13 @@ struct PopulationAssembly {
 /// into its valid range regardless, so this only needs to spread seeds widely, not cover the full
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
+
+/// The cone angle `fire_at_cursor` prices its shots at.
+///
+/// ⚠️ The port's own number. `accuracy::shot_accuracy`'s cone gate takes it, and where the ORIGINAL
+/// reads it from is unresolved -- a narrow cone is the honest neutral choice, because a wide one
+/// makes `cone_radius` negative and silently disables the gate.
+const SHOT_CONE_ANGLE_DEGREES: f32 = 1.0;
 
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
@@ -4583,6 +4798,7 @@ fn load_population(
         // -- see `PopulationAssembly::unit_inv`.
         unit_inv: None,
         stance_pools: Vec::new(),
+        item_tables: ItemTables::default(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -4775,6 +4991,28 @@ fn load_population(
                 // this port models, and `wears_scuba` on one is `false` for the same reason it is
                 // on an unarmoured person: no `body` cell resolves to a scuba armour.
                 wears_scuba: movepoints::wears_scuba(body, &item_tables, &item_sets),
+                // M7.8: the seven spawn columns become a live, slotted inventory here and nowhere
+                // else -- this is the last place `PlacedCharacter::items` exists at all.
+                inventory: carried::carry(&loadout::equip(&item_sets, &item_tables, body)),
+                accuracy: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| person.accuracy as f32),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                resistances: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| damage::Resistances {
+                            shock: person.shock_res,
+                            electric: person.electric_res,
+                            flame: person.flame_res,
+                        })
+                        .unwrap_or_default(),
+                    Section::Vehicles | Section::Traders => damage::Resistances::default(),
+                },
                 can_run: false,
                 weapon_class: None,
                 // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
@@ -5036,6 +5274,7 @@ fn load_population(
         placements,
         unit_inv,
         stance_pools,
+        item_tables,
     }
 }
 
@@ -5719,6 +5958,12 @@ impl GpuScene for GameScene {
                     // `Tab` must advance one slot per PRESS, not several times a second under OS
                     // key-repeat.
                     self.cycle_squad_selection();
+                }
+                if pressed && !repeat && code == KeyCode::KeyX {
+                    // M7.8: fire the selected body's weapon at the body under the cursor --
+                    // `Self::fire_at_cursor`'s own doc says why the key is this port's own and
+                    // records it as a divergence. `X` is unbound; `F` is the floor cycle since M2.
+                    self.fire_at_cursor();
                 }
                 if pressed && !repeat && code == KeyCode::KeyN {
                     // M5.6: "end turn" -- `WASDQE`/`R`/`F`/`G`/`T`/`P`/`Tab`/`Escape`/`1..8`/
@@ -7902,6 +8147,35 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.current_turn_side(),
             Some(turn::Side::Player),
             "`Self::load` must self-start turn 1 the same way the original's own first frame does"
+        );
+    }
+
+    /// M7.8: the seven spawn columns really do become live inventories on a shipped level.
+    ///
+    /// Asserted on REAL data rather than a fixture, because the thing that was broken was the
+    /// wiring, not the resolver: `equip` was already tested and already correct, and its output was
+    /// being thrown away at load. A fixture would have passed the whole time.
+    #[test]
+    fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let armed = scene
+            .population_placements
+            .iter()
+            .filter(|placement| {
+                carried::weapon_in_hands(&placement.inventory, &scene.item_tables).is_some()
+            })
+            .count();
+        assert!(
+            armed > 0,
+            "no body on h_house holds a weapon -- the spawn columns are being dropped again"
+        );
+        // And the tables the lookup goes through outlived the load, which is the whole point of
+        // `logic::carried`.
+        assert!(
+            !scene.item_tables.weapons.is_empty(),
+            "the scene must own the item tables, not borrow them from a dropped loader"
         );
     }
 
