@@ -28,6 +28,7 @@ pub mod inventory;
 pub mod item_sets;
 pub mod items;
 pub mod levels;
+pub mod loadout;
 pub mod movement;
 pub mod movepoints;
 pub mod objects;
