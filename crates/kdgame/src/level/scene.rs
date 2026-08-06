@@ -41,7 +41,8 @@ use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
-use crate::logic::turn::{self, TurnManager};
+use crate::logic::turn;
+use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
 use crate::logic::vision;
 use crate::logic::world_trace::WorldTrace;
@@ -400,12 +401,18 @@ pub struct GameScene {
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
     just_stopped_movement: Option<usize>,
-    /// M5.6: `sub_557150`'s turn-order state machine (`crate::logic::turn::TurnManager`) -- see
-    /// that module's own doc for the crutch this reproduces. [`Self::load`]/[`Self::load_arriving`]
-    /// self-start the very first turn ([`turn::Side::Player`]) the same way the original's own
-    /// first frame after level entry does ([`Self::begin_next_turn`]); `KeyN` ("end turn" --
-    /// [`Self::on_event`]'s own doc explains why this letter) passes it from then on.
-    turn: TurnManager,
+    /// M7.1: `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
+    /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
+    /// Replaces M5.6's discrete `crate::logic::turn::TurnManager::advance_turn`: a side no longer
+    /// has its turn taken from it, it REPORTS from inside its own tick that the turn is played out,
+    /// which is the only shape an AI turn (computed and shown in the same frame) can take.
+    ///
+    /// Slots `0`/`1`/`2` hold [`turn::Side::Player`]/`Enemy`/`Civilian` in
+    /// [`turn::REGISTERED_SIDES`]' own order; `3..7` stay empty, as they do in every shipped level.
+    /// Slot 0 is a `turn_ring::HumanPlayer` (finishes only when `KeyN` asks -- [`Self::on_event`]),
+    /// the other two are `turn_ring::ComputerPlayer` stubs that finish in one frame, which is what
+    /// the original's own leaf nodes do with no combat to think about (that type's own doc).
+    turn_ring: TurnRing,
     /// M5.7: `sub_5C3800`'s global flag, no longer a TODO -- **combat mode**, i.e. "does the player's
     /// side currently SEE a hostile body". `sub_5C3800` itself answers `*(dword_7112EC + 16) == 0`,
     /// and that byte is `1` exactly while a hostile body is visible: `sub_5C3D60` recomputes
@@ -1346,18 +1353,19 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
             just_stopped_movement: None,
-            turn: TurnManager::new(),
+            turn_ring: Self::seat_registered_sides(),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
             // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
             // (`+16 = 1`) and lets the first visibility recompute settle it.
             combat_mode: true,
             combat_mode_override: None,
         };
-        // M5.6: the original's own first frame after level entry self-starts side 0's ([`turn::
-        // Side::Player`]) turn unconditionally (`crate::logic::turn`'s own module doc) -- this port
-        // has no per-frame crutch to do that FOR this scene, so `Self::load`/`Self::load_arriving`
-        // do it once, explicitly, right here.
-        scene.begin_next_turn();
+        // M7.1: the driver's own sentinel frame -- `current == 7` starts slot 0's turn and ticks
+        // nobody (`crate::logic::turn_ring`'s module doc). In the original this is simply the first
+        // frame after level entry; here it is pumped once during load so that a body's movement
+        // points are restored before any caller can read them, and `GpuScene::tick` carries every
+        // frame after it.
+        scene.pump_turn_ring();
         Ok(scene)
     }
 
@@ -3276,33 +3284,74 @@ impl GameScene {
         }
     }
 
-    /// M5.6: passes the turn (`Self::turn`'s own [`TurnManager::advance_turn`]) and, when a new
-    /// side's turn actually begins, restores its bodies' movement points
-    /// ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY implemented step, `crate::logic::
-    /// turn`'s own module doc lists the rest as TODO). Called once at the end of
-    /// [`Self::load`]/[`Self::load_arriving`] (self-starting the first turn) and again by `KeyN`
-    /// ("end turn", [`Self::on_event`]) every time after.
+    /// M7.1: seats the three sides every shipped level registers, in `sub_557150`'s own order --
+    /// [`turn::REGISTERED_SIDES`]. The player's own side gets a `turn_ring::HumanPlayer` (it holds
+    /// the turn until `KeyN` asks), the other two get `turn_ring::ComputerPlayer` stubs.
+    fn seat_registered_sides() -> TurnRing {
+        let mut ring = TurnRing::new();
+        for (slot, side) in turn::REGISTERED_SIDES.into_iter().enumerate() {
+            let code = i32::try_from(side.code()).unwrap_or(0);
+            if side == turn::Side::Player {
+                ring.seat(slot, Box::new(turn_ring::HumanPlayer::new(code)));
+            } else {
+                ring.seat(slot, Box::new(turn_ring::ComputerPlayer::new(code)));
+            }
+        }
+        ring
+    }
+
+    /// M7.1: **one frame of the turn driver** (`sub_557150` via
+    /// [`crate::logic::turn_ring::TurnRing::frame`]), plus this scene's own reaction to whatever it
+    /// produced. Called from [`GpuScene::tick`] every frame, and once during
+    /// [`Self::load`]/[`Self::load_arriving`] for the driver's sentinel frame.
     ///
-    /// M5.7: the restore is now a real write into a real live balance
-    /// ([`PopulationPlacement::current_mp`]), and it is an **assignment**, not an addition --
-    /// `sub_51FCC0` stores `max(0, sub_5165F0(person))` outright, so a body that ended its turn with
-    /// MP to spare does NOT start the next one with more than a fresh turn's worth. Unlike the
-    /// deduction side, the refill has no combat gate at all (recon note `0x51FCC0`): MP are handed
-    /// out even out of combat.
+    /// [`Self::combat_mode`] is recomputed FIRST -- the driver's out-of-combat branch (`sub_5C3800`)
+    /// reads it, and the ring takes it inverted, as "out of combat the player keeps the turn".
     ///
-    /// [`Self::combat_mode`] is recomputed FIRST -- the turn-passing gate itself
-    /// ([`TurnManager::advance_turn`], `sub_557150`) reads it.
-    fn begin_next_turn(&mut self) {
+    /// A [`TurnEvent::Started`] is what carries `sub_530710`'s step 1: the new side's bodies get
+    /// their movement points restored ([`Self::begin_side_turn`]). [`TurnEvent::Message`] is the
+    /// original's `game_new_*_turn` script call, and this port has no script VM to send it to, so it
+    /// is logged and dropped.
+    fn pump_turn_ring(&mut self) {
         self.refresh_combat_mode();
-        let ending = self.turn.current_side();
-        let Some(started) = self.turn.advance_turn(self.combat_mode) else {
-            eprintln!(
-                "kdr level {}: end turn refused (sub_5C3800: out of combat, the player's own turn \
-                 does not pass) -- {ending:?}'s turn continues",
-                self.level_name
-            );
-            return;
-        };
+        let events = self.turn_ring.frame(!self.combat_mode);
+        for event in events {
+            match event {
+                TurnEvent::Started { side } => match turn::Side::from_code(side) {
+                    Some(started) => self.begin_side_turn(started),
+                    None => eprintln!(
+                        "kdr level {}: turn began for unregistered side code {side} -- no bodies \
+                         restored",
+                        self.level_name
+                    ),
+                },
+                TurnEvent::Ended { side } => {
+                    eprintln!(
+                        "kdr level {}: turn ended for side code {side} (combat_mode={})",
+                        self.level_name, self.combat_mode
+                    );
+                }
+                TurnEvent::Message(message) => {
+                    // No script VM exists in this port at all -- `crate::logic::turn_ring`'s own
+                    // module doc. The message is surfaced so a divergence in turn order is visible
+                    // in a log next to the original's own.
+                    eprintln!("kdr level {}: script message {message}", self.level_name);
+                }
+            }
+        }
+    }
+
+    /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
+    /// on the side whose turn just began ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY
+    /// implemented step, `crate::logic::turn`'s own module doc lists the rest as TODO).
+    ///
+    /// The restore is a real write into a real live balance ([`PopulationPlacement::current_mp`]),
+    /// and it is an **assignment**, not an addition -- `sub_51FCC0` stores
+    /// `max(0, sub_5165F0(person))` outright, so a body that ended its turn with MP to spare does
+    /// NOT start the next one with more than a fresh turn's worth. Unlike the deduction side, the
+    /// refill has no combat gate at all (recon note `0x51FCC0`): MP are handed out even out of
+    /// combat.
+    fn begin_side_turn(&mut self, started: turn::Side) {
         let bodies = self
             .population_placements
             .iter()
@@ -3337,7 +3386,7 @@ impl GameScene {
             .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
             .count();
         eprintln!(
-            "kdr level {}: turn passes ({ending:?} -> {started:?}, combat_mode={}): \
+            "kdr level {}: turn begins for {started:?} (combat_mode={}): \
              {side_body_count} bodies on {started:?}, {} MP restores totalling {restored_total}",
             self.level_name,
             self.combat_mode,
@@ -3345,18 +3394,27 @@ impl GameScene {
         );
     }
 
-    /// M5.6 test/capture hook: passes the turn the same way `KeyN` would --
-    /// [`Self::begin_next_turn`]'s own public seam, mirroring [`Self::debug_start_move`]'s existing
-    /// "drive the real path, not a re-implementation of it" convention.
+    /// M7.1 test/capture hook: ends the current side's turn the same way `KeyN` would -- the request
+    /// goes to the seated player, and ONE frame of the driver is pumped, which is exactly what the
+    /// next [`GpuScene::tick`] would have done. Mirrors [`Self::debug_start_move`]'s existing "drive
+    /// the real path, not a re-implementation of it" convention.
+    ///
+    /// A caller that wants to reach a particular side still has to call this repeatedly: a computer
+    /// side plays out in its own frame (`turn_ring::ComputerPlayer`), so one call moves the turn on
+    /// by one side, not to the player's own next turn.
     pub fn debug_end_turn(&mut self) {
-        self.begin_next_turn();
+        self.turn_ring.end_turn_current();
+        self.pump_turn_ring();
     }
 
-    /// M5.6: the side whose turn it currently is -- [`Self::turn`]'s own read, for a test/capture
-    /// that wants to assert turn order without going through [`Self::on_event`].
+    /// M5.6: the side whose turn it currently is -- [`Self::turn_ring`]'s own read, for a
+    /// test/capture that wants to assert turn order without going through [`Self::on_event`].
+    /// `None` before the driver's sentinel frame, and for a side code no [`turn::Side`] names.
     #[must_use]
     pub fn current_turn_side(&self) -> Option<turn::Side> {
-        self.turn.current_side()
+        self.turn_ring
+            .current_side_code()
+            .and_then(turn::Side::from_code)
     }
 
     /// Clears [`Self::selected`], if anything was selected -- `Self::on_event`'s `Escape` handler
@@ -5563,6 +5621,9 @@ impl GpuScene for GameScene {
         // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
         // just did.
         self.advance_active_movement(dt.as_secs_f32());
+        // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
+        // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
+        self.pump_turn_ring();
         SceneCmd::Redraw
     }
 
@@ -5660,7 +5721,13 @@ impl GpuScene for GameScene {
                     // doc for what actually happens. `!repeat`: a held `N` must pass exactly one
                     // turn per PRESS, not several times a second under OS key-repeat, matching every
                     // other single-shot binding in this handler.
-                    self.begin_next_turn();
+                    //
+                    // M7.1: the key no longer PASSES the turn -- it hands the interface's own "end
+                    // turn" command to the seated player, and the driver picks it up on the next
+                    // frame (`Self::pump_turn_ring`). That is the original's own shape: a side
+                    // reports from inside its tick that it is finished, nothing takes the turn from
+                    // it.
+                    self.turn_ring.end_turn_current();
                 }
                 if pressed && !repeat && code == KeyCode::KeyB {
                     // M5.8/M5.9: the `game.button.run` toggle for the SELECTED body --

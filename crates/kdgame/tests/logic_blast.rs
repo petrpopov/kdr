@@ -1,6 +1,5 @@
 //! M7.0c: end-to-end test for `blast::{resolve_throw, deliver}`.
 
-use kdgame::logic::attack::ROLL_SIDES;
 use kdgame::logic::blast::{deliver, resolve_throw, BlastTarget, ThrowRejected};
 use kdgame::logic::damage::Resistances;
 use kdgame::logic::explosion::Blast;
@@ -65,7 +64,7 @@ fn a_throw_beyond_max_distance_is_rejected_with_exact_bounds_and_rng_unchanged()
     let inv = shipped();
     let mut rng = Lehmer::new(42);
     // Draw once to advance the PRNG, then record the state for comparison.
-    let _ = rng.next_below(ROLL_SIDES);
+    let _ = rng.next_f32();
     let mut rng_after = rng;
 
     let result = resolve_throw(&inv, 30, 33, 10.5, &mut rng);
@@ -81,8 +80,8 @@ fn a_throw_beyond_max_distance_is_rejected_with_exact_bounds_and_rng_unchanged()
     }
     // The PRNG must not have been touched by the rejected throw.
     assert_eq!(
-        rng.next_below(ROLL_SIDES),
-        rng_after.next_below(ROLL_SIDES),
+        rng.next_f32().to_bits(),
+        rng_after.next_f32().to_bits(),
         "PRNG must be untouched after a rejected throw"
     );
 }

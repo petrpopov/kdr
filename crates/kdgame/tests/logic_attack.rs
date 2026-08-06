@@ -2,7 +2,9 @@
 
 use glam::Vec3;
 use kdgame::logic::accuracy::FireMode;
-use kdgame::logic::attack::{hits, resolve_shot, Shooter, ShotRejected, Target, ROLL_SIDES};
+use kdgame::logic::attack::{
+    hit_probability, hits, lands, resolve_shot, Shooter, ShotRejected, Target,
+};
 use kdgame::logic::damage::{HitZone, Resistances};
 use kdgame::logic::health::Health;
 use kdgame::logic::items::{DamageType, ItemCommon, WeaponInfo};
@@ -362,32 +364,100 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
     assert!(result_alive.reaction.is_some());
 }
 
-/// The hit decision at every boundary it has.
+/// `sub_52E700`: the percentage becomes a probability by one `mulss` with `0x3C23D70A`.
+///
+/// Expected bit patterns computed OUTSIDE this crate (CPython `struct`, single precision) so the
+/// assertion cannot agree with the port by sharing its arithmetic -- and `100 -> exactly 1.0f` is
+/// the value the short circuit in `hits` depends on.
+#[test]
+fn a_percentage_becomes_a_probability_by_one_single_precision_multiply() {
+    for (percent, expected_bits) in [
+        (0_i32, 0x0000_0000_u32),
+        (1, 0x3c23_d70a),
+        (50, 0x3f00_0000),
+        (99, 0x3f7d_70a3),
+        (100, 0x3f80_0000),
+        (-1, 0xbc23_d70a),
+    ] {
+        assert_eq!(
+            hit_probability(percent).to_bits(),
+            expected_bits,
+            "percent {percent} must map to {expected_bits:#010x}"
+        );
+    }
+    assert_eq!(
+        hit_probability(100),
+        1.0,
+        "the short circuit needs exactly 1"
+    );
+}
+
+/// The hit comparison at every boundary it has -- `comiss`/`jb` at `0x5BE01C`, recon note
+/// `0x5BDF90`.
 ///
 /// Driven directly rather than through the accuracy formula: the formula's cone gate short-circuits
 /// to 100 whenever the scatter radius is small, so the endpoints that matter here are simply not
-/// reachable by choosing distances and weapons. Expected values are read off the rule itself
-/// ("strictly less than"), not produced by calling the code under test.
+/// reachable by choosing distances and weapons. Expected values are read off the recovered
+/// instruction, not produced by calling the code under test.
 #[test]
-fn the_hit_roll_is_strictly_below_the_percentage_at_every_boundary() {
-    // Zero never hits, on the lowest face there is.
-    assert!(!hits(0, 0), "0% must not hit even on face 0");
-    // One hits on face 0 and nothing else -- both sides of that boundary.
-    assert!(hits(1, 0), "1% must hit on face 0");
-    assert!(!hits(1, 1), "1% must not hit on face 1");
-    // The top of the die: 99% misses its own face, 100% takes it.
-    assert!(!hits(99, 99), "99% must not hit on face 99");
-    assert!(hits(100, 99), "100% must hit on the highest face");
-    // A negative percentage is a real formula output and must behave like zero, NOT like u32::MAX.
-    assert!(!hits(-1, 0), "negative accuracy must never hit");
-    assert!(
-        !hits(i32::MIN, 0),
-        "the most negative accuracy must never hit"
+fn the_shot_lands_unless_the_probability_is_strictly_below_the_roll() {
+    // The boundary itself, both sides. Equality LANDS -- `jb` only takes the miss on strictly less.
+    assert!(lands(0.5, 0.5), "an exactly equal roll must land");
+    assert!(!lands(0.5, 0.500_000_1), "a roll above must miss");
+    assert!(lands(0.5, 0.499_999_9), "a roll below must land");
+    // The rejected hypothesis, explicitly: the comparison is NOT strict. Under `>`, an equal roll
+    // would miss.
+    assert_ne!(
+        lands(0.5, 0.5),
+        0.5_f32 > 0.5_f32,
+        "the recovered comparison must disagree with the strict one at equality"
     );
-    // The rejected hypothesis: the comparison is NOT `<=`. Under `<=`, 1% would hit on face 1.
-    assert_ne!(hits(1, 1), hits(1, 0), "`<` and `<=` must not agree here");
-    // The die has exactly the faces the percentage is denominated in.
-    assert_eq!(ROLL_SIDES, 100);
+    // Both ends of the generator's own closed range (`Lehmer::next_f32`), at both ends of the
+    // percentage. 0% hits ONLY on a roll of exactly 0.0 -- an angle the earlier `0..100` integer
+    // form could not express at all.
+    assert!(lands(hit_probability(0), 0.0), "0% still takes a 0.0 roll");
+    assert!(
+        !lands(hit_probability(0), 0.000_000_1),
+        "0% takes nothing else"
+    );
+    assert!(lands(hit_probability(100), 1.0), "100% takes the top roll");
+    // A negative percentage cannot reach here from the clamped formula, and must never hit if it
+    // somehow does.
+    assert!(!lands(hit_probability(-1), 0.0), "negative must never land");
+    assert!(
+        !lands(hit_probability(i32::MIN), 0.0),
+        "the most negative accuracy must never land"
+    );
+}
+
+/// A certain shot does NOT draw -- the `ucomiss`/`jnp` short circuit at `0x5BE002`.
+///
+/// This is the part that desynchronises a whole battle if it is wrong, so it is asserted on the
+/// generator's own state rather than on the returned flag: two generators start identical, one is
+/// asked to resolve a 100% shot, and their NEXT draws must still agree.
+#[test]
+fn a_certain_shot_leaves_the_generator_untouched() {
+    let mut used = Lehmer::new(12345);
+    let mut untouched = Lehmer::new(12345);
+    let (hit, roll) = hits(100, &mut used);
+    assert!(hit, "100% must hit");
+    assert_eq!(roll, None, "a certain shot must report no roll at all");
+    assert_eq!(
+        used.next_f32().to_bits(),
+        untouched.next_f32().to_bits(),
+        "the certain shot must not have advanced the generator"
+    );
+
+    // 99% is the other side of that boundary: it DOES draw, and the generator moves on.
+    let mut drawn = Lehmer::new(12345);
+    let mut reference = Lehmer::new(12345);
+    let (_, roll) = hits(99, &mut drawn);
+    let expected = reference.next_f32();
+    assert_eq!(
+        roll.map(f32::to_bits),
+        Some(expected.to_bits()),
+        "99% must consume exactly the generator's next draw"
+    );
 }
 
 /// A miss spends the full MP cost and leaves the pool byte-identical.

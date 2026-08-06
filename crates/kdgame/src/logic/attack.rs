@@ -73,8 +73,9 @@ pub struct ShotResolved {
     pub distance: f32,
     /// The `accuracy::shot_accuracy` result, as whole percentage points.
     pub accuracy_percent: i32,
-    /// The PRNG roll that was compared against the percentage.
-    pub roll: u32,
+    /// The PRNG roll the probability was compared against, or `None` when the shot was certain and
+    /// the original never drew one at all -- [`hits`]'s own doc.
+    pub roll: Option<f32>,
     pub hit: bool,
     /// `None` on a miss.
     pub outcome: Option<DamageOutcome>,
@@ -85,29 +86,61 @@ pub struct ShotResolved {
     pub died: bool,
 }
 
-/// How many faces the hit die has. `next_below` yields `0..ROLL_SIDES`, so a percentage of `100`
-/// beats every face and a percentage of `0` beats none.
-pub const ROLL_SIDES: u32 = 100;
-
-/// Does a roll of `roll` against `accuracy_percent` land a hit?
-///
-/// ⚠️ **PORT ASSUMPTION, not recovered behaviour.** [`accuracy::shot_accuracy`] reproduces
-/// `sub_527930` and is checked against the original by the emulator oracle; what the original then
-/// COMPARES that percentage against is not in the recon corpus. This port draws one uniform value
-/// in `0..100` and hits on strictly-less-than, which makes `0` never hit and `100` always hit --
-/// the two endpoints any replacement must also satisfy.
-///
-/// A negative percentage is a real output of the formula at long range (see
-/// [`accuracy::shot_accuracy_percent`]'s "no clamping" note) and simply never hits. It is folded
-/// to "no hit" HERE rather than cast, because `-1i32 as u32` is `u32::MAX` and would hit ALWAYS --
-/// the exact inversion of what the number means.
-///
-/// Split out of [`resolve_shot`] so this one decision can be tested at its exact boundaries
-/// without driving the accuracy formula to a chosen value -- which its cone gate makes impossible
-/// for precisely the interesting endpoints.
+/// `sub_52E700`: the integer percentage the accuracy formula returns, turned into the probability
+/// the shot decision actually compares -- `percent * 0.01f`, one `cvtdq2ps` then one `mulss` by the
+/// single-precision constant `[0x6822EC]` = `0x3C23D70A` (recon note `0x5BDF90`, proved with the
+/// disassembler). `100` maps to exactly `1.0f`, which is what makes the short circuit in
+/// [`hits`] reachable at all.
 #[must_use]
-pub const fn hits(accuracy_percent: i32, roll: u32) -> bool {
-    accuracy_percent > 0 && roll < accuracy_percent as u32
+pub fn hit_probability(accuracy_percent: i32) -> f32 {
+    accuracy_percent as f32 * 0.01_f32
+}
+
+/// Does this shot land? Draws the roll itself, because **whether a roll happens at all is part of
+/// the recovered behaviour**.
+///
+/// Recovered from `sub_5BDF90` at `0x5BDFFD..0x5BE028` (recon note `0x5BDF90`, disassembler-grade):
+///
+/// ```text
+/// movss   xmm0, [esi+0x58]     ; p = percent * 0.01f
+/// ucomiss xmm0, 1.0f
+/// jnp     hit                  ; p == 1.0f -> HIT, and the PRNG is NOT touched
+/// call    sub_510BE0           ; roll, the FLOAT generator, range [0, 1] closed
+/// comiss  xmm0, roll
+/// jb      miss                 ; p <  roll -> MISS
+/// hit:                         ; p >= roll -> HIT
+/// ```
+///
+/// Three things here were wrong in this port's earlier assumption, and each is now proved rather
+/// than guessed: the roll is a FLOAT in `[0, 1]` (both ends included -- [`Lehmer::next_f32`]'s own
+/// doc), not an integer in `0..100`; the comparison is `p >= roll`, so it is NOT strict and the
+/// probability is the left operand; and at `100` the original short-circuits WITHOUT drawing, so a
+/// port that draws unconditionally desynchronises the whole PRNG stream from that shot on. The
+/// returned `Option` is `None` for exactly that short circuit.
+///
+/// A negative percentage cannot reach here from [`accuracy::shot_accuracy`] (it clamps to
+/// `[0, 100]`, which the emulator oracle checks), and if one ever did it would simply never hit:
+/// `p` is then negative and every roll is `>= 0.0`.
+///
+/// Split out of [`resolve_shot`] so this one decision can be tested at its exact boundaries without
+/// driving the accuracy formula to a chosen value -- which its cone gate makes impossible for
+/// precisely the interesting endpoints.
+pub fn hits(accuracy_percent: i32, rng: &mut Lehmer) -> (bool, Option<f32>) {
+    let probability = hit_probability(accuracy_percent);
+    if probability == 1.0 {
+        // `ucomiss`/`jnp`: the original leaves the generator alone on a certain hit.
+        return (true, None);
+    }
+    let roll = rng.next_f32();
+    (lands(probability, roll), Some(roll))
+}
+
+/// The comparison itself, `comiss`/`jb`: the shot lands unless the probability is STRICTLY below the
+/// roll. Split out of [`hits`] so the boundary can be tested at exact values -- [`hits`] draws its
+/// own roll, so nothing else can pin one down.
+#[must_use]
+pub fn lands(probability: f32, roll: f32) -> bool {
+    probability >= roll
 }
 
 /// Resolve one shot from start to finish. See the module doc for the full pipeline.
@@ -158,10 +191,8 @@ pub fn resolve_shot(
     };
     let accuracy_percent = accuracy::shot_accuracy(inv, inputs, cone_angle_degrees);
 
-    // Step 5: the roll.
-    // PORT ASSUMPTION: the original's comparison target is unrecovered by recon; `next_below(100)`
-    let roll = rng.next_below(ROLL_SIDES);
-    let hit = hits(accuracy_percent, roll);
+    // Step 5: the roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
+    let (hit, roll) = hits(accuracy_percent, rng);
 
     // Step 6: miss -- return immediately with MP spent and no damage.
     if !hit {

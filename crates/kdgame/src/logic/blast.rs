@@ -57,17 +57,25 @@ pub enum ThrowLanding {
 pub struct ThrowResolved {
     /// The percentage chance the throw had of landing on aim, as computed by the accuracy formula.
     pub accuracy_percent: i32,
-    /// The PRNG draw that was compared against the percentage.
-    pub roll: u32,
+    /// The PRNG draw that was compared against the percentage, or `None` when the throw was certain
+    /// and no draw happened -- [`attack::hits`]'s own doc.
+    pub roll: Option<f32>,
     /// Where the grenade ended up.
     pub landing: ThrowLanding,
 }
 
 /// Resolve a single grenade throw from intent to landing.
 ///
-/// The PRNG is advanced exactly once (for the accuracy roll) when the throw is within range,
-/// and not at all when it is rejected -- callers that want to preserve the sequence for a
-/// failed throw must advance the generator themselves.
+/// The PRNG is advanced at most once (for the accuracy roll) when the throw is within range, not at
+/// all when it is rejected, and -- since M7 -- not at all when the throw is certain either
+/// ([`attack::hits`]'s own short circuit). Callers that want to preserve the sequence for a failed
+/// throw must advance the generator themselves.
+///
+/// ⚠️ **INFERENCE, and the only one left in this function:** the throw reuses [`attack::hits`], the
+/// comparison recovered from the SHOT path (`sub_5BDF90`). Recon looked for a second, independent
+/// hit roll for grenades and did not find one, but it also did not prove that grenades go through
+/// this one (recon note `0x5BDF90`'s own UNRESOLVED list). The three throw FORMULAS feeding it are
+/// recovered (`sub_5273C0`); the comparison they feed is assumed.
 pub fn resolve_throw(
     inv: &UnitInv,
     dexterity: i32,
@@ -84,8 +92,7 @@ pub fn resolve_throw(
     }
 
     let accuracy_percent = grenade::throw_accuracy_percent(inv, dexterity, distance);
-    let roll = rng.next_below(attack::ROLL_SIDES);
-    let on_aim = attack::hits(accuracy_percent, roll);
+    let (on_aim, roll) = attack::hits(accuracy_percent, rng);
 
     let landing = if on_aim {
         ThrowLanding::OnAim

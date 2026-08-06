@@ -70,6 +70,86 @@ pub trait SidePlayer: std::fmt::Debug {
     /// One frame of this player. `done` is `None` for a side that is not the current one, and
     /// `Some(flag)` for the current one; writing `true` into it means "my side has finished".
     fn tick(&mut self, done: Option<&mut bool>);
+
+    /// The user interface's own "end turn" command reaching this side's player.
+    ///
+    /// This is the port's own seam, NOT a recovered vtable slot: the original's `HumanPlayer` is
+    /// wired to the bottom panel's end-turn button, and nothing in the recon corpus says through
+    /// which call. The default is to ignore the command -- only a human-driven side has a button.
+    fn end_turn(&mut self) {}
+}
+
+/// The side a person plays: it finishes its turn only when the interface asks it to.
+///
+/// The original's `HumanPlayer` (vtable `0x693164`). What is reproduced here is only the tick
+/// contract -- a human side is never "done" on its own -- and not that class's own state.
+#[derive(Debug)]
+pub struct HumanPlayer {
+    side: i32,
+    end_turn_requested: bool,
+}
+
+impl HumanPlayer {
+    #[must_use]
+    pub fn new(side: i32) -> Self {
+        Self {
+            side,
+            end_turn_requested: false,
+        }
+    }
+}
+
+impl SidePlayer for HumanPlayer {
+    fn side_code(&self) -> i32 {
+        self.side
+    }
+
+    /// Reports finished exactly once per [`SidePlayer::end_turn`], and consumes the request so a
+    /// later turn of this same side does not end on the previous turn's button press.
+    fn tick(&mut self, done: Option<&mut bool>) {
+        if let Some(flag) = done {
+            *flag = std::mem::take(&mut self.end_turn_requested);
+        }
+    }
+
+    fn end_turn(&mut self) {
+        self.end_turn_requested = true;
+    }
+}
+
+/// A side driven by the computer -- the original's `ComputerPlayer` (vtable `0x693190`) and its two
+/// concrete sides, `EnemyPlayer` (`0x6931E0`) and `CivilianPlayer` (`0x6931B0`).
+///
+/// **This is a stub, and deliberately a faithful one for the state the port is in.** The original's
+/// `sub_557040` makes a computer side's turn exactly one tick of its behaviour-tree root, and recon
+/// note `0x59CCE0` establishes that OUT OF COMBAT a leaf node instantly reports the turn played out
+/// and returns `1.0` without thinking at all. This port has no behaviour tree yet, so every computer
+/// turn takes the out-of-combat path: one frame, then done. When the tree lands, the root goes in
+/// here and this stub's `tick` becomes the tree tick.
+#[derive(Debug)]
+pub struct ComputerPlayer {
+    side: i32,
+}
+
+impl ComputerPlayer {
+    #[must_use]
+    pub fn new(side: i32) -> Self {
+        Self { side }
+    }
+}
+
+impl SidePlayer for ComputerPlayer {
+    fn side_code(&self) -> i32 {
+        self.side
+    }
+
+    /// Finishes immediately -- see this type's own doc for why that is the honest behaviour of a
+    /// port with no behaviour tree, and not a shortcut.
+    fn tick(&mut self, done: Option<&mut bool>) {
+        if let Some(flag) = done {
+            *flag = true;
+        }
+    }
 }
 
 /// What one frame of the driver produced, in the order the original fires it.
@@ -114,6 +194,28 @@ impl TurnRing {
     #[must_use]
     pub fn current(&self) -> usize {
         self.current
+    }
+
+    /// The side code seated in the current slot, or `None` before the first turn has begun.
+    #[must_use]
+    pub fn current_side_code(&self) -> Option<i32> {
+        if self.current == NO_TURN {
+            None
+        } else {
+            self.side_code_at(self.current)
+        }
+    }
+
+    /// Pass the interface's "end turn" command to whoever is playing right now. Does nothing before
+    /// the first turn has begun, and nothing at all for a side that ignores the command
+    /// ([`SidePlayer::end_turn`]'s own default).
+    pub fn end_turn_current(&mut self) {
+        if self.current == NO_TURN {
+            return;
+        }
+        if let Some(player) = self.slots[self.current].as_mut() {
+            player.end_turn();
+        }
     }
 
     /// The side code seated in `slot`, or `None` for an empty one. Every use below sits on the
@@ -498,6 +600,95 @@ mod tests {
                 TurnEvent::Started { side: 4 },
             ]
         );
+    }
+
+    #[test]
+    fn human_player_holds_the_turn_until_the_interface_asks() {
+        let mut ring = TurnRing::new();
+        ring.seat(0, Box::new(HumanPlayer::new(4)));
+        ring.seat(1, Box::new(ComputerPlayer::new(2)));
+        let _ = ring.frame(false);
+        assert_eq!(ring.current(), 0);
+
+        // -- a frame with no request at all: the human side does not end its own turn
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), 0);
+
+        ring.end_turn_current();
+        let events = ring.frame(false);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 4 },
+                TurnEvent::Message("game_new_enemy_turn"),
+                TurnEvent::Started { side: 2 },
+            ]
+        );
+        assert_eq!(ring.current(), 1);
+    }
+
+    #[test]
+    fn the_end_turn_request_is_consumed_not_sticky() {
+        let mut ring = TurnRing::new();
+        ring.seat(0, Box::new(HumanPlayer::new(4)));
+        ring.seat(1, Box::new(ComputerPlayer::new(2)));
+        let _ = ring.frame(false);
+        ring.end_turn_current();
+        let _ = ring.frame(false);
+        assert_eq!(ring.current(), 1);
+
+        // -- the computer side finishes in the very next frame and the turn comes back
+        let events = ring.frame(false);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 2 },
+                TurnEvent::Message("game_new_turn"),
+                TurnEvent::Started { side: 4 },
+            ]
+        );
+        assert_eq!(ring.current(), 0);
+
+        // -- and the human's turn does NOT end on the previous turn's button press
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), 0);
+    }
+
+    #[test]
+    fn computer_player_finishes_in_one_frame() {
+        let mut ring = TurnRing::new();
+        ring.seat(0, Box::new(ComputerPlayer::new(2)));
+        ring.seat(1, Box::new(HumanPlayer::new(4)));
+        let _ = ring.frame(false);
+        assert_eq!(ring.current(), 0);
+        let events = ring.frame(false);
+        assert_eq!(
+            events,
+            vec![
+                TurnEvent::Ended { side: 2 },
+                TurnEvent::Message("game_new_turn"),
+                TurnEvent::Started { side: 4 },
+            ]
+        );
+        assert_eq!(ring.current(), 1);
+    }
+
+    #[test]
+    fn end_turn_before_the_first_turn_is_ignored() {
+        let mut ring = TurnRing::new();
+        ring.seat(0, Box::new(HumanPlayer::new(4)));
+        assert_eq!(ring.current_side_code(), None);
+        ring.end_turn_current();
+        // -- the sentinel frame starts slot 0 and ticks nobody, so the ignored request cannot
+        //    surface here either
+        let events = ring.frame(false);
+        assert_eq!(events, vec![TurnEvent::Started { side: 4 }]);
+        assert_eq!(ring.current_side_code(), Some(4));
+        let events = ring.frame(false);
+        assert_eq!(events, vec![]);
+        assert_eq!(ring.current(), 0);
     }
 
     #[test]

@@ -288,10 +288,12 @@ fn main() {
          maximum before evaluating the formula at all."
     );
     println!(
-        "  * min_dmg == max_dmg on every row: this port's damage has NO per-shot spread. A hit \
-         always removes the same points for a given weapon and range. Whether the original rolls \
-         damage is not established by recon -- if it does, the roll belongs in `logic::damage` and \
-         this column is where it will show up."
+        "  * min_dmg == max_dmg on every row: damage has NO per-shot spread, and that is now \
+         RECOVERED, not an assumption -- recon note `0x5BA9C0` shows neither PRNG is called \
+         anywhere in the damage path. The randomness the original does spend on a hit goes into \
+         the HIT ZONE (`sub_584AF0`, cumulative thresholds -> zone code 1..4, which then picks an \
+         armour field). This port does not roll the zone yet, so armoured targets will read too \
+         uniform here until it does."
     );
 }
 
