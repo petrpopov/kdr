@@ -63,6 +63,20 @@ pub struct LaunchOptions {
     /// why. An unresolvable name is diagnosed (not silently ignored) and the level loads with
     /// every body's original weapon, same as if the flag had not been given at all.
     pub give: Option<String>,
+    /// `-sandbox` -- M7.0d: pins the level OUT of combat mode for the whole session, so a body can
+    /// be driven around and (once M7 wires shooting to a key) fired repeatedly without the turn
+    /// structure getting in the way.
+    ///
+    /// NOT a flag of the original, but NOT an invented game state either: out-of-combat is a mode
+    /// the engine really has. `sub_5C3800` returns "MP accounting off", `sub_557150` keeps the turn
+    /// with side 4 instead of passing it, and this port already models both
+    /// (`level::scene::GameScene::combat_mode`). The flag only takes the decision away from vision
+    /// and pins the answer, exactly as `GameScene::debug_pin_combat_mode` already lets a test do --
+    /// it does not add a rule the engine lacks.
+    ///
+    /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
+    /// have the mode flip under it the moment an enemy walks into view.
+    pub sandbox: bool,
 }
 
 impl LaunchOptions {
@@ -93,6 +107,7 @@ impl LaunchOptions {
                 "-phase" => o.phase = take_value(&mut i).as_deref().and_then(parse_phase),
                 "-possess-any" => o.possess_any = true,
                 "-give" => o.give = take_value(&mut i),
+                "-sandbox" => o.sandbox = true,
                 _ => {}
             }
             i += 1;
@@ -193,6 +208,15 @@ mod tests {
     fn possess_any_defaults_off_and_is_a_bare_presence_flag() {
         assert!(!parse(&[]).possess_any);
         assert!(parse(&["-possess-any"]).possess_any);
+        // `-sandbox` is off unless asked for, and asking for it does not disturb its neighbours.
+        assert!(!parse(&["-level", "h_house"]).sandbox);
+        assert!(parse(&["-sandbox"]).sandbox);
+        assert!(parse(&["-sandbox", "-possess-any"]).possess_any);
+        assert_eq!(
+            parse(&["-sandbox", "-give", "mag31"]).give.as_deref(),
+            Some("mag31"),
+            "a valueless flag must not swallow the next argument"
+        );
         assert!(parse(&["-level", "h_house", "-possess-any"]).possess_any);
     }
 

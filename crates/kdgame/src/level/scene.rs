@@ -874,11 +874,16 @@ pub struct DebugOptions {
     /// (never reaches [`hold::held_item`] at all, `load_population`'s own per-section `match`),
     /// so this one check is exactly "does not touch anybody the flag is not about".
     pub give: Option<String>,
+    /// `-sandbox` -- M7.0d: pin the scene out of combat mode for the session. See
+    /// [`crate::core::cli::LaunchOptions::sandbox`] for why this is a pin rather than a toggle,
+    /// and why it is not an invented state. Applied post-construction, the same way
+    /// `pose`/`entry`/`possess_any` are.
+    pub sandbox: bool,
 }
 
 impl DebugOptions {
     /// Builds the debug overrides straight out of a parsed `-pose`/`-entry`/`-phase`/
-    /// `-possess-any` command line -- `shell::app::route_scene`'s own one-line construction, the
+    /// `-possess-any`/`-sandbox` command line -- `shell::app::route_scene`'s own one-line construction, the
     /// only place a real session ever builds one of these from [`crate::core::cli::LaunchOptions`]
     /// (every OTHER caller either uses [`DebugOptions::default`] or builds one by hand for a
     /// narrower override, same as before M5.4).
@@ -890,6 +895,7 @@ impl DebugOptions {
             phase: options.phase,
             possess_any: options.possess_any,
             give: options.give.clone(),
+            sandbox: options.sandbox,
         }
     }
 }
@@ -1604,6 +1610,16 @@ impl GameScene {
             options.give.as_deref(),
         )?;
         scene.set_possess_any(options.possess_any);
+        if options.sandbox {
+            // Pin, do not merely set: `refresh_combat_mode` re-asks vision at the start of every
+            // turn and at the end of every walk, so anything short of the override would flip back
+            // the first time an enemy came into view.
+            scene.debug_pin_combat_mode(Some(false));
+            eprintln!(
+                "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
+                 spent and the turn stays with the player"
+            );
+        }
         if let Some(phase) = options.phase {
             eprintln!(
                 "kdr level {level_name}: -phase {phase}: population resolved against this \
