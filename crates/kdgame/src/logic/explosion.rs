@@ -45,11 +45,20 @@
 //! byte ranges out of `kdgame.exe` (`tools/gen_gold_explosion.py`), and `tests/oracle_m6_math.rs`
 //! diffs them against this module bit for bit.
 //!
+//! # Bodies are not objects
+//!
+//! Scenery and the living take the same blast through two different falloffs. `sub_430BD0` walks
+//! the scene and decides which OBJECTS give way; the living are reached by `sub_401760`, the loop
+//! that calls slot 1 of the `DSBridge` damage strategy per entity, and it scales the three damage
+//! amounts by [`body_falloff`] -- a plateau of a third of the blast radius, then an inverse cube
+//! of the distance past that plateau. See both functions for why the difference matters.
+//!
 //! # What is deliberately NOT here
 //!
-//! Delivering the surviving damage to a *character* runs through the `DSBridge` strategy into
-//! `EntityDamager`, and that hand-off is not reconstructed yet -- see the `0x430BD0` recon note.
-//! This module answers the geometry and the arithmetic; it does not apply damage to anybody.
+//! Past `DSBridge` slot 1 the damage joins the ordinary single-hit path (`sub_522470` ->
+//! `EntityDamager` -> armour and range falloff), which `logic::damage` already models. Wiring
+//! this module to live bodies waits on a runtime that has them; this module answers the geometry
+//! and the arithmetic only.
 
 /// Damage entries a blast carries. The original's parameter block holds exactly three
 /// `(kind, amount)` pairs at `+0x1C`, `+0x24` and `+0x2C`.
@@ -107,12 +116,50 @@ pub fn reaches(distance: f32, radius: f32) -> bool {
     distance <= radius
 }
 
-/// How much of the blast survives the gap between it and the body.
+/// How much of the blast survives the gap between it and a destructible OBJECT.
+///
+/// Bodies use [`body_falloff`] instead, and it is a different formula.
 pub fn falloff(distance: f32) -> f32 {
     if distance <= FALLOFF_UNIT {
         FALLOFF_UNIT
     } else {
         FALLOFF_UNIT / (distance * distance * distance)
+    }
+}
+
+/// The share of the blast radius inside which a body takes the blast undiminished.
+///
+/// Read from `0x682108`, which holds `0.3333333432674408` -- the f32 nearest a third, not a
+/// third. It is used as a multiplier, so the port must carry the same rounded constant.
+pub const BODY_PLATEAU_SHARE: f32 = 0.333_333_343_267_440_8;
+
+/// How much of the blast survives the gap between it and a BODY.
+///
+/// A different formula from the one objects get ([`falloff`]), disassembled at
+/// `0x4018A6..0x4018E9` inside `sub_401760` -- the per-entity loop that actually delivers blast
+/// damage to the living:
+///
+/// ```text
+/// plateau = radius * 0.33333334
+/// factor  = 1.0                                  while distance < plateau
+/// factor  = 1.0 / ((distance - plateau + 1) ** 3) from there on
+/// ```
+///
+/// Two things differ from the object formula, and both matter. The flat zone is a THIRD OF THE
+/// BLAST RADIUS rather than a fixed metre, so a wider blast is undiminished further out. And the
+/// cube is taken of the distance measured FROM the plateau edge plus one, so the decay starts
+/// gently instead of dropping off a cliff -- a body one metre past the plateau keeps an eighth,
+/// where an object one metre out keeps everything.
+///
+/// The numerator is the same `1.0` from `0x68210C` (`movaps xmm1, xmm2` at `0x4018E2`, which is
+/// why it is one and not the bracket).
+pub fn body_falloff(distance: f32, radius: f32) -> f32 {
+    let plateau = radius * BODY_PLATEAU_SHARE;
+    if plateau > distance {
+        FALLOFF_UNIT
+    } else {
+        let reach = distance - plateau + FALLOFF_UNIT;
+        FALLOFF_UNIT / (reach * reach * reach)
     }
 }
 
@@ -261,5 +308,45 @@ mod tests {
     #[test]
     fn the_chain_depth_is_three() {
         assert_eq!(MAX_CHAIN_DEPTH, 3);
+    }
+
+    #[test]
+    fn a_body_keeps_the_whole_blast_inside_a_third_of_the_radius() {
+        // Radius 9 puts the plateau at 3.
+        assert_eq!(body_falloff(0.0, 9.0), 1.0);
+        assert_eq!(body_falloff(2.999, 9.0), 1.0);
+        // At the plateau edge itself the decay branch takes over, and its first value is still
+        // exactly 1.0 -- the two branches meet without a step.
+        assert_eq!(body_falloff(3.0, 9.0), 1.0);
+        assert!(body_falloff(3.001, 9.0) < 1.0);
+    }
+
+    #[test]
+    fn a_body_decays_from_the_plateau_edge_not_from_the_blast() {
+        // Radius 9, plateau 3: one metre past the plateau leaves 1/2^3.
+        assert_eq!(body_falloff(4.0, 9.0), 0.125);
+        // Same absolute distance, wider blast: radius 12 puts the plateau at 4, so the body is
+        // still untouched where the narrower blast had already cut it to an eighth.
+        assert_eq!(body_falloff(4.0, 12.0), 1.0);
+    }
+
+    #[test]
+    fn bodies_and_objects_do_not_share_a_falloff() {
+        // Two metres out from a radius-9 blast: an object keeps an eighth, a body keeps all.
+        assert_eq!(falloff(2.0), 0.125);
+        assert_eq!(body_falloff(2.0, 9.0), 1.0);
+        assert_ne!(falloff(2.0), body_falloff(2.0, 9.0));
+        // And far out the body keeps MORE, because its cube counts from the plateau.
+        assert!(body_falloff(10.0, 9.0) > falloff(10.0));
+    }
+
+    #[test]
+    fn the_plateau_constant_is_the_rounded_third_the_original_carries() {
+        // Not 1.0/3.0: the original multiplies by the f32 word at 0x682108, and the two differ.
+        assert_eq!(BODY_PLATEAU_SHARE.to_bits(), 0x3eaa_aaab);
+        assert_ne!(
+            BODY_PLATEAU_SHARE,
+            1.0f64 as f32 / 3.0f64 as f32 * 1.000_000_1
+        );
     }
 }

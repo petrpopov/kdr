@@ -395,3 +395,48 @@ fn the_blast_falloff_matches_the_original_bit_for_bit() {
         "сетка обязана покрыть обе ветки: плоская {flat}, затухающая {decaying}"
     );
 }
+
+#[test]
+fn the_blast_falloff_on_a_body_matches_the_original_bit_for_bit() {
+    let rows = gold("explosion_body_falloff.tsv");
+    assert!(
+        rows.len() >= 50,
+        "таблица подозрительно короткая: {}",
+        rows.len()
+    );
+
+    let mut flat = 0;
+    let mut decaying = 0;
+    let mut differs_from_object_falloff = 0;
+    for row in &rows {
+        let radius = f32_from_hex(&row[0]);
+        let distance = f32_from_hex(&row[1]);
+        let expected = f32_from_hex(&row[2]);
+        let got = explosion::body_falloff(distance, radius);
+        assert_eq!(
+            got.to_bits(),
+            expected.to_bits(),
+            "радиус {radius}, дистанция {distance}: порт {got}, оригинал {expected}"
+        );
+        if expected == 1.0 {
+            flat += 1;
+        } else {
+            decaying += 1;
+        }
+        if expected != explosion::falloff(distance) {
+            differs_from_object_falloff += 1;
+        }
+    }
+    assert!(
+        flat > 0 && decaying > 0,
+        "сетка обязана покрыть обе ветки: плоская {flat}, затухающая {decaying}"
+    );
+    // Отвергнутая гипотеза: у тел и у объектов НЕ одна формула. Если бы оригинал считал их
+    // одинаково, этот счётчик остался бы нулём.
+    assert!(
+        differs_from_object_falloff > 0,
+        "затухание по телу совпало с затуханием по объекту во всех {} точках -- \
+         значит одна из двух формул прочитана неверно",
+        rows.len()
+    );
+}

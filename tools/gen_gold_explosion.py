@@ -49,6 +49,14 @@ AABB_MAX = (0x928, 0x92C, 0x930)
 DISTANCE_START, DISTANCE_STOP = 0x430DE7, 0x430E90
 FALLOFF_START, FALLOFF_STOP = 0x430E96, 0x430EBA
 
+#: Затухание по ТЕЛАМ живёт в другой функции и считается по другой формуле, чем по объектам:
+#: `sub_401760` — тот самый цикл по сущностям, который и доставляет урон живым (зовёт слот 1
+#: стратегии `DSBridge`). Радиус берётся из того же блока (`+0x18`), дистанция приходит на
+#: стеке в `[ebp-0x44]`.
+BODY_FALLOFF_START, BODY_FALLOFF_STOP = 0x4018A6, 0x4018E9
+#: Смещение локальной с дистанцией в кадре `sub_401760`.
+BODY_DISTANCE_LOCAL = 0x44
+
 
 def _f32(value: float) -> float:
     return struct.unpack("<f", struct.pack("<f", value))[0]
@@ -88,6 +96,16 @@ class ExplosionOracle:
         self.emu.set_xmm_f32(distance, "xmm1")
         return self.emu.run(FALLOFF_START, FALLOFF_STOP, ret="xmm1_f32")
 
+    def body_falloff(self, distance: float, radius: float) -> float:
+        self.emu.set_f32(PARAMS + 0x18, radius)
+        self.emu.set_f32(Emulator.local_of_given_frame(BODY_DISTANCE_LOCAL), distance)
+        return self.emu.run(
+            BODY_FALLOFF_START,
+            BODY_FALLOFF_STOP,
+            regs={"esi": PARAMS},
+            ret="xmm1_f32",
+        )
+
 
 #: Коробка нарочно несимметричная и не в начале координат: симметричная спрятала бы путаницу
 #: осей и минимума с максимумом.
@@ -101,6 +119,11 @@ AXIS_SAMPLES = {
     1: (0.0, 2.0, 3.0, 6.0, 9.5),
     2: (-2.0, 0.25, 1.0, 2.25, 5.0),
 }
+
+#: Радиусы взрыва: сетка обязана дать и плато шире дистанции, и плато уже неё. Числа взяты из
+#: замера данных — `damage_radius` в `ammunition.txt` это `0.1` у 35 строк из 61, остальные от
+#: `1.0` до `20`.
+BODY_RADIUS_GRID = (0.1, 1.0, 3.0, 6.0, 9.0, 20.0)
 
 DISTANCE_GRID = (
     0.0, 0.25, 0.5, 0.75, 0.999, 1.0, 1.0001, 1.25, 1.5, 2.0, 2.5,
@@ -161,6 +184,28 @@ def main() -> int:
         for row in falloff_rows:
             handle.write("\t".join(row) + "\n")
     print(f"{path.name}: {len(falloff_rows)} строк")
+
+    body_rows: list[tuple[str, str, str]] = []
+    for radius in BODY_RADIUS_GRID:
+        for distance in DISTANCE_GRID:
+            value = oracle.body_falloff(_f32(distance), _f32(radius))
+            body_rows.append((_hex32(radius), _hex32(distance), _hex32(value)))
+
+    path = GOLD_DIR / "explosion_body_falloff.tsv"
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write(
+            "# Снято ИСПОЛНЕНИЕМ куска sub_401760 из kdgame.exe "
+            "(0x4018A6..0x4018E9, tools/gen_gold_explosion.py).\n"
+            "# Затухание урона взрыва по ТЕЛУ. Формула ДРУГАЯ, чем по объектам:\n"
+            "#   плато 1.0, пока dist < radius/3 (константа 1/3 лежит по 0x682108),\n"
+            "#   дальше 1.0 / (dist - radius/3 + 1)**3.\n"
+            "# То есть плато зависит от радиуса взрыва, а не равно единице.\n"
+            "# Значения f32 записаны шестнадцатеричным битовым узором.\n"
+        )
+        handle.write("\t".join(("radius", "distance", "falloff")) + "\n")
+        for row in body_rows:
+            handle.write("\t".join(row) + "\n")
+    print(f"{path.name}: {len(body_rows)} строк")
     return 0
 
 
