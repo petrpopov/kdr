@@ -3308,6 +3308,13 @@ impl GameScene {
     /// [`Self::combat_mode`] is recomputed FIRST -- the driver's out-of-combat branch (`sub_5C3800`)
     /// reads it, and the ring takes it inverted, as "out of combat the player keeps the turn".
     ///
+    /// ⚠️ **That recompute now runs EVERY FRAME**, where before M7.1 it ran once per turn change,
+    /// and it is a full pass over every player-versus-hostile pair. The original does not do this:
+    /// `sub_5C3800` reads a CACHED byte that `sub_5C3D60`/`sub_5C3A80` refresh on a visibility
+    /// event. Matching that needs a visibility event this port does not raise yet, so the cadence
+    /// is a deliberate, temporary divergence rather than an oversight -- and the first place to
+    /// look if frame time regresses on a crowded map.
+    ///
     /// A [`TurnEvent::Started`] is what carries `sub_530710`'s step 1: the new side's bodies get
     /// their movement points restored ([`Self::begin_side_turn`]). [`TurnEvent::Message`] is the
     /// original's `game_new_*_turn` script call, and this port has no script VM to send it to, so it
@@ -7898,8 +7905,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// M7.1: `KeyN` no longer PASSES the turn -- it hands the interface's own "end turn" command to
+    /// the seated player, and `sub_557150`'s driver picks it up on the next frame
+    /// ([`GameScene::pump_turn_ring`]). Both halves are asserted here, because the gap between them
+    /// IS the change: the side must still be the player's immediately after the key, and only the
+    /// frame may move it.
     #[test]
-    fn key_n_passes_the_turn_in_the_player_enemy_civilian_order() {
+    fn key_n_asks_and_the_next_frame_passes_the_turn() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -7909,13 +7921,32 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             sound: &sound,
             text: &text,
         };
+        let frame = std::time::Duration::from_millis(16);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+
         scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert_eq!(
+            scene.current_turn_side(),
+            Some(turn::Side::Player),
+            "the key only asks -- nothing may move the turn before the driver's next frame"
+        );
+        scene.tick(frame, &mut ctx);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
-        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+
+        // The two computer sides finish inside their own frame (`turn_ring::ComputerPlayer`), so no
+        // further key press is needed to walk the rest of the ring.
+        scene.tick(frame, &mut ctx);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Civilian));
-        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        scene.tick(frame, &mut ctx);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+
+        // ...and back on the player, the ring parks again until the key is pressed once more.
+        scene.tick(frame, &mut ctx);
+        assert_eq!(
+            scene.current_turn_side(),
+            Some(turn::Side::Player),
+            "a human side must hold its turn until asked, however many frames run"
+        );
     }
 
     /// M5.6 review convention (`!repeat`, matching every other single-shot binding in

@@ -99,6 +99,15 @@ pub const PANIC_ENDURANCE: u32 = 4;
 /// The largest cumulative total a row may reach: `1.0` plus one ulp, the original's own tolerance.
 pub const CUMULATIVE_CEILING: f32 = f32::from_bits(0x3F80_0001);
 
+/// Is this cumulative total past what the original tolerates?
+///
+/// Split out of [`PanicTable::parse`] so the single-ulp tolerance can be tested at exactly the
+/// values that surround it -- percentages read from text cannot be made to land there.
+#[must_use]
+pub fn overshoots(total: f32) -> bool {
+    total > CUMULATIVE_CEILING
+}
+
 /// One row: a morale threshold and the cumulative bounds it selects between.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanicRow {
@@ -154,7 +163,7 @@ impl PanicTable {
                 cumulative += row.f32(column)? * 0.01;
                 *bound = cumulative;
             }
-            if cumulative > CUMULATIVE_CEILING {
+            if overshoots(cumulative) {
                 return Err(PanicError::CumulativeOverflow {
                     record: row.number(),
                     total: cumulative,
@@ -234,6 +243,10 @@ impl PanicSelector {
         forced_normal: bool,
         rng: &mut Lehmer,
     ) -> PanicState {
+        // ⚠️ Both forced branches CLEAR the endurance counter, and that is this port's own
+        // reading, not a recovered one: recon establishes that they answer without rolling, but
+        // not whether they reach the step that writes the counter. The visible difference is
+        // whether a forced shock cancels a sticky panic's remaining evaluations -- here it does.
         if forced_shock {
             self.state = PanicState::Shock;
             self.endurance = 0;
@@ -409,7 +422,7 @@ mod tests {
 
     #[test]
     fn panic_is_sticky_for_four_rounds() {
-        // Artificial table: 100% Berserk... wait, we need 100% Panic for guaranteed Panic.
+        // Artificial table: 100% Panic, so the roll cannot pick anything else.
         let txt = "morale\tnormal\tshock\tpanic\tberserk\n0\t0\t0\t100\t0\n";
         let table = PanicTable::parse(&encode_cp1251(txt)).expect("parse");
         let mut rng = Lehmer::new(42);
@@ -516,6 +529,28 @@ mod tests {
             }
             other => panic!("expected a cumulative overflow, got {other:?}"),
         }
+    }
+
+    /// The tolerance is `1.0` plus ONE ulp, and both sides of that single step are checked --
+    /// a mutation to plain `1.0`, or from `>` to `>=`, has to fail here.
+    #[test]
+    fn the_ceiling_is_exactly_one_ulp_above_one() {
+        assert_eq!(CUMULATIVE_CEILING.to_bits(), 0x3F80_0001);
+        assert_eq!(
+            f32::from_bits(CUMULATIVE_CEILING.to_bits() - 1),
+            1.0,
+            "the tolerance is exactly one representable step above 1.0"
+        );
+        // A total sitting exactly ON the tolerance is accepted; the next step up is not.
+        assert!(!overshoots(1.0), "exactly 1.0 must pass");
+        assert!(
+            !overshoots(CUMULATIVE_CEILING),
+            "a total equal to the ceiling must pass"
+        );
+        assert!(
+            overshoots(f32::from_bits(CUMULATIVE_CEILING.to_bits() + 1)),
+            "one representable step past the ceiling must not"
+        );
     }
 
     #[test]

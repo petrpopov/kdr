@@ -231,11 +231,32 @@ mod tests {
         assert_eq!(a.get("syndicate").unwrap().friends, vec!["bar_guard"]);
     }
 
+    /// The lookup is ONE-WAY: it reads the SUBJECT's own enemies list and nothing else.
+    ///
+    /// The shipped data carries a genuinely asymmetric pair, and it is the whole point of this
+    /// test: `syndicate` names `trade_coalition` as an enemy, and `trade_coalition` has no row
+    /// here at all. A symmetric implementation -- `enemies(a).contains(b) || enemies(b).contains(a)`
+    /// -- passes every mutual pair below and fails only on this one.
     #[test]
-    fn is_enemy_asymmetry() {
+    fn is_enemy_reads_only_the_subjects_own_list() {
         let a = sample_table();
+        assert!(
+            a.is_enemy("syndicate", "trade_coalition"),
+            "syndicate names trade_coalition"
+        );
+        assert!(
+            !a.is_enemy("trade_coalition", "syndicate"),
+            "and trade_coalition does not name syndicate back"
+        );
+        assert_ne!(
+            a.is_enemy("syndicate", "trade_coalition"),
+            a.is_enemy("trade_coalition", "syndicate"),
+            "the relation must NOT be symmetrised"
+        );
+        // Mutual pairs still hold, in both directions.
         assert!(a.is_enemy("player", "police"));
         assert!(a.is_enemy("police", "player"));
+        // And a friendship is not an enmity in either direction.
         assert!(!a.is_enemy("syndicate", "bar_guard"));
         assert!(!a.is_enemy("bar_guard", "syndicate"));
         assert_eq!(a.relation("bar_guard", "syndicate"), Relation::Friend);

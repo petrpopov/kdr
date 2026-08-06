@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use super::table::{Table, TableError};
+use super::table::{Table, TableError, TableErrorKind};
 
 // ---------------------------------------------------------------------------
 // Behaviour -- one classified `type` cell
@@ -58,6 +58,13 @@ pub enum Behaviour {
 impl Behaviour {
     /// Classify one `type` cell. Never fails -- an unrecognised string becomes
     /// [`Behaviour::Unknown`], which is what the original does (it creates no node and stays quiet).
+    ///
+    /// ⚠️ **One classifier for two factories.** The original has two: the enemy one compares
+    /// strings EXACTLY, the civilian one tokenizes. This applies both rules to every cell, so
+    /// `randomNPC(4)` written on an enemy row classifies here and would have produced no node at
+    /// all in the original. Nothing in the shipped corpus does that, and telling the two apart
+    /// needs a caller that knows which factory it stands in -- which no caller of this module has
+    /// yet.
     #[must_use]
     pub fn classify(cell: &str) -> Behaviour {
         // Exact match first -- no case folding.
@@ -135,35 +142,29 @@ impl AiTable {
     /// Parse the table out of raw file bytes.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         let table = Table::parse("ai.txt", bytes)?;
-        let label_idx = table.column_index("label").ok_or_else(|| TableError {
-            table: "ai.txt".to_owned(),
-            record: None,
-            kind: super::table::TableErrorKind::NoSuchColumn {
-                column: "label".to_owned(),
-            },
-        })?;
-        let type_idx = table.column_index("type").ok_or_else(|| TableError {
-            table: "ai.txt".to_owned(),
-            record: None,
-            kind: super::table::TableErrorKind::NoSuchColumn {
-                column: "type".to_owned(),
-            },
-        })?;
-        let subteam_idx = table.column_index("subteam").ok_or_else(|| TableError {
-            table: "ai.txt".to_owned(),
-            record: None,
-            kind: super::table::TableErrorKind::NoSuchColumn {
-                column: "subteam".to_owned(),
-            },
-        })?;
+        // Validate the header once, so a renamed column fails even on a table with no data rows
+        // at all -- `Row::required` alone would never be reached in that case.
+        for column in ["label", "type", "subteam"] {
+            if table.column_index(column).is_none() {
+                return Err(TableError {
+                    table: "ai.txt".to_owned(),
+                    record: None,
+                    kind: TableErrorKind::NoSuchColumn {
+                        column: column.to_owned(),
+                    },
+                });
+            }
+        }
 
         let mut rows: Vec<AiRow> = Vec::new();
         let mut by_label: BTreeMap<String, usize> = BTreeMap::new();
 
         for row in table.rows() {
-            let label = row.field(label_idx).unwrap_or_default().to_owned();
-            let behaviour = Behaviour::classify(row.field(type_idx).unwrap_or_default());
-            let subteam = row.field(subteam_idx).unwrap_or_default().to_owned();
+            // A short record is an error, not an empty cell -- `super::alignment` reads the same
+            // shipped corpus the same way, and a silently empty `label` would enter the index.
+            let label = row.required("label")?.to_owned();
+            let behaviour = Behaviour::classify(row.required("type")?);
+            let subteam = row.required("subteam")?.to_owned();
 
             let index = rows.len();
             // First occurrence wins in the index.

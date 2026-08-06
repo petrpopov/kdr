@@ -122,6 +122,11 @@ pub fn hit_probability(accuracy_percent: i32) -> f32 {
 /// `[0, 100]`, which the emulator oracle checks), and if one ever did it would simply never hit:
 /// `p` is then negative and every roll is `>= 0.0`.
 ///
+/// ⚠️ **This fixes only the first draw of a shot.** A LANDED shot spends a second one on the hit
+/// zone ([`super::hit_zone::roll_zone`], `sub_584AF0`), and [`resolve_shot`] does not make it --
+/// it takes the zone from its caller. So the generator stream still parts company with the
+/// original's from the first hit onward; closing that means wiring `hit_zone` into the shot.
+///
 /// Split out of [`resolve_shot`] so this one decision can be tested at its exact boundaries without
 /// driving the accuracy formula to a chosen value -- which its cone gate makes impossible for
 /// precisely the interesting endpoints.

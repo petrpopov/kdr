@@ -44,8 +44,9 @@
 //! | `thinkLookRound` | `Attack` | a target was found |
 //! | | `Base` | the three-step sweep finished |
 //! | | itself | mid-sweep |
-//! | `thinkAttack` | `LookRound` / `Return2Base` | its own inner sub-state says so |
-//! | | itself | still turning onto the target |
+//! | `thinkAttack` | `WeaponSearch` | the weapon stopped being usable |
+//! | | `Return2Base` | the target is gone, or the interrupt fired |
+//! | | itself | still turning onto the target -- the ONLY handler that re-dispatches |
 //! | `thinkReturn2Base` | `Base` | home reached, or no route left to walk |
 //! | | itself | still walking |
 //! | `thinkWeaponSearch` | `WeaponTake` | a weapon site is known AND a route was built |
@@ -62,8 +63,14 @@
 //! It reproduces the DISPATCH and the TRANSITIONS -- the shape recon recovered. The bodies of the
 //! states are stubs with the recovered transition conditions expressed as inputs, because what each
 //! one does to the world (route building, weapon comparison, firing) reaches into subsystems the
-//! port either lacks or has not tied to the AI yet. Every stub says so in its own doc rather than
-//! pretending to be the original.
+//! port either lacks or has not tied to the AI yet.
+//!
+//! ⚠️ **Evidence level: decompiler pseudocode, not disassembly.** Recon note `0x59CCE0` carries
+//! status `partial` and says so about ITSELF -- the six state bodies were read, but nothing in
+//! them was checked against the instruction stream, and the sweep angles were not either. Who
+//! writes the state field's own value `7` was not found in any of the six. So the dispatcher's
+//! SHAPE is recovered and this table's conditions are a faithful transcription of that reading --
+//! neither is disassembler-grade the way `hit_zone` or `attack::hits` are.
 
 /// The interrupt value the original checks its own interrupt field against.
 pub const INTERRUPT_VALUE: i32 = 7;
@@ -71,8 +78,11 @@ pub const INTERRUPT_VALUE: i32 = 7;
 /// How many times `Base` retries before it gives up and looks around.
 pub const RETRY_LIMIT: u32 = 3;
 
-/// How many steps the look-round sweep takes.
-pub const LOOK_STEPS: u32 = 3;
+/// The step value at which the look-round sweep is over.
+///
+/// The sweep runs its field through `0 -> 1 -> 2` and leaves for `Base` when it reads `2`, so this
+/// is `2` and the sweep costs three ticks, not four.
+pub const LOOK_STEPS: u32 = 2;
 
 /// The port's OWN bound on how many times one frame may re-dispatch. The original has no such
 /// bound.
@@ -115,19 +125,32 @@ impl State {
 }
 
 /// The node's own progress phase.
+///
+/// ⚠️ The original has at least three values here (`1`, `2` while walking, `3` when a handler is
+/// stuck); this port carries two, because only `3` changes what the dispatcher does. The name says
+/// what the handler MEANT -- "run me again" -- but the effect at the exit check is the opposite:
+/// `Retry` is exactly what makes the node report its turn played out for this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Phase {
     #[default]
     Idle,
-    /// The handler could not make progress and asks to be run again.
+    /// The handler could not make progress and asks to be run again -- see this enum's own warning.
     Retry,
 }
 
 /// Everything a handler asks about the world this frame.
+///
+/// ⚠️ `can_act` covers TWO different questions in the original -- the handlers' own "am I able to
+/// do anything" test and the exit check's list-source test -- which recon did not separate. A
+/// caller that means "this body is out of movement points" and sets it false will therefore also
+/// declare the side's turn played out. Splitting it needs a fact this port does not have yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Inputs {
+    /// The combat gate: out of combat a leaf does not think at all.
     pub in_combat: bool,
+    /// The pre-gate: a previous action is still playing, so the machine is not entered.
     pub previous_action_busy: bool,
+    /// See this struct's own warning -- one field standing in for two of the original's.
     pub can_act: bool,
     pub has_usable_weapon: bool,
     pub target_found: bool,
@@ -206,16 +229,20 @@ impl LeafNode {
         self.enter(state);
     }
 
+    /// Move to `state` and reset whichever counter that entry invalidates.
+    ///
+    /// `retries` belongs to `Base` and `look_step` to `LookRound`, so each is cleared whenever its
+    /// own state is left or re-entered. Leaving `LookRound` for `Base` clears BOTH -- the sweep is
+    /// over and the base's own retry budget starts fresh.
     fn enter(&mut self, state: State) {
         if state != State::Base {
             self.retries = 0;
         }
-        if state == State::LookRound {
+        if state == State::LookRound || self.state == State::LookRound {
             self.look_step = 0;
         }
         if self.state == State::LookRound && state == State::Base {
             self.retries = 0;
-            self.look_step = 0;
         }
         self.state = state;
     }
@@ -262,7 +289,11 @@ impl LeafNode {
             self.enter(State::Return2Base);
             false
         } else if inputs.interrupted {
-            self.enter(State::LookRound);
+            // `Return2Base`, NOT `LookRound`. The recovered inner sub-switch sends sub-case `7` --
+            // which is what `interrupted` names -- to state 3, and only its sub-cases `4`/`5` to
+            // state 1. This port has no inputs for `4`/`5` at all, so that arm is simply absent
+            // rather than folded into this one.
+            self.enter(State::Return2Base);
             false
         } else if inputs.aimed_at_target {
             self.state = State::Attack;
@@ -292,6 +323,11 @@ impl LeafNode {
             self.enter(State::WeaponTake);
             false
         } else if inputs.interrupted || !inputs.can_act {
+            self.phase = Phase::Retry;
+            false
+        } else if inputs.weapon_site_known {
+            // The site is known but no route reaches it -- the recovered handler asks for a retry
+            // here rather than idling, and an earlier revision of this port dropped that branch.
             self.phase = Phase::Retry;
             false
         } else {
@@ -698,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn attack_to_look_round() {
+    fn attack_interrupted_returns_to_base_not_to_look_round() {
         let mut node = LeafNode::new();
         node.set_state(State::Attack);
         let ins = inputs(|i| {
@@ -709,7 +745,10 @@ mod tests {
             i.interrupted = true;
         });
         node.tick(&ins);
-        assert_eq!(node.state(), State::LookRound);
+        assert_eq!(node.state(), State::Return2Base);
+        // The rejected reading: an earlier revision sent the interrupt to `LookRound`, which is
+        // where the sub-cases this port has no inputs for go.
+        assert_ne!(node.state(), State::LookRound);
     }
 
     #[test]
@@ -950,12 +989,18 @@ mod tests {
             i.in_combat = true;
             i.target_found = false;
         });
+        // Three ticks, two of them advancing the sweep: 0 -> 1 -> 2, and the reading of `2` ends
+        // it. A fourth tick would mean a four-step sweep, which the recovered field does not do.
         node.tick(&ins);
         assert_eq!(node.look_step(), 1);
+        assert_eq!(node.state(), State::LookRound);
         node.tick(&ins);
         assert_eq!(node.look_step(), 2);
-        node.tick(&ins);
-        assert_eq!(node.look_step(), 3);
+        assert_eq!(
+            node.state(),
+            State::LookRound,
+            "step 2 is reached, not yet read"
+        );
         node.tick(&ins);
         assert_eq!(node.state(), State::Base);
         assert_eq!(node.look_step(), 0);

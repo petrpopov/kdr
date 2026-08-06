@@ -1,0 +1,19 @@
+# снято ИСПОЛНЕНИЕМ байтов kdgame.exe -- tools/gen_gold_m7.py
+roll_f32	zone_code
+00000000	1
+00000001	1
+3d4ccccd	1
+3dcccccc	1
+3dcccccd	1
+3dccccce	3
+3e4ccccd	3
+3e999999	3
+3e99999a	3
+3e99999b	4
+3ee66666	4
+3f199999	4
+3f19999a	4
+3f19999b	2
+3f4ccccd	2
+3f7fffff	2
+3f800000	2

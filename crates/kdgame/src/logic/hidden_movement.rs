@@ -2,7 +2,10 @@
 //!
 //! The game menu carries ten checkboxes, `game.hidden_movement.<category>.<move|shoot>` over five
 //! categories, and they light bits `8..17` of a mask the `Cameraman` singleton holds. **Base `255`
-//! is always present**, so no combination of checkboxes produces an uninterrupted progress bar.
+//! is always present** -- and since the two slot gates this module does model live inside that
+//! base, no combination of checkboxes can switch the camera off wholesale. What bits `0..7` mean
+//! individually is NOT known (the bug document says so explicitly), so nothing here reads them
+//! beyond the two gates.
 //!
 //! `HiddenMovementConfigurator` (`sub_5104A0`) sets the mask when a turn starts: a computer side's
 //! turn installs `sub_50DC20`'s computed value, the player's own turn installs `0`.
@@ -33,7 +36,10 @@
 //! rest of the turn spins on in a single frame, invisibly.
 //!
 //! This module reproduces the MASK and the MATCHER. It drives no camera -- there is no activity
-//! decorator chain in this port to hang one on.
+//! decorator chain in this port to hang one on. It also does NOT reproduce the configurator
+//! (`sub_50DC20`), which is where the shipped checkbox defect actually lives: [`CameraMask::for_computer_turn`]
+//! takes an already-assembled checkbox word, so the duplicated pointer has no place to show itself
+//! here.
 
 /// The base the original always ORs in for a computer side's turn.
 pub const BASE_MASK: u32 = 255;
@@ -43,14 +49,28 @@ pub const MOVE_SLOT_GATE: u32 = 0x2;
 /// The gate bit the shoot slot tests.
 pub const SHOOT_SLOT_GATE: u32 = 0x10;
 
-/// The ten checkbox bits, named as the config keys are.
+/// The checkbox bits this module needs, named for the ROLE the matcher gives them.
+///
+/// ⚠️ These are NOT the config-key names. `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`
+/// records the shipped defect: bit `0x200` is lit by the *enemy MOVE* key, not the enemy shoot one,
+/// because the original's own configurator repeats a pointer. Naming a constant after the key it
+/// "should" belong to would bake that defect into this port's vocabulary, so each name here says
+/// which bit the MATCHER reads for which candidate.
+///
+/// Two of the ten checkbox bits (`0x8000` and `0x20000`) have no constant because nothing in this
+/// module reads them -- the matcher consults neither.
 pub const ENEMY_MOVE: u32 = 0x100;
+/// Present so the tests can assert it is NEVER read. See the module doc.
 pub const ENEMY_SHOOT: u32 = 0x200;
 pub const FRIEND_MOVE: u32 = 0x400;
+/// Present so the tests can assert it is NEVER read.
 pub const FRIEND_SHOOT: u32 = 0x800;
 pub const NEUTRAL_MOVE: u32 = 0x1000;
+/// Present so the tests can assert it is NEVER read.
 pub const NEUTRAL_SHOOT: u32 = 0x2000;
+/// The bit the matcher reads for a vehicle that carries somebody.
 pub const TECH_CREWED: u32 = 0x4000;
+/// The bit the matcher reads for a vehicle that does not.
 pub const TECH_EMPTY: u32 = 0x10000;
 
 /// Which side a candidate belongs to, from the camera's own point of view.
@@ -167,6 +187,23 @@ impl CameraMask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two slot gates are DIFFERENT bits, and the tests must be able to tell them apart:
+    /// with only `0x2` set, the move slot passes its gate and the shoot slot does not, and with
+    /// only `0x10` set it is the other way round. Without this, swapping the two constants would
+    /// leave every other test in this file green.
+    #[test]
+    fn the_two_slot_gates_are_not_interchangeable() {
+        let move_only = CameraMask(MOVE_SLOT_GATE | ENEMY_MOVE);
+        assert!(move_only.shows(Slot::Move, Candidate::Body(Category::Enemy)));
+        assert!(!move_only.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+
+        let shoot_only = CameraMask(SHOOT_SLOT_GATE | ENEMY_MOVE);
+        assert!(!shoot_only.shows(Slot::Move, Candidate::Body(Category::Enemy)));
+        assert!(shoot_only.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+
+        assert_ne!(Slot::Move.gate_bit(), Slot::Shoot.gate_bit());
+    }
 
     // B1 -- type 4 shown unconditionally, even with empty mask
 
