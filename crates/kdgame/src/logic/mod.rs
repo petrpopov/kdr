@@ -12,7 +12,9 @@
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
 pub mod accuracy;
+pub mod ai_node;
 pub mod ai_table;
+pub mod alignment;
 pub mod attack;
 pub mod blast;
 pub mod cursor_manager;
@@ -24,6 +26,8 @@ pub mod grenade;
 pub mod grid;
 pub mod health;
 pub mod hex;
+pub mod hidden_movement;
+pub mod hit_zone;
 pub mod hold;
 pub mod idle;
 pub mod implants;
@@ -35,6 +39,7 @@ pub mod loadout;
 pub mod movement;
 pub mod movepoints;
 pub mod objects;
+pub mod panic;
 pub mod params;
 pub mod path;
 pub mod people;
