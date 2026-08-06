@@ -131,7 +131,7 @@ pub fn falloff(distance: f32) -> f32 {
 ///
 /// Read from `0x682108`, which holds `0.3333333432674408` -- the f32 nearest a third, not a
 /// third. It is used as a multiplier, so the port must carry the same rounded constant.
-pub const BODY_PLATEAU_SHARE: f32 = 0.333_333_343_267_440_8;
+pub const BODY_PLATEAU_SHARE: f32 = 0.333_333_34;
 
 /// How much of the blast survives the gap between it and a BODY.
 ///
@@ -342,11 +342,11 @@ mod tests {
 
     #[test]
     fn the_plateau_constant_is_the_rounded_third_the_original_carries() {
-        // Not 1.0/3.0: the original multiplies by the f32 word at 0x682108, and the two differ.
+        // The exact word the original multiplies by, read from 0x682108.
         assert_eq!(BODY_PLATEAU_SHARE.to_bits(), 0x3eaa_aaab);
-        assert_ne!(
-            BODY_PLATEAU_SHARE,
-            1.0f64 as f32 / 3.0f64 as f32 * 1.000_000_1
-        );
+        // f32 cannot hold a third, and this word rounds UP: the plateau is a hair WIDER than a
+        // third of the radius. That is why the port carries the constant instead of dividing at
+        // wider precision -- `1.0 / 3.0` in f64 would put the plateau edge slightly nearer.
+        assert!(f64::from(BODY_PLATEAU_SHARE) > 1.0 / 3.0);
     }
 }
