@@ -49,6 +49,7 @@ pub mod things;
 pub mod transitions;
 pub mod treatment;
 pub mod turn;
+pub mod turn_ring;
 pub mod unit_inv;
 pub mod vision;
 pub mod world_trace;
