@@ -4525,15 +4525,24 @@ impl GameScene {
     /// comparator. `HexComparator` and its four subclasses belong to `thinkAttack`, not here. That
     /// half is read and settled.
     ///
-    /// ⚠️ **What bounds the set is NOT settled, and the bound below is a choice by analogy.** An
-    /// earlier M9 note claimed the `Drv` chain's `MPLimitDrv` bounds it; checking that claim
-    /// disproved it -- `MPLimitDrv` is built only by `sub_5AD870`, the chain builder for a queued
-    /// MOVE ACTIVITY (mask bit `4`; an ordinary walk's `0x3A7` does set it), so it limits how far a
-    /// body actually WALKS, not which cells are offered. What this port leans on instead is that
-    /// the PLAYER'S move-range overlay is built by the same `sub_55C270` (`sub_5C1E80`, M5.3) and is
-    /// bounded by the hex budget, so the same budget is used here. The two call sites differ in one
-    /// argument that was not read (`a4 = 3` for the overlay, `0` for the patrol), which is the
-    /// likeliest place the difference lives. See the correction note on `0x5A13D0`.
+    /// **What bounds the set IS settled as of M10: the body's own hex budget** -- recon note
+    /// `0x55D3B0`, and no longer a choice by analogy. `sub_55C270` hands its `PassFieldCalcer` to
+    /// slot 4 of the entity's vtable, which is a double dispatch back into the calculator
+    /// (`sub_55D3B0` for a person, `sub_55D4C0` for a vehicle); both then do
+    /// `budget = moveStrategy->slot3()` -- `sub_581A90`/`sub_581B00`, the same
+    /// [`crate::logic::movepoints::hex_budget`] the player's move-range outline is drawn from --
+    /// and hand it to the wave `sub_55A080`, where it is the only limit in the loop
+    /// (`dist <= budget` admits a cell, `dist == budget` marks the border).
+    ///
+    /// Two earlier readings are dead: `MPLimitDrv` does NOT bound the set (it is built only by
+    /// `sub_5AD870`, the chain builder for a queued MOVE ACTIVITY, so it limits how far a body
+    /// actually WALKS), and the `a4` argument that differs between the two call sites (`3` for the
+    /// overlay, `0` here) is not the limit either -- it reaches the wave as `a4 & 1`, the flag that
+    /// relaxes `sub_55AC80`'s occupancy test, not its distance test.
+    ///
+    /// ⚠️ Still unexplained by any of this: the `r4` live run had `loris` (an ordinary `patrol`
+    /// body by data) crossing the whole map over three turns. Her budget is the same one that draws
+    /// a move-range outline, so the bound above does not account for it.
     ///
     /// ⚠️ **What this replaces, and why it was wrong twice over.** Until M9 this filtered the
     /// candidates by [`PATROL_RADIUS`] and took the whole connected region (`reachable(u32::MAX)`).

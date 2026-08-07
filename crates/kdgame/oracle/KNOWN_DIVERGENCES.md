@@ -2823,3 +2823,38 @@ original's own behaviour rather than building on top.
   models the tear-apart bit, the corpse and the loot, and is NOT wired: removing a placement would
   renumber every index this scene uses as a body id. What M7.6 does instead is refuse a corpse
   every ACTION (selection, firing either way, move points, movement, hex occupancy).
+
+## M10 (cell occupancy, body footprints) — what is now recovered, and what is left
+
+**Recovered and implemented** (recon notes `0x55D210`, `0x55AC80`, `0x55D3B0`, `0x532750`):
+
+- the entity's vtable slot 4 is a **double dispatch** into the visitor, not a cell walk — a person
+  reaches the visitor's slot 3, a vehicle its slot 1;
+- **only the vehicle branch states a size**, so a `people.txt` body always occupies exactly one
+  cell and rings are a `tech.txt` matter alone;
+- `size` parses to **`tiny` 0, `huge` 1, `small` 2, `large` 3** (`sub_513780`), and `sub_55B580`'s
+  two nested tests turn those into **1 / 7 / 19 cells**;
+- the patrol candidate set is bounded by the body's **hex budget**, the same number the player's
+  move-range outline uses — previously carried here as a choice by analogy, now a finding;
+- the spawn seat search is a **draw with `n` retries then a linear scan** (`sub_515B80`), tested on
+  the CENTRE cell only (`sub_54C000` passes the "size not stated" sentinel), while the claim covers
+  the whole footprint.
+
+**Refuted, and the port deliberately does NOT do it:**
+
+- **Scenery does not occupy cells.** An earlier note read the cell table's occupant field as "any
+  object"; an exhaustive pass over every write to it in the corpus shows all seven writers are
+  entity link/unlink branches. `GameScene::occupancy_by_hex` is therefore entity-only ON PURPOSE —
+  adding bins and crates to it would be an invention, not a fix.
+
+**Still divergent:**
+
+- **A door never closes.** `sub_532750` builds a `ManObjName → hexes` registry at load from the
+  first `DynamicManeuverability`, and something at runtime uses it to shut those hexes; the writer
+  was not found, and the shipped `.grid` costs leave 434 of 1117 door hexes fully passable
+  (`tests/logic_grid.rs` pins both numbers). So the `r4` run's "the special forces walked through a
+  closed door" is this port reproducing the FILE faithfully and lacking the runtime half — not a
+  passability-reading bug.
+- **A body can stand where a bin or a crate is drawn.** Same measurement: the editor blocked
+  `securitystolb02`/`sofa02`/`strecl` and left `trash01..03`, `texbox01/03`, `cartonbox_*` and the
+  barrels open. The `r6` run's drone standing under a bin is what the data says.
