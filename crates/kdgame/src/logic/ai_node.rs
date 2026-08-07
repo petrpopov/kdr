@@ -171,6 +171,19 @@ pub struct Inputs {
     /// Until the port has real per-behaviour node types this one flag stands in for the class,
     /// which is enough to stop a patrolling body from idling two turns in three.
     pub patrols: bool,
+    /// M9: this leaf is one of the TECH node classes (`FixedTechEnemyNode` `0x696E78`,
+    /// `PatrolTechEnemyNode` `0x69709C`, `AssaultTechEnemyNode` `0x6974AC`).
+    ///
+    /// **A tech node cannot look for a weapon: it has no such state.** Measured, not assumed --
+    /// `crate::logic::recon`'s state dictionary (`crates/kdgame/recon/AI-STATE-LOG-STRINGS.md`)
+    /// carries "надо искать пушку!" for every human enemy class and NOT ONE `|FT|`/`|PT|`/`|AT|`
+    /// line for it, nor any `thinkWeaponSearch`/`thinkWeaponTake`/`thinkCure` line. A vehicle's gun
+    /// is bolted on; there is nothing to go and pick up.
+    ///
+    /// This matters because a vehicle carries no inventory, so the weapon test answers `false` for
+    /// every one of them -- which sent all five vehicles of a live `h_house` run into a weapon hunt
+    /// they could never finish, and they stood still for the whole battle.
+    pub tech: bool,
 }
 
 /// What one frame of the node produced.
@@ -278,7 +291,10 @@ impl LeafNode {
     }
 
     fn tick_base(&mut self, inputs: &Inputs) -> bool {
-        if !inputs.has_usable_weapon {
+        // A tech node has no weapon-search state to go to -- see [`Inputs::tech`]. An unarmed
+        // vehicle (`armored_vechicle`, whose whole weapon block is zeroes) simply carries on with
+        // whatever its behaviour is, exactly as its own class would.
+        if !inputs.has_usable_weapon && !inputs.tech {
             self.enter(State::WeaponSearch);
             false
         } else if inputs.target_found {
@@ -340,7 +356,8 @@ impl LeafNode {
     ///
     /// `Return2Base` is reached by ONE path only -- "врагов нет - на базу", i.e. no target at all.
     fn tick_attack(&mut self, inputs: &Inputs) -> bool {
-        if !inputs.has_usable_weapon {
+        // As in `tick_base`: a tech node has nowhere to go looking. See [`Inputs::tech`].
+        if !inputs.has_usable_weapon && !inputs.tech {
             self.enter(State::WeaponSearch);
             return false;
         }
@@ -733,6 +750,59 @@ mod tests {
             node.tick(&ins);
         }
         assert_eq!(node.state(), State::LookRound);
+    }
+
+    /// M9: an unarmed VEHICLE does not go looking for a gun -- no tech node class has a
+    /// `thinkWeaponSearch` state. Held against an unarmed PERSON on the same inputs, who does.
+    ///
+    /// This is the live `r4` finding: every vehicle failed the inventory weapon test, went to
+    /// `WeaponSearch` and never came out, so not one of the five moved all battle.
+    #[test]
+    fn an_unarmed_vehicle_carries_on_instead_of_hunting_for_a_weapon() {
+        let make = |tech: bool| {
+            inputs(|i| {
+                i.in_combat = true;
+                i.has_usable_weapon = false;
+                i.target_found = false;
+                i.remembered_enemy_position = false;
+                i.can_act = true;
+                i.tech = tech;
+            })
+        };
+
+        let mut vehicle = LeafNode::new();
+        vehicle.tick(&make(true));
+        assert_ne!(
+            vehicle.state(),
+            State::WeaponSearch,
+            "a tech node has no weapon-search state at all"
+        );
+        assert_eq!(vehicle.state(), State::Base);
+
+        let mut person = LeafNode::new();
+        person.tick(&make(false));
+        assert_eq!(
+            person.state(),
+            State::WeaponSearch,
+            "an unarmed PERSON still hunts -- otherwise this test proves nothing"
+        );
+    }
+
+    /// The same rule inside `thinkAttack`: a vehicle whose gun stops being usable does not divert
+    /// into a weapon hunt.
+    #[test]
+    fn a_vehicle_in_attack_never_diverts_into_a_weapon_hunt() {
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.has_usable_weapon = false;
+            i.target_found = true;
+            i.can_act = true;
+            i.tech = true;
+        });
+        let mut vehicle = LeafNode::new();
+        vehicle.set_state(State::Attack);
+        vehicle.tick(&ins);
+        assert_ne!(vehicle.state(), State::WeaponSearch);
     }
 
     /// M9: a patrolling leaf never sweeps -- `PatrolEnemyNode`'s dispatcher (`sub_59F910`) has no

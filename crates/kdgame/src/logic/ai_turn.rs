@@ -131,6 +131,9 @@ pub struct Sensed {
     /// M9: this body is driven by a CIVILIAN node rather than a combat leaf -- `None` for every
     /// enemy behaviour. See [`CivilianBehaviour`].
     pub civilian: Option<CivilianBehaviour>,
+    /// M9: this body is a VEHICLE -- one of the tech node classes. See [`Inputs::tech`]: it has no
+    /// weapon-search state, and its weapon (if any) is its `tech.txt` row rather than an inventory.
+    pub tech: bool,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -725,6 +728,8 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         sub_machine_finished: true,
         // M9: which leaf class this body would be -- a patrolling one has no look-round state.
         patrols: sensed.patrols,
+        // M9: ...and a tech one has no weapon-search state.
+        tech: sensed.tech,
     }
 }
 
@@ -794,6 +799,7 @@ mod tests {
                         mood: Mood::Normal,
                         patrols: false,
                         civilian: None,
+                        tech: false,
                     },
                 );
             }

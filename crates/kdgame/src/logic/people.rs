@@ -375,6 +375,28 @@ pub struct TechInfo {
     pub view_bone: Option<String>,
 }
 
+impl TechInfo {
+    /// M9: whether this vehicle has a weapon at all.
+    ///
+    /// A vehicle carries no inventory -- its gun IS its `tech.txt` row (`basic_damage`,
+    /// `additional_damage`, `range`, `accuracy`, `shots`, `mp_shot`). Asking
+    /// [`super::carried::weapon_in_hands_with_ammo`] for a weapon in its hands, which is what this
+    /// port did before M9, answers "unarmed" for every vehicle ever built and strands it in a
+    /// weapon hunt its own node class cannot even express.
+    ///
+    /// The shipped corpus makes the distinction real rather than academic: `patrol_drone` has
+    /// `basic_damage = none` but `additional_damage = 41,shock` at range `5.5`; `cyber_spider` has
+    /// `12,strike` at range `26`; and `armored_vechicle` has zeroes across every one of those
+    /// columns, so it is genuinely unarmed -- which fits its `fixedtech` row, a vehicle meant to
+    /// sit where it is put. Testing the damage columns alone would call the drone armed and the
+    /// hulk armed too on a row with range but no gun; testing `range` alone would disarm the
+    /// drone, whose damage is entirely in the ADDITIONAL column. Both tests are needed.
+    #[must_use]
+    pub fn is_armed(&self) -> bool {
+        self.range > 0.0 && (self.basic_damage.amount > 0 || self.additional_damage.amount > 0)
+    }
+}
+
 /// Both tables, read and typed together, plus the vehicle animation sets `tech.txt` indexes into.
 #[derive(Debug, Clone, Default)]
 pub struct PeopleTables {

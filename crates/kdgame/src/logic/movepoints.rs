@@ -1463,6 +1463,40 @@ mod tests {
         assert!(vehicle_movement("player", &people).is_none());
     }
 
+    /// M9: a vehicle's weapon is its `tech.txt` row. Pinned on the three shipped shapes, because
+    /// each one breaks a different single-column test.
+    #[test]
+    fn a_vehicle_is_armed_by_its_table_row_not_by_an_inventory() {
+        use crate::logic::items::DamageType;
+        use crate::logic::people::{TechDamage, TechInfo};
+
+        let row = |basic: i32, additional: i32, range: f32| TechInfo {
+            basic_damage: TechDamage {
+                amount: basic,
+                damage_type: DamageType::Strike,
+            },
+            additional_damage: TechDamage {
+                amount: additional,
+                damage_type: DamageType::Shock,
+            },
+            range,
+            ..TechInfo::default()
+        };
+
+        // `patrol_drone`: NO basic damage, 41 shock in the ADDITIONAL column, range 5.5. A test
+        // that only read `basic_damage` would call this drone unarmed.
+        assert!(row(0, 41, 5.5).is_armed());
+        // `cyber_spider`: 12 strike at range 26.
+        assert!(row(12, 0, 26.0).is_armed());
+        // `armored_vechicle`: zeroes everywhere -- genuinely unarmed, and its `ai.txt` row says
+        // `fixedtech`, so standing still is the engine's intent, not a port failure.
+        assert!(!row(0, 0, 0.0).is_armed());
+        // Range without a gun, and a gun without range, are both unarmed: neither column alone
+        // decides it.
+        assert!(!row(0, 0, 26.0).is_armed());
+        assert!(!row(12, 0, 0.0).is_armed());
+    }
+
     // -----------------------------------------------------------------------------------------
     // max_weight / is_overloaded
     // -----------------------------------------------------------------------------------------

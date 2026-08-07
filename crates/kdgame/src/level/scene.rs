@@ -46,7 +46,7 @@ use crate::logic::movement;
 use crate::logic::movepoints;
 use crate::logic::panic;
 use crate::logic::path::PassField;
-use crate::logic::people::PeopleTables;
+use crate::logic::people::{PeopleTables, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
 use crate::logic::shot;
@@ -574,6 +574,15 @@ struct ActiveRotation {
 pub struct PopulationPlacement {
     /// Index into the level's [`Grid::hexes`].
     pub hex: usize,
+    /// M9: this body's `tech.txt` weapon verdict -- `None` for a `people.txt` body, `Some(armed)`
+    /// for a vehicle.
+    ///
+    /// Carries TWO facts in one field on purpose: whether this is a vehicle at all (it is, if this
+    /// is `Some`), and whether that vehicle has a gun ([`crate::logic::people::TechInfo::is_armed`]).
+    /// A vehicle has no inventory, so the ordinary "weapon in hands" test answers `false` for every
+    /// one of them -- which is what sent all five vehicles of the `r4` live run into a weapon hunt
+    /// their own node class does not even have a state for.
+    pub tech_armed: Option<bool>,
     /// M9: the hex this body was PLACED on, which never changes as it walks.
     ///
     /// A civilian's wander square is drawn around this, not around wherever it currently stands
@@ -1568,8 +1577,14 @@ impl GameScene {
             self.level_name,
         );
         for (index, placement) in self.population_placements.iter().enumerate() {
-            let armed = carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)
-                .map_or("unarmed", |_| "armed");
+            let armed = if placement.tech_armed.unwrap_or_else(|| {
+                carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)
+                    .is_some()
+            }) {
+                "armed"
+            } else {
+                "unarmed"
+            };
             let hp = placement
                 .health
                 .map_or_else(|| "-".to_owned(), |health| health.current.to_string());
@@ -6042,6 +6057,7 @@ fn load_population(
             });
             PopulationPlacement {
                 hex: body.hex,
+                tech_armed: people.tech.get(&body.person).map(TechInfo::is_armed),
                 // M9: where this body STARTED. `hex` moves as it walks; a civilian's
                 // `CircleCheckPoints` draws around the cell it was placed on and nothing else
                 // (`sub_5221F0` captures the position at construction, once).
@@ -6982,8 +6998,10 @@ impl AiWorld for GameScene {
         let Some(placement) = self.population_placements.get(body) else {
             return ai_turn::Sensed::default();
         };
-        let has_usable_weapon =
-            carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables).is_some();
+        // M9: a vehicle's gun is its `tech.txt` row, not something in its hands.
+        let has_usable_weapon = placement.tech_armed.unwrap_or_else(|| {
+            carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables).is_some()
+        });
         let target = self.ai_target_for(body);
         ai_turn::Sensed {
             // ANY body walking blocks the whole side's frame: this port has one mover, not a queue
@@ -7022,6 +7040,7 @@ impl AiWorld for GameScene {
             // M9: the civilian factory's own types get civilian nodes. Before this every one of
             // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
             // and stayed there -- nine bodies on `h_house` that never moved all battle.
+            tech: placement.tech_armed.is_some(),
             civilian: match &placement.behaviour {
                 ai_table::Behaviour::RandomNpc(spread) => {
                     Some(ai_turn::CivilianBehaviour::Wanders { spread: *spread })
