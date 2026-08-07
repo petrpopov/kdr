@@ -504,6 +504,15 @@ struct ActiveMovement {
     /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
     index: usize,
     body: movement::MovingBody,
+    /// M8.1: whether a camera focus was built for this walk -- `CameramanImp`'s slot 3
+    /// (`sub_52AB50`, recon note) returning an object rather than `nullptr`.
+    ///
+    /// It changes NOTHING about the walk itself, and that is the point: the original's mask decides
+    /// whether the camera is pointed at a move, never whether the move is played. This port has no
+    /// camera-follow yet (the camera is free-flying, `WASDQE`), so today the flag only reaches the
+    /// turn log -- it exists so the follow, when it lands, reads the decision the engine actually
+    /// makes instead of re-deriving it.
+    camera_follows: bool,
 }
 
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
@@ -2520,9 +2529,13 @@ impl GameScene {
             );
             return false;
         };
+        // M8.1: `CameramanImp` slot 3 (`sub_52AB50`) is consulted when the activity is BUILT, and
+        // its answer only decides whether a focus object exists -- see `ActiveMovement::camera_follows`.
+        let camera_follows = self.shows_move_of(index);
         eprintln!(
             "kdr level {}: body #{index} sys_name={:?}: {:?}/{:?} up to {} of {} hexes \
-             (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s)",
+             (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s \
+             camera={})",
             self.level_name,
             placement.sys_name,
             placement.stance,
@@ -2531,8 +2544,13 @@ impl GameScene {
             path.len(),
             movement_snapshot.mp_per_hex,
             self.combat_mode,
+            if camera_follows { "follows" } else { "hidden" },
         );
-        self.active_movement = Some(ActiveMovement { index, body });
+        self.active_movement = Some(ActiveMovement {
+            index,
+            body,
+            camera_follows,
+        });
         true
     }
 
@@ -2578,6 +2596,16 @@ impl GameScene {
             .body
             .reached_hex()
             .or_else(|| self.population_placements.get(index).map(|p| p.hex));
+        // M8.1: a walk the camera was NOT following still ran, hex by hex, for as many frames as
+        // any other -- this line is here to make that visible in a live run, because the previous
+        // revision skipped such walks entirely and nothing in the log said so.
+        if !active.camera_follows {
+            eprintln!(
+                "kdr level {}: body #{index} finished an unwatched walk (played in full, camera \
+                 never pointed at it -- sub_52AB50)",
+                self.level_name,
+            );
+        }
         self.active_movement = None;
         // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
         // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
@@ -3605,32 +3633,22 @@ impl GameScene {
         )
     }
 
-    /// M7.4: an AI body walks a route -- animated when the mask shows it, instantly when it does
-    /// not.
+    /// M8.1: an AI body walks a route. It is walked at NORMAL SPEED whether or not the mask shows
+    /// it -- the mask decides only whether the camera follows.
     ///
-    /// The instant path is not a shortcut: it is what the original's own camera decorator produces.
-    /// With nothing to show, no `EntityFocus` is built, the activity never reports "still busy",
-    /// and the rest of the turn spins out inside one frame. Here the mover is built exactly the
-    /// same way and then advanced by a whole hour of game time in one go, which lands the body
-    /// where its move points ran out -- the same end state the animated walk reaches, minus the
-    /// watching.
+    /// **This corrects M7.4, whose instant path was an invention.** That revision skipped the whole
+    /// walk when the mask hid it, on the reasoning that "no `EntityFocus` is built, the activity
+    /// never reports still busy, and the rest of the turn spins out inside one frame". Recon note
+    /// `0x52AB50` disproves every step of that: `CameramanImp`'s slot 3 returns `nullptr` when the
+    /// mask matcher refuses, the activity is then constructed with `a5 == 0` (recon `0x5BB5D0`,
+    /// argument order taken off the disassembler), and the ONLY consequence is that the focus
+    /// object's slot 2 is never called. The activity is queued, ticked and reported busy exactly as
+    /// before. The original plays a hidden turn out in full; it just does not look at it.
+    ///
+    /// That invention is also the whole reason a live run showed sixteen patrolling bodies walking
+    /// in the log while nothing moved on screen.
     fn start_ai_move(&mut self, body: usize, path: &[usize]) -> bool {
-        if !self.start_move_along(body, path) {
-            return false;
-        }
-        if !self.shows_move_of(body) {
-            // Repeatedly, NOT once: `MovingBody::advance` returns early on every turn-in-place
-            // (`step_turn`), so a single huge step only ever finishes one leg between two turns.
-            // The loop is bounded by the route's own length -- a hex plus a turn each -- with room
-            // to spare, and the bound is a backstop, not the exit condition.
-            for _ in 0..HIDDEN_MOVE_MAX_STEPS {
-                if self.active_movement.is_none() {
-                    break;
-                }
-                self.advance_active_movement(HIDDEN_MOVE_INSTANT_SECONDS);
-            }
-        }
-        true
+        self.start_move_along(body, path)
     }
 
     /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
@@ -5380,23 +5398,18 @@ const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::TECH_CREWED
     | hidden_movement::TECH_EMPTY;
 
-/// M7.4: how much game time an unshown move is advanced by, in one step -- an hour, i.e. past any
-/// route a body's move points could pay for. `MovingBody::advance` stops at the end of the route or
-/// when the budget runs out, whichever comes first, so the exact size only has to be "enough".
-const HIDDEN_MOVE_INSTANT_SECONDS: f32 = 3600.0;
-
-/// M7.7: how many such steps an unshown move may take before this port gives up on it.
+/// How far a patrolling body looks for its next patrol point.
 ///
-/// A route is at most a few dozen hexes and each hex costs at most one turn-in-place plus one
-/// straight leg, so this is far above any real route; reaching it would mean `MovingBody` never
-/// arrives, which is a bug rather than a long walk.
-const HIDDEN_MOVE_MAX_STEPS: usize = 256;
-
-/// M7.7: how far a patrolling body looks for its next patrol point.
+/// ⚠️ **THE PORT'S OWN NUMBER, borrowed from an unrelated one.** `22.0` is real and read from the
+/// image (VA `0x697C30`, bytes `00 00 B0 41`), but M7.7 recorded what it MEANS wrongly, and this
+/// radius inherited the mistake. `thinkPatrol` (`sub_5A13D0`) passes it to `sub_596A40`, which --
+/// read in full for M8, recon note `0x5A13D0` -- walks the sibling nodes, measures the euclidean
+/// 3D distance to each and calls the neighbour's slot 9 when the radius reaches it. That is the
+/// group's ALERT RANGE ("моя команда засекла врага!"), and `FixedEnemyNode` passes `34.0`
+/// (`0x697C20`) to the same call. It has nothing to do with choosing a patrol point.
 ///
-/// The original's own number: `thinkPatrol` (`sub_5A13D0`) passes it to `sub_596A40`, and the
-/// constant is read out of the image rather than trusted from the decompiler -- VA `0x697C30`,
-/// bytes `00 00 B0 41`.
+/// Where `PatrolEnemyNode` gets its patrol point is STILL NOT FOUND, so this stays as the port's
+/// own stand-in rather than being deleted -- but it must not be read as the engine's number.
 const PATROL_RADIUS: f32 = 22.0;
 
 /// M7.2: the `alignment.txt` faction a body of [`turn::Side::Player`] fights for.
@@ -9075,12 +9088,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // behaviour tree plays its bodies out (`turn_ring::ComputerPlayer`, `logic::ai_turn`). So
         // the ring is pumped until it comes back round, with a frame budget generous enough for a
         // whole enemy and civilian turn and small enough to fail rather than hang.
+        //
+        // M8.1 raised that budget from 4000 to 12000, and the reason is the milestone's whole
+        // point: an AI walk is no longer fast-forwarded when the camera is not watching it, so a
+        // side's turn now costs the frames its bodies actually spend walking. Measured on this very
+        // level, both computer sides together take ~6160 frames of 16ms -- about a minute and a half
+        // of game time for 21 enemies and the civilians. The budget is twice that: enough to be a
+        // hang detector, not a stopwatch.
         let mut frames = 0;
         while scene.current_turn_side() != Some(turn::Side::Player) {
             scene.tick(frame, &mut ctx);
             frames += 1;
             assert!(
-                frames < 4000,
+                frames < 12000,
                 "the ring never came back to the player: stuck on {:?}",
                 scene.current_turn_side()
             );
@@ -9133,11 +9153,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Hand the turn over and let the enemy side play itself out.
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+        // M8.1 raised this from 4000 for the same reason as
+        // `key_n_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
+        // normal speed now, so its turn costs real frames. See that test's own note for the
+        // measurement.
         let mut frames = 0;
         while scene.current_turn_side() == Some(turn::Side::Enemy) {
             scene.tick(frame, &mut ctx);
             frames += 1;
-            assert!(frames < 4000, "the enemy turn never ended");
+            assert!(frames < 12000, "the enemy turn never ended");
         }
 
         let after = scene.population_placements[player_body]

@@ -51,6 +51,19 @@ use super::ai_node::{Inputs, LeafNode, State};
 /// than ending the turn quietly.
 pub const MAX_FRAMES_PER_TURN: u32 = 900;
 
+/// The same bound for a side that is waiting on an activity it can SEE playing.
+///
+/// M8.1 split this out of [`MAX_FRAMES_PER_TURN`]. Once an unwatched AI walk stopped being
+/// fast-forwarded (`GameScene::start_ai_move`), a perfectly healthy turn started spending hundreds
+/// of consecutive frames with nothing to report: one body is walking, the rest are held off by
+/// `previous_action_busy`, so no body plays out and no action is performed. Those frames are not
+/// the stall the fifteen-second budget exists to catch.
+///
+/// They are not free either -- an activity that never finishes is a genuine hang -- so the wait has
+/// its own, far larger ceiling: a minute and a half at sixty frames a second, well past the longest
+/// route any body's move points can pay for, and still finite.
+pub const MAX_FRAMES_WHILE_ACTION_PLAYS: u32 = 5400;
+
 /// M7.3: what PANIC has done to a body, in the terms the AI turn acts on.
 ///
 /// [`super::panic`] recovers the four states and what each one does (its own module doc, from the
@@ -256,6 +269,11 @@ impl AiSide {
         let mut census = Census::default();
         // The first body that has not played out is the one whose action this frame performs.
         let mut actor: Option<(usize, State, Sensed)> = None;
+        // M8.1: an activity playing IS progress. Before this, a frame in which an AI body was
+        // simply walking counted as a frame without progress, and once a hidden move stopped being
+        // fast-forwarded (`GameScene::start_ai_move`) a normal-length walk tripped
+        // `MAX_FRAMES_PER_TURN` and cut the side's turn short mid-step.
+        let mut any_action_playing = false;
 
         for &body in &bodies {
             if self.spent.contains(&body) {
@@ -265,6 +283,9 @@ impl AiSide {
                 continue;
             }
             let sensed = world.sense(body);
+            if sensed.previous_action_busy {
+                any_action_playing = true;
+            }
             census.asked += 1;
             if sensed.target.is_some() {
                 census.with_target += 1;
@@ -331,7 +352,14 @@ impl AiSide {
         } else {
             self.frames += 1;
         }
-        let exhausted = self.frames >= MAX_FRAMES_PER_TURN;
+        // M8.1: waiting on an activity that is visibly playing is not the stall this net catches --
+        // it gets its own, much larger ceiling. See `MAX_FRAMES_WHILE_ACTION_PLAYS`.
+        let budget = if any_action_playing {
+            MAX_FRAMES_WHILE_ACTION_PLAYS
+        } else {
+            MAX_FRAMES_PER_TURN
+        };
+        let exhausted = self.frames >= budget;
         SideTick {
             done: self.spent.len() == bodies.len() || exhausted,
             fraction: fraction_total / bodies.len() as f32,
@@ -671,7 +699,9 @@ mod tests {
             .entry(1)
             .and_modify(|s| s.previous_action_busy = true);
         let mut side = AiSide::new(2);
-        for frame in 1..MAX_FRAMES_PER_TURN {
+        // M8.1: a side held off by an activity that IS playing gets the larger ceiling, so the
+        // fifteen-second one must NOT fire anywhere along the way.
+        for frame in 1..MAX_FRAMES_WHILE_ACTION_PLAYS {
             let tick = side.tick(&mut world);
             assert!(!tick.done, "frame {frame} must not end the turn");
             assert!(!tick.exhausted);
@@ -679,6 +709,22 @@ mod tests {
         let last = side.tick(&mut world);
         assert!(last.done);
         assert!(last.exhausted, "the budget must announce itself");
+    }
+
+    /// M8.1's split, stated as its own fact: the two ceilings are different numbers, and the larger
+    /// one is the one a waiting side gets.
+    ///
+    /// The opposite case -- a stall with NOTHING playing, cut at [`MAX_FRAMES_PER_TURN`] -- has no
+    /// test because it is not reachable: every state whose handler declines to act either reports
+    /// the turn played out on the spot (`Base`'s retry branch, `LookRound`'s step counter) or is
+    /// declared played out by [`AiSide::act`]. The small ceiling is a backstop against a future
+    /// state that does neither, and saying so is more honest than a test that arranges an
+    /// impossible world to reach it.
+    #[test]
+    fn a_waiting_side_gets_the_larger_of_two_distinct_ceilings() {
+        assert_eq!(MAX_FRAMES_PER_TURN, 900);
+        assert_eq!(MAX_FRAMES_WHILE_ACTION_PLAYS, 5400);
+        assert!(MAX_FRAMES_WHILE_ACTION_PLAYS > MAX_FRAMES_PER_TURN);
     }
 
     /// `begin_turn` hands the turn back to bodies that played out, and KEEPS what their nodes

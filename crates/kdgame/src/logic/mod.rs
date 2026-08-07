@@ -12,6 +12,7 @@
 //! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
 
 pub mod accuracy;
+pub mod activity;
 pub mod ai_node;
 pub mod ai_table;
 pub mod ai_turn;

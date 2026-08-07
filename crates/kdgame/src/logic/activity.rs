@@ -1,0 +1,531 @@
+//! M8: an ACTIVITY -- the object a turn is actually made of.
+//!
+//! The original does not "compute a turn and then apply it". A node that decides to move, turn or
+//! shoot builds an activity, hands it to the body and gives up the frame; the activity is ticked
+//! every frame afterwards and answers, itself, whether it is still playing. Everything else in the
+//! turn cycle -- the progress bar, the interrupt codes, the camera -- hangs off that one contract.
+//!
+//! # The contract, off the disassembler
+//!
+//! An activity is a C++ object whose **slot 1 is the tick**. The caller (`sub_5B8750`, disassembled
+//! at `0x5B8757..0x5B8788`) does exactly this:
+//!
+//! ```text
+//! mov ecx, [node+0x10]      ; the activity
+//! push 1                    ; the tick's only argument
+//! call [vtable+4]           ; SLOT 1
+//! test al, al
+//! jne  still_playing        ; non-zero: it is still playing, the frame is spent
+//! ; zero: it finished --
+//! call sub_559A40           ; detach the observer (node+0x20)
+//! call [vtable+0] with 1    ; destructor WITH delete
+//! mov  [node+0x10], 0
+//! ```
+//!
+//! So: **one virtual method, a `bool` return, and the owner deletes on `false`.** That is the whole
+//! interface, and [`Activity`] is it.
+//!
+//! The class hierarchy is `Activity` (slot 0 dtor, slot 1 pure virtual) -> `BaseActivity` (adds
+//! slot 2) -> the concrete ones. Ten of them ship, all taken from the RTTI vtable dump:
+//!
+//! | class | vtable | tick |
+//! |---|---|---|
+//! | `MoveActivity` | `0x697E8C` | `sub_5BB8B0` |
+//! | `ShootActivity` | `0x697ED4` | `sub_5BBE30` |
+//! | `RotateActivity` | `0x697F50` | `sub_5BCBC0` |
+//! | `ThrowActivity` | `0x697F38` | `sub_5BC8F0` |
+//! | `UseActivity` | `0x697E64` | `sub_5BB470` |
+//! | `LandingActivity` | `0x697F60` | `sub_5BCFE0` |
+//! | `ShipmentActivity` | `0x697F70` | `sub_5BD230` |
+//! | `PoL::MultiMoveActivity` | `0x697F80` | `sub_5BD7A0` |
+//! | `PoL::ParMoveActivity` | `0x6981EC` | `sub_5C1520` |
+//! | `ActivityStatusSender` | `0x6981E0` | `sub_5C12B0` |
+//!
+//! # The camera is NOT a gate on playing
+//!
+//! `sub_5AD870` builds a decorator chain out of flag bits and then asks the `AIUtilsDetail::CameramanImp`
+//! singleton (`sub_52B850`) for a focus object, which becomes the activity's fifth constructor
+//! argument (`sub_5BB5D0`; the argument order was taken off the disassembler because Hex-Rays lost
+//! the `this` pointer and showed five arguments where there are six).
+//!
+//! That factory (`sub_52AB50`) returns `nullptr` whenever the hidden-movement matcher refuses, and
+//! the ONLY consequence is that the constructor skips one call -- the focus object's slot 2. The
+//! activity is still queued, still ticked, still reports busy. **A hidden turn is played in full;
+//! the engine simply does not point the camera at it.** See [`camera_focus`].
+//!
+//! # Evidence
+//!
+//! Disassembler: the tick contract above, and the constructor's argument order. Data (the RTTI
+//! vtable dump `vtables.tsv`): the ten classes and their tick addresses. Bytes read out of the
+//! image: every constant in this module. Everything else -- how the port arranges these pieces --
+//! is the port's own and says so.
+
+/// How close a body's facing must be to the angle it wants before the original stops turning and
+/// acts.
+///
+/// **Bytes, not the decompiler:** VA `0x7088D0` = `50 77 d6 3d` = `0.104_719_76` = π/30 = **6
+/// degrees**. `thinkAttack` tests `fabs(wanted - current) < this` before shooting and, when it
+/// fails, queues a `RotateActivity` instead of the shot; `thinkLookRound` uses the same value to
+/// decide a sweep leg is over.
+pub const AIM_EPSILON: f32 = 0.104_719_76;
+
+/// The first leg of the three-step look-round sweep, added to the body's facing when the sweep
+/// begins.
+///
+/// **Bytes:** VA `0x69609C` = `92 0a 06 40` = `2.094_395_2` = 2π/3 = 120 degrees.
+pub const SWEEP_FIRST_LEG: f32 = 2.094_395_2;
+
+/// The second leg, added to the sweep's REMEMBERED start angle (not to the first leg's result):
+/// 4π/3 = 240 degrees. The third leg returns to the remembered angle itself, which is why the sweep
+/// costs three legs and not four.
+pub const SWEEP_SECOND_LEG: f32 = 4.188_790_3;
+
+/// How far `FixedEnemyNode` tells its neighbours it has seen an enemy.
+///
+/// **Bytes:** VA `0x697C20` = `00 00 08 42` = `34.0`. `thinkBase` passes it to `sub_596A40`, which
+/// walks the sibling nodes, measures euclidean 3D distance and calls the neighbour's slot 9 -- the
+/// "моя команда засекла врага!" path. ⚠️ This is an ALERT range, not a patrol or vision radius.
+pub const ALERT_RADIUS_FIXED: f32 = 34.0;
+
+/// The same alert range for `PatrolEnemyNode`.
+///
+/// **Bytes:** VA `0x697C30` = `00 00 b0 41` = `22.0`. ⚠️ M7.7 read this as "how far a patrolling
+/// body looks for its next patrol point" and the port's `ai_patrol_route` still stands on that
+/// reading -- see `crate::level::scene`'s `PATROL_RADIUS`. It is the alert range.
+pub const ALERT_RADIUS_PATROL: f32 = 22.0;
+
+/// The flag word `thinkBase`/`thinkAttack`/`thinkPatrol` pass to `sub_5AD870` for an ordinary walk.
+///
+/// The bits are that function's own decorator switches (recon note `0x5AD870`):
+/// `0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1`.
+pub const MASK_MOVE: u32 = 0x3A7;
+
+/// The walk toward a REMEMBERED enemy position (`thinkBase`'s state-7 branch):
+/// `0x200 | 0x20 | 0x4 | 0x2 | 0x1`.
+pub const MASK_MOVE_REMEMBERED: u32 = 0x227;
+
+/// A sweep leg of the look-round: `0x100 | 0x80 | 0x4 | 0x2 | 0x1`.
+pub const MASK_ROTATE_SWEEP: u32 = 0x187;
+
+/// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
+pub const MASK_ROTATE_AIM: u32 = 0x87;
+
+/// A node's progress phase -- the original's field `+0x0C`.
+///
+/// ⚠️ Replaces M7.4's two-valued `ai_node::Phase`, which folded these four into `Idle`/`Retry` and
+/// whose own doc warned that the name said the opposite of the effect. The values are the
+/// original's own, read across `thinkBase`, `thinkAttack` and `thinkPatrol`, and [`Self::Spent`]
+/// being `3` is what `sub_5B8160` tests (disassembled in full at `0x5B8160..0x5B81A4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum TurnPhase {
+    /// `0` -- nothing claimed yet. `sub_5B8750` writes this when asked without a `done` pointer.
+    #[default]
+    Clear = 0,
+    /// `1` -- the turn has just begun. `thinkAttack` clears the ignore list when it reads this, so
+    /// the list lives exactly one turn.
+    Started = 1,
+    /// `2` -- working: an activity was queued, or a decision was made and the frame given up.
+    Working = 2,
+    /// `3` -- **the turn is played out.** This is the value `sub_5B8160` turns into a `1.0`
+    /// fraction and a `done` flag.
+    Spent = 3,
+}
+
+impl TurnPhase {
+    /// Whether this phase means the node has played its turn out -- `sub_5B8160`'s own test.
+    #[must_use]
+    pub const fn is_spent(self) -> bool {
+        matches!(self, Self::Spent)
+    }
+}
+
+/// Why a node was interrupted -- the original's field `+0x24`, read by `thinkAttack`'s `switch`.
+///
+/// The codes are the ones the state bodies subscribe to via `sub_5AD6D0(node+0x20, code)` (recon
+/// note `0x5AD6D0`), and `thinkAttack` names each one in the line it prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum Interrupt {
+    /// `0` -- nothing pending; `thinkAttack` falls through to its main body.
+    #[default]
+    None = 0,
+    /// `1` -- "нет линии огня - добавляем врага в список игнорирования". The target goes into the
+    /// node's ignore list and the decision is retaken. **The only code whose handler re-dispatches
+    /// in the same frame.**
+    NoLineOfFire = 1,
+    /// `4` -- "сработала реакция или увидел нового врага". The ignore list is cleared and the phase
+    /// goes back to [`TurnPhase::Started`], i.e. the turn is retaken from the top.
+    Reaction = 4,
+    /// `5` -- the same printed line as [`Self::Reaction`] and the same handling.
+    NewEnemy = 5,
+    /// `7` -- "закончились мувпоинты". The phase goes to [`TurnPhase::Spent`].
+    OutOfMovePoints = 7,
+}
+
+impl Interrupt {
+    /// The numeric code, as passed to `sub_5AD6D0` and stored in the node's field.
+    #[must_use]
+    pub const fn code(self) -> i32 {
+        self as i32
+    }
+
+    /// The code as the original stores it, or `None` for a value it never uses.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Option<Self> {
+        match code {
+            0 => Some(Self::None),
+            1 => Some(Self::NoLineOfFire),
+            4 => Some(Self::Reaction),
+            5 => Some(Self::NewEnemy),
+            7 => Some(Self::OutOfMovePoints),
+            _ => None,
+        }
+    }
+
+    /// Whether this interrupt makes the handler run again in the SAME frame rather than giving the
+    /// frame up -- true only for [`Self::NoLineOfFire`], which is the single branch of `thinkAttack`
+    /// that returns a non-zero value to the dispatcher.
+    #[must_use]
+    pub const fn re_dispatches(self) -> bool {
+        matches!(self, Self::NoLineOfFire)
+    }
+}
+
+/// Whether a camera focus object is built for an activity -- `CameramanImp`'s slot 3, `sub_52AB50`.
+///
+/// The body of that function, in full:
+///
+/// ```text
+/// focus = nullptr;
+/// if ( (cameraman+4 & 2) != 0                        // ordinary showing is enabled
+///      || ( type(entity) == 4 && slot5 != 0
+///           && mood_code(entity) != 0 ) )            // ...or the body is under a mood
+///     if ( sub_5284D0(cameraman, entity) )           // the hidden-movement matcher
+///         focus = new EntityFocus(entity);
+/// ```
+///
+/// `show_enabled` is that flag bit `2`, `mood_nonzero` a panic/shock/berserk code, and
+/// `mask_allows` the matcher's answer (this port's `crate::logic::hidden_movement`).
+///
+/// **A `None` does not cancel the activity.** It only means the constructor will not call the focus
+/// object's slot 2 -- the walk, turn or shot plays exactly the same. The port's own inversion of
+/// this (fast-forwarding an unwatched move) is what M8 removed.
+#[must_use]
+pub const fn camera_focus(show_enabled: bool, mood_nonzero: bool, mask_allows: bool) -> bool {
+    (show_enabled || mood_nonzero) && mask_allows
+}
+
+/// The one virtual method an activity has -- slot 1 of its vtable.
+pub trait Activity {
+    /// One frame. `true` means "still playing", and the owner keeps it; `false` means finished, and
+    /// the owner DROPS it (the original calls the destructor with the delete flag).
+    fn tick(&mut self) -> bool;
+
+    /// Which of the ten shipped activity classes this stands in for -- for logs and tests.
+    fn kind(&self) -> Kind;
+}
+
+/// The shipped activity classes this port models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// `MoveActivity`, vtable `0x697E8C`.
+    Move,
+    /// `RotateActivity`, vtable `0x697F50`.
+    Rotate,
+    /// `ShootActivity`, vtable `0x697ED4`.
+    Shoot,
+}
+
+impl Kind {
+    /// The engine's own class name.
+    #[must_use]
+    pub const fn class_name(self) -> &'static str {
+        match self {
+            Self::Move => "MoveActivity",
+            Self::Rotate => "RotateActivity",
+            Self::Shoot => "ShootActivity",
+        }
+    }
+
+    /// The flag word the node passes to `sub_5AD870` when it queues this kind for an ordinary
+    /// action -- see the `MASK_*` constants.
+    #[must_use]
+    pub const fn default_mask(self) -> u32 {
+        match self {
+            Self::Move => MASK_MOVE,
+            Self::Rotate => MASK_ROTATE_SWEEP,
+            // ShootActivity does not go through `sub_5AD870`'s move-chain builder at all; it is
+            // queued by `sub_5B71A0`. Reported as `0` rather than inventing a mask.
+            Self::Shoot => 0,
+        }
+    }
+}
+
+/// The node's activity field, `+0x10`, with `sub_5B8750`'s ownership rules.
+#[derive(Default)]
+pub struct ActivitySlot {
+    current: Option<Box<dyn Activity>>,
+}
+
+impl core::fmt::Debug for ActivitySlot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ActivitySlot")
+            .field("current", &self.current.as_ref().map(|a| a.kind()))
+            .finish()
+    }
+}
+
+impl ActivitySlot {
+    #[must_use]
+    pub fn new() -> Self {
+        Self { current: None }
+    }
+
+    /// Queue an activity, replacing whatever was there.
+    ///
+    /// Replacing is what the state bodies do: each one builds the new activity, swaps it into the
+    /// field and releases the old one (`if ( v9 != v10 && v10 != nullptr ) (**v10)(v10, 1);` in
+    /// `thinkBase` and its siblings).
+    pub fn queue(&mut self, activity: Box<dyn Activity>) {
+        self.current = Some(activity);
+    }
+
+    /// Whether an activity is playing right now -- the node's own "previous action busy" test.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.current.is_some()
+    }
+
+    /// What is queued, if anything.
+    #[must_use]
+    pub fn kind(&self) -> Option<Kind> {
+        self.current.as_ref().map(|a| a.kind())
+    }
+
+    /// One frame of `sub_5B8750`'s first branch.
+    ///
+    /// Returns whether the FRAME IS SPENT -- which is `true` whenever anything was queued at all,
+    /// including the frame the activity finishes on. The original returns `1` from that whole
+    /// branch and writes `*done = 0` regardless of what the tick answered, so an activity that ends
+    /// this frame still costs the node its frame; the node picks up in the next one.
+    pub fn tick(&mut self) -> bool {
+        let Some(activity) = self.current.as_mut() else {
+            return false;
+        };
+        if !activity.tick() {
+            // Finished: detached and deleted here, exactly where `sub_559A40` + `dtor(1)` run.
+            self.current = None;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// An activity that reports "still playing" a fixed number of times, counting its ticks.
+    struct Counted {
+        left: u32,
+        ticks: Rc<Cell<u32>>,
+        kind: Kind,
+    }
+
+    impl Activity for Counted {
+        fn tick(&mut self) -> bool {
+            self.ticks.set(self.ticks.get() + 1);
+            if self.left == 0 {
+                return false;
+            }
+            self.left -= 1;
+            true
+        }
+
+        fn kind(&self) -> Kind {
+            self.kind
+        }
+    }
+
+    fn counted(left: u32, kind: Kind) -> (Box<dyn Activity>, Rc<Cell<u32>>) {
+        let ticks = Rc::new(Cell::new(0));
+        (
+            Box::new(Counted {
+                left,
+                ticks: Rc::clone(&ticks),
+                kind,
+            }),
+            ticks,
+        )
+    }
+
+    #[test]
+    fn an_empty_slot_does_not_spend_the_frame() {
+        let mut slot = ActivitySlot::new();
+        assert!(!slot.is_busy());
+        assert!(!slot.tick());
+        assert_eq!(slot.kind(), None);
+    }
+
+    #[test]
+    fn a_playing_activity_spends_the_frame_and_is_kept() {
+        let mut slot = ActivitySlot::new();
+        let (activity, ticks) = counted(2, Kind::Move);
+        slot.queue(activity);
+
+        assert!(slot.tick());
+        assert_eq!(ticks.get(), 1);
+        assert!(slot.is_busy());
+        assert_eq!(slot.kind(), Some(Kind::Move));
+    }
+
+    #[test]
+    fn the_finishing_frame_is_still_spent_and_the_activity_is_dropped() {
+        let mut slot = ActivitySlot::new();
+        // `left = 0` means the very first tick answers `false`.
+        let (activity, ticks) = counted(0, Kind::Rotate);
+        slot.queue(activity);
+
+        // The frame IS spent even though the activity ended in it -- `sub_5B8750` returns `1` from
+        // the whole branch, not from the tick's answer.
+        assert!(slot.tick());
+        assert_eq!(ticks.get(), 1);
+        assert!(!slot.is_busy());
+
+        // ...and the NEXT frame is free, because the slot is empty now.
+        assert!(!slot.tick());
+        // Still exactly one tick: a dropped activity is never ticked again.
+        assert_eq!(ticks.get(), 1);
+    }
+
+    #[test]
+    fn queueing_replaces_and_the_old_one_stops_being_ticked() {
+        let mut slot = ActivitySlot::new();
+        let (first, first_ticks) = counted(10, Kind::Move);
+        let (second, second_ticks) = counted(10, Kind::Shoot);
+        slot.queue(first);
+        slot.tick();
+        assert_eq!(first_ticks.get(), 1);
+
+        slot.queue(second);
+        slot.tick();
+        assert_eq!(second_ticks.get(), 1);
+        // The replaced activity was released, not left ticking alongside.
+        assert_eq!(first_ticks.get(), 1);
+        assert_eq!(slot.kind(), Some(Kind::Shoot));
+    }
+
+    #[test]
+    fn a_two_frame_activity_is_ticked_exactly_three_times() {
+        let mut slot = ActivitySlot::new();
+        let (activity, ticks) = counted(2, Kind::Move);
+        slot.queue(activity);
+
+        // Two frames answering "still playing", then one answering "finished".
+        assert!(slot.tick());
+        assert!(slot.tick());
+        assert!(slot.tick());
+        assert_eq!(ticks.get(), 3);
+        assert!(!slot.is_busy());
+    }
+
+    #[test]
+    fn the_camera_never_gates_the_activity_only_the_focus() {
+        // Ordinary showing enabled and the matcher agrees -- a focus is built.
+        assert!(camera_focus(true, false, true));
+        // The matcher refuses: NO focus...
+        assert!(!camera_focus(true, false, false));
+        // ...and it refuses a moody body just the same -- the matcher is the outer gate.
+        assert!(!camera_focus(false, true, false));
+        // Showing disabled, but the body is under a mood: `sub_52AB50`'s second disjunct.
+        assert!(camera_focus(false, true, true));
+        // Neither: no focus even though the matcher would allow it.
+        assert!(!camera_focus(false, false, true));
+    }
+
+    #[test]
+    fn interrupt_codes_are_the_originals() {
+        assert_eq!(Interrupt::None.code(), 0);
+        assert_eq!(Interrupt::NoLineOfFire.code(), 1);
+        assert_eq!(Interrupt::Reaction.code(), 4);
+        assert_eq!(Interrupt::NewEnemy.code(), 5);
+        assert_eq!(Interrupt::OutOfMovePoints.code(), 7);
+
+        // The codes the original never writes have no meaning here -- both sides of the gap.
+        assert_eq!(Interrupt::from_code(2), None);
+        assert_eq!(Interrupt::from_code(3), None);
+        assert_eq!(Interrupt::from_code(6), None);
+        assert_eq!(Interrupt::from_code(8), None);
+        assert_eq!(Interrupt::from_code(1), Some(Interrupt::NoLineOfFire));
+        assert_eq!(Interrupt::from_code(7), Some(Interrupt::OutOfMovePoints));
+    }
+
+    #[test]
+    fn only_no_line_of_fire_re_dispatches() {
+        assert!(Interrupt::NoLineOfFire.re_dispatches());
+        assert!(!Interrupt::None.re_dispatches());
+        assert!(!Interrupt::Reaction.re_dispatches());
+        assert!(!Interrupt::NewEnemy.re_dispatches());
+        assert!(!Interrupt::OutOfMovePoints.re_dispatches());
+    }
+
+    #[test]
+    fn only_phase_three_is_spent() {
+        assert_eq!(TurnPhase::Clear as i32, 0);
+        assert_eq!(TurnPhase::Started as i32, 1);
+        assert_eq!(TurnPhase::Working as i32, 2);
+        assert_eq!(TurnPhase::Spent as i32, 3);
+
+        assert!(TurnPhase::Spent.is_spent());
+        // Both neighbours of the boundary, so a mutant moving the test to `>= 2` or `>= 4` dies.
+        assert!(!TurnPhase::Working.is_spent());
+        assert!(!TurnPhase::Started.is_spent());
+        assert!(!TurnPhase::Clear.is_spent());
+        assert_eq!(TurnPhase::default(), TurnPhase::Clear);
+    }
+
+    #[test]
+    fn the_constants_are_the_bytes_read_out_of_the_image() {
+        // VA 0x7088D0 = 50 77 d6 3d
+        assert_eq!(AIM_EPSILON.to_bits(), 0x3DD6_7750);
+        // VA 0x69609C = 92 0a 06 40
+        assert_eq!(SWEEP_FIRST_LEG.to_bits(), 0x4006_0A92);
+        // VA 0x697C20 = 00 00 08 42
+        assert_eq!(ALERT_RADIUS_FIXED.to_bits(), 0x4208_0000);
+        // VA 0x697C30 = 00 00 b0 41
+        assert_eq!(ALERT_RADIUS_PATROL.to_bits(), 0x41B0_0000);
+
+        // ...and they are the angles they claim to be.
+        assert!((AIM_EPSILON - core::f32::consts::PI / 30.0).abs() < 1e-7);
+        assert!((SWEEP_FIRST_LEG - 2.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
+        assert!((SWEEP_SECOND_LEG - 4.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_masks_decompose_into_sub_5ad870s_own_bits() {
+        assert_eq!(MASK_MOVE, 0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1);
+        assert_eq!(MASK_MOVE_REMEMBERED, 0x200 | 0x20 | 0x4 | 0x2 | 0x1);
+        assert_eq!(MASK_ROTATE_SWEEP, 0x100 | 0x80 | 0x4 | 0x2 | 0x1);
+        assert_eq!(MASK_ROTATE_AIM, 0x80 | 0x4 | 0x2 | 0x1);
+
+        // The aim turn is the sweep turn MINUS the 0x100 decorator: the two differ by exactly that
+        // bit, which is what makes them different activities rather than a copy-paste.
+        assert_eq!(MASK_ROTATE_SWEEP & !0x100, MASK_ROTATE_AIM);
+        // The remembered-position walk drops 0x100 and 0x80 from the ordinary one.
+        assert_eq!(MASK_MOVE & !(0x100 | 0x80), MASK_MOVE_REMEMBERED);
+    }
+
+    #[test]
+    fn kinds_carry_the_engines_own_names_and_masks() {
+        assert_eq!(Kind::Move.class_name(), "MoveActivity");
+        assert_eq!(Kind::Rotate.class_name(), "RotateActivity");
+        assert_eq!(Kind::Shoot.class_name(), "ShootActivity");
+
+        assert_eq!(Kind::Move.default_mask(), MASK_MOVE);
+        assert_eq!(Kind::Rotate.default_mask(), MASK_ROTATE_SWEEP);
+        // Not a mask at all -- `ShootActivity` is not built by `sub_5AD870`.
+        assert_eq!(Kind::Shoot.default_mask(), 0);
+    }
+}
