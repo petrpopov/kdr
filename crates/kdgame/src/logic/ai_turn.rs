@@ -64,6 +64,10 @@ pub const MAX_FRAMES_PER_TURN: u32 = 900;
 /// route any body's move points can pay for, and still finite.
 pub const MAX_FRAMES_WHILE_ACTION_PLAYS: u32 = 5400;
 
+// The split only means anything while the waiting ceiling is the larger of the two -- checked at
+// compile time, because a test asserting it would be asserting on two constants.
+const _: () = assert!(MAX_FRAMES_WHILE_ACTION_PLAYS > MAX_FRAMES_PER_TURN);
+
 /// M7.3: what PANIC has done to a body, in the terms the AI turn acts on.
 ///
 /// [`super::panic`] recovers the four states and what each one does (its own module doc, from the
@@ -724,7 +728,6 @@ mod tests {
     fn a_waiting_side_gets_the_larger_of_two_distinct_ceilings() {
         assert_eq!(MAX_FRAMES_PER_TURN, 900);
         assert_eq!(MAX_FRAMES_WHILE_ACTION_PLAYS, 5400);
-        assert!(MAX_FRAMES_WHILE_ACTION_PLAYS > MAX_FRAMES_PER_TURN);
     }
 
     /// `begin_turn` hands the turn back to bodies that played out, and KEEPS what their nodes
