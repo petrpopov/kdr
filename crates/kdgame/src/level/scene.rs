@@ -4456,12 +4456,21 @@ impl GameScene {
     /// M9: draw this body's NEXT patrol point -- `thinkPatrol`'s "дошел до заданной точки -
     /// выбирает новую" (`sub_5A13D0`, tail read in full, recon note `0x5A13D0`).
     ///
-    /// **The candidate set is the body's own pass field, bounded by its MOVE POINTS**, and the pick
-    /// is uniformly random. The original builds the set with `sub_55C270`, which hands a
-    /// `PathUtilsDetail::PassFieldCalcer` to the entity's `Drv` chain -- and that chain carries
-    /// `MPLimitDrv` (RTTI `0x69804C`), which is where the bound comes from. It then calls
+    /// **The pick is uniformly random** -- the original builds the candidate set with `sub_55C270`
+    /// (a `PathUtilsDetail::PassFieldCalcer` handed to slot 4 of the entity's vtable) and then calls
     /// `sub_5B54A0`, whose whole body is `vec[sub_510C20(len)]`: a uniform integer draw, no
-    /// comparator. `HexComparator` and its four subclasses belong to `thinkAttack`, not here.
+    /// comparator. `HexComparator` and its four subclasses belong to `thinkAttack`, not here. That
+    /// half is read and settled.
+    ///
+    /// ⚠️ **What bounds the set is NOT settled, and the bound below is a choice by analogy.** An
+    /// earlier M9 note claimed the `Drv` chain's `MPLimitDrv` bounds it; checking that claim
+    /// disproved it -- `MPLimitDrv` is built only by `sub_5AD870`, the chain builder for a queued
+    /// MOVE ACTIVITY (mask bit `4`; an ordinary walk's `0x3A7` does set it), so it limits how far a
+    /// body actually WALKS, not which cells are offered. What this port leans on instead is that
+    /// the PLAYER'S move-range overlay is built by the same `sub_55C270` (`sub_5C1E80`, M5.3) and is
+    /// bounded by the hex budget, so the same budget is used here. The two call sites differ in one
+    /// argument that was not read (`a4 = 3` for the overlay, `0` for the patrol), which is the
+    /// likeliest place the difference lives. See the correction note on `0x5A13D0`.
     ///
     /// ⚠️ **What this replaces, and why it was wrong twice over.** Until M9 this filtered the
     /// candidates by [`PATROL_RADIUS`] and took the whole connected region (`reachable(u32::MAX)`).
