@@ -1,0 +1,695 @@
+//! M7.2: a computer side's TURN -- one behaviour-tree node per body, ticked every frame.
+//!
+//! [`super::ai_node`] recovered the leaf: a state machine that answers "what state am I in" from a
+//! set of world questions. It answers nothing about WHO asks them, whose bodies they concern, or
+//! what happens to the world afterwards. This module is that half, and it is the seam between the
+//! recovered arithmetic and a running scene.
+//!
+//! # What the original does, and what this reproduces
+//!
+//! `sub_557040`: a computer side's turn is exactly ONE tick of its tree root per frame, and the
+//! fraction that tick returns is the numerator of the progress bar (`sub_557040`'s own quotient,
+//! recon note; a leaf weighs `1.0`, a `SubteamNode` the sum of its children). This module is the
+//! `SubteamNode` shape: one leaf per body of the side, all ticked, the fractions averaged.
+//!
+//! # What is this port's own, and is NOT recovered
+//!
+//! ⚠️ **The state BODIES are not recovered at all** -- recon note `0x59CCE0` reads the dispatcher
+//! and the transitions, and every handler's body (0.6-2.7 KB each) is unread. So what a node in
+//! [`State::Attack`] actually DOES to the world is this port's own minimum: fire the weapon the
+//! same [`super::attack::resolve_shot`] the player's own key fires, and walk toward the target when
+//! there is no line to it. Nothing here claims to be the original's behaviour beyond the state it
+//! is done in.
+//!
+//! ⚠️ **One action per side per frame.** The original shows an AI turn body by body -- that is what
+//! the hidden-movement camera and the progress bar are FOR -- and this port has exactly one active
+//! mover ([`super::movement`] has no queue). So a frame performs the action of the first body that
+//! has not played out yet, and ticks every node regardless. A side whose bodies all fire at once
+//! would be both invisible and unlike the original.
+//!
+//! ⚠️ **A body that can neither shoot nor walk is declared played out**, which the original has no
+//! equivalent for: its handlers reach subsystems that always have SOMETHING to answer. Without it a
+//! side whose bodies see a target they cannot reach would hold the turn forever.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::ai_node::{Inputs, LeafNode, State};
+
+/// The port's own bound on how many frames one computer side may hold the turn.
+///
+/// The original has no such bound. At 60 fps this is fifteen seconds, far past any real AI turn,
+/// and it exists so a body whose senses disagree with its actions cannot hang the game. Reaching it
+/// is a BUG, and [`SideTick::exhausted`] says so out loud rather than ending the turn quietly.
+pub const MAX_FRAMES_PER_TURN: u32 = 900;
+
+/// M7.3: what PANIC has done to a body, in the terms the AI turn acts on.
+///
+/// [`super::panic`] recovers the four states and what each one does (its own module doc, from the
+/// `*Behaviour` vtables). This is that result as the turn sees it -- a body whose mood is anything
+/// but [`Mood::Normal`] does not think at all, exactly as in the original, where panic replaces the
+/// player driving the body rather than feeding its behaviour tree.
+///
+/// ⚠️ What is NOT reproduced, and is not guessed: how a panicking body leaves the PLAYER's control
+/// (`PanicPlayerImp` has no assignment site anywhere in the recon corpus). Only computer sides act
+/// on their moods here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mood {
+    #[default]
+    Normal,
+    /// `shock` -- frozen. The original freezes for about one second of game clock; this port has no
+    /// activity timer for a body, so it loses the rest of its turn instead.
+    Frozen,
+    /// `panic` -- flee from whatever it can see.
+    Fleeing,
+    /// `berserk` -- attack. Reaches the same act as a calm body here, because the recovered
+    /// difference (pick the best assault weapon and switch to it) needs a weapon-swap this port has
+    /// no model for.
+    Berserk,
+}
+
+/// Everything the AI asks the world about ONE body.
+///
+/// The names are [`Inputs`]'s, because that is what they become; what is missing from them is the
+/// half of [`Inputs`] this port has no subsystem for at all (remembered enemy positions, the
+/// interrupt field, the dropped-weapon search).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sensed {
+    /// A previous action is still playing -- the machine is not entered at all this frame.
+    pub previous_action_busy: bool,
+    /// Whether this body can still do anything this turn. See [`Inputs::can_act`]'s own warning:
+    /// one field stands in for two of the original's, and a `false` here also declares the turn
+    /// played out.
+    pub can_act: bool,
+    pub has_usable_weapon: bool,
+    /// The body this one would attack, by the caller's own body index.
+    pub target: Option<usize>,
+    /// The target can be fired at right now -- line of fire clear and the shot affordable.
+    pub aimed_at_target: bool,
+    /// A walkable route toward the target exists.
+    pub route_to_target: bool,
+    /// The body is where it belongs when it has nothing to attack.
+    pub at_home: bool,
+    /// M7.3: what panic has made of this body -- see [`Mood`].
+    pub mood: Mood,
+}
+
+/// What the side actually did to the world this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Fire {
+        body: usize,
+        target: usize,
+    },
+    Approach {
+        body: usize,
+        target: usize,
+    },
+    /// M7.3: a panicking body running away from what it can see.
+    Flee {
+        body: usize,
+        from: usize,
+    },
+    /// M7.3: a body in shock, which loses the rest of its turn where it stands.
+    Frozen {
+        body: usize,
+    },
+    /// The body had a state to act in but the world refused every action it could take, so it was
+    /// declared played out -- this module's own doc on why that exists.
+    GaveUp {
+        body: usize,
+    },
+}
+
+/// The scene, as the AI needs it. Implemented by `level::scene::GameScene`; the tests here
+/// implement it on a table of numbers, which is the whole reason it is a trait.
+pub trait AiWorld {
+    /// `sub_5C3800`'s gate: out of combat a leaf does not think at all.
+    fn in_combat(&self) -> bool;
+    /// Every body of this side that is still alive, in a stable order.
+    fn side_bodies(&self, side_code: i32) -> Vec<usize>;
+    /// One body's world questions.
+    fn sense(&self, body: usize) -> Sensed;
+    /// Fire at the target. `false` when the shot did not happen (rejected outright).
+    fn fire(&mut self, body: usize, target: usize) -> bool;
+    /// Start walking toward the target. `false` when no step could be started.
+    fn approach(&mut self, body: usize, target: usize) -> bool;
+    /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
+    fn flee(&mut self, body: usize, from: usize) -> bool;
+}
+
+/// What one frame of a computer side produced.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SideTick {
+    /// The side has played out -- the flag `turn_ring` writes into its `done`.
+    pub done: bool,
+    /// The progress-bar numerator: the mean of the leaves' own fractions, `0.0` for a side with no
+    /// bodies at all (which is also `done`).
+    pub fraction: f32,
+    /// The one action performed this frame, if any.
+    pub acted: Option<Act>,
+    /// The turn was ended by [`MAX_FRAMES_PER_TURN`] rather than by the bodies playing out.
+    pub exhausted: bool,
+}
+
+/// One computer side's turn: a leaf per body, plus who has already played out.
+#[derive(Debug, Clone, Default)]
+pub struct AiSide {
+    side: i32,
+    nodes: BTreeMap<usize, LeafNode>,
+    spent: BTreeSet<usize>,
+    frames: u32,
+}
+
+impl AiSide {
+    #[must_use]
+    pub fn new(side: i32) -> Self {
+        Self {
+            side,
+            nodes: BTreeMap::new(),
+            spent: BTreeSet::new(),
+            frames: 0,
+        }
+    }
+
+    #[must_use]
+    pub fn side(&self) -> i32 {
+        self.side
+    }
+
+    /// The state one body's leaf is parked in, for a log line or a test.
+    #[must_use]
+    pub fn state_of(&self, body: usize) -> Option<State> {
+        self.nodes.get(&body).map(|node| node.state())
+    }
+
+    #[must_use]
+    pub fn spent_count(&self) -> usize {
+        self.spent.len()
+    }
+
+    /// A fresh turn: nobody has played out and the frame budget starts over.
+    ///
+    /// The NODES are kept. A leaf's state is what the body remembers between turns -- in the
+    /// original it is a field of a tree that outlives the turn, not something rebuilt per turn.
+    pub fn begin_turn(&mut self) {
+        self.spent.clear();
+        self.frames = 0;
+    }
+
+    /// One frame of this side -- see the module doc for the shape.
+    pub fn tick(&mut self, world: &mut dyn AiWorld) -> SideTick {
+        let bodies = world.side_bodies(self.side);
+        if bodies.is_empty() {
+            return SideTick {
+                done: true,
+                fraction: 0.0,
+                acted: None,
+                exhausted: false,
+            };
+        }
+        self.frames += 1;
+        let in_combat = world.in_combat();
+
+        // Bodies that left the side between frames (killed, removed) must not hold the turn.
+        self.spent.retain(|body| bodies.contains(body));
+
+        let mut fraction_total = 0.0_f32;
+        // The first body that has not played out is the one whose action this frame performs.
+        let mut actor: Option<(usize, State, Sensed)> = None;
+
+        for &body in &bodies {
+            if self.spent.contains(&body) {
+                // A body that has played out weighs a full `1.0` -- it contributed its share of the
+                // progress bar when it finished.
+                fraction_total += 1.0;
+                continue;
+            }
+            let sensed = world.sense(body);
+
+            // M7.3: a panicking body does NOT think. In the original panic replaces whoever drives
+            // the body (`PanicPlayerImp`) instead of feeding its tree, so the leaf is left exactly
+            // as it was and the mood decides the frame.
+            if sensed.mood == Mood::Frozen {
+                // Shock: the rest of the turn is lost where it stands.
+                self.spent.insert(body);
+                fraction_total += 1.0;
+                if actor.is_none() {
+                    actor = Some((body, State::Base, sensed));
+                }
+                continue;
+            }
+
+            let node = self.nodes.entry(body).or_default();
+            let ticked = node.tick(&inputs_from(in_combat, &sensed));
+            fraction_total += ticked.fraction;
+            if ticked.turn_spent {
+                self.spent.insert(body);
+                continue;
+            }
+            if actor.is_none() && !sensed.previous_action_busy {
+                actor = Some((body, node.state(), sensed));
+            }
+        }
+
+        let acted = actor.and_then(|(body, state, sensed)| self.act(world, body, state, &sensed));
+
+        let exhausted = self.frames >= MAX_FRAMES_PER_TURN;
+        SideTick {
+            done: self.spent.len() == bodies.len() || exhausted,
+            fraction: fraction_total / bodies.len() as f32,
+            acted,
+            exhausted,
+        }
+    }
+
+    /// The body of the state the node is in -- this port's own minimum, see the module doc.
+    fn act(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        state: State,
+        sensed: &Sensed,
+    ) -> Option<Act> {
+        // M7.3: the mood comes first, because in the original it is a different driver entirely.
+        match sensed.mood {
+            Mood::Frozen => return Some(Act::Frozen { body }),
+            Mood::Fleeing => {
+                return match sensed.target {
+                    Some(from) if world.flee(body, from) => Some(Act::Flee { body, from }),
+                    // Nowhere to run, or nothing to run from: the body loses its turn rather than
+                    // standing there being asked again every frame.
+                    _ => {
+                        self.spent.insert(body);
+                        Some(Act::GaveUp { body })
+                    }
+                };
+            }
+            // Berserk reaches the same act as a calm body -- see `Mood`'s own doc.
+            Mood::Normal | Mood::Berserk => {}
+        }
+
+        let acted = match state {
+            State::Attack | State::PursueLastSeen => match sensed.target {
+                Some(target) if sensed.aimed_at_target && world.fire(body, target) => {
+                    Some(Act::Fire { body, target })
+                }
+                Some(target) if sensed.route_to_target && world.approach(body, target) => {
+                    Some(Act::Approach { body, target })
+                }
+                _ => None,
+            },
+            // The sweep and the walk home both end on their own: `tick_base`'s retry branch and
+            // `tick_look_round`'s step counter report the turn played out within a few frames.
+            State::Base | State::LookRound | State::Return2Base => return None,
+            // ⚠️ These two DO NOT end on their own, and that is a real trap, not a theoretical one:
+            // an unarmed body enters `WeaponSearch` from `thinkBase` and its handler leaves it
+            // there while it walks to a dropped weapon -- a subsystem this port does not have, so
+            // `weapon_site_known` is permanently false and the node never reports anything. Live
+            // run: the civilian side (nine unarmed bodies) held the turn until the frame budget
+            // cut it off. Declared played out here instead.
+            State::WeaponSearch | State::WeaponTake => None,
+        };
+        match acted {
+            Some(act) => Some(act),
+            // It had a target and could act on neither -- see the module doc.
+            None => {
+                self.spent.insert(body);
+                Some(Act::GaveUp { body })
+            }
+        }
+    }
+}
+
+/// The half of [`Inputs`] this port can answer, and honest defaults for the half it cannot.
+fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
+    Inputs {
+        in_combat,
+        previous_action_busy: sensed.previous_action_busy,
+        can_act: sensed.can_act,
+        has_usable_weapon: sensed.has_usable_weapon,
+        target_found: sensed.target.is_some(),
+        // No body in this port remembers where it last saw an enemy -- the original's own
+        // `PursueLastSeen` (state `7`) is therefore unreachable, and saying so with `false` is
+        // better than pretending the memory exists.
+        remembered_enemy_position: false,
+        aimed_at_target: sensed.aimed_at_target,
+        // The interrupt field (`+0x24`) has no writer in this port: nothing raises the original's
+        // reaction events yet.
+        interrupted: false,
+        at_home: sensed.at_home,
+        route_available: sensed.route_to_target,
+        // There are no dropped weapons to look for: `death::corpse_fate` drops loot, but no body
+        // ever picks any up.
+        weapon_site_known: false,
+        weapon_taken: false,
+        // The sub-machine of state `7` does not exist here, so it is always "finished" -- which is
+        // what makes that state fall straight through instead of parking there forever.
+        sub_machine_finished: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A world of plain numbers: what each body senses, and a log of what was done to it.
+    #[derive(Debug, Default)]
+    struct FakeWorld {
+        in_combat: bool,
+        bodies: Vec<usize>,
+        sensed: BTreeMap<usize, Sensed>,
+        /// Bodies whose `fire` is refused by the world.
+        refuse_fire: BTreeSet<usize>,
+        /// Bodies whose `approach` is refused by the world.
+        refuse_approach: BTreeSet<usize>,
+        /// Bodies whose `flee` is refused by the world.
+        refuse_flee: BTreeSet<usize>,
+        fired: Vec<(usize, usize)>,
+        approached: Vec<(usize, usize)>,
+        fled: Vec<(usize, usize)>,
+    }
+
+    impl FakeWorld {
+        fn armed_and_aimed(bodies: &[usize], target: usize) -> Self {
+            let mut world = FakeWorld {
+                in_combat: true,
+                bodies: bodies.to_vec(),
+                ..Default::default()
+            };
+            for &body in bodies {
+                world.sensed.insert(
+                    body,
+                    Sensed {
+                        previous_action_busy: false,
+                        can_act: true,
+                        has_usable_weapon: true,
+                        target: Some(target),
+                        aimed_at_target: true,
+                        route_to_target: true,
+                        at_home: true,
+                        mood: Mood::Normal,
+                    },
+                );
+            }
+            world
+        }
+    }
+
+    impl AiWorld for FakeWorld {
+        fn in_combat(&self) -> bool {
+            self.in_combat
+        }
+        fn side_bodies(&self, _side_code: i32) -> Vec<usize> {
+            self.bodies.clone()
+        }
+        fn sense(&self, body: usize) -> Sensed {
+            self.sensed.get(&body).copied().unwrap_or_default()
+        }
+        fn fire(&mut self, body: usize, target: usize) -> bool {
+            if self.refuse_fire.contains(&body) {
+                return false;
+            }
+            self.fired.push((body, target));
+            true
+        }
+        fn approach(&mut self, body: usize, target: usize) -> bool {
+            if self.refuse_approach.contains(&body) {
+                return false;
+            }
+            self.approached.push((body, target));
+            true
+        }
+        fn flee(&mut self, body: usize, from: usize) -> bool {
+            if self.refuse_flee.contains(&body) {
+                return false;
+            }
+            self.fled.push((body, from));
+            true
+        }
+    }
+
+    /// Out of combat a side plays out in ONE frame and does nothing at all -- the combat gate of
+    /// `sub_59CCE0`, which is what a computer side did before any tree existed.
+    #[test]
+    fn out_of_combat_a_side_plays_out_in_one_frame_without_acting() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
+        world.in_combat = false;
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert!(tick.done);
+        assert_eq!(tick.fraction, 1.0);
+        assert_eq!(tick.acted, None);
+        assert!(world.fired.is_empty(), "nothing may be fired out of combat");
+        assert_eq!(side.spent_count(), 3);
+    }
+
+    /// A side with no bodies is done immediately, and its fraction is zero rather than a division
+    /// by zero.
+    #[test]
+    fn an_empty_side_is_done_and_reports_zero() {
+        let mut world = FakeWorld {
+            in_combat: true,
+            ..Default::default()
+        };
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        assert!(tick.done);
+        assert_eq!(tick.fraction, 0.0);
+        assert!(!tick.exhausted);
+    }
+
+    /// In combat exactly ONE body acts per frame, and the bodies take their turns in order.
+    #[test]
+    fn one_body_acts_per_frame_and_they_go_in_order() {
+        let mut world = FakeWorld::armed_and_aimed(&[4, 7], 9);
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(first.acted, Some(Act::Fire { body: 4, target: 9 }));
+        assert_eq!(world.fired, vec![(4, 9)]);
+        assert!(!first.done, "a body with MP left holds the turn");
+
+        // Body 4 runs out of move points; body 7 gets the frame.
+        world.sensed.entry(4).and_modify(|s| s.can_act = false);
+        let second = side.tick(&mut world);
+        assert_eq!(second.acted, Some(Act::Fire { body: 7, target: 9 }));
+        assert_eq!(world.fired, vec![(4, 9), (7, 9)]);
+        assert!(!second.done);
+
+        // Both out of points: the side plays out and nothing else is fired.
+        world.sensed.entry(7).and_modify(|s| s.can_act = false);
+        let third = side.tick(&mut world);
+        assert!(third.done);
+        assert_eq!(third.acted, None);
+        assert_eq!(world.fired.len(), 2, "a played-out side fires nothing");
+    }
+
+    /// With no line of fire the body walks toward its target instead of shooting.
+    #[test]
+    fn a_body_without_a_line_of_fire_approaches_instead() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 5 }));
+        assert!(world.fired.is_empty());
+        assert_eq!(world.approached, vec![(1, 5)]);
+    }
+
+    /// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live
+    /// run walked into, with the whole civilian side held by the frame budget.
+    #[test]
+    fn an_unarmed_body_gives_up_instead_of_searching_for_a_weapon_forever() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| {
+            s.has_usable_weapon = false;
+        });
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        // `thinkBase` sends an unarmed body to `WeaponSearch` on its very first tick, and the act
+        // that follows in the SAME frame is the one that stops it parking there.
+        assert_eq!(side.state_of(1), Some(State::WeaponSearch));
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(tick.done);
+        assert!(!tick.exhausted, "and not by the frame budget either");
+    }
+
+    /// A body the world refuses BOTH actions for is declared played out rather than holding the
+    /// turn -- this module's own divergence, and the one that keeps a turn from hanging.
+    #[test]
+    fn a_body_that_can_neither_shoot_nor_walk_gives_up_and_the_turn_ends() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.refuse_fire.insert(1);
+        world.refuse_approach.insert(1);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(tick.done, "the side must not hold the turn on a stuck body");
+        assert!(!tick.exhausted, "and not by running out of frames either");
+    }
+
+    /// While a body is walking, nothing acts: the node is still ticked but the machine is not
+    /// entered (`previous_action_busy`), so the frame passes without a shot.
+    #[test]
+    fn a_busy_body_blocks_the_frame_without_acting() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        for body in [1, 2] {
+            world
+                .sensed
+                .entry(body)
+                .and_modify(|s| s.previous_action_busy = true);
+        }
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, None);
+        assert!(!tick.done);
+        assert!(world.fired.is_empty());
+        assert!(world.approached.is_empty());
+    }
+
+    /// A body with no target at all sees its leaf ask for a retry, which reports the turn played
+    /// out on the very same frame -- `tick_base`'s own retry branch.
+    #[test]
+    fn a_body_with_no_target_plays_out_without_acting() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.target = None);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert!(tick.done);
+        assert_eq!(tick.acted, None);
+        assert_eq!(side.state_of(1), Some(State::Base));
+    }
+
+    /// The frame budget ends a turn that would otherwise never end, and SAYS it did -- a silent
+    /// end would read exactly like a normal one.
+    #[test]
+    fn the_frame_budget_ends_a_turn_that_never_plays_out() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        // Permanently busy: the machine is never entered, so nothing is ever spent.
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.previous_action_busy = true);
+        let mut side = AiSide::new(2);
+        for frame in 1..MAX_FRAMES_PER_TURN {
+            let tick = side.tick(&mut world);
+            assert!(!tick.done, "frame {frame} must not end the turn");
+            assert!(!tick.exhausted);
+        }
+        let last = side.tick(&mut world);
+        assert!(last.done);
+        assert!(last.exhausted, "the budget must announce itself");
+    }
+
+    /// `begin_turn` hands the turn back to bodies that played out, and KEEPS what their nodes
+    /// remember -- a leaf's state outlives the turn in the original.
+    #[test]
+    fn begin_turn_clears_who_played_out_but_keeps_the_nodes() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        let first = side.tick(&mut world);
+        assert!(first.done);
+        assert_eq!(side.spent_count(), 1);
+        let remembered = side.state_of(1);
+        assert!(remembered.is_some());
+
+        side.begin_turn();
+        assert_eq!(side.spent_count(), 0);
+        assert_eq!(
+            side.state_of(1),
+            remembered,
+            "the node's own state must survive the turn boundary"
+        );
+    }
+
+    /// The fraction is the MEAN over the side's bodies, not a sum -- a two-body side with one body
+    /// finished reports exactly one half.
+    #[test]
+    fn the_fraction_is_the_mean_over_the_sides_bodies() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        // Body 1 plays out on the first frame, body 2 keeps going.
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.fraction, 0.5);
+        assert!(!tick.done);
+        assert_ne!(
+            tick.fraction, 1.0,
+            "one finished body is not a finished side"
+        );
+    }
+
+    /// A body that leaves the side mid-turn (killed) must not keep the turn from ending, and must
+    /// not count toward it either.
+    #[test]
+    fn a_body_that_leaves_the_side_stops_holding_the_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        let first = side.tick(&mut world);
+        assert!(!first.done);
+
+        // Body 2 dies: the side is now just the played-out body 1.
+        world.bodies = vec![1];
+        let second = side.tick(&mut world);
+        assert!(second.done);
+        assert_eq!(second.fraction, 1.0);
+    }
+
+    /// M7.3: a body in SHOCK loses the rest of its turn where it stands, and its tree is left
+    /// untouched -- panic replaces the driver in the original, it does not feed the tree.
+    #[test]
+    fn a_body_in_shock_loses_its_turn_without_thinking() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Frozen);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Frozen { body: 1 }));
+        assert!(tick.done);
+        assert!(world.fired.is_empty(), "a frozen body must not shoot");
+        assert_eq!(side.state_of(1), None, "its leaf must not have been ticked");
+    }
+
+    /// A PANICKING body runs from its target instead of firing at it, even with a clear shot.
+    #[test]
+    fn a_panicking_body_flees_instead_of_firing() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Fleeing);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Flee { body: 1, from: 9 }));
+        assert_eq!(world.fled, vec![(1, 9)]);
+        assert!(
+            world.fired.is_empty(),
+            "fleeing must beat a clear line of fire"
+        );
+    }
+
+    /// Nowhere to run: the body loses the turn rather than being asked every frame forever.
+    #[test]
+    fn a_cornered_panicking_body_gives_up_its_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Fleeing);
+        world.refuse_flee.insert(1);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(tick.done);
+    }
+
+    /// BERSERK is not a special case of acting: it fires exactly like a calm body. Pinned so the
+    /// arm cannot be quietly folded into the fleeing one.
+    #[test]
+    fn a_berserk_body_attacks_like_a_calm_one() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Berserk);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 9 }));
+        assert!(world.fled.is_empty(), "berserk is not flight");
+    }
+}

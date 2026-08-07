@@ -14,6 +14,7 @@
 pub mod accuracy;
 pub mod ai_node;
 pub mod ai_table;
+pub mod ai_turn;
 pub mod alignment;
 pub mod attack;
 pub mod blast;

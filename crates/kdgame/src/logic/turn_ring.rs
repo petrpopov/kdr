@@ -49,9 +49,12 @@
 //!
 //! # What this module is not
 //!
-//! It does not schedule, drive or contain any AI, and it is not wired to the scene or to any key --
-//! that is the next task. [`super::turn`] keeps [`super::turn::Side`] and
-//! [`super::turn::begin_turn_mp_restore`]; this ring is the thing that will eventually call them.
+//! It does not decide anything about AI BEHAVIOUR: a computer side's seat holds a
+//! [`super::ai_turn::AiSide`] and hands it the world once per frame, which is exactly what
+//! `sub_557040` does with the tree root. [`super::turn`] keeps [`super::turn::Side`] and
+//! [`super::turn::begin_turn_mp_restore`]; this ring calls them through the scene's own listener.
+
+use super::ai_turn::{AiSide, AiWorld};
 
 /// The original's own container size -- seven slots for side players.
 pub const SLOTS: usize = 7;
@@ -69,7 +72,23 @@ pub trait SidePlayer: std::fmt::Debug {
 
     /// One frame of this player. `done` is `None` for a side that is not the current one, and
     /// `Some(flag)` for the current one; writing `true` into it means "my side has finished".
-    fn tick(&mut self, done: Option<&mut bool>);
+    ///
+    /// `world` is what a computer side thinks WITH -- in the original the behaviour tree reaches
+    /// the world through global singletons, and this port passes it in instead. A human side
+    /// ignores it.
+    fn tick(&mut self, world: &mut dyn AiWorld, done: Option<&mut bool>);
+
+    /// This side's turn just began. The port's own seam, for a player that keeps per-turn state
+    /// ([`ComputerPlayer`] resets who has played out); the original's own tree keeps its nodes
+    /// across turns the same way.
+    fn begin_turn(&mut self) {}
+
+    /// How far through its turn this side is, `0.0..=1.0` -- `sub_557040`'s own quotient, which
+    /// the original's progress bar (`HMForm`) divides by the tree's weight. `1.0` for a side that
+    /// has nothing to think about.
+    fn progress(&self) -> f32 {
+        1.0
+    }
 
     /// The user interface's own "end turn" command reaching this side's player.
     ///
@@ -106,7 +125,7 @@ impl SidePlayer for HumanPlayer {
 
     /// Reports finished exactly once per [`SidePlayer::end_turn`], and consumes the request so a
     /// later turn of this same side does not end on the previous turn's button press.
-    fn tick(&mut self, done: Option<&mut bool>) {
+    fn tick(&mut self, _world: &mut dyn AiWorld, done: Option<&mut bool>) {
         if let Some(flag) = done {
             *flag = std::mem::take(&mut self.end_turn_requested);
         }
@@ -120,21 +139,34 @@ impl SidePlayer for HumanPlayer {
 /// A side driven by the computer -- the original's `ComputerPlayer` (vtable `0x693190`) and its two
 /// concrete sides, `EnemyPlayer` (`0x6931E0`) and `CivilianPlayer` (`0x6931B0`).
 ///
-/// **This is a stub, and deliberately a faithful one for the state the port is in.** The original's
-/// `sub_557040` makes a computer side's turn exactly one tick of its behaviour-tree root, and recon
-/// note `0x59CCE0` establishes that OUT OF COMBAT a leaf node instantly reports the turn played out
-/// and returns `1.0` without thinking at all. This port has no behaviour tree yet, so every computer
-/// turn takes the out-of-combat path: one frame, then done. When the tree lands, the root goes in
-/// here and this stub's `tick` becomes the tree tick.
+/// M7.2: this now holds the behaviour tree. `sub_557040` makes a computer side's turn exactly one
+/// tick of its tree root, and that is [`AiSide::tick`] here; the fraction it returns is the
+/// progress-bar numerator ([`SidePlayer::progress`]).
+///
+/// The out-of-combat path is unchanged and still comes from the tree rather than from a shortcut:
+/// recon note `0x59CCE0` has a leaf declare the turn played out and return `1.0` without thinking
+/// at all when `sub_5C3800` says there is no combat, which [`super::ai_turn`] reproduces.
 #[derive(Debug)]
 pub struct ComputerPlayer {
     side: i32,
+    ai: AiSide,
+    progress: f32,
 }
 
 impl ComputerPlayer {
     #[must_use]
     pub fn new(side: i32) -> Self {
-        Self { side }
+        Self {
+            side,
+            ai: AiSide::new(side),
+            progress: 1.0,
+        }
+    }
+
+    /// The tree, for a log line or a test that wants to see which state a body's leaf is in.
+    #[must_use]
+    pub fn ai(&self) -> &AiSide {
+        &self.ai
     }
 }
 
@@ -143,12 +175,33 @@ impl SidePlayer for ComputerPlayer {
         self.side
     }
 
-    /// Finishes immediately -- see this type's own doc for why that is the honest behaviour of a
-    /// port with no behaviour tree, and not a shortcut.
-    fn tick(&mut self, done: Option<&mut bool>) {
-        if let Some(flag) = done {
-            *flag = true;
+    /// One tick of the tree root (`sub_557040`). A side that is not the current one is ticked with
+    /// `None` and does NOT think -- the original ticks it too, but its tree is entered only for the
+    /// side whose turn it is.
+    fn tick(&mut self, world: &mut dyn AiWorld, done: Option<&mut bool>) {
+        let Some(flag) = done else {
+            return;
+        };
+        let ticked = self.ai.tick(world);
+        self.progress = ticked.fraction;
+        if ticked.exhausted {
+            eprintln!(
+                "kdr ai: side {} hit the {}-frame budget and gave up the turn -- \
+                 ai_turn::MAX_FRAMES_PER_TURN, this is a bug, not a rule",
+                self.side,
+                super::ai_turn::MAX_FRAMES_PER_TURN
+            );
         }
+        *flag = ticked.done;
+    }
+
+    fn begin_turn(&mut self) {
+        self.ai.begin_turn();
+        self.progress = 0.0;
+    }
+
+    fn progress(&self) -> f32 {
+        self.progress
     }
 }
 
@@ -226,9 +279,25 @@ impl TurnRing {
         self.slots[slot].as_ref().map(|player| player.side_code())
     }
 
+    /// The progress of the side whose turn it is -- [`SidePlayer::progress`]. `None` before the
+    /// first turn has begun.
+    #[must_use]
+    pub fn current_progress(&self) -> Option<f32> {
+        if self.current == NO_TURN {
+            return None;
+        }
+        self.slots[self.current]
+            .as_ref()
+            .map(|player| player.progress())
+    }
+
     /// One frame of the driver. Returns the events it produced, in order.
     #[must_use]
-    pub fn frame(&mut self, out_of_combat_player_keeps_turn: bool) -> Vec<TurnEvent> {
+    pub fn frame(
+        &mut self,
+        world: &mut dyn AiWorld,
+        out_of_combat_player_keeps_turn: bool,
+    ) -> Vec<TurnEvent> {
         let mut events = Vec::new();
 
         // -- gate on slot 0: an empty one stops the whole driver, whatever the later slots hold
@@ -239,6 +308,9 @@ impl TurnRing {
         // -- sentinel branch: the first turn begins, and nothing is ticked on this frame
         if self.current == NO_TURN {
             self.current = 0;
+            if let Some(player) = self.slots[0].as_mut() {
+                player.begin_turn();
+            }
             events.push(TurnEvent::Started {
                 side: slot_zero_side,
             });
@@ -249,7 +321,7 @@ impl TurnRing {
         for i in 0..SLOTS {
             if i != self.current {
                 if let Some(player) = self.slots[i].as_mut() {
-                    player.tick(None);
+                    player.tick(world, None);
                 }
             }
         }
@@ -257,7 +329,7 @@ impl TurnRing {
         // -- tick the current slot with Some, and read back whether its side is finished
         let mut done = false;
         if let Some(player) = self.slots[self.current].as_mut() {
-            player.tick(Some(&mut done));
+            player.tick(world, Some(&mut done));
         }
 
         if !done {
@@ -293,6 +365,12 @@ impl TurnRing {
         }
 
         if let Some(new_side) = self.side_code_at(self.current) {
+            // The side about to play gets its per-turn state reset BEFORE the `Started` event goes
+            // out, so a listener that reacts to the event (restoring movement points) cannot be
+            // undone by a later reset.
+            if let Some(player) = self.slots[self.current].as_mut() {
+                player.begin_turn();
+            }
             events.push(TurnEvent::Started { side: new_side });
         }
 
@@ -319,11 +397,37 @@ mod tests {
         log: Rc<RefCell<Log>>,
     }
 
+    /// The ring drives a WORLD it never looks at itself -- these tests are about the driver, so
+    /// the world answers nothing and records nothing.
+    #[derive(Debug, Default)]
+    struct NoWorld;
+
+    impl AiWorld for NoWorld {
+        fn in_combat(&self) -> bool {
+            false
+        }
+        fn side_bodies(&self, _side_code: i32) -> Vec<usize> {
+            Vec::new()
+        }
+        fn sense(&self, _body: usize) -> super::super::ai_turn::Sensed {
+            super::super::ai_turn::Sensed::default()
+        }
+        fn fire(&mut self, _body: usize, _target: usize) -> bool {
+            false
+        }
+        fn approach(&mut self, _body: usize, _target: usize) -> bool {
+            false
+        }
+        fn flee(&mut self, _body: usize, _from: usize) -> bool {
+            false
+        }
+    }
+
     impl SidePlayer for Fake {
         fn side_code(&self) -> i32 {
             self.side
         }
-        fn tick(&mut self, done: Option<&mut bool>) {
+        fn tick(&mut self, _world: &mut dyn AiWorld, done: Option<&mut bool>) {
             match done {
                 None => self.log.borrow_mut().none_ticks += 1,
                 Some(flag) => {
@@ -347,7 +451,7 @@ mod tests {
     #[test]
     fn empty_ring() {
         let mut ring = TurnRing::new();
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), NO_TURN);
     }
@@ -357,7 +461,7 @@ mod tests {
         let (p1, log1) = fake(2, false);
         let mut ring = TurnRing::new();
         ring.seat(1, p1);
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), NO_TURN);
         assert_eq!(log1.borrow().none_ticks, 0);
@@ -374,7 +478,7 @@ mod tests {
         ring.seat(1, p1);
         ring.seat(2, p2);
 
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![TurnEvent::Started { side: 4 }]);
         assert_eq!(ring.current(), 0);
         assert_eq!(log0.borrow().none_ticks, 0);
@@ -396,9 +500,9 @@ mod tests {
         ring.seat(2, p2);
 
         // frame 1 -- sentinel branch
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         // frame 2 -- tick loop
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(log0.borrow().some_ticks, 1);
         assert_eq!(log0.borrow().none_ticks, 0);
@@ -418,8 +522,8 @@ mod tests {
         ring.seat(1, p1);
         ring.seat(2, p2);
 
-        let _ = ring.frame(false);
-        let events = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), 0);
     }
@@ -433,9 +537,9 @@ mod tests {
         ring.seat(3, p3);
 
         // frame 1 -- sentinel
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         // frame 2 -- done triggers advance
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(
             events,
             vec![
@@ -456,8 +560,8 @@ mod tests {
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
-            let _ = ring.frame(false);
-            let events = ring.frame(false);
+            let _ = ring.frame(&mut NoWorld, false);
+            let events = ring.frame(&mut NoWorld, false);
             assert_eq!(
                 events,
                 vec![
@@ -474,8 +578,8 @@ mod tests {
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
-            let _ = ring.frame(false);
-            let events = ring.frame(false);
+            let _ = ring.frame(&mut NoWorld, false);
+            let events = ring.frame(&mut NoWorld, false);
             assert_eq!(
                 events,
                 vec![
@@ -492,8 +596,8 @@ mod tests {
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
-            let _ = ring.frame(false);
-            let events = ring.frame(false);
+            let _ = ring.frame(&mut NoWorld, false);
+            let events = ring.frame(&mut NoWorld, false);
             assert_eq!(
                 events,
                 vec![
@@ -512,8 +616,8 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
-        let _ = ring.frame(false);
-        let events = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(
             events,
             vec![TurnEvent::Ended { side: 4 }, TurnEvent::Started { side: 1 },]
@@ -528,8 +632,8 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
-        let _ = ring.frame(false);
-        let events = ring.frame(true);
+        let _ = ring.frame(&mut NoWorld, false);
+        let events = ring.frame(&mut NoWorld, true);
         assert_eq!(
             events,
             vec![TurnEvent::Ended { side: 4 }, TurnEvent::Started { side: 4 },]
@@ -544,8 +648,8 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
-        let _ = ring.frame(false);
-        let events = ring.frame(true);
+        let _ = ring.frame(&mut NoWorld, false);
+        let events = ring.frame(&mut NoWorld, true);
         assert_eq!(ring.current(), 1);
         assert_eq!(
             events,
@@ -564,8 +668,8 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
-        let _ = ring.frame(false);
-        let events = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 1);
         assert_eq!(
             events,
@@ -585,12 +689,12 @@ mod tests {
         ring.seat(0, p0);
         ring.seat(6, p6);
         // frame 1 -- sentinel -> current = 0
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         // frame 2 -- slot 0 done -> current = 6
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 6);
         // frame 3 -- slot 6 done -> current = 0
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 0);
         assert_eq!(
             events,
@@ -607,16 +711,16 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, Box::new(HumanPlayer::new(4)));
         ring.seat(1, Box::new(ComputerPlayer::new(2)));
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 0);
 
         // -- a frame with no request at all: the human side does not end its own turn
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), 0);
 
         ring.end_turn_current();
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(
             events,
             vec![
@@ -633,13 +737,13 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, Box::new(HumanPlayer::new(4)));
         ring.seat(1, Box::new(ComputerPlayer::new(2)));
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         ring.end_turn_current();
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 1);
 
         // -- the computer side finishes in the very next frame and the turn comes back
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(
             events,
             vec![
@@ -651,7 +755,7 @@ mod tests {
         assert_eq!(ring.current(), 0);
 
         // -- and the human's turn does NOT end on the previous turn's button press
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), 0);
     }
@@ -661,9 +765,9 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, Box::new(ComputerPlayer::new(2)));
         ring.seat(1, Box::new(HumanPlayer::new(4)));
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 0);
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(
             events,
             vec![
@@ -683,10 +787,10 @@ mod tests {
         ring.end_turn_current();
         // -- the sentinel frame starts slot 0 and ticks nobody, so the ignored request cannot
         //    surface here either
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![TurnEvent::Started { side: 4 }]);
         assert_eq!(ring.current_side_code(), Some(4));
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![]);
         assert_eq!(ring.current(), 0);
     }
@@ -697,10 +801,10 @@ mod tests {
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         // frame 1 -- sentinel
-        let _ = ring.frame(false);
+        let _ = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 0);
         // frame 2 -- done -> advance wraps to 0
-        let events = ring.frame(false);
+        let events = ring.frame(&mut NoWorld, false);
         assert_eq!(ring.current(), 0);
         assert_eq!(
             events,

@@ -22,6 +22,9 @@ use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
+use crate::logic::ai_table;
+use crate::logic::ai_turn::{self, AiWorld};
+use crate::logic::alignment;
 use crate::logic::attack;
 use crate::logic::carried;
 use crate::logic::cursor_manager::{
@@ -31,6 +34,7 @@ use crate::logic::damage;
 use crate::logic::grid::Grid;
 use crate::logic::health;
 use crate::logic::hex::SealedGrid;
+use crate::logic::hidden_movement;
 use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
@@ -38,10 +42,12 @@ use crate::logic::levels::LevelTable;
 use crate::logic::loadout;
 use crate::logic::movement;
 use crate::logic::movepoints;
+use crate::logic::panic;
 use crate::logic::path::PassField;
 use crate::logic::people::PeopleTables;
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
+use crate::logic::shot;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
@@ -421,6 +427,40 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
+    /// M7.2: `Scripts/Logic/alignment.txt` -- who counts as an enemy of whom, by SUBTEAM
+    /// ([`PopulationPlacement::subteam`]). This is what the AI's target search asks; without it a
+    /// computer side has no notion of an enemy at all. Empty when the file would not load, which
+    /// makes every body neutral rather than failing the level.
+    alignment: alignment::Alignment,
+    /// M7.3: `Scripts/Logic/panic.txt` -- the morale-to-state distribution every panic roll goes
+    /// through ([`crate::logic::panic`]). Empty when the file would not load, and an empty table
+    /// selects nothing, so every body simply stays calm.
+    panic_table: panic::PanicTable,
+    /// M7.4: the hidden-movement mask installed for the turn in progress
+    /// ([`crate::logic::hidden_movement`]), refreshed on every [`TurnEvent::Started`]: empty on the
+    /// player's own turn, `BASE_MASK | checkboxes` on a computer side's.
+    ///
+    /// What it decides HERE: whether an AI move is played out where the player can watch it, or
+    /// happens at once. The original does this with a camera decorator on the activity -- while the
+    /// camera has not finished, the activity reports "not done" and the leaf hands the frame back;
+    /// with nothing to show, the whole turn spins out in a single frame. This port has no activity
+    /// chain to decorate, so an unshown walk is completed instantly instead of being animated,
+    /// which is the same observable split.
+    camera_mask: hidden_movement::CameraMask,
+    /// M7.4: the ten `game.hidden_movement.*` checkbox bits the mask is built from.
+    ///
+    /// ⚠️ **This port does not read them from anywhere.** The original's configurator
+    /// (`sub_50DC20`) is not ported, `Options.exe` writes the keys into `system.cfg`, and the
+    /// shipped file carries neither -- so the original's own DEFAULT is unrecovered. Every MOVE bit
+    /// is set here, which shows every side's moves; the alternative (`0`) hides all of them and
+    /// makes a computer turn invisible, which would be an equally invented default and a much
+    /// worse one to debug behind.
+    hidden_movement_checkboxes: u32,
+    /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
+    /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
+    /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
+    /// the log ([`Self::pump_turn_ring`]).
+    last_progress_logged: f32,
     /// M7.8: the scene's own generator. The original keeps two global states and draws from them
     /// for every combat decision; this port had none outside level generation at all, so a shot
     /// fired from the running game had nothing to roll against.
@@ -685,6 +725,36 @@ pub struct PopulationPlacement {
     /// is what an unresisted hit means, not a placeholder.
     pub resistances: crate::logic::damage::Resistances,
     pub health: Option<crate::logic::health::Health>,
+    /// M7.2: which faction of `alignment.txt` this body fights for.
+    ///
+    /// Resolved at load through the chain the data itself spells out: the spawn row's `label`
+    /// selects a `Scripts/Spawn/ai.txt` row, and that row's `subteam` is an `alignment.txt` key.
+    /// Proved by data: all 51 distinct `label` values across the shipped spawn tables resolve in
+    /// `ai.txt`, and every non-`none` `subteam` there (`police`, `army`, `s_service`, ...) is a
+    /// subteam `alignment.txt` declares.
+    ///
+    /// ⚠️ **The player's own side is this port's reading, not a recovered fact.** 17 of the 64
+    /// `ai.txt` rows say `subteam none`, and the player's own body is one of them (`some_label`) --
+    /// yet `alignment.txt` carries a `player` faction whose enemies (`police mercenaries army
+    /// s_service crusader`) are exactly the subteams that name `player` back. So a body of
+    /// [`turn::Side::Player`] is given the subteam `player` here. Where the ORIGINAL binds that is
+    /// not found; the reading is the only one the data supports.
+    ///
+    /// Empty for a body with no faction at all -- civilians, whose `ai.txt` rows say `none` and
+    /// whom `alignment.txt` never mentions. An empty subteam is nobody's enemy.
+    pub subteam: String,
+    /// M7.2: the behaviour its `ai.txt` row names (`patrol`, `fixed`, `randomNPC(4)`, ...).
+    ///
+    /// ⚠️ Carried, logged and NOT yet acted on: [`crate::logic::ai_turn`] runs ONE leaf shape for
+    /// every body, because the six state bodies that would tell `patrol` from `fixed` are unread
+    /// (recon note `0x59CCE0`). Wiring a behaviour to a different node needs those, not this field.
+    pub behaviour: crate::logic::ai_table::Behaviour,
+    /// M7.3: the `morale` column of this body's own `people.txt` row -- the only input the panic
+    /// table reads (`crate::logic::panic`). `None` for a vehicle or a trader.
+    pub morale: Option<i32>,
+    /// M7.3: this body's own panic state and how long it stays -- one selector per body, the way
+    /// the original gives each `PanicBehaviour` its own.
+    pub panic: crate::logic::panic::PanicSelector,
 }
 
 impl PopulationPlacement {
@@ -1241,6 +1311,9 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
+        // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
+        let mut alignment_graph = alignment::Alignment::default();
+        let mut panic_table = panic::PanicTable::default();
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -1258,6 +1331,8 @@ impl GameScene {
             stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
+            alignment_graph = population.alignment;
+            panic_table = population.panic_table;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -1388,6 +1463,12 @@ impl GameScene {
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
+            alignment: alignment_graph,
+            panic_table,
+            // The player's own turn is the one the ring parks on first, and its mask is empty.
+            camera_mask: hidden_movement::CameraMask::for_player_turn(),
+            hidden_movement_checkboxes: ALL_MOVES_SHOWN,
+            last_progress_logged: -1.0,
             rng: Lehmer::new(level_population_seed(level_name)),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
             // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
@@ -2334,26 +2415,8 @@ impl GameScene {
         if start_hex == target_hex {
             return;
         }
-        let Some(movement_snapshot) = placement.movement.clone() else {
-            eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
-                 or unit_inv.txt unavailable) -- cannot walk it",
-                self.level_name, placement.sys_name
-            );
-            return;
-        };
-        // M5.8/M5.9: the speed of the clip this body is about to ACTUALLY play, picked by BOTH
-        // live posture axes -- `PopulationPlacement::move_speed`'s own doc. There is no run-speed
-        // multiplier and no crouch-speed multiplier anywhere in the original; the difference is
-        // entirely which clip's own root track is playing.
-        let Some(speed) = placement.move_speed() else {
-            eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
-                 speed -- cannot move it",
-                self.level_name, placement.sys_name, placement.stance, placement.gait
-            );
-            return;
-        };
+        // The movement snapshot and the clip speed are checked (and diagnosed) inside
+        // `Self::start_move_along`, which is what actually builds the mover.
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
@@ -2366,6 +2429,39 @@ impl GameScene {
         if path.is_empty() {
             return;
         }
+        self.start_move_along(index, &path);
+    }
+
+    /// M7.2: start `index` walking along an already-built route -- the half of
+    /// [`Self::start_move_to_cursor`] that has nothing to do with the cursor.
+    ///
+    /// Split out so an AI body walks through EXACTLY the same mover the player's own click builds
+    /// ([`crate::logic::movement::MovingBody::start`], `sub_5BB8B0`'s first-step gate and all).
+    /// `false` when the walk did not start: no movement snapshot, no measurable speed, or the gate
+    /// refusing the first step.
+    fn start_move_along(&mut self, index: usize, path: &[usize]) -> bool {
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return false;
+        };
+        let Some(placement) = self.population_placements.get(index) else {
+            return false;
+        };
+        let Some(movement_snapshot) = placement.movement.clone() else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
+                 or unit_inv.txt unavailable) -- cannot walk it",
+                self.level_name, placement.sys_name
+            );
+            return false;
+        };
+        let Some(speed) = placement.move_speed() else {
+            eprintln!(
+                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
+                 speed -- cannot move it",
+                self.level_name, placement.sys_name, placement.stance, placement.gait
+            );
+            return false;
+        };
         // M5.7: the LIVE balance, not the turn-start snapshot -- a body that already walked this
         // turn gets exactly what it has left (`PopulationPlacement::current_mp`'s own doc).
         let current_mp = placement.current_mp.unwrap_or(0);
@@ -2375,7 +2471,7 @@ impl GameScene {
         let Some(body) = movement::MovingBody::start(
             start_position,
             start_facing,
-            &path,
+            path,
             hex_center,
             current_mp,
             movement_snapshot.mp_per_hex,
@@ -2401,7 +2497,7 @@ impl GameScene {
                 },
                 path.len()
             );
-            return;
+            return false;
         };
         eprintln!(
             "kdr level {}: body #{index} sys_name={:?}: {:?}/{:?} up to {} of {} hexes \
@@ -2416,6 +2512,7 @@ impl GameScene {
             self.combat_mode,
         );
         self.active_movement = Some(ActiveMovement { index, body });
+        true
     }
 
     /// M5.5b: advances [`Self::active_movement`] by `dt` real seconds -- [`Self::tick`]'s own
@@ -3356,11 +3453,32 @@ impl GameScene {
     /// is logged and dropped.
     fn pump_turn_ring(&mut self) {
         self.refresh_combat_mode();
-        let events = self.turn_ring.frame(!self.combat_mode);
+        // The ring is lifted out of the scene for the duration of the frame because a computer
+        // side thinks WITH the scene: `SidePlayer::tick` takes `&mut dyn AiWorld`, and `GameScene`
+        // is that world. Nothing inside the driver touches `turn_ring`, so the swap is invisible;
+        // it is the borrow checker's price for the original's own arrangement, where the tree
+        // reaches the world through globals.
+        let mut ring = std::mem::take(&mut self.turn_ring);
+        let out_of_combat = !self.combat_mode;
+        let events = ring.frame(self, out_of_combat);
+        self.turn_ring = ring;
         for event in events {
             match event {
                 TurnEvent::Started { side } => match turn::Side::from_code(side) {
-                    Some(started) => self.begin_side_turn(started),
+                    Some(started) => {
+                        // M7.4: `HiddenMovementConfigurator` (`sub_5104A0`) hangs off exactly this
+                        // event -- the mask is installed when a side's turn begins, and the
+                        // player's own turn installs an empty one.
+                        self.camera_mask = if started == turn::Side::Player {
+                            hidden_movement::CameraMask::for_player_turn()
+                        } else {
+                            hidden_movement::CameraMask::for_computer_turn(
+                                self.hidden_movement_checkboxes,
+                            )
+                        };
+                        self.last_progress_logged = -1.0;
+                        self.begin_side_turn(started);
+                    }
                     None => eprintln!(
                         "kdr level {}: turn began for unregistered side code {side} -- no bodies \
                          restored",
@@ -3381,6 +3499,89 @@ impl GameScene {
                 }
             }
         }
+        self.log_turn_progress();
+    }
+
+    /// M7.5: the AI turn's completion fraction -- `sub_557040`'s own quotient, which the original
+    /// draws as a progress bar (`HMForm`).
+    ///
+    /// **This port has no overlay over the 3D frame at all**, so it goes to the log. `GameScene`
+    /// implements `GpuScene`, whose `render` returns a GPU frame and ignores the `TextRenderer` in
+    /// its context; text in this project is drawn into a CPU canvas for a different KIND of scene
+    /// entirely. Compositing one over a `GpuFrame` (or adding a wgpu text pass) is a RENDERER task,
+    /// not a logic one -- see `HANDOFF.md`.
+    ///
+    /// Logged on a real change of a tenth, not per frame: a computer turn is hundreds of frames.
+    fn log_turn_progress(&mut self) {
+        let Some(progress) = self.turn_ring.current_progress() else {
+            return;
+        };
+        if self.turn_ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE) {
+            return;
+        }
+        let step = (progress * 10.0).floor() / 10.0;
+        if (step - self.last_progress_logged).abs() < f32::EPSILON {
+            return;
+        }
+        self.last_progress_logged = step;
+        eprintln!(
+            "kdr level {}: AI turn {:.0}% played out (side code {:?})",
+            self.level_name,
+            progress * 100.0,
+            self.turn_ring.current_side_code(),
+        );
+    }
+
+    /// M7.4: what the hidden-movement matcher sees when it looks at this body.
+    ///
+    /// The categories are the camera's own, i.e. relative to the PLAYER: a body of
+    /// [`turn::Side::Enemy`] is [`hidden_movement::Category::Enemy`], the player's own side is
+    /// `Friend`, civilians are `Neutral`. A vehicle takes the crewed/empty arm instead -- and
+    /// always the empty one here, because this port models no crews at all (`aiu_in_crew`, recon
+    /// debt `sub_56CBF0`).
+    #[must_use]
+    fn hidden_movement_candidate(&self, body: usize) -> hidden_movement::Candidate {
+        let Some(placement) = self.population_placements.get(body) else {
+            return hidden_movement::Candidate::Body(hidden_movement::Category::Other(-1));
+        };
+        if placement.section == Section::Vehicles {
+            return hidden_movement::Candidate::Vehicle { crewed: false };
+        }
+        let category = match turn::side_of_team(&placement.team) {
+            Some(turn::Side::Enemy) => hidden_movement::Category::Enemy,
+            Some(turn::Side::Player) => hidden_movement::Category::Friend,
+            Some(turn::Side::Civilian) => hidden_movement::Category::Neutral,
+            None => hidden_movement::Category::Other(-1),
+        };
+        hidden_movement::Candidate::Body(category)
+    }
+
+    /// M7.4: may this body's move be WATCHED, or does it happen off screen?
+    #[must_use]
+    fn shows_move_of(&self, body: usize) -> bool {
+        self.camera_mask.shows(
+            hidden_movement::Slot::Move,
+            self.hidden_movement_candidate(body),
+        )
+    }
+
+    /// M7.4: an AI body walks a route -- animated when the mask shows it, instantly when it does
+    /// not.
+    ///
+    /// The instant path is not a shortcut: it is what the original's own camera decorator produces.
+    /// With nothing to show, no `EntityFocus` is built, the activity never reports "still busy",
+    /// and the rest of the turn spins out inside one frame. Here the mover is built exactly the
+    /// same way and then advanced by a whole hour of game time in one go, which lands the body
+    /// where its move points ran out -- the same end state the animated walk reaches, minus the
+    /// watching.
+    fn start_ai_move(&mut self, body: usize, path: &[usize]) -> bool {
+        if !self.start_move_along(body, path) {
+            return false;
+        }
+        if !self.shows_move_of(body) {
+            self.advance_active_movement(HIDDEN_MOVE_INSTANT_SECONDS);
+        }
+        true
     }
 
     /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
@@ -3464,7 +3665,16 @@ impl GameScene {
             );
             return false;
         };
-        let target_index = id as usize;
+        self.fire_between(shooter_index, id as usize)
+    }
+
+    /// M7.2: one body fires at another -- the whole `attack::resolve_shot` chain on live bodies,
+    /// with the move points and the target's HP pool written back.
+    ///
+    /// Split out of [`Self::fire_at_cursor`] so the AI fires through EXACTLY the same path the
+    /// player's own key does ([`crate::logic::ai_turn::AiWorld::fire`]); a second copy of this
+    /// would be a second set of rules for the same act.
+    fn fire_between(&mut self, shooter_index: usize, target_index: usize) -> bool {
         if target_index == shooter_index {
             eprintln!(
                 "kdr level {}: a body cannot fire at itself",
@@ -3599,8 +3809,21 @@ impl GameScene {
                         )
                     }
                 };
+                let (shooter_name, target_name) = (
+                    self.population_placements
+                        .get(shooter_index)
+                        .map_or(String::new(), |body| {
+                            format!("{}/{}", body.sys_name, body.subteam)
+                        }),
+                    self.population_placements
+                        .get(target_index)
+                        .map_or(String::new(), |body| {
+                            format!("{}/{}", body.sys_name, body.subteam)
+                        }),
+                );
                 eprintln!(
-                    "kdr level {}: shot {shooter_index} -> {target_index}: {} at {:.1} units, \
+                    "kdr level {}: shot {shooter_index} ({shooter_name}) -> \
+                     {target_index} ({target_name}): {} at {:.1} units, \
                      acc {}%, roll {:?}, zone {:?}{}, hp {} -> {}{}",
                     self.level_name,
                     if shot.hit { "HIT" } else { "miss" },
@@ -3613,6 +3836,10 @@ impl GameScene {
                     shot.health_after.current,
                     if shot.died { ", DEAD" } else { "" },
                 );
+                // M7.3: being shot is what makes a body panic here.
+                if shot.hit && !shot.died {
+                    self.roll_panic(target_index);
+                }
                 // The move-range overlay was priced against the pre-shot budget.
                 self.anchored_overlay = None;
                 self.grid_overlay_dirty = true;
@@ -3624,6 +3851,223 @@ impl GameScene {
     /// M7.8 test/capture hook: fires exactly the way the key does.
     pub fn debug_fire_at_cursor(&mut self) -> bool {
         self.fire_at_cursor()
+    }
+
+    /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
+    ///
+    /// The four states, the single roll against the cumulative bounds of `panic.txt`, and the fact
+    /// that only `panic` is sticky all live in [`crate::logic::panic`] and are recovered. What is
+    /// NOT recovered is WHEN the original evaluates -- the parser's only caller (`sub_581930`) was
+    /// not followed through to a call site. **This port evaluates when a body is hit and survives**,
+    /// which is a port decision: it is the event that makes the state visible, and evaluating every
+    /// frame would burn the generator the whole game long.
+    ///
+    /// Both of the original's forcing flags are passed as `false`: one is a body field this port has
+    /// no equivalent for, the other is `sub_516670(body) == 8` (a vehicle), and vehicles have no
+    /// morale to roll with here anyway -- they take the `None` branch below instead.
+    fn roll_panic(&mut self, body: usize) {
+        let Some(morale) = self
+            .population_placements
+            .get(body)
+            .and_then(|placement| placement.morale)
+        else {
+            return;
+        };
+        if self.panic_table.is_empty() {
+            return;
+        }
+        // The table and the generator are scene fields; the selector is the body's own, so it is
+        // taken out for the evaluation and put back.
+        let Some(mut selector) = self
+            .population_placements
+            .get(body)
+            .map(|placement| placement.panic)
+        else {
+            return;
+        };
+        let before = selector.state();
+        let state = selector.evaluate(&self.panic_table, morale, false, false, &mut self.rng);
+        if let Some(placement) = self.population_placements.get_mut(body) {
+            placement.panic = selector;
+        }
+        if state != before {
+            let name = self
+                .population_placements
+                .get(body)
+                .map_or(String::new(), |placement| placement.sys_name.clone());
+            eprintln!(
+                "kdr level {}: body {body} ({name}) morale {morale}: {before:?} -> {state:?}",
+                self.level_name
+            );
+        }
+    }
+
+    /// M7.2: is `other` an enemy of `body`, by the factions of `alignment.txt`?
+    ///
+    /// The whole question is [`crate::logic::alignment::Alignment::is_enemy`] on the two bodies'
+    /// [`PopulationPlacement::subteam`]s, which is the original's own relation direction: the graph
+    /// is NOT symmetric, and `A` may hunt `B` without `B` hunting back (`syndicate` lists
+    /// `trade_coalition`, which lists `syndicate` right back -- but `bar_guard` lists only
+    /// `pub_security` while `samlee` lists `bar_guard`).
+    ///
+    /// A dead body is nobody's enemy: a corpse must not hold a computer side's turn open.
+    #[must_use]
+    fn is_hostile(&self, body: usize, other: usize) -> bool {
+        let (Some(subject), Some(object)) = (
+            self.population_placements.get(body),
+            self.population_placements.get(other),
+        ) else {
+            return false;
+        };
+        if object.health.is_some_and(|health| health.is_dead()) {
+            return false;
+        }
+        !subject.subteam.is_empty()
+            && !object.subteam.is_empty()
+            && self.alignment.is_enemy(&subject.subteam, &object.subteam)
+    }
+
+    /// M7.2: the enemy this body would shoot at -- the NEAREST hostile body it can currently see.
+    ///
+    /// ⚠️ **"Nearest" is this port's own rule.** The original picks with `EnemyComparator`
+    /// (vtable `0x695B94`) and its `*WeaponComparator` siblings, none of which has been read; what
+    /// they weigh (distance, health, threat, cover) is unknown. Distance is the one term that is
+    /// certainly among them.
+    #[must_use]
+    fn ai_target_for(&self, body: usize) -> Option<usize> {
+        let observer = self.population_placements.get(body)?;
+        let visible = self.visible_bodies_matching(body, |other| self.is_hostile(body, other))?;
+        visible.into_iter().min_by(|&a, &b| {
+            let distance = |index: usize| {
+                self.population_placements.get(index).map_or(f32::MAX, |p| {
+                    Vec3::from_array(p.position)
+                        .distance_squared(Vec3::from_array(observer.position))
+                })
+            };
+            distance(a)
+                .partial_cmp(&distance(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    }
+
+    /// M7.2: can `body` fire at `target` RIGHT NOW -- a clear line of fire and an affordable shot.
+    ///
+    /// This is [`crate::logic::ai_node::Inputs::aimed_at_target`]. The original's own handler turns
+    /// the body onto its target over several frames and only then fires; this port has no recovered
+    /// turn-onto-target step for the AI at all, so "aimed" means the shot would not be rejected.
+    #[must_use]
+    fn ai_can_fire(&self, body: usize, target: usize) -> bool {
+        let (Some(shooter), Some(victim)) = (
+            self.population_placements.get(body),
+            self.population_placements.get(target),
+        ) else {
+            return false;
+        };
+        let Some((weapon, _ammo)) =
+            carried::weapon_in_hands_with_ammo(&shooter.inventory, &self.item_tables)
+        else {
+            return false;
+        };
+        let Some(cost) = shot::mp_cost(weapon, accuracy::FireMode::Aimed) else {
+            return false;
+        };
+        if cost > shooter.current_mp.unwrap_or(0) {
+            return false;
+        }
+        let muzzle = Vec3::new(
+            shooter.position[0],
+            shooter.position[1],
+            vision::eye_height(
+                shooter.position[2],
+                shooter.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let aim = Vec3::new(
+            victim.position[0],
+            victim.position[1],
+            vision::eye_height(
+                victim.position[2],
+                victim.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let bystanders: Vec<BodyCandidate> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != body && index != target)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect();
+        shot::line_of_fire(muzzle, aim, Some(&self.world_trace), &bystanders).is_clear()
+    }
+
+    /// M7.2: the reachable hex that gets `body` CLOSEST to `target`, and the route to it.
+    ///
+    /// Returns `None` when the body is already as close as its own passability field can take it --
+    /// which is what "no route" means for [`crate::logic::ai_node::Inputs::route_available`].
+    ///
+    /// ⚠️ Port's own rule again: the original builds AI routes with `HexComparator` and its
+    /// per-behaviour subclasses (`Fixed`/`Patrol`/`Assault`, vtables `0x697B70`...), unread. This
+    /// walks straight at the target, which is what an `assault` node would look like and what a
+    /// `fixed` one certainly would not.
+    #[must_use]
+    fn ai_route_toward(&self, body: usize, target: usize) -> Option<(usize, Vec<usize>)> {
+        self.ai_route(body, target, true)
+    }
+
+    /// M7.3: the mirror image -- the reachable hex that gets `body` FURTHEST from `from`, which is
+    /// what a panicking body does (`sub_5B8C20`: flee builds a candidate list and queues a move).
+    #[must_use]
+    fn ai_route_away_from(&self, body: usize, from: usize) -> Option<(usize, Vec<usize>)> {
+        self.ai_route(body, from, false)
+    }
+
+    /// The shared body of the two: score every reachable hex by its distance to `other` and take
+    /// the extreme, `toward` deciding which end.
+    #[must_use]
+    fn ai_route(&self, body: usize, other: usize, toward: bool) -> Option<(usize, Vec<usize>)> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mover = self.population_placements.get(body)?;
+        let anchor = Vec3::from_array(self.population_placements.get(other)?.position);
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let distance =
+            |hex: usize| Vec3::from_array(sealed.hexes[hex].center).distance_squared(anchor);
+        // Every hex the field can reach at all. The move-point budget is applied by
+        // `MovingBody::start` afterwards, exactly as it is for the player's own click: the route
+        // may be longer than this turn's points and is then walked as far as they go.
+        let candidates = field.reachable(u32::MAX).filter(|&hex| hex != mover.hex);
+        let best = if toward {
+            candidates.min_by(|&a, &b| {
+                distance(a)
+                    .partial_cmp(&distance(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        } else {
+            candidates.max_by(|&a, &b| {
+                distance(a)
+                    .partial_cmp(&distance(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        }?;
+        // Standing still is not a move: if nothing reachable improves on where the body already
+        // stands, there is no route in the sense the node means.
+        let here = distance(mover.hex);
+        let improved = if toward {
+            distance(best) < here
+        } else {
+            distance(best) > here
+        };
+        if !improved {
+            return None;
+        }
+        let path = field.path_to(sealed, best)?;
+        if path.is_empty() {
+            return None;
+        }
+        Some((best, path))
     }
 
     /// M7.1 test/capture hook: ends the current side's turn the same way `KeyN` would -- the request
@@ -4707,6 +5151,39 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
+    /// M7.2: `alignment.txt`, handed up for the same reason: the AI asks it every frame of every
+    /// computer turn ([`GameScene::alignment`]).
+    alignment: alignment::Alignment,
+    /// M7.3: `panic.txt`, likewise ([`GameScene::panic_table`]).
+    panic_table: panic::PanicTable,
+}
+
+/// M7.2: `Scripts/Spawn/ai.txt` -- outside `Scripts/Logic/`, like the spawn tables it keys off.
+const AI_TABLE_LOGICAL_PATH: &str = "Scripts/Spawn/ai.txt";
+/// M7.2: the faction graph.
+const ALIGNMENT_LOGICAL_PATH: &str = "Scripts/Logic/alignment.txt";
+/// M7.3: the morale-to-panic-state distribution.
+const PANIC_LOGICAL_PATH: &str = "Scripts/Logic/panic.txt";
+
+/// Read one shipped table through the asset overlays, or diagnose why not.
+///
+/// The three M7 tables have no loader of their own: each module parses BYTES, deliberately, so that
+/// its tests never touch a disk. This is the one place that turns a logical path into bytes for
+/// them, and a missing file is a diagnostic rather than a failed level -- the same rule every other
+/// optional table in `load_population` follows.
+fn read_table_bytes(
+    assets: &Assets,
+    logical: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<Vec<u8>> {
+    let path = assets.asset(logical);
+    match std::fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) => {
+            diagnostics.insert(format!("population: {logical} unreadable ({error})"));
+            None
+        }
+    }
 }
 
 /// Upper bound for a per-body clip-RNG seed draw ([`Lehmer::next_below`]) -- comfortably under the
@@ -4715,6 +5192,28 @@ struct PopulationAssembly {
 /// into its valid range regardless, so this only needs to spread seeds widely, not cover the full
 /// `u32` space.
 const SEED_DRAW_RANGE: u32 = 1_000_000_000;
+
+/// M7.4: every MOVE checkbox of the hidden-movement mask, lit.
+///
+/// See [`GameScene::hidden_movement_checkboxes`] for why this port picks a default at all and why
+/// it picks this one. The SHOOT bits are deliberately absent: the matcher never reads one
+/// (`crate::logic::hidden_movement`'s own doc -- that is the shipped defect, not an omission here).
+const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
+    | hidden_movement::FRIEND_MOVE
+    | hidden_movement::NEUTRAL_MOVE
+    | hidden_movement::TECH_CREWED
+    | hidden_movement::TECH_EMPTY;
+
+/// M7.4: how much game time an unshown move is advanced by, in one step -- an hour, i.e. past any
+/// route a body's move points could pay for. `MovingBody::advance` stops at the end of the route or
+/// when the budget runs out, whichever comes first, so the exact size only has to be "enough".
+const HIDDEN_MOVE_INSTANT_SECONDS: f32 = 3600.0;
+
+/// M7.2: the `alignment.txt` faction a body of [`turn::Side::Player`] fights for.
+///
+/// See [`PopulationPlacement::subteam`] for why this is assigned by SIDE rather than read out of
+/// `ai.txt` like every other faction, and what evidence there is for it.
+const PLAYER_SUBTEAM: &str = "player";
 
 /// The cone angle `fire_at_cursor` prices its shots at.
 ///
@@ -4820,6 +5319,8 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
+        alignment: alignment::Alignment::default(),
+        panic_table: panic::PanicTable::default(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -4907,6 +5408,37 @@ fn load_population(
             None
         }
     };
+
+    // M7.2/M7.3: the three tables the AI, the faction graph and panic read. Each is optional the
+    // same way the tables above are: a level still loads without them, with every body factionless
+    // (nobody's enemy, so no computer side ever attacks) and calm.
+    let ai_table = read_table_bytes(assets, AI_TABLE_LOGICAL_PATH, diagnostics)
+        .and_then(|bytes| match ai_table::AiTable::parse(&bytes) {
+            Ok(table) => Some(table),
+            Err(error) => {
+                diagnostics.insert(format!("population: {AI_TABLE_LOGICAL_PATH}: {error}"));
+                None
+            }
+        })
+        .unwrap_or_default();
+    let alignment_graph = read_table_bytes(assets, ALIGNMENT_LOGICAL_PATH, diagnostics)
+        .and_then(|bytes| match alignment::Alignment::parse(&bytes) {
+            Ok(graph) => Some(graph),
+            Err(error) => {
+                diagnostics.insert(format!("population: {ALIGNMENT_LOGICAL_PATH}: {error}"));
+                None
+            }
+        })
+        .unwrap_or_default();
+    let panic_table = read_table_bytes(assets, PANIC_LOGICAL_PATH, diagnostics)
+        .and_then(|bytes| match panic::PanicTable::parse(&bytes) {
+            Ok(table) => Some(table),
+            Err(error) => {
+                diagnostics.insert(format!("population: {PANIC_LOGICAL_PATH}: {error}"));
+                None
+            }
+        })
+        .unwrap_or_default();
 
     let mut rng = Lehmer::new(level_population_seed(level_name));
     // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
@@ -5015,6 +5547,31 @@ fn load_population(
                 // M7.8: the seven spawn columns become a live, slotted inventory here and nowhere
                 // else -- this is the last place `PlacedCharacter::items` exists at all.
                 inventory: carried::carry(&loadout::equip(&item_sets, &item_tables, body)),
+                // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
+                // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
+                // that is not evidence.
+                subteam: ai_table
+                    .get(&body.label)
+                    .map(|row| row.subteam.as_str())
+                    .filter(|subteam| *subteam != "none")
+                    .map_or_else(
+                        || {
+                            if turn::side_of_team(&body.team) == Some(turn::Side::Player) {
+                                PLAYER_SUBTEAM.to_owned()
+                            } else {
+                                String::new()
+                            }
+                        },
+                        str::to_owned,
+                    ),
+                behaviour: ai_table
+                    .get(&body.label)
+                    .map_or(ai_table::Behaviour::None, |row| row.behaviour.clone()),
+                morale: match body.section {
+                    Section::People => people.people.get(&body.person).map(|person| person.morale),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                panic: panic::PanicSelector::new(),
                 accuracy: match body.section {
                     Section::People => people
                         .people
@@ -5296,6 +5853,8 @@ fn load_population(
         unit_inv,
         stance_pools,
         item_tables,
+        alignment: alignment_graph,
+        panic_table,
     }
 }
 
@@ -5860,6 +6419,86 @@ fn resolve_clip_pool(
     let pool: Arc<[Arc<Clip>]> = Arc::from(clips);
     caches.pools.insert(cache_key, Arc::clone(&pool));
     pool
+}
+
+/// M7.2: the scene AS the AI sees it -- the world a computer side's behaviour tree thinks with.
+///
+/// Everything here is a read or an action this scene already had; the trait exists so
+/// [`crate::logic::ai_turn`] can be tested against a table of numbers instead of a level, and so
+/// the AI cannot grow its own private rules for firing or walking.
+impl AiWorld for GameScene {
+    fn in_combat(&self) -> bool {
+        self.combat_mode
+    }
+
+    /// Every living body of the side, in placement order. A dead body has nothing left to play out.
+    fn side_bodies(&self, side_code: i32) -> Vec<usize> {
+        let Some(side) = turn::Side::from_code(side_code) else {
+            return Vec::new();
+        };
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(side))
+            .filter(|(_, placement)| !placement.health.is_some_and(|health| health.is_dead()))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn sense(&self, body: usize) -> ai_turn::Sensed {
+        let Some(placement) = self.population_placements.get(body) else {
+            return ai_turn::Sensed::default();
+        };
+        let has_usable_weapon =
+            carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables).is_some();
+        let target = self.ai_target_for(body);
+        ai_turn::Sensed {
+            // ANY body walking blocks the whole side's frame: this port has one mover, not a queue
+            // (`ActiveMovement`'s own doc), and the original shows AI moves one at a time anyway.
+            previous_action_busy: self.active_movement.is_some(),
+            // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
+            // for two different questions of the original.
+            can_act: placement.current_mp.unwrap_or(0) > 0,
+            has_usable_weapon,
+            target,
+            aimed_at_target: target.is_some_and(|target| self.ai_can_fire(body, target)),
+            // ⚠️ A CHEAP predicate on purpose: "this body could walk if it had somewhere to go".
+            // The real route is built in `Self::approach`, once, for the one body that actually
+            // acts this frame -- `PassField::compute` floods the whole grid, and asking it here
+            // would run that flood once per body per frame for a side of twenty.
+            route_to_target: target.is_some()
+                && placement.movement.is_some()
+                && placement.current_mp.unwrap_or(0) > 0,
+            // No body has a home to return to: the original's `Return2Base` walks back to a spawn
+            // site this port does not record. Saying "already home" sends the node straight back to
+            // `Base` instead of parking it in a state that can never complete.
+            at_home: true,
+            mood: match placement.panic.state() {
+                panic::PanicState::Normal => ai_turn::Mood::Normal,
+                panic::PanicState::Shock => ai_turn::Mood::Frozen,
+                panic::PanicState::Panic => ai_turn::Mood::Fleeing,
+                panic::PanicState::Berserk => ai_turn::Mood::Berserk,
+            },
+        }
+    }
+
+    fn fire(&mut self, body: usize, target: usize) -> bool {
+        self.fire_between(body, target)
+    }
+
+    fn approach(&mut self, body: usize, target: usize) -> bool {
+        let Some((_hex, path)) = self.ai_route_toward(body, target) else {
+            return false;
+        };
+        self.start_ai_move(body, &path)
+    }
+
+    fn flee(&mut self, body: usize, from: usize) -> bool {
+        let Some((_hex, path)) = self.ai_route_away_from(body, from) else {
+            return false;
+        };
+        self.start_ai_move(body, &path)
+    }
 }
 
 impl GpuScene for GameScene {
@@ -8228,12 +8867,25 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.tick(frame, &mut ctx);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
 
-        // The two computer sides finish inside their own frame (`turn_ring::ComputerPlayer`), so no
-        // further key press is needed to walk the rest of the ring.
-        scene.tick(frame, &mut ctx);
-        assert_eq!(scene.current_turn_side(), Some(turn::Side::Civilian));
-        scene.tick(frame, &mut ctx);
-        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        // M7.2: a computer side no longer finishes inside one frame -- it holds the turn while its
+        // behaviour tree plays its bodies out (`turn_ring::ComputerPlayer`, `logic::ai_turn`). So
+        // the ring is pumped until it comes back round, with a frame budget generous enough for a
+        // whole enemy and civilian turn and small enough to fail rather than hang.
+        let mut frames = 0;
+        while scene.current_turn_side() != Some(turn::Side::Player) {
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            assert!(
+                frames < 4000,
+                "the ring never came back to the player: stuck on {:?}",
+                scene.current_turn_side()
+            );
+        }
+        // Both computer sides really did play -- the ring did not skip straight past them.
+        assert!(
+            frames >= 2,
+            "each computer side needs at least its own frame"
+        );
 
         // ...and back on the player, the ring parks again until the key is pressed once more.
         scene.tick(frame, &mut ctx);
@@ -8242,6 +8894,94 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(turn::Side::Player),
             "a human side must hold its turn until asked, however many frames run"
         );
+    }
+
+    /// M7.2: the enemy side's turn is not a formality any more -- its bodies find the player
+    /// through `alignment.txt` and shoot at him.
+    ///
+    /// This is the test the arithmetic ones cannot be: everything it needs (a faction graph, a
+    /// visible target, a loaded weapon, a resolved shot) comes from the shipped data through the
+    /// real scene, which is exactly where the M7.1 damage defect hid from 1100 green tests.
+    #[test]
+    fn an_enemy_turn_shoots_the_player() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let frame = std::time::Duration::from_millis(16);
+
+        let player_body = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .expect("h_house places a player body");
+        let before = scene.population_placements[player_body]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        assert!(before > 0);
+
+        // Hand the turn over and let the enemy side play itself out.
+        scene.debug_end_turn();
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+        let mut frames = 0;
+        while scene.current_turn_side() == Some(turn::Side::Enemy) {
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            assert!(frames < 4000, "the enemy turn never ended");
+        }
+
+        let after = scene.population_placements[player_body]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        assert!(
+            after < before,
+            "the enemy side must have shot the player: {before} -> {after}"
+        );
+    }
+
+    /// M7.4: the hidden-movement mask is really installed per turn, and it really decides by
+    /// category -- an empty checkbox word hides every side's moves, the port's own default shows
+    /// them.
+    #[test]
+    fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let enemy = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
+            .expect("h_house places enemies");
+
+        // The player's own turn installs an EMPTY mask: nothing is shown through it at all.
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        assert_eq!(
+            scene.camera_mask,
+            hidden_movement::CameraMask::for_player_turn()
+        );
+        assert!(!scene.shows_move_of(enemy));
+
+        // A computer side's turn installs `BASE_MASK | checkboxes`, and with this port's own
+        // default every move is watched.
+        scene.debug_end_turn();
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+        assert_eq!(
+            scene.camera_mask,
+            hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN)
+        );
+        assert!(scene.shows_move_of(enemy));
+
+        // With no checkboxes at all the same body's move is hidden -- the base alone shows nobody,
+        // which is `hidden_movement`'s own finding rather than a quirk of this wiring.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
+        assert!(!scene.shows_move_of(enemy));
     }
 
     /// M5.6 review convention (`!repeat`, matching every other single-shot binding in
