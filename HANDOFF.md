@@ -117,11 +117,13 @@ MOVE-биты, иначе ход ИИ невидим.
 `cargo nextest run --workspace` минус `level_capture`/`level_corpus`/`gpu_smoke`/
 `logic_population`/`logic_stance` — **зелёный** (два прогона, exit 0).
 
-⚠️ **Не прогонялись ни разу за всю M7:** `logic_population`, `logic_stance` (по ~260 с каждый),
-`level_capture`, `level_corpus`, `gpu_smoke` — и полный `cargo test --workspace` целиком.
-**Первое из них трогает `PopulationPlacement`, у которого в этой сессии прибавилось четыре поля**
-(`subteam`, `behaviour`, `morale`, `panic`) — компилируется, но не исполнялось. Прогнать целиком
-перед влитием в `main` и не считать ветку проверенной до этого.
+`logic_population` (корпусный обход карт, ~340 с) прогнан отдельно — **6 прошли**: это тот бинарь,
+который трогает `PopulationPlacement`, а у него в этой сессии прибавилось четыре поля (`subteam`,
+`behaviour`, `morale`, `panic`).
+
+⚠️ **Не прогонялись ни разу за всю M7:** `logic_stance`, `level_capture`, `level_corpus`,
+`gpu_smoke` — и полный `cargo test --workspace` целиком. Прогнать перед влитием в `main` и не
+считать ветку проверенной до этого.
 
 💡 **Гейт для сабагента — `cargo test -p kdgame --lib -- <фильтр>`, а НЕ `nextest`/`--all-targets`.**
 Замер: `nextest` собирает все 48 тест-бинарей (~10 мин на команду), из-за чего агенты уходили в
