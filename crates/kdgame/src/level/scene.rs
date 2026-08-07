@@ -5992,22 +5992,28 @@ fn load_population(
             // `character_movement`'s own `people.people.get` lookup) whenever `body.person` is a
             // `tech.txt`/trader name rather than a `people.txt` one -- see
             // `PopulationPlacement::movement`'s own doc.
-            let movement = unit_inv.as_ref().and_then(|inv| {
-                movepoints::character_movement(
-                    body,
-                    &people,
-                    &item_tables,
-                    &item_sets,
-                    inv,
-                    // No live per-turn stance/gait state exists yet (M5.5b) -- the original's own
-                    // resting default, per `PopulationPlacement::movement`'s own doc.
-                    movepoints::Stance::SimpleStand,
-                    movepoints::Gait::Walk,
-                    // TODO(M5.5): strength bonus from implants/traits -- not modeled in this port
-                    // yet (`movepoints::turn_start_mp`'s own doc on why this stays a visible `0`
-                    // at the call site rather than hardcoded inside the module).
-                    0,
-                )
+            // M9: a `tech.txt` body gets its own snapshot -- move points straight out of the
+            // table's `movepoints` column and `VehicleMoveStrategy`'s own hex price. Before this
+            // every vehicle showed `mp -` in the roster and stood still for the whole battle,
+            // because the human path above structurally cannot serve it.
+            let movement = movepoints::vehicle_movement(&body.person, &people).or_else(|| {
+                unit_inv.as_ref().and_then(|inv| {
+                    movepoints::character_movement(
+                        body,
+                        &people,
+                        &item_tables,
+                        &item_sets,
+                        inv,
+                        // No live per-turn stance/gait state exists yet (M5.5b) -- the original's
+                        // own resting default, per `PopulationPlacement::movement`'s own doc.
+                        movepoints::Stance::SimpleStand,
+                        movepoints::Gait::Walk,
+                        // TODO(M5.5): strength bonus from implants/traits -- not modeled in this
+                        // port yet (`movepoints::turn_start_mp`'s own doc on why this stays a
+                        // visible `0` at the call site rather than hardcoded inside the module).
+                        0,
+                    )
+                })
             });
             PopulationPlacement {
                 hex: body.hex,

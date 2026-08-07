@@ -33,8 +33,9 @@ use std::collections::BTreeMap;
 /// are the three resisted branches — `shock` (2) against `shock_res`, `electric` (4) against
 /// `electric_res`, `flame` (6) against `flame_res`. That the count of resisted codes and the count
 /// of resistance columns agree is the cross-check that the recovered numbering is the right one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DamageType {
+    #[default]
     None,
     Strike,
     Shock,

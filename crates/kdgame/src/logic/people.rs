@@ -236,13 +236,14 @@ pub struct PersonInfo {
 }
 
 /// `tech.txt`'s `size` column. Measured: exactly these four spellings across all 59 rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechSize {
     Tiny,
     Small,
     Large,
     Huge,
     /// A spelling not in the shipped corpus.
+    #[default]
     Unknown,
 }
 
@@ -260,11 +261,12 @@ impl TechSize {
 }
 
 /// `tech.txt`'s `type` column. Measured: exactly these two spellings across all 59 rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechKind {
     Robot,
     Tech,
     /// A spelling not in the shipped corpus.
+    #[default]
     Unknown,
 }
 
@@ -281,7 +283,7 @@ impl TechKind {
 
 /// One of `tech.txt`'s combined `"amount,type"` damage cells — see the module doc for why this
 /// differs from `logic/items.rs`'s two-column convention.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TechDamage {
     pub amount: i32,
     pub damage_type: DamageType,
@@ -314,7 +316,7 @@ impl TechDamage {
 }
 
 /// One row of `tech.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TechInfo {
     pub sys_name: String,
     pub name: String,
