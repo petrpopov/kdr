@@ -446,6 +446,9 @@ mod tests {
         fn turn_toward(&mut self, _body: usize, _target: usize) -> bool {
             false
         }
+        fn sweep_turn(&mut self, _body: usize, _leg: u32) -> bool {
+            false
+        }
         fn flee(&mut self, _body: usize, _from: usize) -> bool {
             false
         }

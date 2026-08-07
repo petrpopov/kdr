@@ -155,6 +155,11 @@ pub enum Act {
         body: usize,
         target: usize,
     },
+    /// M8.5: a body turning through one leg of its look-round sweep.
+    Sweep {
+        body: usize,
+        leg: u32,
+    },
     /// M7.7: a patrolling body walking to a point near itself, having nothing to attack.
     Patrol {
         body: usize,
@@ -187,6 +192,17 @@ pub trait AiWorld {
     /// M8.3: turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
     /// in place of a shot when the angle test fails. `false` when no turn can be started.
     fn turn_toward(&mut self, body: usize, target: usize) -> bool;
+    /// M8.5: turn `body` through one LEG of the look-round sweep -- the `RotateActivity`
+    /// `thinkLookRound` queues (`sub_59E110`, mask `0x187`).
+    ///
+    /// `leg` is the node's own counter (`+0x14`), and the three legs are the engine's own:
+    /// `0` = the body's facing plus `SWEEP_FIRST_LEG` (2pi/3), `1` = its REMEMBERED starting facing
+    /// plus `SWEEP_SECOND_LEG` (4pi/3), `2` = back to that remembered facing. The origin is
+    /// remembered on leg `0` -- adding to the live facing on every leg would drift.
+    ///
+    /// `false` when no turn can be started, which the caller treats as "this body has nothing left
+    /// to do this turn" rather than leaving it holding the turn forever.
+    fn sweep_turn(&mut self, body: usize, leg: u32) -> bool;
 }
 
 /// What one frame of a computer side produced.
@@ -461,7 +477,26 @@ impl AiSide {
                 self.spent.insert(body);
                 return walked.then_some(Act::Patrol { body });
             }
-            State::Base | State::LookRound | State::Return2Base => return None,
+            // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
+            //
+            // Before this, `LookRound` fell into the arm below and returned `None` without marking
+            // the body spent, so a body that entered the sweep just sat there: its counter only
+            // moved on frames when nobody else was walking, and a live run stalled fifteen bodies
+            // in this state until the frame budget cut the turn off.
+            //
+            // The leg is the node's own counter AFTER this frame's tick, which lines up with the
+            // engine: `thinkBase` queues the first leg on the way in, so leg `0` is the entry turn,
+            // `1` and `2` are queued by the sweep itself, and reading `2` leaves for `Base`.
+            State::LookRound => {
+                let leg = self.nodes.get(&body).map_or(0, LeafNode::look_step);
+                if world.sweep_turn(body, leg) {
+                    return Some(Act::Sweep { body, leg });
+                }
+                // Nowhere to turn: end the turn rather than hold it.
+                self.spent.insert(body);
+                return Some(Act::GaveUp { body });
+            }
+            State::Base | State::Return2Base => return None,
             // ⚠️ These two DO NOT end on their own, and that is a real trap, not a theoretical one:
             // an unarmed body enters `WeaponSearch` from `thinkBase` and its handler leaves it
             // there while it walks to a dropped weapon -- a subsystem this port does not have, so
@@ -541,6 +576,8 @@ mod tests {
         fled: Vec<(usize, usize)>,
         wandered: Vec<usize>,
         turned: Vec<(usize, usize)>,
+        swept: Vec<(usize, u32)>,
+        refuse_sweep: BTreeSet<usize>,
     }
 
     impl FakeWorld {
@@ -609,6 +646,13 @@ mod tests {
             self.turned.push((body, target));
             true
         }
+        fn sweep_turn(&mut self, body: usize, leg: u32) -> bool {
+            if self.refuse_sweep.contains(&body) {
+                return false;
+            }
+            self.swept.push((body, leg));
+            true
+        }
         fn wander(&mut self, body: usize) -> bool {
             if self.refuse_wander.contains(&body) {
                 return false;
@@ -672,6 +716,81 @@ mod tests {
         assert!(third.done);
         assert_eq!(third.acted, None);
         assert_eq!(world.fired.len(), 2, "a played-out side fires nothing");
+    }
+
+    /// M8.5: a body with nothing to attack sweeps -- three `RotateActivity` legs -- and THEN its
+    /// turn is over. Before this it sat in `LookRound` without acting and without playing out,
+    /// which is what stalled a live run's enemy side into the frame budget.
+    #[test]
+    fn a_body_with_no_target_sweeps_three_legs_and_then_plays_out() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.route_to_target = false;
+            s.at_home = true;
+        });
+        let mut side = AiSide::new(2);
+
+        // `thinkBase`'s retry counter runs over TURNS, not frames: each retry declares the turn
+        // played out ("еще не время обернуться"), so the body has to be handed three whole turns
+        // before it gives up and looks around.
+        // Three turns raise the counter to `RETRY_LIMIT`; the FOURTH is the one that reads it and
+        // leaves for the sweep.
+        for _ in 0..=crate::logic::ai_node::RETRY_LIMIT {
+            side.tick(&mut world);
+            side.begin_turn();
+        }
+        assert_eq!(side.state_of(1), Some(State::LookRound));
+
+        // Leg `0` is queued on the very frame the node ENTERS the sweep -- that frame is the last
+        // one of the loop above, which is why the journal is checked rather than a fresh loop.
+        assert_eq!(world.swept, vec![(1, 0)]);
+
+        // Legs `1` and `2` follow, one per frame, and then the node leaves for `Base`.
+        let mut done = false;
+        for _ in 0..8 {
+            let tick = side.tick(&mut world);
+            if side.state_of(1) == Some(State::Base) {
+                done = tick.done;
+                break;
+            }
+        }
+        assert_eq!(
+            world.swept,
+            vec![(1, 0), (1, 1), (1, 2)],
+            "three legs, in the engine's order, once each"
+        );
+        assert_eq!(side.state_of(1), Some(State::Base));
+        assert!(done, "the sweep finished, so the side has played out");
+    }
+
+    /// A body that cannot turn at all does not hold the turn open -- the arm that stalled the live
+    /// run is closed on both sides.
+    #[test]
+    fn a_body_that_cannot_sweep_ends_its_turn_instead_of_holding_it() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.route_to_target = false;
+            s.at_home = true;
+        });
+        world.refuse_sweep.insert(1);
+        let mut side = AiSide::new(2);
+
+        // Three turns raise the counter to `RETRY_LIMIT`; the FOURTH is the one that reads it and
+        // leaves for the sweep.
+        for _ in 0..=crate::logic::ai_node::RETRY_LIMIT {
+            side.tick(&mut world);
+            side.begin_turn();
+        }
+        assert_eq!(side.state_of(1), Some(State::LookRound));
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(tick.done, "a body that cannot sweep must not hold the turn");
+        assert!(world.swept.is_empty());
     }
 
     /// M8.3: the angle gate. A body with a clear line of fire that is LOOKING THE WRONG WAY turns

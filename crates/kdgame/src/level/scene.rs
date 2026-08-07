@@ -407,6 +407,11 @@ pub struct GameScene {
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
     active_rotation: Option<ActiveRotation>,
+    /// M8.5: where each body was facing when its look-round sweep began, by placement index.
+    ///
+    /// The sweep's second and third legs are measured from this, not from the body's live facing --
+    /// see [`GameScene::start_sweep_leg`]. An entry lives only for the duration of one sweep.
+    sweep_origin: BTreeMap<usize, f32>,
     /// M8.3 debug seam (`-autoturn`): end the player's turn as soon as the ring hands it over.
     ///
     /// Off by default and never set by gameplay -- see
@@ -1511,6 +1516,7 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
             active_rotation: None,
+            sweep_origin: BTreeMap::new(),
             autoturn: false,
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
@@ -3760,6 +3766,55 @@ impl GameScene {
             return true;
         };
         activity::is_turned_onto(placement.facing_degrees.to_radians(), wanted)
+    }
+
+    /// M8.5: queue one leg of the look-round sweep -- `thinkLookRound`'s own `RotateActivity`
+    /// (`sub_59E110`, mask `0x187`).
+    ///
+    /// The three legs and their angles are the engine's, read out of the image:
+    ///
+    /// | leg | target facing | constant |
+    /// |---|---|---|
+    /// | `0` | current facing + 2pi/3 | `0x69609C` = `2.0943952` |
+    /// | `1` | REMEMBERED facing + 4pi/3 | `4.1887903` |
+    /// | `2` | the remembered facing itself | -- |
+    ///
+    /// The origin is captured on leg `0` and kept in [`Self::sweep_origin`] until the sweep ends,
+    /// because legs `1` and `2` are measured from where the body STARTED, not from where it is
+    /// now -- adding to the live facing each time would walk the body around in a circle instead of
+    /// bringing it home.
+    ///
+    /// `false` when the body is gone.
+    fn start_sweep_leg(&mut self, body: usize, leg: u32) -> bool {
+        let Some(placement) = self.population_placements.get(body) else {
+            self.sweep_origin.remove(&body);
+            return false;
+        };
+        let current = placement.facing_degrees.to_radians();
+        let origin = if leg == 0 {
+            self.sweep_origin.insert(body, current);
+            current
+        } else {
+            // A missing origin means the sweep started before this body was tracked (a reload, or a
+            // node restored mid-sweep): fall back to where it stands rather than refusing the leg.
+            *self.sweep_origin.entry(body).or_insert(current)
+        };
+        let target_facing = match leg {
+            0 => activity::normalize_angle(origin + activity::SWEEP_FIRST_LEG),
+            1 => activity::normalize_angle(origin + activity::SWEEP_SECOND_LEG),
+            _ => activity::normalize_angle(origin),
+        };
+        if leg >= 2 {
+            // Last leg: nothing after this reads the origin.
+            self.sweep_origin.remove(&body);
+        }
+        let camera_follows = self.shows_move_of(body);
+        self.active_rotation = Some(ActiveRotation {
+            index: body,
+            target_facing,
+            camera_follows,
+        });
+        true
     }
 
     /// M8.3: one frame of [`Self::active_rotation`] -- the `RotateActivity`'s own tick.
@@ -6870,6 +6925,10 @@ impl AiWorld for GameScene {
 
     fn turn_toward(&mut self, body: usize, target: usize) -> bool {
         self.start_ai_turn(body, target)
+    }
+
+    fn sweep_turn(&mut self, body: usize, leg: u32) -> bool {
+        self.start_sweep_leg(body, leg)
     }
 }
 
