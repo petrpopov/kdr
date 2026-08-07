@@ -149,6 +149,25 @@ pub struct SideTick {
     pub acted: Option<Act>,
     /// The turn was ended by [`MAX_FRAMES_PER_TURN`] rather than by the bodies playing out.
     pub exhausted: bool,
+    /// M7.6 diagnostics, counted over the bodies ticked THIS frame (a body that has already played
+    /// out is not asked again). Exists because a live run showed a side of 21 firing twice, and
+    /// nothing in the log said whether the other 19 saw nobody, could not shoot, or were broken.
+    pub census: Census,
+}
+
+/// Why a side's bodies did or did not act, counted for one frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Census {
+    /// Bodies still holding the turn at the start of this frame.
+    pub asked: usize,
+    /// ...of which found a target at all.
+    pub with_target: usize,
+    /// ...of which could fire at it right now.
+    pub could_fire: usize,
+    /// ...of which held no usable weapon.
+    pub unarmed: usize,
+    /// ...of which were out of move points.
+    pub spent_points: usize,
 }
 
 /// One computer side's turn: a leaf per body, plus who has already played out.
@@ -205,6 +224,7 @@ impl AiSide {
                 fraction: 0.0,
                 acted: None,
                 exhausted: false,
+                census: Census::default(),
             };
         }
         self.frames += 1;
@@ -214,6 +234,7 @@ impl AiSide {
         self.spent.retain(|body| bodies.contains(body));
 
         let mut fraction_total = 0.0_f32;
+        let mut census = Census::default();
         // The first body that has not played out is the one whose action this frame performs.
         let mut actor: Option<(usize, State, Sensed)> = None;
 
@@ -225,6 +246,19 @@ impl AiSide {
                 continue;
             }
             let sensed = world.sense(body);
+            census.asked += 1;
+            if sensed.target.is_some() {
+                census.with_target += 1;
+            }
+            if sensed.aimed_at_target {
+                census.could_fire += 1;
+            }
+            if !sensed.has_usable_weapon {
+                census.unarmed += 1;
+            }
+            if !sensed.can_act {
+                census.spent_points += 1;
+            }
 
             // M7.3: a panicking body does NOT think. In the original panic replaces whoever drives
             // the body (`PanicPlayerImp`) instead of feeding its tree, so the leaf is left exactly
@@ -259,6 +293,7 @@ impl AiSide {
             fraction: fraction_total / bodies.len() as f32,
             acted,
             exhausted,
+            census,
         }
     }
 

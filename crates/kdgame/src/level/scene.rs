@@ -1980,6 +1980,14 @@ impl GameScene {
             if placement.section == Section::Traders {
                 continue;
             }
+            // M7.6: a corpse does not block a route. The original walks over its dead -- and this
+            // port must not let a body killed in a doorway seal a level shut. ⚠️ It still stands
+            // where it fell: nothing here removes the body or drops its loot
+            // (`crate::logic::death::corpse_fate` is written and NOT wired), so the visible model
+            // stays upright on that hex.
+            if placement.health.is_some_and(|health| health.is_dead()) {
+                continue;
+            }
             if let Some(slot) = occupancy.get_mut(placement.hex) {
                 // First writer wins on a hex two bodies somehow share (see
                 // `docs/bugs/2026-08-01-overlapping-characters.md`: the corpus invariant is
@@ -3088,6 +3096,18 @@ impl GameScene {
         let Some(placement) = self.population_placements.get(index) else {
             return false;
         };
+        // M7.6: a corpse is not a soldier. Until this gate existed, a body whose HP had reached
+        // zero stayed selectable, kept its move points refilled every turn and could fire -- a live
+        // run had a DEAD player kill an enemy on the turn after his own death.
+        if self.is_dead(index) {
+            if self.refused_selection_diagnostics.insert(index) {
+                eprintln!(
+                    "kdr level {}: cannot select body #{index} sys_name={:?}: it is dead",
+                    self.level_name, placement.sys_name
+                );
+            }
+            return false;
+        }
         if !squad::can_select(&placement.team, self.possess_any) {
             if self.refused_selection_diagnostics.insert(index) {
                 eprintln!(
@@ -3595,10 +3615,16 @@ impl GameScene {
     /// refill has no combat gate at all (recon note `0x51FCC0`): MP are handed out even out of
     /// combat.
     fn begin_side_turn(&mut self, started: turn::Side) {
+        // M7.6: a dead body is not refilled. It kept getting a fresh turn's worth of move points
+        // every round before this, which is how a corpse could go on shooting.
+        let dead: Vec<bool> = (0..self.population_placements.len())
+            .map(|index| self.is_dead(index))
+            .collect();
         let bodies = self
             .population_placements
             .iter()
             .enumerate()
+            .filter(|&(index, _)| !dead[index])
             .map(|(index, placement)| {
                 (
                     index,
@@ -3623,14 +3649,20 @@ impl GameScene {
         // `Self::grid_overlay_layers`'s own "when `front` is rebuilt" section.
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+        // M7.6: the LIVING count, so the line stops claiming 21 enemies on a map where several are
+        // already dead.
         let side_body_count = self
             .population_placements
             .iter()
-            .filter(|placement| turn::side_of_team(&placement.team) == Some(started))
+            .enumerate()
+            .filter(|&(index, placement)| {
+                turn::side_of_team(&placement.team) == Some(started) && !dead[index]
+            })
             .count();
         eprintln!(
             "kdr level {}: turn begins for {started:?} (combat_mode={}): \
-             {side_body_count} bodies on {started:?}, {} MP restores totalling {restored_total}",
+             {side_body_count} living bodies on {started:?}, \
+             {} MP restores totalling {restored_total}",
             self.level_name,
             self.combat_mode,
             restored.len(),
@@ -3678,6 +3710,23 @@ impl GameScene {
         if target_index == shooter_index {
             eprintln!(
                 "kdr level {}: a body cannot fire at itself",
+                self.level_name
+            );
+            return false;
+        }
+        // M7.6: neither end of a shot may be a corpse. The shooter case is the one a live run
+        // caught (a dead body kept firing); the target case keeps a killed body from soaking the
+        // rest of a turn's ammunition.
+        if self.is_dead(shooter_index) {
+            eprintln!(
+                "kdr level {}: body {shooter_index} is dead and cannot fire",
+                self.level_name
+            );
+            return false;
+        }
+        if self.is_dead(target_index) {
+            eprintln!(
+                "kdr level {}: body {target_index} is already dead",
                 self.level_name
             );
             return false;
@@ -3851,6 +3900,24 @@ impl GameScene {
     /// M7.8 test/capture hook: fires exactly the way the key does.
     pub fn debug_fire_at_cursor(&mut self) -> bool {
         self.fire_at_cursor()
+    }
+
+    /// M7.6: has this body's HP pool run out?
+    ///
+    /// `false` for a body this port tracks no health for at all (a vehicle, a trader) -- that is a
+    /// DIFFERENT statement from "at zero HP" ([`PopulationPlacement::health`]'s own doc), and
+    /// treating it as dead would take every vehicle out of the game.
+    ///
+    /// This is the one predicate every "is it still in the game" check goes through: selection,
+    /// firing (as shooter and as target), the move-point refill, the AI's own roster, hex
+    /// occupancy and the turn-start body count. Before it existed each of those decided for itself,
+    /// and most of them decided wrong.
+    #[must_use]
+    fn is_dead(&self, index: usize) -> bool {
+        self.population_placements
+            .get(index)
+            .and_then(|placement| placement.health)
+            .is_some_and(|health| health.is_dead())
     }
 
     /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
@@ -8943,6 +9010,72 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             after < before,
             "the enemy side must have shot the player: {before} -> {after}"
+        );
+    }
+
+    /// M7.6: a body whose HP reached zero is out of the game -- it cannot be selected, cannot
+    /// fire, is not fired at, gets no move points and blocks no route.
+    ///
+    /// Every one of those was broken until this test existed, and a live run proved it: a DEAD
+    /// player killed an enemy on the turn after his own death, having been handed a fresh 59 move
+    /// points by the turn-start refill.
+    #[test]
+    fn a_dead_body_is_out_of_the_game() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .expect("h_house places a player body");
+        let enemy = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
+            .expect("h_house places enemies");
+        let dead_hex = scene.population_placements[player].hex;
+
+        // Alive first: everything below must be a CHANGE, not a property of the fixture.
+        assert!(scene.try_select(player), "a living body selects");
+        assert_eq!(scene.occupancy_by_hex()[dead_hex], Some(player as u32));
+        assert!(scene
+            .side_bodies(turn_ring::PLAYER_SIDE_CODE)
+            .contains(&player));
+
+        // Kill it.
+        scene.population_placements[player].health = Some(health::Health {
+            current: 0,
+            max: 100,
+        });
+        scene.selected = None;
+
+        assert!(scene.is_dead(player));
+        assert!(!scene.try_select(player), "a corpse must not select");
+        assert!(!scene.fire_between(player, enemy), "a corpse must not fire");
+        assert!(
+            !scene.fire_between(enemy, player),
+            "a corpse is not a target"
+        );
+        assert_eq!(
+            scene.occupancy_by_hex()[dead_hex],
+            None,
+            "a corpse must not block the route through its hex"
+        );
+        assert!(
+            !scene
+                .side_bodies(turn_ring::PLAYER_SIDE_CODE)
+                .contains(&player),
+            "a corpse must not hold its side's turn"
+        );
+
+        // And the refill skips it: the pool stays where death left it.
+        scene.population_placements[player].current_mp = Some(0);
+        scene.begin_side_turn(turn::Side::Player);
+        assert_eq!(
+            scene.population_placements[player].current_mp,
+            Some(0),
+            "a corpse must not be handed a fresh turn's move points"
         );
     }
 

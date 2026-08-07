@@ -183,6 +183,22 @@ impl SidePlayer for ComputerPlayer {
             return;
         };
         let ticked = self.ai.tick(world);
+        // M7.6: one census line per turn, on the FIRST frame -- that is the frame every body is
+        // still holding the turn, so the counts describe the whole side. A live run showed a side
+        // of 21 firing twice and the log said nothing about the other 19.
+        if self.progress < 0.0 {
+            let census = ticked.census;
+            eprintln!(
+                "kdr ai: side {} turn: {} bodies asked, {} see a target, {} can fire now, \
+                 {} unarmed, {} out of move points",
+                self.side,
+                census.asked,
+                census.with_target,
+                census.could_fire,
+                census.unarmed,
+                census.spent_points,
+            );
+        }
         self.progress = ticked.fraction;
         if ticked.exhausted {
             eprintln!(
@@ -197,11 +213,13 @@ impl SidePlayer for ComputerPlayer {
 
     fn begin_turn(&mut self) {
         self.ai.begin_turn();
-        self.progress = 0.0;
+        // Negative marks "this turn has not been ticked yet", which is what makes the census line
+        // above fire exactly once per turn.
+        self.progress = -1.0;
     }
 
     fn progress(&self) -> f32 {
-        self.progress
+        self.progress.max(0.0)
     }
 }
 
