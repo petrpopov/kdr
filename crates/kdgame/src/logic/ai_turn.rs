@@ -27,6 +27,13 @@
 //! has not played out yet, and ticks every node regardless. A side whose bodies all fire at once
 //! would be both invisible and unlike the original.
 //!
+//! ⚠️ **Patrolling is recovered only as far as its SHAPE.** `thinkPatrol` (`sub_5A13D0`, state `0`
+//! of `PatrolEnemyNode`) picks a point through `sub_596A40(list, self, 0, &out, 22.0f)` -- a walk
+//! over a list of objects computing distances -- and then sets the node walking. The radius `22.0`
+//! is disassembler-grade (VA `0x697C30`, bytes `00 00 B0 41`). What the LIST holds and which
+//! element it picks were not read, so [`AiWorld::wander`]'s own implementation chooses; the radius
+//! is the original's.
+//!
 //! ⚠️ **A body that can neither shoot nor walk is declared played out**, which the original has no
 //! equivalent for: its handlers reach subsystems that always have SOMETHING to answer. Without it a
 //! side whose bodies see a target they cannot reach would hold the turn forever.
@@ -35,11 +42,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::ai_node::{Inputs, LeafNode, State};
 
-/// The port's own bound on how many frames one computer side may hold the turn.
+/// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
 ///
-/// The original has no such bound. At 60 fps this is fifteen seconds, far past any real AI turn,
-/// and it exists so a body whose senses disagree with its actions cannot hang the game. Reaching it
-/// is a BUG, and [`SideTick::exhausted`] says so out loud rather than ending the turn quietly.
+/// The original has no such bound. The counter resets whenever ANYTHING moves -- a body playing
+/// out, or an action being performed -- so a side of twenty patrolling bodies, each walking its
+/// own leg, never approaches it however long the turn takes in wall-clock terms. Fifteen seconds
+/// of a side doing nothing at all is a BUG, and [`SideTick::exhausted`] says so out loud rather
+/// than ending the turn quietly.
 pub const MAX_FRAMES_PER_TURN: u32 = 900;
 
 /// M7.3: what PANIC has done to a body, in the terms the AI turn acts on.
@@ -91,6 +100,9 @@ pub struct Sensed {
     pub at_home: bool,
     /// M7.3: what panic has made of this body -- see [`Mood`].
     pub mood: Mood,
+    /// M7.7: this body patrols when it has nothing to attack -- its `ai.txt` row says `patrol` or
+    /// `patroltech`. See [`AiWorld::wander`].
+    pub patrols: bool,
 }
 
 /// What the side actually did to the world this frame.
@@ -111,6 +123,10 @@ pub enum Act {
     },
     /// M7.3: a body in shock, which loses the rest of its turn where it stands.
     Frozen {
+        body: usize,
+    },
+    /// M7.7: a patrolling body walking to a point near itself, having nothing to attack.
+    Patrol {
         body: usize,
     },
     /// The body had a state to act in but the world refused every action it could take, so it was
@@ -135,6 +151,9 @@ pub trait AiWorld {
     fn approach(&mut self, body: usize, target: usize) -> bool;
     /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
     fn flee(&mut self, body: usize, from: usize) -> bool;
+    /// M7.7: start walking to a patrol point near this body -- `thinkPatrol` (`sub_5A13D0`, state
+    /// `0` of `PatrolEnemyNode`). `false` when nowhere in range can be reached.
+    fn wander(&mut self, body: usize) -> bool;
 }
 
 /// What one frame of a computer side produced.
@@ -227,7 +246,7 @@ impl AiSide {
                 census: Census::default(),
             };
         }
-        self.frames += 1;
+        let spent_before = self.spent.len();
         let in_combat = world.in_combat();
 
         // Bodies that left the side between frames (killed, removed) must not hold the turn.
@@ -277,6 +296,22 @@ impl AiSide {
             let ticked = node.tick(&inputs_from(in_combat, &sensed));
             fraction_total += ticked.fraction;
             if ticked.turn_spent {
+                // M7.7: `thinkPatrol` is state 0 of `PatrolEnemyNode` the way `thinkBase` is state
+                // 0 of `FixedEnemyNode` -- a patrolling body with nothing to attack does not stand
+                // still, it walks to a point near itself and THAT is its turn. This port models one
+                // leaf shape for both, so the patrol leg happens here, after the node has reported
+                // the turn played out.
+                //
+                // Such a body is deliberately NOT marked spent yet: only one body acts per frame,
+                // so marking them all on the frame their nodes first报 played out would leave
+                // exactly one body of a patrolling side ever walking. It is marked in `act`, once
+                // it has had its leg -- or been refused one.
+                if sensed.patrols && sensed.target.is_none() && sensed.can_act {
+                    if actor.is_none() && !sensed.previous_action_busy {
+                        actor = Some((body, State::Base, sensed));
+                    }
+                    continue;
+                }
                 self.spent.insert(body);
                 continue;
             }
@@ -287,6 +322,15 @@ impl AiSide {
 
         let acted = actor.and_then(|(body, state, sensed)| self.act(world, body, state, &sensed));
 
+        // The safety net counts frames WITHOUT PROGRESS, not frames: a side of twenty patrolling
+        // bodies legitimately takes a walk's worth of frames each, and a wall-clock budget would
+        // cut the turn short mid-patrol. Progress is anything moving: a body playing out, or an
+        // action being performed.
+        if self.spent.len() != spent_before || acted.is_some() {
+            self.frames = 0;
+        } else {
+            self.frames += 1;
+        }
         let exhausted = self.frames >= MAX_FRAMES_PER_TURN;
         SideTick {
             done: self.spent.len() == bodies.len() || exhausted,
@@ -333,8 +377,15 @@ impl AiSide {
                 }
                 _ => None,
             },
-            // The sweep and the walk home both end on their own: `tick_base`'s retry branch and
-            // `tick_look_round`'s step counter report the turn played out within a few frames.
+            // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
+            // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
+            State::Base if sensed.patrols && sensed.target.is_none() => {
+                // Either way this body's turn is over: it either walked its leg or has nowhere to
+                // walk to, and asking it again every frame would hold the side's turn open.
+                let walked = world.wander(body);
+                self.spent.insert(body);
+                return walked.then_some(Act::Patrol { body });
+            }
             State::Base | State::LookRound | State::Return2Base => return None,
             // ⚠️ These two DO NOT end on their own, and that is a real trap, not a theoretical one:
             // an unarmed body enters `WeaponSearch` from `thinkBase` and its handler leaves it
@@ -399,9 +450,12 @@ mod tests {
         refuse_approach: BTreeSet<usize>,
         /// Bodies whose `flee` is refused by the world.
         refuse_flee: BTreeSet<usize>,
+        /// Bodies whose `wander` is refused by the world.
+        refuse_wander: BTreeSet<usize>,
         fired: Vec<(usize, usize)>,
         approached: Vec<(usize, usize)>,
         fled: Vec<(usize, usize)>,
+        wandered: Vec<usize>,
     }
 
     impl FakeWorld {
@@ -423,6 +477,7 @@ mod tests {
                         route_to_target: true,
                         at_home: true,
                         mood: Mood::Normal,
+                        patrols: false,
                     },
                 );
             }
@@ -459,6 +514,13 @@ mod tests {
                 return false;
             }
             self.fled.push((body, from));
+            true
+        }
+        fn wander(&mut self, body: usize) -> bool {
+            if self.refuse_wander.contains(&body) {
+                return false;
+            }
+            self.wandered.push(body);
             true
         }
     }
@@ -673,6 +735,58 @@ mod tests {
         let second = side.tick(&mut world);
         assert!(second.done);
         assert_eq!(second.fraction, 1.0);
+    }
+
+    /// M7.7: a patrolling body with nothing to attack WALKS -- that is its turn. A `fixed` body in
+    /// the same position stands still, which is the difference the two behaviours are named for.
+    #[test]
+    fn a_patrolling_body_walks_when_it_has_nothing_to_attack() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(world.wandered, vec![1]);
+        assert!(tick.done, "one patrol leg is the whole turn");
+
+        // The same body without the patrol flag stands still.
+        let mut fixed = FakeWorld::armed_and_aimed(&[1], 9);
+        fixed.sensed.entry(1).and_modify(|s| s.target = None);
+        let mut fixed_side = AiSide::new(2);
+        let fixed_tick = fixed_side.tick(&mut fixed);
+        assert_eq!(fixed_tick.acted, None);
+        assert!(fixed.wandered.is_empty(), "a fixed body does not patrol");
+    }
+
+    /// A patrolling body that SEES somebody attacks instead of patrolling.
+    #[test]
+    fn a_patrolling_body_with_a_target_attacks_instead() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.patrols = true);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 9 }));
+        assert!(world.wandered.is_empty(), "a target beats a patrol leg");
+    }
+
+    /// Nowhere to patrol to: the body simply spends its turn standing, without asking again every
+    /// frame.
+    #[test]
+    fn a_patrolling_body_with_nowhere_to_go_still_ends_its_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        world.refuse_wander.insert(1);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, None);
+        assert!(tick.done);
+        assert!(!tick.exhausted);
     }
 
     /// M7.3: a body in SHOCK loses the rest of its turn where it stands, and its tree is left

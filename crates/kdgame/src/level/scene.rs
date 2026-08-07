@@ -451,10 +451,13 @@ pub struct GameScene {
     ///
     /// ⚠️ **This port does not read them from anywhere.** The original's configurator
     /// (`sub_50DC20`) is not ported, `Options.exe` writes the keys into `system.cfg`, and the
-    /// shipped file carries neither -- so the original's own DEFAULT is unrecovered. Every MOVE bit
-    /// is set here, which shows every side's moves; the alternative (`0`) hides all of them and
-    /// makes a computer turn invisible, which would be an equally invented default and a much
-    /// worse one to debug behind.
+    /// shipped file carries neither -- so the original's own DEFAULT is unrecovered.
+    ///
+    /// **Zero here, i.e. every checkbox off.** That is what the shipped `system.cfg` amounts to
+    /// (no keys at all), and it is what makes a computer turn playable: with M7.7's patrols, a
+    /// side of sixteen patrolling bodies takes over a minute of wall clock if every leg is
+    /// animated, which is exactly the problem the original's camera mask exists to solve. Set
+    /// [`ALL_MOVES_SHOWN`] through [`Self::debug_set_hidden_movement`] to watch them instead.
     hidden_movement_checkboxes: u32,
     /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
     /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
@@ -1467,7 +1470,7 @@ impl GameScene {
             panic_table,
             // The player's own turn is the one the ring parks on first, and its mask is empty.
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
-            hidden_movement_checkboxes: ALL_MOVES_SHOWN,
+            hidden_movement_checkboxes: 0,
             last_progress_logged: -1.0,
             rng: Lehmer::new(level_population_seed(level_name)),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
@@ -2448,6 +2451,16 @@ impl GameScene {
     /// `false` when the walk did not start: no movement snapshot, no measurable speed, or the gate
     /// refusing the first step.
     fn start_move_along(&mut self, index: usize, path: &[usize]) -> bool {
+        // M7.6: the fifth place a corpse had to be stopped, and the one the first pass missed --
+        // a live run walked a DEAD body across the map on the move points it had left when it
+        // died. Every route into the mover goes through here, so this is the gate.
+        if self.is_dead(index) {
+            eprintln!(
+                "kdr level {}: body {index} is dead and cannot move",
+                self.level_name
+            );
+            return false;
+        }
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return false;
         };
@@ -3552,6 +3565,13 @@ impl GameScene {
         );
     }
 
+    /// M7.4 test/capture seam: choose which categories' moves are WATCHED this level
+    /// ([`GameScene::hidden_movement_checkboxes`]). Takes effect on the next turn change, the way
+    /// the original's own configurator does -- it hangs off the turn-start event.
+    pub fn debug_set_hidden_movement(&mut self, checkboxes: u32) {
+        self.hidden_movement_checkboxes = checkboxes;
+    }
+
     /// M7.4: what the hidden-movement matcher sees when it looks at this body.
     ///
     /// The categories are the camera's own, i.e. relative to the PLAYER: a body of
@@ -3599,7 +3619,16 @@ impl GameScene {
             return false;
         }
         if !self.shows_move_of(body) {
-            self.advance_active_movement(HIDDEN_MOVE_INSTANT_SECONDS);
+            // Repeatedly, NOT once: `MovingBody::advance` returns early on every turn-in-place
+            // (`step_turn`), so a single huge step only ever finishes one leg between two turns.
+            // The loop is bounded by the route's own length -- a hex plus a turn each -- with room
+            // to spare, and the bound is a backstop, not the exit condition.
+            for _ in 0..HIDDEN_MOVE_MAX_STEPS {
+                if self.active_movement.is_none() {
+                    break;
+                }
+                self.advance_active_movement(HIDDEN_MOVE_INSTANT_SECONDS);
+            }
         }
         true
     }
@@ -3889,6 +3918,9 @@ impl GameScene {
                 if shot.hit && !shot.died {
                     self.roll_panic(target_index);
                 }
+                if shot.died {
+                    self.retire_dead_body(target_index);
+                }
                 // The move-range overlay was priced against the pre-shot budget.
                 self.anchored_overlay = None;
                 self.grid_overlay_dirty = true;
@@ -3900,6 +3932,38 @@ impl GameScene {
     /// M7.8 test/capture hook: fires exactly the way the key does.
     pub fn debug_fire_at_cursor(&mut self) -> bool {
         self.fire_at_cursor()
+    }
+
+    /// M7.6: everything the scene has to let go of the moment a body dies.
+    ///
+    /// The gates in [`Self::is_dead`]'s own doc refuse a corpse's ACTIONS; this drops the state
+    /// that would otherwise keep pointing at it: the selection (a live run had a body die while
+    /// selected, and the next click sent the corpse walking), the leftover move points it died
+    /// with, and a walk it was in the middle of.
+    ///
+    /// ⚠️ What this does NOT do, deliberately: remove the body, drop its loot, or set the
+    /// tear-apart bit. [`crate::logic::death::corpse_fate`] models all three and is not wired --
+    /// removing a placement would renumber every index this scene uses as a body id (picking,
+    /// occupancy, the AI's own rosters), which is its own task.
+    fn retire_dead_body(&mut self, index: usize) {
+        if self.selected == Some(index) {
+            self.selected = None;
+        }
+        if self
+            .active_movement
+            .as_ref()
+            .is_some_and(|active| active.index == index)
+        {
+            self.active_movement = None;
+            self.just_stopped_movement = Some(index);
+        }
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            if placement.current_mp.is_some() {
+                placement.current_mp = Some(0);
+            }
+        }
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
     }
 
     /// M7.6: has this body's HP pool run out?
@@ -4082,6 +4146,46 @@ impl GameScene {
     #[must_use]
     fn ai_route_toward(&self, body: usize, target: usize) -> Option<(usize, Vec<usize>)> {
         self.ai_route(body, target, true)
+    }
+
+    /// M7.7: a leg of this body's patrol -- a route to some reachable hex within
+    /// [`PATROL_RADIUS`] of where it stands.
+    ///
+    /// `thinkPatrol` (`sub_5A13D0`, state `0` of `PatrolEnemyNode`) calls
+    /// `sub_596A40(list, self, 0, &out, 22.0f)` -- a walk over a list of objects computing
+    /// distances -- and then puts the node into its walking phase. The RADIUS is the original's,
+    /// read out of the image (VA `0x697C30`, bytes `00 00 B0 41` = `22.0`).
+    ///
+    /// ⚠️ **Which point is chosen is this port's own.** What `sub_596A40`'s list holds (map
+    /// waypoints? entities? spawn zones?) and which element it returns were not read, and
+    /// `SimpleCheckPoints`/`CircleCheckPoints` are NOT it: those are built only by the civilian
+    /// node factory out of a `bus(<name>)` argument (recon note `0x59E110`). So this draws a
+    /// reachable hex in range from the scene's own generator -- the shape and the radius are
+    /// recovered, the choice is not.
+    #[must_use]
+    fn ai_patrol_route(&mut self, body: usize) -> Option<Vec<usize>> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mover = self.population_placements.get(body)?;
+        let here = Vec3::from_array(mover.position);
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let in_range: Vec<usize> = field
+            .reachable(u32::MAX)
+            .filter(|&hex| hex != mover.hex)
+            .filter(|&hex| {
+                Vec3::from_array(sealed.hexes[hex].center).distance(here) <= PATROL_RADIUS
+            })
+            .collect();
+        if in_range.is_empty() {
+            return None;
+        }
+        let pick = in_range[self.rng.next_below(in_range.len() as u32) as usize];
+        let sealed = self.sealed_grid.as_ref()?;
+        let path = field.path_to(sealed, pick)?;
+        if path.is_empty() {
+            return None;
+        }
+        Some(path)
     }
 
     /// M7.3: the mirror image -- the reachable hex that gets `body` FURTHEST from `from`, which is
@@ -5262,6 +5366,11 @@ const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 
 /// M7.4: every MOVE checkbox of the hidden-movement mask, lit.
 ///
+/// Not the default (see [`GameScene::hidden_movement_checkboxes`]) -- this is what a caller passes
+/// to [`GameScene::debug_set_hidden_movement`] to WATCH the AI move instead of having its turn play
+/// out at once.
+#[allow(dead_code)]
+///
 /// See [`GameScene::hidden_movement_checkboxes`] for why this port picks a default at all and why
 /// it picks this one. The SHOOT bits are deliberately absent: the matcher never reads one
 /// (`crate::logic::hidden_movement`'s own doc -- that is the shipped defect, not an omission here).
@@ -5275,6 +5384,20 @@ const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
 /// route a body's move points could pay for. `MovingBody::advance` stops at the end of the route or
 /// when the budget runs out, whichever comes first, so the exact size only has to be "enough".
 const HIDDEN_MOVE_INSTANT_SECONDS: f32 = 3600.0;
+
+/// M7.7: how many such steps an unshown move may take before this port gives up on it.
+///
+/// A route is at most a few dozen hexes and each hex costs at most one turn-in-place plus one
+/// straight leg, so this is far above any real route; reaching it would mean `MovingBody` never
+/// arrives, which is a bug rather than a long walk.
+const HIDDEN_MOVE_MAX_STEPS: usize = 256;
+
+/// M7.7: how far a patrolling body looks for its next patrol point.
+///
+/// The original's own number: `thinkPatrol` (`sub_5A13D0`) passes it to `sub_596A40`, and the
+/// constant is read out of the image rather than trusted from the decompiler -- VA `0x697C30`,
+/// bytes `00 00 B0 41`.
+const PATROL_RADIUS: f32 = 22.0;
 
 /// M7.2: the `alignment.txt` faction a body of [`turn::Side::Player`] fights for.
 ///
@@ -6540,6 +6663,13 @@ impl AiWorld for GameScene {
             // site this port does not record. Saying "already home" sends the node straight back to
             // `Base` instead of parking it in a state that can never complete.
             at_home: true,
+            // M7.7: only the two patrolling behaviours of `ai.txt` walk when idle. `fixed` stands
+            // its ground by name, and the civilian behaviours (`randomNPC`, `indifferent`,
+            // `alarmist`, the bots) have their own nodes this port does not model at all.
+            patrols: matches!(
+                placement.behaviour,
+                ai_table::Behaviour::Patrol | ai_table::Behaviour::PatrolTech
+            ),
             mood: match placement.panic.state() {
                 panic::PanicState::Normal => ai_turn::Mood::Normal,
                 panic::PanicState::Shock => ai_turn::Mood::Frozen,
@@ -6562,6 +6692,13 @@ impl AiWorld for GameScene {
 
     fn flee(&mut self, body: usize, from: usize) -> bool {
         let Some((_hex, path)) = self.ai_route_away_from(body, from) else {
+            return false;
+        };
+        self.start_ai_move(body, &path)
+    }
+
+    fn wander(&mut self, body: usize) -> bool {
+        let Some(path) = self.ai_patrol_route(body) else {
             return false;
         };
         self.start_ai_move(body, &path)
@@ -9052,6 +9189,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         assert!(scene.is_dead(player));
         assert!(!scene.try_select(player), "a corpse must not select");
+        assert!(
+            !scene.start_move_along(player, &[dead_hex]),
+            "a corpse must not walk -- a live run marched one across the map"
+        );
         assert!(!scene.fire_between(player, enemy), "a corpse must not fire");
         assert!(
             !scene.fire_between(enemy, player),
@@ -9101,20 +9242,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(!scene.shows_move_of(enemy));
 
-        // A computer side's turn installs `BASE_MASK | checkboxes`, and with this port's own
-        // default every move is watched.
+        // A computer side's turn installs `BASE_MASK | checkboxes`. The shipped default is no
+        // checkboxes at all, and the base alone shows nobody -- `hidden_movement`'s own finding,
+        // and the reason an AI turn plays out instantly rather than over a minute of walking.
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
         assert_eq!(
             scene.camera_mask,
-            hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN)
+            hidden_movement::CameraMask::for_computer_turn(0)
         );
-        assert!(scene.shows_move_of(enemy));
-
-        // With no checkboxes at all the same body's move is hidden -- the base alone shows nobody,
-        // which is `hidden_movement`'s own finding rather than a quirk of this wiring.
-        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
         assert!(!scene.shows_move_of(enemy));
+
+        // Turning every MOVE checkbox on makes the same body's move watched.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
+        assert!(scene.shows_move_of(enemy));
     }
 
     /// M5.6 review convention (`!repeat`, matching every other single-shot binding in

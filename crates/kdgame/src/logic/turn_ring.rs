@@ -439,6 +439,9 @@ mod tests {
         fn flee(&mut self, _body: usize, _from: usize) -> bool {
             false
         }
+        fn wander(&mut self, _body: usize) -> bool {
+            false
+        }
     }
 
     impl SidePlayer for Fake {
