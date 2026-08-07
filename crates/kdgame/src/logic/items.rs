@@ -88,7 +88,7 @@ impl DamageType {
 }
 
 /// Columns every item table shares.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemCommon {
     pub sys_name: String,
     /// Display name; `-`/`---------` placeholders are kept verbatim, since the UI shows them.
@@ -121,7 +121,7 @@ impl ItemCommon {
 }
 
 /// A row of `weapons.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct WeaponInfo {
     pub common: ItemCommon,
     pub weight: f32,
