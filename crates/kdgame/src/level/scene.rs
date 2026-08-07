@@ -407,6 +407,9 @@ pub struct GameScene {
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
     active_rotation: Option<ActiveRotation>,
+    /// M8.6: how many turns have begun this session -- the number in the turn banner
+    /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
+    turn_counter: u32,
     /// M8.5: where each body was facing when its look-round sweep began, by placement index.
     ///
     /// The sweep's second and third legs are measured from this, not from the body's live facing --
@@ -1517,6 +1520,7 @@ impl GameScene {
             active_movement: None,
             active_rotation: None,
             sweep_origin: BTreeMap::new(),
+            turn_counter: 0,
             autoturn: false,
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
@@ -1539,8 +1543,47 @@ impl GameScene {
         // frame after level entry; here it is pumped once during load so that a body's movement
         // points are restored before any caller can read them, and `GpuScene::tick` carries every
         // frame after it.
+        // M8.6: the roster, printed once, before any turn runs. Without it a live log names bodies
+        // by index and nothing says who that index IS or where it started -- which made "what
+        // happened on the map" unanswerable after the fact.
+        scene.log_population_roster();
         scene.pump_turn_ring();
         Ok(scene)
+    }
+
+    /// M8.6: one line per placed body -- index, name, side, hex, world position, weapon, MP.
+    ///
+    /// The index is the SAME one every later line uses (`MOVE body #7`, `still holding: #7:...`),
+    /// so this table is what turns those lines back into a map.
+    fn log_population_roster(&self) {
+        eprintln!(
+            "\n================ ROSTER: {} bodies on {} ================",
+            self.population_placements.len(),
+            self.level_name,
+        );
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            let armed = carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)
+                .map_or("unarmed", |_| "armed");
+            let hp = placement
+                .health
+                .map_or_else(|| "-".to_owned(), |health| health.current.to_string());
+            eprintln!(
+                "  #{index:<3} {:<18} {:<10} {:<9} hex {:<6} ({:>7.1},{:>7.1},{:>6.1}) \
+                 facing {:>6.1} deg  hp {hp:<4} mp {:<4} {armed}",
+                placement.sys_name,
+                placement.team,
+                format!("{:?}", placement.section),
+                placement.hex,
+                placement.position[0],
+                placement.position[1],
+                placement.position[2],
+                placement.facing_degrees,
+                placement
+                    .current_mp
+                    .map_or_else(|| "-".to_owned(), |mp| mp.to_string()),
+            );
+        }
+        eprintln!();
     }
 
     /// The current level animation clock, in seconds (M2.6). See [`Self::set_clock_seconds`].
@@ -2585,12 +2628,24 @@ impl GameScene {
         // M8.1: `CameramanImp` slot 3 (`sub_52AB50`) is consulted when the activity is BUILT, and
         // its answer only decides whether a focus object exists -- see `ActiveMovement::camera_follows`.
         let camera_follows = self.shows_move_of(index);
+        // M8.6: WHO walks, FROM where, TO where -- in both hex indices and world coordinates.
+        // Reading a live log back used to be impossible: the line named a body and a hex count, so
+        // "who went where on the map" could not be answered at all.
+        let from_hex = placement.hex;
+        let to_hex = path.last().copied().unwrap_or(from_hex);
+        let from_xy = placement.position;
+        let to_xy = sealed.hexes.get(to_hex).map_or(from_xy, |hex| hex.center);
         eprintln!(
-            "kdr level {}: body #{index} sys_name={:?}: {:?}/{:?} up to {} of {} hexes \
-             (mp_per_hex={} current_mp={current_mp} combat_mode={} speed={speed:.3}u/s \
-             camera={})",
+            "kdr level {}: MOVE body #{index} {:?} [{}] hex {from_hex} ({:.1},{:.1}) -> \
+             hex {to_hex} ({:.1},{:.1}) | {:?}/{:?} {} of {} hexes \
+             (mp_per_hex={} mp={current_mp} combat_mode={} speed={speed:.2}u/s camera={})",
             self.level_name,
             placement.sys_name,
+            placement.team,
+            from_xy[0],
+            from_xy[1],
+            to_xy[0],
+            to_xy[1],
             placement.stance,
             placement.gait,
             body.affordable_hexes(),
@@ -2653,10 +2708,14 @@ impl GameScene {
         // any other -- this line is here to make that visible in a live run, because the previous
         // revision skipped such walks entirely and nothing in the log said so.
         if !active.camera_follows {
+            let name = self
+                .population_placements
+                .get(index)
+                .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
-                "kdr level {}: body #{index} finished an unwatched walk (played in full, camera \
-                 never pointed at it -- sub_52AB50)",
-                self.level_name,
+                "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}) -- \
+                 unwatched walk, played in full (sub_52AB50)",
+                self.level_name, final_hex, final_position.x, final_position.y,
             );
         }
         self.active_movement = None;
@@ -3840,9 +3899,14 @@ impl GameScene {
             placement.facing_degrees = next.to_degrees();
         }
         if reached {
+            let name = self
+                .population_placements
+                .get(index)
+                .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
-                "kdr level {}: body #{index} finished a turn onto {:.1} deg (camera={})",
+                "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={})",
                 self.level_name,
+                current.to_degrees(),
                 next.to_degrees(),
                 if camera_follows { "follows" } else { "hidden" },
             );
@@ -3905,13 +3969,16 @@ impl GameScene {
                 turn::side_of_team(&placement.team) == Some(started) && !dead[index]
             })
             .count();
+        // M8.6: one loud banner per turn. A live run's log is hundreds of lines of walks and
+        // fractions with nothing separating one turn from the next, and reading it back meant
+        // counting `turn begins` by eye.
+        self.turn_counter += 1;
         eprintln!(
-            "kdr level {}: turn begins for {started:?} (combat_mode={}): \
-             {side_body_count} living bodies on {started:?}, \
-             {} MP restores totalling {restored_total}",
-            self.level_name,
-            self.combat_mode,
+            "\n================ TURN {:>3}  |  {started:?}  |  {side_body_count} bodies, \
+             {} refilled ({restored_total} MP)  |  combat_mode={} ================",
+            self.turn_counter,
             restored.len(),
+            self.combat_mode,
         );
     }
 
