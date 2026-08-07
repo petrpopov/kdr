@@ -574,6 +574,12 @@ struct ActiveRotation {
 pub struct PopulationPlacement {
     /// Index into the level's [`Grid::hexes`].
     pub hex: usize,
+    /// M9: the hex this body was PLACED on, which never changes as it walks.
+    ///
+    /// A civilian's wander square is drawn around this, not around wherever it currently stands
+    /// (`CircleCheckPoints` captures the position once, in `sub_5221F0`) -- which is the difference
+    /// between a body milling about near its own house and one drifting across the map.
+    pub spawn_hex: usize,
     pub team: String,
     pub section: Section,
     /// Copied verbatim from [`crate::logic::spawn_runtime::PlacedCharacter::position`] (itself
@@ -4470,6 +4476,25 @@ impl GameScene {
         Some(candidates[self.rng.next_below(candidates.len() as u32) as usize])
     }
 
+    /// M9: draw a civilian's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) around the cell
+    /// this body was PLACED on ([`PopulationPlacement::spawn_hex`]), resolved back to a hex index.
+    ///
+    /// The engine's loop tests only the map bounds, so a drawn cell may well be unwalkable; that is
+    /// caught downstream by the route coming back empty, exactly as it is for a patrol point.
+    #[must_use]
+    fn ai_civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
+        let grid = self.grid.as_ref()?;
+        let (width, height) = (grid.width, grid.height);
+        let base = grid.coords(self.population_placements.get(body)?.spawn_hex)?;
+        let point = crate::logic::checkpoints::CirclePoints::new(base, spread).draw(
+            width,
+            height,
+            &mut self.rng,
+        )?;
+        // Re-borrowed rather than held across the draw: `self.rng` is taken mutably above.
+        self.grid.as_ref()?.index(point.cell.0, point.cell.1)
+    }
+
     /// M9: the route to a patrol point already drawn -- `thinkPatrol`'s "идем в заданную точку".
     ///
     /// `None` is the original's empty-route case (`sub_55C2E0` returning nothing), on which it puts
@@ -6017,6 +6042,10 @@ fn load_population(
             });
             PopulationPlacement {
                 hex: body.hex,
+                // M9: where this body STARTED. `hex` moves as it walks; a civilian's
+                // `CircleCheckPoints` draws around the cell it was placed on and nothing else
+                // (`sub_5221F0` captures the position at construction, once).
+                spawn_hex: body.hex,
                 team: body.team.clone(),
                 section: body.section,
                 position: body.position,
@@ -6990,6 +7019,24 @@ impl AiWorld for GameScene {
                 placement.behaviour,
                 ai_table::Behaviour::Patrol | ai_table::Behaviour::PatrolTech
             ),
+            // M9: the civilian factory's own types get civilian nodes. Before this every one of
+            // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
+            // and stayed there -- nine bodies on `h_house` that never moved all battle.
+            civilian: match &placement.behaviour {
+                ai_table::Behaviour::RandomNpc(spread) => {
+                    Some(ai_turn::CivilianBehaviour::Wanders { spread: *spread })
+                }
+                ai_table::Behaviour::Indifferent => Some(ai_turn::CivilianBehaviour::Still),
+                // ⚠️ Stand-ins, not findings: `AlarmistNode` and the three bot nodes have real
+                // behaviour this port has not read. Standing still is at least their own class's
+                // shape rather than an enemy leaf's, and it is visibly what they do today.
+                ai_table::Behaviour::Alarmist
+                | ai_table::Behaviour::TradingBot
+                | ai_table::Behaviour::RepairBot
+                | ai_table::Behaviour::AdvertisingBot
+                | ai_table::Behaviour::Bus(_) => Some(ai_turn::CivilianBehaviour::Still),
+                _ => None,
+            },
             mood: match placement.panic.state() {
                 panic::PanicState::Normal => ai_turn::Mood::Normal,
                 panic::PanicState::Shock => ai_turn::Mood::Frozen,
@@ -7025,6 +7072,10 @@ impl AiWorld for GameScene {
 
     fn patrol_draw(&mut self, body: usize) -> Option<usize> {
         self.ai_patrol_draw(body)
+    }
+
+    fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
+        self.ai_civilian_draw(body, spread)
     }
 
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool {

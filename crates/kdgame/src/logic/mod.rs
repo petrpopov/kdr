@@ -20,6 +20,7 @@ pub mod alignment;
 pub mod attack;
 pub mod blast;
 pub mod carried;
+pub mod checkpoints;
 pub mod cursor_manager;
 pub mod damage;
 pub mod death;

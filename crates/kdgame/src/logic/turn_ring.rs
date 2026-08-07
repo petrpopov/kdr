@@ -458,6 +458,9 @@ mod tests {
         fn patrol_draw(&mut self, _body: usize) -> Option<usize> {
             None
         }
+        fn civilian_draw(&mut self, _body: usize, _spread: i32) -> Option<usize> {
+            None
+        }
         fn patrol_walk(&mut self, _body: usize, _target: usize) -> bool {
             false
         }

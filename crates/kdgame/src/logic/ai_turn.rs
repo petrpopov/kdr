@@ -126,8 +126,35 @@ pub struct Sensed {
     /// M7.3: what panic has made of this body -- see [`Mood`].
     pub mood: Mood,
     /// M7.7: this body patrols when it has nothing to attack -- its `ai.txt` row says `patrol` or
-    /// `patroltech`. See [`AiWorld::wander`].
+    /// `patroltech`.
     pub patrols: bool,
+    /// M9: this body is driven by a CIVILIAN node rather than a combat leaf -- `None` for every
+    /// enemy behaviour. See [`CivilianBehaviour`].
+    pub civilian: Option<CivilianBehaviour>,
+}
+
+/// M9: which civilian node the `ai.txt` `type` cell asks for.
+///
+/// The civilian factory (`sub_5526E0`) builds ten different things; these are the two shapes the
+/// shipped `h_house` roster actually needs, and both are their own class with their own `tick`, not
+/// a mode of the enemy leaf:
+///
+/// * `randomNPC(<n>)` -> `CivilianNode` (vtable `0x6953CC`, tick `sub_59A760`) carrying a
+///   `CircleCheckPoints` -- [`CivilianBehaviour::Wanders`];
+/// * `indifferent` -> `IndifferentNode` (`0x6954AC`, tick `sub_59AA50`) and `fixednpc` ->
+///   `FixedNPCNode` (`0x695400`, tick `sub_59A9B0`) -- [`CivilianBehaviour::Still`].
+///
+/// ⚠️ `CivilianNode`'s real tick is an eleven-state machine, of which only the walking is modelled
+/// here; its other ten states were not read. `AlarmistNode` and the three bot nodes are not modelled
+/// at all and currently come through as [`CivilianBehaviour::Still`], which is a stand-in, not a
+/// finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CivilianBehaviour {
+    /// Walks to points drawn in a square of `+-spread` around where it was placed --
+    /// [`crate::logic::checkpoints::CirclePoints`].
+    Wanders { spread: i32 },
+    /// Hands the turn straight back without moving.
+    Still,
 }
 
 /// What the side actually did to the world this frame.
@@ -203,6 +230,13 @@ pub trait AiWorld {
     /// `None` is "мне некуда ходить!!!" -- the empty candidate set, on which the original ends the
     /// turn where the body stands.
     fn patrol_draw(&mut self, body: usize) -> Option<usize>;
+
+    /// M9: draw a CIVILIAN's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) over the square
+    /// of `+-spread` around the cell this body was placed on, resolved to a hex index.
+    ///
+    /// `None` when the draw produced nothing usable, which ends the turn where the body stands, the
+    /// same as an empty patrol set.
+    fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize>;
 
     /// M9: `thinkPatrol`'s "идем в заданную точку" -- route to the stored point and queue the walk.
     ///
@@ -388,6 +422,37 @@ impl AiSide {
                 continue;
             }
 
+            // M9: a CIVILIAN is a different node class, not a combat leaf with the fighting turned
+            // off. `CivilianNode`/`IndifferentNode`/`FixedNPCNode` come out of their own factory
+            // (`sub_5526E0`) and share no state machine with `FixedEnemyNode` -- none of them has a
+            // `thinkWeaponSearch` to fall into, which is exactly where this port used to strand
+            // them. So the combat leaf is never entered for these bodies at all.
+            if let Some(civilian) = sensed.civilian {
+                match civilian {
+                    // `IndifferentNode::tick` (`sub_59AA50`) and `FixedNPCNode::tick`
+                    // (`sub_59A9B0`) both just hand the turn straight back -- the latter does
+                    // literally nothing else. Neither ever walks.
+                    CivilianBehaviour::Still => {
+                        self.spent.insert(body);
+                        fraction_total += 1.0;
+                        continue;
+                    }
+                    // `CivilianNode` walks to a point from its `CheckPoints` object. Marked in
+                    // `act`, like a patrol leg, so only one body moves per frame.
+                    CivilianBehaviour::Wanders { .. } => {
+                        fraction_total += 1.0;
+                        if sensed.can_act {
+                            if actor.is_none() && !sensed.previous_action_busy {
+                                actor = Some((body, State::Base, sensed));
+                            }
+                        } else {
+                            self.spent.insert(body);
+                        }
+                        continue;
+                    }
+                }
+            }
+
             let node = self.nodes.entry(body).or_default();
             let ticked = node.tick(&inputs_from(in_combat, &sensed));
             fraction_total += ticked.fraction;
@@ -468,10 +533,32 @@ impl AiSide {
     ///
     /// Returns whether a walk was actually queued.
     fn patrol_step(&mut self, body: usize, world: &mut dyn AiWorld) -> bool {
-        let stored = self
-            .nodes
-            .get(&body)
-            .and_then(super::ai_node::LeafNode::patrol_target);
+        self.walk_to_a_stored_point(body, world, None)
+    }
+
+    /// M9: one turn of a `CivilianNode` -- the same "walk to a stored point, draw a new one on
+    /// arrival" shape as a patrol, with the point coming from `CircleCheckPoints` instead of the
+    /// pass field.
+    ///
+    /// That the two share a shape is the engine's doing, not a shortcut here: both nodes keep a
+    /// destination in a field of their own and route to it every turn until they arrive. What
+    /// differs is only the draw, which is why that is the parameter.
+    fn civilian_step(&mut self, body: usize, world: &mut dyn AiWorld, spread: i32) -> bool {
+        self.walk_to_a_stored_point(body, world, Some(spread))
+    }
+
+    /// The body both of the above share. `spread` picks the draw: `None` is the patrol's pass-field
+    /// draw, `Some(n)` the civilian's square of `+-n` around its spawn cell.
+    fn walk_to_a_stored_point(
+        &mut self,
+        body: usize,
+        world: &mut dyn AiWorld,
+        spread: Option<i32>,
+    ) -> bool {
+        // A civilian body may never have been given a node by the combat path above, so this
+        // creates one rather than reading through an `Option`: the node is only being used as the
+        // place the destination lives (the original keeps it in the node too).
+        let stored = self.nodes.entry(body).or_default().patrol_target();
         let here = world.body_hex(body);
 
         // `None` covers both the constructor's zeroed point and the reset below; either way the
@@ -481,7 +568,11 @@ impl AiSide {
             // Arrived, or nothing stored yet: draw. `None` back is "мне некуда ходить!!!" -- the
             // turn ends where the body stands, and the stored point is left alone.
             _ => {
-                let Some(drawn) = world.patrol_draw(body) else {
+                let drawn = match spread {
+                    Some(spread) => world.civilian_draw(body, spread),
+                    None => world.patrol_draw(body),
+                };
+                let Some(drawn) = drawn else {
                     return false;
                 };
                 drawn
@@ -542,6 +633,16 @@ impl AiSide {
             },
             // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
             // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
+            // M9: a civilian never reaches the state machine below -- see the `civilian` arm in
+            // `tick`. Its whole turn is one walk toward the point its `CheckPoints` object drew.
+            _ if matches!(sensed.civilian, Some(CivilianBehaviour::Wanders { .. })) => {
+                let Some(CivilianBehaviour::Wanders { spread }) = sensed.civilian else {
+                    unreachable!("guarded by the arm's own pattern")
+                };
+                let walked = self.civilian_step(body, world, spread);
+                self.spent.insert(body);
+                return walked.then_some(Act::Patrol { body });
+            }
             State::Base if sensed.patrols && sensed.target.is_none() => {
                 let walked = self.patrol_step(body, world);
                 // Either way this body's turn is over: it either walked toward its point or has
@@ -661,6 +762,8 @@ mod tests {
         /// Which bodies drew a point, and which points were actually walked to.
         draws: Vec<usize>,
         walked_to: Vec<(usize, usize)>,
+        /// M9: which bodies asked for a CIVILIAN point, and with what spread.
+        civilian_draws: Vec<(usize, i32)>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -690,6 +793,7 @@ mod tests {
                         at_home: true,
                         mood: Mood::Normal,
                         patrols: false,
+                        civilian: None,
                     },
                 );
             }
@@ -741,6 +845,14 @@ mod tests {
         }
         fn body_hex(&self, body: usize) -> Option<usize> {
             Some(self.stands_on.get(&body).copied().unwrap_or(HOME_HEX))
+        }
+
+        fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
+            self.civilian_draws.push((body, spread));
+            self.refuse_wander
+                .contains(&body)
+                .then_some(())
+                .map_or(Some(self.next_draw), |()| None)
         }
 
         fn patrol_draw(&mut self, body: usize) -> Option<usize> {
@@ -1201,6 +1313,60 @@ mod tests {
         side.tick(&mut world);
         assert_eq!(world.draws, vec![1, 1]);
         assert_eq!(world.walked_to, vec![(1, 77)]);
+    }
+
+    /// M9: `randomNPC(<n>)` walks -- and it draws through the CIVILIAN draw, carrying its spread,
+    /// not through the patrol one. Before M9 these bodies were handed a combat leaf, saw "no
+    /// weapon", went to `thinkWeaponSearch` and never came out.
+    #[test]
+    fn a_random_npc_walks_its_own_square_and_never_enters_the_combat_leaf() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            // A civilian carries no weapon, which is precisely what used to strand it.
+            s.has_usable_weapon = false;
+            s.civilian = Some(CivilianBehaviour::Wanders { spread: 4 });
+        });
+        world.next_draw = 55;
+        let mut side = AiSide::new(8);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.civilian_draws,
+            vec![(1, 4)],
+            "it must draw with its own spread, through the civilian draw"
+        );
+        assert!(
+            world.draws.is_empty(),
+            "a civilian must not use the patrol pass-field draw"
+        );
+        assert_eq!(world.walked_to, vec![(1, 55)]);
+        assert!(tick.done);
+
+        // And it never touched the combat machine: no leaf was left parked in `WeaponSearch`.
+        assert_ne!(side.state_of(1), Some(State::WeaponSearch));
+    }
+
+    /// M9: `indifferent`/`fixednpc` hand the turn straight back -- `sub_59AA50` and `sub_59A9B0`
+    /// have no walk in them at all.
+    #[test]
+    fn an_indifferent_body_ends_its_turn_without_moving_or_drawing() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.has_usable_weapon = false;
+            s.civilian = Some(CivilianBehaviour::Still);
+        });
+        let mut side = AiSide::new(8);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, None, "it does nothing at all");
+        assert!(tick.done, "and its turn is over immediately");
+        assert!(world.civilian_draws.is_empty());
+        assert!(world.walked_to.is_empty());
+        // A body reporting a full fraction is what keeps the progress bar honest.
+        assert_eq!(tick.fraction, 1.0);
     }
 
     /// A patrolling body that SEES somebody attacks instead of patrolling.
