@@ -201,11 +201,18 @@ impl SidePlayer for ComputerPlayer {
         }
         self.progress = ticked.fraction;
         if ticked.exhausted {
+            // M8.3: name the bodies that never finished. The budget's own message used to say "this
+            // is a bug" without saying whose, which cost a live run's worth of guessing.
+            let holding = self.ai.still_holding();
             eprintln!(
-                "kdr ai: side {} hit the {}-frame budget and gave up the turn -- \
-                 ai_turn::MAX_FRAMES_PER_TURN, this is a bug, not a rule",
+                "kdr ai: side {} hit the frame budget and gave up the turn -- this is a bug, not a \
+                 rule. {} bodies still holding: {:?}",
                 self.side,
-                super::ai_turn::MAX_FRAMES_PER_TURN
+                ticked.holding,
+                holding
+                    .iter()
+                    .map(|(body, state)| format!("#{body}:{state:?}"))
+                    .collect::<Vec<_>>(),
             );
         }
         *flag = ticked.done;

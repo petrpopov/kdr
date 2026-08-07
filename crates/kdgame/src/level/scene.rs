@@ -407,6 +407,11 @@ pub struct GameScene {
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
     active_rotation: Option<ActiveRotation>,
+    /// M8.3 debug seam (`-autoturn`): end the player's turn as soon as the ring hands it over.
+    ///
+    /// Off by default and never set by gameplay -- see
+    /// [`crate::core::cli::LaunchOptions::autoturn`] for why it exists.
+    autoturn: bool,
     /// M5.5c: which [`Self::population_placements`] index just stopped walking (arrived, or the
     /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
     /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
@@ -1026,6 +1031,10 @@ pub struct DebugOptions {
     /// and why it is not an invented state. Applied post-construction, the same way
     /// `pose`/`entry`/`possess_any` are.
     pub sandbox: bool,
+    /// `-autoturn` -- M8.3: hand the player's turn straight back to the ring every time it arrives,
+    /// so a run with nobody at the keyboard shows the AI sides playing theirs. See
+    /// [`crate::core::cli::LaunchOptions::autoturn`].
+    pub autoturn: bool,
 }
 
 impl DebugOptions {
@@ -1043,6 +1052,7 @@ impl DebugOptions {
             possess_any: options.possess_any,
             give: options.give.clone(),
             sandbox: options.sandbox,
+            autoturn: options.autoturn,
         }
     }
 }
@@ -1501,6 +1511,7 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
             active_rotation: None,
+            autoturn: false,
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
@@ -1783,6 +1794,13 @@ impl GameScene {
             eprintln!(
                 "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
                  spent and the turn stays with the player"
+            );
+        }
+        if options.autoturn {
+            scene.autoturn = true;
+            eprintln!(
+                "kdr level {level_name}: -autoturn: the player's turn is handed straight back to \
+                 the ring, so the AI sides play on their own"
             );
         }
         if let Some(phase) = options.phase {
@@ -3542,6 +3560,15 @@ impl GameScene {
     /// original's `game_new_*_turn` script call, and this port has no script VM to send it to, so it
     /// is logged and dropped.
     fn pump_turn_ring(&mut self) {
+        // M8.3 (`-autoturn`): hand the player's turn straight back, exactly as pressing `N` would.
+        //
+        // Asked EVERY frame rather than on the `Started` event, because the very first player turn
+        // begins during level load -- before `load_debug` has had a chance to set the flag -- and a
+        // run started that way would sit on the player's turn forever. Debug seam only; see
+        // `Self::autoturn`.
+        if self.autoturn && self.current_turn_side() == Some(turn::Side::Player) {
+            self.turn_ring.end_turn_current();
+        }
         self.refresh_combat_mode();
         // The ring is lifted out of the scene for the duration of the frame because a computer
         // side thinks WITH the scene: `SidePlayer::tick` takes `&mut dyn AiWorld`, and `GameScene`

@@ -201,6 +201,12 @@ pub struct SideTick {
     pub acted: Option<Act>,
     /// The turn was ended by [`MAX_FRAMES_PER_TURN`] rather than by the bodies playing out.
     pub exhausted: bool,
+    /// M8.3: how many bodies were still holding the turn at the END of this frame.
+    ///
+    /// Exists because the budget's own message says "this is a bug" without saying whose: a live
+    /// run stalled a side of 21 after eleven of them had walked, and nothing in the log named the
+    /// ones that never finished.
+    pub holding: usize,
     /// M7.6 diagnostics, counted over the bodies ticked THIS frame (a body that has already played
     /// out is not asked again). Exists because a live run showed a side of 21 firing twice, and
     /// nothing in the log said whether the other 19 saw nobody, could not shoot, or were broken.
@@ -253,6 +259,18 @@ impl AiSide {
         self.nodes.get(&body).map(|node| node.state())
     }
 
+    /// M8.3: the bodies still holding the turn, with the state each is parked in -- what the frame
+    /// budget's "this is a bug" line needs in order to name names.
+    #[must_use]
+    pub fn still_holding(&self) -> Vec<(usize, Option<State>)> {
+        self.nodes
+            .keys()
+            .copied()
+            .filter(|body| !self.spent.contains(body))
+            .map(|body| (body, self.state_of(body)))
+            .collect()
+    }
+
     #[must_use]
     pub fn spent_count(&self) -> usize {
         self.spent.len()
@@ -276,6 +294,7 @@ impl AiSide {
                 fraction: 0.0,
                 acted: None,
                 exhausted: false,
+                holding: 0,
                 census: Census::default(),
             };
         }
@@ -385,6 +404,7 @@ impl AiSide {
             fraction: fraction_total / bodies.len() as f32,
             acted,
             exhausted,
+            holding: bodies.len().saturating_sub(self.spent.len()),
             census,
         }
     }

@@ -77,6 +77,13 @@ pub struct LaunchOptions {
     /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
     /// have the mode flip under it the moment an enemy walks into view.
     pub sandbox: bool,
+    /// `-autoturn` -- M8.3: end the player's turn automatically the moment it begins, so a run
+    /// with no keyboard shows the AI sides playing theirs.
+    ///
+    /// Purely a DEBUG seam, like `-sandbox` and `-possess-any` next to it: the milestone's whole
+    /// visible result is that AI bodies now walk and turn on screen at normal speed, and there was
+    /// no way to watch that without holding `N` by hand.
+    pub autoturn: bool,
 }
 
 impl LaunchOptions {
@@ -108,6 +115,7 @@ impl LaunchOptions {
                 "-possess-any" => o.possess_any = true,
                 "-give" => o.give = take_value(&mut i),
                 "-sandbox" => o.sandbox = true,
+                "-autoturn" => o.autoturn = true,
                 _ => {}
             }
             i += 1;
@@ -211,6 +219,11 @@ mod tests {
         // `-sandbox` is off unless asked for, and asking for it does not disturb its neighbours.
         assert!(!parse(&["-level", "h_house"]).sandbox);
         assert!(parse(&["-sandbox"]).sandbox);
+        // ...and the same for `-autoturn`, including that the two are independent of each other.
+        assert!(!parse(&["-level", "h_house"]).autoturn);
+        assert!(parse(&["-autoturn"]).autoturn);
+        assert!(!parse(&["-autoturn"]).sandbox);
+        assert!(!parse(&["-sandbox"]).autoturn);
         assert!(parse(&["-sandbox", "-possess-any"]).possess_any);
         assert_eq!(
             parse(&["-sandbox", "-give", "mag31"]).give.as_deref(),
