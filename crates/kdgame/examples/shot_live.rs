@@ -44,13 +44,17 @@ fn main() {
         std::env::var("KDR_GAME_DIR")
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
-    let level = std::env::args().nth(1).unwrap_or_else(|| "h_house".to_owned());
+    let level = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "h_house".to_owned());
     let assets = Assets::new(base);
 
     let people = PeopleTables::load(&assets).expect("Scripts/Logic people tables");
     let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
     let sets = ItemSets::load(&assets).expect("Scripts/Logic/item_sets.txt");
-    let inv = unit_inv::load(&assets).expect("Scripts/pol/unit_inv.txt").inv;
+    let inv = unit_inv::load(&assets)
+        .expect("Scripts/pol/unit_inv.txt")
+        .inv;
 
     let grid_bytes = assets.grid_bytes(&level).expect("grid");
     let grid = Grid::parse(&level, &grid_bytes).expect("grid parse");
