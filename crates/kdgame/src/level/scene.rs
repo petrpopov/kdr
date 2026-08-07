@@ -6212,6 +6212,9 @@ fn load_population(
             // seven-action mechanism a person is, only joined through `species/vehicle.txt`
             // rather than through an `animations` column (`logic::people`'s module doc).
             Section::Vehicles => {
+                // M9.6: a vehicle's walking speed comes back out of here, measured off its own
+                // `Walk` clip -- see `resolve_vehicle_idle_pools`.
+                let mut vehicle_walk_speed = None;
                 if resolve_vehicle_body(
                     assets,
                     &units_shader,
@@ -6222,9 +6225,13 @@ fn load_population(
                     &mut clip_caches,
                     &mut rng,
                     &mut characters,
+                    &mut vehicle_walk_speed,
                     diagnostics,
                 ) {
                     tech_drawn += 1;
+                    if let Some(entry) = placements.get_mut(placement_index) {
+                        entry.walk_speed = vehicle_walk_speed;
+                    }
                 } else {
                     tech_skipped += 1;
                 }
@@ -6448,6 +6455,7 @@ fn resolve_vehicle_body(
     clip_caches: &mut ClipCaches,
     rng: &mut Lehmer,
     characters: &mut Vec<PlacedCharacterInstance>,
+    walk_speed_out: &mut Option<f32>,
     diagnostics: &mut BTreeSet<String>,
 ) -> bool {
     let Some(tech) = people.tech.get(&placed.person) else {
@@ -6495,6 +6503,20 @@ fn resolve_vehicle_body(
             "population: tech {:?} (record {}): item slot {slot:?} is not drawn -- a tech.txt body \
              has no prop path (no hold_type/hold_model columns exist for it)",
             tech.sys_name, placed.record
+        ));
+    }
+    // M9.6: the same root-motion measurement a person's `walk_speed` gets, off this vehicle's own
+    // `Walk` pool. `None` when the row's cell resolved nothing -- `armored_bus` and friends still
+    // have one, but a row whose `Walk` clip was never shipped simply cannot be routed, which is
+    // reported at the move site rather than guessed at here.
+    *walk_speed_out = idle_pools
+        .walk
+        .first()
+        .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED));
+    if walk_speed_out.is_none() {
+        diagnostics.insert(format!(
+            "population: vehicle {:?}: Walk cell resolved no clip -- this body has no measurable              speed and cannot be sent on a route",
+            tech.skin
         ));
     }
     characters.push(PlacedCharacterInstance {
@@ -6896,15 +6918,20 @@ fn resolve_vehicle_idle_pools(
         ));
         return None;
     }
-    // M5.5b/M5.5c: a `tech.txt`/`species/vehicle.txt` body has no `people.txt`-shaped movement
-    // snapshot at all (`PopulationPlacement::movement`'s own doc), so nothing ever reads a
-    // vehicle's own walk speed or sends one on a route -- left empty rather than resolving
-    // `vehicle.walk`/`vehicle.turn` (`VehicleAnim` DOES carry both columns, unlike the `walk_speed`
-    // comment below once implied, but wiring either through here would still need a movement
-    // system this port does not have for vehicles yet).
-    let walk: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    // M9.6: a vehicle's `Walk` and `Turn` cells are now resolved. They were deliberately left
+    // empty until M9 gave vehicles move points -- with none, nothing could ever route one. A live
+    // `r5` run then showed the next link missing: every drone reported "no measurable
+    // SimpleStand/Walk root-motion speed" and stood still, because its speed comes from THIS pool.
+    //
+    // The speed itself is root motion out of the clip, exactly as for a person (recon note
+    // `0x44E1C0`: `speed = |p1 - p0| / (endTime - startTime)`, no speed constant exists anywhere in
+    // the data) -- so a vehicle needs no new formula, only its own clip. `drone`'s `Walk` cell is
+    // `drone_move`; its `Turn` cell is `-`, which resolves to nothing, and that is authored, not a
+    // failure: a drone has no turning animation.
+    let walk = pool(Action::Walk, &vehicle.walk, caches, diagnostics);
+    let turn = pool(Action::Turn, &vehicle.turn, caches, diagnostics);
+    // A `vehicle.txt` row has no `Run` column at all -- there is no such cell to resolve.
     let run: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
-    let turn: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     Some(StancePools {
         stay,
         lazy,
@@ -8652,6 +8679,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let mut rng = Lehmer::new(1);
         let mut characters = Vec::new();
+        let mut walk_speed = None;
         let mut diagnostics = BTreeSet::new();
         let drawn = resolve_vehicle_body(
             &assets,
@@ -8663,6 +8691,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut clip_caches,
             &mut rng,
             &mut characters,
+            &mut walk_speed,
             &mut diagnostics,
         );
         assert!(drawn, "the body itself must still render: {diagnostics:?}");
@@ -8671,6 +8700,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             characters[0].held_kind, None,
             "a tech body has no prop path at all, armed or not"
         );
+        // M9.6: a vehicle's `Walk` cell is resolved and measured now. Before this it was
+        // deliberately left empty, and every drone of a live run reported "no measurable
+        // root-motion speed" and never moved.
+        assert!(
+            !characters[0].walk_clip_pool.is_empty(),
+            "the vehicle's own Walk cell must resolve: {diagnostics:?}"
+        );
+        let speed = walk_speed.expect("a measurable walking speed");
+        assert!(speed > 0.0, "root motion measured {speed}");
         assert!(
             diagnostics
                 .iter()
