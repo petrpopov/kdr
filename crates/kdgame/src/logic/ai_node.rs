@@ -45,7 +45,8 @@
 //! | | `Base` | the three-step sweep finished |
 //! | | itself | mid-sweep |
 //! | `thinkAttack` | `WeaponSearch` | the weapon stopped being usable |
-//! | | `Return2Base` | the target is gone, or the interrupt fired |
+//! | | `Return2Base` | the target is gone ("врагов нет - на базу") -- and NOTHING else |
+//! | | itself | an interrupt fired; the code decides the phase, not the state |
 //! | | itself | still turning onto the target -- the ONLY handler that re-dispatches |
 //! | `thinkReturn2Base` | `Base` | home reached, or no route left to walk |
 //! | | itself | still walking |
@@ -54,9 +55,14 @@
 //! | `thinkWeaponTake` | `Return2Base` | taken, lost, or no route |
 //! | | itself | still approaching |
 //!
-//! A separate INTERRUPT field (`+0x24`) is checked for the value `7` across most states and cleared
-//! with a log line. ⚠️ It is not the state field (`+0x28`) -- the shared `7` is a coincidence, and
-//! conflating them would fuse two different machines.
+//! A separate INTERRUPT field (`+0x24`) carries a CODE, not a flag, and `thinkAttack` switches on
+//! it: `7` ends the turn where the body stands, `4`/`5` retake the turn from the top, `1` puts the
+//! target in an ignore list and re-decides in the same frame. See
+//! [`crate::logic::activity::Interrupt`] and `tick_attack`'s own doc -- M8.1 read `sub_59CEB0` in
+//! full and corrected a revision that sent all three to `Return2Base`.
+//!
+//! ⚠️ It is not the state field (`+0x28`) -- the shared `7` is a coincidence, and conflating them
+//! would fuse two different machines.
 //!
 //! # What this module is, and is not
 //!
@@ -71,6 +77,8 @@
 //! writes the state field's own value `7` was not found in any of the six. So the dispatcher's
 //! SHAPE is recovered and this table's conditions are a faithful transcription of that reading --
 //! neither is disassembler-grade the way `hit_zone` or `attack::hits` are.
+
+use super::activity::{Interrupt, TurnPhase};
 
 /// The interrupt value the original checks its own interrupt field against.
 pub const INTERRUPT_VALUE: i32 = 7;
@@ -124,20 +132,6 @@ impl State {
     }
 }
 
-/// The node's own progress phase.
-///
-/// ⚠️ The original has at least three values here (`1`, `2` while walking, `3` when a handler is
-/// stuck); this port carries two, because only `3` changes what the dispatcher does. The name says
-/// what the handler MEANT -- "run me again" -- but the effect at the exit check is the opposite:
-/// `Retry` is exactly what makes the node report its turn played out for this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Phase {
-    #[default]
-    Idle,
-    /// The handler could not make progress and asks to be run again -- see this enum's own warning.
-    Retry,
-}
-
 /// Everything a handler asks about the world this frame.
 ///
 /// ⚠️ `can_act` covers TWO different questions in the original -- the handlers' own "am I able to
@@ -156,7 +150,10 @@ pub struct Inputs {
     pub target_found: bool,
     pub remembered_enemy_position: bool,
     pub aimed_at_target: bool,
-    pub interrupted: bool,
+    /// M8.1: the node's interrupt field (`+0x24`), now carrying the original's own CODES rather
+    /// than a yes/no. `thinkAttack` switches on it and treats the values differently -- see
+    /// [`LeafNode::tick_attack`].
+    pub interrupt: Interrupt,
     pub at_home: bool,
     pub route_available: bool,
     pub weapon_site_known: bool,
@@ -180,7 +177,7 @@ pub struct Ticked {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeafNode {
     state: State,
-    phase: Phase,
+    phase: TurnPhase,
     retries: u32,
     look_step: u32,
 }
@@ -197,7 +194,7 @@ impl LeafNode {
     pub fn new() -> Self {
         Self {
             state: State::Base,
-            phase: Phase::Idle,
+            phase: TurnPhase::Clear,
             retries: 0,
             look_step: 0,
         }
@@ -209,7 +206,7 @@ impl LeafNode {
     }
 
     #[must_use]
-    pub fn phase(&self) -> Phase {
+    pub fn phase(&self) -> TurnPhase {
         self.phase
     }
 
@@ -262,7 +259,7 @@ impl LeafNode {
             false
         } else {
             self.retries += 1;
-            self.phase = Phase::Retry;
+            self.phase = TurnPhase::Spent;
             false
         }
     }
@@ -273,7 +270,7 @@ impl LeafNode {
             false
         } else if self.look_step >= LOOK_STEPS {
             self.enter(State::Base);
-            self.phase = Phase::Retry;
+            self.phase = TurnPhase::Spent;
             false
         } else {
             self.look_step += 1;
@@ -281,25 +278,57 @@ impl LeafNode {
         }
     }
 
+    /// `thinkAttack` -- rewritten for M8.1 against the body of `sub_59CEB0`, read in full.
+    ///
+    /// ⚠️ **This corrects the previous revision, which sent every interrupt to `Return2Base`.** The
+    /// engine's own `switch` over the interrupt field does three DIFFERENT things, and none of them
+    /// is a state change:
+    ///
+    /// | code | printed line | what it does |
+    /// |---|---|---|
+    /// | `7` | "закончились мувпоинты" | clears the code, `phase = 3`. **State stays `Attack`.** |
+    /// | `4`/`5` | "сработала реакция или увидел нового врага" | clears the code AND the ignore list, `phase = 1` -- the turn is retaken from the top |
+    /// | `1` | "нет линии огня - добавляем врага в список игнорирования" | puts the target in the ignore list and re-decides; the only branch that returns non-zero |
+    ///
+    /// `Return2Base` is reached by ONE path only -- "врагов нет - на базу", i.e. no target at all.
     fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         if !inputs.has_usable_weapon {
             self.enter(State::WeaponSearch);
-            false
-        } else if !inputs.target_found {
+            return false;
+        }
+        if !inputs.target_found {
+            // "врагов нет - на базу".
             self.enter(State::Return2Base);
-            false
-        } else if inputs.interrupted {
-            // `Return2Base`, NOT `LookRound`. The recovered inner sub-switch sends sub-case `7` --
-            // which is what `interrupted` names -- to state 3, and only its sub-cases `4`/`5` to
-            // state 1. This port has no inputs for `4`/`5` at all, so that arm is simply absent
-            // rather than folded into this one.
-            self.enter(State::Return2Base);
-            false
-        } else if inputs.aimed_at_target {
-            self.state = State::Attack;
-            true
-        } else {
-            false
+            return false;
+        }
+        match inputs.interrupt {
+            Interrupt::OutOfMovePoints => {
+                // The turn is over where it stands; the node is still attacking next turn.
+                self.phase = TurnPhase::Spent;
+                false
+            }
+            Interrupt::Reaction | Interrupt::NewEnemy => {
+                // Retaken from the top. The ignore list would be cleared here too -- this port has
+                // no ignore list, which is why `NoLineOfFire` below cannot arise either.
+                self.phase = TurnPhase::Started;
+                false
+            }
+            Interrupt::NoLineOfFire => {
+                // ⚠️ UNREACHABLE IN THIS PORT and deliberately not simulated: the original's answer
+                // is "add the target to the ignore list and decide again in the same frame", and
+                // without that list a re-dispatch here would spin until `MAX_STEPS_PER_FRAME`. The
+                // arm reports the turn spent instead of inventing a loop, and says so.
+                self.phase = TurnPhase::Spent;
+                false
+            }
+            Interrupt::None => {
+                if inputs.aimed_at_target {
+                    self.state = State::Attack;
+                    true
+                } else {
+                    false
+                }
+            }
         }
     }
 
@@ -307,8 +336,8 @@ impl LeafNode {
         if inputs.at_home {
             self.enter(State::Base);
             false
-        } else if inputs.interrupted || !inputs.can_act {
-            self.phase = Phase::Retry;
+        } else if inputs.interrupt != Interrupt::None || !inputs.can_act {
+            self.phase = TurnPhase::Spent;
             false
         } else if !inputs.route_available {
             self.enter(State::Base);
@@ -322,13 +351,13 @@ impl LeafNode {
         if inputs.weapon_site_known && inputs.route_available {
             self.enter(State::WeaponTake);
             false
-        } else if inputs.interrupted || !inputs.can_act {
-            self.phase = Phase::Retry;
+        } else if inputs.interrupt != Interrupt::None || !inputs.can_act {
+            self.phase = TurnPhase::Spent;
             false
         } else if inputs.weapon_site_known {
             // The site is known but no route reaches it -- the recovered handler asks for a retry
             // here rather than idling, and an earlier revision of this port dropped that branch.
-            self.phase = Phase::Retry;
+            self.phase = TurnPhase::Spent;
             false
         } else {
             false
@@ -339,8 +368,8 @@ impl LeafNode {
         if inputs.weapon_taken {
             self.enter(State::Return2Base);
             false
-        } else if inputs.interrupted {
-            self.phase = Phase::Retry;
+        } else if inputs.interrupt != Interrupt::None {
+            self.phase = TurnPhase::Spent;
             false
         } else if !inputs.weapon_site_known || !inputs.route_available {
             self.enter(State::Return2Base);
@@ -396,8 +425,8 @@ impl LeafNode {
             }
         }
 
-        if self.phase == Phase::Retry || !inputs.can_act {
-            self.phase = Phase::Idle;
+        if self.phase.is_spent() || !inputs.can_act {
+            self.phase = TurnPhase::Clear;
             Ticked {
                 fraction: 1.0,
                 turn_spent: true,
@@ -582,7 +611,7 @@ mod tests {
             i.in_combat = true;
             i.weapon_site_known = false;
             i.can_act = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node9.set_state(State::WeaponSearch);
         let r9 = node9.tick(&ins9);
@@ -597,7 +626,7 @@ mod tests {
             i.weapon_taken = false;
             i.weapon_site_known = true;
             i.route_available = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node10.set_state(State::WeaponTake);
         let r10 = node10.tick(&ins10);
@@ -733,22 +762,76 @@ mod tests {
         assert_eq!(node.state(), State::Return2Base);
     }
 
+    /// M8.1 replaced this test's claim outright, having read `sub_59CEB0` to the end.
+    ///
+    /// An interrupt in `thinkAttack` changes the PHASE and never the state. Two earlier readings
+    /// are both refuted below by name: `LookRound` (M7's first guess) and `Return2Base` (M7's
+    /// review, which read the note but not the body).
     #[test]
-    fn attack_interrupted_returns_to_base_not_to_look_round() {
+    fn out_of_move_points_ends_the_turn_and_leaves_the_node_attacking() {
         let mut node = LeafNode::new();
         node.set_state(State::Attack);
         let ins = inputs(|i| {
             i.in_combat = true;
+            i.can_act = true;
             i.has_usable_weapon = true;
             i.target_found = true;
             i.aimed_at_target = false;
-            i.interrupted = true;
+            i.interrupt = Interrupt::OutOfMovePoints;
+        });
+        let ticked = node.tick(&ins);
+
+        // Code `7`: "закончились мувпоинты" -- the turn is spent...
+        assert!(ticked.turn_spent);
+        assert_eq!(ticked.fraction, 1.0);
+        // ...and the body is still attacking, ready to carry on next turn.
+        assert_eq!(node.state(), State::Attack);
+        // Both rejected readings, each named so a regression to either one fails here.
+        assert_ne!(node.state(), State::Return2Base);
+        assert_ne!(node.state(), State::LookRound);
+    }
+
+    /// Codes `4`/`5` retake the turn from the top: phase back to `Started`, state untouched.
+    #[test]
+    fn a_reaction_retakes_the_turn_rather_than_ending_it() {
+        for code in [Interrupt::Reaction, Interrupt::NewEnemy] {
+            let mut node = LeafNode::new();
+            node.set_state(State::Attack);
+            let ins = inputs(|i| {
+                i.in_combat = true;
+                i.can_act = true;
+                i.has_usable_weapon = true;
+                i.target_found = true;
+                i.aimed_at_target = false;
+                i.interrupt = code;
+            });
+            let ticked = node.tick(&ins);
+
+            assert_eq!(
+                node.state(),
+                State::Attack,
+                "{code:?} must not move the state"
+            );
+            // `Started` is NOT a spent phase, so the node keeps the turn -- the opposite of code 7.
+            assert!(!ticked.turn_spent, "{code:?} must not end the turn");
+            assert_eq!(ticked.fraction, 0.0);
+        }
+    }
+
+    /// The one path to `Return2Base`: no target at all ("врагов нет - на базу").
+    #[test]
+    fn only_a_missing_target_sends_attack_home() {
+        let mut node = LeafNode::new();
+        node.set_state(State::Attack);
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.interrupt = Interrupt::None;
         });
         node.tick(&ins);
         assert_eq!(node.state(), State::Return2Base);
-        // The rejected reading: an earlier revision sent the interrupt to `LookRound`, which is
-        // where the sub-cases this port has no inputs for go.
-        assert_ne!(node.state(), State::LookRound);
     }
 
     #[test]
@@ -785,7 +868,7 @@ mod tests {
             i.in_combat = true;
             i.at_home = false;
             i.can_act = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
             i.route_available = true;
         });
         node.tick(&ins);
@@ -800,7 +883,7 @@ mod tests {
             i.in_combat = true;
             i.at_home = false;
             i.can_act = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
             i.route_available = false;
         });
         node.tick(&ins);
@@ -828,7 +911,7 @@ mod tests {
             i.in_combat = true;
             i.weapon_site_known = false;
             i.can_act = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node.tick(&ins);
         assert_eq!(node.state(), State::WeaponSearch);
@@ -855,7 +938,7 @@ mod tests {
             i.weapon_taken = false;
             i.weapon_site_known = true;
             i.route_available = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node.tick(&ins);
         assert_eq!(node.state(), State::WeaponTake);
@@ -870,7 +953,7 @@ mod tests {
             i.weapon_taken = false;
             i.weapon_site_known = false;
             i.route_available = true;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node.tick(&ins);
         assert_eq!(node.state(), State::Return2Base);
@@ -882,7 +965,7 @@ mod tests {
             i.weapon_taken = false;
             i.weapon_site_known = true;
             i.route_available = false;
-            i.interrupted = false;
+            i.interrupt = Interrupt::None;
         });
         node2.tick(&ins2);
         assert_eq!(node2.state(), State::Return2Base);
@@ -1019,12 +1102,12 @@ mod tests {
             i.in_combat = true;
             i.weapon_site_known = false;
             i.can_act = true;
-            i.interrupted = true;
+            i.interrupt = Interrupt::OutOfMovePoints;
         });
         let result = node.tick(&ins_retry);
         assert_eq!(result.fraction, 1.0);
         assert!(result.turn_spent);
-        assert_eq!(node.phase(), Phase::Idle);
+        assert_eq!(node.phase(), TurnPhase::Clear);
     }
 
     #[test]
@@ -1039,7 +1122,7 @@ mod tests {
         let result = node.tick(&ins);
         assert_eq!(result.fraction, 1.0);
         assert!(result.turn_spent);
-        assert_eq!(node.phase(), Phase::Idle);
+        assert_eq!(node.phase(), TurnPhase::Clear);
     }
 
     #[test]

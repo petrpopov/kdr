@@ -40,6 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::activity::Interrupt;
 use super::ai_node::{Inputs, LeafNode, State};
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
@@ -451,9 +452,18 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // better than pretending the memory exists.
         remembered_enemy_position: false,
         aimed_at_target: sensed.aimed_at_target,
-        // The interrupt field (`+0x24`) has no writer in this port: nothing raises the original's
-        // reaction events yet.
-        interrupted: false,
+        // M8.1: the interrupt field (`+0x24`) carries the original's codes now, and exactly ONE of
+        // them has a real writer here. "Закончились мувпоинты" is code `7`, and a body out of move
+        // points is precisely what `can_act == false` means, so that is fed through rather than
+        // left as a permanent `None`.
+        //
+        // The other codes stay unreachable and say why: `4`/`5` need the reaction subsystem
+        // (`ReactionDrv`), `1` needs the per-turn ignore list, and neither exists in this port.
+        interrupt: if sensed.can_act {
+            Interrupt::None
+        } else {
+            Interrupt::OutOfMovePoints
+        },
         at_home: sensed.at_home,
         route_available: sensed.route_to_target,
         // There are no dropped weapons to look for: `death::corpse_fate` drops loot, but no body
