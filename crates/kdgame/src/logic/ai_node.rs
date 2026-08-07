@@ -159,6 +159,18 @@ pub struct Inputs {
     pub weapon_site_known: bool,
     pub weapon_taken: bool,
     pub sub_machine_finished: bool,
+    /// M9: this leaf is a `PatrolEnemyNode` rather than a `FixedEnemyNode`.
+    ///
+    /// The two are different classes with different dispatchers, and the difference that shows on
+    /// screen is that **`PatrolEnemyNode` has no look-round state at all**: `sub_59F910` dispatches
+    /// `0` thinkPatrol, `1` thinkAttack, `2` thinkWeaponSearch, `3` thinkThingTake,
+    /// `4` thinkWeaponTake, `5` thinkCure, `6` thinkPursuit -- no `thinkLookRound`, and its state
+    /// `0` walks every turn instead of standing still counting to three. Only `FixedEnemyNode`
+    /// (`sub_59CCE0`) and `AssaultEnemyNode` sweep.
+    ///
+    /// Until the port has real per-behaviour node types this one flag stands in for the class,
+    /// which is enough to stop a patrolling body from idling two turns in three.
+    pub patrols: bool,
 }
 
 /// What one frame of the node produced.
@@ -180,6 +192,7 @@ pub struct LeafNode {
     phase: TurnPhase,
     retries: u32,
     look_step: u32,
+    patrol_target: Option<usize>,
 }
 
 impl Default for LeafNode {
@@ -197,6 +210,12 @@ impl LeafNode {
             phase: TurnPhase::Clear,
             retries: 0,
             look_step: 0,
+            // `sub_59F2A0`, the `PatrolEnemyNode` constructor, zeroes `+80/+84` -- the patrol point
+            // starts as the cell `(0, 0)`, NOT as the body's own position. Behaviourally that is
+            // "a point the body is not standing on and almost certainly cannot reach", which is
+            // this `None`: the first pass resets it to where the body stands, and the draw happens
+            // on the pass after that.
+            patrol_target: None,
         }
     }
 
@@ -218,6 +237,20 @@ impl LeafNode {
     #[must_use]
     pub fn look_step(&self) -> u32 {
         self.look_step
+    }
+
+    /// The patrol point this node is walking to -- the original's `+80/+84`, which **survives
+    /// across turns**: a body walks to the same point for as many turns as it takes and only draws
+    /// a new one once it arrives (recon note `0x5A13D0`).
+    #[must_use]
+    pub fn patrol_target(&self) -> Option<usize> {
+        self.patrol_target
+    }
+
+    /// Store the patrol point. `None` is the original's "the route came back empty, put the point
+    /// back where the body stands" -- the next pass then draws a fresh one.
+    pub fn set_patrol_target(&mut self, target: Option<usize>) {
+        self.patrol_target = target;
     }
 
     /// Place the node in a given state, resetting the counters the entry rules reset. For tests and
@@ -254,12 +287,27 @@ impl LeafNode {
         } else if inputs.remembered_enemy_position {
             self.enter(State::PursueLastSeen);
             false
-        } else if self.retries >= RETRY_LIMIT {
-            self.enter(State::LookRound);
+        } else if inputs.patrols {
+            // `PatrolEnemyNode`'s state `0` is `thinkPatrol`, which WALKS. It has no look-round
+            // state to fall into and no idle counter -- see [`Inputs::patrols`]. The caller drives
+            // the walk itself (`AiSide::patrol_step`), so the node just holds the turn open for it.
+            self.phase = TurnPhase::Working;
             false
         } else {
+            // `if ( (int)++*(_DWORD *)(this + 56) >= 3 )` -- the original increments FIRST and
+            // compares the NEW value, so a body stands still for exactly TWO turns and sweeps on
+            // the THIRD. Comparing before the increment (which this did until the recon note on
+            // `0x59D950` read the branch) cost one extra idle turn per sweep.
             self.retries += 1;
-            self.phase = TurnPhase::Spent;
+            if self.retries >= RETRY_LIMIT {
+                // "пора оборачиваться": `+12 = 2`, `+40 = 1`, `+56 = 0` -- the turn goes ON, the
+                // sweep's first leg is queued as an activity. `enter` clears the counter.
+                self.enter(State::LookRound);
+                self.phase = TurnPhase::Working;
+            } else {
+                // "еще не время обернуться": `+12 = 3` and nothing else. The body does NOTHING.
+                self.phase = TurnPhase::Spent;
+            }
             false
         }
     }
@@ -681,10 +729,83 @@ mod tests {
             i.target_found = false;
             i.remembered_enemy_position = false;
         });
-        for _ in 0..=RETRY_LIMIT {
+        for _ in 0..RETRY_LIMIT {
             node.tick(&ins);
         }
         assert_eq!(node.state(), State::LookRound);
+    }
+
+    /// M9: a patrolling leaf never sweeps -- `PatrolEnemyNode`'s dispatcher (`sub_59F910`) has no
+    /// `thinkLookRound` at all, so the idle counter that belongs to `FixedEnemyNode` must not run
+    /// for it. Held against the fixed body right beside it, which DOES sweep on the same inputs.
+    #[test]
+    fn a_patrolling_leaf_never_falls_into_the_look_round_sweep() {
+        let make = |patrols: bool| {
+            inputs(|i| {
+                i.in_combat = true;
+                i.has_usable_weapon = true;
+                i.target_found = false;
+                i.remembered_enemy_position = false;
+                i.can_act = true;
+                i.patrols = patrols;
+            })
+        };
+
+        let mut patrol = LeafNode::new();
+        let patrolling = make(true);
+        for _ in 0..3 * RETRY_LIMIT {
+            patrol.tick(&patrolling);
+            assert_eq!(
+                patrol.state(),
+                State::Base,
+                "a patrol leaf left thinkPatrol"
+            );
+        }
+        assert_eq!(patrol.retries(), 0, "the idle counter must not run at all");
+
+        let mut fixed = LeafNode::new();
+        let standing = make(false);
+        for _ in 0..RETRY_LIMIT {
+            fixed.tick(&standing);
+        }
+        assert_eq!(
+            fixed.state(),
+            State::LookRound,
+            "the fixed leaf still sweeps -- otherwise this test proves nothing"
+        );
+    }
+
+    /// The exact turn the sweep starts on -- `sub_59D950`'s `++counter >= 3`, which the port used
+    /// to read as `counter >= 3` and so idled one turn too many.
+    ///
+    /// Kills the mutant both ways: the first two ticks MUST leave the body in `Base` having spent
+    /// its turn on nothing, and the third MUST be the sweep, with the turn still going.
+    #[test]
+    fn the_body_idles_exactly_two_turns_and_sweeps_on_the_third() {
+        let mut node = LeafNode::new();
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.remembered_enemy_position = false;
+            // Without this the exit check declares every turn spent regardless of the phase, and
+            // the sweep turn would be indistinguishable from the two idle ones.
+            i.can_act = true;
+        });
+
+        for turn in 1..=2 {
+            let ticked = node.tick(&ins);
+            assert_eq!(node.state(), State::Base, "idle turn {turn} left Base");
+            assert!(ticked.turn_spent, "idle turn {turn} did not end the turn");
+            assert_eq!(node.retries(), turn, "idle turn {turn} miscounted");
+        }
+
+        let ticked = node.tick(&ins);
+        assert_eq!(node.state(), State::LookRound);
+        // "пора оборачиваться" sets `+12 = 2`: the turn CONTINUES into the sweep, it is not spent.
+        assert!(!ticked.turn_spent);
+        // `+56 = 0` -- the counter is cleared as the sweep is entered.
+        assert_eq!(node.retries(), 0);
     }
 
     #[test]
@@ -1057,8 +1178,8 @@ mod tests {
         assert_eq!(node.retries(), 1);
         node.tick(&ins);
         assert_eq!(node.retries(), 2);
-        node.tick(&ins);
-        assert_eq!(node.retries(), 3);
+        // The third tick is the sweep itself (`++counter >= 3`), not a third idle turn: the
+        // counter never reaches `RETRY_LIMIT` as a stored value, it is cleared on the way in.
         node.tick(&ins);
         assert_eq!(node.state(), State::LookRound);
         assert_eq!(node.retries(), 0);

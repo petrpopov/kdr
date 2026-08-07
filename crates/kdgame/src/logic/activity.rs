@@ -90,8 +90,10 @@ pub const ALERT_RADIUS_FIXED: f32 = 34.0;
 /// The same alert range for `PatrolEnemyNode`.
 ///
 /// **Bytes:** VA `0x697C30` = `00 00 b0 41` = `22.0`. ⚠️ M7.7 read this as "how far a patrolling
-/// body looks for its next patrol point" and the port's `ai_patrol_route` still stands on that
-/// reading -- see `crate::level::scene`'s `PATROL_RADIUS`. It is the alert range.
+/// body looks for its next patrol point" and built the port's patrol on it. It is the alert range.
+/// M9 read `thinkPatrol`'s tail and removed the borrowed number: the patrol point is a uniformly
+/// random cell of the body's move-point-bounded pass field, and no radius takes part
+/// (`crate::logic::ai_turn::AiSide::patrol_step`).
 pub const ALERT_RADIUS_PATROL: f32 = 22.0;
 
 /// The flag word `thinkBase`/`thinkAttack`/`thinkPatrol` pass to `sub_5AD870` for an ordinary walk.

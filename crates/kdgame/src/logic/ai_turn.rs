@@ -186,9 +186,29 @@ pub trait AiWorld {
     fn approach(&mut self, body: usize, target: usize) -> bool;
     /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
     fn flee(&mut self, body: usize, from: usize) -> bool;
-    /// M7.7: start walking to a patrol point near this body -- `thinkPatrol` (`sub_5A13D0`, state
-    /// `0` of `PatrolEnemyNode`). `false` when nowhere in range can be reached.
-    fn wander(&mut self, body: usize) -> bool;
+    /// Which hex `body` stands on, so the node can tell "дошел до заданной точки" from "идем в
+    /// заданную точку". `None` for a body that is not on the grid at all.
+    fn body_hex(&self, body: usize) -> Option<usize>;
+
+    /// M9: `thinkPatrol`'s "дошел до заданной точки - выбирает новую" -- draw the NEXT patrol
+    /// point.
+    ///
+    /// The original (`sub_5A13D0`, read in full -- recon note `0x5A13D0`) builds the body's pass
+    /// field through `sub_55C270` (a `PassFieldCalcer` handed to the `Drv` chain, which carries
+    /// `MPLimitDrv`, so the set is bounded by the body's MOVE POINTS) and then picks a
+    /// **uniformly random** element with `sub_5B54A0` -> `sub_510C20`. No comparator and no radius
+    /// take part: `HexComparator` belongs to `thinkAttack`, and the `22.0` this port used to
+    /// filter by is the group's ALERT range (`sub_596A40`), which has nothing to do with patrol.
+    ///
+    /// `None` is "мне некуда ходить!!!" -- the empty candidate set, on which the original ends the
+    /// turn where the body stands.
+    fn patrol_draw(&mut self, body: usize) -> Option<usize>;
+
+    /// M9: `thinkPatrol`'s "идем в заданную точку" -- route to the stored point and queue the walk.
+    ///
+    /// `false` is the original's empty-route case, on which it resets the stored point to where the
+    /// body stands rather than ending the turn.
+    fn patrol_walk(&mut self, body: usize, target: usize) -> bool;
     /// M8.3: turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
     /// in place of a shot when the angle test fails. `false` when no turn can be started.
     fn turn_toward(&mut self, body: usize, target: usize) -> bool;
@@ -425,6 +445,58 @@ impl AiSide {
         }
     }
 
+    /// M9: one pass of `thinkPatrol`'s patrol half (`sub_5A13D0`'s tail, read in full).
+    ///
+    /// The engine's order, which this follows literally:
+    ///
+    /// ```text
+    /// if (позиция == заданная точка) {            // "дошел до заданной точки - выбирает новую"
+    ///     набор = pass field тела                  // bounded by move points -- MPLimitDrv
+    ///     if (набор пуст) -> "мне некуда ходить!!!", +12 = 3, ход окончен НА МЕСТЕ
+    ///     заданная точка = РАВНОМЕРНО СЛУЧАЙНЫЙ элемент набора
+    /// }
+    /// // "идем в заданную точку" -- falls through, so the freshly drawn point is walked to
+    /// // in the SAME pass
+    /// маршрут = путь к заданной точке
+    /// if (маршрут пуст) заданная точка = позиция   // unreachable: put it back, do NOT end the turn
+    /// else queue MoveActivity
+    /// ```
+    ///
+    /// The point lives in the node across turns, which is the difference that matters: before M9
+    /// this port drew a fresh random point EVERY turn, so bodies wandered the map at random instead
+    /// of walking to one place and then choosing again.
+    ///
+    /// Returns whether a walk was actually queued.
+    fn patrol_step(&mut self, body: usize, world: &mut dyn AiWorld) -> bool {
+        let stored = self
+            .nodes
+            .get(&body)
+            .and_then(super::ai_node::LeafNode::patrol_target);
+        let here = world.body_hex(body);
+
+        // `None` covers both the constructor's zeroed point and the reset below; either way the
+        // body is not standing on a point it is walking to, so it draws.
+        let target = match stored {
+            Some(point) if Some(point) != here => point,
+            // Arrived, or nothing stored yet: draw. `None` back is "мне некуда ходить!!!" -- the
+            // turn ends where the body stands, and the stored point is left alone.
+            _ => {
+                let Some(drawn) = world.patrol_draw(body) else {
+                    return false;
+                };
+                drawn
+            }
+        };
+
+        let walked = world.patrol_walk(body, target);
+        if let Some(node) = self.nodes.get_mut(&body) {
+            // An empty route clears the point: the original writes the body's own position into
+            // `+80/+84`, which is exactly "arrived", so the next pass draws again.
+            node.set_patrol_target(walked.then_some(target));
+        }
+        walked
+    }
+
     /// The body of the state the node is in -- this port's own minimum, see the module doc.
     fn act(
         &mut self,
@@ -471,9 +543,9 @@ impl AiSide {
             // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
             // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
             State::Base if sensed.patrols && sensed.target.is_none() => {
-                // Either way this body's turn is over: it either walked its leg or has nowhere to
-                // walk to, and asking it again every frame would hold the side's turn open.
-                let walked = world.wander(body);
+                let walked = self.patrol_step(body, world);
+                // Either way this body's turn is over: it either walked toward its point or has
+                // nowhere to walk to, and asking it again every frame would hold the turn open.
                 self.spent.insert(body);
                 return walked.then_some(Act::Patrol { body });
             }
@@ -550,6 +622,8 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // The sub-machine of state `7` does not exist here, so it is always "finished" -- which is
         // what makes that state fall straight through instead of parking there forever.
         sub_machine_finished: true,
+        // M9: which leaf class this body would be -- a patrolling one has no look-round state.
+        patrols: sensed.patrols,
     }
 }
 
@@ -578,7 +652,19 @@ mod tests {
         turned: Vec<(usize, usize)>,
         swept: Vec<(usize, u32)>,
         refuse_sweep: BTreeSet<usize>,
+        /// M9 patrol: where each body stands, so "arrived at the stored point" can be staged.
+        stands_on: BTreeMap<usize, usize>,
+        /// The hex [`AiWorld::patrol_draw`] hands out next.
+        next_draw: usize,
+        /// Points [`AiWorld::patrol_walk`] refuses to route to -- the empty-route case.
+        unreachable: BTreeSet<usize>,
+        /// Which bodies drew a point, and which points were actually walked to.
+        draws: Vec<usize>,
+        walked_to: Vec<(usize, usize)>,
     }
+
+    /// The hex a fake body stands on unless a test says otherwise.
+    const HOME_HEX: usize = 100;
 
     impl FakeWorld {
         fn armed_and_aimed(bodies: &[usize], target: usize) -> Self {
@@ -653,11 +739,25 @@ mod tests {
             self.swept.push((body, leg));
             true
         }
-        fn wander(&mut self, body: usize) -> bool {
+        fn body_hex(&self, body: usize) -> Option<usize> {
+            Some(self.stands_on.get(&body).copied().unwrap_or(HOME_HEX))
+        }
+
+        fn patrol_draw(&mut self, body: usize) -> Option<usize> {
             if self.refuse_wander.contains(&body) {
+                // "мне некуда ходить!!!" -- the empty candidate set.
+                return None;
+            }
+            self.draws.push(body);
+            Some(self.next_draw)
+        }
+
+        fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
+            if self.unreachable.contains(&target) {
                 return false;
             }
             self.wandered.push(body);
+            self.walked_to.push((body, target));
             true
         }
     }
@@ -733,11 +833,11 @@ mod tests {
         let mut side = AiSide::new(2);
 
         // `thinkBase`'s retry counter runs over TURNS, not frames: each retry declares the turn
-        // played out ("еще не время обернуться"), so the body has to be handed three whole turns
-        // before it gives up and looks around.
-        // Three turns raise the counter to `RETRY_LIMIT`; the FOURTH is the one that reads it and
-        // leaves for the sweep.
-        for _ in 0..=crate::logic::ai_node::RETRY_LIMIT {
+        // played out ("еще не время обернуться"), so the body has to be handed whole turns before
+        // it gives up and looks around.
+        // M9: the original increments BEFORE comparing (`++counter >= 3`), so two turns are idle
+        // and the THIRD is the sweep -- `RETRY_LIMIT` turns in total, not `RETRY_LIMIT + 1`.
+        for _ in 0..crate::logic::ai_node::RETRY_LIMIT {
             side.tick(&mut world);
             side.begin_turn();
         }
@@ -1038,6 +1138,69 @@ mod tests {
         let fixed_tick = fixed_side.tick(&mut fixed);
         assert_eq!(fixed_tick.acted, None);
         assert!(fixed.wandered.is_empty(), "a fixed body does not patrol");
+    }
+
+    /// M9: **the patrol point survives across turns.** `thinkPatrol` keeps it in the node
+    /// (`+80/+84`) and only draws a new one once the body is standing on it -- which is the whole
+    /// difference between a body walking somewhere and a body wandering the map at random, the
+    /// symptom the live `r3` run showed.
+    #[test]
+    fn the_patrol_point_is_drawn_once_and_walked_to_until_the_body_arrives() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        world.next_draw = 42;
+        let mut side = AiSide::new(2);
+
+        // Turn one: nothing stored, so the body draws `42` and walks toward it.
+        side.tick(&mut world);
+        assert_eq!(world.draws, vec![1], "the first turn draws");
+        assert_eq!(world.walked_to, vec![(1, 42)]);
+
+        // Turns two and three: still short of `42`, so it must NOT draw again -- it walks to the
+        // SAME point. A fresh draw here is exactly the pre-M9 behaviour.
+        world.next_draw = 77;
+        for _ in 0..2 {
+            side.begin_turn();
+            side.tick(&mut world);
+        }
+        assert_eq!(world.draws, vec![1], "a body en route must not draw again");
+        assert_eq!(world.walked_to, vec![(1, 42), (1, 42), (1, 42)]);
+
+        // Arrived: standing on the stored point is what makes it draw the next one.
+        world.stands_on.insert(1, 42);
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(world.draws, vec![1, 1], "arriving draws a new point");
+        assert_eq!(world.walked_to.last(), Some(&(1, 77)));
+    }
+
+    /// M9: an unreachable point is put back rather than ending the patrol for good -- the
+    /// original's empty-route case writes the body's own position into `+80/+84`.
+    #[test]
+    fn an_unreachable_patrol_point_is_cleared_so_the_next_turn_draws_again() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        world.next_draw = 42;
+        world.unreachable.insert(42);
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, None, "no walk was queued");
+        assert!(tick.done, "the turn still ends");
+
+        // Nothing was stored, so the next turn draws afresh instead of retrying `42` forever.
+        world.next_draw = 77;
+        world.unreachable.clear();
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(world.draws, vec![1, 1]);
+        assert_eq!(world.walked_to, vec![(1, 77)]);
     }
 
     /// A patrolling body that SEES somebody attacks instead of patrolling.

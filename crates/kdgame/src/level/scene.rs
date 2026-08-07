@@ -4432,45 +4432,87 @@ impl GameScene {
         self.ai_route(body, target, true)
     }
 
-    /// M7.7: a leg of this body's patrol -- a route to some reachable hex within
-    /// [`PATROL_RADIUS`] of where it stands.
+    /// M9: draw this body's NEXT patrol point -- `thinkPatrol`'s "дошел до заданной точки -
+    /// выбирает новую" (`sub_5A13D0`, tail read in full, recon note `0x5A13D0`).
     ///
-    /// ⚠️ **Both the point AND the radius are this port's own** -- M8 corrected the second half of
-    /// that. `thinkPatrol` (`sub_5A13D0`) calls `sub_596A40(list, self, 0, &out, 22.0f)`, and
-    /// reading `sub_596A40` in full (recon note `0x5A13D0`) shows it walks the SIBLING NODES,
-    /// measures euclidean 3D distance and calls the neighbour's slot 9 when the radius reaches it:
-    /// the group's alert broadcast, "моя команда засекла врага!". `FixedEnemyNode` passes `34.0` to
-    /// the same call. It never chooses a destination.
+    /// **The candidate set is the body's own pass field, bounded by its MOVE POINTS**, and the pick
+    /// is uniformly random. The original builds the set with `sub_55C270`, which hands a
+    /// `PathUtilsDetail::PassFieldCalcer` to the entity's `Drv` chain -- and that chain carries
+    /// `MPLimitDrv` (RTTI `0x69804C`), which is where the bound comes from. It then calls
+    /// `sub_5B54A0`, whose whole body is `vec[sub_510C20(len)]`: a uniform integer draw, no
+    /// comparator. `HexComparator` and its four subclasses belong to `thinkAttack`, not here.
     ///
-    /// `SimpleCheckPoints`/`CircleCheckPoints` are not it either: those are built only by the
-    /// civilian node factory out of a `bus(<name>)` argument (recon note `0x59E110`). So where a
-    /// patrolling body's next point comes from remains unfound, and this draws a reachable hex in
-    /// range from the scene's own generator -- an honest stand-in, borrowing a number that means
-    /// something else.
+    /// ⚠️ **What this replaces, and why it was wrong twice over.** Until M9 this filtered the
+    /// candidates by [`PATROL_RADIUS`] and took the whole connected region (`reachable(u32::MAX)`).
+    /// The radius is the group's ALERT range (`sub_596A40`, `22.0` for `PatrolEnemyNode` and `34.0`
+    /// for `FixedEnemyNode`) and never chooses a destination; the unbounded region let a body pick
+    /// a point across the map. Bounding by [`crate::logic::movepoints::hex_budget`] is the same
+    /// number the player's own move-range outline is drawn from.
+    ///
+    /// `None` is "мне некуда ходить!!!" -- the empty set, on which the caller ends the turn.
     #[must_use]
-    fn ai_patrol_route(&mut self, body: usize) -> Option<Vec<usize>> {
-        let sealed = self.sealed_grid.as_ref()?;
-        let mover = self.population_placements.get(body)?;
-        let here = Vec3::from_array(mover.position);
-        let occupancy = self.occupancy_by_hex();
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
-        let in_range: Vec<usize> = field
-            .reachable(u32::MAX)
-            .filter(|&hex| hex != mover.hex)
-            .filter(|&hex| {
-                Vec3::from_array(sealed.hexes[hex].center).distance(here) <= PATROL_RADIUS
-            })
-            .collect();
-        if in_range.is_empty() {
+    fn ai_patrol_draw(&mut self, body: usize) -> Option<usize> {
+        let budget = self.body_budget_hexes(body);
+        if budget == 0 {
             return None;
         }
-        let pick = in_range[self.rng.next_below(in_range.len() as u32) as usize];
         let sealed = self.sealed_grid.as_ref()?;
-        let path = field.path_to(sealed, pick)?;
+        let mover = self.population_placements.get(body)?;
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let candidates: Vec<usize> = field
+            .reachable(budget)
+            .filter(|&hex| hex != mover.hex)
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        Some(candidates[self.rng.next_below(candidates.len() as u32) as usize])
+    }
+
+    /// M9: the route to a patrol point already drawn -- `thinkPatrol`'s "идем в заданную точку".
+    ///
+    /// `None` is the original's empty-route case (`sub_55C2E0` returning nothing), on which it puts
+    /// the stored point back where the body stands instead of ending the turn.
+    #[must_use]
+    fn ai_patrol_path(&mut self, body: usize, target: usize) -> Option<Vec<usize>> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mover = self.population_placements.get(body)?;
+        if mover.hex == target {
+            return None;
+        }
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let sealed = self.sealed_grid.as_ref()?;
+        let path = field.path_to(sealed, target)?;
         if path.is_empty() {
             return None;
         }
         Some(path)
+    }
+
+    /// The move-range budget IN HEXES of an arbitrary body -- [`Self::overlay_anchor_budget_hexes`]
+    /// for a body named by index rather than by whatever the overlay is anchored on.
+    ///
+    /// Out of combat the original's own short-circuit makes every reachable hex accessible
+    /// (`sub_530530`), which is why the combat test comes first here too.
+    #[must_use]
+    fn body_budget_hexes(&self, body: usize) -> u32 {
+        if !self.combat_mode {
+            return u32::MAX;
+        }
+        let Some(placement) = self.population_placements.get(body) else {
+            return 0;
+        };
+        let Some(movement) = placement.movement.as_ref() else {
+            // A body with no movement snapshot at all -- a vehicle, until M9's tech work lands.
+            return 0;
+        };
+        movepoints::hex_budget(
+            placement.current_mp.unwrap_or(0),
+            movement.mp_per_hex,
+            movement.overloaded,
+        )
     }
 
     /// M7.3: the mirror image -- the reachable hex that gets `body` FURTHEST from `from`, which is
@@ -5664,20 +5706,6 @@ const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::NEUTRAL_MOVE
     | hidden_movement::TECH_CREWED
     | hidden_movement::TECH_EMPTY;
-
-/// How far a patrolling body looks for its next patrol point.
-///
-/// ⚠️ **THE PORT'S OWN NUMBER, borrowed from an unrelated one.** `22.0` is real and read from the
-/// image (VA `0x697C30`, bytes `00 00 B0 41`), but M7.7 recorded what it MEANS wrongly, and this
-/// radius inherited the mistake. `thinkPatrol` (`sub_5A13D0`) passes it to `sub_596A40`, which --
-/// read in full for M8, recon note `0x5A13D0` -- walks the sibling nodes, measures the euclidean
-/// 3D distance to each and calls the neighbour's slot 9 when the radius reaches it. That is the
-/// group's ALERT RANGE ("моя команда засекла врага!"), and `FixedEnemyNode` passes `34.0`
-/// (`0x697C20`) to the same call. It has nothing to do with choosing a patrol point.
-///
-/// Where `PatrolEnemyNode` gets its patrol point is STILL NOT FOUND, so this stays as the port's
-/// own stand-in rather than being deleted -- but it must not be read as the engine's number.
-const PATROL_RADIUS: f32 = 22.0;
 
 /// M7.2: the `alignment.txt` faction a body of [`turn::Side::Player`] fights for.
 ///
@@ -6983,8 +7011,18 @@ impl AiWorld for GameScene {
         self.start_ai_move(body, &path)
     }
 
-    fn wander(&mut self, body: usize) -> bool {
-        let Some(path) = self.ai_patrol_route(body) else {
+    fn body_hex(&self, body: usize) -> Option<usize> {
+        self.population_placements
+            .get(body)
+            .map(|placement| placement.hex)
+    }
+
+    fn patrol_draw(&mut self, body: usize) -> Option<usize> {
+        self.ai_patrol_draw(body)
+    }
+
+    fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
+        let Some(path) = self.ai_patrol_path(body, target) else {
             return false;
         };
         self.start_ai_move(body, &path)

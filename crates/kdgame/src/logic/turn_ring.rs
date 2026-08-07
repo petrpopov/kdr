@@ -452,7 +452,13 @@ mod tests {
         fn flee(&mut self, _body: usize, _from: usize) -> bool {
             false
         }
-        fn wander(&mut self, _body: usize) -> bool {
+        fn body_hex(&self, _body: usize) -> Option<usize> {
+            None
+        }
+        fn patrol_draw(&mut self, _body: usize) -> Option<usize> {
+            None
+        }
+        fn patrol_walk(&mut self, _body: usize, _target: usize) -> bool {
             false
         }
     }
