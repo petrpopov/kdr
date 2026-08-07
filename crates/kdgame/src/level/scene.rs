@@ -35,7 +35,7 @@ use crate::logic::damage;
 use crate::logic::facing;
 use crate::logic::grid::Grid;
 use crate::logic::health;
-use crate::logic::hex::SealedGrid;
+use crate::logic::hex::{self, SealedGrid};
 use crate::logic::hidden_movement;
 use crate::logic::hold;
 use crate::logic::item_sets::ItemSets;
@@ -585,6 +585,16 @@ pub struct PopulationPlacement {
     /// whose `tech.txt` row has no weapon at all (`armored_vechicle`: zeroes across every damage,
     /// range and accuracy column).
     pub tech_weapon: Option<crate::logic::items::WeaponInfo>,
+    /// M10: how many rings of cells AROUND [`Self::hex`] this body also occupies —
+    /// [`crate::logic::people::TechSize::occupied_rings`] of its `tech.txt` row, and `0` for every
+    /// `people.txt` person (the human branch of the engine's own occupancy visitor never sets a
+    /// size, recon note `0x55D210`).
+    ///
+    /// Feeds [`crate::logic::hex::footprint`] wherever this port asks "which cells are taken":
+    /// [`GameScene::occupancy_by_hex`] and the spawner's own occupied set. Before M10 every body
+    /// took exactly one cell, which is how the `r4` live run ended up with two `large`
+    /// `armored_vechicle`s standing on adjacent hexes with their models interpenetrating.
+    pub footprint_rings: usize,
     /// M9: the hex this body was PLACED on, which never changes as it walks.
     ///
     /// A civilian's wander square is drawn around this, not around wherever it currently stands
@@ -2116,18 +2126,46 @@ impl GameScene {
             if placement.health.is_some_and(|health| health.is_dead()) {
                 continue;
             }
-            if let Some(slot) = occupancy.get_mut(placement.hex) {
+            for hex in Self::footprint_hexes(grid, placement) {
+                let Some(slot) = occupancy.get_mut(hex) else {
+                    continue;
+                };
                 // First writer wins on a hex two bodies somehow share (see
                 // `docs/bugs/2026-08-01-overlapping-characters.md`: the corpus invariant is
                 // "never happens" on shipped data, but this must not panic if it ever did) --
                 // either occupant still blocks the hex, which is the only property `compute`'s
-                // wave flood actually reads.
+                // wave flood actually reads. M10 made this case ordinary rather than exceptional:
+                // two large vehicles parked three cells apart genuinely share ring cells, and the
+                // engine's own `sub_55B580` resolves that the same way, by overwriting.
                 if slot.is_none() {
                     *slot = Some(index as u32);
                 }
             }
         }
         occupancy
+    }
+
+    /// M10: every grid cell `placement` occupies right now — its own hex plus
+    /// [`PopulationPlacement::footprint_rings`] rings around it
+    /// ([`crate::logic::hex::footprint`]), resolved to `grid` indices with off-grid cells dropped.
+    ///
+    /// One cell for a person and for a `tiny` vehicle, seven for a `small` one, nineteen for
+    /// `huge`/`large` — `sub_55B580`'s own shape. Kept as an associated function rather than a
+    /// method on [`PopulationPlacement`] because it needs the grid to turn `(x, y)` back into an
+    /// index, and a placement deliberately carries no grid reference.
+    fn footprint_hexes(grid: &Grid, placement: &PopulationPlacement) -> Vec<usize> {
+        let Some((x, y)) = grid.coords(placement.hex) else {
+            return Vec::new();
+        };
+        if placement.footprint_rings == 0 {
+            // The overwhelmingly common case (every person on every map): skip the allocation the
+            // general path needs and hand back the hex this placement already knows.
+            return vec![placement.hex];
+        }
+        hex::footprint(x, y, placement.footprint_rings)
+            .into_iter()
+            .filter_map(|(cx, cy)| grid.index(cx, cy))
+            .collect()
     }
 
     /// Every crossing-point hex on `grid` -- the grid-only half of [`AnchoredOverlay::joint`],
@@ -6097,6 +6135,13 @@ fn load_population(
                     .get(&body.person)
                     .filter(|tech| tech.is_armed())
                     .map(TechInfo::as_weapon),
+                // M10: `tech.txt`'s `size` column, translated through the engine's own out-of-order
+                // size codes -- `PopulationPlacement::footprint_rings`' own doc. A person is not in
+                // `people.tech` at all and keeps `0`, which is what the original gives it too.
+                footprint_rings: people
+                    .tech
+                    .get(&body.person)
+                    .map_or(0, |tech| tech.size.occupied_rings()),
                 // M9: where this body STARTED. `hex` moves as it walks; a civilian's
                 // `CircleCheckPoints` draws around the cell it was placed on and nothing else
                 // (`sub_5221F0` captures the position at construction, once).
@@ -9252,6 +9297,39 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // ever stops holding the trader-exclusion half of this test silently stops exercising
         // anything.
         let _ = checked_a_trader;
+    }
+
+    /// M10: a vehicle blocks its whole footprint, not just the cell it stands on --
+    /// [`crate::logic::people::TechSize::occupied_rings`] rings of it (`sub_55B580`). `h_house`
+    /// ships two `large` `armored_vechicle`s and a `tiny` `patrol_drone`, so this exercises both
+    /// the ringed and the single-cell case against real data.
+    #[test]
+    fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let grid = scene.grid.as_ref().expect("h_house ships a grid");
+        let occupancy = scene.occupancy_by_hex();
+        let mut saw_a_ringed_body = false;
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            if placement.footprint_rings == 0 {
+                continue;
+            }
+            saw_a_ringed_body = true;
+            for cell in GameScene::footprint_hexes(grid, placement) {
+                assert!(
+                    occupancy[cell].is_some(),
+                    "hex {cell} is inside placement {index} ({})'s {}-ring footprint but reads free",
+                    placement.sys_name,
+                    placement.footprint_rings
+                );
+            }
+        }
+        assert!(
+            saw_a_ringed_body,
+            "h_house ships two `large` armored_vechicle -- if none of them has rings any more, \
+             this test has stopped checking anything"
+        );
     }
 
     /// M5.4 review fix #4: [`GameScene::debug_set_cursor_hex`] must route `path` to that EXACT

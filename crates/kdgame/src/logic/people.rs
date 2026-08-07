@@ -237,6 +237,21 @@ pub struct PersonInfo {
 }
 
 /// `tech.txt`'s `size` column. Measured: exactly these four spellings across all 59 rows.
+///
+/// # It decides how many CELLS the vehicle stands on — and the numbering is not ordinal
+///
+/// `sub_513780` is the engine's own parser for this column, and it maps the four words to codes in
+/// this order: **`tiny` → 0, `huge` → 1, `small` → 2, `large` → 3** (anything else throws
+/// `CasusImprovisus` — the shipped corpus never exercises that). `sub_55B580`, which stamps the
+/// occupant into the cell table, then reads that code as
+/// `if (code != 0) { first ring; if (code != 2) { second ring } }` — so `huge` and `large`, whose
+/// codes bracket `small`'s, both get BOTH rings while `small` gets one. Lining `tiny/small/large/
+/// huge` up against `0/1/2/3` in the obvious order would give three of the four rows the wrong
+/// footprint; [`TechSize::occupied_rings`] goes through the codes for exactly that reason.
+///
+/// A `people.txt` body has no size column and needs none: the human branch of the same visitor
+/// (`sub_55D1E0`) never writes the size field at all, so its sentinel survives and `sub_55B580` is
+/// never called — **a person always occupies exactly one cell**. Recon note `0x55D210`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechSize {
     Tiny,
@@ -257,6 +272,36 @@ impl TechSize {
             "large" => TechSize::Large,
             "huge" => TechSize::Huge,
             _ => TechSize::Unknown,
+        }
+    }
+
+    /// `sub_513780`'s own code for this word — the number the entity hands the cell-occupancy
+    /// visitor, not an ordering of sizes. `None` for [`TechSize::Unknown`], which the engine
+    /// cannot produce at all (it throws instead of returning a code).
+    #[must_use]
+    pub fn code(self) -> Option<i32> {
+        match self {
+            TechSize::Tiny => Some(0),
+            TechSize::Huge => Some(1),
+            TechSize::Small => Some(2),
+            TechSize::Large => Some(3),
+            TechSize::Unknown => None,
+        }
+    }
+
+    /// How many rings of cells around its own centre a vehicle of this size occupies —
+    /// `sub_55B580`'s two nested tests applied to [`TechSize::code`], so **1 / 7 / 19** cells for
+    /// `tiny` / `small` / `huge`-and-`large` (feed it to [`crate::logic::hex::footprint`]).
+    ///
+    /// [`TechSize::Unknown`] answers `0`. The engine has no such case — an unparsable `size` word
+    /// aborts the whole row — so this is the port choosing the least invasive answer for data the
+    /// original would have refused, not a recovered rule.
+    #[must_use]
+    pub fn occupied_rings(self) -> usize {
+        match self.code() {
+            Some(0) | None => 0,
+            Some(2) => 1,
+            Some(_) => 2,
         }
     }
 }
@@ -780,6 +825,49 @@ Bone09\t0\t\tyes\tyes",
         assert!(person.can_swap);
         assert!(person.can_use_scuba);
         assert_eq!(person.suits, ["rg", "rg", "rg", "rg"]);
+    }
+
+    /// M10: `sub_513780`'s own codes. The order is `tiny`, `huge`, `small`, `large` — the point of
+    /// pinning it is that it is NOT the order the words suggest, and reading it as one would give
+    /// `huge` and `small` each other's footprints.
+    #[test]
+    fn the_tech_size_codes_are_the_engines_own_out_of_order_numbering() {
+        assert_eq!(TechSize::Tiny.code(), Some(0));
+        assert_eq!(TechSize::Huge.code(), Some(1));
+        assert_eq!(TechSize::Small.code(), Some(2));
+        assert_eq!(TechSize::Large.code(), Some(3));
+        assert_eq!(TechSize::Unknown.code(), None);
+        assert_ne!(
+            TechSize::Small.code(),
+            Some(1),
+            "the rejected ordinal reading: small is NOT code 1, huge is"
+        );
+    }
+
+    /// `sub_55B580`'s two nested tests, applied to those codes — one cell, seven, or nineteen.
+    #[test]
+    fn a_size_becomes_one_seven_or_nineteen_cells() {
+        assert_eq!(TechSize::Tiny.occupied_rings(), 0);
+        assert_eq!(TechSize::Small.occupied_rings(), 1);
+        assert_eq!(TechSize::Large.occupied_rings(), 2);
+        assert_eq!(
+            TechSize::Huge.occupied_rings(),
+            2,
+            "code 1 fails both `!= 0` and `!= 2`, so huge takes both rings like large"
+        );
+        assert_eq!(TechSize::Unknown.occupied_rings(), 0);
+        for (size, cells) in [
+            (TechSize::Tiny, 1),
+            (TechSize::Small, 7),
+            (TechSize::Large, 19),
+            (TechSize::Huge, 19),
+        ] {
+            assert_eq!(
+                crate::logic::hex::footprint(9, 12, size.occupied_rings()).len(),
+                cells,
+                "{size:?}"
+            );
+        }
     }
 
     #[test]
