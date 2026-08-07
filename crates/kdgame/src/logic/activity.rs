@@ -110,6 +110,43 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
+/// `sub_5B7EC0` -- the angle normalizer every AI angle goes through before it is compared.
+///
+/// Read in full: `fmod(a, 2*pi)`, plus `2*pi` when the INPUT was negative. So the result lives in
+/// `[0, 2*pi)`, which is the same convention [`crate::logic::movement`] already uses.
+#[must_use]
+pub fn normalize_angle(angle: f32) -> f32 {
+    let two_pi = core::f32::consts::TAU;
+    let m = angle % two_pi;
+    if angle < 0.0 {
+        m + two_pi
+    } else {
+        m
+    }
+}
+
+/// Is the body turned onto the angle it wants, closely enough to act?
+///
+/// `thinkAttack` and `thinkLookRound` both ask this the same way, and it is a **plain absolute
+/// difference of two normalized angles**, not a shortest-arc one:
+///
+/// ```text
+/// if ( fabs(*((float *)this + 15) - normalize(current_facing)) < dword_7088D0 )
+/// ```
+///
+/// ⚠️ **That is a shipped quirk and it is reproduced deliberately.** Both operands are in
+/// `[0, 2*pi)` ([`normalize_angle`], read in full), so a body facing `6.28` that wants `0.01` reads
+/// a difference of `6.27` and calls itself NOT aimed, even though the real gap is a fiftieth of a
+/// radian. Rather than a spin, the cost is one wasted frame: the turn itself takes the short arc
+/// and lands immediately, and the next frame's test passes.
+///
+/// Reproducing it is the point -- a shortest-arc test here would be the port quietly fixing the
+/// engine, and this project's whole method is that it must not.
+#[must_use]
+pub fn is_turned_onto(current_facing: f32, wanted: f32) -> bool {
+    (normalize_angle(wanted) - normalize_angle(current_facing)).abs() < AIM_EPSILON
+}
+
 /// A node's progress phase -- the original's field `+0x0C`.
 ///
 /// ⚠️ Replaces M7.4's two-valued `ai_node::Phase`, which folded these four into `Idle`/`Retry` and
@@ -501,6 +538,42 @@ mod tests {
         assert!((AIM_EPSILON - core::f32::consts::PI / 30.0).abs() < 1e-7);
         assert!((SWEEP_FIRST_LEG - 2.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
         assert!((SWEEP_SECOND_LEG - 4.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_normalizer_matches_sub_5b7ec0() {
+        // Positive stays put.
+        assert_eq!(normalize_angle(0.0), 0.0);
+        assert!((normalize_angle(1.0) - 1.0).abs() < 1e-6);
+        // Above a full turn wraps down.
+        let two_pi = core::f32::consts::TAU;
+        assert!((normalize_angle(two_pi + 0.5) - 0.5).abs() < 1e-5);
+        // Negative gets ONE `+2*pi`, decided by the sign of the INPUT -- so the range is [0, 2pi).
+        assert!((normalize_angle(-0.5) - (two_pi - 0.5)).abs() < 1e-5);
+        assert!(normalize_angle(-0.5) > 0.0);
+    }
+
+    #[test]
+    fn the_aim_test_is_an_absolute_difference_and_keeps_the_shipped_quirk() {
+        // Dead on, and just inside the 6-degree window on both sides.
+        assert!(is_turned_onto(1.0, 1.0));
+        assert!(is_turned_onto(1.0, 1.0 + AIM_EPSILON * 0.99));
+        assert!(is_turned_onto(1.0, 1.0 - AIM_EPSILON * 0.99));
+        // Both sides of the boundary itself: the comparison is strict `<`.
+        assert!(!is_turned_onto(1.0, 1.0 + AIM_EPSILON));
+        assert!(!is_turned_onto(1.0, 1.0 + AIM_EPSILON * 1.01));
+
+        // THE QUIRK: a hundredth of a radian apart, but on opposite sides of zero. The real gap is
+        // 0.02; the engine reads 6.26 and says "not aimed".
+        let two_pi = core::f32::consts::TAU;
+        assert!(!is_turned_onto(two_pi - 0.01, 0.01));
+        // A shortest-arc implementation would answer `true` here -- naming the rejected reading so
+        // a "fix" fails this test rather than passing it silently.
+        let shortest = {
+            let d = (0.01_f32 - (two_pi - 0.01)).rem_euclid(two_pi);
+            d.min(two_pi - d)
+        };
+        assert!(shortest < AIM_EPSILON);
     }
 
     #[test]

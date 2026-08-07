@@ -22,6 +22,7 @@ use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
+use crate::logic::activity;
 use crate::logic::ai_table;
 use crate::logic::ai_turn::{self, AiWorld};
 use crate::logic::alignment;
@@ -31,6 +32,7 @@ use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
 use crate::logic::damage;
+use crate::logic::facing;
 use crate::logic::grid::Grid;
 use crate::logic::health;
 use crate::logic::hex::SealedGrid;
@@ -401,6 +403,10 @@ pub struct GameScene {
     /// this port today -- a second `Move` click while one is already in progress simply replaces it
     /// (the previous walker is left wherever it had gotten to; there is no queue).
     active_movement: Option<ActiveMovement>,
+    /// M8.3: the one body currently turning on the spot, if any -- see [`ActiveRotation`]. Like
+    /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
+    /// only by a body that is not walking.
+    active_rotation: Option<ActiveRotation>,
     /// M5.5c: which [`Self::population_placements`] index just stopped walking (arrived, or the
     /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
     /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
@@ -512,6 +518,28 @@ struct ActiveMovement {
     /// camera-follow yet (the camera is free-flying, `WASDQE`), so today the flag only reaches the
     /// turn log -- it exists so the follow, when it lands, reads the decision the engine actually
     /// makes instead of re-deriving it.
+    camera_follows: bool,
+}
+
+/// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
+/// `sub_5BCBC0`).
+///
+/// `thinkAttack` queues one of these INSTEAD of a shot whenever the body is not yet turned onto its
+/// target ([`crate::logic::activity::is_turned_onto`], threshold `AIM_EPSILON` = 6 degrees), and
+/// `thinkLookRound` queues one per leg of its three-step sweep. Before M8.3 the port had no such
+/// activity at all: an AI body shot in whatever direction it happened to be facing, and never
+/// turned unless it was walking.
+///
+/// It is separate from [`ActiveMovement`] rather than a zero-hex walk because
+/// [`crate::logic::movement::MovingBody::start`] refuses an empty route by construction -- and
+/// because in the original they ARE two different classes.
+struct ActiveRotation {
+    /// Index into [`GameScene::population_placements`].
+    index: usize,
+    /// Where the body is turning to, in the stored facing convention
+    /// ([`crate::logic::facing`]'s module doc).
+    target_facing: f32,
+    /// As [`ActiveMovement::camera_follows`] -- `sub_52AB50`'s answer for this activity.
     camera_follows: bool,
 }
 
@@ -1472,6 +1500,7 @@ impl GameScene {
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
+            active_rotation: None,
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
@@ -3651,6 +3680,94 @@ impl GameScene {
         self.start_move_along(body, path)
     }
 
+    /// M8.3: queue a `RotateActivity` -- turn `body` on the spot to face `target`.
+    ///
+    /// `thinkAttack` does this instead of shooting whenever the body is not aimed yet
+    /// (`sub_59CEB0`: `sub_5B81F0(&v53, this+60, 0x87)` on the `else` of the `AIM_EPSILON` test),
+    /// which is why an AI body in the original visibly turns before it fires.
+    ///
+    /// `false` when there is nothing to turn to (a missing body, or the two standing on the same
+    /// spot so no heading can be derived) -- the caller then treats the turn as impossible rather
+    /// than queueing an activity that can never finish.
+    fn start_ai_turn(&mut self, body: usize, target: usize) -> bool {
+        let Some(wanted) = self.facing_from_body_to(body, target) else {
+            return false;
+        };
+        let camera_follows = self.shows_move_of(body);
+        self.active_rotation = Some(ActiveRotation {
+            index: body,
+            target_facing: wanted,
+            camera_follows,
+        });
+        true
+    }
+
+    /// The facing `from` would have if it looked at `to`, or `None` when either body is missing or
+    /// they occupy the same spot.
+    ///
+    /// `thinkAttack` computes this with `atan2` and stores it in the node's `+60`; here it goes
+    /// through [`crate::logic::facing::facing_from_heading`], the port's ONE conversion from a
+    /// world heading into the stored facing convention.
+    #[must_use]
+    fn facing_from_body_to(&self, from: usize, to: usize) -> Option<f32> {
+        let a = self.population_placements.get(from)?.position;
+        let b = self.population_placements.get(to)?.position;
+        let delta = glam::Vec2::new(b[0] - a[0], b[1] - a[1]);
+        if delta.length_squared() <= f32::EPSILON {
+            return None;
+        }
+        Some(facing::facing_from_heading(delta))
+    }
+
+    /// Is `body` already turned onto `target` closely enough to shoot?
+    ///
+    /// The test is the engine's own, quirk included -- see
+    /// [`crate::logic::activity::is_turned_onto`]. A body with no derivable heading to its target
+    /// counts as aimed, so a degenerate pair cannot deadlock the turn.
+    #[must_use]
+    fn is_aimed_at(&self, body: usize, target: usize) -> bool {
+        let Some(wanted) = self.facing_from_body_to(body, target) else {
+            return true;
+        };
+        let Some(placement) = self.population_placements.get(body) else {
+            return true;
+        };
+        activity::is_turned_onto(placement.facing_degrees.to_radians(), wanted)
+    }
+
+    /// M8.3: one frame of [`Self::active_rotation`] -- the `RotateActivity`'s own tick.
+    ///
+    /// Turning uses the same [`crate::logic::movement::step_turn`] a walk's own turn-in-place leg
+    /// does, so an AI body turns at exactly the rate a walking body does. When it lands, the
+    /// activity is dropped, which is what frees the node to act on the next frame.
+    fn advance_active_rotation(&mut self, dt: f32) {
+        let Some(rotation) = self.active_rotation.as_ref() else {
+            return;
+        };
+        let index = rotation.index;
+        let target_facing = rotation.target_facing;
+        let camera_follows = rotation.camera_follows;
+        let Some(placement) = self.population_placements.get(index) else {
+            // The body left the level mid-turn: the activity has nothing to drive.
+            self.active_rotation = None;
+            return;
+        };
+        let current = placement.facing_degrees.to_radians();
+        let (next, reached) = movement::step_turn(current, target_facing, dt, DEFAULT_ANISPEED);
+        if let Some(placement) = self.population_placements.get_mut(index) {
+            placement.facing_degrees = next.to_degrees();
+        }
+        if reached {
+            eprintln!(
+                "kdr level {}: body #{index} finished a turn onto {:.1} deg (camera={})",
+                self.level_name,
+                next.to_degrees(),
+                if camera_follows { "follows" } else { "hidden" },
+            );
+            self.active_rotation = None;
+        }
+    }
+
     /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
     /// on the side whose turn just began ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY
     /// implemented step, `crate::logic::turn`'s own module doc lists the rest as TODO).
@@ -4169,17 +4286,18 @@ impl GameScene {
     /// M7.7: a leg of this body's patrol -- a route to some reachable hex within
     /// [`PATROL_RADIUS`] of where it stands.
     ///
-    /// `thinkPatrol` (`sub_5A13D0`, state `0` of `PatrolEnemyNode`) calls
-    /// `sub_596A40(list, self, 0, &out, 22.0f)` -- a walk over a list of objects computing
-    /// distances -- and then puts the node into its walking phase. The RADIUS is the original's,
-    /// read out of the image (VA `0x697C30`, bytes `00 00 B0 41` = `22.0`).
+    /// ⚠️ **Both the point AND the radius are this port's own** -- M8 corrected the second half of
+    /// that. `thinkPatrol` (`sub_5A13D0`) calls `sub_596A40(list, self, 0, &out, 22.0f)`, and
+    /// reading `sub_596A40` in full (recon note `0x5A13D0`) shows it walks the SIBLING NODES,
+    /// measures euclidean 3D distance and calls the neighbour's slot 9 when the radius reaches it:
+    /// the group's alert broadcast, "моя команда засекла врага!". `FixedEnemyNode` passes `34.0` to
+    /// the same call. It never chooses a destination.
     ///
-    /// ⚠️ **Which point is chosen is this port's own.** What `sub_596A40`'s list holds (map
-    /// waypoints? entities? spawn zones?) and which element it returns were not read, and
-    /// `SimpleCheckPoints`/`CircleCheckPoints` are NOT it: those are built only by the civilian
-    /// node factory out of a `bus(<name>)` argument (recon note `0x59E110`). So this draws a
-    /// reachable hex in range from the scene's own generator -- the shape and the radius are
-    /// recovered, the choice is not.
+    /// `SimpleCheckPoints`/`CircleCheckPoints` are not it either: those are built only by the
+    /// civilian node factory out of a `bus(<name>)` argument (recon note `0x59E110`). So where a
+    /// patrolling body's next point comes from remains unfound, and this draws a reachable hex in
+    /// range from the scene's own generator -- an honest stand-in, borrowing a number that means
+    /// something else.
     #[must_use]
     fn ai_patrol_route(&mut self, body: usize) -> Option<Vec<usize>> {
         let sealed = self.sealed_grid.as_ref()?;
@@ -6658,13 +6776,19 @@ impl AiWorld for GameScene {
         ai_turn::Sensed {
             // ANY body walking blocks the whole side's frame: this port has one mover, not a queue
             // (`ActiveMovement`'s own doc), and the original shows AI moves one at a time anyway.
-            previous_action_busy: self.active_movement.is_some(),
+            // M8.3: a turn on the spot holds the side exactly as a walk does -- both are
+            // activities, and `sub_5B8750` does not care which class is in the slot.
+            previous_action_busy: self.active_movement.is_some() || self.active_rotation.is_some(),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
             has_usable_weapon,
             target,
             aimed_at_target: target.is_some_and(|target| self.ai_can_fire(body, target)),
+            // M8.3: the engine's own 6-degree angle test, asked separately from "can I fire" --
+            // see `Sensed::turned_onto_target`. A body with no target counts as turned, so the
+            // field never holds a turn open for a body with nothing to aim at.
+            turned_onto_target: target.is_none_or(|target| self.is_aimed_at(body, target)),
             // ⚠️ A CHEAP predicate on purpose: "this body could walk if it had somewhere to go".
             // The real route is built in `Self::approach`, once, for the one body that actually
             // acts this frame -- `PassField::compute` floods the whole grid, and asking it here
@@ -6716,6 +6840,10 @@ impl AiWorld for GameScene {
         };
         self.start_ai_move(body, &path)
     }
+
+    fn turn_toward(&mut self, body: usize, target: usize) -> bool {
+        self.start_ai_turn(body, target)
+    }
 }
 
 impl GpuScene for GameScene {
@@ -6744,6 +6872,8 @@ impl GpuScene for GameScene {
         // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
         // just did.
         self.advance_active_movement(dt.as_secs_f32());
+        // M8.3: and the one body turning on the spot, on the same clock -- `RotateActivity`.
+        self.advance_active_rotation(dt.as_secs_f32());
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
         self.pump_turn_ring();

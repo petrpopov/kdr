@@ -436,6 +436,9 @@ mod tests {
         fn approach(&mut self, _body: usize, _target: usize) -> bool {
             false
         }
+        fn turn_toward(&mut self, _body: usize, _target: usize) -> bool {
+            false
+        }
         fn flee(&mut self, _body: usize, _from: usize) -> bool {
             false
         }

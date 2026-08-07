@@ -112,6 +112,13 @@ pub struct Sensed {
     pub target: Option<usize>,
     /// The target can be fired at right now -- line of fire clear and the shot affordable.
     pub aimed_at_target: bool,
+    /// M8.3: the body is TURNED onto its target closely enough to shoot -- the engine's own
+    /// `AIM_EPSILON` test (`crate::logic::activity::is_turned_onto`, 6 degrees, quirk included).
+    ///
+    /// Separate from [`Self::aimed_at_target`] on purpose: `thinkAttack` checks the angle FIRST and
+    /// queues a `RotateActivity` instead of the shot when it fails, so a body that has a clear line
+    /// but is looking the wrong way turns this frame and fires on a later one.
+    pub turned_onto_target: bool,
     /// A walkable route toward the target exists.
     pub route_to_target: bool,
     /// The body is where it belongs when it has nothing to attack.
@@ -143,6 +150,11 @@ pub enum Act {
     Frozen {
         body: usize,
     },
+    /// M8.3: a body turning on the spot to face its target before it can shoot.
+    Turn {
+        body: usize,
+        target: usize,
+    },
     /// M7.7: a patrolling body walking to a point near itself, having nothing to attack.
     Patrol {
         body: usize,
@@ -172,6 +184,9 @@ pub trait AiWorld {
     /// M7.7: start walking to a patrol point near this body -- `thinkPatrol` (`sub_5A13D0`, state
     /// `0` of `PatrolEnemyNode`). `false` when nowhere in range can be reached.
     fn wander(&mut self, body: usize) -> bool;
+    /// M8.3: turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
+    /// in place of a shot when the angle test fails. `false` when no turn can be started.
+    fn turn_toward(&mut self, body: usize, target: usize) -> bool;
 }
 
 /// What one frame of a computer side produced.
@@ -402,6 +417,13 @@ impl AiSide {
 
         let acted = match state {
             State::Attack | State::PursueLastSeen => match sensed.target {
+                // M8.3: THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
+                // `AIM_EPSILON` before anything else and, when it fails, queues a `RotateActivity`
+                // rather than a shot (`sub_59CEB0`'s `sub_5B81F0(..., 0x87)` branch). Before this
+                // the port fired regardless of where the body was looking.
+                Some(target) if !sensed.turned_onto_target && world.turn_toward(body, target) => {
+                    Some(Act::Turn { body, target })
+                }
                 Some(target) if sensed.aimed_at_target && world.fire(body, target) => {
                     Some(Act::Fire { body, target })
                 }
@@ -498,6 +520,7 @@ mod tests {
         approached: Vec<(usize, usize)>,
         fled: Vec<(usize, usize)>,
         wandered: Vec<usize>,
+        turned: Vec<(usize, usize)>,
     }
 
     impl FakeWorld {
@@ -516,6 +539,10 @@ mod tests {
                         has_usable_weapon: true,
                         target: Some(target),
                         aimed_at_target: true,
+                        // The fake bodies start already turned onto their target: these tests are
+                        // about the turn machinery, not about the M8.3 angle gate, which has its
+                        // own tests below.
+                        turned_onto_target: true,
                         route_to_target: true,
                         at_home: true,
                         mood: Mood::Normal,
@@ -556,6 +583,10 @@ mod tests {
                 return false;
             }
             self.fled.push((body, from));
+            true
+        }
+        fn turn_toward(&mut self, body: usize, target: usize) -> bool {
+            self.turned.push((body, target));
             true
         }
         fn wander(&mut self, body: usize) -> bool {
@@ -621,6 +652,56 @@ mod tests {
         assert!(third.done);
         assert_eq!(third.acted, None);
         assert_eq!(world.fired.len(), 2, "a played-out side fires nothing");
+    }
+
+    /// M8.3: the angle gate. A body with a clear line of fire that is LOOKING THE WRONG WAY turns
+    /// first -- `thinkAttack` queues a `RotateActivity` instead of the shot.
+    #[test]
+    fn a_body_not_turned_onto_its_target_turns_before_it_fires() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.turned_onto_target = false);
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Turn { body: 1, target: 9 }));
+        // The shot did NOT happen this frame, even though the line of fire was clear.
+        assert!(world.fired.is_empty());
+        assert_eq!(world.turned, vec![(1, 9)]);
+    }
+
+    /// ...and once it IS turned, the same body fires rather than turning again.
+    #[test]
+    fn a_turned_body_fires_and_does_not_turn_again() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 9 }));
+        assert_eq!(world.fired, vec![(1, 9)]);
+        assert!(
+            world.turned.is_empty(),
+            "a body already on target must not queue a rotation"
+        );
+    }
+
+    /// The gate is checked BEFORE the line of fire, not after: a body that is neither turned nor
+    /// able to fire turns, rather than falling through to the approach.
+    #[test]
+    fn the_angle_is_checked_before_the_line_of_fire() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.turned_onto_target = false;
+            s.aimed_at_target = false;
+        });
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Turn { body: 1, target: 9 }));
+        // Not the approach -- that is the branch this one is ordered ahead of.
+        assert!(world.approached.is_empty());
     }
 
     /// With no line of fire the body walks toward its target instead of shooting.
