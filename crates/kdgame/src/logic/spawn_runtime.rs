@@ -60,6 +60,20 @@
 //! accepted only when `phase == -1`, the sentinel `sub_54B490` hardcodes for the initial spawn a
 //! level load performs. Requesting any phase `>= 0`, an empty-phase entry is never placed.
 //!
+//! # The difficulty rule (`sub_50D980`)
+//!
+//! A spawn record's `quantity` column is **not** the number of bodies the original places. Before
+//! anything is seated, every record goes through `GameLogicDetail::DifficultyRespawnerRule`
+//! (`sub_50D980`), which scales `quantity` by the current difficulty — and that rule's own
+//! `Applies` predicate (`sub_4DC160`) is a constant `return 1`, so it is applied to EVERY record
+//! without exception. See [`difficulty_respawner_adjust`] for the arithmetic and
+//! [`Difficulty`] for where the level comes from.
+//!
+//! Consequence for the port, and the reason this exists: until 2026-08-08 [`populate_into`] took
+//! `quantity` literally, which put **25 % more enemies on the map than the original at the shipped
+//! default difficulty, and 2.5x more than it puts on the easiest one**. Recon:
+//! `docs/audit/recon-respawn-difficulty.md`.
+//!
 //! # Equipment column mapping
 //!
 //! The original's 7 item columns are **the same 7 this crate parses**, and each one fills its own
@@ -388,6 +402,126 @@ fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
         .collect()
 }
 
+/// The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable
+/// `game.type`, and the ONLY thing this engine's "difficulty" setting touches.
+///
+/// **Nothing else in the original reads it.** `dword_70FD70` (the stored level) has exactly two
+/// readers: its getter `sub_549F10`, whose sole consumer is `sub_50D980`, and
+/// `UsualSpawner::Serialize` (`sub_54AE70`), which puts the chosen level in the save. Damage,
+/// accuracy and AI are difficulty-independent in stock 1.64 — proved by that cross-reference count,
+/// not assumed.
+///
+/// The value arrives as an integer: `sub_4908A0` registers the default with
+/// `sub_48FC80("game.type", 2)`, and at level start `sub_50E530` pushes
+/// `sub_48F550("game.type")` into the spawner through slot 6 (`sub_54BF90`). The three levels the
+/// shipped options screen offers are `0`/`1`/`2` ("Лёгкая"/"Нормальная"/"Сложная",
+/// `Options/faithful/src/win32/pages.cpp:175`), so [`Self::Full`] is **unreachable from the
+/// shipped UI** — in the shipped game a map therefore always holds FEWER bodies than its
+/// `quantity` column says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Difficulty {
+    /// `game.type == 0`, "Лёгкая": 40 % of `quantity`, and killed bodies never come back.
+    Easy,
+    /// `game.type == 1`, "Нормальная": 60 % of `quantity`.
+    Normal,
+    /// `game.type == 2`, "Сложная": 80 % of `quantity`. **The default** — `game.type`'s own
+    /// registered default is `2` (`sub_48FC80("game.type", 2)`), and no shipped `system.cfg`
+    /// carries the key at all, so this is what an untouched install plays at.
+    #[default]
+    Hard,
+    /// `game.type >= 3`: the full `quantity`, and a permanently full map (`frac == 1.0`, so the
+    /// floor equals the total and killed bodies are always replaced). Not reachable through the
+    /// shipped options screen; modelled because the original's branch chain
+    /// (`sub eax, 0` / `dec` / `dec`, then fall through) sends every OTHER integer here, negative
+    /// ones included — **proved by disassembly**, `0x50D980..0x50D9DC`, which is a linear compare
+    /// chain and not a bounded jump table.
+    Full,
+}
+
+/// The `game.type` value an install that has never touched the options screen plays at:
+/// `sub_4908A0` registers it with `sub_48FC80("game.type", 2)`, and no shipped `system.cfg` carries
+/// the key at all. [`populate_into`] runs [`Difficulty::from_config_int`] on THIS, rather than
+/// naming [`Difficulty::Hard`] directly, so that a caller which has actually read `system.cfg` only
+/// has to substitute the integer.
+pub const DEFAULT_GAME_TYPE: i64 = 2;
+
+impl Difficulty {
+    /// Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,
+    /// `sub_549F10` hands it to `sub_50D980`). Everything outside `0..=2` — including negatives —
+    /// is [`Self::Full`], matching the original's fall-through branch (see [`Self::Full`]).
+    #[must_use]
+    pub fn from_config_int(value: i64) -> Self {
+        match value {
+            0 => Self::Easy,
+            1 => Self::Normal,
+            2 => Self::Hard,
+            _ => Self::Full,
+        }
+    }
+
+    /// This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies
+    /// `quantity`, `frac` sets the floor the count never drops below however many bodies died.
+    ///
+    /// **Both columns are proved by disassembly and by the bytes in the image**
+    /// (`0x50D9A0..0x50D9DC` loads `xmm1 = scale`, `xmm0 = frac`):
+    ///
+    /// | `game.type` | `scale` | VA | `frac` | VA |
+    /// |---|---|---|---|---|
+    /// | 0 | `0.4` | `0x6849D8` = `3ECCCCCD` | `0.0` | `xorps` (no constant) |
+    /// | 1 | `0.6` | `0x683710` = `3F19999A` | `0.3` | `0x685650` = `3E99999A` |
+    /// | 2 | `0.8` | `0x689F04` = `3F4CCCCD` | `0.5` | `0x682AB4` = `3F000000` |
+    /// | else | `1.0` | `0x68210C` = `3F800000` | `1.0` | `0x68210C` (the same load) |
+    #[must_use]
+    pub fn spawn_scale_and_floor(self) -> (f32, f32) {
+        match self {
+            Self::Easy => (0.4, 0.0),
+            Self::Normal => (0.6, 0.3),
+            Self::Hard => (0.8, 0.5),
+            Self::Full => (1.0, 1.0),
+        }
+    }
+}
+
+/// `GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn
+/// record whose column says `quantity` actually places, given the difficulty and how many of that
+/// record's bodies have already been killed on this map.
+///
+/// ```text
+/// total   = ceil((double)((float)quantity * scale))     # scale from Difficulty
+/// floor_n = (int)floorf((float)total * frac)            # frac  from Difficulty
+/// alive   = (int)((float)total - (float)killed)
+/// return  alive >= floor_n ? alive : floor_n            # cmovge
+/// ```
+///
+/// **The multiply is `f32` and the ceiling is `f64` — that split is load-bearing, not pedantry.**
+/// `0x50D9EC mulss` / `0x50D9F0 cvtps2pd` / `0x50D9F8 call ceil`: `quantity * scale` is rounded to
+/// `f32` FIRST, and only the rounded product is ceiled. `5 * 0.8f` is exactly `4.0` in `f32`
+/// (the error is under half an ulp at that magnitude) but `4.0000000596…` in `f64`, so doing the
+/// whole thing in `f64` would ceil it to `5` and put an extra body on the map for every such
+/// record. Pinned by `the_multiply_rounds_to_f32_before_the_ceiling`.
+///
+/// `killed` is `RespawnerDeadList`'s count for this record (`sub_578FA0`, reached through
+/// `[eax+0x10]` at `0x50DA6E`). **This port always passes `0`**: that list is persisted in the
+/// per-level state file (`sub_50FD80`'s `level_all_dead_list` chunk) and the port has no level-state
+/// persistence at all yet, so there is nowhere for a non-zero count to survive. At `killed == 0`
+/// the second half of the formula is inert — `alive == total >= floor_n` for every `frac <= 1.0` —
+/// so the shipped behaviour this reproduces is exactly `total`. The parameter is real, and
+/// exercised by tests, so that wiring the dead list later is a change of ARGUMENT and not of
+/// arithmetic. Recon and the split into slices: `docs/audit/recon-respawn-difficulty.md`.
+#[must_use]
+pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity: u32) -> u32 {
+    let (scale, frac) = difficulty.spawn_scale_and_floor();
+    // mulss in f32, THEN cvtps2pd + ceil in f64 -- see the doc: collapsing these two into one f64
+    // multiply changes the answer.
+    let total = f64::from(quantity as f32 * scale).ceil() as f32;
+    let floor_count = (total * frac).floor() as i64;
+    let alive = (total - killed as f32) as i64;
+    // `cmovge` is a plain max; the extra clamp at 0 is this port's own guard -- `floor_count` is
+    // never negative, so it cannot fire, but the cast target is unsigned and a silent wrap would
+    // be a catastrophic way to learn otherwise.
+    alive.max(floor_count).max(0) as u32
+}
+
 /// Turns a level's spawn table into placed characters against its grid, starting from a fresh,
 /// all-free [`Occupancy`] — the single-call convenience wrapper every existing caller that only
 /// ever ran one spawn pass at a time keeps using. See [`populate_into`] for the shared-occupancy
@@ -428,8 +562,9 @@ pub fn populate(
 /// * an unknown `zone` pushes [`SpawnProblem::UnknownZone`] and places nothing, UNLESS
 ///   [`SpawnEntry::dont_spawn_if_no_space`] is set (the original gates BOTH its "zone not found"
 ///   and "no space" `spawnerr.log` branches on this same flag — see the task brief);
-/// * otherwise up to `quantity` bodies are placed, one per still-free hex, in grid order; if fewer
-///   than `quantity` hexes were free, the shortfall pushes [`SpawnProblem::NoSpace`] unless
+/// * otherwise up to `quantity` bodies — **as adjusted for the difficulty**,
+///   [`difficulty_respawner_adjust`] — are placed, one per still-free hex, in grid order; if fewer
+///   than that many hexes were free, the shortfall pushes [`SpawnProblem::NoSpace`] unless
 ///   `dont_spawn_if_no_space` is set. The flag never changes how many bodies actually get a hex —
 ///   only whether the shortfall is reported — matching `sub_54C000`'s per-body "no free hex: this
 ///   body does not appear" (a body without a hex cannot exist regardless of the flag).
@@ -441,6 +576,42 @@ pub fn populate_into(
     phase: i32,
     rng: &mut Lehmer,
     occupied: &mut Occupancy,
+) -> Population {
+    populate_into_with_difficulty(
+        table,
+        grid,
+        people,
+        phase,
+        rng,
+        occupied,
+        Difficulty::from_config_int(DEFAULT_GAME_TYPE),
+    )
+}
+
+/// [`populate_into`] with the difficulty stated instead of defaulted: every record's `quantity` is
+/// first put through [`difficulty_respawner_adjust`] (`sub_50D980`, applied to EVERY record — its
+/// `Applies` is a constant true), and the adjusted number is what the seating loop tries to place.
+///
+/// [`populate_into`] passes `Difficulty::from_config_int(`[`DEFAULT_GAME_TYPE`]`)` =
+/// [`Difficulty::Hard`], which is what an install with no `game.type` in its `system.cfg` plays at
+/// — so the caller that does not care still gets the original's behaviour rather than the raw
+/// column. A caller that has actually READ `game.type` off `system.cfg` should call THIS with
+/// [`Difficulty::from_config_int`] of the stored integer; substituting that integer is the one
+/// remaining difference, and the only reason the player-facing difficulty combo is not yet honoured
+/// end to end.
+///
+/// The shortfall diagnostic reports the ADJUSTED count ([`SpawnProblem::NoSpace::wanted`]), not the
+/// raw column — CONCLUSION, not recon: the original's `spawnerr.log` line is written by the seating
+/// loop, which by then only knows the number the rule handed it.
+#[must_use]
+pub fn populate_into_with_difficulty(
+    table: &SpawnTable,
+    grid: &Grid,
+    people: &PeopleTables,
+    phase: i32,
+    rng: &mut Lehmer,
+    occupied: &mut Occupancy,
+    difficulty: Difficulty,
 ) -> Population {
     let regions = grid.regions();
     let mut placed = Vec::new();
@@ -476,8 +647,13 @@ pub fn populate_into(
             .get(&entry.people)
             .map_or(0, |tech| tech.size.occupied_rings());
 
+        // `sub_50D980`, the one spawn rule that is not a veto: the column is scaled by the
+        // difficulty before a single body is seated. `killed` is 0 because the port has no
+        // `RespawnerDeadList` to read it from -- see `difficulty_respawner_adjust`'s own doc.
+        let wanted = difficulty_respawner_adjust(difficulty, 0, entry.quantity);
+
         let mut spawned = 0u32;
-        while spawned < entry.quantity {
+        while spawned < wanted {
             let Some(hex) = draw_free_hex(zone_hexes, occupied, rng) else {
                 break;
             };
@@ -499,11 +675,11 @@ pub fn populate_into(
             });
             spawned += 1;
         }
-        if spawned < entry.quantity && !entry.dont_spawn_if_no_space {
+        if spawned < wanted && !entry.dont_spawn_if_no_space {
             problems.push(SpawnProblem::NoSpace {
                 record: entry.record,
                 zone: entry.zone.clone(),
-                wanted: entry.quantity,
+                wanted,
                 placed: spawned,
             });
         }
@@ -854,6 +1030,254 @@ mod tests {
         );
         assert_eq!(parse_direction_arcs("9"), [(-450.0, 0.0)]);
         assert!(parse_direction_arcs("").is_empty());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The difficulty rule (`sub_50D980`)
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
+        assert_eq!(Difficulty::from_config_int(0), Difficulty::Easy);
+        assert_eq!(Difficulty::from_config_int(1), Difficulty::Normal);
+        assert_eq!(Difficulty::from_config_int(2), Difficulty::Hard);
+        assert_eq!(Difficulty::from_config_int(3), Difficulty::Full);
+        assert_eq!(
+            Difficulty::from_config_int(99),
+            Difficulty::Full,
+            "the original's chain falls through for every integer past 2"
+        );
+        assert_eq!(
+            Difficulty::from_config_int(-1),
+            Difficulty::Full,
+            "`sub eax, 0` / `dec` / `dec` sends a negative game.type down the same fall-through"
+        );
+        assert_eq!(
+            Difficulty::from_config_int(DEFAULT_GAME_TYPE),
+            Difficulty::Hard,
+            "`sub_48FC80(\"game.type\", 2)` -- an untouched install plays at 2"
+        );
+        assert_eq!(
+            Difficulty::default(),
+            Difficulty::from_config_int(DEFAULT_GAME_TYPE),
+            "the derived Default must agree with the registered config default"
+        );
+    }
+
+    /// The six constants, straight off the image (`0x6849D8`, `0x683710`, `0x689F04`, `0x68210C`,
+    /// `0x685650`, `0x682AB4`). Guards against a transcription slip that a formula test would only
+    /// catch indirectly.
+    #[test]
+    fn the_scale_and_floor_pairs_are_the_constants_the_image_loads() {
+        assert_eq!(Difficulty::Easy.spawn_scale_and_floor(), (0.4, 0.0));
+        assert_eq!(Difficulty::Normal.spawn_scale_and_floor(), (0.6, 0.3));
+        assert_eq!(Difficulty::Hard.spawn_scale_and_floor(), (0.8, 0.5));
+        assert_eq!(Difficulty::Full.spawn_scale_and_floor(), (1.0, 1.0));
+    }
+
+    /// Slice 1's whole observable effect: with nobody dead yet the rule is `ceil(quantity * scale)`.
+    /// The table is the `f32` product's ceiling for every difficulty, computed the way
+    /// `0x50D9EC..0x50D9F8` computes it.
+    #[test]
+    fn with_nobody_dead_the_rule_is_the_ceiling_of_the_scaled_column() {
+        // (quantity, [easy, normal, hard, full])
+        let table: [(u32, [u32; 4]); 9] = [
+            (0, [0, 0, 0, 0]),
+            (1, [1, 1, 1, 1]),
+            (2, [1, 2, 2, 2]),
+            (3, [2, 2, 3, 3]),
+            (4, [2, 3, 4, 4]),
+            (5, [2, 3, 4, 5]),
+            (7, [3, 5, 6, 7]),
+            (10, [4, 6, 8, 10]),
+            (13, [6, 8, 11, 13]),
+        ];
+        let levels = [
+            Difficulty::Easy,
+            Difficulty::Normal,
+            Difficulty::Hard,
+            Difficulty::Full,
+        ];
+        for (quantity, expected) in table {
+            for (level, want) in levels.into_iter().zip(expected) {
+                assert_eq!(
+                    difficulty_respawner_adjust(level, 0, quantity),
+                    want,
+                    "quantity {quantity} at {level:?}"
+                );
+            }
+        }
+    }
+
+    /// A body is never scaled out of existence: the ceiling means a record asking for one body
+    /// still gets one, at every difficulty. (This is why the shipped maps keep their unique
+    /// characters even on "Лёгкая".)
+    #[test]
+    fn a_single_body_survives_every_difficulty() {
+        for level in [
+            Difficulty::Easy,
+            Difficulty::Normal,
+            Difficulty::Hard,
+            Difficulty::Full,
+        ] {
+            assert_eq!(difficulty_respawner_adjust(level, 0, 1), 1, "{level:?}");
+        }
+    }
+
+    /// **The `f32`-then-`f64` split, pinned.** `mulss` rounds the product to `f32` BEFORE
+    /// `cvtps2pd`/`ceil` sees it, and the two orders genuinely disagree in both directions:
+    ///
+    /// * `5 * 0.8f` is exactly `4.0` in `f32` but `4.0000000596…` in `f64` -- an all-`f64` port
+    ///   would place a fifth body;
+    /// * `100 * 0.6f` is `60.0000038…` in `f32` (the stored `0.6f` is above `0.6`) but exactly
+    ///   `60.0` if the constant is taken as a `f64` literal -- an all-`f64` port would place 60.
+    ///
+    /// So neither "just use doubles" nor "just use the decimal constants" reproduces the original.
+    #[test]
+    fn the_multiply_rounds_to_f32_before_the_ceiling() {
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 0, 5), 4);
+        assert_ne!(
+            (5.0_f64 * f64::from(0.8_f32)).ceil() as u32,
+            4,
+            "the all-f64 route must actually differ here, or this test proves nothing"
+        );
+
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Normal, 0, 100), 61);
+        assert_eq!(
+            (100.0_f64 * 0.6_f64).ceil() as u32,
+            60,
+            "the decimal-constant route must actually differ here too"
+        );
+    }
+
+    /// The half of the formula slice 1 cannot reach from the game (no `RespawnerDeadList` exists in
+    /// the port yet) but which is implemented and must stay correct: the count never falls below
+    /// `floor(total * frac)`, however many died.
+    #[test]
+    fn the_floor_bounds_how_far_deaths_can_thin_a_record() {
+        // Hard: total = ceil(10*0.8f) = 8, floor = floor(8*0.5) = 4.
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 0, 10), 8);
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 2, 10), 6);
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 4, 10), 4);
+        assert_eq!(
+            difficulty_respawner_adjust(Difficulty::Hard, 8, 10),
+            4,
+            "the floor holds even when every body of the record is dead"
+        );
+        assert_eq!(
+            difficulty_respawner_adjust(Difficulty::Hard, 99, 10),
+            4,
+            "more deaths than bodies must not underflow the unsigned result"
+        );
+
+        // Easy: frac is 0.0, so deaths are permanent -- the map really does empty out.
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 0, 10), 4);
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 4, 10), 0);
+
+        // Full (game.type >= 3): frac is 1.0, so the floor equals the total -- a permanently full
+        // map. This is the branch the shipped options screen cannot reach.
+        assert_eq!(difficulty_respawner_adjust(Difficulty::Full, 7, 10), 10);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The difficulty rule, as wired: `populate_into` must place the ADJUSTED count
+    // -----------------------------------------------------------------------------------------
+
+    /// The regression this whole task exists for: the port used to expand `quantity` verbatim.
+    /// A record asking for 10 bodies must place 4/6/8/10 by difficulty, not 10 always -- and this
+    /// goes through [`populate_into_with_difficulty`], so it fails if the rule is merely *defined*
+    /// next to the placement loop instead of being called by it.
+    #[test]
+    fn populate_places_the_difficulty_adjusted_count_and_not_the_raw_column() {
+        let grid = grid_with_zone_of(40);
+        let table = table_of(vec![entry(|entry| entry.quantity = 10)]);
+        for (level, expected) in [
+            (Difficulty::Easy, 4),
+            (Difficulty::Normal, 6),
+            (Difficulty::Hard, 8),
+            (Difficulty::Full, 10),
+        ] {
+            let mut rng = Lehmer::new(11);
+            let mut occupied = Occupancy::new(grid.hexes.len());
+            let population = populate_into_with_difficulty(
+                &table,
+                &grid,
+                &people_tables(),
+                -1,
+                &mut rng,
+                &mut occupied,
+                level,
+            );
+            assert!(population.problems.is_empty(), "{:?}", population.problems);
+            assert_eq!(
+                population.placed.len(),
+                expected,
+                "a `quantity 10` record at {level:?}"
+            );
+        }
+    }
+
+    /// The default path -- the one `level::scene::load_population` takes today, with no `game.type`
+    /// plumbed through -- must already be the original's behaviour at the shipped default (2), NOT
+    /// the raw column. If this ever equals 10 again, the wiring has been undone.
+    #[test]
+    fn the_default_populate_path_already_applies_the_hard_difficulty_scale() {
+        let grid = grid_with_zone_of(40);
+        let table = table_of(vec![entry(|entry| entry.quantity = 10)]);
+        let mut rng = Lehmer::new(11);
+        let population = populate(&table, &grid, &people_tables(), -1, &mut rng);
+        assert_eq!(
+            population.placed.len(),
+            8,
+            "`populate` must default to Difficulty::Hard (game.type 2), not to the raw quantity"
+        );
+    }
+
+    /// The shortfall diagnostic must be measured against the ADJUSTED count: a `quantity 10` record
+    /// on an "Лёгкая" run wants 4 bodies, so a zone with 4 free hexes is NOT short.
+    #[test]
+    fn the_no_space_diagnostic_counts_against_the_adjusted_quantity() {
+        let grid = grid_with_zone_of(4);
+        let table = table_of(vec![entry(|entry| entry.quantity = 10)]);
+        let mut rng = Lehmer::new(3);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let easy = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Easy,
+        );
+        assert_eq!(easy.placed.len(), 4);
+        assert!(
+            easy.problems.is_empty(),
+            "4 free hexes fully satisfy a 10-column record on Easy: {:?}",
+            easy.problems
+        );
+
+        let mut rng = Lehmer::new(3);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let hard = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people_tables(),
+            -1,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+        );
+        assert_eq!(
+            hard.problems,
+            [SpawnProblem::NoSpace {
+                record: 1,
+                zone: "loris1".to_owned(),
+                wanted: 8,
+                placed: 4
+            }],
+            "the report states the 8 the rule asked for, not the 10 in the column"
+        );
     }
 
     // -----------------------------------------------------------------------------------------

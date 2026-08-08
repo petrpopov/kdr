@@ -267,8 +267,13 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
     // Pinned so "all vehicles silently stopped rendering again" cannot pass this gate by making
     // both sides zero.
+    //
+    // Was `194` before 2026-08-08: the difficulty rule (`sub_50D980`,
+    // `logic::spawn_runtime::difficulty_respawner_adjust`) now scales every record's `quantity` by
+    // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
+    // were bodies the original never places.
     assert_eq!(
-        total_vehicles, 194,
+        total_vehicles, 187,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
@@ -466,8 +471,14 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 /// * the exact corpus-wide split, pinned against the 2026-08-05 measurement (`cargo nextest run -p
 ///   kdgame -E 'binary(logic_population)'`, all shipped levels with a `Scripts/Spawn` table,
 ///   default `KDR_GAME_DIR`): `checked` (every placed body this loop already counts once, above)
-///   is `943`, of which `929` resolve a live HP pool and `14` are `Section::Traders`. Re-derive the
+///   is `912`, of which `898` resolve a live HP pool and `14` are `Section::Traders`. Re-derive the
 ///   same way rather than hand-editing these numbers if a shipped table or map roster ever changes.
+///
+/// **The census dropped from `943`/`929` to `912`/`898` on 2026-08-08**, when the difficulty rule
+/// (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`) was wired into
+/// `populate_into`: the original scales every spawn record's `quantity` by `game.type` before
+/// seating anything, and at the shipped default (`2`, "Сложная") that is `ceil(quantity * 0.8)`.
+/// The port used to expand the raw column, i.e. it placed 31 bodies the original never places.
 #[test]
 fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let base = game_dir();
@@ -569,11 +580,11 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
         levels.len()
     );
     assert_eq!(
-        checked, 943,
+        checked, 912,
         "total placed bodies across the shipped corpus"
     );
     assert_eq!(
-        health_some, 929,
+        health_some, 898,
         "placed bodies that resolve a live HP pool"
     );
     assert_eq!(

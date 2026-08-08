@@ -310,7 +310,13 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // Measured directly by this test after the `inventory::fill` fix -- pinned so a regression
     // back to the pre-fix `ItemTables::kind_of`-on-the-cell-name-directly approach (which left
     // whole weapons/armour pieces unweighed) fails loudly here, not just in a code review.
-    assert_eq!(total_bodies, 735);
+    //
+    // 2026-08-08: `735` -> `711`. The difficulty rule is now wired into the spawn factory
+    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): the original scales
+    // every record's `quantity` by `game.type` before seating anybody, and at the shipped default
+    // (`2`, "Сложная") that is `ceil(quantity * 0.8)`. The 24 bodies that vanished were never
+    // placed by the original at all.
+    assert_eq!(total_bodies, 711);
     assert_eq!(
         overloaded_count, 1,
         "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
@@ -333,10 +339,12 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // after it reads a different point of the same stream. What did NOT move is what this test is
     // really about: `total_bodies`, the one overloaded body, and the fact that only these three
     // categories are ever left unweighed.
+    // `ammo` moved again on 2026-08-08 (1389 -> 1321) for the same class of reason: 24 fewer bodies
+    // are placed at all once the difficulty rule scales the columns, so 24 fewer loadouts are rolled.
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
-            ("ammo".to_owned(), 1389),
+            ("ammo".to_owned(), 1321),
             ("key".to_owned(), 12),
             ("money".to_owned(), 143),
         ])
@@ -344,12 +352,12 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     assert_eq!(turn_start_mp_min, 0);
     assert_eq!(turn_start_mp_max, 150);
     let expected_mp_per_hex: BTreeMap<i32, usize> = BTreeMap::from([
-        (2, 294),
+        (2, 290),
         (3, 7),
-        (4, 121),
+        (4, 115),
         (5, 7),
-        (6, 231),
-        (7, 43),
+        (6, 219),
+        (7, 41),
         (8, 25),
         (9, 1),
         (10, 3),
@@ -614,7 +622,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     );
 
     assert_eq!(
-        total, 735,
+        total, 711,
         "same body population the weight gate above counts"
     );
     assert_eq!(can_run + scuba + heavy_class + no_run_clip, total);
@@ -625,7 +633,9 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     assert_eq!(scuba, 6);
     assert_eq!(heavy_class, 30);
     assert_eq!(no_run_clip, 17);
-    assert_eq!(can_run, 682);
+    // 682 -> 658 on 2026-08-08: the three VETO counts are unchanged, only the population shrank
+    // (the difficulty rule, `sub_50D980` -- see the weight gate's own note above).
+    assert_eq!(can_run, 658);
     // The one shipped body where the CLASS term is doing work the clip-count term cannot:
     // `big_rat.txt`'s `Simple Stand`/`Autocannon`/`Run` cell is FILLED, so only `sub_514A70`'s own
     // `weapon[+180] == 4` keeps this port agreeing with the original here. Drop the class term from

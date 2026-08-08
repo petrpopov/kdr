@@ -451,6 +451,26 @@ impl Node {
             Self::Assault(node) => NodeState::Assault(node.state()),
         }
     }
+
+    /// `sub_5A4B90`, vtable slot 8 of BOTH classes -- switch the node off (state `6`).
+    ///
+    /// See [`super::ai_node::State::Stopped`]: the value is written from outside the machine, never
+    /// by a handler, so it is a method on the node and a call in [`AiSide::tick`].
+    pub fn stop(&mut self) {
+        match self {
+            Self::Fixed(node) => node.stop(),
+            Self::Assault(node) => node.stop(),
+        }
+    }
+
+    /// `sub_59CE60`, vtable slot 7 of both classes -- "is this node switched off AND idle?".
+    #[must_use]
+    pub fn is_stopped(self, action_busy: bool) -> bool {
+        match self {
+            Self::Fixed(node) => node.is_stopped(action_busy),
+            Self::Assault(node) => node.is_stopped(action_busy),
+        }
+    }
 }
 
 /// M11: a state of either class, so one log line can name both.
@@ -571,6 +591,19 @@ impl AiSide {
         // Bodies that left the side between frames (killed, removed) must not hold the turn.
         self.spent.retain(|body| bodies.contains(body));
 
+        // ...and their NODES are switched off rather than left to be woken by a later frame --
+        // `sub_5A4B90`, vtable slot 8 of both classes, which writes state `6`
+        // (`super::ai_node::State::Stopped`). Nothing inside either machine writes that value, so
+        // this is the port's answer to "who calls slot 8", and it is a decision, not a reading:
+        // `docs/audit/recon-assault-node-round2.md` §3 leaves the engine's own call site UNRESOLVED
+        // and names death/removal as its own leading candidate. `side_bodies` already excludes the
+        // dead, so leaving the list IS "this body is out of the fight".
+        for (&body, node) in &mut self.nodes {
+            if !bodies.contains(&body) {
+                node.stop();
+            }
+        }
+
         let mut fraction_total = 0.0_f32;
         let mut census = Census::default();
         // The first body that has not played out is the one whose action this frame performs.
@@ -591,6 +624,19 @@ impl AiSide {
             let sensed = world.sense(body);
             if sensed.previous_action_busy {
                 any_action_playing = true;
+            }
+            // `sub_59CE60`, vtable slot 7 of both classes: a node that has been switched off and
+            // has nothing still playing is FINISHED. Asked before the machine is entered, because
+            // the side must not hold its turn open waiting on a node that can no longer think --
+            // the engine's own state-`6` handler answers "done" and never leaves.
+            if self
+                .nodes
+                .get(&body)
+                .is_some_and(|node| node.is_stopped(sensed.previous_action_busy))
+            {
+                self.spent.insert(body);
+                fraction_total += 1.0;
+                continue;
             }
             census.asked += 1;
             if sensed.target.is_some() {
@@ -1044,6 +1090,10 @@ impl AiSide {
                 // anything. Live run: the civilian side (nine unarmed bodies) held the turn until
                 // the frame budget cut it off. Declared played out here instead.
                 State::WeaponSearch | State::WeaponTake => None,
+                // Switched off (`sub_5A4B90`). A stopped node is caught in `tick` before it is ever
+                // asked to act; this arm exists so a caller restoring a saved node cannot fall
+                // through into somebody else's behaviour.
+                State::Stopped => None,
                 // Handled above, before the class dispatch.
                 State::LookRound => None,
             },
@@ -1064,10 +1114,10 @@ impl AiSide {
                 // ⚠️ Bodies NOT READ (`sub_5A7480`, `sub_5A7860`). Declared played out rather than
                 // given an invented walk to a weapon this port cannot find anyway.
                 AssaultState::WeaponSearch | AssaultState::WeaponTake => None,
-                // `sub_561140` does nothing at all, and nothing in this port sets state `6` yet;
-                // `sub_5A6F40`/`sub_5A7430` both put the node back in `thinkFixed` and have no act
-                // of their own.
-                AssaultState::Parked | AssaultState::WaitMove | AssaultState::Interrupted => None,
+                // `sub_561140` does nothing at all -- and a node in state `6` never reaches `act`
+                // anyway, because `tick` asks slot 7 first. `sub_5A6F40`/`sub_5A7430` both put the
+                // node back in `thinkFixed` and have no act of their own.
+                AssaultState::Stopped | AssaultState::WaitMove | AssaultState::Interrupted => None,
                 // Handled above, before the class dispatch.
                 AssaultState::LookRound => None,
             },
@@ -2308,6 +2358,56 @@ mod tests {
             side.assault_state_of(2),
             None,
             "body 2 must not carry an assault leaf"
+        );
+    }
+
+    /// Vtable slot 8 (`sub_5A4B90`) has a caller here: a body that leaves the side -- killed or
+    /// removed -- has its node switched off, and slot 7 (`sub_59CE60`) is then what keeps the side
+    /// from holding its turn open for it.
+    ///
+    /// The engine's own call site for slot 8 is UNRESOLVED (`recon-assault-node-round2.md` §3); this
+    /// is the port's choice of one, and it is written down as such.
+    #[test]
+    fn a_body_that_leaves_the_side_has_its_node_switched_off() {
+        let mut world = assault_world(&[1], 9);
+        world.bodies = vec![1, 2];
+        world.sensed.insert(
+            2,
+            Sensed {
+                can_act: true,
+                has_usable_weapon: true,
+                assault: true,
+                ..Default::default()
+            },
+        );
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert!(side.assault_state_of(2).is_some(), "body 2 has a node");
+        assert_ne!(side.assault_state_of(2), Some(AssaultState::Stopped));
+
+        // Body 2 dies: `side_bodies` stops listing it.
+        world.bodies = vec![1];
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(
+            side.assault_state_of(2),
+            Some(AssaultState::Stopped),
+            "state = 6 -- the node is switched off, not left mid-thought"
+        );
+        assert!(
+            side.node_of(2).is_some_and(|node| node.is_stopped(false)),
+            "and slot 7 says so"
+        );
+
+        // ...and if the body ever comes back into the list, the stopped node is finished rather
+        // than resuming: it contributes its share of the bar and never acts.
+        world.bodies = vec![1, 2];
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(side.assault_state_of(2), Some(AssaultState::Stopped));
+        assert!(
+            side.still_holding().iter().all(|(body, _)| *body != 2),
+            "a stopped node does not hold the side's turn"
         );
     }
 }

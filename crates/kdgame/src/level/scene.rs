@@ -58,7 +58,9 @@ use crate::logic::rng::Lehmer;
 use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
-use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
+use crate::logic::spawn_runtime::{
+    populate_into_with_difficulty, Difficulty, Occupancy, PlacedCharacter, DEFAULT_GAME_TYPE,
+};
 use crate::logic::squad::{self, Squad};
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;
@@ -7407,8 +7409,34 @@ fn load_population(
     // somebody else -- see `Occupancy`'s own doc for why this is this port's reconstruction of
     // whatever shared state the original's factory must have had.
     let mut occupied = Occupancy::new(grid.hexes.len());
-    let initial = populate_into(&table, grid, &people, -1, &mut rng, &mut occupied);
-    let this_phase = populate_into(&table, grid, &people, phase, &mut rng, &mut occupied);
+    // `sub_549F10` reads `game.type` and hands it to `sub_50D980`, which scales every spawn
+    // record's `quantity` BEFORE anybody is placed. Read here rather than defaulted inside
+    // `spawn_runtime` so the options screen's difficulty combo actually reaches the level; no
+    // shipped `system.cfg` carries the key, so on stock data this resolves to the same
+    // `DEFAULT_GAME_TYPE` (2 = Hard) the original registers.
+    let difficulty = Difficulty::from_config_int(
+        SystemConfig::load(&assets.base)
+            .get_int("game.type")
+            .unwrap_or(DEFAULT_GAME_TYPE),
+    );
+    let initial = populate_into_with_difficulty(
+        &table,
+        grid,
+        &people,
+        -1,
+        &mut rng,
+        &mut occupied,
+        difficulty,
+    );
+    let this_phase = populate_into_with_difficulty(
+        &table,
+        grid,
+        &people,
+        phase,
+        &mut rng,
+        &mut occupied,
+        difficulty,
+    );
     for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
         diagnostics.insert(format!("population: {problem}"));
     }

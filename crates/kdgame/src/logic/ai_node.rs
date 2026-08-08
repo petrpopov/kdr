@@ -128,7 +128,7 @@ pub const LOOK_STEPS: u32 = 2;
 /// bound.
 pub const MAX_STEPS_PER_FRAME: u32 = 32;
 
-/// The six named states plus the unnamed one the dispatcher handles separately.
+/// The six named states plus the two the dispatcher handles without a handler of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// `thinkBase`.
@@ -145,6 +145,32 @@ pub enum State {
     WeaponTake,
     /// The dispatcher's own case `7`, which has no printed name.
     PursueLastSeen,
+    /// State `6` -- "this node is switched off", written from OUTSIDE the machine by vtable slot 8.
+    ///
+    /// PROVED BY DATA + DISASSEMBLER, and it is the SAME pair of slots for both classes
+    /// (`vtables.tsv`: `FixedEnemyNode 0x695BA0` slot 8 and `AssaultEnemyNode 0x69688C` slot 8 both
+    /// hold `0x5A4B90`; slot 7 is `0x59CE60` for both):
+    ///
+    /// ```c
+    /// int __thiscall sub_5A4B90(int *this) {     // slot 8 -- "stop"
+    ///   int v1 = *this;
+    ///   *(this + 10) = 6;                        // state = 6
+    ///   return (*(int (**)(void))(v1 + 28))();   // ...then ask slot 7
+    /// }
+    /// bool __thiscall sub_59CE60(_DWORD *this) { // slot 7 -- "is stopped?"
+    ///   return *(this + 10) == 6 && *(this + 4) == 0;
+    /// }
+    /// ```
+    ///
+    /// `FixedEnemyNode`'s dispatcher has no handler for `6`, so the value falls into its default arm
+    /// ("leave the loop, `keep` unchanged") and the node simply stops thinking -- which is the whole
+    /// point. `AssaultEnemyNode` has a real table slot for it whose body is `xor al, al; ret 4`, i.e.
+    /// the same nothing. See [`AssaultState::Stopped`] and [`LeafNode::stop`].
+    ///
+    /// ⚠️ This CORRECTS `docs/audit/recon-assault-node.md` §1, which read state `6` as an
+    /// unreachable stub; the second pass (`docs/audit/recon-assault-node-round2.md` §3) found the
+    /// two vtable slots and refuted it.
+    Stopped,
 }
 
 impl State {
@@ -159,7 +185,7 @@ impl State {
             Self::Return2Base => Some("thinkReturn2Base"),
             Self::WeaponSearch => Some("thinkWeaponSearch"),
             Self::WeaponTake => Some("thinkWeaponTake"),
-            Self::PursueLastSeen => None,
+            Self::PursueLastSeen | Self::Stopped => None,
         }
     }
 }
@@ -188,7 +214,18 @@ pub struct Inputs {
     pub interrupt: Interrupt,
     pub at_home: bool,
     pub route_available: bool,
+    /// There is a cell worth walking to for a weapon. Read by [`LeafNode`] only: the assault class
+    /// keeps that cell in the node itself (`+72/+76`, [`AssaultNode::remembered_enemy`]), which is
+    /// the same field its chase uses.
     pub weapon_site_known: bool,
+    /// A weapon was actually picked up -- **two different engine calls, one input.**
+    ///
+    /// `AssaultEnemyNode` asks the question twice with different functions: `sub_5A4980` ("недалеко
+    /// есть оружие - переход к его захвату!") in `thinkWeaponSearch`, and `sub_5B8460(&cell,
+    /// &AssaultWeaponComparator::vftable)` ("the weapon lying there passes my comparator") in
+    /// `thinkWeaponTake`. Neither has anything behind it in this port -- no body picks anything up --
+    /// so both are answered by this one permanently-false field rather than by two fields nobody
+    /// fills. Said out loud because it IS a compression, not a reading.
     pub weapon_taken: bool,
     pub sub_machine_finished: bool,
     /// M9: this leaf is a `PatrolEnemyNode` rather than a `FixedEnemyNode`.
@@ -365,6 +402,26 @@ impl LeafNode {
     /// for a caller restoring a saved node.
     pub fn set_state(&mut self, state: State) {
         self.enter(state);
+    }
+
+    /// `sub_5A4B90` -- vtable slot 8, "switch this node off": `state = 6`, then ask slot 7.
+    ///
+    /// PROVED BY DATA (`vtables.tsv`: slot 8 of `FixedEnemyNode 0x695BA0` and of
+    /// `AssaultEnemyNode 0x69688C` is the same `0x5A4B90`) and by the fourteen-byte body quoted on
+    /// [`State::Stopped`]. It is written from OUTSIDE the machine -- no handler of either class
+    /// writes `6` -- so this is a method and not a transition.
+    pub fn stop(&mut self) {
+        self.state = State::Stopped;
+    }
+
+    /// `sub_59CE60` -- vtable slot 7, "is this node switched off?": `state == 6 && *(this+4) == 0`.
+    ///
+    /// The second term is the node's CURRENT ACTIVITY slot, which lives outside this struct in this
+    /// port ([`super::ai_turn::Sensed::previous_action_busy`] is its sense), so the caller passes it
+    /// in rather than this pretending to know it.
+    #[must_use]
+    pub fn is_stopped(&self, action_busy: bool) -> bool {
+        self.state == State::Stopped && !action_busy
     }
 
     /// Move to `state` and reset whichever counter that entry invalidates.
@@ -578,6 +635,10 @@ impl LeafNode {
                     }
                     break;
                 }
+                // The dispatcher's DEFAULT arm: `sub_59CCE0` has no `case 6`, so the value leaves
+                // the loop with `keep` untouched and the node thinks no further. See
+                // [`State::Stopped`].
+                State::Stopped => break,
             };
 
             if !keep {
@@ -651,14 +712,18 @@ pub enum AssaultState {
     WeaponTake,
     /// `5` `sub_5A6F70` -- `thinkPursuit`. **`FixedEnemyNode` has no such state at all.**
     Pursuit,
-    /// `6` `sub_561140` -- parked. Not a stub in the port's sense: the handler is `xor al, al; ret 4`
-    /// (PROVED BY DISASSEMBLER, `0x561140`, five bytes), i.e. it does nothing and never leaves.
+    /// `6` `sub_561140` -- the node is SWITCHED OFF. Not a stub in the port's sense: the handler is
+    /// `xor al, al; ret 4` (PROVED BY DISASSEMBLER, `0x561140`, five bytes), i.e. it does nothing
+    /// and never leaves.
     ///
     /// It is reached only from outside, through vtable slot 8 (`sub_5A4B90`: `*(this+10) = 6`), and
     /// slot 7 (`sub_59CE60`: `return *(this+10) == 6 && *(this+4) == 0`) asks whether a node is
-    /// parked AND idle. Both slots are SHARED with `FixedEnemyNode`, so this is not an assault-only
-    /// state; nothing in this port calls either slot yet.
-    Parked,
+    /// stopped AND idle. Both slots are SHARED with `FixedEnemyNode`, so this is not an assault-only
+    /// state -- see [`State::Stopped`], [`AssaultNode::stop`] and [`LeafNode::stop`].
+    ///
+    /// ⚠️ The first recon pass called this dead code; `docs/audit/recon-assault-node-round2.md` §3
+    /// found the two vtable slots and refuted that. It is "the node has finished", not an error.
+    Stopped,
     /// `7` `sub_5A6F40` -- wait for the queued walk, then back to [`Self::Fixed`].
     ///
     /// PROVED BY DISASSEMBLER (`0x5A6F40`, 36 bytes, read whole):
@@ -709,7 +774,7 @@ impl AssaultState {
             Self::WeaponSearch => 3,
             Self::WeaponTake => 4,
             Self::Pursuit => 5,
-            Self::Parked => 6,
+            Self::Stopped => 6,
             Self::WaitMove => 7,
             Self::Interrupted => 8,
         }
@@ -725,7 +790,7 @@ impl AssaultState {
             Self::WeaponSearch => 0x005A_7480,
             Self::WeaponTake => 0x005A_7860,
             Self::Pursuit => 0x005A_6F70,
-            Self::Parked => 0x0056_1140,
+            Self::Stopped => 0x0056_1140,
             Self::WaitMove => 0x005A_6F40,
             Self::Interrupted => 0x005A_7430,
         }
@@ -742,7 +807,7 @@ impl AssaultState {
             Self::WeaponSearch => Some("thinkWeaponSearch"),
             Self::WeaponTake => Some("thinkWeaponTake"),
             Self::Pursuit => Some("thinkPursuit"),
-            Self::Parked | Self::WaitMove | Self::Interrupted => None,
+            Self::Stopped | Self::WaitMove | Self::Interrupted => None,
         }
     }
 }
@@ -861,6 +926,24 @@ impl AssaultNode {
     /// Place the node in a given state. For tests and for a caller restoring a saved node.
     pub fn set_state(&mut self, state: AssaultState) {
         self.state = state;
+    }
+
+    /// `sub_5A4B90` -- vtable slot 8, "switch this node off": `state = 6`, then ask slot 7.
+    ///
+    /// The SAME function as [`LeafNode::stop`] in the shipped binary -- slot 8 of both vtables holds
+    /// `0x5A4B90` -- which is why the two classes have the same pair of methods rather than an
+    /// assault-only one. See [`AssaultState::Stopped`].
+    pub fn stop(&mut self) {
+        self.state = AssaultState::Stopped;
+    }
+
+    /// `sub_59CE60` -- vtable slot 7, "is this node switched off?": `state == 6 && *(this+4) == 0`.
+    ///
+    /// The second term is the node's current-activity slot; see [`LeafNode::is_stopped`] for why it
+    /// is a parameter.
+    #[must_use]
+    pub fn is_stopped(&self, action_busy: bool) -> bool {
+        self.state == AssaultState::Stopped && !action_busy
     }
 
     /// Store the cell to chase -- what `sub_5A5230`/`sub_5A5000` write into `+72/+76` after they
@@ -1050,10 +1133,35 @@ impl AssaultNode {
     /// distance per turn. This port's [`super::ai_turn::AiWorld::approach`] walks the route it is
     /// given and has no route-truncation seam.
     ///
-    /// ⚠️ NOT reproduced, deliberately: the health-driven weapon switch. The engine compares
-    /// `sub_510BE0()` against `0.60000002` and calls `sub_5B6D80` or `sub_5B6D30`; the threshold was
-    /// never checked against the instruction stream, and this port has no weapon-mode switch to
-    /// drive with it, so it carries neither.
+    /// ⚠️ NOT reproduced, deliberately: the health-driven weapon switch. The second recon pass
+    /// settled the reading this note used to hedge on -- PROVED BY DISASSEMBLER,
+    /// `0x5A627F..0x5A6297`: `call 0x510BE0` / `fstp [ebp-0x18]` / `movss xmm0, [0x683710]` (the four
+    /// bytes there are `9a 99 19 3f` = `0.60000002`) / `comiss xmm0, [ebp-0x18]` / `jbe`, so
+    /// **`0.6 <= health` picks `sub_5B6D80` and `health < 0.6` picks `sub_5B6D30`**. What the two
+    /// functions SWITCH is still unread, and this port has no weapon-mode seam to drive with them,
+    /// so the threshold is recorded here rather than carried as an unused constant.
+    ///
+    /// ⚠️ NOT reproduced, deliberately: the grenade branch. Its gate is
+    ///
+    /// ```c
+    /// if ( sub_5B7900(unit)                 /* a grenade is carried */
+    ///      && ( v79 == 0                    /* ...my weapon is NOT assault-class */
+    ///           || sub_5B4310(...) != 0 ) ) /* ...or the grenade would catch a SECOND enemy */
+    /// ```
+    ///
+    /// and `sub_5B4310` is **"would a grenade thrown at this target catch at least one more enemy"**
+    /// -- it takes the grenade's own blast radius (`sub_537850` of the hands item, class `4`) and
+    /// walks the tree of visible enemies looking for one within it OTHER than the target. The first
+    /// recon pass guessed it meant "may I throw from here", and building on that guess would have had
+    /// assault bodies lobbing grenades at lone targets
+    /// (`docs/audit/recon-assault-node-round2.md` §4).
+    ///
+    /// This port cannot take the branch either way: its throw path fires only when the HANDS already
+    /// hold a grenade (`crate::logic::carried::grenade_slot`, hands-only by the engine's own
+    /// `sub_516A10(storage, 4)`), and nothing here ever moves one from the backpack into the hands.
+    /// With a grenade in the hands `v79` is `0` and the engine throws unconditionally, which is what
+    /// this port already does; the group test only ever decides the case this port cannot reach. See
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         if let Some(hex) = inputs.target_hex {
             // `*(this+84/88) = the target's cell`, written every time a target is picked.
@@ -1152,21 +1260,113 @@ impl AssaultNode {
         }
     }
 
+    /// `thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass
+    /// (`docs/audit/recon-assault-node-round2.md` §2), which is what replaced the port's earlier
+    /// "not read, so do nothing" arm.
+    ///
+    /// ```text
+    /// sub_5B8690(0.0)
+    /// if sub_5B59A0(unit, &target_cell):        // already standing on the cell
+    ///     if sub_5A4980(this) == 0: phase = 3   // nothing to pick up -- give the turn up
+    ///     return 0                              // ...and on success sub_5A4980 sets state = 4
+    /// if the activity queue is busy: return 0
+    /// if target_cell == the body's own cell:    // the remembered cell has gone stale
+    ///     sub_55C270(router, 0, &out, 0)        // ask the router for candidates
+    ///     if none: phase = 3; return 0
+    ///     target_cell = the first candidate
+    /// if interrupt == 7: interrupt = 0; phase = 3; return 0
+    /// build the route:
+    ///     empty  -> target_cell = own cell; RETURN 1 (re-dispatch into the arrival branch)
+    ///     a route-> queue the walk, subscribe to interrupt 7; phase = 2; return 0
+    /// ```
+    ///
+    /// **`sub_5A7480` never writes `state` itself** -- the move to `thinkWeaponTake` is made by the
+    /// shared helper `sub_5A4980` ("недалеко есть оружие - переход к его захвату!", `0x6968F0`),
+    /// which is [`Inputs::weapon_taken`] here. And its `return 1` is a RE-DISPATCH of the same
+    /// handler, not a next state -- the dispatcher's own `while (handler(...)) ;`.
+    ///
+    /// ⚠️ **`sub_5B59A0(unit, &cell)` ("standing on it") and `cell == the unit's own square" ("gone
+    /// stale") are the same question asked of the same field**, `+72/+76`, and round 2 records both
+    /// without telling them apart. This port treats "no remembered cell" as both, and says so rather
+    /// than inventing a distinction: the branch they share -- try the pickup, else give the turn up
+    /// -- is identical in either reading.
+    ///
+    /// ⚠️ The router's candidate query (`sub_55C270`) and the pickup helper (`sub_5A4980`) have
+    /// nothing behind them in this port: no body picks anything up and nothing offers a cell with a
+    /// weapon on it. An unarmed assault body therefore gives its turn up here every turn -- which is
+    /// the engine's own answer on a map with nothing to walk to, and NOT an invented dead end.
+    fn tick_weapon_search(&mut self, inputs: &Inputs) -> bool {
+        if inputs.at_remembered_position || self.remembered_enemy.is_none() {
+            if inputs.weapon_taken {
+                self.state = AssaultState::WeaponTake;
+            } else {
+                // "нечего подбирать" -- `phase = 3`, and the STATE does not move: `sub_5A7480`
+                // never writes it.
+                self.phase = TurnPhase::Spent;
+            }
+            return false;
+        }
+        if inputs.interrupt == Interrupt::OutOfMovePoints {
+            self.phase = TurnPhase::Spent;
+            return false;
+        }
+        // An empty route parks the cell on the body's own square and RE-DISPATCHES (`ret = 1`); the
+        // pass that follows therefore takes the branch above and terminates there. Dropping the cell
+        // is the same sentence in this port's terms, exactly as in `tick_pursuit`.
+        if !inputs.route_available {
+            self.remembered_enemy = None;
+            self.phase = TurnPhase::Working;
+            return true;
+        }
+        self.phase = TurnPhase::Working;
+        false
+    }
+
+    /// `thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes
+    /// (`docs/audit/recon-assault-node-round2.md` §2).
+    ///
+    /// ```text
+    /// sub_5B8690(0.0)
+    /// if sub_5B8460(&target_cell, &AssaultWeaponComparator::vftable):  // the weapon there fits
+    ///     state = 0                                    // -> thinkFixed, armed
+    /// else if interrupt == 7:
+    ///     interrupt = 0; phase = 3
+    /// else if !sub_5B59A0(unit, &target_cell) || sub_5A4980(this) == 0:
+    ///     phase = 2; state = 0                         // did not arrive / nothing to take
+    /// return 0
+    /// ```
+    ///
+    /// Two things the port must not lose: the handler **always returns `0`** (one tick, one step),
+    /// and **its only exit is `state = 0`**. There is no walk home to go to -- the "took it" and the
+    /// "could not" branches differ only in whether `phase = 2` is written as well.
+    fn tick_weapon_take(&mut self, inputs: &Inputs) -> bool {
+        if inputs.weapon_taken {
+            self.state = AssaultState::Fixed;
+        } else if inputs.interrupt == Interrupt::OutOfMovePoints {
+            self.phase = TurnPhase::Spent;
+        } else {
+            // `!sub_5B59A0(unit, &cell) || sub_5A4980(this) == 0` -- and with the first branch
+            // already ruled out, this port's single `weapon_taken` makes the second disjunct true,
+            // so the arm is unconditional here. The engine's own answer is the same state either
+            // way; only the `phase = 2` differs.
+            self.phase = TurnPhase::Working;
+            self.state = AssaultState::Fixed;
+        }
+        false
+    }
+
     /// One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s
     /// (`sub_5B8750` pre-gate, `sub_5C3800` combat gate, then `while (handler(...)) ;`).
     ///
-    /// # The four states whose bodies are NOT reproduced
+    /// # The states whose bodies are NOT reproduced
     ///
-    /// * [`AssaultState::WeaponSearch`] (`sub_5A7480`) and [`AssaultState::WeaponTake`]
-    ///   (`sub_5A7860`) -- **bodies not read.** Only their shared helper `sub_5A4980` ("недалеко
-    ///   есть оружие - переход к его захвату!", `0x6968F0`) was seen. They are entered here and do
-    ///   nothing rather than being given invented transitions; [`super::ai_turn::AiSide::act`]
-    ///   declares such a body played out, exactly as it already does for [`LeafNode`], so nothing
-    ///   parks forever.
-    /// * [`AssaultState::Parked`] (`sub_561140`) does nothing because the ORIGINAL does nothing --
+    /// * [`AssaultState::Stopped`] (`sub_561140`) does nothing because the ORIGINAL does nothing --
     ///   its whole body is `xor al, al; ret 4`. Not a stub.
     /// * [`AssaultState::Interrupted`] (`sub_5A7430`) and [`AssaultState::WaitMove`]
     ///   (`sub_5A6F40`) are reproduced from the instruction stream; see [`AssaultState`].
+    ///
+    /// Every other slot now carries the engine's own body: states `3` and `4` were read by the
+    /// second recon pass and are no longer the do-nothing arms this port shipped first.
     pub fn tick(&mut self, inputs: &Inputs) -> Ticked {
         let mut steps: u32 = 0;
 
@@ -1196,10 +1396,10 @@ impl AssaultNode {
                 AssaultState::LookRound => self.tick_look_round(inputs),
                 AssaultState::Attack => self.tick_attack(inputs),
                 AssaultState::Pursuit => self.tick_pursuit(inputs),
-                // Bodies not read -- see this function's own doc. No transition is invented.
-                AssaultState::WeaponSearch | AssaultState::WeaponTake => false,
+                AssaultState::WeaponSearch => self.tick_weapon_search(inputs),
+                AssaultState::WeaponTake => self.tick_weapon_take(inputs),
                 // `xor al, al; ret 4` -- the original's whole body.
-                AssaultState::Parked => false,
+                AssaultState::Stopped => false,
                 AssaultState::WaitMove => {
                     if inputs.sub_machine_finished {
                         self.state = AssaultState::Fixed;
@@ -2385,7 +2585,7 @@ mod tests {
         AssaultState::WeaponSearch,
         AssaultState::WeaponTake,
         AssaultState::Pursuit,
-        AssaultState::Parked,
+        AssaultState::Stopped,
         AssaultState::WaitMove,
         AssaultState::Interrupted,
     ];
@@ -2472,7 +2672,7 @@ mod tests {
             (AssaultState::WeaponSearch, 3, 0x005A_7480),
             (AssaultState::WeaponTake, 4, 0x005A_7860),
             (AssaultState::Pursuit, 5, 0x005A_6F70),
-            (AssaultState::Parked, 6, 0x0056_1140),
+            (AssaultState::Stopped, 6, 0x0056_1140),
             (AssaultState::WaitMove, 7, 0x005A_6F40),
             (AssaultState::Interrupted, 8, 0x005A_7430),
         ];
@@ -2931,10 +3131,10 @@ mod tests {
     /// State `6` is `xor al, al; ret 4`. It does nothing, it never leaves, and it must not grow a
     /// transition -- there is nothing in the original to grow one from.
     #[test]
-    fn the_parked_state_does_nothing_whatever_it_is_asked() {
+    fn the_stopped_state_does_nothing_whatever_it_is_asked() {
         for bits in 0_u32..64 {
             let mut node = AssaultNode::new();
-            node.set_state(AssaultState::Parked);
+            node.set_state(AssaultState::Stopped);
             let ticked = node.tick(&inputs(|i| {
                 i.in_combat = true;
                 i.can_act = true;
@@ -2945,32 +3145,161 @@ mod tests {
                 i.route_available = bits & 16 != 0;
                 i.aimed_at_target = bits & 32 != 0;
             }));
-            assert_eq!(node.state(), AssaultState::Parked, "bits {bits}");
+            assert_eq!(node.state(), AssaultState::Stopped, "bits {bits}");
             assert_eq!(ticked.steps, 1, "bits {bits}");
         }
     }
 
-    /// The two states whose engine bodies were NOT read invent nothing: whatever they are asked,
-    /// they stay put. A future revision that gives them a transition has to bring a reading of
-    /// `sub_5A7480`/`sub_5A7860` with it, and this test is where it will notice.
+    /// `thinkWeaponSearch` (`sub_5A7480`) never writes `state` itself: the only way out of it is the
+    /// shared pickup helper `sub_5A4980`, and every other branch decides the PHASE and stays.
+    ///
+    /// Replaces the old "these two bodies were not read, so they must not move" test -- the second
+    /// recon pass read both, and this is what it read.
     #[test]
-    fn the_two_unread_states_stay_exactly_where_they_are() {
-        for state in [AssaultState::WeaponSearch, AssaultState::WeaponTake] {
-            for bits in 0_u32..64 {
-                let mut node = AssaultNode::new();
-                node.set_state(state);
-                node.tick(&inputs(|i| {
-                    i.in_combat = true;
-                    i.can_act = true;
-                    i.has_usable_weapon = bits & 1 != 0;
-                    i.target_found = bits & 2 != 0;
-                    i.weapon_site_known = bits & 4 != 0;
-                    i.weapon_taken = bits & 8 != 0;
-                    i.route_available = bits & 16 != 0;
-                    i.shot_at = bits & 32 != 0;
-                }));
-                assert_eq!(node.state(), state, "{state:?} on bits {bits} moved");
-            }
+    fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
+        // Standing on the remembered cell with nothing to pick up: the turn is given up, in state 3.
+        let mut stuck = AssaultNode::new();
+        stuck.set_state(AssaultState::WeaponSearch);
+        stuck.set_remembered_enemy(Some(7));
+        let ticked = stuck.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.at_remembered_position = true;
+            i.weapon_taken = false;
+        }));
+        assert_eq!(stuck.state(), AssaultState::WeaponSearch);
+        assert!(ticked.turn_spent, "phase = 3 ends the turn on the spot");
+
+        // ...and with the helper answering, THAT is the move to state 4.
+        let mut took = AssaultNode::new();
+        took.set_state(AssaultState::WeaponSearch);
+        took.set_remembered_enemy(Some(7));
+        took.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.at_remembered_position = true;
+            i.weapon_taken = true;
+        }));
+        assert_eq!(took.state(), AssaultState::WeaponTake);
+
+        // No cell to walk to at all -> the same "give the turn up", still in state 3. This is what
+        // an unarmed assault body does in this port every turn, because nothing offers it a cell.
+        let mut nowhere = AssaultNode::new();
+        nowhere.set_state(AssaultState::WeaponSearch);
+        let ticked = nowhere.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+        }));
+        assert_eq!(nowhere.state(), AssaultState::WeaponSearch);
+        assert!(ticked.turn_spent);
+
+        // A cell and a route -> the walk is queued and the turn goes ON (phase = 2).
+        let mut walking = AssaultNode::new();
+        walking.set_state(AssaultState::WeaponSearch);
+        walking.set_remembered_enemy(Some(7));
+        let ticked = walking.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.route_available = true;
+        }));
+        assert_eq!(walking.state(), AssaultState::WeaponSearch);
+        assert!(!ticked.turn_spent, "phase = 2 keeps the turn open");
+
+        // An empty route re-dispatches the SAME handler (the engine's `ret = 1`), which is why the
+        // frame takes more than one step -- and it must terminate on the pass after, because that
+        // one reads "no cell" and gives the turn up.
+        let mut blocked = AssaultNode::new();
+        blocked.set_state(AssaultState::WeaponSearch);
+        blocked.set_remembered_enemy(Some(7));
+        let ticked = blocked.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.route_available = false;
+        }));
+        assert_eq!(blocked.state(), AssaultState::WeaponSearch);
+        assert_eq!(
+            ticked.steps, 2,
+            "an empty route re-dispatches once, it is not a state change and it is not a loop"
+        );
+        assert!(ticked.turn_spent, "and the pass after it ends the turn");
+    }
+
+    /// `thinkWeaponTake` (`sub_5A7860`) always returns `0` and has exactly ONE exit -- `state = 0`.
+    /// There is no walk home for it to take, which is the whole point of the class.
+    #[test]
+    fn weapon_take_always_ends_in_thinkfixed_and_never_at_a_post() {
+        // Took it.
+        let mut took = AssaultNode::new();
+        took.set_state(AssaultState::WeaponTake);
+        let ticked = took.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.weapon_taken = true;
+        }));
+        assert_eq!(took.state(), AssaultState::Fixed);
+        assert_eq!(ticked.steps, 1, "the handler never re-dispatches");
+
+        // Did not arrive, and nothing to take -> back to thinkFixed anyway, with the turn open.
+        let mut missed = AssaultNode::new();
+        missed.set_state(AssaultState::WeaponTake);
+        missed.set_remembered_enemy(Some(7));
+        missed.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.at_remembered_position = false;
+        }));
+        assert_eq!(missed.state(), AssaultState::Fixed);
+
+        // Out of move points -> the turn ends where the body stands, and the state does NOT move.
+        let mut spent = AssaultNode::new();
+        spent.set_state(AssaultState::WeaponTake);
+        let ticked = spent.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.interrupt = Interrupt::OutOfMovePoints;
+        }));
+        assert_eq!(spent.state(), AssaultState::WeaponTake);
+        assert!(ticked.turn_spent);
+    }
+
+    /// Vtable slots 7 and 8 are the SAME two functions for both classes (`0x5A4B90` / `0x59CE60`),
+    /// so both leaves have them and both answer the same way.
+    ///
+    /// `docs/audit/recon-assault-node.md` §1 called state `6` dead code; the second pass found the
+    /// two slots in `vtables.tsv` and refuted it. This test is that refutation.
+    #[test]
+    fn slot_eight_switches_either_class_off_and_slot_seven_says_so() {
+        let mut assault = AssaultNode::new();
+        assert!(!assault.is_stopped(false), "a fresh node is not stopped");
+        assault.stop();
+        assert_eq!(assault.state(), AssaultState::Stopped, "state = 6");
+        assert!(assault.is_stopped(false));
+        // `*(this+4) == 0` is the second term: a node with an activity still playing is NOT stopped.
+        assert!(!assault.is_stopped(true));
+
+        let mut fixed = LeafNode::new();
+        assert!(!fixed.is_stopped(false));
+        fixed.stop();
+        assert_eq!(fixed.state(), State::Stopped);
+        assert!(fixed.is_stopped(false));
+        assert!(!fixed.is_stopped(true));
+
+        // ...and a stopped FIXED leaf thinks no further, whatever it is asked -- `sub_59CCE0` has no
+        // `case 6`, so the value falls into its default arm and leaves the loop.
+        for bits in 0_u32..32 {
+            let mut node = LeafNode::new();
+            node.stop();
+            let ticked = node.tick(&inputs(|i| {
+                i.in_combat = true;
+                i.can_act = true;
+                i.has_usable_weapon = bits & 1 != 0;
+                i.target_found = bits & 2 != 0;
+                i.aimed_at_target = bits & 4 != 0;
+                i.route_available = bits & 8 != 0;
+                i.at_home = bits & 16 != 0;
+            }));
+            assert_eq!(node.state(), State::Stopped, "bits {bits}");
+            assert_eq!(ticked.steps, 1, "bits {bits}");
         }
     }
 

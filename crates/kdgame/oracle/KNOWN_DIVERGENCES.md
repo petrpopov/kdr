@@ -3456,3 +3456,58 @@ gate are the same ones a walk and a stance change already use.
   it was not added;
 - **the `owner_flags & 0x100000` early-out** is still unreproduced, as it already is for every other
   MP deduction (`spend_mp`'s own doc).
+
+## `AssaultEnemyNode`, second recon pass (P1-10, 2026-08-09) — what round 2 changed and what it did not
+
+Recon: `docs/audit/recon-assault-node.md` (first pass) and
+`docs/audit/recon-assault-node-round2.md` (second pass, which OVERRULES three of the first pass's
+conclusions). Port: `logic::ai_node::{AssaultNode, AssaultState, LeafNode, State}`,
+`logic::ai_turn::{AiSide, Node}`, `level::scene::{note_shot_landed, alert_allies,
+take_pursuit_trigger, forget_being_shot_at}`.
+
+The class itself, its two pursuit triggers and their two writers landed earlier (commit `59039fa`)
+and are wired: `GameScene::sense` picks the class off the `ai.txt` row, `note_shot_landed`
+(`sub_5A44A0`, radius `5.0`) runs on every resolved shot AND every thrown grenade, and
+`alert_allies` (`sub_596A40`, radius `22.0`) runs whenever an assault leaf prints "я увидел врага!".
+What follows is what the SECOND pass added or corrected on top of that.
+
+**Now implemented:**
+
+- **state `6` is not dead code.** Vtable slot 8 (`sub_5A4B90`, `state = 6`) and slot 7
+  (`sub_59CE60`, `state == 6 && *(this+4) == 0`) are the SAME two functions for `FixedEnemyNode` and
+  `AssaultEnemyNode`, so both leaves now carry `stop()` / `is_stopped()` and `State::Stopped` /
+  `AssaultState::Stopped`. The first pass called the state unreachable; it is "this node is switched
+  off";
+- **`thinkWeaponSearch` (`sub_5A7480`) and `thinkWeaponTake` (`sub_5A7860`)** carry the engine's own
+  control flow instead of the do-nothing arms the port shipped first. `sub_5A7480` never writes
+  `state`; `sub_5A7860` always returns `0` and always exits to `state = 0`.
+
+**Deliberately absent / knowingly different:**
+
+- **who calls slot 8 is the port's own decision.** Round 2 leaves the engine's call site UNRESOLVED
+  (no direct callers; the dispatch is virtual). This port stops a node when its body leaves the
+  side's living roster — death or removal — from `AiSide::tick`. That is a choice, not a reading;
+- **the grenade branch of `thinkAttack` is not taken.** Its gate is `sub_5B7900(unit) && (my weapon
+  is not assault-class || sub_5B4310(...))`, and `sub_5B4310` means **"would the grenade catch at
+  least one enemy besides the target"** — a group test, NOT the "may I throw from here" the first
+  pass guessed. Implementing that guess would have had assault bodies lobbing grenades at lone
+  targets. This port cannot take the branch either way: it throws only when the HANDS already hold a
+  grenade (`carried::grenade_slot`, hands-only, as `sub_516A10(storage, 4)` is), and nothing moves a
+  grenade out of the backpack. With a grenade in the hands the engine's own disjunct is already
+  true, so the two agree on every case this port can reach; the group test only decides the case it
+  cannot. **So the port UNDER-throws: an assault body with a rifle in hand and grenades in the pack
+  never uses them, where the engine would when enemies bunch up.** Closing this needs an equip step
+  that is not recovered;
+- **the health-driven weapon switch is not reproduced.** Round 2 settled the reading
+  (`0x5A627F..0x5A6297`: `0.6 <= health` picks `sub_5B6D80`, `health < 0.6` picks `sub_5B6D30`), but
+  what those two functions SWITCH is unread and the port has no weapon-mode seam. The threshold is
+  recorded in `AssaultNode::tick_attack`'s doc rather than carried as an unused constant;
+- **no body ever picks a weapon up.** `sub_5A4980` (the shared pickup helper), `sub_5B8460` (does
+  the weapon on that cell pass `AssaultWeaponComparator`) and the router's candidate query
+  (`sub_55C270`) have nothing behind them here, so `Inputs::weapon_taken` answers for all of the
+  first two and is permanently false. An unarmed assault body consequently gives its turn up in
+  `thinkWeaponSearch` every turn — which is also the engine's answer on a map with nothing to walk
+  to, but for a different reason;
+- **`sub_5B59A0(unit, &cell)` and "cell == the unit's own square" are not told apart.** Round 2
+  records both against the same field `+72/+76` without distinguishing them; the port reads "no
+  remembered cell" as both, and the branch they share is identical in either reading.

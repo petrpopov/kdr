@@ -267,9 +267,15 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     // Re-measured after M4 phase 3 started drawing `Section::Vehicles` bodies too (the
     // `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc): phases 0..=2 each
     // gained the tech the level places (+4, +9, +4), phases 3..=5 place none.
+    // Re-measured again 2026-08-08 (`[51, 44, 29, 14, 28, 28]` -> `[49, 44, 29, 14, 27, 27]`): the
+    // difficulty rule is now wired into the spawn factory
+    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`), which scales every
+    // record's `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` --
+    // before a body is seated. The phases that did not move are the ones whose records all ask for
+    // a quantity the ceiling leaves alone.
     assert_eq!(
         counts,
-        vec![51, 44, 29, 14, 28, 28],
+        vec![49, 44, 29, 14, 27, 27],
         "club_out's rendered population per phase drifted from its measured value"
     );
     let distinct: std::collections::BTreeSet<_> = counts.iter().collect();

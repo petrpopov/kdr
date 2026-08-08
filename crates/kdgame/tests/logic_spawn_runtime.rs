@@ -12,7 +12,7 @@ use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
-use kdgame::logic::spawn_runtime::populate;
+use kdgame::logic::spawn_runtime::{difficulty_respawner_adjust, populate, Difficulty};
 use kdgame::shell::Assets;
 use std::path::PathBuf;
 
@@ -75,6 +75,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
 
     let mut total_placed = 0usize;
     let mut total_wanted = 0u32;
+    let mut total_after_difficulty = 0u32;
     let mut total_entries = 0usize;
     let mut phase_minus_one_entries = 0usize;
     let mut placed_by_section: std::collections::BTreeMap<&str, usize> =
@@ -102,6 +103,16 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
             .filter(|entry| entry.phase.is_empty())
             .map(|entry| entry.quantity)
             .sum::<u32>();
+        // What `populate` will actually try to seat: `sub_50D980` scales every record's column by
+        // the difficulty first, and `populate` runs at `game.type`'s own default of 2 ("Сложная",
+        // `Difficulty::Hard`) -- so the shipped corpus asks for FEWER bodies than its `quantity`
+        // columns add up to. See `logic::spawn_runtime::difficulty_respawner_adjust`.
+        total_after_difficulty += table
+            .entries
+            .iter()
+            .filter(|entry| entry.phase.is_empty())
+            .map(|entry| difficulty_respawner_adjust(Difficulty::Hard, 0, entry.quantity))
+            .sum::<u32>();
 
         // Seeded from the level name's own bytes so the run is reproducible across test
         // invocations without every level sharing the literal same seed value.
@@ -128,7 +139,8 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     eprintln!(
         "spawn_runtime corpus (phase -1): {levels_len} levels, {total_entries} total entries, \
          {phase_minus_one_entries} entries with an empty phase list, {total_wanted} bodies \
-         requested by them, {total_placed} actually placed, by section {placed_by_section:?}",
+         requested by them ({total_after_difficulty} after the difficulty rule), {total_placed} \
+         actually placed, by section {placed_by_section:?}",
         levels_len = levels.len(),
     );
     if !all_problems.is_empty() {
@@ -160,14 +172,20 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // ones `phase == -1` ever accepts.
     assert_eq!(phase_minus_one_entries, 94);
     assert_eq!(total_wanted, 118);
-    // 4 of the 118 requested bodies do not fit: three single-hex "which one of several alternate
+    // ...of which the difficulty rule (`sub_50D980`, at `game.type`'s default of 2) asks for 117:
+    // the ceiling means every `quantity 1` row -- almost all of the empty-phase corpus -- survives
+    // untouched, and exactly one row loses a body at this phase. The gap is much wider once the
+    // campaign phases are included (`tests/logic_movepoints.rs` counts 735 -> 711 over both
+    // passes), because the multi-body rows live there.
+    assert_eq!(total_after_difficulty, 117);
+    // 4 of the 117 adjusted bodies do not fit: three single-hex "which one of several alternate
     // NPCs stands here" zones each carry more empty-phase entries than they have hexes --
     // `prison`'s `driver` zone (`jerom`/`tony`/`job`, one hex, one seat: only the first placed,
     // the other two lose), `Cityhall`'s `chill` zone (`chill`/`bodyguard`, one hex) and `bar`'s
     // `jack_run` zone (`jack`/`young_people`, one hex). Each loser is a genuine, reproducible
     // `NoSpace { wanted: 1, placed: 0 }` -- a real shipped-data fact (more candidate occupants than
     // seats), not a port bug, and not silenced by `dont.spawn.if.no_space` (blank on all of them).
-    assert_eq!(total_placed, 114);
+    assert_eq!(total_placed, 113);
     assert_eq!(
         all_problems.len(),
         4,
