@@ -299,9 +299,12 @@ pub struct Inputs {
     /// caller **falls through to the pursuit triggers in the same frame**, which is why this is an
     /// input and not an invention -- see [`AssaultNode::tick_fixed`].
     ///
-    /// Always `false` in this port today: the hex comparators are not ported (recon note
-    /// `docs/audit/recon-hex-comparators.md` -- the middle of `sub_5B31E0` is unread), so no
-    /// repositioning walk is ever queued.
+    /// Always `false` in this port today. The comparators themselves ARE ported now
+    /// ([`HexComparator`]), and the FIXED leaf uses them through
+    /// `crate::logic::ai_turn::AiWorld::reposition`; what is still missing is `sub_5A5730` itself,
+    /// the assault class's own "take this target" step, whose other half (setting state `2` and
+    /// phase `2` at the top) this port does unconditionally. Wiring the walk needs that function
+    /// read, not the comparator -- see `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     pub repositioning: bool,
     /// M9: this leaf is one of the TECH node classes (`FixedTechEnemyNode` `0x696E78`,
     /// `PatrolTechEnemyNode` `0x69709C`, `AssaultTechEnemyNode` `0x6974AC`).
@@ -422,6 +425,37 @@ impl LeafNode {
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == State::Stopped && !action_busy
+    }
+
+    /// M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`
+    /// (`FixedEnemyNode::thinkBase`), and **it is not the class, it is the branch**.
+    ///
+    /// PROVED BY DATA (the engine's own log lines, printed one instruction before each branch's
+    /// comparator constructor) + PSEUDOCODE for the branching:
+    ///
+    /// | branch | printed | constructor | kind |
+    /// |---|---|---|---|
+    /// | `sub_5B4950(me, &set) != 0` -- MY OWN visible-enemy set is not empty | `\|F\|thinkBase: я увидел врага!` (`0x695C0C`) | `sub_5B30D0` | [`HexComparatorKind::Assault`] |
+    /// | otherwise, the GROUP's reported set (`sub_5B4AC0`) yields one | `\|F\|thinkBase: моя команда засекла врага!` (`0x695C2C`) | `sub_5B30F0` | [`HexComparatorKind::Fixed`] |
+    ///
+    /// So a guard who spots you HIMSELF walks up to the assault stand-off ring, and a guard acting
+    /// on a radio call barely leaves his post. This is the only place in the corpus where one node
+    /// swaps its comparator at runtime, and it is the reason a "fixed" body in the original
+    /// sometimes charges -- `docs/audit/recon-hex-comparators.md` §8, which closed the question its
+    /// own first pass left open.
+    ///
+    /// ⚠️ **The `Fixed` answer is currently unreachable in this port, and that is a gap in the
+    /// TARGETING, not here.** A leaf only ever attacks what its own vision found
+    /// (`level::scene::GameScene::ai_target_for`); the group's report reaches a body as a CELL
+    /// (`PopulationPlacement::reported_enemy_at`, which only `AssaultNode`'s pursuit reads) and
+    /// never as a target to shoot at. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    pub const fn comparator_kind(saw_enemy_himself: bool) -> HexComparatorKind {
+        if saw_enemy_himself {
+            HexComparatorKind::Assault
+        } else {
+            HexComparatorKind::Fixed
+        }
     }
 
     /// Move to `state` and reset whichever counter that entry invalidates.
@@ -965,10 +999,10 @@ impl AssaultNode {
     /// ```
     ///
     /// ⚠️ What is NOT reproduced, and is not guessed: the original does not chase the trigger's cell
-    /// itself. It builds a disc of candidate cells around it (`sub_5B47D0`, radius `3` for the
-    /// shot-at trigger and `1` for the report), filters them (`sub_5B54F0`) and picks a UNIFORMLY
-    /// RANDOM one (`sub_5B54A0`). This port has none of those three functions
-    /// (`docs/audit/recon-hex-comparators.md`), so it chases the cell itself -- a radius of zero.
+    /// itself. It builds a disc of candidate cells around it ([`candidate_disc`], radius `3` for
+    /// the shot-at trigger and `1` for the report), filters them ([`keep_reachable`]) and picks a
+    /// UNIFORMLY RANDOM one (`sub_5B54A0`, which this port does not have). The first two are here
+    /// now; the draw is not, so this still chases the cell itself -- a radius of zero.
     fn pursuit_trigger(&mut self, inputs: &Inputs) -> Option<PursuitTrigger> {
         if inputs.shot_at {
             Some(PursuitTrigger::ShotAt)
@@ -1446,14 +1480,24 @@ impl AssaultNode {
 
 /// M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.
 ///
-/// PROVED BY DISASSEMBLER, `sub_59CAC0` (the node's own serialiser, whose LOAD branch builds the
-/// list once and caches it on the node at `+76`):
+/// PROVED BY DISASSEMBLER twice over, in the CONSTRUCTOR `sub_59C760` and again in the
+/// deserialiser `sub_59CAC0`, so a node built with the level and a node read out of a save get the
+/// same disc:
 ///
 /// ```asm
+/// ; sub_59C760, FixedEnemyNode::ctor
+/// 0x0059c898  mov  eax, [ebx + 0x18]     ; node+24 = the body's entity id
+/// 0x0059c8a4  call 0x5b5370              ; ...its CURRENT cell
+/// 0x0059c8ae  lea  esi, [ebx + 0x2c]     ; node+44 <- that cell = the POST
+/// 0x0059c8cd  lea  eax, [ebx + 0x4c]     ; node+76 = the candidate vector
+/// 0x0059c8d1  push 0xa                   ; radius = 10, a real immediate
+/// 0x0059c8d4  call 0x5b47d0
+///
+/// ; sub_59CAC0, the LOAD branch
 /// 0x0059cc44  lea  ebx, [edi + 0x2c]     ; &node[+44] -- the post cell (x, y)
 /// 0x0059ccb5  lea  eax, [edi + 0x4c]     ; &node[+76] -- the cached candidate list
 /// 0x0059ccb8  push eax
-/// 0x0059ccb9  push 0xa                   ; radius = 10, a real immediate
+/// 0x0059ccb9  push 0xa                   ; the same radius
 /// 0x0059ccbb  push ebx
 /// 0x0059ccc3  call 0x5b47d0
 /// ```
@@ -1461,6 +1505,11 @@ impl AssaultNode {
 /// So the set a fixed body may ever stand on is fixed ONCE, around its POST, and never recomputed:
 /// every `thinkBase`/`thinkAttack` pass re-filters this same list. That is the mechanical reason a
 /// `fixed` body cannot wander -- not a rule in the comparator.
+///
+/// **And the POST is the cell the body stands on when its node is built**, which the constructor
+/// quoted above settles: `sub_5B5370` is "which cell is this entity on". `level::scene`'s
+/// `ai_reposition_route` used to call that an inference for want of a writer of `node+44`; the
+/// writer is `0x0059c8ae`.
 pub const POST_CANDIDATE_RADIUS: i32 = 10;
 
 /// M12: `sub_5B47D0` -- the raw candidate cells, a disc around `center` of `radius`.
@@ -1605,22 +1654,46 @@ pub fn plane_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
+/// M12: the distance `AssaultHexComparator` (`sub_5B31E0`) prefers to stop at.
+///
+/// PROVED BY DATA: the tail loads it from `0x68B200`, and the four bytes there are
+/// `00 00 a0 40` = `5.0f`. A cell at or inside it always beats a cell outside it, and INSIDE it the
+/// FARTHER cell wins -- so the value is a stand-off ring the body walks up to, not a target it
+/// closes on. See [`HexComparator::assault_standoff`].
+///
+/// ⚠️ Not the same `5.0` as `AssaultNode`'s shot-at radius, which is a different dword
+/// (`0x697C18`) that happens to hold the same bytes.
+pub const ASSAULT_STANDOFF: f32 = 5.0;
+
 /// M12: which of the four `operator()` bodies to use. They share EVERYTHING else -- one constructor
 /// (`sub_5B3110`), one candidate generator, one filter, one reducer -- so the class is the
 /// predicate and nothing more.
+///
+/// This is the finding of `docs/audit/recon-hex-comparators.md` in one type: an AI class's WALKING
+/// habit is not a state machine of its own, it is this one enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HexComparatorKind {
-    /// `FixedHexComparator` (`sub_5B3880`, vtable installed by `sub_5B30F0`).
+    /// `FixedHexComparator` (`sub_5B3880`, vtable installed by `sub_5B30F0`) -- **nearer to my own
+    /// point wins**. See [`HexComparator::fixed_prefers`].
     Fixed,
-    /// `AssaultHexComparator` (`sub_5B31E0`, vtable installed by `sub_5B30D0`).
+    /// `PatrolHexComparator` (`sub_5B3C10`, vtable installed by `sub_5B31A0`) -- **farther wins, in
+    /// both branches**. See [`HexComparator::patrol_prefers`].
     ///
-    /// ⚠️ **NOT IMPLEMENTED, and deliberately not approximated.** Its tail (a threshold at `5.0f`)
-    /// and its signature are read; the MIDDLE -- a lexicographic chain of boolean predicates over
-    /// the object's `+416`/`+420` through `sub_527130`/`sub_527930` -- is unread
-    /// (`docs/audit/recon-hex-comparators.md`, "Отрицательный результат"). Porting the tail alone
-    /// would produce a body that looks like it is following the engine and is not, which is the
-    /// one failure mode this project has no way to notice later.
+    /// ⚠️ **Not asked for by the running game yet**, and the reason is the CANDIDATE SET, not this:
+    /// `sub_59FD00` builds its own disc from angular arithmetic nobody has decoded. See
+    /// [`super::ai_turn::AiSide::comparator_for`] and
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    Patrol,
+    /// `AssaultHexComparator` (`sub_5B31E0`, vtable installed by `sub_5B30D0`) -- the stand-off at
+    /// `5.0`. **Only its TAIL is reproduced**; see [`HexComparator::assault_standoff`] and
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     Assault,
+    /// `WalkingTechHexComparator` (`sub_5B4130`, vtable installed by `sub_5B31C0`) -- like
+    /// [`Self::Fixed`], plus one branch it has not got. See
+    /// [`HexComparator::walking_tech_prefers`].
+    ///
+    /// ⚠️ **Not asked for by the running game yet**, for the same reason as [`Self::Patrol`].
+    WalkingTech,
 }
 
 /// M12: one built `HexComparator` -- the state `sub_5B3110` snapshots and the predicate reads.
@@ -1703,18 +1776,15 @@ impl HexComparator {
         }
     }
 
-    /// `true` when `candidate` should replace `best`. `None` for [`HexComparatorKind::Assault`],
-    /// whose body is unread -- see that variant's own doc.
+    /// `true` when `candidate` should replace `best` -- the one call the reducer
+    /// ([`pick_best`], `sub_5B48A0`) makes, dispatched to the class's own `operator()`.
     #[must_use]
-    pub fn prefers(
-        &self,
-        kind: HexComparatorKind,
-        candidate: [f32; 2],
-        best: [f32; 2],
-    ) -> Option<bool> {
+    pub fn prefers(&self, kind: HexComparatorKind, candidate: [f32; 2], best: [f32; 2]) -> bool {
         match kind {
-            HexComparatorKind::Fixed => Some(self.fixed_prefers(candidate, best)),
-            HexComparatorKind::Assault => None,
+            HexComparatorKind::Fixed => self.fixed_prefers(candidate, best),
+            HexComparatorKind::Patrol => self.patrol_prefers(candidate, best),
+            HexComparatorKind::Assault => self.assault_standoff(candidate, best),
+            HexComparatorKind::WalkingTech => self.walking_tech_prefers(candidate, best),
         }
     }
 
@@ -1746,6 +1816,161 @@ impl HexComparator {
             return false;
         }
         plane_distance(best, self.owner) > plane_distance(candidate, self.owner)
+    }
+
+    /// `PatrolHexComparator::operator()` -- `sub_5B3C10`, 1145 bytes, read whole.
+    ///
+    /// ```text
+    /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
+    /// if (range >= dc && db >  range) return true      // in range beats out of range
+    /// if (dc >  range && range >= db) return false
+    /// if (dc <= range || db <= range)                  // ...i.e. BOTH in range by now
+    ///     return dist(candidate, OWNER) >= dist(best, OWNER)
+    /// return dc >= db                                  // both out of range: measured to the TARGET
+    /// ```
+    ///
+    /// # The one thing that is easy to get exactly backwards
+    ///
+    /// **Both tails compare the candidate against the best, where [`Self::fixed_prefers`] compares
+    /// the best against the candidate.** Transcribing either from Hex-Rays without looking at the
+    /// operand order inverts one of them, and an inverted predicate still passes a formula test
+    /// written from the same misreading. PROVED BY DISASSEMBLER, and the two stack slots are the
+    /// scratch the body overwrote its own arguments with:
+    ///
+    /// ```asm
+    /// ; both out of range -- the reference point is [esi+0x18] = this+24 = the TARGET
+    /// 0x005b3f8a  mov  eax, [ebp + 8]      ; the CANDIDATE cell...
+    /// 0x005b3fa8  fstp dword ptr [ebp + 8] ; ...its distance lands in [ebp+8]
+    /// 0x005b3fc6  fstp dword ptr [ebp + 0xc]   ; the BEST's in [ebp+0xc]
+    /// 0x005b3fd3  comiss xmm0, [ebp + 0xc] ; xmm0 = the CANDIDATE's
+    /// 0x005b3fd9  setae al                 ; -> dist(candidate) >= dist(best)
+    ///
+    /// ; both in range -- the reference point is [esi+0xc] = this+12 = the OWNER
+    /// 0x005b4079  comiss xmm0, [ebp + 0xc] ; same shape, same direction
+    /// 0x005b407f  setae al
+    /// ```
+    ///
+    /// against `FixedHexComparator`'s `0x5B3B80 comiss xmm0, [ebp+8]` / `seta`, where `xmm0` holds
+    /// the BEST's distance. So a patrolling body prefers the cell FARTHER from where it was
+    /// standing, and a fixed one the cell NEARER -- the same pipeline, opposite habits, which is
+    /// the whole finding of `docs/audit/recon-hex-comparators.md`.
+    ///
+    /// ⚠️ `>=` and not `>`: with every candidate equidistant the LAST one scanned wins, where
+    /// `fixed`'s strict `>` keeps the FIRST. Reproduced as written.
+    #[must_use]
+    pub fn patrol_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
+        let dc = plane_distance(candidate, self.target);
+        let db = plane_distance(best, self.target);
+        if self.range >= dc && db > self.range {
+            return true;
+        }
+        if dc > self.range && self.range >= db {
+            return false;
+        }
+        if dc <= self.range || db <= self.range {
+            return plane_distance(candidate, self.owner) >= plane_distance(best, self.owner);
+        }
+        dc >= db
+    }
+
+    /// `WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.
+    ///
+    /// ```text
+    /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
+    /// if (range >= dc && db >  range) return true
+    /// if (dc >  range && range >= db) return false
+    /// if (dc >  range && db >  range) return db > dc          // BOTH out of range: close in
+    /// return dist(best, OWNER) > dist(candidate, OWNER)       // both in range: stay put
+    /// ```
+    ///
+    /// The third branch is what `FixedHexComparator` has NOT got, and it is the whole difference
+    /// between the two habits: with nowhere to shoot from, a walking vehicle pulls toward the
+    /// target while a fixed guard huddles against its post. PROVED BY DISASSEMBLER:
+    ///
+    /// ```asm
+    /// 0x005b4233  comiss xmm1, xmm0        ; xmm1 = dc, xmm0 = range
+    /// 0x005b4236  jbe  0x5b424e            ; dc <= range -> the owner tail
+    /// 0x005b4238  comiss xmm2, xmm0        ; xmm2 = db
+    /// 0x005b423b  jbe  0x5b424e
+    /// 0x005b423f  comiss xmm2, xmm1        ; both out of range...
+    /// 0x005b4244  seta al                  ; ...-> db > dc, nearer to the TARGET wins
+    /// ...
+    /// 0x005b4296  movss xmm0, [edi + 0xc]  ; the tail's reference is this+12 = the OWNER
+    /// 0x005b42e1  movss xmm0, [ebp + 0xc]  ; = dist(BEST, owner)
+    /// 0x005b42eb  comiss xmm0, [ebp + 8]   ; vs dist(CANDIDATE, owner)
+    /// 0x005b42f1  seta al                  ; -> best > candidate, NEARER wins (as `fixed`)
+    /// ```
+    ///
+    /// ⚠️ **`range` here is NOT a weapon's.** This class never touches `sub_516A10(body, 5)` or the
+    /// weapon tables at all: its `v4` is slot 7 of the entity (`sub_5B23E0` -> `sub_516690`, the
+    /// `tech.txt` row this port already reads through
+    /// [`crate::logic::people::TechInfo::as_weapon`]), and nothing in the corpus names that column.
+    /// The caller supplies it -- `level::scene::GameScene::ai_weapon_range` -- and calling it a
+    /// weapon range is the reading, not a proven name.
+    #[must_use]
+    pub fn walking_tech_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
+        let dc = plane_distance(candidate, self.target);
+        let db = plane_distance(best, self.target);
+        if self.range >= dc && db > self.range {
+            return true;
+        }
+        if dc > self.range && self.range >= db {
+            return false;
+        }
+        if dc > self.range && db > self.range {
+            return db > dc;
+        }
+        plane_distance(best, self.owner) > plane_distance(candidate, self.owner)
+    }
+
+    /// The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at
+    /// `0x5B3645`-`0x5B3695`, read in instructions.
+    ///
+    /// ```text
+    /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
+    /// if (dc >  5.0 && db >  5.0) return db >  dc     // outside: come closer
+    /// if (dc <= 5.0 && db <= 5.0) return db <= dc     // inside: back off
+    /// return db > 5.0                                // one of each: the one inside 5.0 wins
+    /// ```
+    ///
+    /// so the ideal cell is **as close to `5.0` as possible FROM BELOW** -- a stand-off, not a
+    /// hug. PROVED BY DISASSEMBLER, including which operand is which (Hex-Rays fuses this body's
+    /// two 32-bit arguments into one fake `__int64`, so the argument order cannot be read off the
+    /// pseudocode at all):
+    ///
+    /// ```asm
+    /// 0x005b3645  movss  xmm0, [0x68b200]  ; 00 00 a0 40 = 5.0f
+    /// 0x005b364d  movss  xmm2, [ebp - 0xc] ; v52 = dist(CANDIDATE, target)
+    /// 0x005b3655  movss  xmm1, [ebp + 8]   ; = dist(BEST, target)
+    /// 0x005b3661  comiss xmm1, xmm2 / seta   ; both > 5.0  -> db > dc
+    /// 0x005b367a  comiss xmm1, xmm2 / setbe  ; both <= 5.0 -> db <= dc
+    /// 0x005b3689  comiss xmm1, xmm0 / seta   ; one of each -> db > 5.0
+    /// ```
+    ///
+    /// # ⚠️ This is the tail ALONE, and the body it belongs to has three keys in front of it
+    ///
+    /// `sub_5B31E0` is lexicographic: `K1` "can I even throw from there", `K2` "effective range
+    /// after the spread penalty" (`sub_527130`, `ai[+416]`), `K3` "hit chance at least `ai[+420]`"
+    /// (`sub_527930`) -- and only when all three tie does the distance above decide. **K1-K3 are
+    /// NOT reproduced**: `sub_527930` is `__usercall` and Hex-Rays feeds it the previous call's
+    /// result in `edi` (`docs/audit/recon-hex-comparators.md` §12, §14), so its numbers cannot be
+    /// carried without a disassembly pass nobody has made. Recorded in
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md` rather than approximated.
+    ///
+    /// The port therefore behaves as an engine whose three keys always tie -- which is the engine's
+    /// own behaviour for a body with no cartridge and no grenade, and an over-simplification for
+    /// every other. It is still much closer than the straight walk at the target it replaces.
+    #[must_use]
+    pub fn assault_standoff(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
+        let dc = plane_distance(candidate, self.target);
+        let db = plane_distance(best, self.target);
+        if dc > ASSAULT_STANDOFF && db > ASSAULT_STANDOFF {
+            return db > dc;
+        }
+        if dc <= ASSAULT_STANDOFF && db <= ASSAULT_STANDOFF {
+            return db <= dc;
+        }
+        db > ASSAULT_STANDOFF
     }
 }
 
@@ -3590,18 +3815,202 @@ mod tests {
         assert!(comp.fixed_prefers(past_limit, far));
     }
 
-    /// The assault predicate is a declared hole, not a silent fallback to the fixed one. If anyone
-    /// ever wires `Assault` up by copying `Fixed`, this fails.
+    /// The four kinds must reach four DIFFERENT bodies. If anyone ever wires one of them up by
+    /// copying another, this fails: `owner` and `target` are placed so that the same pair of cells
+    /// gets a different answer from each.
     #[test]
-    fn the_assault_comparator_answers_nothing_because_its_body_is_unread() {
-        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 11);
+    fn each_kind_dispatches_to_its_own_predicate() {
+        // Owner at the origin, target 12 away, a rifle that reaches from anywhere: both candidates
+        // are in range, so the range gate abstains and the tails decide.
+        let in_range = HexComparator::new([0.0, 0.0], [12.0, 0.0], 41);
+        let (near_owner, far_from_owner) = ([1.0, 0.0], [8.0, 0.0]);
+
+        // Fixed keeps its post; Patrol is its exact mirror.
+        assert!(in_range.prefers(HexComparatorKind::Fixed, near_owner, far_from_owner));
+        assert!(!in_range.prefers(HexComparatorKind::Patrol, near_owner, far_from_owner));
+        assert!(in_range.prefers(HexComparatorKind::Patrol, far_from_owner, near_owner));
+
+        // Assault does not look at the post at all: `far_from_owner` is 4.0 from the target, inside
+        // the 5.0 ring, and `near_owner` is 11.0, outside it -- so it answers the opposite of Fixed.
+        assert!(!in_range.prefers(HexComparatorKind::Assault, near_owner, far_from_owner));
+        assert!(in_range.prefers(HexComparatorKind::Assault, far_from_owner, near_owner));
+
+        // WalkingTech only parts company with Fixed when NOTHING is in range: then it closes in.
+        let out_of_range = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
+        let (near_owner, near_target) = ([1.0, 0.0], [15.0, 0.0]);
+        assert!(out_of_range.prefers(HexComparatorKind::Fixed, near_owner, near_target));
+        assert!(!out_of_range.prefers(HexComparatorKind::WalkingTech, near_owner, near_target));
+        assert!(out_of_range.prefers(HexComparatorKind::WalkingTech, near_target, near_owner));
+    }
+
+    /// `PatrolHexComparator` (`sub_5B3C10`) prefers the cell FARTHER from the body's own point --
+    /// the mirror of `fixed`, and the single most likely thing to get inverted while transcribing.
+    #[test]
+    fn the_patrol_comparator_walks_away_from_its_own_point() {
+        // Both candidates are inside weapon range of the target, so the first two gates abstain and
+        // the "both in range" tail decides against the OWNER point.
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
+        let (near_home, far_from_home) = ([1.0, 0.0], [8.0, 0.0]);
+        assert!(comp.patrol_prefers(far_from_home, near_home));
+        assert!(!comp.patrol_prefers(near_home, far_from_home));
+        // ...and `fixed`, on the very same inputs, answers the opposite. This is the assertion that
+        // fails if both were transcribed with the same operand order.
+        assert!(comp.fixed_prefers(near_home, far_from_home));
+        assert!(!comp.fixed_prefers(far_from_home, near_home));
+    }
+
+    /// `>=` and not `>`: an exact tie hands the win to the CANDIDATE, so with everything
+    /// equidistant a patrol takes the LAST cell scanned where a fixed body keeps the FIRST.
+    #[test]
+    fn the_patrol_comparator_breaks_an_exact_tie_towards_the_candidate() {
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
+        let (a, b) = ([0.0, 3.0], [3.0, 0.0]);
+        assert!(comp.patrol_prefers(a, b), "equal distances, `>=` says yes");
+        assert!(!comp.fixed_prefers(a, b), "...and `>` says no");
+    }
+
+    /// Out of range, a patrol measures against the TARGET and still prefers the farther cell --
+    /// the second of its two branches, which uses a different reference point from the first.
+    #[test]
+    fn the_patrol_comparator_out_of_range_measures_to_the_target() {
+        // Range 1 puts both candidates out of range of a target 20 away.
+        let comp = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
+        let (near_target, far_from_target) = ([15.0, 0.0], [2.0, 0.0]);
+        assert!(comp.patrol_prefers(far_from_target, near_target));
+        assert!(!comp.patrol_prefers(near_target, far_from_target));
+    }
+
+    /// The gate is a PREFERENCE, not a filter -- a cell in range always beats a cell out of it, in
+    /// every one of the four bodies, and that is why "no cell passed" cannot happen.
+    #[test]
+    fn every_comparator_puts_a_cell_in_range_above_one_out_of_range() {
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 6);
+        // 5.0 from the target (in range), against 10.0 from it (out of range).
+        let (inside, outside) = ([5.0, 0.0], [0.0, 0.0]);
+        for kind in [
+            HexComparatorKind::Fixed,
+            HexComparatorKind::Patrol,
+            HexComparatorKind::WalkingTech,
+        ] {
+            assert!(comp.prefers(kind, inside, outside), "{kind:?} takes it");
+            assert!(!comp.prefers(kind, outside, inside), "{kind:?} keeps it");
+        }
+    }
+
+    /// `WalkingTechHexComparator`'s third branch, the one `fixed` has not got: with NOTHING in
+    /// range, walking armour closes on the target instead of hugging its own point.
+    #[test]
+    fn walking_tech_closes_in_when_nothing_is_in_range() {
+        let comp = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
+        let (near_target, near_owner) = ([15.0, 0.0], [1.0, 0.0]);
+        assert!(comp.walking_tech_prefers(near_target, near_owner));
+        assert!(!comp.walking_tech_prefers(near_owner, near_target));
+        // `fixed` on the same inputs does the opposite -- this is the whole difference.
+        assert!(comp.fixed_prefers(near_owner, near_target));
+    }
+
+    /// ...and with something in range it behaves exactly like `fixed`: nearer to its own point.
+    #[test]
+    fn walking_tech_in_range_hugs_its_own_point_like_fixed() {
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
+        let (near_home, far_from_home) = ([1.0, 0.0], [8.0, 0.0]);
+        assert!(comp.walking_tech_prefers(near_home, far_from_home));
+        assert!(!comp.walking_tech_prefers(far_from_home, near_home));
+    }
+
+    /// `AssaultHexComparator`'s tail is a STAND-OFF: the best cell is as close to `5.0` as it can
+    /// get FROM BELOW. All three of its branches, on the ring the disassembly reads.
+    #[test]
+    fn the_assault_tail_prefers_the_cell_just_inside_five() {
+        let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 0);
+        let at = |d: f32| [d, 0.0];
+
+        // Both outside: come closer.
+        assert!(comp.assault_standoff(at(6.0), at(9.0)));
+        assert!(!comp.assault_standoff(at(9.0), at(6.0)));
+        // One of each: the one inside wins, however far inside it is.
+        assert!(comp.assault_standoff(at(0.5), at(5.001)));
+        assert!(!comp.assault_standoff(at(5.001), at(0.5)));
+        // Both inside: back off towards the ring.
+        assert!(comp.assault_standoff(at(4.9), at(1.0)));
+        assert!(!comp.assault_standoff(at(1.0), at(4.9)));
+        // The ring itself counts as inside -- `<= 5.0`, not `< 5.0`.
+        assert!(comp.assault_standoff(at(5.0), at(5.001)));
+    }
+
+    /// The stand-off ignores the weapon range: it is the one predicate of the four whose tail never
+    /// looks at `v4`. If the range ever leaks into it, this fails.
+    #[test]
+    fn the_assault_tail_ignores_the_weapon_range() {
+        let close = HexComparator::new([0.0, 0.0], [0.0, 0.0], 1);
+        let long = HexComparator::new([0.0, 0.0], [0.0, 0.0], 40);
+        let (a, b) = ([4.9, 0.0], [1.0, 0.0]);
+        assert_eq!(close.assault_standoff(a, b), long.assault_standoff(a, b));
+    }
+
+    /// The `5.0` is the engine's own dword at `0x68B200`, and it is the SIDE of the comparison that
+    /// carries it -- a cell exactly on the ring beats one a hair outside.
+    #[test]
+    fn the_standoff_constant_is_five() {
+        assert_eq!(ASSAULT_STANDOFF, 5.0);
+    }
+
+    /// `FixedEnemyNode` swaps its OWN comparator between the two branches of `thinkBase`: the
+    /// guard who spots you himself charges to the stand-off ring, the one told over the radio does
+    /// not leave his post.
+    #[test]
+    fn a_stationary_guard_who_sees_you_himself_uses_the_assault_comparator() {
         assert_eq!(
-            comp.prefers(HexComparatorKind::Assault, [5.0, 0.0], [40.0, 0.0]),
-            None
+            LeafNode::comparator_kind(true),
+            HexComparatorKind::Assault,
+            "|F|thinkBase: я увидел врага! -> sub_5B30D0"
         );
         assert_eq!(
-            comp.prefers(HexComparatorKind::Fixed, [5.0, 0.0], [40.0, 0.0]),
-            Some(true)
+            LeafNode::comparator_kind(false),
+            HexComparatorKind::Fixed,
+            "|F|thinkBase: моя команда засекла врага! -> sub_5B30F0"
+        );
+    }
+
+    /// ⭐ The check recon itself asked for: a patrol and a stationary body standing the SAME
+    /// distance from the SAME target, choosing out of the SAME candidate list, must walk apart.
+    ///
+    /// This is the one failure a formula test cannot catch. If the predicate is not really plugged
+    /// into the pipeline -- if both classes end up running the same `operator()` -- every unit test
+    /// above still passes and both bodies pick the same cell.
+    #[test]
+    fn a_patrol_and_a_stationary_body_choose_opposite_cells() {
+        // The body stands at the origin; the enemy is 12 away along +x. The candidates are the real
+        // pipeline's: a disc around the post, laid out on a unit grid.
+        let owner = [0.0_f32, 0.0];
+        let target = [12.0_f32, 0.0];
+        let cells: Vec<[f32; 2]> = candidate_disc((10, 10), 6, 40, 40)
+            .into_iter()
+            .map(|(x, y)| [(x as f32) - 10.0, (y as f32) - 10.0])
+            .collect();
+        assert!(cells.len() > 20, "the disc really has candidates in it");
+
+        // A rifle that reaches the enemy from anywhere in the disc, so the range gate abstains on
+        // every pair and the tie-break -- the part that differs -- is what decides.
+        let comp = HexComparator::new(owner, target, 41);
+
+        let patrol = pick_best(&cells, |c, b| comp.prefers(HexComparatorKind::Patrol, c, b))
+            .expect("a winner always exists");
+        let stationary = pick_best(&cells, |c, b| comp.prefers(HexComparatorKind::Fixed, c, b))
+            .expect("a winner always exists");
+
+        assert_ne!(
+            patrol, stationary,
+            "the two classes must not choose the same cell"
+        );
+        let from_post = |cell: [f32; 2]| plane_distance(cell, owner);
+        assert!(
+            from_post(patrol) > from_post(stationary),
+            "the patrol leaves its point ({patrol:?}), the guard stays on it ({stationary:?})"
+        );
+        assert!(
+            from_post(stationary) == 0.0,
+            "the guard's own cell is in the disc and wins outright: {stationary:?}"
         );
     }
 

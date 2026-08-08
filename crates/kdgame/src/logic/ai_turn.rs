@@ -41,7 +41,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::activity::Interrupt;
-use super::ai_node::{AssaultNode, AssaultState, Inputs, LeafNode, PursuitTrigger, State};
+use super::ai_node::{
+    AssaultNode, AssaultState, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
+};
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
 ///
@@ -147,6 +149,32 @@ pub struct Sensed {
     /// M11: which cell the target stands on, for the chase `thinkAttack` starts when the target
     /// disappears -- see [`Inputs::target_hex`].
     pub target_hex: Option<usize>,
+    /// M12 (P1-11): `sub_5B6130(enemy, me)` -- **"can I engage him from where I am standing?"**,
+    /// the gate that decides whether a stationary guard leaves its post at all.
+    ///
+    /// `FixedEnemyNode::thinkBase` asks it the instant it has picked a target and, on `true`, goes
+    /// straight to `thinkAttack` without building any comparator:
+    ///
+    /// ```c
+    /// if ( sub_5B6130(v66 /*enemy*/, *(this + 24) /*me*/) ) {
+    ///   *(this + 40) = 2;   // state = thinkAttack
+    ///   *(this + 12) = 2;   // the turn goes on
+    ///   goto LABEL_47;      // ...and NO cell is chosen
+    /// }
+    /// ```
+    ///
+    /// ⚠️ **This port answers a WEAKER question than the engine, and that is a decision.** The
+    /// engine's body is: the weapon must be loaded; its effective range after the spread penalty
+    /// (`sub_527130` against `ai[+416]`) must cover the distance; and the hit chance
+    /// (`sub_527930`) must reach `ai[+420]`. The last two are the same unread machinery as
+    /// `AssaultHexComparator`'s K2/K3 (`docs/audit/recon-hex-comparators.md` §14), so what is
+    /// carried here is the RANGE test alone -- `range >= dist(me, him)`, with `range` the very
+    /// number the comparators gate on ([`crate::logic::ai_node::HexComparator::effective_range`]).
+    ///
+    /// Getting this wrong is not theoretical: standing in `aimed_at_target` for it (line of fire
+    /// plus affordability) sent every armed guard on `h_house` walking eleven hexes at the player
+    /// instead of shooting him, and the full test suite caught it where the unit tests could not.
+    pub target_in_weapon_range: bool,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -304,7 +332,12 @@ pub trait AiWorld {
     ///
     /// Defaulted to `false` so a world that drives no fixed leaves (`turn_ring`'s test double)
     /// still compiles.
-    fn reposition(&mut self, _body: usize, _target: usize) -> bool {
+    ///
+    /// M12 (P1-11): `kind` is the whole behaviour difference between the leaf classes -- see
+    /// [`AiSide::comparator_for`] and [`HexComparatorKind`]. It is a parameter and not a property
+    /// of the body because `FixedEnemyNode` swaps its own comparator between two branches of one
+    /// handler ([`LeafNode::comparator_kind`]).
+    fn reposition(&mut self, _body: usize, _target: usize, _kind: HexComparatorKind) -> bool {
         false
     }
     /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
@@ -607,7 +640,7 @@ impl AiSide {
         let mut fraction_total = 0.0_f32;
         let mut census = Census::default();
         // The first body that has not played out is the one whose action this frame performs.
-        let mut actor: Option<(usize, NodeState, Sensed)> = None;
+        let mut actor: Option<(usize, NodeState, Sensed, bool)> = None;
         // M8.1: an activity playing IS progress. Before this, a frame in which an AI body was
         // simply walking counted as a frame without progress, and once a hidden move stopped being
         // fast-forwarded (`GameScene::start_ai_move`) a normal-length walk tripped
@@ -660,7 +693,7 @@ impl AiSide {
                 self.spent.insert(body);
                 fraction_total += 1.0;
                 if actor.is_none() {
-                    actor = Some((body, NodeState::Fixed(State::Base), sensed));
+                    actor = Some((body, NodeState::Fixed(State::Base), sensed, false));
                 }
                 continue;
             }
@@ -704,7 +737,7 @@ impl AiSide {
                         fraction_total += 1.0;
                         if sensed.can_act {
                             if actor.is_none() && !sensed.previous_action_busy {
-                                actor = Some((body, NodeState::Fixed(State::Base), sensed));
+                                actor = Some((body, NodeState::Fixed(State::Base), sensed, false));
                             }
                         } else {
                             self.spent.insert(body);
@@ -732,8 +765,18 @@ impl AiSide {
                     Node::Fixed(LeafNode::new())
                 }
             });
+            // M12 (P1-11): the engine chooses a firing cell in TWO different places, and they do
+            // not use the same comparator -- see `AiSide::comparator_for`. This says which of the
+            // two this frame is: `thinkBase` handing the node over to `thinkAttack`, or
+            // `thinkAttack` opening a turn it was already in.
+            let mut left_base = false;
             let ticked = match entry {
-                Node::Fixed(node) => node.tick(&inputs_from(in_combat, &sensed)),
+                Node::Fixed(node) => {
+                    let before = node.state();
+                    let ticked = node.tick(&inputs_from(in_combat, &sensed));
+                    left_base = before == State::Base && node.state() == State::Attack;
+                    ticked
+                }
                 Node::Assault(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
                     // The chase memory is the node's, so these two inputs are filled from it.
@@ -801,7 +844,7 @@ impl AiSide {
                 // it has had its leg -- or been refused one.
                 if sensed.patrols && sensed.target.is_none() && sensed.can_act {
                     if actor.is_none() && !sensed.previous_action_busy {
-                        actor = Some((body, NodeState::Fixed(State::Base), sensed));
+                        actor = Some((body, NodeState::Fixed(State::Base), sensed, false));
                     }
                     continue;
                 }
@@ -811,7 +854,7 @@ impl AiSide {
                 if matches!(state_now, NodeState::Assault(AssaultState::Pursuit)) && sensed.can_act
                 {
                     if actor.is_none() && !sensed.previous_action_busy {
-                        actor = Some((body, state_now, sensed));
+                        actor = Some((body, state_now, sensed, false));
                     }
                     continue;
                 }
@@ -819,11 +862,13 @@ impl AiSide {
                 continue;
             }
             if actor.is_none() && !sensed.previous_action_busy {
-                actor = Some((body, state_now, sensed));
+                actor = Some((body, state_now, sensed, left_base));
             }
         }
 
-        let acted = actor.and_then(|(body, state, sensed)| self.act(world, body, state, &sensed));
+        let acted = actor.and_then(|(body, state, sensed, from_base)| {
+            self.act(world, body, state, &sensed, from_base)
+        });
 
         // The safety net counts frames WITHOUT PROGRESS, not frames: a side of twenty patrolling
         // bodies legitimately takes a walk's worth of frames each, and a wall-clock budget would
@@ -978,19 +1023,115 @@ impl AiSide {
     /// `0x0059d36a call 0x5b81b0`), both inside the comparator block, and its own code-`1` branch
     /// (`0x0059d324` is not reached from it) never routes. The straight-at-the-target walk this
     /// port used to give it was invented.
+    /// M12 (P1-11): which `*HexComparator` this body picks its firing cell with -- the node -> class
+    /// map of `docs/audit/recon-hex-comparators.md` §7, read off the vtables and the call graph.
+    ///
+    /// | node class | `ai.txt` | comparator | its candidate set |
+    /// |---|---|---|---|
+    /// | `FixedEnemyNode` `0x695BA0` | `fixed` | **two, one per site** -- see below | the cached post disc, `sub_59C760` |
+    /// | `FixedTechEnemyNode` `0x696E78` | `fixedtech` | **none at all** | — |
+    /// | `PatrolEnemyNode` `0x6960B8` | `patrol` | [`HexComparatorKind::Patrol`] | `sub_59FD00`, **radius unread** |
+    /// | `PatrolTechEnemyNode` `0x69709C` | `patroltech` | [`HexComparatorKind::WalkingTech`] | `sub_5A9000` &co, **unread** |
+    /// | `AssaultTechEnemyNode` `0x6974AC` | `assaulttech` | [`HexComparatorKind::WalkingTech`] | **unread** |
+    ///
+    /// **`FixedTechEnemyNode` is a measured negative, not an omission**: it is the one enemy class
+    /// with NO caller of the reducer `sub_5B48A0` anywhere in it. Stationary armour does not choose
+    /// a firing cell, because it does not drive.
+    ///
+    /// # The stationary leaf chooses a cell in TWO places, with TWO comparators
+    ///
+    /// | site | when | constructor | kind |
+    /// |---|---|---|---|
+    /// | `sub_59D950` `thinkBase` | the turn a target first appears -- `from_base` | `sub_5B30D0` / `sub_5B30F0` | [`LeafNode::comparator_kind`] |
+    /// | `sub_59CEB0` `thinkAttack` | any later turn, its `*(this+12) == 1` block | `sub_5B30F0` **always** | [`HexComparatorKind::Fixed`] |
+    ///
+    /// Missing that split is not theoretical: letting a `fixed` body always rate cells like an
+    /// assault one sends every guard charging instead of shooting, because `thinkAttack`'s site
+    /// provably builds `sub_5B30F0`.
+    ///
+    /// `thinkBase` also only reaches its comparator **when the body cannot engage from where it
+    /// stands** -- `if (sub_5B6130(enemy, me) != 0) { state = 2; phase = 2; return; }`, a body that
+    /// can already hit goes straight to `thinkAttack` without picking any cell. That is
+    /// [`Sensed::target_in_weapon_range`] here, whose own doc records how much less it asks than
+    /// the engine does.
+    ///
+    /// # ⚠️ Why `Patrol` and `WalkingTech` answer `None`, and what would change that
+    ///
+    /// Their PREDICATES are ported and disassembler-proved
+    /// ([`HexComparator::patrol_prefers`], [`HexComparator::walking_tech_prefers`]). Their
+    /// CANDIDATE SETS are not, and the two cannot be mixed:
+    ///
+    /// * `sub_59FD00` (the shared "take this target" of `PatrolEnemyNode`, reached from four of its
+    ///   states) builds its disc around the body's **current** cell with a radius computed by
+    ///   `sub_5B5280`/`sub_5B55B0`/`sub_527720`/`sub_5B56C0` -- angular arithmetic that two recon
+    ///   passes failed to decode (`docs/audit/recon-hex-comparators.md` §14) -- and **the whole
+    ///   block is gated on that radius being non-zero**, so a patrolling body often chooses no cell
+    ///   at all;
+    /// * the `fixed` leaf's set is the opposite in both respects: a fixed disc of radius `10`
+    ///   around the POST, built once in the constructor and proved twice
+    ///   ([`crate::logic::ai_node::POST_CANDIDATE_RADIUS`]).
+    ///
+    /// Handing the patrol predicate the fixed leaf's set is therefore not "the same pipeline with a
+    /// different predicate", which is the finding this whole task rests on -- it is a different
+    /// pipeline. **And it was MEASURED, not feared**: with it wired that way, `h_house`'s `specops`
+    /// (a `patrol` row that used to shoot the player from 18.4 units) walked twenty hexes away
+    /// instead, because out of weapon range the patrol predicate prefers the cell FARTHEST from the
+    /// target. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; closing it needs
+    /// `sub_5B56C0`, not another look at the comparator.
+    ///
+    /// The `saw_enemy_himself` argument is `true` whenever this port has a target at all, because
+    /// the only targeting it has is the body's own vision -- see [`LeafNode::comparator_kind`]'s own
+    /// warning about the branch that is therefore unreachable.
+    #[must_use]
+    fn comparator_for(sensed: &Sensed, from_base: bool) -> Option<HexComparatorKind> {
+        if sensed.patrols || sensed.tech {
+            // `patrol`, `patroltech` and `fixedtech`. The first two have a comparator and no
+            // candidate set this port can build; the third has neither. See the doc above.
+            return None;
+        }
+        if !from_base {
+            // `sub_59CEB0`'s own block: `sub_5B30F0`, with no branch and no gate.
+            return Some(HexComparatorKind::Fixed);
+        }
+        if sensed.target_in_weapon_range {
+            // `sub_5B6130` said yes -- no cell is chosen at all this turn.
+            return None;
+        }
+        Some(LeafNode::comparator_kind(sensed.target.is_some()))
+    }
+
     fn attack_chain(
         &mut self,
         world: &mut dyn AiWorld,
         body: usize,
         sensed: &Sensed,
+        from_base: bool,
     ) -> Option<Act> {
         let target = sensed.target?;
 
         // The fixed class chooses where to stand FIRST, and only once per turn. On `false` the
         // winner was the cell it already occupies, and the engine falls straight through to the
         // turn-and-shoot half in the same pass -- so this does too.
-        if !sensed.assault && self.repositioned.insert(body) && world.reposition(body, target) {
-            return Some(Act::Reposition { body, target });
+        //
+        // M12 (P1-11): WHICH comparator does the choosing is the difference between the classes --
+        // see `comparator_for`. `None` is `FixedTechEnemyNode`, which never chooses at all.
+        let kind = if sensed.assault {
+            // `AssaultEnemyNode` picks its cell inside `sub_5A5730`, a function this port has not
+            // read -- see `Inputs::repositioning`. Its comparator exists here; the step that would
+            // call it does not.
+            None
+        } else {
+            Self::comparator_for(sensed, from_base)
+        };
+        // The turn's ONE opportunity is consumed whichever way the branch went, because both of the
+        // engine's sites write the phase field: `thinkBase` sets `2` on the "I can hit from here"
+        // path too (`0x59D0xx`), which is what stops `thinkAttack`'s own block running in the same
+        // turn. So the insert happens even when no cell is chosen.
+        let first_pass = self.repositioned.insert(body);
+        if let Some(kind) = kind {
+            if first_pass && world.reposition(body, target, kind) {
+                return Some(Act::Reposition { body, target });
+            }
         }
 
         // M8.3: THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
@@ -1016,6 +1157,7 @@ impl AiSide {
         body: usize,
         state: NodeState,
         sensed: &Sensed,
+        from_base: bool,
     ) -> Option<Act> {
         // M7.3: the mood comes first, because in the original it is a different driver entirely.
         match sensed.mood {
@@ -1072,7 +1214,9 @@ impl AiSide {
 
         let acted = match state {
             NodeState::Fixed(state) => match state {
-                State::Attack | State::PursueLastSeen => self.attack_chain(world, body, sensed),
+                State::Attack | State::PursueLastSeen => {
+                    self.attack_chain(world, body, sensed, from_base)
+                }
                 // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
                 // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
                 State::Base if sensed.patrols && sensed.target.is_none() => {
@@ -1100,7 +1244,7 @@ impl AiSide {
             // M11: `AssaultEnemyNode`. The states that HAVE a body in this port are the four whose
             // engine handlers were read whole.
             NodeState::Assault(state) => match state {
-                AssaultState::Attack => self.attack_chain(world, body, sensed),
+                AssaultState::Attack => self.attack_chain(world, body, sensed, from_base),
                 // "|A|thinkPursuit: идем в заданную точку" -- the walk `FixedEnemyNode` never
                 // makes, because it has no such state.
                 AssaultState::Pursuit => {
@@ -1219,6 +1363,10 @@ mod tests {
         /// M12: every `reposition` call, refused or not -- so a test can tell "was not asked" from
         /// "was asked and stayed put".
         reposition_calls: Vec<(usize, usize)>,
+        /// M12 (P1-11): which comparator each `reposition` call asked for. Separate from
+        /// `reposition_calls` so the tests written before the comparators landed keep reading the
+        /// pair they were written against.
+        reposition_kinds: Vec<HexComparatorKind>,
         fled: Vec<(usize, usize)>,
         wandered: Vec<usize>,
         turned: Vec<(usize, usize)>,
@@ -1284,6 +1432,10 @@ mod tests {
                         shot_at: false,
                         enemy_reported: false,
                         target_hex: Some(TARGET_HEX),
+                        // A body that is `armed_and_aimed` is by construction one that can engage
+                        // from where it stands -- `sub_5B6130`'s own answer, so `thinkBase` hands
+                        // it straight to `thinkAttack` without choosing a cell.
+                        target_in_weapon_range: true,
                     },
                 );
             }
@@ -1315,8 +1467,9 @@ mod tests {
             self.approached.push((body, target));
             true
         }
-        fn reposition(&mut self, body: usize, target: usize) -> bool {
+        fn reposition(&mut self, body: usize, target: usize, kind: HexComparatorKind) -> bool {
             self.reposition_calls.push((body, target));
+            self.reposition_kinds.push(kind);
             self.offer_reposition.contains(&body)
         }
         fn flee(&mut self, body: usize, from: usize) -> bool {
@@ -1612,17 +1765,69 @@ mod tests {
     }
 
     /// M12: a fixed body DOES walk -- to the cell `FixedHexComparator` picked.
+    ///
+    /// P1-11 moved this to the SECOND turn, which is where the engine has it: on the turn a target
+    /// first appears the choice belongs to `thinkBase` (`sub_59D950`), and `thinkBase` skips it
+    /// entirely when the body can already hit from where it stands. `thinkAttack`'s own block --
+    /// the one this test is about, the one that always uses `sub_5B30F0` -- runs on the turns after
+    /// that. See `AiSide::comparator_for`.
     #[test]
     fn a_fixed_body_walks_to_the_cell_its_comparator_chose() {
         let mut world = FakeWorld::armed_and_aimed(&[1], 5);
         world.offer_reposition.insert(1);
         let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert!(world.reposition_calls.is_empty(), "it can hit from here");
+        side.begin_turn();
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
         assert_eq!(world.reposition_calls, vec![(1, 5)]);
+        assert_eq!(world.reposition_kinds, vec![HexComparatorKind::Fixed]);
+        assert_eq!(
+            world.fired.len(),
+            1,
+            "one shot on the first turn, and the cell chosen before the second's"
+        );
+    }
+
+    /// ...and on the turn the target FIRST appears it is `thinkBase` that chooses, with the
+    /// comparator its own branch picked -- but only if the body cannot already hit.
+    #[test]
+    fn the_first_turn_of_a_fight_is_think_bases_choice_and_only_when_it_cannot_shoot() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.target_in_weapon_range = false);
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Assault],
+            "|F|thinkBase: я увидел врага! -> sub_5B30D0"
+        );
+    }
+
+    /// `sub_5B6130` -- a guard that can already hit does not leave its post, and the turn's one
+    /// opportunity is spent all the same, so `thinkAttack` does not choose in the same turn either.
+    #[test]
+    fn a_guard_that_can_already_shoot_never_chooses_a_cell_that_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+        assert_eq!(
+            side.tick(&mut world).acted,
+            Some(Act::Fire { body: 1, target: 5 })
+        );
+        assert_eq!(
+            side.tick(&mut world).acted,
+            Some(Act::Fire { body: 1, target: 5 })
+        );
         assert!(
-            world.fired.is_empty(),
-            "the cell is chosen BEFORE the shot, not after it"
+            world.reposition_calls.is_empty(),
+            "thinkBase set the phase to 2, so thinkAttack's block is closed for this turn"
         );
     }
 
@@ -1631,6 +1836,11 @@ mod tests {
     #[test]
     fn the_firing_cell_is_chosen_once_per_turn_and_again_after_it_ends() {
         let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        // Out of range, so `thinkBase` really does choose on the first turn.
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.target_in_weapon_range = false);
         world.offer_reposition.insert(1);
         let mut side = AiSide::new(2);
 
@@ -1638,11 +1848,7 @@ mod tests {
             side.tick(&mut world).acted,
             Some(Act::Reposition { body: 1, target: 5 })
         );
-        assert_eq!(
-            side.tick(&mut world).acted,
-            Some(Act::Fire { body: 1, target: 5 }),
-            "the second frame of the same turn must not choose again"
-        );
+        side.tick(&mut world);
         assert_eq!(world.reposition_calls, vec![(1, 5)], "asked exactly once");
 
         side.begin_turn();
@@ -1651,6 +1857,11 @@ mod tests {
             world.reposition_calls,
             vec![(1, 5), (1, 5)],
             "a new turn re-opens the choice"
+        );
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Assault, HexComparatorKind::Fixed],
+            "thinkBase chose the first, thinkAttack the second"
         );
     }
 
@@ -1661,6 +1872,9 @@ mod tests {
     fn staying_on_the_chosen_cell_falls_straight_through_to_the_shot() {
         let mut world = FakeWorld::armed_and_aimed(&[1], 5);
         let mut side = AiSide::new(2);
+        // Turn one is `thinkBase`'s; `thinkAttack`'s own block opens on turn two.
+        side.tick(&mut world);
+        side.begin_turn();
         let tick = side.tick(&mut world);
         assert_eq!(world.reposition_calls, vec![(1, 5)], "it WAS asked");
         assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 5 }));
@@ -1682,9 +1896,77 @@ mod tests {
         let tick = side.tick(&mut world);
         assert!(
             world.reposition_calls.is_empty(),
-            "AssaultHexComparator's operator() is unread -- see HexComparatorKind::Assault"
+            "the step that would call it, sub_5A5730, is unread -- see Inputs::repositioning"
         );
         assert_ne!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
+    }
+
+    /// P1-11: the classes must ask for different things, and three of the five must not be asked
+    /// at all. If the wiring ever collapses to one answer, every formula test still passes and this
+    /// is the only thing that fails.
+    #[test]
+    fn each_leaf_class_asks_for_its_own_comparator() {
+        let cases = [
+            // (patrols, tech, expected)
+            (false, false, Some(HexComparatorKind::Assault)),
+            // `patrol`/`patroltech`: predicate ported, candidate set unread -- `comparator_for`.
+            (true, false, None),
+            (true, true, None),
+            // `fixedtech` -- the one enemy class with no caller of `sub_5B48A0` anywhere in it.
+            (false, true, None),
+        ];
+        for (patrols, tech, expected) in cases {
+            let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+            world.sensed.entry(1).and_modify(|s| {
+                s.patrols = patrols;
+                s.tech = tech;
+                // Out of range from here, so `thinkBase` reaches its comparator at all.
+                s.target_in_weapon_range = false;
+            });
+            world.offer_reposition.insert(1);
+            let mut side = AiSide::new(2);
+            side.tick(&mut world);
+            assert_eq!(
+                world.reposition_kinds.first().copied(),
+                expected,
+                "patrols={patrols} tech={tech}"
+            );
+        }
+    }
+
+    /// ⭐ The check recon asked for, at the seam rather than in the formula: a patrol body and a
+    /// stationary one sensing the same enemy from the same distance must NOT come out of this the
+    /// same way. They differ in one `Sensed` field, so nothing but the class can account for it.
+    ///
+    /// The predicates' own half of this check is
+    /// `ai_node::tests::a_patrol_and_a_stationary_body_choose_opposite_cells`, which shows the two
+    /// walking to opposite ends of the same disc.
+    #[test]
+    fn a_patrol_and_a_stationary_guard_do_not_choose_alike() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 5);
+        world.sensed.entry(2).and_modify(|s| s.patrols = true);
+        // Neither can engage from where it stands -- otherwise `sub_5B6130` sends the guard
+        // straight to `thinkAttack` and no cell is chosen at all. It also means each plays its turn
+        // out right after choosing, so the second body gets its frame.
+        for body in [1, 2] {
+            world.sensed.entry(body).and_modify(|s| {
+                s.target_in_weapon_range = false;
+                s.aimed_at_target = false;
+            });
+            world.offer_reposition.insert(body);
+        }
+        let mut side = AiSide::new(2);
+        for _ in 0..8 {
+            if side.tick(&mut world).done {
+                break;
+            }
+        }
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5)],
+            "the guard chose a cell; the patrol was not even asked"
+        );
+        assert_eq!(world.reposition_kinds, vec![HexComparatorKind::Assault]);
     }
 
     /// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live

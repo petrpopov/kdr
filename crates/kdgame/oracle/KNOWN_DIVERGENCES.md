@@ -3511,3 +3511,91 @@ What follows is what the SECOND pass added or corrected on top of that.
 - **`sub_5B59A0(unit, &cell)` and "cell == the unit's own square" are not told apart.** Round 2
   records both against the same field `+72/+76` without distinguishing them; the port reads "no
   remembered cell" as both, and the branch they share is identical in either reading.
+
+## The `*HexComparator` family (P1-11, 2026-08-09) — all four predicates, and what is still missing
+
+Recon: `docs/audit/recon-hex-comparators.md` (two passes; §§6–15 correct §§1–5).
+Port: `logic::ai_node::{HexComparator, HexComparatorKind, LeafNode::comparator_kind,
+ASSAULT_STANDOFF}`, `logic::ai_turn::{AiSide::comparator_for, AiWorld::reposition,
+Sensed::target_in_weapon_range}`, `level::scene::GameScene::ai_reposition_route`.
+
+The finding this closes is not a formula, it is a shape: **an AI class's walking habit IS its
+comparator**, and everything around it — the candidate disc (`sub_5B47D0`), the reachability filter
+(`sub_5B54F0`), the reducer (`sub_5B48A0`), the planar distance (`sub_530F60`) — is shared by all
+four classes.
+
+**Ported and disassembler-proved (all four predicates):**
+
+- `FixedHexComparator` `sub_5B3880` — nearer to my own point wins (this one predated P1-11);
+- `PatrolHexComparator` `sub_5B3C10` — **farther** wins, in both of its branches;
+- `WalkingTechHexComparator` `sub_5B4130` — like `fixed`, plus the branch `fixed` has not got:
+  with nothing in range at all, walking armour closes on the target;
+- `AssaultHexComparator` `sub_5B31E0` — **its TAIL only**, the `5.0` stand-off ring.
+
+Operand order was re-read in instructions for every one of them, because `fixed` compares
+`best > candidate` and `patrol` compares `candidate >= best` — transcribing both from Hex-Rays
+inverts one, and an inverted predicate passes a formula test written from the same misreading.
+
+**Wired into the running game:** the two sites of `FixedEnemyNode`, which are the only ones whose
+CANDIDATE SET is also proved.
+
+- `sub_59CEB0` `thinkAttack`, its `*(this+12) == 1` block — `sub_5B30F0`, always `Fixed`;
+- `sub_59D950` `thinkBase`, the turn a target first appears — `sub_5B30D0` (saw it himself) or
+  `sub_5B30F0` (told by the team), and only when `sub_5B6130` says the body cannot engage from
+  where it stands.
+
+**Deliberately absent / knowingly different:**
+
+- **`AssaultHexComparator`'s three lexicographic keys are NOT reproduced — only its tail is.**
+  `K1` "can I throw from there", `K2` "effective range after spread" (`sub_527130`, `ai[+416]`) and
+  `K3` "hit chance ≥ `ai[+420]`" (`sub_527930`) run BEFORE the distance rule and decide most real
+  comparisons. `sub_527930` is `__usercall` and Hex-Rays feeds it the previous call's result in
+  `edi` (recon §12/§14), so its numbers cannot be carried without a disassembly pass nobody has
+  made, and the recon note says in as many words not to port the middle. The port therefore behaves
+  as an engine whose three keys always tie. **This is the entry here that changes what a player
+  sees**: a guard who spots you personally and cannot reach you walks to the `5.0` ring, where the
+  engine would have stopped at the first cell with an acceptable hit chance.
+- **`Patrol` and `WalkingTech` are ported, proved, unit-tested and NOT CALLED by the game.** Their
+  predicates are right; their candidate sets are unread, and the two cannot be mixed. `sub_59FD00`
+  (`PatrolEnemyNode`'s shared "take this target", reached from four of its states) centres its disc
+  on the body's **current** cell with a radius out of `sub_5B5280`/`sub_5B55B0`/`sub_527720`/
+  `sub_5B56C0` — angular arithmetic two recon passes failed to decode — and **the whole block is
+  gated on that radius being non-zero**, so a patrolling body frequently chooses no cell at all.
+  The `fixed` leaf's set is the opposite in both respects (a disc of radius `10` around the POST,
+  built once in the constructor). **Measured, not feared:** wired onto the fixed leaf's disc,
+  `h_house`'s `specops` — a `patrol` row that shoots the player from 18.4 units — walked twenty
+  hexes AWAY instead, because out of weapon range the patrol predicate prefers the cell farthest
+  from the target. `AiSide::comparator_for` answers `None` for these classes and says why; closing
+  it needs `sub_5B56C0`, not another look at the comparator. They show in
+  `portmap.generated.json` as `no-callers`, which is where this project tracks exactly this.
+- **`sub_5B6130` is answered with less than the engine asks.** The engine's gate is: weapon loaded,
+  effective range after the spread penalty covers the distance (`sub_527130` vs `ai[+416]`), hit
+  chance reaches `ai[+420]` (`sub_527930`) — the same unread machinery as the assault keys above.
+  `Sensed::target_in_weapon_range` carries the RANGE test alone, `range >= dist(me, him)`, with the
+  same number the comparators gate on. Standing `aimed_at_target` in for it instead (line of fire
+  plus affordability) was tried and measurably wrong.
+- **`LeafNode::comparator_kind(false)` — the "моя команда засекла врага!" branch — is unreachable,
+  and the gap is in TARGETING, not in the comparator.** A leaf only ever attacks what its own
+  vision found (`GameScene::ai_target_for`); the group's report reaches a body as a CELL
+  (`PopulationPlacement::reported_enemy_at`) that only `AssaultNode`'s pursuit reads, never as a
+  body to shoot at. So every stationary guard in this port takes the `sub_5B30D0` branch. Closing
+  it needs the engine's group enemy set (`sub_5B4AC0` / `sub_5B5240` over `EnemyComparator`).
+- **`AssaultEnemyNode` still never repositions.** Its comparator exists now; the step that would
+  call it, `sub_5A5730` ("take this target"), is unread. The port already does that function's
+  other half — `state = 2`, `phase = 2` at its top — unconditionally, so `Inputs::repositioning`
+  stays permanently `false`.
+- **`FixedTechEnemyNode` chooses no cell at all, and that is a MEASURED negative.** It is the one
+  enemy class with no caller of the reducer anywhere in it: stationary armour does not drive.
+- **the `strict` flag of `sub_5B54F0` is still a no-op.** Every observed call site passes `1`, so
+  the extra `basis[+52] == 0` test IS active in the original — but two recon passes failed to find
+  a writer of `+52`, and guessing what it gates would invent a rule. Carried and ignored.
+- **an empty candidate vector gives `None`, where the engine walks into the map corner.** With
+  nothing reachable `sub_5B48A0` writes the cell `(0, 0)` and signals nothing, so the node routes to
+  a real cell on the far corner of every map — a native 1.64 bug. `pick_best` returns `None`
+  instead. Deliberate, and NOT to be "fixed" back.
+
+**Promoted from inference to reading:** the POST a stationary body's disc is built around. It was
+flagged in `ai_reposition_route` as a guess for want of a writer of the node's `+44/+48`; the writer
+is `FixedEnemyNode`'s own constructor, `0x0059c8a4 call 0x5b5370` / `0x0059c8ae lea esi, [ebx+0x2c]`
+— the cell the body stands on when its node is created, which for a level-built node is the cell it
+was placed on. The guess was right.

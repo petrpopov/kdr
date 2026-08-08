@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 1673,
-  "distinct_addresses": 770,
-  "distinct_symbols": 574,
+  "entries": 1714,
+  "distinct_addresses": 793,
+  "distinct_symbols": 580,
   "wired_false": 48,
   "verified_gold": 54,
-  "verified_test": 865,
-  "verified_none": 754,
+  "verified_test": 889,
+  "verified_none": 771,
   "unwired_logic_modules": [],
   "gold_tables": [
    "damage_tears_body_apart",
@@ -595,7 +595,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::basis_bounds",
-   "at": "crates/kdgame/src/level/scene.rs:6398",
+   "at": "crates/kdgame/src/level/scene.rs:6418",
    "role": "The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.",
    "verified": "none",
    "wired": true,
@@ -606,7 +606,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::project_basis_geometry",
-   "at": "crates/kdgame/src/level/scene.rs:6321",
+   "at": "crates/kdgame/src/level/scene.rs:6341",
    "role": "Projects the level's `general/basis` geometry into renderer-neutral pieces, one per",
    "verified": "none",
    "wired": true,
@@ -738,7 +738,7 @@
   {
    "rva_fn": "sub_41E660",
    "ours": "level::scene::undrawn_effect_systems",
-   "at": "crates/kdgame/src/level/scene.rs:6758",
+   "at": "crates/kdgame/src/level/scene.rs:6778",
    "role": "The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.",
    "verified": "test",
    "wired": true,
@@ -2108,7 +2108,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:7976",
+   "at": "crates/kdgame/src/level/scene.rs:7996",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -2308,7 +2308,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:8482",
+   "at": "crates/kdgame/src/level/scene.rs:8502",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -2341,7 +2341,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:8482",
+   "at": "crates/kdgame/src/level/scene.rs:8502",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -2352,7 +2352,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:8491",
+   "at": "crates/kdgame/src/level/scene.rs:8511",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -2363,7 +2363,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:8412",
+   "at": "crates/kdgame/src/level/scene.rs:8432",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -2706,7 +2706,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:8198",
+   "at": "crates/kdgame/src/level/scene.rs:8218",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -5165,7 +5165,7 @@
   {
    "rva_fn": "sub_510BE0",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -5242,7 +5242,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -5253,7 +5253,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -5264,7 +5264,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::ai_turn::patrol_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:328",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:361",
    "role": "M9: `thinkPatrol`'s \"дошел до заданной точки - выбирает новую\" -- draw the NEXT patrol",
    "verified": "test",
    "wired": true,
@@ -5880,9 +5880,20 @@
   {
    "rva_fn": "sub_516690",
    "ours": "level::scene::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene.rs:5807",
+   "at": "crates/kdgame/src/level/scene.rs:5827",
    "role": "M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516690",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516690",
+   "ours": "logic::ai_node::HexComparator::walking_tech_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1911",
+   "role": "`WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_516690",
    "kind": "fn",
@@ -5935,9 +5946,20 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516A10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516A10",
+   "ours": "logic::ai_node::HexComparator::walking_tech_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1911",
+   "role": "`WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_516A10",
    "kind": "fn",
@@ -6651,7 +6673,7 @@
   {
    "rva_fn": "sub_522F60",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -6684,7 +6706,7 @@
   {
    "rva_fn": "sub_523EF0",
    "ours": "level::scene::GameScene::ai_civilian_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5879",
+   "at": "crates/kdgame/src/level/scene.rs:5899",
    "role": "M9: draw a civilian's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) around the cell",
    "verified": "none",
    "wired": true,
@@ -6695,7 +6717,7 @@
   {
    "rva_fn": "sub_523EF0",
    "ours": "logic::ai_turn::civilian_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:335",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:368",
    "role": "M9: draw a CIVILIAN's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) over the square",
    "verified": "test",
    "wired": true,
@@ -6860,6 +6882,17 @@
   },
   {
    "rva_fn": "sub_527130",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_527130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_527130",
    "ours": "logic::damage",
    "at": "crates/kdgame/src/logic/damage.rs:1",
    "role": "M6.5: turning a weapon's damage number into points off a body's HP -- the pipeline",
@@ -6977,6 +7010,17 @@
    "wired": true,
    "cited_as": "0x527432",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_527720",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_527720",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -7105,6 +7149,17 @@
    "ours": "logic::accuracy::shot_accuracy_percent",
    "at": "crates/kdgame/src/logic/accuracy.rs:137",
    "role": "`sub_527930`'s accuracy, as a percentage, BEFORE the unreproduced cone gate (module doc).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_527930",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_527930",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_527930",
@@ -7269,7 +7324,7 @@
   {
    "rva_fn": "sub_527CC0",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -7613,7 +7668,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "level::scene::GameScene::body_budget_hexes",
-   "at": "crates/kdgame/src/level/scene.rs:5965",
+   "at": "crates/kdgame/src/level/scene.rs:5985",
    "role": "The move-range budget IN HEXES of an arbitrary body -- [`Self::overlay_anchor_budget_hexes`]",
    "verified": "none",
    "wired": true,
@@ -7768,7 +7823,7 @@
   {
    "rva_fn": "sub_530F60",
    "ours": "logic::ai_node::plane_distance",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1603",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1652",
    "role": "M12: `sub_530F60` -- the distance every `*HexComparator` measures with.",
    "verified": "test",
    "wired": true,
@@ -7779,7 +7834,7 @@
   {
    "rva_fn": "sub_530FD0",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -8131,7 +8186,7 @@
   {
    "rva_fn": "sub_537850",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -8318,7 +8373,7 @@
   {
    "rva_fn": "sub_537FB0",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -8373,7 +8428,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -8659,7 +8714,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -8747,7 +8802,7 @@
   {
    "rva_fn": "sub_542F90",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -9209,7 +9264,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "logic::ai_node::HexComparator",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1634",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1707",
    "role": "M12: one built `HexComparator` -- the state `sub_5B3110` snapshots and the predicate reads.",
    "verified": "test",
    "wired": true,
@@ -9375,7 +9430,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:7264",
+   "at": "crates/kdgame/src/level/scene.rs:7284",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -9541,7 +9596,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:7264",
+   "at": "crates/kdgame/src/level/scene.rs:7284",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -9872,7 +9927,7 @@
   {
    "rva_fn": "sub_5526E0",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -10227,7 +10282,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -10249,7 +10304,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "logic::ai_node::keep_reachable",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1548",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1597",
    "role": "M12: `sub_5B54F0` -- keep only the cells the body can actually get to.",
    "verified": "test",
    "wired": true,
@@ -10546,7 +10601,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -10557,7 +10612,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "logic::ai_node::keep_reachable",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1548",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1597",
    "role": "M12: `sub_5B54F0` -- keep only the cells the body can actually get to.",
    "verified": "test",
    "wired": true,
@@ -10711,7 +10766,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -10722,7 +10777,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -10744,7 +10799,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -10755,7 +10810,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::ai_node::keep_reachable",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1548",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1597",
    "role": "M12: `sub_5B54F0` -- keep only the cells the body can actually get to.",
    "verified": "test",
    "wired": true,
@@ -10766,7 +10821,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::ai_turn::patrol_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:328",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:361",
    "role": "M9: `thinkPatrol`'s \"дошел до заданной точки - выбирает новую\" -- draw the NEXT patrol",
    "verified": "test",
    "wired": true,
@@ -10777,7 +10832,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -10799,7 +10854,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "level::scene::GameScene::ai_patrol_path",
-   "at": "crates/kdgame/src/level/scene.rs:5943",
+   "at": "crates/kdgame/src/level/scene.rs:5963",
    "role": "M9: the route to a patrol point already drawn -- `thinkPatrol`'s \"идем в заданную точку\".",
    "verified": "none",
    "wired": true,
@@ -10809,8 +10864,8 @@
   },
   {
    "rva_fn": "sub_55C2E0",
-   "ours": "logic::ai_turn::AiSide::attack_chain",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:981",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -10821,7 +10876,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "logic::ai_turn::AiSide::pursuit_step",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:948",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:993",
    "role": "M11: `thinkPursuit`'s \"идем в заданную точку\" -- one leg of a chase.",
    "verified": "none",
    "wired": true,
@@ -10832,7 +10887,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -10953,7 +11008,7 @@
   {
    "rva_fn": "sub_55D3B0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -11008,7 +11063,7 @@
   {
    "rva_fn": "sub_55D4C0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -11053,7 +11108,7 @@
   {
    "rva_fn": "sub_561140",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -11064,7 +11119,7 @@
   {
    "rva_fn": "sub_561140",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -11979,7 +12034,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12078,7 +12133,7 @@
   {
    "rva_fn": "sub_581B00",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12938,7 +12993,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8797",
+   "at": "crates/kdgame/src/level/scene.rs:8837",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -12949,7 +13004,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12960,7 +13015,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:8710",
+   "at": "crates/kdgame/src/level/scene.rs:8750",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -12971,7 +13026,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:8809",
+   "at": "crates/kdgame/src/level/scene.rs:8849",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -13005,7 +13060,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "logic::ai_turn::alert_allies",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:373",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:406",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that",
    "verified": "test",
    "wired": true,
@@ -13016,7 +13071,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "logic::ai_turn::patrol_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:328",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:361",
    "role": "M9: `thinkPatrol`'s \"дошел до заданной точки - выбирает новую\" -- draw the NEXT patrol",
    "verified": "test",
    "wired": true,
@@ -13027,7 +13082,7 @@
   {
    "rva_fn": "sub_597F40",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13038,7 +13093,7 @@
   {
    "rva_fn": "sub_598A00",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13049,7 +13104,7 @@
   {
    "rva_fn": "sub_598EB0",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13060,7 +13115,7 @@
   {
    "rva_fn": "sub_599AF0",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13071,7 +13126,7 @@
   {
    "rva_fn": "sub_59A760",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13082,7 +13137,7 @@
   {
    "rva_fn": "sub_59A9B0",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13093,7 +13148,7 @@
   {
    "rva_fn": "sub_59AA50",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -13102,9 +13157,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_59C760",
+   "ours": "logic::ai_node::POST_CANDIDATE_RADIUS",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1513",
+   "role": "M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59C760",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59C760",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59C760",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_59CAC0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -13115,7 +13192,7 @@
   {
    "rva_fn": "sub_59CAC0",
    "ours": "logic::ai_node::POST_CANDIDATE_RADIUS",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1464",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1513",
    "role": "M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.",
    "verified": "none",
    "wired": true,
@@ -13137,7 +13214,7 @@
   {
    "rva_fn": "sub_59CCE0",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13170,7 +13247,7 @@
   {
    "rva_fn": "sub_59CE60",
    "ours": "logic::ai_node::AssaultNode::is_stopped",
-   "at": "crates/kdgame/src/logic/ai_node.rs:945",
+   "at": "crates/kdgame/src/logic/ai_node.rs:979",
    "role": "`sub_59CE60` -- vtable slot 7, \"is this node switched off?\": `state == 6 && *(this+4) == 0`.",
    "verified": "test",
    "wired": true,
@@ -13181,7 +13258,7 @@
   {
    "rva_fn": "sub_59CE60",
    "ours": "logic::ai_node::LeafNode::is_stopped",
-   "at": "crates/kdgame/src/logic/ai_node.rs:423",
+   "at": "crates/kdgame/src/logic/ai_node.rs:426",
    "role": "`sub_59CE60` -- vtable slot 7, \"is this node switched off?\": `state == 6 && *(this+4) == 0`.",
    "verified": "test",
    "wired": true,
@@ -13192,7 +13269,7 @@
   {
    "rva_fn": "sub_59CE60",
    "ours": "logic::ai_turn::Node::is_stopped",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:468",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:501",
    "role": "`sub_59CE60`, vtable slot 7 of both classes -- \"is this node switched off AND idle?\".",
    "verified": "test",
    "wired": true,
@@ -13203,7 +13280,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -13236,7 +13313,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -13247,7 +13324,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_node::LeafNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:510",
+   "at": "crates/kdgame/src/logic/ai_node.rs:544",
    "role": "`thinkAttack` -- rewritten for M8.1 against the body of `sub_59CEB0`, read in full.",
    "verified": "none",
    "wired": true,
@@ -13257,8 +13334,8 @@
   },
   {
    "rva_fn": "sub_59CEB0",
-   "ours": "logic::ai_turn::AiSide::attack_chain",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:981",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -13269,7 +13346,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_turn::approach",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:274",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:302",
    "role": "Start walking toward the target. `false` when no step could be started.",
    "verified": "test",
    "wired": true,
@@ -13280,7 +13357,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -13291,11 +13368,22 @@
   {
    "rva_fn": "sub_59D324",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
    "cited_as": "0x59d324",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59D950",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_59D950",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -13308,6 +13396,17 @@
    "wired": true,
    "cited_as": "sub_59D950",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59D950",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59D950",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -13335,11 +13434,22 @@
   {
    "rva_fn": "sub_59E110",
    "ours": "logic::ai_turn::sweep_turn",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:355",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:388",
    "role": "M8.5: turn `body` through one LEG of the look-round sweep -- the `RotateActivity`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_59E110",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59FD00",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59FD00",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -13357,7 +13467,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8797",
+   "at": "crates/kdgame/src/level/scene.rs:8837",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -13368,7 +13478,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -13379,7 +13489,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "logic::ai_node::LeafNode::patrol_target",
-   "at": "crates/kdgame/src/logic/ai_node.rs:391",
+   "at": "crates/kdgame/src/logic/ai_node.rs:394",
    "role": "The patrol point this node is walking to -- the original's `+80/+84`, which **survives",
    "verified": "none",
    "wired": true,
@@ -13401,7 +13511,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "logic::ai_turn::AiSide::patrol_step",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:877",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:922",
    "role": "M9: one pass of `thinkPatrol`'s patrol half (`sub_5A13D0`'s tail, read in full).",
    "verified": "none",
    "wired": true,
@@ -13412,7 +13522,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "logic::ai_turn::patrol_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:328",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:361",
    "role": "M9: `thinkPatrol`'s \"дошел до заданной точки - выбирает новую\" -- draw the NEXT patrol",
    "verified": "test",
    "wired": true,
@@ -13434,7 +13544,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:8784",
+   "at": "crates/kdgame/src/level/scene.rs:8824",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -13445,7 +13555,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::note_shot_landed",
-   "at": "crates/kdgame/src/level/scene.rs:5917",
+   "at": "crates/kdgame/src/level/scene.rs:5937",
    "role": "M11: `sub_5A44A0` -- \"в меня стреляли\", raised on every body a shot came near.",
    "verified": "test",
    "wired": true,
@@ -13456,7 +13566,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8805",
+   "at": "crates/kdgame/src/level/scene.rs:8845",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -13467,7 +13577,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:8809",
+   "at": "crates/kdgame/src/level/scene.rs:8849",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -13478,7 +13588,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "logic::ai_turn::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:390",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:423",
    "role": "M11: `sub_5A44A0`'s own gate, applied where this port can see the node's state.",
    "verified": "test",
    "wired": true,
@@ -13489,7 +13599,7 @@
   {
    "rva_fn": "sub_5A44B7",
    "ours": "logic::ai_turn::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:390",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:423",
    "role": "M11: `sub_5A44A0`'s own gate, applied where this port can see the node's state.",
    "verified": "test",
    "wired": true,
@@ -13500,7 +13610,7 @@
   {
    "rva_fn": "sub_5A44BC",
    "ours": "logic::ai_turn::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:390",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:423",
    "role": "M11: `sub_5A44A0`'s own gate, applied where this port can see the node's state.",
    "verified": "test",
    "wired": true,
@@ -13511,7 +13621,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8805",
+   "at": "crates/kdgame/src/level/scene.rs:8845",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -13522,7 +13632,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8805",
+   "at": "crates/kdgame/src/level/scene.rs:8845",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -13533,7 +13643,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8805",
+   "at": "crates/kdgame/src/level/scene.rs:8845",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -13544,7 +13654,7 @@
   {
    "rva_fn": "sub_5A4560",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -13555,7 +13665,7 @@
   {
    "rva_fn": "sub_5A4560",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13566,7 +13676,7 @@
   {
    "rva_fn": "sub_5A4980",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -13577,7 +13687,7 @@
   {
    "rva_fn": "sub_5A4980",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_take",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1342",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1376",
    "role": "`thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes",
    "verified": "none",
    "wired": true,
@@ -13588,7 +13698,7 @@
   {
    "rva_fn": "sub_5A4980",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13599,7 +13709,7 @@
   {
    "rva_fn": "sub_5A4B90",
    "ours": "logic::ai_node::AssaultNode::stop",
-   "at": "crates/kdgame/src/logic/ai_node.rs:936",
+   "at": "crates/kdgame/src/logic/ai_node.rs:970",
    "role": "`sub_5A4B90` -- vtable slot 8, \"switch this node off\": `state = 6`, then ask slot 7.",
    "verified": "test",
    "wired": true,
@@ -13610,7 +13720,7 @@
   {
    "rva_fn": "sub_5A4B90",
    "ours": "logic::ai_node::LeafNode::stop",
-   "at": "crates/kdgame/src/logic/ai_node.rs:413",
+   "at": "crates/kdgame/src/logic/ai_node.rs:416",
    "role": "`sub_5A4B90` -- vtable slot 8, \"switch this node off\": `state = 6`, then ask slot 7.",
    "verified": "test",
    "wired": true,
@@ -13621,7 +13731,7 @@
   {
    "rva_fn": "sub_5A4B90",
    "ours": "logic::ai_turn::Node::stop",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:459",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:492",
    "role": "`sub_5A4B90`, vtable slot 8 of BOTH classes -- switch the node off (state `6`).",
    "verified": "test",
    "wired": true,
@@ -13632,7 +13742,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:8769",
+   "at": "crates/kdgame/src/level/scene.rs:8809",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -13643,7 +13753,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -13654,7 +13764,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1006",
    "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
    "verified": "none",
    "wired": true,
@@ -13665,7 +13775,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultNode::set_remembered_enemy",
-   "at": "crates/kdgame/src/logic/ai_node.rs:951",
+   "at": "crates/kdgame/src/logic/ai_node.rs:985",
    "role": "Store the cell to chase -- what `sub_5A5230`/`sub_5A5000` write into `+72/+76` after they",
    "verified": "test",
    "wired": true,
@@ -13676,7 +13786,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13687,7 +13797,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultNode::tick_look_round",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1086",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1120",
    "role": "`thinkLookRound` (`sub_5A6AC0`, state `1`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13698,7 +13808,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13709,7 +13819,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_turn::take_pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:380",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:413",
    "role": "M11: the tail of `sub_5A5230`/`sub_5A5000` -- take the cell to chase and CLEAR the flag that",
    "verified": "test",
    "wired": true,
@@ -13720,7 +13830,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:8769",
+   "at": "crates/kdgame/src/level/scene.rs:8809",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -13731,7 +13841,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -13742,7 +13852,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1006",
    "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
    "verified": "none",
    "wired": true,
@@ -13753,7 +13863,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultNode::set_remembered_enemy",
-   "at": "crates/kdgame/src/logic/ai_node.rs:951",
+   "at": "crates/kdgame/src/logic/ai_node.rs:985",
    "role": "Store the cell to chase -- what `sub_5A5230`/`sub_5A5000` write into `+72/+76` after they",
    "verified": "test",
    "wired": true,
@@ -13764,7 +13874,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13775,7 +13885,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultNode::tick_look_round",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1086",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1120",
    "role": "`thinkLookRound` (`sub_5A6AC0`, state `1`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13786,7 +13896,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13797,7 +13907,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_turn::take_pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:380",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:413",
    "role": "M11: the tail of `sub_5A5230`/`sub_5A5000` -- take the cell to chase and CLEAR the flag that",
    "verified": "test",
    "wired": true,
@@ -13808,7 +13918,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:8710",
+   "at": "crates/kdgame/src/level/scene.rs:8750",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -13819,7 +13929,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "logic::ai_turn::alert_allies",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:373",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:406",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that",
    "verified": "test",
    "wired": true,
@@ -13830,7 +13940,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13841,7 +13951,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "logic::ai_node::AssaultNode::tick_pursuit",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1231",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1265",
    "role": "`thinkPursuit` (`sub_5A6F70`, state `5`) -- read in full, 1205 bytes. **`FixedEnemyNode` has",
    "verified": "none",
    "wired": true,
@@ -13851,8 +13961,19 @@
   },
   {
    "rva_fn": "sub_5A5B10",
+   "ours": "level::scene::GameScene::ai_route_toward",
+   "at": "crates/kdgame/src/level/scene.rs:5710",
+   "role": "M7.2: the reachable hex that gets `body` CLOSEST to `target`, and the route to it.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A5B10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -13863,7 +13984,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -13874,7 +13995,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13884,8 +14005,8 @@
   },
   {
    "rva_fn": "sub_5A5B10",
-   "ours": "logic::ai_turn::AiSide::attack_chain",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:981",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -13896,7 +14017,7 @@
   {
    "rva_fn": "sub_5A627F",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -13907,7 +14028,7 @@
   {
    "rva_fn": "sub_5A6297",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -13929,7 +14050,7 @@
   {
    "rva_fn": "sub_5A6650",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -13940,7 +14061,7 @@
   {
    "rva_fn": "sub_5A6650",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -13951,7 +14072,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8797",
+   "at": "crates/kdgame/src/level/scene.rs:8837",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -13962,7 +14083,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:8710",
+   "at": "crates/kdgame/src/level/scene.rs:8750",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -13973,7 +14094,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "logic::ai_turn::alert_allies",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:373",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:406",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that",
    "verified": "test",
    "wired": true,
@@ -13995,7 +14116,7 @@
   {
    "rva_fn": "sub_5A6A7A",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -14006,7 +14127,7 @@
   {
    "rva_fn": "sub_5A6AC0",
    "ours": "logic::ai_node::AssaultNode::tick_look_round",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1086",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1120",
    "role": "`thinkLookRound` (`sub_5A6AC0`, state `1`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -14017,7 +14138,7 @@
   {
    "rva_fn": "sub_5A6AC0",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -14028,7 +14149,7 @@
   {
    "rva_fn": "sub_5A6F40",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -14039,7 +14160,7 @@
   {
    "rva_fn": "sub_5A6F40",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -14050,7 +14171,7 @@
   {
    "rva_fn": "sub_5A6F70",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -14061,7 +14182,7 @@
   {
    "rva_fn": "sub_5A6F70",
    "ours": "logic::ai_node::AssaultNode::tick_pursuit",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1231",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1265",
    "role": "`thinkPursuit` (`sub_5A6F70`, state `5`) -- read in full, 1205 bytes. **`FixedEnemyNode` has",
    "verified": "none",
    "wired": true,
@@ -14072,7 +14193,7 @@
   {
    "rva_fn": "sub_5A6F70",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -14083,7 +14204,7 @@
   {
    "rva_fn": "sub_5A7430",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -14094,7 +14215,7 @@
   {
    "rva_fn": "sub_5A7430",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -14105,7 +14226,7 @@
   {
    "rva_fn": "sub_5A7480",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -14116,7 +14237,7 @@
   {
    "rva_fn": "sub_5A7480",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -14127,7 +14248,7 @@
   {
    "rva_fn": "sub_5A7860",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_take",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1342",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1376",
    "role": "`thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes",
    "verified": "none",
    "wired": true,
@@ -14138,12 +14259,23 @@
   {
    "rva_fn": "sub_5A7860",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
    "cited_as": "0x5a7860",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A9000",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A9000",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -14182,7 +14314,7 @@
   {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1006",
    "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
    "verified": "none",
    "wired": true,
@@ -14193,7 +14325,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -14382,9 +14514,20 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene.rs:5807",
+   "at": "crates/kdgame/src/level/scene.rs:5827",
    "role": "M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B23E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B23E0",
+   "ours": "logic::ai_node::HexComparator::walking_tech_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1911",
+   "role": "`WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5B23E0",
    "kind": "fn",
@@ -14446,9 +14589,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B30D0",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B30D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B30D0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B30D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B30F0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -14458,8 +14623,30 @@
   },
   {
    "rva_fn": "sub_5B30F0",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B30F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B30F0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B30F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B30F0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -14470,7 +14657,7 @@
   {
    "rva_fn": "sub_5B3110",
    "ours": "logic::ai_node::HexComparator",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1634",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1707",
    "role": "M12: one built `HexComparator` -- the state `sub_5B3110` snapshots and the predicate reads.",
    "verified": "test",
    "wired": true,
@@ -14481,7 +14668,7 @@
   {
    "rva_fn": "sub_5B3110",
    "ours": "logic::ai_node::HexComparator::new",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1643",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1716",
    "role": "`sub_5B3110` plus the range block every `operator()` recomputes at its top.",
    "verified": "gold",
    "wired": true,
@@ -14492,12 +14679,56 @@
   {
    "rva_fn": "sub_5B3110",
    "ours": "logic::ai_node::HexComparatorKind",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1612",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1675",
    "role": "M12: which of the four `operator()` bodies to use. They share EVERYTHING else -- one constructor",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B3110",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B31E0",
+   "ours": "logic::ai_node::ASSAULT_STANDOFF",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1666",
+   "role": "M12: the distance `AssaultHexComparator` (`sub_5B31E0`) prefers to stop at.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B31E0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B31E0",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B31E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B3645",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5B3645",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B3695",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5B3695",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -14514,7 +14745,7 @@
   {
    "rva_fn": "sub_5B3880",
    "ours": "logic::ai_node::HexComparator::fixed_prefers",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1739",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1809",
    "role": "`FixedHexComparator::operator()` -- `sub_5B3880`, 784 bytes, read whole.",
    "verified": "test",
    "wired": true,
@@ -14525,7 +14756,7 @@
   {
    "rva_fn": "sub_5B3880",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -14547,7 +14778,7 @@
   {
    "rva_fn": "sub_5B38DD",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -14558,7 +14789,7 @@
   {
    "rva_fn": "sub_5B3912",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -14569,7 +14800,7 @@
   {
    "rva_fn": "sub_5B3914",
    "ours": "logic::ai_node::HexComparator::person_range",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1699",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1772",
    "role": "The range a PERSON's comparator computes, before [`Self::effective_range`].",
    "verified": "test",
    "wired": true,
@@ -14580,7 +14811,7 @@
   {
    "rva_fn": "sub_5B3B80",
    "ours": "logic::ai_node::HexComparator::fixed_prefers",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1739",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1809",
    "role": "`FixedHexComparator::operator()` -- `sub_5B3880`, 784 bytes, read whole.",
    "verified": "test",
    "wired": true,
@@ -14589,9 +14820,53 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B3B80",
+   "ours": "logic::ai_node::HexComparator::patrol_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1861",
+   "role": "`PatrolHexComparator::operator()` -- `sub_5B3C10`, 1145 bytes, read whole.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5B3B80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B3C10",
+   "ours": "logic::ai_node::HexComparator::patrol_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1861",
+   "role": "`PatrolHexComparator::operator()` -- `sub_5B3C10`, 1145 bytes, read whole.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B3C10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B4130",
+   "ours": "logic::ai_node::HexComparator::walking_tech_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1911",
+   "role": "`WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B4130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B424E",
+   "ours": "logic::ai_node::HexComparator::walking_tech_prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1911",
+   "role": "`WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5b424e",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B4310",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -14624,7 +14899,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -14634,19 +14909,8 @@
   },
   {
    "rva_fn": "sub_5B47D0",
-   "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
-   "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5B47D0",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5B47D0",
    "ours": "logic::ai_node::POST_CANDIDATE_RADIUS",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1464",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1513",
    "role": "M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.",
    "verified": "none",
    "wired": true,
@@ -14657,7 +14921,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "logic::ai_node::candidate_disc",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1483",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1532",
    "role": "M12: `sub_5B47D0` -- the raw candidate cells, a disc around `center` of `radius`.",
    "verified": "test",
    "wired": true,
@@ -14668,7 +14932,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -14678,8 +14942,19 @@
   },
   {
    "rva_fn": "sub_5B48A0",
+   "ours": "logic::ai_node::HexComparator::prefers",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1782",
+   "role": "`true` when `candidate` should replace `best` -- the one call the reducer",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B48A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B48A0",
    "ours": "logic::ai_node::pick_best",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1572",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1621",
    "role": "M12: `sub_5B48A0` -- the reducer, a hand-written `min_element`.",
    "verified": "test",
    "wired": true,
@@ -14689,8 +14964,19 @@
   },
   {
    "rva_fn": "sub_5B48A0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B48A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B48A0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -14701,7 +14987,7 @@
   {
    "rva_fn": "sub_5B48D0",
    "ours": "logic::ai_node::pick_best",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1572",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1621",
    "role": "M12: `sub_5B48A0` -- the reducer, a hand-written `min_element`.",
    "verified": "test",
    "wired": true,
@@ -14712,7 +14998,7 @@
   {
    "rva_fn": "sub_5B492D",
    "ours": "logic::ai_node::pick_best",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1572",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1621",
    "role": "M12: `sub_5B48A0` -- the reducer, a hand-written `min_element`.",
    "verified": "test",
    "wired": true,
@@ -14721,9 +15007,42 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B4950",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B4950",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B4AC0",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B4AC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B5280",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B5280",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B5370",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -14733,8 +15052,19 @@
   },
   {
    "rva_fn": "sub_5B5370",
+   "ours": "logic::ai_node::POST_CANDIDATE_RADIUS",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1513",
+   "role": "M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b5370",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B5370",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -14745,7 +15075,7 @@
   {
    "rva_fn": "sub_5B5450",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -14756,7 +15086,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:5854",
+   "at": "crates/kdgame/src/level/scene.rs:5874",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -14767,7 +15097,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1006",
    "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
    "verified": "none",
    "wired": true,
@@ -14778,7 +15108,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "logic::ai_turn::patrol_draw",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:328",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:361",
    "role": "M9: `thinkPatrol`'s \"дошел до заданной точки - выбирает новую\" -- draw the NEXT patrol",
    "verified": "test",
    "wired": true,
@@ -14789,7 +15119,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:5740",
+   "at": "crates/kdgame/src/level/scene.rs:5755",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "none",
    "wired": true,
@@ -14799,19 +15129,8 @@
   },
   {
    "rva_fn": "sub_5B54F0",
-   "ours": "logic::ai_node::AssaultNode::pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai_node.rs:972",
-   "role": "The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5B54F0",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5B54F0",
    "ours": "logic::ai_node::keep_reachable",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1548",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1597",
    "role": "M12: `sub_5B54F0` -- keep only the cells the body can actually get to.",
    "verified": "test",
    "wired": true,
@@ -14822,7 +15141,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -14831,9 +15150,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B55B0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B55B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B56C0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B56C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B59A0",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -14844,7 +15185,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_take",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1342",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1376",
    "role": "`thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes",
    "verified": "none",
    "wired": true,
@@ -14853,9 +15194,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B6130",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B6130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B6D30",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -14866,7 +15218,7 @@
   {
    "rva_fn": "sub_5B6D80",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -14965,7 +15317,7 @@
   {
    "rva_fn": "sub_5B7900",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -15030,8 +15382,8 @@
   },
   {
    "rva_fn": "sub_5B81B0",
-   "ours": "logic::ai_turn::AiSide::attack_chain",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:981",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -15042,7 +15394,7 @@
   {
    "rva_fn": "sub_5B81B0",
    "ours": "logic::ai_turn::reposition",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:307",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:340",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with",
    "verified": "test",
    "wired": true,
@@ -15064,7 +15416,7 @@
   {
    "rva_fn": "sub_5B8460",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_take",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1342",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1376",
    "role": "`thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes",
    "verified": "none",
    "wired": true,
@@ -15086,7 +15438,7 @@
   {
    "rva_fn": "sub_5B8690",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -15097,7 +15449,7 @@
   {
    "rva_fn": "sub_5B8690",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_take",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1342",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1376",
    "role": "`thinkWeaponTake` (`sub_5A7860`, state `4`) -- body read in full, 253 bytes",
    "verified": "none",
    "wired": true,
@@ -15153,7 +15505,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -15208,7 +15560,7 @@
   {
    "rva_fn": "sub_5B8C20",
    "ours": "level::scene::GameScene::ai_route_away_from",
-   "at": "crates/kdgame/src/level/scene.rs:5986",
+   "at": "crates/kdgame/src/level/scene.rs:6006",
    "role": "M7.3: the mirror image -- the reachable hex that gets `body` FURTHEST from `from`, which is",
    "verified": "none",
    "wired": true,
@@ -16276,7 +16628,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::ai_node::AssaultNode::tick",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1370",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1404",
    "role": "One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s",
    "verified": "test",
    "wired": true,
@@ -16287,7 +16639,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::ai_turn::in_combat",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:263",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:291",
    "role": "`sub_5C3800`'s gate: out of combat a leaf does not think at all.",
    "verified": "test",
    "wired": true,
@@ -16784,7 +17136,7 @@
   {
    "rva_fn": "sub_67D130",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -16795,7 +17147,7 @@
   {
    "rva_fn": "sub_67D130",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -16806,7 +17158,7 @@
   {
    "rva_fn": "sub_67D130",
    "ours": "logic::ai_node::AssaultState::handler_va",
-   "at": "crates/kdgame/src/logic/ai_node.rs:785",
+   "at": "crates/kdgame/src/logic/ai_node.rs:819",
    "role": "The handler's address in `kdgame.exe`, straight off `sub_67D130`'s table.",
    "verified": "test",
    "wired": false,
@@ -17203,7 +17555,7 @@
   {
    "rva_fn": "sub_683710",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -17389,6 +17741,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_68B200",
+   "ours": "logic::ai_node::ASSAULT_STANDOFF",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1666",
+   "role": "M12: the distance `AssaultHexComparator` (`sub_5B31E0`) prefers to stop at.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x68B200",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_68B200",
+   "ours": "logic::ai_node::HexComparator::assault_standoff",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1964",
+   "role": "The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x68b200",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_690014",
    "ours": "logic::death",
    "at": "crates/kdgame/src/logic/death.rs:1",
@@ -17534,7 +17908,7 @@
   {
    "rva_fn": "sub_6953CC",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -17545,7 +17919,7 @@
   {
    "rva_fn": "sub_695400",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -17556,7 +17930,7 @@
   {
    "rva_fn": "sub_6954AC",
    "ours": "logic::ai_turn::CivilianBehaviour",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:193",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:221",
    "role": "M9: which civilian node the `ai.txt` `type` cell asks for.",
    "verified": "test",
    "wired": true,
@@ -17578,11 +17952,44 @@
   {
    "rva_fn": "sub_695BA0",
    "ours": "logic::ai_node::LeafNode::stop",
-   "at": "crates/kdgame/src/logic/ai_node.rs:413",
+   "at": "crates/kdgame/src/logic/ai_node.rs:416",
    "role": "`sub_5A4B90` -- vtable slot 8, \"switch this node off\": `state = 6`, then ask slot 7.",
    "verified": "test",
    "wired": true,
    "cited_as": "0x695BA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_695BA0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x695BA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_695C0C",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x695C0C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_695C2C",
+   "ours": "logic::ai_node::LeafNode::comparator_kind",
+   "at": "crates/kdgame/src/logic/ai_node.rs:453",
+   "role": "M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x695C2C",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -17609,9 +18016,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6960B8",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6960B8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_69688C",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -17622,7 +18040,7 @@
   {
    "rva_fn": "sub_69688C",
    "ours": "logic::ai_node::LeafNode::stop",
-   "at": "crates/kdgame/src/logic/ai_node.rs:413",
+   "at": "crates/kdgame/src/logic/ai_node.rs:416",
    "role": "`sub_5A4B90` -- vtable slot 8, \"switch this node off\": `state = 6`, then ask slot 7.",
    "verified": "test",
    "wired": true,
@@ -17633,7 +18051,7 @@
   {
    "rva_fn": "sub_6968F0",
    "ours": "logic::ai_node::AssaultNode::tick_weapon_search",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1298",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1332",
    "role": "`thinkWeaponSearch` (`sub_5A7480`, state `3`) -- body read in full by the second recon pass",
    "verified": "none",
    "wired": true,
@@ -17644,7 +18062,7 @@
   {
    "rva_fn": "sub_696C18",
    "ours": "logic::ai_node::AssaultNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1165",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1199",
    "role": "`thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.",
    "verified": "none",
    "wired": true,
@@ -17653,24 +18071,57 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_697B70",
-   "ours": "level::scene::GameScene::ai_route_toward",
-   "at": "crates/kdgame/src/level/scene.rs:5710",
-   "role": "M7.2: the reachable hex that gets `body` CLOSEST to `target`, and the route to it.",
+   "rva_fn": "sub_696E78",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
-   "cited_as": "0x697B70",
+   "cited_as": "0x696E78",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_69709C",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69709C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6974AC",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1086",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6974AC",
    "kind": "fn",
    "noisy_symbol": false
   },
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8805",
+   "at": "crates/kdgame/src/level/scene.rs:8845",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
    "cited_as": "0x697c18",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_697C18",
+   "ours": "logic::ai_node::ASSAULT_STANDOFF",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1666",
+   "role": "M12: the distance `AssaultHexComparator` (`sub_5B31E0`) prefers to stop at.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x697C18",
    "kind": "const",
    "noisy_symbol": false
   },
@@ -17689,7 +18140,7 @@
   {
    "rva_fn": "sub_697C28",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -17734,7 +18185,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:8797",
+   "at": "crates/kdgame/src/level/scene.rs:8837",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -17745,7 +18196,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:8710",
+   "at": "crates/kdgame/src/level/scene.rs:8750",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -17756,7 +18207,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "logic::ai_turn::alert_allies",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:373",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:406",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that",
    "verified": "test",
    "wired": true,
@@ -17778,7 +18229,7 @@
   {
    "rva_fn": "sub_697C40",
    "ours": "logic::ai_node::AssaultNode",
-   "at": "crates/kdgame/src/logic/ai_node.rs:856",
+   "at": "crates/kdgame/src/logic/ai_node.rs:890",
    "role": "M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.",
    "verified": "test",
    "wired": true,
@@ -17789,7 +18240,7 @@
   {
    "rva_fn": "sub_697C40",
    "ours": "logic::ai_node::AssaultNode::tick_fixed",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1024",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1058",
    "role": "`thinkFixed` (`sub_5A6650`, state `0`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -18262,7 +18713,7 @@
   {
    "rva_fn": "sub_7088D0",
    "ours": "logic::ai_node::AssaultNode::tick_look_round",
-   "at": "crates/kdgame/src/logic/ai_node.rs:1086",
+   "at": "crates/kdgame/src/logic/ai_node.rs:1120",
    "role": "`thinkLookRound` (`sub_5A6AC0`, state `1`) -- read in full.",
    "verified": "none",
    "wired": true,
@@ -18383,7 +18834,7 @@
   {
    "rva_fn": "sub_711140",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18394,7 +18845,7 @@
   {
    "rva_fn": "sub_711144",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18405,7 +18856,7 @@
   {
    "rva_fn": "sub_711148",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18416,7 +18867,7 @@
   {
    "rva_fn": "sub_71114C",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18427,7 +18878,7 @@
   {
    "rva_fn": "sub_711150",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18438,7 +18889,7 @@
   {
    "rva_fn": "sub_711158",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18449,7 +18900,7 @@
   {
    "rva_fn": "sub_711160",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18460,7 +18911,7 @@
   {
    "rva_fn": "sub_711168",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18471,7 +18922,7 @@
   {
    "rva_fn": "sub_711170",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18482,7 +18933,7 @@
   {
    "rva_fn": "sub_711178",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,
@@ -18493,7 +18944,7 @@
   {
    "rva_fn": "sub_711180",
    "ours": "logic::ai_node::AssaultState",
-   "at": "crates/kdgame/src/logic/ai_node.rs:702",
+   "at": "crates/kdgame/src/logic/ai_node.rs:736",
    "role": "M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).",
    "verified": "test",
    "wired": true,

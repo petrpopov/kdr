@@ -5702,10 +5702,10 @@ impl GameScene {
     /// Returns `None` when the body is already as close as its own passability field can take it --
     /// which is what "no route" means for [`crate::logic::ai_node::Inputs::route_available`].
     ///
-    /// ⚠️ Port's own rule again: the original builds AI routes with `HexComparator` and its
-    /// per-behaviour subclasses (`Fixed`/`Patrol`/`Assault`, vtables `0x697B70`...), unread. This
-    /// walks straight at the target, which is what an `assault` node would look like and what a
-    /// `fixed` one certainly would not.
+    /// ⚠️ This walks STRAIGHT AT the target, which no comparator ever does. It is now reached by
+    /// one path only -- `AssaultEnemyNode`'s interrupt-`1` branch, "подойдем поближе", which really
+    /// does route at the enemy (`sub_5A5B10`). Every leaf that chooses WHERE TO STAND goes through
+    /// [`Self::ai_reposition_route`] instead.
     #[must_use]
     fn ai_route_toward(&self, body: usize, target: usize) -> Option<(usize, Vec<usize>)> {
         self.ai_route(body, target, true)
@@ -5731,13 +5731,33 @@ impl GameScene {
     /// 5. **`sub_5B5370`** -- if the winner is the cell the body already stands on there is no walk
     ///    at all, and the engine falls through to turning and shooting. `None` says exactly that.
     ///
-    /// ⚠️ **The POST is [`PopulationPlacement::spawn_hex`], and that is an inference, not a
-    /// reading.** The engine's own post lives in the node's `+44/+48` and reaches it through the
-    /// node deserialiser (`sub_59CAC0`), whose writer -- whatever puts the cell there when a level
-    /// is first built rather than loaded -- was not found. The cell a body is placed on is the only
-    /// candidate this port has, and it is what `randomNPC` already uses for the same purpose.
+    /// **The POST is [`PopulationPlacement::spawn_hex`], and as of P1-11 that is a READING.** It
+    /// used to be flagged here as an inference for want of a writer of the node's `+44/+48`; the
+    /// writer is `FixedEnemyNode`'s own constructor, disassembled on
+    /// [`crate::logic::ai_node::POST_CANDIDATE_RADIUS`]:
+    ///
+    /// ```asm
+    /// 0x0059c898  mov  eax, [ebx + 0x18]   ; node+24 = the body's entity id
+    /// 0x0059c8a4  call 0x5b5370            ; ...which cell it is standing on RIGHT NOW
+    /// 0x0059c8ae  lea  esi, [ebx + 0x2c]   ; node+44 <- that cell
+    /// 0x0059c8d1  push 0xa                 ; ...and the disc of radius 10 around it
+    /// 0x0059c8d4  call 0x5b47d0
+    /// ```
+    ///
+    /// The node is built with the level, so "the cell the body stands on when its node is created"
+    /// IS the cell it was placed on. The guess was right; it is no longer a guess.
+    ///
+    /// M12 (P1-11): `kind` chooses the predicate, and that is the ONLY thing that differs between a
+    /// guard holding its post, a patrol drifting off it and a vehicle closing in -- everything
+    /// above is shared by all four classes in the engine too. Picked by
+    /// [`crate::logic::ai_turn::AiSide::comparator_for`].
     #[must_use]
-    fn ai_reposition_route(&self, body: usize, target: usize) -> Option<Vec<usize>> {
+    fn ai_reposition_route(
+        &self,
+        body: usize,
+        target: usize,
+        kind: ai_node::HexComparatorKind,
+    ) -> Option<Vec<usize>> {
         let sealed = self.sealed_grid.as_ref()?;
         let mover = self.population_placements.get(body)?;
         let victim = self.population_placements.get(target)?;
@@ -5780,7 +5800,7 @@ impl GameScene {
             [centre[0], centre[1]]
         };
         let best = ai_node::pick_best(&candidates, |candidate, best| {
-            comparator.fixed_prefers(point(candidate), point(best))
+            comparator.prefers(kind, point(candidate), point(best))
         })?;
         if best == mover.hex {
             return None;
@@ -8616,6 +8636,26 @@ impl AiWorld for GameScene {
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
+            // M12 (P1-11): `sub_5B6130` -- the RANGE half of it, which is all this port can answer.
+            // Same number and same planar distance the four comparators gate on, so a guard that
+            // stays put is one whose own cell would have won its comparator's range test anyway.
+            target_in_weapon_range: target.is_some_and(|target| {
+                self.population_placements
+                    .get(target)
+                    .is_some_and(|victim| {
+                        #[expect(
+                            clippy::cast_precision_loss,
+                            reason = "the engine's own `(float)v4` on an int range column"
+                        )]
+                        let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
+                            placement,
+                            &self.item_tables,
+                        )) as f32;
+                        let here = [placement.position[0], placement.position[1]];
+                        let there = [victim.position[0], victim.position[1]];
+                        range >= ai_node::plane_distance(here, there)
+                    })
+            }),
             // M9: the civilian factory's own types get civilian nodes. Before this every one of
             // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
             // and stayed there -- nine bodies on `h_house` that never moved all battle.
@@ -8655,8 +8695,8 @@ impl AiWorld for GameScene {
         self.start_ai_move(body, &path)
     }
 
-    fn reposition(&mut self, body: usize, target: usize) -> bool {
-        let Some(path) = self.ai_reposition_route(body, target) else {
+    fn reposition(&mut self, body: usize, target: usize, kind: ai_node::HexComparatorKind) -> bool {
+        let Some(path) = self.ai_reposition_route(body, target, kind) else {
             return false;
         };
         self.start_ai_move(body, &path)
