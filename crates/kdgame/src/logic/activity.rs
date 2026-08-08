@@ -112,6 +112,14 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
+/// M12 (P1-12): a CIVILIAN turning onto the heading of the route point it just reached --
+/// `sub_598A00`'s `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.
+///
+/// The narrowest rotate mask in the port, and the difference matters: bit `0` is set, so the turn
+/// is BILLED, while the two decorator bits the combat classes add (`0x80`, `0x100`) are not
+/// there. A civilian arriving somewhere pays for looking the way its route told it to.
+pub const MASK_ROTATE_CIVILIAN: u32 = 0x3;
+
 /// `sub_5B7EC0` -- the angle normalizer every AI angle goes through before it is compared.
 ///
 /// Read in full: `fmod(a, 2*pi)`, plus `2*pi` when the INPUT was negative. So the result lives in

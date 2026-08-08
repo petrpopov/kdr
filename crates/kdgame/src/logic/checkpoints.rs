@@ -22,6 +22,41 @@
 
 use super::rng::Lehmer;
 
+/// M12 (P1-12): what `CheckPoints` slot 3 (`vtable +12`) fills in -- **FOUR fields, not two**.
+///
+/// PROVED BY DISASSEMBLER, from the stack layout of the one caller that reads all of them,
+/// `sub_598A00` (`CivilianNode` state `5`):
+///
+/// ```asm
+/// 0x00598a25  mov  byte ptr [ebp - 0xc], 0     ; the wait flag, zeroed BEFORE the call
+/// 0x00598a2f  call dword ptr [edx + 0xc]       ; CheckPoints slot 3, handed [ebp-0x18]
+/// ...          [ebp-0x18] = x, [ebp-0x14] = y, [ebp-0x10] = facing, [ebp-0xc] = wait
+/// 0x00598a69  cmp  byte ptr [ebp - 0xc], 0     ; ...and read back afterwards
+/// ```
+///
+/// ⚠️ **`wait` is what decides whether a civilian pauses on arrival at all**, and
+/// [`CirclePoints`] never sets it: `sub_522F60`, the circle's own slot 3, is three dword stores
+/// into `[ebp-0x18]`, `[ebp-0x14]` and `[ebp-0x10]` and never reaches `[ebp-0xc]`. So the pause
+/// code of `CivilianNode` states `5` and `2` is live and correct, and on the 144 shipped
+/// `randomNPC(<n>)` placements it can never fire. It is the ROUTE (`setednpc`, `bus`) that arms
+/// it, not the node.
+///
+/// This corrects the project's own earlier reading, which had the pause counter armed "behind an
+/// impossible condition" -- right about the shipped behaviour, wrong about the cause, and so wrong
+/// about any map that ships an authored route.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CheckPoint {
+    /// `[ebp-0x18]` / `[ebp-0x14]` -- the cell to stand on, as the hex INDEX the rest of this port
+    /// speaks rather than the engine's `(x, y)` pair. The conversion belongs to whoever owns the
+    /// grid; the node only ever passes this along.
+    pub cell: usize,
+    /// `[ebp-0x10]` -- the heading to end up facing, handed straight to `sub_5AE170`.
+    pub facing_radians: f32,
+    /// `[ebp-0xc]` -- "pause when you get here". Always `false` for [`CirclePoints`]; see the type
+    /// doc.
+    pub wait: bool,
+}
+
 /// `CircleCheckPoints` -- the object behind `randomNPC(<n>)`.
 ///
 /// Thirty-two bytes in the original (`sub_5221F0` allocates `0x20`): `+4` the facing, `+8/+12` the
@@ -42,6 +77,23 @@ pub struct CirclePoint {
     /// `+4` -- a fresh uniform angle in `[0, 2pi]`. The engine draws a facing along with the point;
     /// a civilian does not walk somewhere and keep staring the way it came.
     pub facing_radians: f32,
+}
+
+impl CirclePoint {
+    /// The drawn point as the four fields `CheckPoints` slot 3 hands out -- see [`CheckPoint`].
+    /// `cell` is [`Self::cell`] already resolved against the grid by whoever owns it.
+    ///
+    /// `wait` is `false` and that is the disassembler's answer, not a placeholder: `sub_522F60`
+    /// (the circle's slot 3) writes three dwords and never touches the flag byte its caller
+    /// zeroed.
+    #[must_use]
+    pub fn as_check_point(self, cell: usize) -> CheckPoint {
+        CheckPoint {
+            cell,
+            facing_radians: self.facing_radians,
+            wait: false,
+        }
+    }
 }
 
 /// `2 * pi` as the original spells it -- the literal `6.2831855f` in `sub_523EF0`, which is the

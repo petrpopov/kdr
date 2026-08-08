@@ -3599,3 +3599,66 @@ flagged in `ai_reposition_route` as a guess for want of a writer of the node's `
 is `FixedEnemyNode`'s own constructor, `0x0059c8a4 call 0x5b5370` / `0x0059c8ae lea esi, [ebx+0x2c]`
 — the cell the body stands on when its node is created, which for a level-built node is the cell it
 was placed on. The guess was right.
+
+## M12 (P1-12) — `CivilianNode`, the eleven states
+
+The class is ported (`logic::ai_node::CivilianNode`, `sub_59A760` + nine handlers) and driven from
+`logic::ai_turn::AiSide::civilian_step`. What follows is everything that is NOT the engine, listed
+so nobody has to rediscover it from the code.
+
+**Left out on purpose, because the port has no subsystem for it:**
+
+- **Speech, and therefore three things at once.** The reply fields `+12`/`+16`/`+20` and the
+  epilogue that pumps them (`sub_59A0E0`), the whole body of state `7` (`sub_599CB0`, "comment on
+  the objects within `1.0`"), and the ENTIRE noise event (`sub_59AD60` id `6` → `sub_599750`,
+  radius `10.0` from `0x682AC4`) exist for `sub_544D00` and nothing else. A civilian that hears a
+  shot within ten units starts TALKING and changes no state, so with no voice there is nothing to
+  reproduce. State `7`'s transition (back to `0`) is kept because state `8` reaches it.
+- **The frightened pose.** `sub_545F70(entity, 1)` on a hit and `(entity, 2)` when the ten-tick
+  counter (`+40`) runs out. The counter is kept — it is real node state — the pose call is not
+  made: this port's stance model and the engine's pose argument have not been shown to be the same
+  thing, and guessing would put civilians into a crouch nobody asked for.
+- **Case `10` and the ammunition-pickup half of case `9`.** Nothing in this port can pick an item
+  up off the ground, so the engine's own "found nothing" outcome (state `8`) is the only reachable
+  one and `10` — whose sole entry is the pickup — is not represented at all. The recon report also
+  flags the "stay in `9`" branch as a possible in-tick loop (it returns `1`, re-entering itself)
+  that must be checked on live data before it is copied; it is not copied.
+
+**Answered with less than the engine asks:**
+
+- **`sub_597BA0` ("is there a type-8 mode-1 item to be had") is permanently `false`.** No dropped
+  item exists in this port. The visible consequence: a civilian that gets shot ALWAYS raises its
+  alarm flag, so it always RUNS (state `4`) on the tick after the hit and never takes the "grab
+  that weapon" branch straight into state `6`. It still reaches `6` on a later tick through the
+  grudge mask, which is the engine's other route in.
+- **`sub_5B59A0` ("nearest object of type `7`") is permanently `None`**, so the 40% branch of state
+  `8` can never be taken and every civilian falls through to its route point. Approximating type-7
+  objects with some other object list would send civilians to places the engine never sends them.
+- **Two unidentified scalars are both fed the move-range budget in hexes.** `sub_5993A0`'s
+  `(*(vtbl+12))(character)` (tested `>= 2`, then used as a distance in CELLS) and `sub_598EB0`'s
+  `sub_5B23E0(sub_516680(character))` (tested `> 3`) are different accessors on different objects.
+  That either is move points is a **conclusion from how it is used, not a proof**; one Frida
+  snapshot closes both. Getting them wrong changes how often a civilian bothers to move and how far
+  it runs, not whether the machine works.
+- **The engine's "cell is occupied" rejection (`*(cells + 56*i + 52) != 0`) is answered as "a
+  living body stands there".** What `+52` really holds is the same unread word the `strict` flag of
+  `sub_5B54F0` gates on, above.
+
+**Wiring that is narrower than the engine's:**
+
+- **Only a SHOT delivers the hit event.** `GameScene::note_civilian_hit` is called from
+  `fire_between`; a civilian caught by a grenade or an explosion is told nothing, because those
+  paths do not resolve a single "who did this to me" body. A civilian in a shelled street therefore
+  keeps wandering.
+- **The event is delivered on the civilian side's next frame, not at the instant of the damage.**
+  The node lives on `AiSide`, which only runs on its own turn. A civilian cannot act between the
+  two moments, so nothing observable rides on it.
+- **The dispatcher's `default` arm is not reproduced as a loop.** In the engine any state above
+  `10` spins inside `tick` forever, and slot 8 (`sub_59ADE0`) writes exactly `11`. That is a
+  contract on the owner, not behaviour: `AiSide` asks slot 7 first, and `CivilianState::Finished`
+  leaves the loop.
+
+**Behaviour this CHANGED, deliberately:** a civilian is no longer declared played out after one
+action per turn. The node reports its turn spent only through its own case `1` (`*a2 = 1`), the
+same as the two combat classes, so a civilian with budget left keeps walking — which is what the
+engine does and what the port's earlier one-walk-per-turn stand-in did not.

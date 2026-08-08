@@ -42,8 +42,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::activity::Interrupt;
 use super::ai_node::{
-    AssaultNode, AssaultState, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
+    AssaultNode, AssaultState, CivilianAct, CivilianAttacker, CivilianNode, CivilianState,
+    CivilianWorld, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
 };
+use super::checkpoints::CheckPoint;
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
 ///
@@ -188,35 +190,26 @@ pub struct Sensed {
 /// * `indifferent` -> `IndifferentNode` (`0x6954AC`, tick `sub_59AA50`) and `fixednpc` ->
 ///   `FixedNPCNode` (`0x695400`, tick `sub_59A9B0`) -- [`CivilianBehaviour::Still`].
 ///
-/// ⚠️ `CivilianNode`'s real tick is an eleven-state machine, of which only the walking is modelled
-/// here. `AlarmistNode` and the three bot nodes are not modelled at all and currently come through
-/// as [`CivilianBehaviour::Still`], which is a stand-in, not a finding.
+/// ⚠️ `AlarmistNode` and the three bot nodes are not modelled at all and currently come through as
+/// [`CivilianBehaviour::Still`], which is a stand-in, not a finding.
 ///
-/// # M12: what the eleven states turned out to be, and the one that is DEAD CODE
+/// # M12 (P1-12): the eleven states are ported -- see [`CivilianNode`]
 ///
-/// `docs/audit/recon-civilian-node.md` recommends the "pause after arrival" (states `5` and `2`) as
-/// the first thing to port. **It cannot fire in the shipped binary, and is therefore not ported.**
-/// PROVED BY DISASSEMBLER, three links:
+/// [`CivilianBehaviour::Wanders`] now selects a real `CivilianNode`, not a walk with a different
+/// draw bolted onto the patrol leg. What it does, what it deliberately does not, and what each
+/// omission costs are on that type and in `oracle/KNOWN_DIVERGENCES.md`.
 ///
-/// * `sub_598A00` (state `5`) arms the wait -- `*(this+36) = sub_510C20(5) + 1` -- only behind
-///   `0x00598a69  cmp byte ptr [ebp - 0xc], 0` / `je`. That byte is written once, at
-///   `0x00598a25  mov byte ptr [ebp - 0xc], 0`, and nothing writes it again: the only call that
-///   receives a pointer into that stack region is the `CheckPoints` slot 3
-///   (`0x00598a2f  call [edx + 0xc]`), which for `CircleCheckPoints` is `sub_522F60` -- a body of
-///   exactly three dword stores into `[ebp-0x18]`, `[ebp-0x14]`, `[ebp-0x10]`. It never reaches
-///   `[ebp-0xc]`. So the `je` is always taken and the counter is never armed.
-/// * `*(this+36)` has no other writer in the class: `sub_599AF0` (state `2`) only DECREMENTS it,
-///   and `sub_597F40` (the serialiser) reads it out of the stream.
-/// * `sub_598EB0` (state `0`) is the only entry into state `2`, behind `if (*(this+36) > 0)`.
+/// Two corrections this made to the port's own earlier notes, both disassembler-grade:
 ///
-/// ⇒ with the counter never positive, **state `2` is unreachable and civilians never pause**. This
-/// is recorded rather than ported: reproducing the pause would be inventing behaviour the stock
-/// game does not have.
-///
-/// Also corrected against that report: state `0` (`sub_598EB0`) is not "ходьба" -- it is the
-/// per-turn DECISION handler, and dispatcher case `1` is "end the turn" (`*a2 = 1`, state back to
-/// `0`, fraction `1.0`). The walking lives in states `8`/`3`/`5`, whose own generators are still
-/// unread.
+/// * **State `0` is not "ходьба".** It is the per-tick DECISION handler and builds no route at
+///   all; the walking lives in states `3`, `4` and `8`. Dispatcher case `1` is "end the turn"
+///   (`*a2 = 1`, state back to `0`, fraction `1.0`).
+/// * **The pause (states `5` and `2`) is not dead code.** An earlier revision of this doc called
+///   it unreachable because the wait flag `[ebp-0xc]` of `sub_598A00` is never written. That is
+///   true for `CircleCheckPoints` and ONLY for it: `sub_522F60`, the circle's slot 3, writes three
+///   dwords and stops. The flag belongs to the ROUTE POINT, so an authored route (`setednpc`,
+///   `bus`) can set it and the pause then runs. Right about the shipped `randomNPC` behaviour,
+///   wrong about the cause -- and so wrong about any map that ships a route. The pause is ported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianBehaviour {
     /// Walks to points drawn in a square of `+-spread` around where it was placed --
@@ -267,7 +260,19 @@ pub enum Act {
         leg: u32,
     },
     /// M7.7: a patrolling body walking to a point near itself, having nothing to attack.
+    ///
+    /// M12 (P1-12): also a CIVILIAN walking -- states `3`, `4` and `8` of `CivilianNode` all queue
+    /// the same `MoveActivity` mask (`0x27`), and the three are told apart by the node's state, not
+    /// by this report.
     Patrol {
+        body: usize,
+    },
+    /// M12 (P1-12): a civilian turning onto the heading its route point named -- `sub_598A00`'s
+    /// `sub_5AE170(body, facing, 3)`.
+    ///
+    /// Separate from [`Act::Turn`] because there is no target: the heading comes out of the
+    /// `CheckPoints` object with the cell, and the body may well be looking at nothing at all.
+    CivilianTurn {
         body: usize,
     },
     /// M11: an `assault` body CHASING -- walking to the cell where it last saw, was shot by, or was
@@ -360,12 +365,81 @@ pub trait AiWorld {
     /// turn where the body stands.
     fn patrol_draw(&mut self, body: usize) -> Option<usize>;
 
-    /// M9: draw a CIVILIAN's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) over the square
-    /// of `+-spread` around the cell this body was placed on, resolved to a hex index.
+    // -- M12 (P1-12): the seams `CivilianNode` needs ------------------------------------------
+    //
+    // All defaulted, so a world that drives no civilians at all (`turn_ring`'s test double) keeps
+    // compiling. With every default in place a civilian node reads "no budget" and hands its turn
+    // straight back, which is the honest answer for a world that cannot answer at all -- not a
+    // civilian standing still for a reason.
+
+    /// `sub_510C20(n)` -- a uniform integer over `[0, n - 1]`, from the level's own generator.
+    fn roll_int(&mut self, _n: u32) -> u32 {
+        0
+    }
+    /// `sub_510BE0()` -- a uniform real over `[0, 1]`.
     ///
-    /// `None` when the draw produced nothing usable, which ends the turn where the body stands, the
-    /// same as an empty patrol set.
-    fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize>;
+    /// The default is `1.0` rather than `0.0` because every gate this feeds is `draw <= threshold`;
+    /// a world with no generator must not be handed the lucky end of every roll.
+    fn roll_real(&mut self) -> f32 {
+        1.0
+    }
+    /// `CheckPoints` slot 3 -- the point this civilian is currently walking to, drawn if it has
+    /// none yet.
+    fn civilian_point(&mut self, _body: usize) -> Option<CheckPoint> {
+        None
+    }
+    /// `CheckPoints` slot 5 -- move on to the next point. `CircleCheckPoints::operator++`
+    /// (`sub_523EF0`) is a fresh draw around the body's SPAWN cell.
+    fn civilian_next_point(&mut self, _body: usize) {}
+    /// `sub_5AE170(body, facing, 3)` -- the turn onto a route point's own heading.
+    fn civilian_turn(&mut self, _body: usize, _facing: f32) -> bool {
+        false
+    }
+    /// `sub_5993A0`'s `(*(vtbl + 12))(character)` -- see [`CivilianWorld::range`].
+    fn civilian_range(&self, _body: usize) -> i32 {
+        0
+    }
+    /// `sub_5B23E0(sub_516680(character))` -- see [`CivilianWorld::wander_budget`].
+    fn civilian_wander_budget(&self, _body: usize) -> i32 {
+        0
+    }
+    /// `sub_597BA0` -- see [`CivilianWorld::weapon_nearby`].
+    fn civilian_weapon_nearby(&self, _body: usize) -> bool {
+        false
+    }
+    /// `sub_516A10(character, 1)` with a non-empty stack.
+    fn civilian_loaded_weapon(&self, _body: usize) -> bool {
+        false
+    }
+    /// The body scan of `sub_598550`.
+    fn civilian_hostile(&self, _body: usize, _factions: u32) -> Option<usize> {
+        None
+    }
+    /// `my position - his position`.
+    fn civilian_away_from(&self, _body: usize, _target: usize) -> Option<[f32; 3]> {
+        None
+    }
+    /// `sub_5993A0`'s projection of `range * direction` off this body's own cell.
+    fn civilian_flee_cell(&self, _body: usize, _away: [f32; 3], _range: i32) -> Option<usize> {
+        None
+    }
+    /// The same test for the fallback's `(dx, dy)` offset from the current cell.
+    fn civilian_cell_offset(&self, _body: usize, _dx: i32, _dy: i32) -> Option<usize> {
+        None
+    }
+    /// `sub_5B59A0` -- the nearest object of type `7`.
+    fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
+        None
+    }
+    /// The observer event `5` of `sub_59AD60`, taken and cleared.
+    ///
+    /// The engine delivers it the instant the damage lands; this port parks it on the body and
+    /// hands it over on the civilian side's next frame, because the node itself lives on
+    /// [`AiSide`] and the side only runs on its own turn. A civilian cannot act between the two
+    /// moments anyway.
+    fn take_civilian_hit(&mut self, _body: usize) -> Option<CivilianAttacker> {
+        None
+    }
 
     /// M9: `thinkPatrol`'s "идем в заданную точку" -- route to the stored point and queue the walk.
     ///
@@ -467,12 +541,15 @@ pub struct Census {
 /// The two are different classes in the original -- different vtables, different dispatchers,
 /// different state counts, numbers that do not line up -- so this port keeps them as different
 /// types rather than one machine with a mode flag.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Node {
     /// `FixedEnemyNode` (`sub_59CCE0`), and its `patrols`/`tech` variants.
     Fixed(LeafNode),
     /// `AssaultEnemyNode` (`sub_5A4560`).
     Assault(AssaultNode),
+    /// M12 (P1-12): `CivilianNode` (`sub_59A760`) -- eleven states, its own observer, and no
+    /// relation to either combat class. See [`CivilianNode`].
+    Civilian(CivilianNode),
 }
 
 impl Node {
@@ -482,6 +559,7 @@ impl Node {
         match self {
             Self::Fixed(node) => NodeState::Fixed(node.state()),
             Self::Assault(node) => NodeState::Assault(node.state()),
+            Self::Civilian(node) => NodeState::Civilian(node.state()),
         }
     }
 
@@ -493,6 +571,9 @@ impl Node {
         match self {
             Self::Fixed(node) => node.stop(),
             Self::Assault(node) => node.stop(),
+            // ...and `CivilianNode`'s own slot 8 (`sub_59ADE0`) writes `11`, a value its own
+            // dispatcher has no case for. See [`CivilianState::Finished`].
+            Self::Civilian(node) => node.stop(),
         }
     }
 
@@ -502,6 +583,7 @@ impl Node {
         match self {
             Self::Fixed(node) => node.is_stopped(action_busy),
             Self::Assault(node) => node.is_stopped(action_busy),
+            Self::Civilian(node) => node.is_stopped(action_busy),
         }
     }
 }
@@ -511,6 +593,8 @@ impl Node {
 pub enum NodeState {
     Fixed(State),
     Assault(AssaultState),
+    /// M12 (P1-12): see [`CivilianState`].
+    Civilian(CivilianState),
 }
 
 /// One computer side's turn: a leaf per body, plus who has already played out.
@@ -731,13 +815,31 @@ impl AiSide {
                         fraction_total += 1.0;
                         continue;
                     }
-                    // `CivilianNode` walks to a point from its `CheckPoints` object. Marked in
-                    // `act`, like a patrol leg, so only one body moves per frame.
+                    // M12 (P1-12): a real `CivilianNode`. The machine itself runs in `act`,
+                    // because several of its states build routes and only one body may move per
+                    // frame in this port -- see the module doc.
                     CivilianBehaviour::Wanders { .. } => {
+                        // `sub_59AD60` event `5`. Delivered here, before anything decides who
+                        // acts, so a civilian shot during somebody else's turn already knows it
+                        // by the time its own turn reaches the machine.
+                        if let Some(hit) = world.take_civilian_hit(body) {
+                            if let Node::Civilian(node) = self
+                                .nodes
+                                .entry(body)
+                                .or_insert_with(|| Node::Civilian(CivilianNode::new()))
+                            {
+                                node.on_hit(Some(hit));
+                            }
+                        }
                         fraction_total += 1.0;
                         if sensed.can_act {
                             if actor.is_none() && !sensed.previous_action_busy {
-                                actor = Some((body, NodeState::Fixed(State::Base), sensed, false));
+                                actor = Some((
+                                    body,
+                                    NodeState::Civilian(CivilianState::Root),
+                                    sensed,
+                                    false,
+                                ));
                             }
                         } else {
                             self.spent.insert(body);
@@ -813,6 +915,15 @@ impl AiSide {
                     }
                     ticked
                 }
+                // Unreachable by construction: the civilian arm above `continue`s before this,
+                // and nothing else ever puts a `Node::Civilian` in the map. Reported as "played
+                // out" rather than silently ticked on the wrong machine, so a future caller that
+                // does reach here loses a turn instead of gaining an enemy leaf's behaviour.
+                Node::Civilian(_) => super::ai_node::Ticked {
+                    fraction: 1.0,
+                    turn_spent: true,
+                    steps: 0,
+                },
             };
             if drop_shot_at {
                 world.forget_being_shot_at(body);
@@ -920,40 +1031,15 @@ impl AiSide {
     ///
     /// Returns whether a walk was actually queued.
     fn patrol_step(&mut self, body: usize, world: &mut dyn AiWorld) -> bool {
-        self.walk_to_a_stored_point(body, world, None)
-    }
-
-    /// M9: one turn of a `CivilianNode` -- the same "walk to a stored point, draw a new one on
-    /// arrival" shape as a patrol, with the point coming from `CircleCheckPoints` instead of the
-    /// pass field.
-    ///
-    /// That the two share a shape is the engine's doing, not a shortcut here: both nodes keep a
-    /// destination in a field of their own and route to it every turn until they arrive. What
-    /// differs is only the draw, which is why that is the parameter.
-    fn civilian_step(&mut self, body: usize, world: &mut dyn AiWorld, spread: i32) -> bool {
-        self.walk_to_a_stored_point(body, world, Some(spread))
-    }
-
-    /// The body both of the above share. `spread` picks the draw: `None` is the patrol's pass-field
-    /// draw, `Some(n)` the civilian's square of `+-n` around its spawn cell.
-    fn walk_to_a_stored_point(
-        &mut self,
-        body: usize,
-        world: &mut dyn AiWorld,
-        spread: Option<i32>,
-    ) -> bool {
-        // A civilian body may never have been given a node by the combat path above, so this
-        // creates one rather than reading through an `Option`: the node is only being used as the
-        // place the destination lives (the original keeps it in the node too).
-        // Only patrolling and civilian bodies reach here, and neither is ever an `assault` row, so
-        // the fixed leaf is the right default -- see the `patrols`/`civilian` guards in `tick`.
+        // Only patrolling bodies reach here, and none of them is ever an `assault` row, so the
+        // fixed leaf is the right default -- see the `patrols` guard in `tick`.
         let stored = match self
             .nodes
             .entry(body)
             .or_insert_with(|| Node::Fixed(LeafNode::new()))
         {
             Node::Fixed(node) => node.patrol_target(),
-            Node::Assault(_) => None,
+            Node::Assault(_) | Node::Civilian(_) => None,
         };
         let here = world.body_hex(body);
 
@@ -964,11 +1050,7 @@ impl AiSide {
             // Arrived, or nothing stored yet: draw. `None` back is "мне некуда ходить!!!" -- the
             // turn ends where the body stands, and the stored point is left alone.
             _ => {
-                let drawn = match spread {
-                    Some(spread) => world.civilian_draw(body, spread),
-                    None => world.patrol_draw(body),
-                };
-                let Some(drawn) = drawn else {
+                let Some(drawn) = world.patrol_draw(body) else {
                     return false;
                 };
                 drawn
@@ -982,6 +1064,44 @@ impl AiSide {
             node.set_patrol_target(walked.then_some(target));
         }
         walked
+    }
+
+    /// M12 (P1-12): one frame of a `CivilianNode` -- `sub_59A760`, the whole eleven-state machine.
+    ///
+    /// This REPLACES the "walk to a stored point, draw a new one on arrival" stand-in the port
+    /// used to give a civilian, which was the patrol leg with a different draw bolted on. The two
+    /// nodes have nothing in common: `PatrolEnemyNode` keeps its point in a field and re-routes to
+    /// it every turn, `CivilianNode` asks a `CheckPoints` object, retries up to six times with
+    /// fresh points inside ONE tick, and has eight other states besides the walking one.
+    ///
+    /// The body is declared played out only when the node itself says so (`*a2 = 1`, its case
+    /// `1`), the same as for the two combat classes. Before this every civilian got exactly one
+    /// action per turn whatever it had left, which no node of the engine does.
+    fn civilian_step(&mut self, body: usize, world: &mut dyn AiWorld) -> Option<Act> {
+        let in_combat = world.in_combat();
+        let node = match self
+            .nodes
+            .entry(body)
+            .or_insert_with(|| Node::Civilian(CivilianNode::new()))
+        {
+            Node::Civilian(node) => node,
+            // The body already carries a combat leaf -- it was classified as an enemy earlier this
+            // turn and `sense` has changed its mind. Left alone rather than silently re-classed.
+            Node::Fixed(_) | Node::Assault(_) => return None,
+        };
+        let mut bound = CivilianBody { world, body };
+        // The activity slot: `AiSide::tick` only ever picks a body whose previous action has
+        // finished, so the engine's `+64` preamble is already false by construction here.
+        let ticked = node.tick(&mut bound, false, in_combat);
+        let acted = node.last_act();
+        if ticked.turn_spent {
+            self.spent.insert(body);
+        }
+        acted.map(|act| match act {
+            CivilianAct::Walk => Act::Patrol { body },
+            CivilianAct::Turn => Act::CivilianTurn { body },
+            CivilianAct::Shoot(target) => Act::Fire { body, target },
+        })
     }
 
     /// M11: `thinkPursuit`'s "идем в заданную точку" -- one leg of a chase.
@@ -1177,12 +1297,10 @@ impl AiSide {
             Mood::Normal | Mood::Berserk => {}
         }
 
-        // M9: a civilian never reaches either state machine -- see the `civilian` arm in `tick`.
-        // Its whole turn is one walk toward the point its `CheckPoints` object drew.
-        if let Some(CivilianBehaviour::Wanders { spread }) = sensed.civilian {
-            let walked = self.civilian_step(body, world, spread);
-            self.spent.insert(body);
-            return walked.then_some(Act::Patrol { body });
+        // M9: a civilian never reaches either combat state machine -- see the `civilian` arm in
+        // `tick`. M12 (P1-12): it reaches its OWN, which is where its whole turn happens.
+        if let Some(CivilianBehaviour::Wanders { .. }) = sensed.civilian {
+            return self.civilian_step(body, world);
         }
 
         // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
@@ -1202,7 +1320,9 @@ impl AiSide {
             let leg = match self.nodes.get(&body) {
                 Some(Node::Fixed(node)) => node.look_step(),
                 Some(Node::Assault(node)) => node.look_step(),
-                None => 0,
+                // No civilian node has a look-round state at all -- the guard above cannot select
+                // one, and a `CivilianNode` that somehow got here has no sweep counter to read.
+                Some(Node::Civilian(_)) | None => 0,
             };
             if world.sweep_turn(body, leg) {
                 return Some(Act::Sweep { body, leg });
@@ -1265,6 +1385,9 @@ impl AiSide {
                 // Handled above, before the class dispatch.
                 AssaultState::LookRound => None,
             },
+            // M12 (P1-12): handled above, before the mood and the sweep -- a civilian's whole turn
+            // is `CivilianNode::tick` and it never reaches the class dispatch.
+            NodeState::Civilian(_) => None,
         };
         match acted {
             Some(act) => Some(act),
@@ -1274,6 +1397,72 @@ impl AiSide {
                 Some(Act::GaveUp { body })
             }
         }
+    }
+}
+
+/// M12 (P1-12): one body's view of the world, as [`CivilianNode`] wants it.
+///
+/// The civilian machine asks its questions in the middle of its handlers rather than off a
+/// snapshot ([`CivilianWorld`]'s own doc), so it needs the world itself; this binds the body index
+/// the [`AiWorld`] methods all take.
+struct CivilianBody<'a> {
+    world: &'a mut dyn AiWorld,
+    body: usize,
+}
+
+impl CivilianWorld for CivilianBody<'_> {
+    fn roll_int(&mut self, n: u32) -> u32 {
+        self.world.roll_int(n)
+    }
+    fn roll_real(&mut self) -> f32 {
+        self.world.roll_real()
+    }
+    fn here(&self) -> Option<usize> {
+        self.world.body_hex(self.body)
+    }
+    fn point(&mut self) -> Option<CheckPoint> {
+        self.world.civilian_point(self.body)
+    }
+    fn next_point(&mut self) {
+        self.world.civilian_next_point(self.body);
+    }
+    fn walk_to(&mut self, cell: usize) -> bool {
+        // The same `sub_55C2E0` + `MoveActivity` a patrol leg queues -- the engine builds both
+        // with `sub_5AD870(..., 0x27)`, so there is one route-and-walk here and not two.
+        self.world.patrol_walk(self.body, cell)
+    }
+    fn turn_to(&mut self, facing: f32) -> bool {
+        self.world.civilian_turn(self.body, facing)
+    }
+    fn range(&self) -> i32 {
+        self.world.civilian_range(self.body)
+    }
+    fn wander_budget(&self) -> i32 {
+        self.world.civilian_wander_budget(self.body)
+    }
+    fn weapon_nearby(&self) -> bool {
+        self.world.civilian_weapon_nearby(self.body)
+    }
+    fn loaded_weapon(&self) -> bool {
+        self.world.civilian_loaded_weapon(self.body)
+    }
+    fn hostile_in_sight(&self, factions: u32) -> Option<usize> {
+        self.world.civilian_hostile(self.body, factions)
+    }
+    fn shoot(&mut self, target: usize) -> bool {
+        self.world.fire(self.body, target)
+    }
+    fn away_from(&self, target: usize) -> Option<[f32; 3]> {
+        self.world.civilian_away_from(self.body, target)
+    }
+    fn flee_cell(&self, away: [f32; 3], range: i32) -> Option<usize> {
+        self.world.civilian_flee_cell(self.body, away, range)
+    }
+    fn cell_offset(&self, dx: i32, dy: i32) -> Option<usize> {
+        self.world.civilian_cell_offset(self.body, dx, dy)
+    }
+    fn interest_cell(&mut self) -> Option<usize> {
+        self.world.civilian_interest_cell(self.body)
     }
 }
 
@@ -1381,8 +1570,28 @@ mod tests {
         /// Which bodies drew a point, and which points were actually walked to.
         draws: Vec<usize>,
         walked_to: Vec<(usize, usize)>,
-        /// M9: which bodies asked for a CIVILIAN point, and with what spread.
-        civilian_draws: Vec<(usize, i32)>,
+        /// M12 (P1-12): which bodies asked their `CheckPoints` object for its current point.
+        civilian_draws: Vec<usize>,
+        /// ...and which asked it to move on to the next one (state `3`'s re-draw loop).
+        civilian_redraws: Vec<usize>,
+        /// ...and which turned onto a route point's heading, with the heading (state `5`).
+        civilian_turns: Vec<(usize, f32)>,
+        /// The scalar behind both `civilian_range` and `civilian_wander_budget`. Above
+        /// `CIVILIAN_IDLE_MIN_BUDGET` so a civilian of this world has something to do.
+        civilian_budget: i32,
+        /// `sub_510BE0`'s answer. `1.0` refuses the 40% interest branch, which is what makes the
+        /// default path fall through to the route point.
+        next_real: f32,
+        /// Whether the route point asks for a pause on arrival -- `CircleCheckPoints` never does.
+        point_waits: bool,
+        /// Bodies for which `sub_597BA0` says there is a weapon within reach.
+        weapon_nearby: BTreeSet<usize>,
+        /// The cell `civilian_flee_cell` hands out; `None` makes the projection fail.
+        flee_cell: Option<usize>,
+        /// The cell `sub_5B59A0` hands out.
+        interest_cell: Option<usize>,
+        /// Hits waiting to be delivered to a civilian node.
+        civilian_hits: BTreeMap<usize, CivilianAttacker>,
         /// M11: the cell each trigger hands back when the node consumes it.
         pursuit_cells: BTreeMap<(usize, PursuitTrigger), usize>,
         /// M11: which triggers were consumed, in order -- the flag must be taken exactly once.
@@ -1405,6 +1614,11 @@ mod tests {
             let mut world = FakeWorld {
                 in_combat: true,
                 bodies: bodies.to_vec(),
+                // M12 (P1-12): a civilian of this world has enough budget to bother
+                // (`CIVILIAN_IDLE_MIN_BUDGET` is `3`) and loses the 40% interest roll, so its
+                // default path is the route point. Both are overridden per test.
+                civilian_budget: 10,
+                next_real: 1.0,
                 ..Default::default()
             };
             for &body in bodies {
@@ -1494,12 +1708,68 @@ mod tests {
             Some(self.stands_on.get(&body).copied().unwrap_or(HOME_HEX))
         }
 
-        fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
-            self.civilian_draws.push((body, spread));
-            self.refuse_wander
-                .contains(&body)
-                .then_some(())
-                .map_or(Some(self.next_draw), |()| None)
+        // -- M12 (P1-12): the civilian seams. A body of this fake world has a budget big enough to
+        // walk, one route point to walk to, and neither a weapon nor anything to be angry at, so
+        // the machine's default path is 0 -> 8 -> 3 -> walk.
+
+        fn roll_int(&mut self, n: u32) -> u32 {
+            // Deterministic, and deliberately the SMALLEST legal answer: state `3` then makes
+            // exactly one attempt and re-draws zero times, which is what makes `civilian_draws`
+            // readable in a test.
+            let _ = n;
+            0
+        }
+        fn roll_real(&mut self) -> f32 {
+            self.next_real
+        }
+        fn civilian_point(&mut self, body: usize) -> Option<CheckPoint> {
+            self.civilian_draws.push(body);
+            if self.refuse_wander.contains(&body) {
+                return None;
+            }
+            Some(CheckPoint {
+                cell: self.next_draw,
+                facing_radians: 1.0,
+                wait: self.point_waits,
+            })
+        }
+        fn civilian_next_point(&mut self, body: usize) {
+            self.civilian_redraws.push(body);
+        }
+        fn civilian_turn(&mut self, body: usize, facing: f32) -> bool {
+            self.civilian_turns.push((body, facing));
+            true
+        }
+        fn civilian_range(&self, _body: usize) -> i32 {
+            self.civilian_budget
+        }
+        fn civilian_wander_budget(&self, _body: usize) -> i32 {
+            self.civilian_budget
+        }
+        fn civilian_weapon_nearby(&self, body: usize) -> bool {
+            self.weapon_nearby.contains(&body)
+        }
+        fn civilian_loaded_weapon(&self, body: usize) -> bool {
+            self.sense(body).has_usable_weapon
+        }
+        fn civilian_hostile(&self, body: usize, factions: u32) -> Option<usize> {
+            (factions != 0).then(|| self.sense(body).target).flatten()
+        }
+        fn civilian_away_from(&self, _body: usize, _target: usize) -> Option<[f32; 3]> {
+            Some([1.0, 0.0, 0.0])
+        }
+        fn civilian_flee_cell(&self, _body: usize, _away: [f32; 3], _range: i32) -> Option<usize> {
+            self.flee_cell
+        }
+        fn civilian_cell_offset(&self, _body: usize, dx: i32, dy: i32) -> Option<usize> {
+            self.flee_cell
+                .map(|cell| cell + (dx + dy).unsigned_abs() as usize)
+        }
+        fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
+            self.interest_cell
+        }
+        fn take_civilian_hit(&mut self, body: usize) -> Option<CivilianAttacker> {
+            self.civilian_hits.remove(&body)
         }
 
         fn patrol_draw(&mut self, body: usize) -> Option<usize> {
@@ -2233,18 +2503,86 @@ mod tests {
         assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
         assert_eq!(
             world.civilian_draws,
-            vec![(1, 4)],
-            "it must draw with its own spread, through the civilian draw"
+            vec![1],
+            "it must take its point from its own `CheckPoints` object"
         );
         assert!(
             world.draws.is_empty(),
             "a civilian must not use the patrol pass-field draw"
         );
         assert_eq!(world.walked_to, vec![(1, 55)]);
+
+        // M12 (P1-12): the walk does NOT end the turn. `sub_599020` writes state `5` and returns
+        // `0`, so the dispatcher leaves the loop without ever reaching its case `1` -- the one
+        // place `*a2 = 1` is written. Until the node landed, this port declared a civilian played
+        // out after exactly one action per turn, which no node of the engine does.
+        assert!(!tick.done);
+        assert_eq!(
+            side.node_of(1).map(Node::state),
+            Some(NodeState::Civilian(CivilianState::Arrived))
+        );
+
+        // Standing on the point: `sub_598A00` queues the turn onto the point's own heading...
+        world.stands_on.insert(1, 55);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::CivilianTurn { body: 1 }));
+        assert_eq!(world.civilian_turns, vec![(1, 1.0)]);
+        assert!(
+            !tick.done,
+            "...and still returns 0, so the turn is not over"
+        );
+
+        // ...and the frame after that runs case `1`, which is what plays the turn out.
+        let tick = side.tick(&mut world);
         assert!(tick.done);
+        assert_eq!(tick.fraction, 1.0);
 
         // And it never touched the combat machine: no leaf was left parked in `WeaponSearch`.
         assert_ne!(side.state_of(1), Some(State::WeaponSearch));
+    }
+
+    /// M12 (P1-12): the observer, end to end -- a hit parked on the body is handed to the node in
+    /// `tick` and the machine runs along the stored vector instead of walking its route.
+    ///
+    /// This is the wiring the whole task rests on: without it the eleven states are unreachable
+    /// past the walking one, because being shot is a civilian's ONLY sense.
+    #[test]
+    fn a_hit_delivered_through_the_world_sends_the_civilian_running() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.has_usable_weapon = false;
+            s.civilian = Some(CivilianBehaviour::Wanders { spread: 4 });
+        });
+        world.next_draw = 55;
+        world.flee_cell = Some(70);
+        world.civilian_hits.insert(
+            1,
+            CivilianAttacker {
+                faction: 4,
+                away: [0.0, -1.0, 0.0],
+                weapon_nearby: false,
+            },
+        );
+        let mut side = AiSide::new(8);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.walked_to,
+            vec![(1, 70)],
+            "it ran to the projected cell, not to its route point 55"
+        );
+        // `sub_5993A0` left the node in state `1` and returned `0`, so the body still holds its
+        // turn; the frame after is the one that plays it out. (In a live scene that frame comes
+        // after the walk has finished, because `previous_action_busy` holds the body off.)
+        assert!(side.tick(&mut world).done);
+
+        // ...and the hit was consumed exactly once: the next turn it is back to wandering.
+        side.begin_turn();
+        world.walked_to.clear();
+        side.tick(&mut world);
+        assert_eq!(world.walked_to, vec![(1, 55)]);
     }
 
     /// M9: `indifferent`/`fixednpc` hand the turn straight back -- `sub_59AA50` and `sub_59A9B0`
@@ -2310,7 +2648,7 @@ mod tests {
         let mut side = AiSide::new(8);
 
         assert_eq!(side.tick(&mut world).acted, Some(Act::Patrol { body: 1 }));
-        assert_eq!(world.civilian_draws, vec![(1, 4)]);
+        assert_eq!(world.civilian_draws, vec![1]);
     }
 
     /// A patrolling body that SEES somebody attacks instead of patrolling.

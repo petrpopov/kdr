@@ -1006,6 +1006,25 @@ pub struct PopulationPlacement {
     /// stored it compares `dist(me, stored)` against `dist(me, new)` and replaces only when the new
     /// one is nearer. [`GameScene::alert_allies`] reproduces that comparison.
     pub reported_enemy_at: Option<usize>,
+    /// M12 (P1-12): the `CheckPoints` object of this body's `CivilianNode` -- the ONE point it is
+    /// currently walking to, with the heading to end up in when it gets there.
+    ///
+    /// The original hangs the object off the node (`+28`) and the node off the behaviour tree;
+    /// this port keeps it on the body for the same reason [`Self::shot_at_from`] lives here -- the
+    /// draw needs the grid and the level's own generator, and the node has neither.
+    ///
+    /// `None` until the node first asks, which is the engine's own "the circle has not been walked
+    /// yet"; [`GameScene::civilian_point`] draws on the spot rather than reporting failure.
+    pub civilian_point: Option<crate::logic::checkpoints::CheckPoint>,
+    /// M12 (P1-12): event `5` of `CivilianNode`'s observer (`sub_59AD60` -> `sub_598AB0`) --
+    /// **the only sense a civilian has**, waiting to be handed to the node.
+    ///
+    /// A civilian notices nothing else: not a neighbour dying, not an enemy walking past, not
+    /// another node's alarm. `sub_59AD60` decodes exactly two event ids, and the other one (`6`,
+    /// a noise within `10.0` units) makes it start TALKING and nothing more, which this port has
+    /// no subsystem for. So this field is the whole input surface, and the temptation to give a
+    /// civilian eyes has to be resisted here rather than argued about later.
+    pub civilian_hit: Option<ai_node::CivilianAttacker>,
     /// M11-fix: which of the three fire modes this body's NEXT shot uses -- the state the
     /// original's `GameFormDetail::WeaponSelector` buttons (`Switch2Aimshot`/`Switch2Snapshot`/
     /// `Switch2Autoshot`) write, and `sub_516640` (`*(this + 21)`) reads back for
@@ -4946,6 +4965,11 @@ impl GameScene {
                         // the shipped table's answer, not a gap in the wiring.
                         self.play_effect_sound(&hit_effect, impact);
                         self.note_shot_landed(shooter_index, impact, Some(target_index));
+                        // M12 (P1-12): ...and event `5` of `CivilianNode`'s observer, which is a
+                        // DIFFERENT event with a different reach: `sub_5A44A0` alerts everyone
+                        // within five units, `sub_598AB0` only ever fires for the body that was
+                        // actually hit (`sub_59C750(a3)` against the node's own `+60`).
+                        self.note_civilian_hit(shooter_index, target_index);
                     }
                 }
                 if shot.died {
@@ -5890,23 +5914,173 @@ impl GameScene {
         Some(candidates[self.rng.next_below(candidates.len() as u32) as usize])
     }
 
-    /// M9: draw a civilian's next point -- `CircleCheckPoints::draw` (`sub_523EF0`) around the cell
-    /// this body was PLACED on ([`PopulationPlacement::spawn_hex`]), resolved back to a hex index.
+    /// M12 (P1-12): `sub_598AB0` -- event `5` of `CivilianNode`'s observer, "somebody hit ME".
+    ///
+    /// **This is the only sense a civilian has in the whole engine.** `sub_59AD60` decodes two
+    /// event ids and no more: `5` (this) and `6` (a noise within `10.0` units, which makes the
+    /// body start talking and changes no state at all). There is no death handler, no vision
+    /// handler and no ally-alarm handler anywhere in the class, so until a bullet lands on a
+    /// civilian it does not know a fight is happening.
+    ///
+    /// Raised only for bodies that actually run a `CivilianNode`; a hit on anybody else has no
+    /// reader.
+    ///
+    /// ⚠️ **Only the SHOT path calls this.** A civilian caught by a grenade or an explosion is not
+    /// told, because those paths do not resolve a single "who did this to me" body the way
+    /// [`Self::fire_between`] does. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    fn note_civilian_hit(&mut self, shooter: usize, victim: usize) {
+        if !matches!(
+            self.population_placements.get(victim).map(|p| &p.behaviour),
+            Some(ai_table::Behaviour::RandomNpc(_))
+        ) {
+            return;
+        }
+        let Some(faction) = self
+            .population_placements
+            .get(shooter)
+            .and_then(|placement| turn::side_of_team(&placement.team))
+            .map(turn::Side::code)
+        else {
+            return;
+        };
+        let Some(away) = self.civilian_away_from(victim, shooter) else {
+            return;
+        };
+        if let Some(placement) = self.population_placements.get_mut(victim) {
+            placement.civilian_hit = Some(ai_node::CivilianAttacker {
+                faction,
+                away,
+                // `sub_597BA0` evaluated at the moment of the hit -- always false in this port,
+                // see `AiWorld::civilian_weapon_nearby`.
+                weapon_nearby: false,
+            });
+        }
+    }
+
+    /// M12 (P1-12): `CheckPoints` slot 3 for a `randomNPC(<n>)` body -- the point it is walking to,
+    /// drawn on the spot if it has none yet.
+    ///
+    /// `wait` is always `false` here and that is measured, not defaulted: see
+    /// [`crate::logic::checkpoints::CheckPoint`]. It is why the pause states `5`/`2` of
+    /// `CivilianNode` are live code that the shipped `randomNPC` data can never trigger.
+    fn civilian_point(&mut self, body: usize) -> Option<crate::logic::checkpoints::CheckPoint> {
+        if let Some(point) = self
+            .population_placements
+            .get(body)
+            .and_then(|placement| placement.civilian_point)
+        {
+            return Some(point);
+        }
+        self.civilian_next_point(body);
+        self.population_placements
+            .get(body)
+            .and_then(|placement| placement.civilian_point)
+    }
+
+    /// M12 (P1-12): `CheckPoints` slot 5 -- `CircleCheckPoints::operator++` (`sub_523EF0`), a fresh
+    /// draw in the square of `+-spread` around the cell this body was PLACED on.
     ///
     /// The engine's loop tests only the map bounds, so a drawn cell may well be unwalkable; that is
-    /// caught downstream by the route coming back empty, exactly as it is for a patrol point.
-    #[must_use]
-    fn ai_civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
-        let grid = self.grid.as_ref()?;
+    /// caught downstream by the route coming back empty, which is exactly what makes state `3`
+    /// re-draw up to ten times per attempt.
+    fn civilian_next_point(&mut self, body: usize) {
+        let spread = match self
+            .population_placements
+            .get(body)
+            .map(|placement| &placement.behaviour)
+        {
+            Some(ai_table::Behaviour::RandomNpc(spread)) => *spread,
+            _ => return,
+        };
+        let Some(grid) = self.grid.as_ref() else {
+            return;
+        };
         let (width, height) = (grid.width, grid.height);
-        let base = grid.coords(self.population_placements.get(body)?.spawn_hex)?;
-        let point = crate::logic::checkpoints::CirclePoints::new(base, spread).draw(
+        let Some(base) = self
+            .population_placements
+            .get(body)
+            .and_then(|placement| grid.coords(placement.spawn_hex))
+        else {
+            return;
+        };
+        let drawn = crate::logic::checkpoints::CirclePoints::new(base, spread).draw(
             width,
             height,
             &mut self.rng,
-        )?;
-        // Re-borrowed rather than held across the draw: `self.rng` is taken mutably above.
-        self.grid.as_ref()?.index(point.cell.0, point.cell.1)
+        );
+        let point = drawn.and_then(|drawn| {
+            // Re-borrowed rather than held across the draw: `self.rng` is taken mutably above.
+            let cell = self.grid.as_ref()?.index(drawn.cell.0, drawn.cell.1)?;
+            Some(drawn.as_check_point(cell))
+        });
+        if let Some(placement) = self.population_placements.get_mut(body) {
+            placement.civilian_point = point;
+        }
+    }
+
+    /// M12 (P1-12): `sub_5993A0`'s projection -- this body's own cell in world XY plus
+    /// `range * direction`, taken back to a cell by `sub_40E9F0`.
+    ///
+    /// `None` reproduces the engine's own three rejections in one: off the map, or a cell whose
+    /// `+52` (the "occupied" word of the 56-byte grid record) is set.
+    fn civilian_projected_cell(&self, body: usize, away: [f32; 3], range: i32) -> Option<usize> {
+        let here = self.population_placements.get(body)?.hex;
+        let (x, y) = self.grid.as_ref()?.coords(here)?;
+        let world = crate::logic::hex::hex_to_world(x, y, 0.0);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the engine's own `cvtdq2ps` on the same int scalar"
+        )]
+        let range = range as f32;
+        self.civilian_walkable(world[0] + range * away[0], world[1] + range * away[1])
+    }
+
+    /// M12 (P1-12): the same test for the fallback's integer `(dx, dy)` offset from the current
+    /// cell -- `sub_5993A0`'s second half.
+    fn civilian_offset_cell(&self, body: usize, dx: i32, dy: i32) -> Option<usize> {
+        let here = self.population_placements.get(body)?.hex;
+        let grid = self.grid.as_ref()?;
+        let (x, y) = grid.coords(here)?;
+        let x = usize::try_from(i64::try_from(x).ok()? + i64::from(dx)).ok()?;
+        let y = usize::try_from(i64::try_from(y).ok()? + i64::from(dy)).ok()?;
+        let cell = grid.index(x, y)?;
+        self.civilian_cell_is_free(cell).then_some(cell)
+    }
+
+    /// A world point taken back to a cell index, refusing the ones the engine refuses.
+    fn civilian_walkable(&self, wx: f32, wy: f32) -> Option<usize> {
+        let cell = self.sealed_grid.as_ref()?.world_to_hex(wx, wy)?;
+        self.civilian_cell_is_free(cell).then_some(cell)
+    }
+
+    /// The engine's `*(cells + 56 * index + 52) != 0` rejection, as this port spells it: a cell
+    /// somebody already stands on.
+    fn civilian_cell_is_free(&self, cell: usize) -> bool {
+        !self.population_placements.iter().any(|placement| {
+            placement.hex == cell && !placement.health.is_some_and(|health| health.is_dead())
+        })
+    }
+
+    /// M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in
+    /// this civilian's grudge mask and which it can actually shoot at from here.
+    ///
+    /// The engine's own test is `sub_516670(entity) & *(node + 56)` followed by `sub_528330`, a
+    /// can-I-hit-it question; [`Self::ai_can_fire`] is this port's nearest equivalent and is the
+    /// same one every other node uses.
+    fn civilian_hostile_in_sight(&self, body: usize, factions: u32) -> Option<usize> {
+        if factions == 0 {
+            return None;
+        }
+        self.population_placements
+            .iter()
+            .enumerate()
+            .position(|(index, placement)| {
+                index != body
+                    && !placement.health.is_some_and(|health| health.is_dead())
+                    && turn::side_of_team(&placement.team)
+                        .is_some_and(|side| side.code() & factions != 0)
+                    && self.ai_can_fire(body, index)
+            })
     }
 
     /// M11: the world point of a hex INDEX, for the two distance tests the assault node's inputs
@@ -7645,6 +7819,10 @@ fn load_population(
                 // first turn, which is also what the node's own zeroed fields mean.
                 shot_at_from: None,
                 reported_enemy_at: None,
+                // M12 (P1-12): no civilian has a route point until its node asks for one, and
+                // nobody has been shot yet.
+                civilian_point: None,
+                civilian_hit: None,
                 accuracy: match body.section {
                     Section::People => people
                         .people
@@ -8719,8 +8897,95 @@ impl AiWorld for GameScene {
         self.ai_patrol_draw(body)
     }
 
-    fn civilian_draw(&mut self, body: usize, spread: i32) -> Option<usize> {
-        self.ai_civilian_draw(body, spread)
+    // -- M12 (P1-12): `CivilianNode`'s own seams -----------------------------------------------
+
+    fn roll_int(&mut self, n: u32) -> u32 {
+        self.rng.next_below(n)
+    }
+
+    fn roll_real(&mut self) -> f32 {
+        self.rng.next_f32()
+    }
+
+    fn civilian_point(&mut self, body: usize) -> Option<crate::logic::checkpoints::CheckPoint> {
+        GameScene::civilian_point(self, body)
+    }
+
+    fn civilian_next_point(&mut self, body: usize) {
+        GameScene::civilian_next_point(self, body);
+    }
+
+    /// `sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike
+    /// the sweep's `0x187`.
+    fn civilian_turn(&mut self, body: usize, facing: f32) -> bool {
+        self.queue_rotation(body, facing, activity::MASK_ROTATE_CIVILIAN)
+    }
+
+    /// ⚠️ **A port DECISION, recorded in `oracle/KNOWN_DIVERGENCES.md`.** The engine reads
+    /// `(*(vtbl + 12))(character)` and uses the answer both as a `>= 2` gate and as a distance in
+    /// CELLS; the move-range budget in hexes is the only scalar of this port that reads sensibly as
+    /// both. Nothing proves they are the same number.
+    fn civilian_range(&self, body: usize) -> i32 {
+        i32::try_from(self.body_budget_hexes(body)).unwrap_or(i32::MAX)
+    }
+
+    /// ⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor
+    /// on a different object and is compared against `3`. Also in `KNOWN_DIVERGENCES.md`.
+    fn civilian_wander_budget(&self, body: usize) -> i32 {
+        i32::try_from(self.body_budget_hexes(body)).unwrap_or(i32::MAX)
+    }
+
+    /// `sub_597BA0` -- "is there a type-8 (mode 1) item to be had".
+    ///
+    /// **Always `false` here, and that is a missing subsystem rather than a reading**: nothing in
+    /// this port can find, reach or pick up a dropped item (`Inputs::weapon_site_known` is
+    /// permanently false for the same reason). The consequence is visible and worth naming: a
+    /// civilian that gets shot ALWAYS raises its alarm flag, so it always runs (state `4`) on the
+    /// tick after the hit instead of ever taking the "grab that weapon and shoot back" branch
+    /// straight away.
+    fn civilian_weapon_nearby(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn civilian_loaded_weapon(&self, body: usize) -> bool {
+        self.population_placements
+            .get(body)
+            .is_some_and(|placement| Self::body_weapon(placement, &self.item_tables).is_some())
+    }
+
+    fn civilian_hostile(&self, body: usize, factions: u32) -> Option<usize> {
+        self.civilian_hostile_in_sight(body, factions)
+    }
+
+    fn civilian_away_from(&self, body: usize, target: usize) -> Option<[f32; 3]> {
+        let me = self.population_placements.get(body)?.position;
+        let him = self.population_placements.get(target)?.position;
+        Some([me[0] - him[0], me[1] - him[1], me[2] - him[2]])
+    }
+
+    fn civilian_flee_cell(&self, body: usize, away: [f32; 3], range: i32) -> Option<usize> {
+        self.civilian_projected_cell(body, away, range)
+    }
+
+    fn civilian_cell_offset(&self, body: usize, dx: i32, dy: i32) -> Option<usize> {
+        self.civilian_offset_cell(body, dx, dy)
+    }
+
+    /// `sub_5B59A0` -- the nearest object of type `7`.
+    ///
+    /// **Always `None`**: this port has no index of the engine's typed level objects, so the 40%
+    /// branch of state `8` can never be taken and every civilian falls through to its route point.
+    /// Recorded in `oracle/KNOWN_DIVERGENCES.md` rather than approximated with some other object
+    /// list, which would put civilians in places the engine never sends them.
+    fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
+        None
+    }
+
+    fn take_civilian_hit(&mut self, body: usize) -> Option<ai_node::CivilianAttacker> {
+        self.population_placements
+            .get_mut(body)?
+            .civilian_hit
+            .take()
     }
 
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
