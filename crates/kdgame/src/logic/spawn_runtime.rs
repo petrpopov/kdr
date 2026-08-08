@@ -91,6 +91,7 @@
 //! here rather than presented as fact.
 use super::facing::facing_degrees_from_clock_hour;
 use super::grid::Grid;
+use super::hex;
 use super::people::PeopleTables;
 use super::rng::Lehmer;
 use super::spawn::{ItemCell, Section, SpawnEntry, SpawnTable};
@@ -322,6 +323,71 @@ impl Occupancy {
     }
 }
 
+/// M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —
+/// [`crate::logic::hex::footprint`] resolved to grid indices, off-grid cells dropped.
+///
+/// One cell for a person or a `tiny` vehicle, seven for a `small` one, nineteen for `huge`/`large`
+/// ([`crate::logic::people::TechSize::occupied_rings`]). The same shape
+/// `level::scene::GameScene::occupancy_by_hex` publishes at runtime, so a body seated here and the
+/// occupancy the pathfinder later reads agree by construction.
+/// M10: which hex of `zone_hexes` this body sits down on — `sub_515B80`, `EntityBuilder`'s slot 8,
+/// read in full and reproduced move for move:
+///
+/// ```text
+/// n = zone.size()
+/// if n != 0:
+///     repeat n times:                    # exactly n attempts, not "until it finds one"
+///         i = sub_510C20(n)              # uniform integer draw, one per attempt
+///         if seat_free(zone[i]): return zone[i]
+/// scan zone from index 0: first seat_free hex wins        # the exhausted / empty fallback
+/// return "nobody sits down"
+/// ```
+///
+/// **This replaces a documented guess with the recovered algorithm.** Until M10 this port took the
+/// zone's hexes in grid order and handed out the first free one, which [`Occupancy`]'s own doc
+/// still calls "this port's own engineering reconstruction" — and grid order is precisely why the
+/// `r4` live run seated `h_house`'s two `armored_vechicle`s on hexes `1048` and `1049`, adjacent by
+/// construction rather than by chance. The engine scatters them.
+///
+/// **The seat test is the body's own CENTRE cell only, never its footprint** — `sub_54C000` calls
+/// this with a literal `4`, the "size not stated" sentinel, and `sub_55CB70` skips its ring checks
+/// on exactly that value. It has to: the hex is chosen BEFORE the entity exists, so nothing can
+/// answer how big the body will be yet. Bodies still cannot overlap footprints, because the CLAIM
+/// side is the full footprint (`sub_55B580` stamps every cell at link time, and this port's caller
+/// mirrors that) — so a second vehicle's centre test lands on a cell the first one already took.
+///
+/// Every attempt burns one [`Lehmer::next_below`] draw, so a level's spawn RNG stream now depends
+/// on how contested its zones are. That is the original's stream, not an added cost.
+fn draw_free_hex(zone_hexes: &[usize], occupied: &Occupancy, rng: &mut Lehmer) -> Option<usize> {
+    let count = zone_hexes.len();
+    // A zone with more hexes than `u32` cannot exist (the largest shipped grid is 8134 hexes) --
+    // `saturating` rather than a cast so an impossible zone still draws inside its own bounds.
+    let draws = u32::try_from(count).unwrap_or(u32::MAX);
+    for _ in 0..count {
+        let hex = zone_hexes[rng.next_below(draws) as usize];
+        if occupied.is_free(hex) {
+            return Some(hex);
+        }
+    }
+    zone_hexes
+        .iter()
+        .copied()
+        .find(|&hex| occupied.is_free(hex))
+}
+
+fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
+    if rings == 0 {
+        return vec![hex];
+    }
+    let Some((x, y)) = grid.coords(hex) else {
+        return vec![hex];
+    };
+    hex::footprint(x, y, rings)
+        .into_iter()
+        .filter_map(|(cx, cy)| grid.index(cx, cy))
+        .collect()
+}
+
 /// Turns a level's spawn table into placed characters against its grid, starting from a fresh,
 /// all-free [`Occupancy`] — the single-call convenience wrapper every existing caller that only
 /// ever ran one spawn pass at a time keeps using. See [`populate_into`] for the shared-occupancy
@@ -401,15 +467,23 @@ pub fn populate_into(
             continue;
         };
 
+        // M10: a `tech.txt` body stands on more than its own cell -- a `small` vehicle covers seven
+        // and a `huge`/`large` one nineteen (`TechSize::occupied_rings`). Only the CLAIM grows:
+        // the seat TEST stays centre-only, because that is what the original does (see
+        // `draw_free_hex`).
+        let rings = people
+            .tech
+            .get(&entry.people)
+            .map_or(0, |tech| tech.size.occupied_rings());
+
         let mut spawned = 0u32;
-        for &hex in zone_hexes {
-            if spawned >= entry.quantity {
+        while spawned < entry.quantity {
+            let Some(hex) = draw_free_hex(zone_hexes, occupied, rng) else {
                 break;
+            };
+            for cell in footprint_hexes(grid, hex, rings) {
+                occupied.claim(cell);
             }
-            if !occupied.is_free(hex) {
-                continue;
-            }
-            occupied.claim(hex);
             let facing_degrees = resolve_direction(&entry.direction, rng);
             let items = resolve_items(entry, rng);
             placed.push(PlacedCharacter {
@@ -568,6 +642,29 @@ mod tests {
             level: "test".to_owned(),
             width: count,
             height: 1,
+            hex_size: 1.0,
+            hexes,
+            properties: vec![HexProperty {
+                region_name: "loris1".to_owned(),
+                ..HexProperty::default()
+            }],
+        }
+    }
+
+    /// M10: a rectangular `width * height` grid, every hex in zone `"loris1"` -- the 3-hex row
+    /// [`grid_with_zone_of`] builds is one hex tall, so a footprint's rings all fall off it.
+    fn grid_of(width: usize, height: usize) -> Grid {
+        let hexes: Vec<Hex> = (0..width * height)
+            .map(|index| Hex {
+                center: [index as f32, 0.0, 0.0],
+                costs: [100; 6],
+                property: Some(0),
+            })
+            .collect();
+        Grid {
+            level: "test".to_owned(),
+            width,
+            height,
             hex_size: 1.0,
             hexes,
             properties: vec![HexProperty {
@@ -774,6 +871,124 @@ mod tests {
         let hexes: std::collections::BTreeSet<usize> =
             population.placed.iter().map(|body| body.hex).collect();
         assert_eq!(hexes.len(), 2, "two bodies must occupy two different hexes");
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M10: the seat search (`sub_515B80`) -- a draw, not grid order
+    // -----------------------------------------------------------------------------------------
+
+    /// The regression this replaced: taking `zone_hexes` in grid order made the FIRST body of an
+    /// uncontested zone land on the zone's first hex every single time, whatever the RNG said.
+    /// That is what put `h_house`'s two `armored_vechicle`s on hexes `1048`/`1049` -- adjacent
+    /// because the algorithm handed out adjacent indices, not because a draw happened to.
+    #[test]
+    fn a_body_is_seated_by_a_draw_and_not_by_grid_order() {
+        let zone: Vec<usize> = (0..16).collect();
+        let occupied = Occupancy::new(16);
+        let seats: std::collections::BTreeSet<usize> = (1u32..40)
+            .map(|seed| {
+                let mut rng = Lehmer::new(seed);
+                draw_free_hex(&zone, &occupied, &mut rng).expect("an empty zone seats everybody")
+            })
+            .collect();
+        assert!(
+            seats.len() > 1,
+            "grid order would answer {:?} for every seed; the draw must not",
+            zone.first()
+        );
+    }
+
+    /// One [`Lehmer::next_below`] per attempt, and the attempt stops at the first free hex --
+    /// `sub_515B80`'s loop shape. A caller that later resolves a direction or an item cell reads
+    /// the stream AFTER these draws, so getting the count wrong desynchronises every body behind
+    /// this one.
+    #[test]
+    fn the_seat_draw_costs_exactly_one_draw_when_the_first_attempt_lands() {
+        let zone: Vec<usize> = (0..8).collect();
+        let occupied = Occupancy::new(8);
+        let mut drawn = Lehmer::new(7);
+        let seat = draw_free_hex(&zone, &occupied, &mut drawn).expect("free zone");
+        let mut expected = Lehmer::new(7);
+        assert_eq!(seat, zone[expected.next_below(8) as usize]);
+        assert_eq!(
+            drawn, expected,
+            "an immediately-successful seat search burns exactly one draw"
+        );
+    }
+
+    /// `sub_515B80` gives up after exactly `n` random attempts and then scans from index `0` --
+    /// so a zone whose only free hex is the LAST one is still filled, deterministically, however
+    /// unlucky the draws were.
+    #[test]
+    fn an_exhausted_draw_falls_back_to_a_linear_scan() {
+        let zone: Vec<usize> = (0..4).collect();
+        let mut occupied = Occupancy::new(4);
+        for hex in 0..3 {
+            occupied.claim(hex);
+        }
+        for seed in 1u32..20 {
+            let mut rng = Lehmer::new(seed);
+            assert_eq!(
+                draw_free_hex(&zone, &occupied, &mut rng),
+                Some(3),
+                "the one free hex must be found whatever the draws did (seed {seed})"
+            );
+        }
+    }
+
+    /// M10: a `large` vehicle takes nineteen cells, not one (`TechSize::occupied_rings`), so
+    /// nothing else can be seated anywhere inside its two rings -- the shape `sub_55B580` stamps
+    /// into the cell table at link time, mirrored here at seat time.
+    #[test]
+    fn a_large_vehicle_claims_two_rings_so_nobody_sits_inside_them() {
+        let grid = grid_of(7, 7);
+        let mut people = people_tables();
+        people.tech.insert("tank".to_owned(), {
+            let mut tech = tech("tank");
+            tech.size = TechSize::Large;
+            tech
+        });
+        let table = table_of(vec![
+            entry(|entry| {
+                entry.section = Section::Vehicles;
+                entry.people = "tank".to_owned();
+                entry.record = 1;
+            }),
+            entry(|entry| entry.record = 2),
+        ]);
+        let mut rng = Lehmer::new(3);
+        let population = populate(&table, &grid, &people, -1, &mut rng);
+        assert_eq!(population.placed.len(), 2, "{:?}", population.problems);
+
+        let vehicle = population.placed[0].hex;
+        let person = population.placed[1].hex;
+        let (vx, vy) = grid.coords(vehicle).expect("vehicle coords");
+        let footprint: Vec<usize> = hex::footprint(vx, vy, 2)
+            .into_iter()
+            .filter_map(|(x, y)| grid.index(x, y))
+            .collect();
+        // Not `== 19`: where the draw seats the vehicle is a seed's business, and a corner seat
+        // legitimately loses the cells that fall off the grid. What must hold is that the
+        // footprint is a REGION and that nothing else got seated inside it.
+        assert!(
+            footprint.len() > 1,
+            "a large vehicle covers more than its own cell"
+        );
+        assert!(
+            !footprint.contains(&person),
+            "the person landed on hex {person}, inside the vehicle's footprint {footprint:?}"
+        );
+    }
+
+    #[test]
+    fn a_fully_occupied_zone_seats_nobody() {
+        let zone: Vec<usize> = (0..3).collect();
+        let mut occupied = Occupancy::new(3);
+        for hex in 0..3 {
+            occupied.claim(hex);
+        }
+        let mut rng = Lehmer::new(5);
+        assert_eq!(draw_free_hex(&zone, &occupied, &mut rng), None);
     }
 
     #[test]

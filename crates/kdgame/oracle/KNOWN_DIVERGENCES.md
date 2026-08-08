@@ -2747,3 +2747,118 @@ stance-dependent `can_run` verdict**.
   no resolved `Run` clip) — identical to the old numbers, because 0 shipped bodies name a `Run` clip
   whose `.SKEL` fails to resolve.** The fix is about the gate measuring the predicate the game runs,
   not about a number that was wrong.
+
+## M7 (AI, factions, panic) — the port's own inventions, listed so they can be REPLACED
+
+⚠️ **Read this before extending the AI.** M7 wired six recovered modules into a running game, and
+to make a turn play out at all it had to invent the parts recon has not read. Everything below is
+this port's own decision, not a finding — the next milestone replaces each of them with the
+original's own behaviour rather than building on top.
+
+**The shape of a turn**
+
+- **One action per side per frame.** The original drives every body's activity chain in parallel
+  and lets the camera decorator decide who is watched (`sub_5AD870` → `sub_5BB5D0`); this port has
+  one active mover and no activity chain at all, so `ai_turn::AiSide` performs the action of the
+  first body that has not played out and ticks the rest.
+- **`Act::GaveUp`** — a body the world refuses every action for is declared played out. The
+  original has no such branch: its handlers reach subsystems that always answer something.
+- **The frames-without-progress safety net** (`ai_turn::MAX_FRAMES_PER_TURN`). The original has no
+  bound. Reaching it is a port bug, and `SideTick::exhausted` says so.
+- **The state BODIES are all this port's own.** `ai_node` reproduces the recovered DISPATCHER and
+  transitions; what a node DOES in a state (fire, walk toward the target, walk a patrol leg) is the
+  port's minimum. Every handler of the original is unread — `sub_59D950`, `sub_59E110`,
+  `sub_59CEB0`, `sub_59E8E0`, `sub_59EC80`, `sub_59F030`, and the patrol family `sub_5A13D0`,
+  `sub_5A00D0`, `sub_5A2B60`, `sub_5A2330`, `sub_5A30A0`, `sub_5A0BB0`, `sub_5A1E80`.
+
+**Choices inside those bodies**
+
+- **Target choice is "the nearest visible hostile body".** The original uses `EnemyComparator`
+  (vtable `0x695B94`) and its `*WeaponComparator` siblings, none of them read.
+- **Route choice is "walk straight at it".** The original uses `HexComparator` and its
+  per-behaviour subclasses (`0x697B70`…), unread — which is exactly what would tell `fixed` from
+  `patrol` from `assault`.
+- **`aimed_at_target` means "the shot would not be rejected"** (clear line of fire, affordable).
+  The original turns onto its target over several frames first; no recovered step for that exists.
+- **The patrol point is a random reachable hex in range.** The RADIUS is the original's and
+  disassembler-grade (`22.0`, VA `0x697C30`, bytes `00 00 B0 41`, recon note `0x5A13D0`); what
+  `sub_596A40`'s list holds and which element it returns are unread.
+- **`at_home` is always true**, so `Return2Base` falls straight back to `Base`: this port does not
+  record where a body started.
+- **`route_to_target` is a cheap predicate** ("could walk if it had somewhere to go"), because the
+  real answer costs a whole-grid `PassField` flood per body per frame.
+
+**Panic**
+
+- **A panic roll happens when a body is hit and survives.** When the ORIGINAL evaluates is unknown
+  (the parser's only caller, `sub_581930`, was not followed to a call site).
+- **`Mood::Frozen` costs the whole turn**; the original freezes for about one second of game clock
+  (`sub_5B8B80`), which needs an activity timer this port does not have.
+- **`Mood::Berserk` acts exactly like a calm body** — the recovered difference is picking the best
+  assault weapon and switching to it, and there is no weapon swap here.
+- **Panic never takes a body away from the PLAYER.** `PanicPlayerImp` has no assignment site
+  anywhere in the corpus; guessing one was refused.
+
+**Hidden movement**
+
+- **The checkbox default is `0`** (every category hidden). `Options.exe` writes the ten
+  `game.hidden_movement.*` keys and the shipped `system.cfg` has none, so the original's default is
+  unrecovered. With M7.7's patrols and every leg animated, an enemy turn takes over a minute of
+  wall clock, which is what settled it — a reason, not evidence.
+- **An unshown move is completed instantly** instead of being decorated by a camera. Same
+  observable split as the original's (`sub_5BB5D0` builds an `EntityFocus`, the activity reports
+  "still busy" while it plays), but reached without an activity chain. ⚠️ **Consequence a live run
+  showed: with the default mask, nothing appears to move on screen at all** — bodies simply are
+  somewhere else next frame.
+
+**Factions**
+
+- **A body of `turn::Side::Player` is given the subteam `player`.** The `label → ai.txt → subteam`
+  chain is proved by data (51 of 51 labels resolve), but the player's own body says `subteam none`
+  and where the original binds it to the `player` faction of `alignment.txt` was not found.
+
+**Death**
+
+- **A dead body stays on its hex, keeps its model and drops nothing.** `logic::death::corpse_fate`
+  models the tear-apart bit, the corpse and the loot, and is NOT wired: removing a placement would
+  renumber every index this scene uses as a body id. What M7.6 does instead is refuse a corpse
+  every ACTION (selection, firing either way, move points, movement, hex occupancy).
+
+## M7.10 (cell occupancy, body footprints) — what is now recovered, and what is left
+
+⚠️ Numbering: this is the tenth STAGE of roadmap milestone **M7** (AI, factions, panic), not
+roadmap `M10` (which is Save/Load and has not been started). HANDOFF.md's own numbering block has
+the mapping for the "M8"/"M9"/"M10" labels older commit messages use.
+
+**Recovered and implemented** (recon notes `0x55D210`, `0x55AC80`, `0x55D3B0`, `0x532750`):
+
+- the entity's vtable slot 4 is a **double dispatch** into the visitor, not a cell walk — a person
+  reaches the visitor's slot 3, a vehicle its slot 1;
+- **only the vehicle branch states a size**, so a `people.txt` body always occupies exactly one
+  cell and rings are a `tech.txt` matter alone;
+- `size` parses to **`tiny` 0, `huge` 1, `small` 2, `large` 3** (`sub_513780`), and `sub_55B580`'s
+  two nested tests turn those into **1 / 7 / 19 cells**;
+- the patrol candidate set is bounded by the body's **hex budget**, the same number the player's
+  move-range outline uses — previously carried here as a choice by analogy, now a finding;
+- the spawn seat search is a **draw with `n` retries then a linear scan** (`sub_515B80`), tested on
+  the CENTRE cell only (`sub_54C000` passes the "size not stated" sentinel), while the claim covers
+  the whole footprint.
+
+**Refuted, and the port deliberately does NOT do it:**
+
+- **Scenery does not occupy cells.** An earlier note read the cell table's occupant field as "any
+  object"; an exhaustive pass over every write to it in the corpus shows all seven writers are
+  entity link/unlink branches. `GameScene::occupancy_by_hex` is therefore entity-only ON PURPOSE —
+  adding bins and crates to it would be an invention, not a fix.
+
+**Still divergent:**
+
+- **A door never closes.** `sub_532750` builds a `ManObjName → hexes` registry at load from the
+  first `DynamicManeuverability`, and something at runtime uses it to shut those hexes; the writer
+  was not found, and the shipped `.grid` costs leave 434 of 1117 door hexes fully passable
+  (`tests/logic_grid.rs` pins both numbers). So the `r4` run's "the special forces walked through a
+  closed door" is this port reproducing the FILE faithfully and lacking the runtime half — not a
+  passability-reading bug.
+- **A body can stand where a bin or a crate is drawn.** Same measurement: the editor blocked
+  `securitystolb02`/`sofa02`/`strecl` and left `trash01..03`, `texbox01/03`, `cartonbox_*` and the
+  barrels open. The `r6` run's drone standing under a bin is what the data says.

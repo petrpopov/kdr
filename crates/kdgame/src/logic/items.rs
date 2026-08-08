@@ -33,8 +33,9 @@ use std::collections::BTreeMap;
 /// are the three resisted branches — `shock` (2) against `shock_res`, `electric` (4) against
 /// `electric_res`, `flame` (6) against `flame_res`. That the count of resisted codes and the count
 /// of resistance columns agree is the cross-check that the recovered numbering is the right one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DamageType {
+    #[default]
     None,
     Strike,
     Shock,
@@ -87,7 +88,7 @@ impl DamageType {
 }
 
 /// Columns every item table shares.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemCommon {
     pub sys_name: String,
     /// Display name; `-`/`---------` placeholders are kept verbatim, since the UI shows them.
@@ -120,7 +121,7 @@ impl ItemCommon {
 }
 
 /// A row of `weapons.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct WeaponInfo {
     pub common: ItemCommon,
     pub weight: f32,

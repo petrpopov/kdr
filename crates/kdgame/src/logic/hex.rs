@@ -152,6 +152,95 @@ pub fn neighbour(x: usize, y: usize, dir: usize) -> Option<(usize, usize)> {
     (nx >= 0 && ny >= 0).then_some((nx as usize, ny as usize))
 }
 
+/// The TWELVE `(dx, dy)` offsets of the second ring around a hex, indexed `[y & 1][slot]` —
+/// `dword_704010` read out of the PE image exactly the way [`NEIGHBOUR_OFFSETS`] (`dword_703FB0`)
+/// was, and immediately after it in memory (`0x703FB0 + 2*6*8 = 0x704010`).
+///
+/// `sub_55C730` is the only reader: it is the second half of the footprint an occupying body writes
+/// (`sub_55B580`, recon note `0x55D210`), so the port needs the table verbatim rather than a
+/// re-derived "everything at hex distance 2" — the engine writes THESE twelve cells, in this order,
+/// with no distance metric anywhere in the loop.
+const SECOND_RING_OFFSETS: [[(i32, i32); 12]; 2] = [
+    // y even
+    [
+        (2, 0),
+        (1, 1),
+        (1, 2),
+        (0, 2),
+        (-1, 2),
+        (-2, 1),
+        (-2, 0),
+        (-2, -1),
+        (-1, -2),
+        (0, -2),
+        (1, -2),
+        (1, -1),
+    ],
+    // y odd
+    [
+        (2, 0),
+        (2, 1),
+        (1, 2),
+        (0, 2),
+        (-1, 2),
+        (-1, 1),
+        (-2, 0),
+        (-1, -1),
+        (-1, -2),
+        (0, -2),
+        (1, -2),
+        (2, -1),
+    ],
+];
+
+/// How many rings of cells a body of some size occupies AROUND its own centre — the shape
+/// `sub_55B580`/`sub_55BAA0` (occupy/release) write into the cell table's occupant field, and the
+/// shape [`footprint`] expands.
+///
+/// The engine spells it as two nested tests on the size code the entity handed the visitor
+/// (`if (size != 0) { first ring; if (size != 2) { second ring } }`), so the mapping from a
+/// `tech.txt` `size` word to a ring count is NOT ordinal — see
+/// [`crate::logic::people::TechSize::occupied_rings`], which does that translation and carries the
+/// enum's own out-of-order numbering.
+pub const MAX_FOOTPRINT_RINGS: usize = 2;
+
+/// Every grid cell a body centred on `(x, y)` occupies, given how many rings it spreads over
+/// ([`MAX_FOOTPRINT_RINGS`] at most; a larger count is clamped, never panics).
+///
+/// Centre first, then the six first-ring cells in [`NEIGHBOUR_OFFSETS`] order, then the twelve
+/// second-ring cells in [`SECOND_RING_OFFSETS`] order — `sub_55B580`'s own write order, so a port
+/// caller that only wants "the first N" gets the same cells the engine would have written first.
+/// **1 / 7 / 19 cells** for `rings` `0` / `1` / `2`.
+///
+/// Cells whose offset would go negative are dropped, exactly as [`neighbour`] drops them; this
+/// function knows no grid, so it applies no upper bound either — [`Grid::index`]'s own bounds check
+/// is what a caller holding a grid uses (the original applies NO bound at all here and writes
+/// straight into the cell table, which is why a large body parked at the map edge is a hazard
+/// there and simply a shorter footprint here).
+#[must_use]
+pub fn footprint(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
+    let mut cells = Vec::with_capacity(1 + 6 * rings.min(MAX_FOOTPRINT_RINGS));
+    cells.push((x, y));
+    let mut push = |dx: i32, dy: i32| {
+        let nx = x as i64 + i64::from(dx);
+        let ny = y as i64 + i64::from(dy);
+        if nx >= 0 && ny >= 0 {
+            cells.push((nx as usize, ny as usize));
+        }
+    };
+    if rings >= 1 {
+        for &(dx, dy) in &NEIGHBOUR_OFFSETS[y & 1] {
+            push(dx, dy);
+        }
+    }
+    if rings >= 2 {
+        for &(dx, dy) in &SECOND_RING_OFFSETS[y & 1] {
+            push(dx, dy);
+        }
+    }
+    cells
+}
+
 /// Whether `hex` can be LEFT across edge `dir` right now — [`MOVE_BLOCK_THRESHOLD`], the runtime
 /// rule. `dir % 6` so an out-of-range direction wraps rather than panics, matching [`neighbour`].
 /// Reads only `hex`'s own side of the edge — see the module doc's note on one-way edges.
@@ -362,6 +451,80 @@ mod tests {
         assert_eq!(neighbour(5, 5, 3), Some((4, 5)));
         assert_eq!(neighbour(5, 5, 4), Some((5, 4)));
         assert_eq!(neighbour(5, 5, 5), Some((6, 4)));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M10: the occupancy footprint (`sub_55B580` / `sub_55C680` / `sub_55C730`)
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_footprint_is_one_seven_or_nineteen_cells() {
+        assert_eq!(footprint(5, 4, 0).len(), 1);
+        assert_eq!(footprint(5, 4, 1).len(), 7);
+        assert_eq!(footprint(5, 4, 2).len(), 19);
+        assert_eq!(footprint(5, 5, 2).len(), 19, "odd rows count the same");
+    }
+
+    #[test]
+    fn a_footprint_starts_at_its_own_centre_and_never_repeats_a_cell() {
+        for (x, y) in [(5, 4), (5, 5), (9, 12), (2, 7)] {
+            let cells = footprint(x, y, 2);
+            assert_eq!(cells[0], (x, y), "the centre is written first");
+            let unique: std::collections::BTreeSet<_> = cells.iter().copied().collect();
+            assert_eq!(unique.len(), cells.len(), "no cell is claimed twice");
+        }
+    }
+
+    /// The first ring is exactly the six [`neighbour`]s, in [`neighbour`] order -- the engine reads
+    /// `sub_55C680` off the SAME `dword_703FB0` table this module already uses for stepping, so the
+    /// two must not be allowed to drift apart.
+    #[test]
+    fn the_first_ring_is_the_six_neighbours_in_direction_order() {
+        for (x, y) in [(5, 4), (5, 5)] {
+            let expected: Vec<(usize, usize)> = (0..EDGES)
+                .map(|dir| neighbour(x, y, dir).expect("in range"))
+                .collect();
+            assert_eq!(footprint(x, y, 1)[1..], expected[..]);
+        }
+    }
+
+    /// Every second-ring cell is two steps out and none of them is a first-ring cell — the check
+    /// that would catch a transcription slip in [`SECOND_RING_OFFSETS`] (read out of the PE image
+    /// at `dword_704010`), on BOTH row parities, since the two tables genuinely differ.
+    #[test]
+    fn the_second_ring_is_two_steps_out_on_both_parities() {
+        for (x, y) in [(9, 12), (9, 13)] {
+            let inner: std::collections::BTreeSet<(usize, usize)> =
+                footprint(x, y, 1).into_iter().collect();
+            let outer: Vec<(usize, usize)> = footprint(x, y, 2)[7..].to_vec();
+            assert_eq!(outer.len(), 12);
+            for cell in &outer {
+                assert!(
+                    !inner.contains(cell),
+                    "{cell:?} is already a first-ring cell"
+                );
+                // Two steps out means: reachable from SOME first-ring cell in one more step.
+                let reachable = inner
+                    .iter()
+                    .any(|&(ix, iy)| (0..EDGES).any(|dir| neighbour(ix, iy, dir) == Some(*cell)));
+                assert!(reachable, "{cell:?} is not one step past the first ring");
+            }
+        }
+    }
+
+    #[test]
+    fn a_footprint_at_the_grid_origin_drops_the_cells_that_would_go_negative() {
+        let cells = footprint(0, 0, 2);
+        assert_eq!(cells[0], (0, 0));
+        assert!(
+            cells.len() < 19,
+            "cells with a negative offset must be dropped, not wrapped"
+        );
+    }
+
+    #[test]
+    fn asking_for_more_rings_than_exist_is_clamped_rather_than_a_panic() {
+        assert_eq!(footprint(5, 4, 99), footprint(5, 4, MAX_FOOTPRINT_RINGS));
     }
 
     #[test]

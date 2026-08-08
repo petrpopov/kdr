@@ -981,6 +981,58 @@ pub fn character_movement(
     })
 }
 
+/// M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor
+/// (`sub_57F2C0`), whose whole body is:
+///
+/// ```text
+/// *(this + 1) = 4 - sub_4714C0(sub_5B23E0(entity)) / 25;   // integer divide
+/// if ( *(this + 1) <= 0 ) *(this + 1) = 1;                  // clamped at ONE, not zero
+/// ```
+///
+/// The two numbers are LITERALS in the code, not `helper.txt` factors: a vehicle does not read
+/// `hex_cost_factor1/2/3` at all, which is why this is its own function rather than an argument to
+/// [`mp_per_hex`]. On the shipped factors a human pays `(1.2 - dex/100) * 10`, so at the same
+/// dexterity a vehicle is markedly cheaper per hex -- that difference is the engine's, not a
+/// modelling choice here.
+///
+/// ⚠️ **`dexterity` is a REASONED reading, not a proved one.** The disassembly reads field `+100`
+/// of the entity's parameter block (`sub_4714C0` is `return *(this + 25)`), and which column of
+/// `tech.txt` that field holds was not established -- thirteen unrelated callers read the same
+/// getter. `dexterity` is the only `tech.txt` column whose shipped range (40..70) yields sane
+/// prices here, and it is the same stat the human formula divides. Anything that depends on this
+/// being exact must re-read the field, not trust this note.
+#[must_use]
+pub fn vehicle_mp_per_hex(dexterity: i32) -> i32 {
+    (4 - dexterity / 25).max(1)
+}
+
+/// M9: a vehicle's movement facts -- the `tech.txt` counterpart of [`character_movement`].
+///
+/// **A vehicle's move points are a CONSTANT out of the table (`tech.txt`'s own `movepoints`
+/// column), not a formula.** There is no strength term, no carried weight, and therefore no
+/// overload: `VehicleMoveStrategy`'s budget (`sub_581B00`) is the whole of `MP / hex price`, where
+/// the human one (`sub_581A90`) additionally answers zero for an overloaded body and scales by
+/// stance and gait. Neither stance nor gait reaches this.
+///
+/// Returns `None` for a `sys_name` that is not a `tech.txt` row -- the mirror of
+/// [`character_movement`]'s `people.txt` lookup, so a caller can try one and then the other.
+#[must_use]
+pub fn vehicle_movement(sys_name: &str, people: &PeopleTables) -> Option<CharacterMovement> {
+    let tech = people.tech.get(sys_name)?;
+    Some(CharacterMovement {
+        dexterity: tech.dexterity,
+        // `tech.txt` has no strength column at all, and nothing in the vehicle path reads one.
+        strength: 0,
+        carried_weight: 0.0,
+        max_weight: 0.0,
+        // No weight, so nothing to be overloaded by -- `sub_581B00` has no such test.
+        overloaded: false,
+        turn_start_mp: tech.movepoints,
+        mp_per_hex: vehicle_mp_per_hex(tech.dexterity),
+        unweighed_items: Vec::new(),
+    })
+}
+
 /// Expands ONE equipment-cell name (an `item_sets.txt` key — see [`character_movement`]'s own doc)
 /// into concrete items via [`inventory::fill`], adding every resolved item's `weight` to
 /// `carried_weight` and pushing a formatted diagnostic into `unweighed_items` for everything else.
@@ -1354,6 +1406,95 @@ mod tests {
     #[test]
     fn turn_start_mp_never_goes_negative() {
         assert_eq!(turn_start_mp(1, 0, 1000.0, &shipped()), 0);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M9: vehicles -- `sub_57F2C0` / `sub_581B00`
+
+    /// `4 - dexterity / 25`, INTEGER division, clamped at ONE. The shipped `tech.txt` dexterities
+    /// (`40`, `60`, `70`) are pinned by hand, and both sides of the clamp are exercised.
+    #[test]
+    fn a_vehicle_pays_four_minus_dexterity_over_twenty_five_per_hex() {
+        assert_eq!(vehicle_mp_per_hex(0), 4);
+        // Integer division truncates: `24 / 25 == 0`, so a whole band of dexterities pays `4`.
+        assert_eq!(vehicle_mp_per_hex(24), 4);
+        assert_eq!(vehicle_mp_per_hex(25), 3);
+        // cyber_spider
+        assert_eq!(vehicle_mp_per_hex(40), 3);
+        // patrol_drone, guard_drone, guard_bot
+        assert_eq!(vehicle_mp_per_hex(60), 2);
+        // gem
+        assert_eq!(vehicle_mp_per_hex(70), 2);
+        // The clamp is at ONE, not zero: without it a dexterity of 100 would divide by zero in
+        // `hex_budget` (or hand out an infinite range).
+        assert_eq!(vehicle_mp_per_hex(100), 1);
+        assert_eq!(vehicle_mp_per_hex(1000), 1);
+        assert_ne!(vehicle_mp_per_hex(100), 0);
+    }
+
+    /// A vehicle's move points come from the table, and none of the human terms apply.
+    #[test]
+    fn a_vehicle_takes_its_move_points_from_the_table_and_is_never_overloaded() {
+        use crate::logic::people::TechInfo;
+
+        let mut people = PeopleTables::default();
+        people.tech.insert(
+            "patrol_drone".to_owned(),
+            TechInfo {
+                sys_name: "patrol_drone".to_owned(),
+                movepoints: 40,
+                dexterity: 60,
+                ..TechInfo::default()
+            },
+        );
+
+        let movement = vehicle_movement("patrol_drone", &people).expect("a tech row");
+        assert_eq!(movement.turn_start_mp, 40, "straight out of `movepoints`");
+        assert_eq!(movement.mp_per_hex, 2);
+        assert!(!movement.overloaded, "a vehicle carries nothing");
+        assert_eq!(movement.carried_weight, 0.0);
+        // 40 MP at 2 per hex is twenty hexes -- the number `sub_581B00` computes.
+        assert_eq!(
+            hex_budget(movement.turn_start_mp, movement.mp_per_hex, false),
+            20
+        );
+
+        // A `people.txt` name must NOT resolve here, or the two paths would fight over a body.
+        assert!(vehicle_movement("player", &people).is_none());
+    }
+
+    /// M9: a vehicle's weapon is its `tech.txt` row. Pinned on the three shipped shapes, because
+    /// each one breaks a different single-column test.
+    #[test]
+    fn a_vehicle_is_armed_by_its_table_row_not_by_an_inventory() {
+        use crate::logic::items::DamageType;
+        use crate::logic::people::{TechDamage, TechInfo};
+
+        let row = |basic: i32, additional: i32, range: f32| TechInfo {
+            basic_damage: TechDamage {
+                amount: basic,
+                damage_type: DamageType::Strike,
+            },
+            additional_damage: TechDamage {
+                amount: additional,
+                damage_type: DamageType::Shock,
+            },
+            range,
+            ..TechInfo::default()
+        };
+
+        // `patrol_drone`: NO basic damage, 41 shock in the ADDITIONAL column, range 5.5. A test
+        // that only read `basic_damage` would call this drone unarmed.
+        assert!(row(0, 41, 5.5).is_armed());
+        // `cyber_spider`: 12 strike at range 26.
+        assert!(row(12, 0, 26.0).is_armed());
+        // `armored_vechicle`: zeroes everywhere -- genuinely unarmed, and its `ai.txt` row says
+        // `fixedtech`, so standing still is the engine's intent, not a port failure.
+        assert!(!row(0, 0, 0.0).is_armed());
+        // Range without a gun, and a gun without range, are both unarmed: neither column alone
+        // decides it.
+        assert!(!row(0, 0, 26.0).is_armed());
+        assert!(!row(12, 0, 0.0).is_armed());
     }
 
     // -----------------------------------------------------------------------------------------

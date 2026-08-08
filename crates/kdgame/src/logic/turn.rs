@@ -165,6 +165,20 @@ impl Side {
             Side::Civilian => 8,
         }
     }
+
+    /// The inverse of [`Self::code`]: `None` for any code the original's own `switch` does not
+    /// name (its `default:` branch sends no turn message at all -- see
+    /// [`super::turn_ring`]'s module doc). Signed, because that is the width the ring's own
+    /// [`super::turn_ring::SidePlayer::side_code`] carries.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Option<Side> {
+        match code {
+            4 => Some(Side::Player),
+            2 => Some(Side::Enemy),
+            8 => Some(Side::Civilian),
+            _ => None,
+        }
+    }
 }
 
 /// The fixed registration order `sub_557150` uses at level entry -- see the module doc.

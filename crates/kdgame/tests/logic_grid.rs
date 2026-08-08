@@ -171,9 +171,13 @@ fn maneuver_objects_name_mllev_placements() {
 
 #[test]
 fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
-    // A door is a maneuver object whose passability changes; the shipped grids flag that with the
-    // second `DynamicManeuverability`. If this ever reads 0 everywhere, the two same-named fields
-    // have been collapsed and the port lost doors.
+    // A door is a maneuver object whose passability changes, and the shipped grids flag that with
+    // the FIRST `DynamicManeuverability` — the one the file writes between `HeightObjName` and
+    // `ManObjName`, which `Grid` calls `height_dynamic_maneuverability` after its file position.
+    // M10 measured which of the two carries it (`h_house`'s `Door4`/`Door05` blocks read
+    // `DynamicManeuverability:1` there and `:0` after `ManObjName`); the field this test reads has
+    // always been the right one, only the comment named the wrong slot. If this ever reads 0
+    // everywhere, the two same-named fields have been collapsed and the port lost doors.
     let grids = grids();
     if grids.is_empty() {
         return;
@@ -193,6 +197,77 @@ fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
     assert!(
         dynamic > 100,
         "expected hundreds of dynamic maneuver objects corpus-wide, found {dynamic}"
+    );
+}
+
+/// M10: the OTHER `DynamicManeuverability` — the one after `ManObjName` — is `0` in every property
+/// block of every shipped grid. `sub_532750` sorts a hex into one of two door registries on
+/// exactly that field (`+16 != 0 && +32 == 0` versus `+16 != 0 && +32 != 0`), so the second
+/// registry is empty on shipped data and a port needs only the first.
+///
+/// Pinned because it is the half of the pair that is easy to reach for by name and always answers
+/// "no doors anywhere".
+#[test]
+fn the_maneuver_side_dynamic_maneuverability_is_zero_across_the_whole_corpus() {
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let nonzero: Vec<String> = grids
+        .iter()
+        .flat_map(|(level, grid)| {
+            grid.properties
+                .iter()
+                .filter(|property| property.maneuver_dynamic_maneuverability != 0)
+                .map(move |property| {
+                    format!(
+                        "{level}: {} = {}",
+                        property.maneuver_object_name, property.maneuver_dynamic_maneuverability
+                    )
+                })
+        })
+        .collect();
+    assert!(
+        nonzero.is_empty(),
+        "the ManObjName-side DynamicManeuverability is supposed to be 0 everywhere: {nonzero:?}"
+    );
+}
+
+/// M10: **a closed door is not blocked by the `.grid`'s own edge costs.** 434 of the corpus's 1117
+/// door hexes are fully passable in all six directions, so whatever shuts a door does it at
+/// runtime, from the name→hexes registry `sub_532750` builds — not from the file this port reads.
+///
+/// This is the measurement behind the `r4` live run's "the special forces walked through a closed
+/// door": the port applies the shipped costs faithfully and the shipped costs let them through.
+/// Recon note `0x532750` has what is and is not recovered of the runtime half. Pinned so that a
+/// future session that implements door state can see, in one number, what it is expected to
+/// change — and so nobody re-diagnoses this as a passability-reading bug again.
+#[test]
+fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
+    use kdgame::logic::hex::MOVE_BLOCK_THRESHOLD;
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let (mut door_hexes, mut fully_passable) = (0usize, 0usize);
+    for (_, grid) in &grids {
+        for hex in &grid.hexes {
+            let Some(property) = grid.property_of(hex) else {
+                continue;
+            };
+            if !property.maneuver_object_name.contains("door") {
+                continue;
+            }
+            door_hexes += 1;
+            if hex.costs.iter().all(|&cost| cost < MOVE_BLOCK_THRESHOLD) {
+                fully_passable += 1;
+            }
+        }
+    }
+    assert_eq!(
+        (door_hexes, fully_passable),
+        (1117, 434),
+        "the shipped corpus's door-hex passability changed"
     );
 }
 

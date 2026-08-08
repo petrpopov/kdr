@@ -129,6 +129,7 @@
 //! either field directly (bypassing `Spectator`) must not skip it.
 
 use super::items::DamageType;
+use super::items::{ItemCommon, WeaponInfo};
 use super::table::{Row, Table, TableError, TableErrorKind};
 use super::tables::{load_logic_table, LogicError};
 use crate::model::species::VehicleAnim;
@@ -236,13 +237,29 @@ pub struct PersonInfo {
 }
 
 /// `tech.txt`'s `size` column. Measured: exactly these four spellings across all 59 rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// # It decides how many CELLS the vehicle stands on — and the numbering is not ordinal
+///
+/// `sub_513780` is the engine's own parser for this column, and it maps the four words to codes in
+/// this order: **`tiny` → 0, `huge` → 1, `small` → 2, `large` → 3** (anything else throws
+/// `CasusImprovisus` — the shipped corpus never exercises that). `sub_55B580`, which stamps the
+/// occupant into the cell table, then reads that code as
+/// `if (code != 0) { first ring; if (code != 2) { second ring } }` — so `huge` and `large`, whose
+/// codes bracket `small`'s, both get BOTH rings while `small` gets one. Lining `tiny/small/large/
+/// huge` up against `0/1/2/3` in the obvious order would give three of the four rows the wrong
+/// footprint; [`TechSize::occupied_rings`] goes through the codes for exactly that reason.
+///
+/// A `people.txt` body has no size column and needs none: the human branch of the same visitor
+/// (`sub_55D1E0`) never writes the size field at all, so its sentinel survives and `sub_55B580` is
+/// never called — **a person always occupies exactly one cell**. Recon note `0x55D210`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechSize {
     Tiny,
     Small,
     Large,
     Huge,
     /// A spelling not in the shipped corpus.
+    #[default]
     Unknown,
 }
 
@@ -257,14 +274,45 @@ impl TechSize {
             _ => TechSize::Unknown,
         }
     }
+
+    /// `sub_513780`'s own code for this word — the number the entity hands the cell-occupancy
+    /// visitor, not an ordering of sizes. `None` for [`TechSize::Unknown`], which the engine
+    /// cannot produce at all (it throws instead of returning a code).
+    #[must_use]
+    pub fn code(self) -> Option<i32> {
+        match self {
+            TechSize::Tiny => Some(0),
+            TechSize::Huge => Some(1),
+            TechSize::Small => Some(2),
+            TechSize::Large => Some(3),
+            TechSize::Unknown => None,
+        }
+    }
+
+    /// How many rings of cells around its own centre a vehicle of this size occupies —
+    /// `sub_55B580`'s two nested tests applied to [`TechSize::code`], so **1 / 7 / 19** cells for
+    /// `tiny` / `small` / `huge`-and-`large` (feed it to [`crate::logic::hex::footprint`]).
+    ///
+    /// [`TechSize::Unknown`] answers `0`. The engine has no such case — an unparsable `size` word
+    /// aborts the whole row — so this is the port choosing the least invasive answer for data the
+    /// original would have refused, not a recovered rule.
+    #[must_use]
+    pub fn occupied_rings(self) -> usize {
+        match self.code() {
+            Some(0) | None => 0,
+            Some(2) => 1,
+            Some(_) => 2,
+        }
+    }
 }
 
 /// `tech.txt`'s `type` column. Measured: exactly these two spellings across all 59 rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechKind {
     Robot,
     Tech,
     /// A spelling not in the shipped corpus.
+    #[default]
     Unknown,
 }
 
@@ -281,7 +329,7 @@ impl TechKind {
 
 /// One of `tech.txt`'s combined `"amount,type"` damage cells — see the module doc for why this
 /// differs from `logic/items.rs`'s two-column convention.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TechDamage {
     pub amount: i32,
     pub damage_type: DamageType,
@@ -314,7 +362,7 @@ impl TechDamage {
 }
 
 /// One row of `tech.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TechInfo {
     pub sys_name: String,
     pub name: String,
@@ -371,6 +419,86 @@ pub struct TechInfo {
     pub shot_bones: Vec<String>,
     /// Blank on 24 of 59 rows (mostly vehicles that are driven, not aimed through a bone).
     pub view_bone: Option<String>,
+}
+
+impl TechInfo {
+    /// M9: whether this vehicle has a weapon at all.
+    ///
+    /// A vehicle carries no inventory -- its gun IS its `tech.txt` row (`basic_damage`,
+    /// `additional_damage`, `range`, `accuracy`, `shots`, `mp_shot`). Asking
+    /// [`super::carried::weapon_in_hands_with_ammo`] for a weapon in its hands, which is what this
+    /// port did before M9, answers "unarmed" for every vehicle ever built and strands it in a
+    /// weapon hunt its own node class cannot even express.
+    ///
+    /// The shipped corpus makes the distinction real rather than academic: `patrol_drone` has
+    /// `basic_damage = none` but `additional_damage = 41,shock` at range `5.5`; `cyber_spider` has
+    /// `12,strike` at range `26`; and `armored_vechicle` has zeroes across every one of those
+    /// columns, so it is genuinely unarmed -- which fits its `fixedtech` row, a vehicle meant to
+    /// sit where it is put. Testing the damage columns alone would call the drone armed and the
+    /// hulk armed too on a row with range but no gun; testing `range` alone would disarm the
+    /// drone, whose damage is entirely in the ADDITIONAL column. Both tests are needed.
+    #[must_use]
+    pub fn is_armed(&self) -> bool {
+        self.range > 0.0 && (self.basic_damage.amount > 0 || self.additional_damage.amount > 0)
+    }
+
+    /// M9.7: this vehicle's built-in gun, as the `weapons.txt` row the shot pipeline expects.
+    ///
+    /// **The engine really does treat the two as interchangeable at the point of use.** A body's
+    /// combat numbers are read through TWO vtable slots, not one: slot 5 (`vtable + 20`) is the
+    /// human side and yields the item in the hands, slot 7 (`vtable + 28`) is the vehicle side --
+    /// and where both exist the vehicle's answer OVERWRITES the human one. Read off
+    /// `FixedHexComparator` (`sub_5B3880`), whose weapon-range block is exactly:
+    ///
+    /// ```text
+    /// v7 = (*(vtable + 20))(entity);            // the person's side
+    /// if (v7) { item = sub_516A10(v7, 5);       // slot 5 = hands
+    ///           if (sub_4FB390(item) == 1) v4 = sum of two sub_537FB0;   // an ordinary weapon
+    ///           if (sub_4FB390(item) == 4) v4 = (int)sub_527CC0(...); }  // type 4
+    /// v20 = (*(vtable + 28))(entity);           // the VEHICLE side
+    /// if (v20) v4 = sub_516690(sub_5B23E0(v20));   // unconditional overwrite
+    /// ```
+    ///
+    /// So a vehicle is not "a body holding a weapon" in the original either -- its numbers come
+    /// from its own record. This port has one shot pipeline
+    /// ([`super::attack::resolve_shot`]), so the faithful way to feed it is to present the
+    /// `tech.txt` row in the shape it already reads.
+    ///
+    /// The mapping is column-for-column, because `tech.txt` duplicates the `weapons.txt` schema
+    /// for exactly this purpose: `mp_shot` -> `mp_to_shot`, `range` -> `range`, `accuracy` ->
+    /// `basic_accuracy_percent`, `quality` -> `basic_quality`, and both damage pairs straight
+    /// across.
+    ///
+    /// ⚠️ What is NOT mapped, and is left at its zero rather than invented: `qty_in_auto_shot`
+    /// (`tech.txt`'s `shots` is a magazine size, not a burst length -- every shipped row says `50`
+    /// or `0`, which no burst is), `max_scatter`, `caliber` and the sound/model columns. A vehicle
+    /// therefore fires single shots only. `fall_off` IS a `tech.txt` column but this port's
+    /// accuracy falloff is supplied by the caller (`accuracy::ShotInputs::falloff`, whose source is
+    /// unresolved), so it stays out of here too.
+    #[must_use]
+    pub fn as_weapon(&self) -> WeaponInfo {
+        WeaponInfo {
+            common: ItemCommon {
+                sys_name: self.sys_name.clone(),
+                name: self.name.clone(),
+                ..ItemCommon::default()
+            },
+            mp_to_shot: self.mp_shot,
+            basic_damage: self.basic_damage.amount,
+            basic_damage_type: self.basic_damage.damage_type,
+            additional_damage: self.additional_damage.amount,
+            additional_damage_type: self.additional_damage.damage_type,
+            // `weapons.txt` keeps range as an integer; `tech.txt` authors it with a decimal
+            // (`5.5` for a drone), so this truncates -- the same direction the original's own
+            // `(int)sub_527CC0(...)` cast goes in the branch quoted above.
+            range: self.range as i32,
+            basic_accuracy_percent: self.accuracy,
+            basic_quality: self.quality,
+            // One shot per trigger pull: see the warning above on why `shots` is not a burst.
+            qty_in_aim_shot: 1,
+            ..WeaponInfo::default()
+        }
+    }
 }
 
 /// Both tables, read and typed together, plus the vehicle animation sets `tech.txt` indexes into.
@@ -607,6 +735,49 @@ fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
 mod tests {
     use super::*;
 
+    /// M9.7: a vehicle's `tech.txt` row becomes the weapon the shot pipeline reads, column for
+    /// column. Pinned on `patrol_drone`'s real numbers, because they are the awkward case: its
+    /// whole gun lives in the ADDITIONAL damage pair and its range is fractional.
+    #[test]
+    fn a_tech_row_becomes_the_weapon_the_shot_pipeline_reads() {
+        use crate::logic::items::DamageType;
+
+        let drone = TechInfo {
+            sys_name: "patrol_drone".to_owned(),
+            name: "П.дрон".to_owned(),
+            basic_damage: TechDamage {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+            additional_damage: TechDamage {
+                amount: 41,
+                damage_type: DamageType::Shock,
+            },
+            range: 5.5,
+            accuracy: 80,
+            quality: 30,
+            mp_shot: 15,
+            ..TechInfo::default()
+        };
+
+        let weapon = drone.as_weapon();
+        assert_eq!(weapon.mp_to_shot, 15);
+        assert_eq!(weapon.basic_damage, 0);
+        assert_eq!(weapon.basic_damage_type, DamageType::None);
+        assert_eq!(weapon.additional_damage, 41);
+        assert_eq!(weapon.additional_damage_type, DamageType::Shock);
+        assert_eq!(weapon.basic_accuracy_percent, 80);
+        assert_eq!(weapon.basic_quality, 30);
+        // `weapons.txt` keeps range as an integer, so `5.5` truncates -- the same direction the
+        // engine's own `(int)` cast goes.
+        assert_eq!(weapon.range, 5);
+        // One shot per pull: `tech.txt`'s `shots` is a magazine size, not a burst length.
+        assert_eq!(weapon.qty_in_aim_shot, 1);
+        assert_eq!(weapon.qty_in_auto_shot, 0);
+        // The identity travels, so a log line about the shot names the vehicle.
+        assert_eq!(weapon.common.sys_name, "patrol_drone");
+    }
+
     fn row_of(header: &str, record: &str) -> Table {
         Table::parse("t.txt", format!("{header}\r\n{record}\r\n").as_bytes()).expect("parse")
     }
@@ -654,6 +825,49 @@ Bone09\t0\t\tyes\tyes",
         assert!(person.can_swap);
         assert!(person.can_use_scuba);
         assert_eq!(person.suits, ["rg", "rg", "rg", "rg"]);
+    }
+
+    /// M10: `sub_513780`'s own codes. The order is `tiny`, `huge`, `small`, `large` — the point of
+    /// pinning it is that it is NOT the order the words suggest, and reading it as one would give
+    /// `huge` and `small` each other's footprints.
+    #[test]
+    fn the_tech_size_codes_are_the_engines_own_out_of_order_numbering() {
+        assert_eq!(TechSize::Tiny.code(), Some(0));
+        assert_eq!(TechSize::Huge.code(), Some(1));
+        assert_eq!(TechSize::Small.code(), Some(2));
+        assert_eq!(TechSize::Large.code(), Some(3));
+        assert_eq!(TechSize::Unknown.code(), None);
+        assert_ne!(
+            TechSize::Small.code(),
+            Some(1),
+            "the rejected ordinal reading: small is NOT code 1, huge is"
+        );
+    }
+
+    /// `sub_55B580`'s two nested tests, applied to those codes — one cell, seven, or nineteen.
+    #[test]
+    fn a_size_becomes_one_seven_or_nineteen_cells() {
+        assert_eq!(TechSize::Tiny.occupied_rings(), 0);
+        assert_eq!(TechSize::Small.occupied_rings(), 1);
+        assert_eq!(TechSize::Large.occupied_rings(), 2);
+        assert_eq!(
+            TechSize::Huge.occupied_rings(),
+            2,
+            "code 1 fails both `!= 0` and `!= 2`, so huge takes both rings like large"
+        );
+        assert_eq!(TechSize::Unknown.occupied_rings(), 0);
+        for (size, cells) in [
+            (TechSize::Tiny, 1),
+            (TechSize::Small, 7),
+            (TechSize::Large, 19),
+            (TechSize::Huge, 19),
+        ] {
+            assert_eq!(
+                crate::logic::hex::footprint(9, 12, size.occupied_rings()).len(),
+                cells,
+                "{size:?}"
+            );
+        }
     }
 
     #[test]

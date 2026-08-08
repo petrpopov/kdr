@@ -326,12 +326,19 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         vec!["police_dept/bik14 (20.4 of 15.2)".to_owned()],
         "the one overloaded shipped body must stay identifiable"
     );
+    // M10 moved these three by a handful each (`ammo` 1405 -> 1389, `money` 137 -> 143, `key`
+    // unchanged) and that is expected, not a regression: the spawn seat search is now the
+    // original's own draw-with-retries (`sub_515B80`, `spawn_runtime::draw_free_hex`) instead of
+    // "first free hex in grid order", so it consumes RNG, and every `~(a|b|c)` item cell resolved
+    // after it reads a different point of the same stream. What did NOT move is what this test is
+    // really about: `total_bodies`, the one overloaded body, and the fact that only these three
+    // categories are ever left unweighed.
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
-            ("ammo".to_owned(), 1405),
+            ("ammo".to_owned(), 1389),
             ("key".to_owned(), 12),
-            ("money".to_owned(), 137),
+            ("money".to_owned(), 143),
         ])
     );
     assert_eq!(turn_start_mp_min, 0);

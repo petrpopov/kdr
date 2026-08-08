@@ -34,6 +34,14 @@
 //! behave like the original, not to fix it. The implant side itself is not wired yet (M6.8); this
 //! module takes the already-summed resistance as its input.
 //!
+//! # A shot carries THREE damage slots, and they are not applied alike
+//!
+//! [`shot_slots`] builds them and [`apply_block`] runs them, both documented against the original's
+//! own code. The short version: `weapon.basic + ammo.basic` typed by the CARTRIDGE goes straight to
+//! the HP pool unresisted, while `weapon.additional` and `ammo.additional` each go through
+//! [`route`] with their own type. Only the physical flavours reach the running total that decides
+//! the tear-apart threshold and the hit reaction.
+//!
 //! # What this module deliberately does not do
 //!
 //! Two of the seven damage types do not reach HP at all: `shock` (2) goes to one pool this port does
@@ -74,7 +82,7 @@
 //! (`sub_582180`), which is how we know `3` belongs to this family of state codes rather than being
 //! a flag -- what each code renders is still unread.
 
-use super::items::{ArmorInfo, DamageType};
+use super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
 use super::unit_inv::UnitInv;
 
 /// Where a shot landed. Named after `armors.txt`'s own four columns rather than the original's
@@ -208,6 +216,224 @@ pub fn route(amount: f32, damage_type: DamageType, resistances: Resistances) -> 
     }
 }
 
+/// One `(amount, type)` pair of a damage block. `sub_5BA9C0` builds THREE of them for a shot and
+/// `sub_584D60` consumes them one after another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DamageSlot {
+    pub amount: i32,
+    pub damage_type: DamageType,
+}
+
+impl DamageSlot {
+    /// A slot the original skips entirely: `if (amount != 0 && type != 0)` guards every one of the
+    /// three, and it is checked AFTER `sub_584750` has scaled the amount, not before.
+    ///
+    /// `type != 0` is the numeric code, and the parser's own clamp (`sub_523950`, `0..6`, anything
+    /// else to `0`) makes [`DamageType::Unknown`] the same case as [`DamageType::None`] here.
+    #[must_use]
+    pub const fn is_skipped(&self) -> bool {
+        self.amount == 0 || matches!(self.damage_type, DamageType::None | DamageType::Unknown)
+    }
+}
+
+/// The three damage slots ONE SHOT carries -- `sub_5BA9C0`, recon note `0x5BA9C0`, disassembled at
+/// `0x5BAA2C..0x5BAA92`:
+///
+/// ```text
+/// slot 1: weapon.basic_damage + ammo.basic_damage, type = the AMMUNITION's basic type
+/// slot 2: weapon.additional_damage,                type = the weapon's additional type
+/// slot 3: ammo.additional_damage,                  type = the ammunition's additional type
+/// ```
+///
+/// The sum in slot 1 is the ONLY addition in the whole block; the other two are separate
+/// applications with their own type, each cut by its own resistance ([`apply_block`]).
+///
+/// ⚠️ **`weapon.basic_damage_type` takes no part in a shot at all** -- the base slot gets its type
+/// from the cartridge. Reading it there is what left this port dealing no damage whatever with the
+/// 22 of 49 shipped weapon rows whose column says `none`, `k16` among them: that rifle's own
+/// `basic_damage` is `0` and every point it deals comes from `standart_army_shell`.
+///
+/// With no cartridge loaded the base slot keeps the weapon's own amount but has no type, so
+/// [`DamageSlot::is_skipped`] drops it. That is this port's reading rather than a recovered branch:
+/// the original reaches its ammunition record through `sub_516A10(weapon, 1)` and what that returns
+/// for an empty weapon was not followed. No shipped `item_sets.txt` row spells a weapon without a
+/// cartridge, so the case is unreachable from data.
+///
+/// Grenades are built by a DIFFERENT builder (`sub_5BABF0`, two pairs, third slot explicitly
+/// zeroed) and do not come through here.
+#[must_use]
+pub fn shot_slots(weapon: &WeaponInfo, ammo: Option<&AmmoInfo>) -> [DamageSlot; 3] {
+    [
+        DamageSlot {
+            amount: weapon.basic_damage + ammo.map_or(0, |a| a.basic_damage),
+            damage_type: ammo.map_or(DamageType::None, |a| a.basic_damage_type),
+        },
+        DamageSlot {
+            amount: weapon.additional_damage,
+            damage_type: weapon.additional_damage_type,
+        },
+        DamageSlot {
+            amount: ammo.map_or(0, |a| a.additional_damage),
+            damage_type: ammo.map_or(DamageType::None, |a| a.additional_damage_type),
+        },
+    ]
+}
+
+/// Whether a slot's points reach the running total `sub_584D60` keeps -- the total that decides the
+/// tear-apart threshold and the hit-reaction code, and NOTHING else.
+///
+/// This is `sub_5844B0`'s return value, and it is not "how much damage was dealt": the physical
+/// branch returns the amount, while `shock`, `electric` and `flame` all return **zero** even though
+/// flame has just taken its points off the HP pool. So a body burned for 90 is not torn apart, and
+/// gets the light hit reaction, while a body struck for 41 gets the heavy one.
+#[must_use]
+pub const fn contributes_to_total(damage_type: DamageType) -> bool {
+    matches!(
+        damage_type,
+        DamageType::Strike | DamageType::Energy | DamageType::Explosive
+    )
+}
+
+/// What one slot did to the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotOutcome {
+    pub damage_type: DamageType,
+    /// The amount after armour, falloff and the `[0, 1e10]` clamp, truncated to an integer the way
+    /// `sub_584750` writes it back into the slot. `0` also means "this slot was skipped".
+    pub scaled: i32,
+    /// Where those points went.
+    pub outcome: DamageOutcome,
+    /// This slot's contribution to the block total -- see [`contributes_to_total`].
+    pub counted: i32,
+}
+
+/// What a whole three-slot block did to the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockOutcome {
+    pub slots: [SlotOutcome; 3],
+    /// Points to take off the HP pool, summed over the slots that reach it. Can be negative: an
+    /// over-100 flame resistance heals (module doc).
+    pub health_lost: i32,
+    /// The original's `v42`: what [`tears_the_body_apart`] and [`hit_reaction`] are fed.
+    pub total: i32,
+}
+
+/// Run a whole damage block against one body -- the numeric half of `sub_584D60`.
+///
+/// The three slots are NOT treated alike, and that asymmetry is the original's, read off
+/// `sub_584D60`'s own body:
+///
+/// * every slot is first scaled by [`amount_after_armour_and_range`] (`sub_584750`), and only THEN
+///   tested for `amount != 0 && type != 0`;
+/// * **slot 1 never reaches `sub_5844B0`.** Its points come straight off the HP pool with no
+///   resistance applied at all, whatever its type, and its amount is ASSIGNED to the running total;
+/// * slots 2 and 3 go through [`route`] (`sub_5844B0`) -- resistance, and the three flavours that
+///   land in pools this port does not model -- and ADD [`contributes_to_total`] to the total.
+///
+/// So the cartridge's base damage is unresisted while the same flavour in an additional slot is
+/// resisted. That reads like a bug in the original; it is reproduced, not corrected.
+///
+/// ⚠️ **Two gates of the original are not modelled here.** `sub_584D60` applies slot 1 only when bit
+/// `2` of the damager's flag byte is set, and `sub_5844B0` returns zero immediately unless the same
+/// bit is set -- so the whole block is switched by one flag whose writer was not found. This port
+/// assumes it set, which is what a shot that damages anything must mean. Quirk that follows in the
+/// original and NOT here: with the bit clear, slot 1 still lands in the total, so a body could be
+/// torn apart by damage it never took.
+///
+/// ⚠️ **Armour is applied without matching its type.** `sub_537790` returns `0.0` when the armour
+/// row's own damage type differs from the slot's, i.e. armour only protects against what it is for,
+/// and an unarmoured body falls back to a built-in `base` row. This port multiplies by whatever
+/// armour the target wears for every slot -- a divergence that predates the three slots and gets
+/// louder with them, since the slots now carry different types.
+pub fn apply_block(
+    slots: [DamageSlot; 3],
+    armor: Option<&ArmorInfo>,
+    zone: HitZone,
+    from_rear: bool,
+    distance: f32,
+    falloff_coefficient: f32,
+    resistances: Resistances,
+) -> BlockOutcome {
+    // `sub_584750` runs on all three slots unconditionally, writing the scaled integer back.
+    let scaled = slots.map(|slot| DamageSlot {
+        amount: amount_after_armour_and_range(
+            slot.amount as f32,
+            armor,
+            zone,
+            from_rear,
+            distance,
+            falloff_coefficient,
+        )
+        .trunc() as i32,
+        damage_type: slot.damage_type,
+    });
+
+    // Slot 1: straight to the pool, no resistance, and the total is assigned rather than added.
+    let (first, mut total) = if scaled[0].is_skipped() {
+        (
+            SlotOutcome {
+                damage_type: scaled[0].damage_type,
+                scaled: scaled[0].amount,
+                outcome: DamageOutcome::Nothing,
+                counted: 0,
+            },
+            0,
+        )
+    } else {
+        (
+            SlotOutcome {
+                damage_type: scaled[0].damage_type,
+                scaled: scaled[0].amount,
+                outcome: DamageOutcome::Health(scaled[0].amount),
+                counted: scaled[0].amount,
+            },
+            scaled[0].amount,
+        )
+    };
+
+    let mut health_lost = match first.outcome {
+        DamageOutcome::Health(points) => points,
+        _ => 0,
+    };
+    let mut out = [first; 3];
+
+    // Slots 2 and 3: the type dispatcher, with resistance.
+    for index in 1..3 {
+        let slot = scaled[index];
+        if slot.is_skipped() {
+            out[index] = SlotOutcome {
+                damage_type: slot.damage_type,
+                scaled: slot.amount,
+                outcome: DamageOutcome::Nothing,
+                counted: 0,
+            };
+            continue;
+        }
+        let outcome = route(slot.amount as f32, slot.damage_type, resistances);
+        let counted = if contributes_to_total(slot.damage_type) {
+            slot.amount
+        } else {
+            0
+        };
+        total += counted;
+        if let DamageOutcome::Health(points) = outcome {
+            health_lost += points;
+        }
+        out[index] = SlotOutcome {
+            damage_type: slot.damage_type,
+            scaled: slot.amount,
+            outcome,
+            counted,
+        };
+    }
+
+    BlockOutcome {
+        slots: out,
+        health_lost,
+        total,
+    }
+}
+
 /// `explosion_damage_factor`, the second term of the tear-apart rule (module doc).
 ///
 /// Zero, and not a guess: the key exists in `sub_531020`'s reader chain and writes global
@@ -281,6 +507,347 @@ pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
 mod tests {
     use super::*;
     use crate::logic::items::ItemCommon;
+
+    fn item_common(sys_name: &str) -> ItemCommon {
+        ItemCommon {
+            sys_name: sys_name.to_owned(),
+            name: String::new(),
+            basic_cost: 0,
+            item_model: String::new(),
+            item_shader: String::new(),
+            item_width: 0,
+            item_height: 0,
+            description: String::new(),
+        }
+    }
+
+    /// Every damage-carrying column of a weapon row, and NOTHING else the shot reads.
+    fn weapon_row(
+        basic_damage: i32,
+        basic_damage_type: DamageType,
+        additional_damage: i32,
+        additional_damage_type: DamageType,
+    ) -> WeaponInfo {
+        WeaponInfo {
+            common: item_common("test_weapon"),
+            weight: 0.0,
+            min_rank: 0,
+            hold_type: String::new(),
+            strength: 0,
+            wisdom: 0,
+            caliber: 0.0,
+            qty_in_aim_shot: 1,
+            qty_in_auto_shot: 1,
+            mp_to_shot: 0,
+            mp_to_reload: 0,
+            basic_damage,
+            additional_damage,
+            basic_damage_type,
+            additional_damage_type,
+            range: 0,
+            basic_quality: 0,
+            basic_accuracy_percent: 0,
+            shot_sound: String::new(),
+            autoshot_sound: String::new(),
+            ammo_load_sound: String::new(),
+            hold_model: String::new(),
+            flash_effect_name: String::new(),
+            barrel: None,
+            shell: None,
+            max_scatter: 0,
+        }
+    }
+
+    fn ammo_row(
+        basic_damage: i32,
+        basic_damage_type: DamageType,
+        additional_damage: i32,
+        additional_damage_type: DamageType,
+    ) -> AmmoInfo {
+        AmmoInfo {
+            common: item_common("test_ammo"),
+            caliber: 0.0,
+            shells_effect: String::new(),
+            basic_damage,
+            additional_damage,
+            basic_damage_type,
+            additional_damage_type,
+            range: 0,
+            falloff_level: 0,
+            damage_falloff: 0,
+            basic_quality: 0,
+            damage_radius: 0.0,
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        }
+    }
+
+    /// No armour, no distance -- the block runs on the raw table numbers.
+    fn block(slots: [DamageSlot; 3], resistances: Resistances) -> BlockOutcome {
+        apply_block(slots, None, HitZone::Body, false, 0.0, 0.0, resistances)
+    }
+
+    /// The three slots, each from its own pair of columns -- `sub_5BA9C0`. Every number and type is
+    /// distinct, so a mutation that swaps two slots or reads the wrong column fails.
+    #[test]
+    fn a_shot_builds_three_slots_and_only_the_base_one_is_a_sum() {
+        let w = weapon_row(6, DamageType::Energy, 10, DamageType::Shock);
+        let a = ammo_row(15, DamageType::Strike, 20, DamageType::Flame);
+        let slots = shot_slots(&w, Some(&a));
+
+        assert_eq!(
+            slots[0],
+            DamageSlot {
+                amount: 21,
+                damage_type: DamageType::Strike
+            }
+        );
+        assert_eq!(
+            slots[1],
+            DamageSlot {
+                amount: 10,
+                damage_type: DamageType::Shock
+            }
+        );
+        assert_eq!(
+            slots[2],
+            DamageSlot {
+                amount: 20,
+                damage_type: DamageType::Flame
+            }
+        );
+        // The rejected reading, and the one that had this port dealing no damage at all: the base
+        // slot's type is the CARTRIDGE's, never the weapon's.
+        assert_ne!(slots[0].damage_type, w.basic_damage_type);
+    }
+
+    /// A weapon whose own `basic_damage_type` is `none` -- 22 of the 49 shipped rows, `k16` among
+    /// them -- still deals its cartridge's damage. This is the exact defect the three slots fixed.
+    #[test]
+    fn a_weapon_typed_none_still_deals_its_cartridges_damage() {
+        let w = weapon_row(0, DamageType::None, 0, DamageType::None);
+        let a = ammo_row(15, DamageType::Strike, 0, DamageType::None);
+        let slots = shot_slots(&w, Some(&a));
+        assert!(!slots[0].is_skipped(), "the base slot must survive");
+
+        let out = block(slots, Resistances::default());
+        assert_eq!(out.health_lost, 15);
+        assert_eq!(out.total, 15);
+        assert_ne!(out.health_lost, 0, "the whole point of the fix");
+    }
+
+    /// With no cartridge the base slot keeps the weapon's amount but has no type, so it is skipped.
+    #[test]
+    fn without_a_cartridge_the_base_slot_has_no_type_and_deals_nothing() {
+        let w = weapon_row(30, DamageType::Strike, 0, DamageType::None);
+        let slots = shot_slots(&w, None);
+        assert_eq!(
+            slots[0].amount, 30,
+            "the weapon's own number is still there"
+        );
+        assert_eq!(slots[0].damage_type, DamageType::None);
+        assert!(slots[0].is_skipped());
+        assert_eq!(block(slots, Resistances::default()).health_lost, 0);
+    }
+
+    /// The skip test is `amount != 0 && type != 0`, both halves, and `Unknown` counts as type zero
+    /// because the original's parser clamps anything unlisted to `0`.
+    #[test]
+    fn a_slot_is_skipped_on_a_zero_amount_or_a_zero_type() {
+        assert!(DamageSlot {
+            amount: 0,
+            damage_type: DamageType::Strike
+        }
+        .is_skipped());
+        assert!(DamageSlot {
+            amount: 5,
+            damage_type: DamageType::None
+        }
+        .is_skipped());
+        assert!(DamageSlot {
+            amount: 5,
+            damage_type: DamageType::Unknown
+        }
+        .is_skipped());
+        assert!(!DamageSlot {
+            amount: 5,
+            damage_type: DamageType::Strike
+        }
+        .is_skipped());
+        // Negative amounts are not zero, so they are NOT skipped -- `sub_584750` cannot produce one
+        // (it clamps at zero), but the test pins the comparison as `!= 0` rather than `<= 0`.
+        assert!(!DamageSlot {
+            amount: -5,
+            damage_type: DamageType::Strike
+        }
+        .is_skipped());
+    }
+
+    /// The skip test runs AFTER armour and falloff, not on the table number: a slot scaled down to
+    /// zero is skipped even though its column says 10.
+    #[test]
+    fn a_slot_scaled_to_zero_by_range_is_skipped() {
+        let slots = [
+            DamageSlot {
+                amount: 10,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+        ];
+        // 10 - 200 * 10 / 10 = -190, clamped to 0.
+        let out = apply_block(
+            slots,
+            None,
+            HitZone::Body,
+            false,
+            200.0,
+            10.0,
+            Resistances::default(),
+        );
+        assert_eq!(out.slots[0].scaled, 0);
+        assert_eq!(out.slots[0].outcome, DamageOutcome::Nothing);
+        assert_eq!(out.health_lost, 0);
+        assert_eq!(out.total, 0);
+    }
+
+    /// Only the physical flavours reach the block total -- `sub_5844B0` returns zero for the other
+    /// three even when they do damage. Exhaustive, so a mutation that adds one more flavour fails.
+    #[test]
+    fn only_strike_energy_and_explosive_reach_the_block_total() {
+        for flavour in [
+            DamageType::Strike,
+            DamageType::Energy,
+            DamageType::Explosive,
+        ] {
+            assert!(contributes_to_total(flavour), "{flavour:?} must count");
+        }
+        for flavour in [
+            DamageType::Shock,
+            DamageType::Electric,
+            DamageType::Flame,
+            DamageType::None,
+            DamageType::Unknown,
+        ] {
+            assert!(!contributes_to_total(flavour), "{flavour:?} must not count");
+        }
+    }
+
+    /// The asymmetry that is the whole point of `apply_block`: the SAME flame amount is unresisted
+    /// in slot 1 and resisted in slot 3, and slot 1's points reach the total while slot 3's do not.
+    #[test]
+    fn the_base_slot_bypasses_resistance_while_the_additional_slots_do_not() {
+        let resistances = Resistances {
+            flame: 50,
+            ..Default::default()
+        };
+        let in_base = [
+            DamageSlot {
+                amount: 100,
+                damage_type: DamageType::Flame,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+        ];
+        let base = block(in_base, resistances);
+        assert_eq!(base.health_lost, 100, "slot 1 is never resisted");
+        assert_eq!(base.total, 100, "slot 1 counts whatever its type");
+
+        let in_third = [
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+            DamageSlot {
+                amount: 100,
+                damage_type: DamageType::Flame,
+            },
+        ];
+        let third = block(in_third, resistances);
+        assert_eq!(third.health_lost, 50, "slot 3 is resisted");
+        assert_eq!(third.total, 0, "flame never reaches the total");
+        // The rejected symmetric reading: the two slots must NOT agree.
+        assert_ne!(base.health_lost, third.health_lost);
+        assert_ne!(base.total, third.total);
+    }
+
+    /// A whole realistic block: `mag31` with a shock cartridge -- strike base, shock from the
+    /// weapon, flame from the ammunition. Every pool is hit differently and the total counts only
+    /// the base.
+    #[test]
+    fn a_three_flavour_block_splits_between_the_pools() {
+        let w = weapon_row(6, DamageType::None, 10, DamageType::Shock);
+        let a = ammo_row(15, DamageType::Strike, 20, DamageType::Flame);
+        let resistances = Resistances {
+            shock: 50,
+            electric: 0,
+            flame: 25,
+        };
+        let out = block(shot_slots(&w, Some(&a)), resistances);
+
+        // Slot 1: 6 + 15 = 21 strike, straight off the pool.
+        assert_eq!(out.slots[0].outcome, DamageOutcome::Health(21));
+        assert_eq!(out.slots[0].counted, 21);
+        // Slot 2: 10 shock at 50 resistance goes to a pool this port does not model.
+        assert_eq!(
+            out.slots[1].outcome,
+            DamageOutcome::UnmodelledPool {
+                damage_type: DamageType::Shock,
+                amount: 5
+            }
+        );
+        assert_eq!(out.slots[1].counted, 0);
+        // Slot 3: 20 flame at 25 resistance reaches HP.
+        assert_eq!(out.slots[2].outcome, DamageOutcome::Health(15));
+        assert_eq!(out.slots[2].counted, 0);
+
+        // HP loses the base plus the flame, and nothing of the shock.
+        assert_eq!(out.health_lost, 36);
+        assert_ne!(out.health_lost, 41, "the shock must not reach HP");
+        // The total is the base alone -- so this 36-point hit plays the LIGHT reaction.
+        assert_eq!(out.total, 21);
+        assert_eq!(hit_reaction(out.total), HitReaction::Light);
+    }
+
+    /// Two physical slots DO add up in the total, which is what makes the tear-apart threshold
+    /// reachable at all from a single shot.
+    #[test]
+    fn physical_slots_add_up_in_the_total() {
+        let slots = [
+            DamageSlot {
+                amount: 40,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 35,
+                damage_type: DamageType::Energy,
+            },
+            DamageSlot {
+                amount: 0,
+                damage_type: DamageType::None,
+            },
+        ];
+        let out = block(slots, Resistances::default());
+        assert_eq!(out.total, 75);
+        assert_eq!(out.health_lost, 75);
+        assert_eq!(hit_reaction(out.total), HitReaction::Heavy);
+    }
 
     fn armor(body: f32, legs: f32, hands: f32, head: f32, rear_amplify: f32) -> ArmorInfo {
         ArmorInfo {
