@@ -271,6 +271,108 @@ fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
     );
 }
 
+/// P2-17, the other half of the test above: the shipped grids are not the last word on a door's
+/// edges. `sub_436100`'s tail runs `sub_437170` with the SHUT flag over every door's cells the
+/// moment the level's entities are built, so what the pathfinder sees is the file's costs
+/// overwritten by `Doors::seal_all`. Corpus-wide, the registry the original's own rule
+/// (`prop+16 != 0 && prop+32 == 0`) selects holds 1797 doors over 7251 hexes; 6398 of those hexes
+/// are fully passable as authored, and none of them is once the pass has run.
+///
+/// The numbers are pinned so a regression in either half is visible as a number rather than as an
+/// AI walking through a door two milestones later.
+#[test]
+fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
+    use kdgame::logic::doors::Doors;
+    use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    let (mut doors_total, mut cells_total, mut passable_raw, mut passable_sealed) = (0, 0, 0, 0);
+    let mut lifts: BTreeSet<String> = BTreeSet::new();
+    let mut lifts_in_registry: Vec<String> = Vec::new();
+    let mut lifts_named_as_objects: BTreeSet<String> = BTreeSet::new();
+    for (level, grid) in &grids {
+        let doors = Doors::from_grid(grid);
+        doors_total += doors.len();
+        let cells: Vec<(usize, usize)> = doors
+            .cells()
+            .names()
+            .flat_map(|name| doors.cells().cells(name).to_vec())
+            .collect();
+        cells_total += cells.len();
+        passable_raw += cells
+            .iter()
+            .filter(|&&(x, y)| {
+                grid.hex(x, y)
+                    .is_some_and(|hex| hex.costs.iter().all(|&c| c < MOVE_BLOCK_THRESHOLD))
+            })
+            .count();
+
+        // Exactly the runtime order: parse -> `SealedGrid::seal` -> `seal_all` -> anything that
+        // asks about passability.
+        let mut sealed = SealedGrid::seal(grid.clone());
+        doors.seal_all(sealed.door_edges_mut());
+        for &(x, y) in &cells {
+            let hex = sealed.hex(x, y).expect("a registered door hex exists");
+            passable_sealed += hex
+                .costs
+                .iter()
+                .filter(|&&c| c < MOVE_BLOCK_THRESHOLD)
+                .count();
+            // Both ends: no neighbour can step INTO the door hex either.
+            for dir in 0..kdgame::logic::grid::EDGES {
+                let Some(neighbour) = sealed.neighbour(x, y, dir) else {
+                    continue;
+                };
+                assert!(
+                    sealed.hexes[neighbour].costs[kdgame::logic::hex::opposite(dir)]
+                        >= MOVE_BLOCK_THRESHOLD,
+                    "{level}: hex {x},{y} is still enterable from direction {dir}"
+                );
+            }
+        }
+
+        // A lift names an object in `ManObjName` just like a door does, and is kept out of the
+        // registry only by the maneuverability flag.
+        let map_lifts: BTreeSet<String> = grid
+            .properties
+            .iter()
+            .filter(|property| property.dynamic_height && !property.height_object_name.is_empty())
+            .map(|property| property.height_object_name.clone())
+            .collect();
+        for lift in &map_lifts {
+            if grid
+                .properties
+                .iter()
+                .any(|property| &property.maneuver_object_name == lift)
+            {
+                lifts_named_as_objects.insert(lift.clone());
+            }
+            if doors.cells().names().any(|name| name == lift) {
+                lifts_in_registry.push(format!("{level}: {lift}"));
+            }
+        }
+        lifts.extend(map_lifts);
+    }
+    assert_eq!(
+        (doors_total, cells_total, passable_raw, passable_sealed),
+        (1797, 7251, 6398, 0),
+        "door registry / authored passability / passability after the post-load pass"
+    );
+    // Not vacuous: those four lift names really are written as `ManObjName` somewhere, so the
+    // unfiltered "any named object is a door" rule this replaced really did swallow them.
+    assert_eq!(
+        lifts.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["lift", "lift1", "police_lift", "radarlift"]
+    );
+    assert_eq!(lifts_named_as_objects, lifts);
+    assert!(
+        lifts_in_registry.is_empty(),
+        "lifts must not be doors: {lifts_in_registry:?}"
+    );
+}
+
 /// Levels whose `.mllev` ships, i.e. the ones a transition can actually reach.
 fn shipped_levels() -> Vec<String> {
     let maps = models_dir().parent().expect("maps root").join("Maps");

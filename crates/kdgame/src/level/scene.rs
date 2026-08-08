@@ -601,6 +601,78 @@ struct ActiveRotation {
     target_facing: f32,
     /// As [`ActiveMovement::camera_follows`] -- `sub_52AB50`'s answer for this activity.
     camera_follows: bool,
+    /// `sub_5BC980`'s `+0x2C`: the movement points this turn has left to pay, snapshotted from
+    /// [`crate::logic::movepoints::turn_cost`] (`sub_527830`) when the activity is built and
+    /// drained by [`Self::bill`] as the body swings round.
+    ///
+    /// A RESERVE, not a running total: the original bills the body one point per threshold crossing
+    /// and flushes whatever is left of this the moment the turn lands, so the sum a turn costs is
+    /// always exactly the snapshot (`docs/audit/recon-rotate-billing.md` §2).
+    mp_reserve: i32,
+    /// `sub_5BC980`'s `+0x1C`: the heading the last movement point was billed at.
+    ///
+    /// The original leaves this `0` in the constructor and writes the body's live heading into it on
+    /// the activity's FIRST tick; this port writes the same value one step earlier, at construction,
+    /// because nothing can turn the body in between. Either way the first tick's delta is zero.
+    billing_mark: f32,
+    /// `sub_5BC980`'s `+0x24`: how far the body must swing past [`Self::billing_mark`] to owe
+    /// another point. The original snapshots `dword_703F64` here; this port snapshots
+    /// [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`], which is the value the shipped
+    /// `unit_inv.txt` overwrites that global with.
+    ///
+    /// `0.0` when the level has no `unit_inv.txt` at all -- there is no threshold to cross then, and
+    /// [`Self::mp_reserve`] is `0` for the same reason.
+    billing_threshold: f32,
+    /// `sub_5BC980`'s `+0x30`, INVERTED: the original stores `((flags & 1) == 0)`, "billing is
+    /// off", and this stores "billing is on" so the field reads the way the code that tests it does.
+    ///
+    /// Bit `0` of the mask `thinkAttack`/`thinkLookRound` pass is what builds the `UpdateMPDrv` link
+    /// that actually takes the point, and it also gates the end-of-turn flush. Both of this port's
+    /// masks ([`crate::logic::activity::MASK_ROTATE_AIM`],
+    /// [`crate::logic::activity::MASK_ROTATE_SWEEP`]) carry it, so both the aim turn and every leg
+    /// of a look-round are billed; the field exists rather than being assumed because the bit is a
+    /// per-call argument in the original, not a property of the class.
+    billing_enabled: bool,
+}
+
+impl ActiveRotation {
+    /// `sub_5BCBC0` steps 5 and 7: how many movement points this tick takes off the body.
+    ///
+    /// Two separate deductions, and it took the audit two sessions to see that they add up:
+    ///
+    /// * **step 5** -- `|cur - +0x1C| > +0x24 && +0x2C > 0` bills exactly ONE point and re-marks,
+    ///   which is what makes a player watch the points drain while the body swings;
+    /// * **step 7** -- on the tick the turn lands, `sub_5BCB50(unit, -(+0x2C))` bills whatever is
+    ///   LEFT of the reserve. The minus sign fooled the previous session into reading this as a
+    ///   refund; `sub_5BCB50` ADDS its argument, so a negative one is a charge
+    ///   (`docs/audit/recon-rotate-billing.md` §2.2).
+    ///
+    /// Hence the invariant this port's tests pin: a completed turn costs exactly
+    /// [`Self::mp_reserve`]'s initial value, i.e. exactly
+    /// [`crate::logic::movepoints::turn_cost`], no matter how coarse or fine the ticks were. A tick
+    /// so long that it swings past several thresholds at once does NOT get the excess free -- it is
+    /// collected by step 7.
+    ///
+    /// The comparison is the original's plain `fabs`, with no shortest-arc fold (`sub_527830` folds,
+    /// this does not). A turn crossing the `0`/`2pi` seam therefore reads one huge delta and bills a
+    /// point early; the TOTAL is unaffected, because the reserve caps step 5 and step 7 makes up any
+    /// shortfall. Folding here would be an invention, so it is not done.
+    fn bill(&mut self, heading: f32, reached: bool) -> i32 {
+        if !self.billing_enabled || self.billing_threshold <= 0.0 {
+            return 0;
+        }
+        let mut spent = 0;
+        if self.mp_reserve > 0 && (heading - self.billing_mark).abs() > self.billing_threshold {
+            self.mp_reserve -= 1;
+            self.billing_mark = heading;
+            spent += 1;
+        }
+        if reached {
+            spent += self.mp_reserve;
+            self.mp_reserve = 0;
+        }
+        spent
+    }
 }
 
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
@@ -1521,13 +1593,21 @@ impl GameScene {
         }
         // Sealed once here, alongside the raw parse -- see `GameScene::sealed_grid`'s own doc for
         // why this must not be redone on every `grid_overlay_layers` call.
-        let sealed_grid = grid.clone().map(SealedGrid::seal);
+        let mut sealed_grid = grid.clone().map(SealedGrid::seal);
         // Built off the SEALED grid, since that is the table a door's edge writes land in.
         let level_doors = sealed_grid
             .as_ref()
             .map_or_else(doors::Doors::default, |sealed| {
                 doors::Doors::from_grid(sealed)
             });
+        // `sub_436100`'s tail: every cell-blocking object seals its own cells the moment the
+        // level's entities are built, over BOTH the `.grid`'s authored costs and the loader's
+        // seal. Wired here, before the first `PassField::compute`, because the shipped grids do
+        // NOT spell these cells shut -- 6398 of 7251 of them parse fully passable, which is why
+        // the port walked squads through closed doors and parked drones under garbage bins.
+        if let Some(sealed) = sealed_grid.as_mut() {
+            level_doors.seal_all(sealed.door_edges_mut());
+        }
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
         // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
         // land anybody against (a level whose grid fails to parse loses no squad member that was
@@ -4205,11 +4285,51 @@ impl GameScene {
         let Some(wanted) = self.facing_from_body_to(body, target) else {
             return false;
         };
+        self.queue_rotation(body, wanted, activity::MASK_ROTATE_AIM)
+    }
+
+    /// `sub_5AE170`, in full: price the turn with [`movepoints::turn_cost`] (`sub_527830`), then
+    /// build the `RotateActivity` around that price (`sub_5ADFC0` -> `sub_5BC980`).
+    ///
+    /// The order matters and is the original's: the cost is a SNAPSHOT taken against the heading the
+    /// body has right now, before a single frame of turning has happened. The activity then spends
+    /// that snapshot down ([`ActiveRotation::bill`]) instead of re-pricing the remaining angle every
+    /// tick, which is the same "price once, spend the snapshot" shape `UpdateMPDrv` gives a walk
+    /// (`crate::logic::movement::MovingBody`'s own doc).
+    ///
+    /// `mask` is the flag word the caller's `think*` passes to `sub_5AE170`; only bit `0` is read
+    /// here, and it is what decides whether this turn is billed at all
+    /// ([`ActiveRotation::billing_enabled`]).
+    ///
+    /// `false` when the body is gone -- there is then nothing to price and nothing to turn.
+    fn queue_rotation(&mut self, body: usize, target_facing: f32, mask: u32) -> bool {
+        let Some(placement) = self.population_placements.get(body) else {
+            return false;
+        };
+        let billing_mark = placement.facing_degrees.to_radians();
+        // `sub_527830` at `sub_5AE170`'s call site. No `unit_inv.txt` means no threshold, so there
+        // is no price to charge either -- reported as a free turn rather than an invented one.
+        let (mp_reserve, billing_threshold) = match self.unit_inv {
+            Some(unit_inv) => (
+                i32::try_from(movepoints::turn_cost(
+                    billing_mark,
+                    target_facing,
+                    &unit_inv,
+                ))
+                .unwrap_or(i32::MAX),
+                unit_inv.turn_threshold_radians(),
+            ),
+            None => (0, 0.0),
+        };
         let camera_follows = self.shows_move_of(body);
         self.active_rotation = Some(ActiveRotation {
             index: body,
-            target_facing: wanted,
+            target_facing,
             camera_follows,
+            mp_reserve,
+            billing_mark,
+            billing_threshold,
+            billing_enabled: mask & 1 != 0,
         });
         true
     }
@@ -4287,20 +4407,32 @@ impl GameScene {
             // Last leg: nothing after this reads the origin.
             self.sweep_origin.remove(&body);
         }
-        let camera_follows = self.shows_move_of(body);
-        self.active_rotation = Some(ActiveRotation {
-            index: body,
-            target_facing,
-            camera_follows,
-        });
-        true
+        self.queue_rotation(body, target_facing, activity::MASK_ROTATE_SWEEP)
     }
 
-    /// M8.3: one frame of [`Self::active_rotation`] -- the `RotateActivity`'s own tick.
+    /// M8.3: one frame of [`Self::active_rotation`] -- the `RotateActivity`'s own tick
+    /// (`sub_5BCBC0`, vtable `0x697F50` slot 1).
     ///
     /// Turning uses the same [`crate::logic::movement::step_turn`] a walk's own turn-in-place leg
     /// does, so an AI body turns at exactly the rate a walking body does. When it lands, the
     /// activity is dropped, which is what frees the node to act on the next frame.
+    ///
+    /// # The turn is BILLED here (P0-8, 2026-08-08)
+    ///
+    /// Until this revision a turn cost the body nothing at all: the activity existed, the price
+    /// existed ([`movepoints::turn_cost`]), and the two had never been introduced -- that function
+    /// had no caller outside its own tests, which is exactly the "written, proven, never wired"
+    /// defect `docs/06-spec-driven-porting.md` exists for.
+    ///
+    /// Both halves of `sub_5BCBC0`'s billing are reproduced, in [`ActiveRotation::bill`]: one point
+    /// per threshold crossing while the body swings (the original's `UpdateMPDrv` link,
+    /// `sub_5BF9F0`), and the unspent remainder of the reserve on the tick the turn lands
+    /// (`sub_5BCB50` with a negated argument). The deduction itself goes through
+    /// [`movepoints::spend_mp`] -- the port's ONE deduction seam, which already carries the clamp at
+    /// zero and the `sub_5C3800` "MP accounting is off" gate, so no second one is opened here.
+    ///
+    /// Consequence worth stating out loud: the total a completed turn costs is exactly
+    /// [`movepoints::turn_cost`], and the clamp means a body cannot pay more than it has.
     fn advance_active_rotation(&mut self, dt: f32) {
         let Some(rotation) = self.active_rotation.as_ref() else {
             return;
@@ -4318,13 +4450,35 @@ impl GameScene {
         if let Some(placement) = self.population_placements.get_mut(index) {
             placement.facing_degrees = next.to_degrees();
         }
+        // `sub_5BCBC0` reads the body's heading back out of the entity and bills against it -- so
+        // the angle billed is the one the body ACTUALLY reached this tick, never the target.
+        let spent = self
+            .active_rotation
+            .as_mut()
+            .map_or(0, |rotation| rotation.bill(next, reached));
+        if spent > 0 {
+            let combat_mode = self.combat_mode;
+            if let Some(current_mp) = self
+                .population_placements
+                .get_mut(index)
+                .and_then(|placement| placement.current_mp.as_mut())
+            {
+                *current_mp = movepoints::spend_mp(*current_mp, spent, combat_mode);
+            }
+            // A smaller budget means a smaller reachable area: the cached move-range overlay was
+            // built against the pre-turn balance, exactly as after `Self::set_stance` bills a pose.
+            self.invalidate_move_range();
+        }
         if reached {
-            let name = self
+            let (name, left) = self
                 .population_placements
                 .get(index)
-                .map_or("?", |placement| placement.sys_name.as_str());
+                .map_or(("?", None), |placement| {
+                    (placement.sys_name.as_str(), placement.current_mp)
+                });
             eprintln!(
-                "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={})",
+                "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={}, \
+                 {spent} MP on this last tick, {left:?} MP left)",
                 self.level_name,
                 current.to_degrees(),
                 next.to_degrees(),
@@ -11315,8 +11469,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house places a player body with people.txt stats");
 
-        // A real door of a real map, and its real hexes.
-        let door = "edoor";
+        // A real door of a real map, and its real hexes. `door4`, not `edoor`: `EDoor`'s two
+        // `h_house` blocks both carry `DynamicManeuverability:0`, so the engine never makes it a
+        // door at all (`doors::DoorCells`), and picking it here was picking by name instead of by
+        // flag. `door2` and `door05` would do as well.
+        let door = "door4";
         let cells = scene.doors.cells().cells(door).to_vec();
         assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
         let blocked = |scene: &GameScene| {
@@ -12654,5 +12811,232 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported),
             None
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // P0-8 -- audit `docs/audit/recon-rotate-billing.md`: turning on the spot is BILLED.
+    //
+    // `movepoints::turn_cost` (`sub_527830`) had no caller outside its own tests until 2026-08-08,
+    // so an AI body could swing round all turn for free. The first two tests below are the ones
+    // that matter: they prove movement points actually leave a real body on a shipped level.
+    // -----------------------------------------------------------------------------------------
+
+    /// A rotation with the billing bit set (both of this port's masks have it) prices itself with
+    /// [`movepoints::turn_cost`] and takes exactly that many points off the body -- not more, and
+    /// not the zero it took before P0-8.
+    ///
+    /// The expected number is not a literal: it is `turn_cost` re-run against the level's own
+    /// `unit_inv.txt` and the angle `start_sweep_leg` actually chose, so the test says "the game
+    /// bills the formula", not "the game bills 3".
+    #[test]
+    fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let unit_inv = scene
+            .unit_inv
+            .expect("h_house must resolve unit_inv.txt, or there is no threshold to bill against");
+        // `sub_5C3800`: out of combat nothing is deducted at all, so the gate has to be open for
+        // this test to be able to observe anything.
+        scene.debug_pin_combat_mode(Some(true));
+        let body = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.current_mp.is_some())
+            .expect("h_house must place at least one body this port keeps an MP balance for");
+        scene.population_placements[body].facing_degrees = 0.0;
+        scene.population_placements[body].current_mp = Some(50);
+        let before = scene.population_placements[body]
+            .current_mp
+            .expect("just set");
+
+        assert!(
+            scene.start_sweep_leg(body, 0),
+            "the sweep leg must be queued"
+        );
+        let rotation = scene
+            .active_rotation
+            .as_ref()
+            .expect("start_sweep_leg queues the activity");
+        let expected = i32::try_from(movepoints::turn_cost(
+            0.0,
+            rotation.target_facing,
+            &unit_inv,
+        ))
+        .expect("a turn price fits an i32");
+        assert!(
+            expected > 0,
+            "a 120-degree sweep leg must cost something, or this test cannot tell billing from \
+             the old free turn"
+        );
+        assert_eq!(
+            rotation.mp_reserve, expected,
+            "`sub_5BC980`'s +0x2C is the price snapshot taken at construction"
+        );
+        assert!(
+            rotation.billing_enabled,
+            "MASK_ROTATE_SWEEP carries bit 0, so a look-round leg is a billed turn"
+        );
+
+        let mut ticks = 0;
+        while scene.active_rotation.is_some() {
+            scene.advance_active_rotation(1.0 / 60.0);
+            ticks += 1;
+            assert!(ticks < 10_000, "the turn must finish, not spin forever");
+        }
+
+        let after = scene.population_placements[body]
+            .current_mp
+            .expect("the balance is not removed by a turn");
+        assert_eq!(
+            before - after,
+            expected,
+            "a completed turn must cost exactly `turn_cost` -- one point per threshold crossing \
+             plus the flush of whatever is left of the reserve (`sub_5BCB50` with a negated \
+             argument, which ADDS, so a negative argument charges)"
+        );
+    }
+
+    /// ...and the points leave DURING the swing, not all at once when it lands.
+    ///
+    /// This is the half the closed formula alone would not give: `sub_5BCBC0` bills one point per
+    /// crossing of `+0x24` precisely so a player watches the counter drop while the body turns.
+    #[test]
+    fn a_turn_bills_while_the_body_swings_not_only_when_it_lands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.debug_pin_combat_mode(Some(true));
+        let body = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.current_mp.is_some())
+            .expect("h_house must place at least one body this port keeps an MP balance for");
+        scene.population_placements[body].facing_degrees = 0.0;
+        scene.population_placements[body].current_mp = Some(50);
+        let before = scene.population_placements[body]
+            .current_mp
+            .expect("just set");
+
+        assert!(scene.start_sweep_leg(body, 0));
+        let mut billed_mid_turn = false;
+        let mut ticks = 0;
+        while scene.active_rotation.is_some() {
+            scene.advance_active_rotation(1.0 / 60.0);
+            ticks += 1;
+            assert!(ticks < 10_000, "the turn must finish, not spin forever");
+            if scene.active_rotation.is_some()
+                && scene.population_placements[body].current_mp < Some(before)
+            {
+                billed_mid_turn = true;
+            }
+        }
+        assert!(
+            billed_mid_turn,
+            "every point was taken on the landing tick -- the per-crossing deduction of \
+             `sub_5BCBC0` step 5 is not running"
+        );
+    }
+
+    /// The AIM turn is priced by the same seam as a sweep leg -- `sub_5AE170` is one function and
+    /// both `think*` callers go through it, so [`GameScene::queue_rotation`] is exercised on the
+    /// [`activity::MASK_ROTATE_AIM`] mask too rather than only on the sweep's.
+    ///
+    /// A half turn, so the price is the shipped threshold's maximum (`pi / (pi/4)` = 4 MP) and a
+    /// wrong threshold could not hide behind a coincidence.
+    #[test]
+    fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let unit_inv = scene.unit_inv.expect("h_house must resolve unit_inv.txt");
+        let body = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.current_mp.is_some())
+            .expect("h_house must place at least one body this port keeps an MP balance for");
+        scene.population_placements[body].facing_degrees = 0.0;
+
+        assert!(scene.queue_rotation(body, std::f32::consts::PI, activity::MASK_ROTATE_AIM));
+
+        let rotation = scene.active_rotation.as_ref().expect("queued");
+        assert!(rotation.billing_enabled, "MASK_ROTATE_AIM carries bit 0");
+        assert_eq!(
+            rotation.mp_reserve,
+            i32::try_from(movepoints::turn_cost(0.0, std::f32::consts::PI, &unit_inv))
+                .expect("a turn price fits an i32")
+        );
+        assert_eq!(
+            rotation.mp_reserve, 4,
+            "a 180-degree turn at the shipped 45-degree threshold is the 4 MP maximum"
+        );
+    }
+
+    /// A rotation the caller did NOT set bit `0` for is free, including its landing flush
+    /// (`+0x30` locks both halves in the original).
+    ///
+    /// No shipped caller does this today -- both port masks carry the bit -- so the field is
+    /// exercised here rather than left as an untested branch.
+    #[test]
+    fn a_rotation_without_the_billing_bit_costs_nothing_at_all() {
+        let mut rotation = billing_fixture(4, true);
+        rotation.billing_enabled = false;
+        assert_eq!(rotation.bill(std::f32::consts::PI, true), 0);
+        assert_eq!(
+            rotation.mp_reserve, 4,
+            "the reserve is not even drained when billing is off"
+        );
+    }
+
+    /// One crossing bills exactly ONE point, however far past the threshold the tick swung --
+    /// `sub_5BCBC0` step 5 is an `if`, not a loop.
+    #[test]
+    fn one_threshold_crossing_bills_exactly_one_point() {
+        let mut rotation = billing_fixture(4, true);
+        // Two thresholds' worth of swing in a single tick.
+        assert_eq!(rotation.bill(std::f32::consts::FRAC_PI_2, false), 1);
+        assert_eq!(rotation.mp_reserve, 3);
+        assert_eq!(
+            rotation.billing_mark,
+            std::f32::consts::FRAC_PI_2,
+            "the mark moves to where the body actually is, not to mark + threshold"
+        );
+    }
+
+    /// ...and the excess is not lost: the landing tick flushes the rest of the reserve, so even a
+    /// turn that completes in ONE coarse tick costs the full `turn_cost`.
+    ///
+    /// This is the exact claim the previous audit session got backwards ("a big jump loses the
+    /// excess for free"), which is why it has a test of its own.
+    #[test]
+    fn a_single_coarse_tick_still_bills_the_whole_reserve() {
+        let mut rotation = billing_fixture(4, true);
+        assert_eq!(rotation.bill(std::f32::consts::PI, true), 4);
+        assert_eq!(rotation.mp_reserve, 0);
+    }
+
+    /// A body that turns without a `unit_inv.txt` has no threshold to cross, and is billed nothing
+    /// rather than billed an invented price.
+    #[test]
+    fn a_rotation_without_a_threshold_is_free() {
+        let mut rotation = billing_fixture(4, true);
+        rotation.billing_threshold = 0.0;
+        assert_eq!(rotation.bill(std::f32::consts::PI, true), 0);
+    }
+
+    /// An [`ActiveRotation`] with nothing but its billing state filled in -- the four tests above
+    /// drive [`ActiveRotation::bill`] directly, which needs no body and no level.
+    fn billing_fixture(mp_reserve: i32, billing_enabled: bool) -> ActiveRotation {
+        ActiveRotation {
+            index: 0,
+            target_facing: std::f32::consts::PI,
+            camera_follows: false,
+            mp_reserve,
+            billing_mark: 0.0,
+            // The shipped `unit_inv.txt`'s own threshold: `turn_angle_for_1mp = 90` folded through
+            // `pi/360`, i.e. 45 degrees (`UnitInv::turn_threshold_radians`).
+            billing_threshold: std::f32::consts::FRAC_PI_4,
+            billing_enabled,
+        }
     }
 }

@@ -1,14 +1,18 @@
 //! Doors and lifts: the hex edges a usable object rewrites when it opens or shuts, and the one
 //! runtime trigger recon found for it.
 //!
-//! Recon: `docs/audit/recon-doors.md`. Three things are settled by disassembly and are what this
-//! module reproduces:
+//! Recon: `docs/audit/recon-doors.md` and `docs/audit/recon-doors-passability.md`. Four things are
+//! settled by disassembly and are what this module reproduces:
 //!
 //! * `sub_437170` (`0x437170`) is the ONLY function in the corpus that writes a hex's six stored
 //!   edge costs. It writes `0` when opening and `100` when shutting, on the hex's own edge AND on
-//!   the neighbour's return edge `(d + 3) % 6`;
+//!   the neighbour's return edge `(d + 3) % 6`; when there is no neighbour cell at all it writes
+//!   `100` on its own edge unconditionally, open path included (`0x437275`);
 //! * `sub_4370A0` (`0x4370A0`) is the per-object wrapper, and it calls `sub_437170` TWICE with
 //!   opposite flags on two registries of cells keyed by the same object name;
+//! * the entity constructor `sub_436100` (`0x436100`, tail `0x43623B`–`0x43626F`) runs that
+//!   wrapper on EVERY door the moment the level is built, so a shut door's edges come from the
+//!   constructor and not from the `.grid` — see [`Doors::seal_all`];
 //! * `sub_4368E0` (`Entity::ForceOpen`) has exactly one caller in the whole binary, and that
 //!   caller is `sub_430BD0`, the explosion's damage function. **A blast near a door blows it
 //!   open. That is the only door trigger the original was found to have.**
@@ -21,13 +25,17 @@
 //!   (`sub_426740`) or `SetOpen` (`sub_426670`); both slots have NO direct callers at all;
 //! * `usekey`/`usewisdom` — the strings are parsed by `DynObjectOldData::ReadVars` and nothing
 //!   was found that reads them back;
-//! * the SECOND cell registry (`dword_70FC4C+56`), which `sub_4370A0` drives in antiphase with
-//!   the first. Which `.grid` cells land in which registry is decided at load by `sub_532750`,
-//!   and that split is not established, so this port drives one registry — the door's own
-//!   `ManObjName` cells — and leaves the other empty;
 //! * the guard on the OPEN path of `sub_437170` (`sub_43A950(cell) == 0 && cell.room != neighbour
 //!   .room` skips the write). The port's parsed `.grid` carries no room id at all, so the guard
 //!   has nothing to test. The SHUT path has no such guard and is exact.
+//!
+//! The SECOND cell registry (`dword_70FC4C+56`), which `sub_4370A0` drives in antiphase with the
+//! first, used to be on that list and no longer is: `sub_532750` sorts a property block into the
+//! first registry on `prop+16 != 0 && prop+32 == 0` and into the second on `prop+16 != 0 &&
+//! prop+32 != 0`, and `prop+32` — the `DynamicManeuverability` written after `ManObjName`, i.e.
+//! [`super::grid::HexProperty::maneuver_dynamic_maneuverability`] — is zero in every property
+//! block of all 31 shipped grids (`tests/logic_grid.rs`). **Proved by data:** the second registry
+//! is empty on shipped content, so driving only the first is exact rather than simplified.
 
 use super::grid::{Grid, EDGES};
 use super::hex;
@@ -45,16 +53,50 @@ pub const SHUT_COST: i32 = 100;
 pub const LIMITS: &[&str] = &[
     "player-initiated open/close: no caller of DoorProperty::Toggle/SetOpen exists in the corpus",
     "usekey / usewisdom: parsed, never read back",
-    "the second cell registry (dword_70FC4C+56) driven in antiphase by sub_4370A0",
     "the open-path room-id guard in sub_437170 (the parsed .grid has no room id)",
     "the per-object 'a blast may not break this' bit (+401, from object data byte +24 & 0x80)",
 ];
 
-/// The cells each named object governs — the port's stand-in for the registry `sub_532750` builds
-/// at load, keyed the way `sub_4370A0` looks it up (by the owner's name).
+/// The cells each PASSAGE-BLOCKING OBJECT governs — the port's stand-in for the registry
+/// `dword_70FC4C+44` that `sub_532750` (`0x532750`) builds at load, keyed the way `sub_4370A0`
+/// looks it up (by the owner's name).
 ///
 /// Built from `ManObjName`, which the `.grid` parser already lower-cases exactly as `sub_532750`
 /// does, so the lookup is case-insensitive by construction.
+///
+/// **This is not a registry of doors, whatever the type is called.** The original admits a
+/// property block only on `prop+16 != 0 && prop+32 == 0`: the first `DynamicManeuverability` (the
+/// one between `HeightObjName` and `ManObjName`, which this port calls
+/// [`HexProperty::height_dynamic_maneuverability`] after its file position) set, and the second
+/// (`maneuver_dynamic_maneuverability`) clear. What that flag actually marks is "the passability of
+/// these hexes is dynamic", and the level editors put it on every piece of destructible furniture
+/// as well: `h_house`'s 69 entries include `trash01`–`03`, `garbagecont_01`/`02`,
+/// `cartonbox_01`–`10`, `barrel2`/`4`/`05`…, `sofa02`–`04`, `bookcase*`, `chest01`/`02`,
+/// `armchair*` and `chairsimple*` alongside `door4`, `door2` and `door05`. Recon §8 of
+/// `recon-doors-passability.md` explains why they behave alike: an object gets `DoorProperty`
+/// exactly when its name is in THIS registry, so as far as the engine is concerned a barrel is a
+/// door — it seals its hexes at build time and a blast frees them.
+///
+/// The field naming is a trap in both directions: the flag is the "height" one, and
+/// `maneuver_dynamic_maneuverability` is the one that is zero everywhere. **Proved by data**
+/// (all 31 shipped grids, 6256 property blocks): the FIRST `DynamicManeuverability` reads `1` on
+/// 1944 blocks and `0` on 4312; the SECOND is `0` on all 6256, so `prop+32 == 0` never actually
+/// rejects anything and the live condition is the first field alone. The second clause is kept
+/// because it is what `sub_532750` tests, not because shipped data needs it.
+///
+/// Without the flag test the registry also swallows LIFTS, whose blocks carry a `ManObjName` too
+/// (`ManObjName:Lift`, `lift1`, `Police_Lift`, `radarlift`) — six shipped maps have one, and
+/// `DynHeight`, the lift flag, is set on exactly 6 blocks corpus-wide — plus every named-but-static
+/// piece of scenery. **Proved by data:** the unfiltered rule takes 2161 names over 34033 hexes
+/// corpus-wide, the original's rule 1797 names over 7251, and the four lift names above are among
+/// the 361 names it drops entirely.
+///
+/// The same name routinely appears on BOTH kinds of block — 788 of them corpus-wide — and that is
+/// not a contradiction: the flagged hexes are the gap the object opens, the unflagged ones are its
+/// static footprint, which stays a wall whatever the object does. `h_house`'s `Door4` is one of
+/// them (block 1 flagged, blocks 44 and 45 not).
+///
+/// [`HexProperty::height_dynamic_maneuverability`]: super::grid::HexProperty::height_dynamic_maneuverability
 #[derive(Debug, Clone, Default)]
 pub struct DoorCells {
     cells: BTreeMap<String, Vec<(usize, usize)>>,
@@ -69,6 +111,10 @@ impl DoorCells {
                 let Some(name) = grid
                     .hex(x, y)
                     .and_then(|hex| grid.property_of(hex))
+                    .filter(|property| {
+                        property.height_dynamic_maneuverability != 0
+                            && property.maneuver_dynamic_maneuverability == 0
+                    })
                     .map(|property| property.maneuver_object_name.as_str())
                     .filter(|name| !name.is_empty())
                 else {
@@ -111,27 +157,31 @@ impl DoorCells {
 /// *(thisCellEdge) = v19;
 /// ```
 ///
-/// Both ends are written, which is why a door does not become a one-way wall. A neighbour off the
-/// grid simply has no return edge to write; the original walks the same neighbour tables
-/// (`dword_703FB0`) this port's [`hex::neighbour`] holds.
+/// Both ends are written, which is why a door does not become a one-way wall. The original walks
+/// the same neighbour tables (`dword_703FB0`) this port's [`hex::neighbour`] holds.
+///
+/// **When the neighbour cell does not exist, the original writes `100` on its own edge
+/// unconditionally** — the `else` arm at `0x437275` is a bare `mov dword ptr [edi + esi], 0x64`,
+/// outside the `cmovne` that picks `0` for the open path. Proved by disassembly. So an edge of a
+/// door hex that points off the grid stays a wall even while the door is open; an earlier version
+/// of this function skipped such an edge on the shut path and opened it on the open path.
 ///
 /// The OPEN path of the original additionally skips edges that cross a room boundary; see the
 /// module doc for why that guard cannot be reproduced from the parsed `.grid`.
 pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
     let cost = if open { OPEN_COST } else { SHUT_COST };
     for &(x, y) in cells {
+        let Some(index) = grid.index(x, y) else {
+            continue;
+        };
         for dir in 0..EDGES {
-            if let Some(index) = grid
-                .index(x, y)
-                .filter(|_| grid.hex(x, y).is_some())
-                .and_then(|_| grid.index(x, y))
-            {
-                if let Some((nx, ny)) = hex::neighbour(x, y, dir) {
-                    if let Some(neighbour) = grid.index(nx, ny) {
-                        grid.hexes[neighbour].costs[hex::opposite(dir)] = cost;
-                    }
+            let neighbour = hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny));
+            match neighbour {
+                Some(neighbour) => {
+                    grid.hexes[neighbour].costs[hex::opposite(dir)] = cost;
+                    grid.hexes[index].costs[dir] = cost;
                 }
-                grid.hexes[index].costs[dir] = cost;
+                None => grid.hexes[index].costs[dir] = SHUT_COST,
             }
         }
     }
@@ -152,10 +202,24 @@ pub struct Door {
 
 /// Every door of one level, plus the cells each of them governs.
 ///
-/// The constructor `sub_436100` seals a newly built owner: registry `+44` gets `closed`, registry
-/// `+56` gets `open`. This port drives only the first, so every door starts SHUT — which is also
-/// what the shipped grids already spell, since the door cells' authored edge costs are the closed
-/// ones.
+/// **The name is narrower than the contents: this is every object that blocks its hexes** — the
+/// registry admits barrels, crates, bins and furniture on exactly the same flag it admits doors on,
+/// and the engine treats them alike (see [`DoorCells`]). Read `Doors` as "the level's
+/// passage-blocking objects" everywhere below; the type keeps its name only because renaming it
+/// would touch files this change is not allowed to.
+///
+/// The constructor `sub_436100` (`0x436100`) seals a newly built owner: registry `+44` gets
+/// `closed`, registry `+56` gets `open`. This port drives only the first (the second is empty on
+/// shipped data — module doc), so every door starts SHUT.
+///
+/// **The shipped grids do NOT already spell that.** An earlier version of this comment claimed the
+/// door cells' authored edge costs were the closed ones; measurement says the opposite — 6398 of
+/// the corpus's 7251 blocked hexes are fully passable in all six directions as the file writes
+/// them. The `.grid` is not the final word: the level loader reads it verbatim, and only then does
+/// each entity's constructor overwrite its own cells. That post-load pass is [`Doors::seal_all`],
+/// and its absence is what let the special forces walk through a shut door in the `r4` live run —
+/// and, on the same evidence, what let a drone park itself under a garbage bin. "The data says
+/// those cells are passable" was true of the FILE and false of the game.
 #[derive(Debug, Clone, Default)]
 pub struct Doors {
     cells: DoorCells,
@@ -180,6 +244,38 @@ impl Doors {
             })
             .collect();
         Doors { cells, doors }
+    }
+
+    /// Shuts every door's own cells right after the level is built — the tail of the entity
+    /// constructor `sub_436100` (`0x436100`, `0x43623B`–`0x43626F`), which looks its cells up in
+    /// registry `dword_70FC4C+44` (`sub_429C70`, `0x429C70`) and hands them to `sub_437170`
+    /// (`0x437170`) with the flag `0`, i.e. SHUT.
+    ///
+    /// Proved by disassembly: `push 0; lea ebx, [edi+8]; push ebx; lea ecx, [esi+0x2c];
+    /// call 0x429c70; push eax; push esi; call 0x437170`. The write is unconditional — the shut
+    /// path of `sub_437170` carries none of the open path's guards.
+    ///
+    /// This runs AFTER the `.grid`'s costs have been loaded and after
+    /// [`super::hex::seal_solid_hexes`], and it overwrites both, which is the whole point: the
+    /// file's edge costs for a door hex are not final (see this type's doc for the 6398-of-7251
+    /// measurement). Ordering is load → seal → `seal_all` → any `PassField::compute`, so the very
+    /// first path anybody plots already sees the doors shut.
+    ///
+    /// Doors already flagged open are skipped, so a stray second call cannot re-shut what a blast
+    /// has blown open. At load nothing is open yet, so at the only call site this is every door.
+    ///
+    /// **Every registered object, not only the ones named like doors.** The original runs this
+    /// constructor for each placement whose name is in registry `+44`, and that registry is full of
+    /// bins, crates and furniture (see [`DoorCells`]). Narrowing this to names containing "door"
+    /// would reproduce the old bug mirrored: 223 hexes get sealed on `h_house`, only one of which
+    /// is `door4`'s.
+    pub fn seal_all(&self, grid: &mut Grid) {
+        for (name, door) in &self.doors {
+            if door.open {
+                continue;
+            }
+            write_edges(grid, self.cells.cells(name), false);
+        }
     }
 
     #[must_use]
@@ -253,9 +349,55 @@ mod tests {
             hexes,
             properties: vec![HexProperty {
                 maneuver_object_name: "door4".to_owned(),
-                maneuver_dynamic_maneuverability: 1,
+                // The DOOR flag is the `DynamicManeuverability` that precedes `ManObjName`, which
+                // the reader names after its file position; the one that follows it is `0` on all
+                // 31 shipped grids. See `DoorCells`'s doc.
+                height_dynamic_maneuverability: 1,
                 ..HexProperty::default()
             }],
+        }
+    }
+
+    /// A 5x3 grid, everything open, with a DOOR at `(1, 1)` and a LIFT at `(3, 1)` — two hexes far
+    /// enough apart that neither is the other's neighbour. Both name an object in `ManObjName`;
+    /// only the door carries the maneuverability flag, exactly as the shipped grids write them
+    /// (`prison`: `DynHeight:1 / HeightObjName:Lift / DynamicManeuverability:0 / ManObjName:Lift`).
+    fn grid_with_a_door_and_a_lift() -> Grid {
+        // Hexes are stored X-MAJOR (`Grid::index` is `x * height + y`), so build them in that
+        // order rather than row by row.
+        let mut hexes = Vec::new();
+        for x in 0..5usize {
+            for y in 0..3usize {
+                hexes.push(Hex {
+                    center: [x as f32, y as f32, 0.0],
+                    costs: [OPEN_COST; EDGES],
+                    property: match (x, y) {
+                        (1, 1) => Some(0),
+                        (3, 1) => Some(1),
+                        _ => None,
+                    },
+                });
+            }
+        }
+        Grid {
+            level: "test".to_owned(),
+            width: 5,
+            height: 3,
+            hex_size: 1.0,
+            hexes,
+            properties: vec![
+                HexProperty {
+                    maneuver_object_name: "door4".to_owned(),
+                    height_dynamic_maneuverability: 1,
+                    ..HexProperty::default()
+                },
+                HexProperty {
+                    dynamic_height: true,
+                    height_object_name: "lift".to_owned(),
+                    maneuver_object_name: "lift".to_owned(),
+                    ..HexProperty::default()
+                },
+            ],
         }
     }
 
@@ -311,13 +453,96 @@ mod tests {
     }
 
     #[test]
-    fn an_edge_off_the_grid_is_simply_not_written() {
-        // Corner hex: three of its six neighbours are outside. The write must not panic and must
-        // still open the corner's own six edges.
+    fn an_edge_with_no_neighbour_stays_shut_even_when_opening() {
+        // Corner hex: four of its six neighbours are outside the grid (`hex::neighbour` answers
+        // `None` for the three negative offsets, and `Grid::index` rejects the one past the rim).
+        // `0x437275` writes 100 on those edges unconditionally, so OPENING this hex leaves them
+        // walls. The write must also not panic.
         let mut grid = walled_grid();
         write_edges(&mut grid, &[(0, 0)], true);
         let corner = grid.index(0, 0).unwrap();
-        assert_eq!(grid.hexes[corner].costs, [OPEN_COST; EDGES]);
+        let opened = grid.hexes[corner]
+            .costs
+            .iter()
+            .filter(|&&cost| cost == OPEN_COST)
+            .count();
+        assert_eq!(opened, 2, "only the two edges with a real neighbour open");
+        for dir in 0..EDGES {
+            let neighbour = hex::neighbour(0, 0, dir).and_then(|(nx, ny)| grid.index(nx, ny));
+            let expected = if neighbour.is_some() {
+                OPEN_COST
+            } else {
+                SHUT_COST
+            };
+            assert_eq!(
+                grid.hexes[corner].costs[dir], expected,
+                "corner edge {dir}, neighbour {neighbour:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lift_is_not_a_door_even_though_it_names_an_object() {
+        // The bug this filter fixes: `ManObjName` alone let lifts into the door registry, so a
+        // blast beside one flung it open like a door. Six shipped maps carry a named lift
+        // (`crossroad`, `Freezone`, `h_house`, `prison`, `spaceport`, `spaceport_temp`).
+        let grid = grid_with_a_door_and_a_lift();
+        let cells = DoorCells::from_grid(&grid);
+        let names: Vec<&str> = cells.names().collect();
+        assert_eq!(names, ["door4"], "the lift must not be in the registry");
+        assert_eq!(cells.cells("door4"), [(1, 1)]);
+        assert!(cells.cells("lift").is_empty());
+        // ...and the lift's hex really does name an object, so the test is not vacuous.
+        let lift = grid
+            .hex(3, 1)
+            .and_then(|hex| grid.property_of(hex))
+            .unwrap();
+        assert_eq!(lift.maneuver_object_name, "lift");
+        assert_eq!(lift.height_dynamic_maneuverability, 0);
+    }
+
+    #[test]
+    fn sealing_shuts_the_doors_and_leaves_everything_else_alone() {
+        // `sub_436100`'s tail: a grid whose door hex is fully passable as authored stops being
+        // passable the moment the level is built. The lift hex, one of the two named objects on
+        // this grid, must come out untouched.
+        use super::super::hex::edge_passable;
+        let mut grid = grid_with_a_door_and_a_lift();
+        let doors = Doors::from_grid(&grid);
+        assert_eq!(doors.len(), 1);
+
+        let door = grid.index(1, 1).unwrap();
+        let lift = grid.index(3, 1).unwrap();
+        assert!(
+            (0..EDGES).all(|dir| edge_passable(&grid.hexes[door], dir)),
+            "the authored grid lets everybody walk straight through the door"
+        );
+
+        doors.seal_all(&mut grid);
+
+        assert_eq!(grid.hexes[door].costs, [SHUT_COST; EDGES]);
+        assert!(
+            (0..EDGES).all(|dir| !edge_passable(&grid.hexes[door], dir)),
+            "after sealing the door hex is a wall in all six directions"
+        );
+        // Both ends, as always: nobody can step INTO the door hex either.
+        for dir in 0..EDGES {
+            let (nx, ny) = hex::neighbour(1, 1, dir).unwrap();
+            let neighbour = grid.index(nx, ny).unwrap();
+            assert!(!edge_passable(&grid.hexes[neighbour], hex::opposite(dir)));
+        }
+        assert_eq!(
+            grid.hexes[lift].costs, [OPEN_COST; EDGES],
+            "the lift hex is not a door and must not be sealed"
+        );
+
+        // A blast still opens it afterwards -- sealing is a load-time pass, not an invariant.
+        let mut doors = doors;
+        assert!(doors.force_open("door4", &mut grid));
+        assert_eq!(grid.hexes[door].costs, [OPEN_COST; EDGES]);
+        // ...and a second seal cannot re-shut what the blast opened.
+        doors.seal_all(&mut grid);
+        assert_eq!(grid.hexes[door].costs, [OPEN_COST; EDGES]);
     }
 
     #[test]
@@ -345,8 +570,9 @@ mod tests {
         assert!(!doors.force_open("no such object", &mut grid));
     }
 
-    /// A shipped grid, not a fixture: `h_house` really does name doors on its hexes, and opening
-    /// one really does change what the pathfinder sees.
+    /// A shipped grid, not a fixture: `h_house` really does name doors on its hexes, the file
+    /// really does leave them wide open, [`Doors::seal_all`] really does shut them, and a blast
+    /// really does open them again.
     #[test]
     fn the_shipped_grid_names_doors_on_real_hexes() {
         let base = std::path::PathBuf::from(
@@ -360,31 +586,43 @@ mod tests {
         let mut grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
         let mut doors = Doors::from_grid(&grid);
         assert!(doors.len() >= 2, "h_house names more than one door");
-        // `edoor` is placed twice in `h_house` (see `logic::objects`), so both placements' hexes
+        // `door4` is placed twice in `h_house` (see `logic::objects`), so both placements' hexes
         // land under one key -- the original's registry is keyed by name too, and shares them.
         let named: Vec<&str> = doors.cells().names().collect();
-        assert!(named.contains(&"edoor"), "names: {named:?}");
-        let cells = doors.cells().cells("edoor").to_vec();
+        assert!(named.contains(&"door4"), "names: {named:?}");
+        // ...and the same name ALSO appears on unflagged blocks (h_house blocks 44 and 45 carry
+        // `ManObjName:Door4` with `DynamicManeuverability:0`), which are the door's static
+        // footprint and stay out of the registry. 788 corpus-wide names are split like that; 361
+        // more — `edoor` here, every lift everywhere — have no flagged block at all and are not
+        // doors despite the name. See `DoorCells`.
+        assert!(
+            !named.contains(&"edoor"),
+            "edoor's blocks are all unflagged: {named:?}"
+        );
+        let cells = doors.cells().cells("door4").to_vec();
         assert!(!cells.is_empty());
-        // Before: at least one of those hexes is walled on at least one edge (that is what a door
-        // hex is). After: none of them is.
-        let blocked_before = cells
-            .iter()
-            .filter(|&&(x, y)| {
-                grid.hex(x, y)
-                    .is_some_and(|hex| hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD))
-            })
-            .count();
-        assert!(blocked_before > 0, "a shut door blocks something");
-        assert!(doors.force_open("edoor", &mut grid));
-        let blocked_after = cells
-            .iter()
-            .filter(|&&(x, y)| {
-                grid.hex(x, y)
-                    .is_some_and(|hex| hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD))
-            })
-            .count();
-        assert_eq!(blocked_after, 0, "a forced door blocks nothing");
-        assert_ne!(blocked_before, blocked_after);
+        let blocked = |grid: &Grid, cells: &[(usize, usize)]| {
+            cells
+                .iter()
+                .filter(|&&(x, y)| {
+                    grid.hex(x, y).is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                })
+                .count()
+        };
+        // As authored: not one of `Door4`'s hexes blocks anything. This is the whole defect —
+        // a port that stops at the file walks its squad straight through a shut door.
+        assert_eq!(blocked(&grid, &cells), 0, "the file leaves the door open");
+        // The post-load pass the original runs from the entity constructor.
+        doors.seal_all(&mut grid);
+        assert_eq!(
+            blocked(&grid, &cells),
+            cells.len(),
+            "after sealing every one of the door's hexes is a wall"
+        );
+        // ...and a blast still takes it back down.
+        assert!(doors.force_open("door4", &mut grid));
+        assert_eq!(blocked(&grid, &cells), 0, "a forced door blocks nothing");
     }
 }

@@ -3410,3 +3410,49 @@ corpus has — `sub_430BD0` (explosion damage) → `sub_4368E0` (`Entity::ForceO
 
 The previous entry above ("A door never closes") stands and is now sharper: nothing closes a door
 because **nothing in the corpus closes a door at runtime** — the only trigger found opens it.
+
+## Turning on the spot is billed (P0-8, 2026-08-08) — what is reproduced and what is not
+
+Recon: `docs/audit/recon-rotate-billing.md`. Port: `logic::movepoints::turn_cost` (`sub_527830`),
+`level::scene::ActiveRotation` + `::bill`, `GameScene::queue_rotation` /
+`::advance_active_rotation`.
+
+Until this change **a turn on the spot cost a body nothing.** `turn_cost` was written, tested and
+never called from the game — the exact "written, proven, never wired" defect
+`docs/06-spec-driven-porting.md` exists for. An AI body could swing round all turn for free and
+still have its full budget to walk with.
+
+**Implemented, settled by disassembly:** the price (`sub_527830`, all four float constants read as
+bytes out of the image), its snapshot into the activity's reserve at construction (`sub_5AE170` →
+`sub_5ADFC0` → `sub_5BC980+0x2C`), the per-crossing deduction of exactly one point
+(`sub_5BCBC0` step 5 → `UpdateMPDrv` `sub_5BF9F0` → `sub_518DF0`), and the flush of the unspent
+remainder when the turn lands (`sub_5BCB50` called with a NEGATED argument on a function that
+ADDS — a charge, not the refund an earlier session read it as). The deduction goes through the
+port's single seam `movepoints::spend_mp`, so the clamp at zero and the `sub_5C3800` out-of-combat
+gate are the same ones a walk and a stance change already use.
+
+**Deliberately absent / knowingly different:**
+
+- **the CANCEL path does not flush.** `sub_5BCDA0` bills the leftover reserve when a rotation is
+  destroyed without reaching its angle; this port drops `GameScene::active_rotation` outright when
+  the body leaves the level, and simply overwrites the slot if something queues another rotation
+  mid-swing. Both cases lose the remainder, so an interrupted turn is CHEAPER here than in the
+  original. Not fixed because the port has no activity-destruction hook to hang it on; the recon
+  itself records that a third destruction path (end of turn?) was neither found nor looked for;
+- **no shortest-arc fold in the tick.** `ActiveRotation::bill` compares `|heading - mark|` raw,
+  which is what the disassembly does — but this port's facings are normalised to `[0, 2pi)`, so a
+  turn crossing the seam reads one huge delta and bills a point EARLY. The total is unaffected (the
+  reserve caps the per-crossing half and the landing flush makes up any shortfall), and folding
+  would be an invention, so it is left alone and recorded here;
+- **the 10-degree visual mark is not ported.** `+0x20`/`+0x28` and slot 2 of the `Drv` chain drive a
+  cosmetic update every 10 degrees of swing. This port has no `Drv` chain and re-renders the body
+  from its live facing every frame anyway, so the mark has nothing to trigger;
+- **"refuse to start with 0 MP" is not a second gate.** `sub_5BCBC0`'s first tick raises interrupt
+  code `7` ("закончились мувпоинты") and refuses to turn when the body has no points at all. In
+  this port that decision already happens one level up and earlier: `GameScene::sense` sets
+  `can_act = current_mp > 0`, and `ai_turn::inputs_from` turns a `false` there into
+  `Interrupt::OutOfMovePoints` — the same code `7` — before any `think*` ever reaches
+  `turn_toward`/`sweep_turn`. A duplicate check inside the rotation would be unreachable code, so
+  it was not added;
+- **the `owner_flags & 0x100000` early-out** is still unreproduced, as it already is for every other
+  MP deduction (`spend_mp`'s own doc).

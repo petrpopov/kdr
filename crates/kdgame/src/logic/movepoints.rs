@@ -616,16 +616,45 @@ pub fn route_cost(
     cost
 }
 
-/// This crate's own reproduction of the task brief's turn-cost facts (no single disassembled
-/// `sub_*` address was given for this one): the movement-point cost of turning to face
-/// `to_angle` from `from_angle` (radians), using [`UnitInv::turn_threshold_radians`] as the
-/// per-MP increment.
+/// `sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`
+/// (radians), using [`UnitInv::turn_threshold_radians`] as the per-MP increment.
 ///
 /// ```text
 /// delta = fmod(|from_angle - to_angle|, 2*pi)
 /// if delta > pi: delta = 2*pi - delta            // shorter side of the circle
 /// cost = ceil(delta / turn_threshold_radians)
 /// ```
+///
+/// # PROVED BY DISASSEMBLER (2026-08-08, `docs/audit/recon-rotate-billing.md` §1)
+///
+/// Until that recon this doc said "no single disassembled `sub_*` address was given for this one"
+/// and the function was believed to be a reproduction of the task brief rather than of a specific
+/// original. It is the second: `sub_527830` (`0x527830..0x5278C4`, disassembled in full) is this
+/// formula instruction for instruction, and it is the ONLY producer of a rotation's price —
+/// `sub_5AE170` ("turn to this angle") calls it and hands the answer straight to `sub_5ADFC0`,
+/// which snapshots it into `RotateActivity+0x2C`
+/// (`crate::level::scene::GameScene::advance_active_rotation`'s own doc for what the activity then
+/// does with it).
+///
+/// ```text
+/// 0x00527840  call 0x5466c0                 ; the body's CURRENT heading, returned in st0
+/// 0x0052784d  subss xmm0, [ebp + 0xc]       ; cur - target
+/// 0x00527852  andps xmm0, [0x682c10]        ; fabs   (mask ffffff7f x4)
+/// 0x0052785b  call 0x63fd54                 ; fmod(|d|, [0x6849f8] = 6.2831854820251465, double)
+/// 0x0052787c  comiss xmm1, [0x684a00]       ; > pi ?          ([0x684a00] = 3.1415927f)
+/// 0x00527885  movss  xmm0, [0x684a04]       ;   d = 2pi - d   ([0x684a04] = 6.2831855f)
+/// 0x00527894  divss  xmm1, [0x703f64]       ; / threshold     ([0x703f64] = 1.5707962f)
+/// 0x005278a7  call [0x6812b8]               ; ceil
+/// 0x005278bc  cvttss2si eax, xmm0           ; (int)
+/// ```
+///
+/// All four constants were read as BYTES out of the image, not out of Hex-Rays (which has lied
+/// about float constants in this project twice). `0x703F64` is the built-in default `pi/2`; the
+/// shipped `unit_inv.txt` overwrites it with [`UnitInv::turn_threshold_radians`]'s `pi/4`.
+///
+/// One knowing divergence: this returns `u32` where the original does `cvttss2si` into a signed
+/// `int`. `ceil` of a non-negative value is non-negative, so the two agree on every input this
+/// formula can produce.
 ///
 /// At the shipped `turn_angle_for_1mp = 90.0` (threshold = `pi/4`, 45°), a maximal single-call turn
 /// (`delta == pi`, 180°) costs exactly `4` MP — matching the task brief's own "Максимум на разворот
