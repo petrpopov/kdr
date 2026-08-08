@@ -2824,7 +2824,11 @@ original's own behaviour rather than building on top.
   renumber every index this scene uses as a body id. What M7.6 does instead is refuse a corpse
   every ACTION (selection, firing either way, move points, movement, hex occupancy).
 
-## M10 (cell occupancy, body footprints) — what is now recovered, and what is left
+## M7.10 (cell occupancy, body footprints) — what is now recovered, and what is left
+
+⚠️ Numbering: this is the tenth STAGE of roadmap milestone **M7** (AI, factions, panic), not
+roadmap `M10` (which is Save/Load and has not been started). HANDOFF.md's own numbering block has
+the mapping for the "M8"/"M9"/"M10" labels older commit messages use.
 
 **Recovered and implemented** (recon notes `0x55D210`, `0x55AC80`, `0x55D3B0`, `0x532750`):
 
