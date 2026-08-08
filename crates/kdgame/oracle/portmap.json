@@ -1,6 +1,8 @@
 {
   "binary": "kdgame.exe",
   "milestone": "1-boot-menu + 2-static-level-renderer",
+  "superseded_by": "portmap.generated.json",
+  "superseded_note": "This file is hand-written and stopped growing at M2: 12 entries against a 70 kLOC port. The 2026-08-08 audit measured the cost -- five logic/ modules, oracle-proven and unit-tested, that the game never calls, with no place where 'not wired' would have been visible. The live ledger is now GENERATED from the address citations in the port's own doc comments: `python3 tools/portmap_gen.py` -> portmap.generated.json, one entry per citation, with `verified` (gold/test/none) and `wired`. This file is kept as the historical M1-M2 record and is not maintained. Method: docs/06-spec-driven-porting.md. Gate: python3 tools/check_wiring.py.",
   "note": "The executable has no export gate; recon targets map to Rust symbols and behavioural verification. M2 progress callbacks are grounded in oracle/map/LevelLoad.json.",
   "entries": [
     {

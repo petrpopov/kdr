@@ -48,11 +48,46 @@
 //! not model, `electric` (4) to two more. [`DamageOutcome`] says so explicitly instead of quietly
 //! routing them into health, which would invent damage the original never deals there.
 //!
-//! The zone-to-column mapping is by NAME, not by the original's numbering. `sub_537790` switches a
-//! zone code onto four armour fields (`+0x74`, `+0x6C`, `+0x78`, `+0x70`) and `armors.txt` has
-//! exactly four zone columns, but which code selects which column was never recovered -- so this
-//! module names its zones after the columns and leaves the numeric correspondence to whoever wires
-//! the original's own zone codes. Self-consistent as long as the caller picks the zone by meaning.
+//! # Which armour column a zone reads -- settled, in `hit_zone.rs`
+//!
+//! `sub_537790` switches a zone code onto four armour fields (`+0x74`, `+0x6C`, `+0x78`, `+0x70`)
+//! and `armors.txt` has exactly four zone columns. This module still names its zones after the
+//! columns rather than after the numbers, but the numbering is no longer unrecovered:
+//! [`super::hit_zone`] carries it (`1` head, `2` body, `3` hands, `4` legs) together with the two
+//! independent chains that agree on it -- the zone roll `sub_584AF0` hands out its codes in the
+//! order `1, 3, 4, 2` as the roll rises [disassembled, `0x584AF0..0x584B53`], and the `armors.txt`
+//! loader `sub_53E580` fills the record's fields in file order `body -> legs -> hands -> head`,
+//! i.e. `+108, +112, +120, +116`, matching the shipped header. [`super::hit_zone::zone_code`] is
+//! that correspondence; nothing here needs to restate it.
+//!
+//! # Armour protects against ONE damage type and no other
+//!
+//! Before `sub_537790` looks at the zone at all it compares the armour row's own `type` column
+//! against the type of the damage slot it is scaling, and returns `0.0` when they differ
+//! [disassembled, `0x537793` `mov ecx,[ecx+0x10]` / `0x537796` `mov eax,[ecx+0x68]` / `0x537799`
+//! `cmp eax,[ebp+8]` / `0x53779C` `je` / `0x53779E` `fldz` / `ret 0xC`].
+//!
+//! That `0.0` does NOT annul the hit. `sub_584750` starts a running factor at `1.0` [disassembled,
+//! `0x584802` `movss xmm0,[0x68210C]`, and `0x68210C` reads `00 00 80 3F` = `1.0f`; stored to the
+//! factor slot at `0x584812`] and overwrites it only when the returned value is non-zero
+//! [disassembled, `0x58485B` `ucomiss xmm0,[0x682C0C]` -- `0x682C0C` reads `00 00 00 00` = `0.0f`
+//! -- then `lahf` / `test ah,0x44` / `0x584866` `jnp` PAST the store; the second armour slot
+//! repeats the same guard at `0x5848C7` and multiplies instead of assigning]. So a suit of the
+//! wrong flavour leaves the slot at **full** damage: the shot lands as if on a bare body.
+//!
+//! The guard tests the RETURNED PRODUCT, not the type comparison, so an armour row whose zone
+//! column (or `rear_amplify`) is literally `0.0` is skipped the same way and also lets the whole
+//! hit through. No shipped row can reach it -- the smallest number in those five columns is `0.2`
+//! [measured: `iconv -f cp1251 armors.txt | awk -F'\t' 'NR>1&&NF>10{print $8,$9,$10,$11,$12}' |
+//! tr ' ' '\n' | sort -n | head -3` prints `0.2 0.2 0.2`] -- but a data overlay could, and
+//! [`amount_after_armour_and_range`] reproduces it rather than special-casing the type check.
+//!
+//! How much this matters is data, not theory: the shipped `armors.txt` has 13 rows, 9 spelling
+//! `type=strike` and 4 spelling `energy`, and NOT ONE spelling `shock`, `electric`, `explosive` or
+//! `flame` [measured: `iconv -f cp1251 -t utf-8 armors.txt | awk -F'\t' 'NR>1&&NF>3{print $4}' |
+//! sort | uniq -c` prints `4 energy`, `9 strike`]. Every point of those four flavours therefore
+//! passes through every suit in the game unreduced, and an `energy` suit does nothing whatever
+//! against bullets.
 //!
 //! # What `explosion_damage_base` really is: the threshold that tears a body apart
 //!
@@ -85,8 +120,8 @@
 use super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
 use super::unit_inv::UnitInv;
 
-/// Where a shot landed. Named after `armors.txt`'s own four columns rather than the original's
-/// numeric zone codes -- see the module doc's last paragraph for why the numbering is not claimed.
+/// Where a shot landed. Named after `armors.txt`'s own four columns; the original's numeric zone
+/// codes are [`super::hit_zone::zone_code`] (`1` head, `2` body, `3` hands, `4` legs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitZone {
     Body,
@@ -109,10 +144,37 @@ impl HitZone {
     }
 }
 
-/// Step 1: armour. `zone multiplier * rear_amplify when from behind` -- `sub_537790`'s own switch
-/// plus its conditional `+0x84` multiply.
+/// The number `sub_537790`'s `cmp` actually compares -- the code each side was LOADED as, not the
+/// spelling.
+///
+/// `armors.txt`'s `type` cell goes through `sub_52FB70`, whose fallthrough for a spelling its own
+/// seven-way ladder does not list is `0`, the same number it returns for `none` [decompiler,
+/// `sub_52FB70`: the tail reads `return sub_4048D0(a1, "explosive") ? 5 : 0`, and the `"none"` arm
+/// returns the `compare` result, which is `0` on a match; string compares are outside the
+/// "Hex-Rays lies about floats" risk class, so this one is not re-disassembled]. A damage slot's
+/// own type is clamped to `0` the same way by its loader. So an unlisted spelling on EITHER side
+/// reads as `none`, and [`DamageType::Unknown`] compares equal to [`DamageType::None`]
+/// [inference, from those two loaders].
+fn type_code(damage_type: DamageType) -> i32 {
+    damage_type.code().unwrap_or(0)
+}
+
+/// Step 1: armour -- `sub_537790`. The type gate first, then the zone column, then `rear_amplify`.
+///
+/// Returns exactly `0.0` when the armour row's `type` column is not this slot's damage type
+/// [disassembled, `0x537799` `cmp eax,[ebp+8]` / `0x53779C` `je` / `0x53779E` `fldz` / `ret 0xC`].
+/// That zero means "this armour takes no part", NOT "no damage gets through": see the module doc,
+/// and [`amount_after_armour_and_range`] for what the original's caller does with it.
 #[must_use]
-pub fn armour_multiplier(armor: &ArmorInfo, zone: HitZone, from_rear: bool) -> f32 {
+pub fn armour_multiplier(
+    armor: &ArmorInfo,
+    zone: HitZone,
+    from_rear: bool,
+    damage_type: DamageType,
+) -> f32 {
+    if type_code(DamageType::parse(&armor.armor_type)) != type_code(damage_type) {
+        return 0.0;
+    }
     let zoned = zone.multiplier(armor);
     if from_rear {
         zoned * armor.rear_amplify
@@ -140,9 +202,13 @@ pub fn after_falloff(amount: f32, distance: f32, coefficient: f32) -> f32 {
 pub const AMOUNT_CEILING: f32 = 1e10;
 
 /// Steps 1-3 together, in the original's order, ending at its `[0, 1e10]` clamp.
+///
+/// `damage_type` is this slot's own type, because armour that is not for it does not apply at all
+/// (module doc). A slot the armour does not cover is scaled by `1.0`, not by `0.0`.
 #[must_use]
 pub fn amount_after_armour_and_range(
     base_damage: f32,
+    damage_type: DamageType,
     armor: Option<&ArmorInfo>,
     zone: HitZone,
     from_rear: bool,
@@ -150,9 +216,24 @@ pub fn amount_after_armour_and_range(
     falloff_coefficient: f32,
 ) -> f32 {
     let armoured = match armor {
-        Some(armor) => base_damage * armour_multiplier(armor, zone, from_rear),
-        // An unarmoured body is the multiplier's identity, not a special case in the original
-        // either -- it simply has no armour row to read.
+        Some(armor) => {
+            let factor = armour_multiplier(armor, zone, from_rear, damage_type);
+            // `sub_584750`'s own guard, on the RETURNED VALUE rather than on the type comparison:
+            // its running factor starts at `1.0` and a zero return never overwrites it
+            // [disassembled, `0x58485B` `ucomiss` against the `0.0f` at `0x682C0C`, `0x584866`
+            // `jnp` past the store]. Wrong-flavour armour therefore leaves the slot untouched.
+            if factor != 0.0 {
+                base_damage * factor
+            } else {
+                base_damage
+            }
+        }
+        // ⚠️ DIVERGENCE, unchanged by the type gate: the original has no unarmoured case. When the
+        // slot is empty `sub_584750` reads a built-in `base` row instead (`sub_5349E0` into
+        // `dword_711028`, once), and `armors.txt`'s `base` row is `type=strike` with columns
+        // `1.0 / 0.9 / 0.8 / 1.5` and `rear_amplify 2.0` -- so in the original a bare body takes
+        // MORE than the raw figure in the head and from behind, and exactly the raw figure only in
+        // the body. Wiring that row is a loader change, and this module may not reach one.
         None => base_damage,
     };
     after_falloff(armoured, distance, falloff_coefficient).clamp(0.0, AMOUNT_CEILING)
@@ -340,11 +421,15 @@ pub struct BlockOutcome {
 /// original and NOT here: with the bit clear, slot 1 still lands in the total, so a body could be
 /// torn apart by damage it never took.
 ///
-/// ⚠️ **Armour is applied without matching its type.** `sub_537790` returns `0.0` when the armour
-/// row's own damage type differs from the slot's, i.e. armour only protects against what it is for,
-/// and an unarmoured body falls back to a built-in `base` row. This port multiplies by whatever
-/// armour the target wears for every slot -- a divergence that predates the three slots and gets
-/// louder with them, since the slots now carry different types.
+/// **Each slot is armoured by its OWN type.** `sub_537790` returns `0.0` unless the armour row's
+/// `type` column is that slot's damage type, and `sub_584750` reads that zero as "no armour in
+/// play", leaving the slot at full damage (module doc). So one shot can be cut down in slot 1 and
+/// pass untouched in slots 2 and 3 -- which is the normal case, since the shipped suits are only
+/// ever `strike` or `energy`.
+///
+/// ⚠️ **Still divergent: the unarmoured fallback.** The original substitutes a built-in `base` row
+/// for an empty armour slot; this port treats no armour as no scaling. See
+/// [`amount_after_armour_and_range`].
 pub fn apply_block(
     slots: [DamageSlot; 3],
     armor: Option<&ArmorInfo>,
@@ -358,6 +443,9 @@ pub fn apply_block(
     let scaled = slots.map(|slot| DamageSlot {
         amount: amount_after_armour_and_range(
             slot.amount as f32,
+            // Each slot carries its own type INTO the armour step, which is where `sub_537790`
+            // decides whether this suit is for it at all.
+            slot.damage_type,
             armor,
             zone,
             from_rear,
@@ -507,6 +595,7 @@ pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
 mod tests {
     use super::*;
     use crate::logic::items::ItemCommon;
+    use crate::logic::table::Table;
 
     fn item_common(sys_name: &str) -> ItemCommon {
         ItemCommon {
@@ -849,7 +938,19 @@ mod tests {
         assert_eq!(hit_reaction(out.total), HitReaction::Heavy);
     }
 
+    /// A `type=strike` suit -- the flavour 9 of the 13 shipped rows spell.
     fn armor(body: f32, legs: f32, hands: f32, head: f32, rear_amplify: f32) -> ArmorInfo {
+        armor_typed("strike", body, legs, hands, head, rear_amplify)
+    }
+
+    fn armor_typed(
+        armor_type: &str,
+        body: f32,
+        legs: f32,
+        hands: f32,
+        head: f32,
+        rear_amplify: f32,
+    ) -> ArmorInfo {
         ArmorInfo {
             common: ItemCommon {
                 sys_name: "test".to_owned(),
@@ -863,7 +964,7 @@ mod tests {
             },
             weight: 0.0,
             min_rank: 0,
-            armor_type: "strike".to_owned(),
+            armor_type: armor_type.to_owned(),
             strength: 0,
             slots: 0,
             body,
@@ -887,13 +988,300 @@ mod tests {
         assert_eq!(HitZone::Head.multiplier(&a), 1.5);
     }
 
-    /// `rear_amplify` multiplies the zone value, and only when the shot came from behind.
+    /// `rear_amplify` multiplies the zone value, and only when the shot came from behind. On a
+    /// slot the armour IS for, so the type gate is out of the way.
     #[test]
     fn a_shot_from_behind_multiplies_by_rear_amplify() {
         let a = armor(1.0, 0.9, 0.8, 1.5, 2.0);
-        assert_eq!(armour_multiplier(&a, HitZone::Body, false), 1.0);
-        assert_eq!(armour_multiplier(&a, HitZone::Body, true), 2.0);
-        assert_eq!(armour_multiplier(&a, HitZone::Hands, true), 1.6);
+        assert_eq!(
+            armour_multiplier(&a, HitZone::Body, false, DamageType::Strike),
+            1.0
+        );
+        assert_eq!(
+            armour_multiplier(&a, HitZone::Body, true, DamageType::Strike),
+            2.0
+        );
+        assert_eq!(
+            armour_multiplier(&a, HitZone::Hands, true, DamageType::Strike),
+            1.6
+        );
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The type gate (`sub_537790`'s first `cmp`) and what `sub_584750` does with its zero.
+    // ---------------------------------------------------------------------------------------
+
+    /// The shipped `armors.txt`, read straight off disk -- the same "skip when the corpus is not
+    /// mounted" convention `logic/movement.rs`'s species tests use. The point of reading the real
+    /// file is that the expected numbers then come from the game's own data rather than from this
+    /// module's idea of it.
+    fn shipped_armors() -> Option<Table> {
+        let base = std::env::var_os("KDR_GAME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+            });
+        let path = base.join("Data_unpacked/kdr_scripts/Scripts/Logic/armors.txt");
+        let bytes = std::fs::read(&path).ok()?;
+        Some(Table::parse("armors.txt", &bytes).expect("armors.txt must parse"))
+    }
+
+    /// One row of the real table, in this module's own shape. Only the columns the damage step
+    /// reads are carried over; everything else is left at the fixture's neutral values.
+    fn shipped_row(table: &Table, sys_name: &str) -> ArmorInfo {
+        let row = table
+            .rows()
+            .find(|row| {
+                row.required("sys_name")
+                    .is_ok_and(|name| name.trim() == sys_name)
+            })
+            .unwrap_or_else(|| panic!("armors.txt must ship a `{sys_name}` row"));
+        let column = |name: &str| {
+            row.f32(name)
+                .unwrap_or_else(|_| panic!("{sys_name}.{name}"))
+        };
+        armor_typed(
+            row.required("type").expect("type").trim(),
+            column("body"),
+            column("legs"),
+            column("hands"),
+            column("head"),
+            column("rear_amplify"),
+        )
+    }
+
+    /// The required real-data case: `nohomoto_sunset` is an `energy` suit, and against a `strike`
+    /// slot `sub_537790` returns exactly `0.0` -- not its `body` column, not `1.0`.
+    ///
+    /// Both sides of the boundary are pinned off the SAME row, so the only difference between the
+    /// two assertions is the slot's flavour.
+    #[test]
+    fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
+        let Some(table) = shipped_armors() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let sunset = shipped_row(&table, "nohomoto_sunset");
+        assert_eq!(sunset.armor_type, "energy", "the row's own type cell");
+        assert_eq!(sunset.body, 0.2, "the row's own body column");
+
+        let mismatched = armour_multiplier(&sunset, HitZone::Body, false, DamageType::Strike);
+        let matched = armour_multiplier(&sunset, HitZone::Body, false, DamageType::Energy);
+        assert_eq!(mismatched, 0.0, "wrong flavour -- `fldz`");
+        assert_eq!(matched, 0.2, "right flavour -- the body column");
+        // The rejected reading, and the one this port shipped until now: the zone column applies
+        // whatever the slot's flavour is.
+        assert_ne!(mismatched, matched);
+        assert_ne!(mismatched, 0.2);
+    }
+
+    /// And the consequence, which is the opposite of what a `0.0` multiplier looks like: the slot
+    /// takes FULL damage, because `sub_584750` keeps its `1.0` when the call returns zero.
+    #[test]
+    fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
+        let Some(table) = shipped_armors() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let sunset = shipped_row(&table, "nohomoto_sunset");
+
+        let through = amount_after_armour_and_range(
+            100.0,
+            DamageType::Strike,
+            Some(&sunset),
+            HitZone::Body,
+            false,
+            0.0,
+            0.0,
+        );
+        assert_eq!(through, 100.0, "wrong-flavour armour scales by 1.0");
+        // The two readings this must NOT be: `0.0` (taking the multiplier literally) and `20.0`
+        // (applying the column regardless of type).
+        assert_ne!(through, 0.0);
+        assert_ne!(through, 20.0);
+
+        let energy = amount_after_armour_and_range(
+            100.0,
+            DamageType::Energy,
+            Some(&sunset),
+            HitZone::Body,
+            false,
+            0.0,
+            0.0,
+        );
+        assert_eq!(energy, 20.0, "the flavour it IS for is cut to a fifth");
+    }
+
+    /// The practical weight of the finding, measured on the shipped table rather than argued: NO
+    /// row spells any of the other four flavours, so a `shock`, `electric`, `explosive` or `flame`
+    /// slot meets nothing in the game that reduces it.
+    #[test]
+    fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
+        let Some(table) = shipped_armors() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        assert_eq!(table.len(), 13, "the shipped row count");
+
+        let mut strike = 0;
+        let mut energy = 0;
+        for row in table.rows() {
+            let sys_name = row
+                .required("sys_name")
+                .expect("sys_name")
+                .trim()
+                .to_owned();
+            let suit = shipped_row(&table, &sys_name);
+            match suit.armor_type.as_str() {
+                "strike" => strike += 1,
+                "energy" => energy += 1,
+                other => panic!("unexpected armour type `{other}` on `{sys_name}`"),
+            }
+            for flavour in [
+                DamageType::Shock,
+                DamageType::Electric,
+                DamageType::Explosive,
+                DamageType::Flame,
+            ] {
+                for zone in [HitZone::Head, HitZone::Body, HitZone::Hands, HitZone::Legs] {
+                    assert_eq!(
+                        armour_multiplier(&suit, zone, true, flavour),
+                        0.0,
+                        "`{sys_name}` must not protect against {flavour:?} on {zone:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!((strike, energy), (9, 4), "the shipped flavour split");
+    }
+
+    /// The gate is checked BEFORE the zone switch and before `rear_amplify`, so a mismatch is zero
+    /// on every zone and from either side -- `rear_amplify` cannot revive it.
+    #[test]
+    fn the_type_gate_runs_ahead_of_the_zone_and_of_rear_amplify() {
+        let energy_suit = armor_typed("energy", 0.5, 0.6, 0.7, 0.8, 3.0);
+        for zone in [HitZone::Head, HitZone::Body, HitZone::Hands, HitZone::Legs] {
+            for from_rear in [false, true] {
+                assert_eq!(
+                    armour_multiplier(&energy_suit, zone, from_rear, DamageType::Strike),
+                    0.0,
+                    "{zone:?} from_rear={from_rear}"
+                );
+            }
+        }
+        // The same suit on its own flavour still reads its columns and still amplifies from
+        // behind, so the zero above is the type gate and not a broken lookup.
+        assert_eq!(
+            armour_multiplier(&energy_suit, HitZone::Head, true, DamageType::Energy),
+            2.4
+        );
+    }
+
+    /// `sub_584750` guards on the RETURNED PRODUCT, not on the type comparison: an armour row whose
+    /// column is literally `0.0` is discarded the same way and lets the whole hit through. No
+    /// shipped row can reach this (the smallest number in those columns is `0.2`), but a data
+    /// overlay could, and the guard is reproduced rather than reasoned away.
+    #[test]
+    fn a_zero_column_is_discarded_exactly_like_a_wrong_flavour() {
+        let perfect = armor(0.0, 1.0, 1.0, 1.0, 1.0);
+        assert_eq!(
+            armour_multiplier(&perfect, HitZone::Body, false, DamageType::Strike),
+            0.0
+        );
+        let through = amount_after_armour_and_range(
+            100.0,
+            DamageType::Strike,
+            Some(&perfect),
+            HitZone::Body,
+            false,
+            0.0,
+            0.0,
+        );
+        assert_eq!(through, 100.0, "a 0.0 factor never multiplies");
+        assert_ne!(through, 0.0, "the reading that would make the suit perfect");
+        // A `rear_amplify` of zero does the same thing to a row that otherwise protects.
+        let no_rear = armor(0.5, 0.5, 0.5, 0.5, 0.0);
+        assert_eq!(
+            armour_multiplier(&no_rear, HitZone::Body, true, DamageType::Strike),
+            0.0
+        );
+        assert_eq!(
+            armour_multiplier(&no_rear, HitZone::Body, false, DamageType::Strike),
+            0.5
+        );
+    }
+
+    /// Both loaders fold an unlisted spelling onto `none`'s `0`, so an armour typed with a word the
+    /// original's ladder does not list protects against a `none` slot and nothing else.
+    #[test]
+    fn an_unlisted_armour_spelling_compares_equal_to_none() {
+        let odd = armor_typed("plasma", 0.5, 0.5, 0.5, 0.5, 1.0);
+        assert_eq!(
+            armour_multiplier(&odd, HitZone::Body, false, DamageType::None),
+            0.5
+        );
+        assert_eq!(
+            armour_multiplier(&odd, HitZone::Body, false, DamageType::Unknown),
+            0.5
+        );
+        assert_eq!(
+            armour_multiplier(&odd, HitZone::Body, false, DamageType::Strike),
+            0.0
+        );
+        // And a `none` suit is the same thing spelled the listed way.
+        let none = armor_typed("none", 0.5, 0.5, 0.5, 0.5, 1.0);
+        assert_eq!(
+            armour_multiplier(&none, HitZone::Body, false, DamageType::Unknown),
+            0.5
+        );
+    }
+
+    /// The whole point, at block level: ONE shot, one suit, three slots of different flavours, and
+    /// only the slot the suit is for gets cut. Every number here is exact, and the pre-fix numbers
+    /// are pinned as the rejected reading.
+    #[test]
+    fn a_shipped_energy_suit_cuts_only_the_energy_slot_of_a_three_slot_shot() {
+        let Some(table) = shipped_armors() else {
+            eprintln!("skip: KDR game dir unavailable");
+            return;
+        };
+        let sunset = shipped_row(&table, "nohomoto_sunset");
+        let slots = [
+            DamageSlot {
+                amount: 100,
+                damage_type: DamageType::Energy,
+            },
+            DamageSlot {
+                amount: 50,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 30,
+                damage_type: DamageType::Flame,
+            },
+        ];
+        let out = apply_block(
+            slots,
+            Some(&sunset),
+            HitZone::Body,
+            false,
+            0.0,
+            0.0,
+            Resistances::default(),
+        );
+
+        assert_eq!(out.slots[0].scaled, 20, "energy meets the 0.2 body column");
+        assert_eq!(
+            out.slots[1].scaled, 50,
+            "strike passes an energy suit whole"
+        );
+        assert_eq!(out.slots[2].scaled, 30, "so does flame");
+        assert_eq!(out.health_lost, 100);
+        assert_eq!(out.total, 70, "energy + strike; flame never counts");
+        assert!(tears_the_body_apart(out.total, &shipped()));
+        // What the port produced while armour ignored the slot's type: every slot scaled by 0.2.
+        assert_ne!(out.health_lost, 36);
+        assert_ne!(out.total, 30);
     }
 
     /// Falloff subtracts a TENTH of `distance * coefficient`, not the whole product.
@@ -906,7 +1294,15 @@ mod tests {
     /// The clamp floor is zero: a shot far enough out does no damage, it does not heal.
     #[test]
     fn a_shot_beyond_its_range_clamps_to_zero_rather_than_going_negative() {
-        let out = amount_after_armour_and_range(10.0, None, HitZone::Body, false, 1000.0, 5.0);
+        let out = amount_after_armour_and_range(
+            10.0,
+            DamageType::Strike,
+            None,
+            HitZone::Body,
+            false,
+            1000.0,
+            5.0,
+        );
         assert_eq!(out, 0.0);
     }
 
@@ -915,8 +1311,15 @@ mod tests {
     #[test]
     fn armour_scales_before_falloff_subtracts() {
         let half = armor(0.5, 0.5, 0.5, 0.5, 1.0);
-        let got =
-            amount_after_armour_and_range(100.0, Some(&half), HitZone::Body, false, 20.0, 5.0);
+        let got = amount_after_armour_and_range(
+            100.0,
+            DamageType::Strike,
+            Some(&half),
+            HitZone::Body,
+            false,
+            20.0,
+            5.0,
+        );
         // Correct order: 100*0.5 = 50, then 50 - 20*5/10 = 40.
         assert_eq!(got, 40.0);
         // The reversed order would be (100 - 10) * 0.5 = 45, which this must NOT produce.

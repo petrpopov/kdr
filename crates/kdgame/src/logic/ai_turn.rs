@@ -41,7 +41,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::activity::Interrupt;
-use super::ai_node::{Inputs, LeafNode, State};
+use super::ai_node::{AssaultNode, AssaultState, Inputs, LeafNode, PursuitTrigger, State};
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
 ///
@@ -134,6 +134,19 @@ pub struct Sensed {
     /// M9: this body is a VEHICLE -- one of the tech node classes. See [`Inputs::tech`]: it has no
     /// weapon-search state, and its weapon (if any) is its `tech.txt` row rather than an inventory.
     pub tech: bool,
+    /// M11: this body is driven by `AssaultEnemyNode` (`ai.txt` type `assault` or `assaulttech`)
+    /// rather than `FixedEnemyNode` -- see [`super::ai_node::AssaultNode`].
+    ///
+    /// It selects a different CLASS, not a flag inside the fixed leaf: nine states against six, two
+    /// pursuit triggers the fixed class has none of, and no return-to-post state anywhere.
+    pub assault: bool,
+    /// M11: "в меня стреляли" -- see [`Inputs::shot_at`]. Only an assault node reads it.
+    pub shot_at: bool,
+    /// M11: "мне сообщили о враге" -- see [`Inputs::enemy_reported`].
+    pub enemy_reported: bool,
+    /// M11: which cell the target stands on, for the chase `thinkAttack` starts when the target
+    /// disappears -- see [`Inputs::target_hex`].
+    pub target_hex: Option<usize>,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -148,9 +161,34 @@ pub struct Sensed {
 ///   `FixedNPCNode` (`0x695400`, tick `sub_59A9B0`) -- [`CivilianBehaviour::Still`].
 ///
 /// ⚠️ `CivilianNode`'s real tick is an eleven-state machine, of which only the walking is modelled
-/// here; its other ten states were not read. `AlarmistNode` and the three bot nodes are not modelled
-/// at all and currently come through as [`CivilianBehaviour::Still`], which is a stand-in, not a
-/// finding.
+/// here. `AlarmistNode` and the three bot nodes are not modelled at all and currently come through
+/// as [`CivilianBehaviour::Still`], which is a stand-in, not a finding.
+///
+/// # M12: what the eleven states turned out to be, and the one that is DEAD CODE
+///
+/// `docs/audit/recon-civilian-node.md` recommends the "pause after arrival" (states `5` and `2`) as
+/// the first thing to port. **It cannot fire in the shipped binary, and is therefore not ported.**
+/// PROVED BY DISASSEMBLER, three links:
+///
+/// * `sub_598A00` (state `5`) arms the wait -- `*(this+36) = sub_510C20(5) + 1` -- only behind
+///   `0x00598a69  cmp byte ptr [ebp - 0xc], 0` / `je`. That byte is written once, at
+///   `0x00598a25  mov byte ptr [ebp - 0xc], 0`, and nothing writes it again: the only call that
+///   receives a pointer into that stack region is the `CheckPoints` slot 3
+///   (`0x00598a2f  call [edx + 0xc]`), which for `CircleCheckPoints` is `sub_522F60` -- a body of
+///   exactly three dword stores into `[ebp-0x18]`, `[ebp-0x14]`, `[ebp-0x10]`. It never reaches
+///   `[ebp-0xc]`. So the `je` is always taken and the counter is never armed.
+/// * `*(this+36)` has no other writer in the class: `sub_599AF0` (state `2`) only DECREMENTS it,
+///   and `sub_597F40` (the serialiser) reads it out of the stream.
+/// * `sub_598EB0` (state `0`) is the only entry into state `2`, behind `if (*(this+36) > 0)`.
+///
+/// ⇒ with the counter never positive, **state `2` is unreachable and civilians never pause**. This
+/// is recorded rather than ported: reproducing the pause would be inventing behaviour the stock
+/// game does not have.
+///
+/// Also corrected against that report: state `0` (`sub_598EB0`) is not "ходьба" -- it is the
+/// per-turn DECISION handler, and dispatcher case `1` is "end the turn" (`*a2 = 1`, state back to
+/// `0`, fraction `1.0`). The walking lives in states `8`/`3`/`5`, whose own generators are still
+/// unread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianBehaviour {
     /// Walks to points drawn in a square of `+-spread` around where it was placed --
@@ -168,6 +206,16 @@ pub enum Act {
         target: usize,
     },
     Approach {
+        body: usize,
+        target: usize,
+    },
+    /// M12: a body walking to the firing cell its `HexComparator` chose -- `|F|thinkAttack:
+    /// выбираем лучшую точку и идем в нее` (`0x695E24`).
+    ///
+    /// Distinct from [`Act::Approach`] on purpose: an approach walks AT the target, and a
+    /// reposition walks to a cell picked out of the node's own cached candidate list. Only
+    /// `AssaultEnemyNode` ever approaches.
+    Reposition {
         body: usize,
         target: usize,
     },
@@ -194,6 +242,13 @@ pub enum Act {
     Patrol {
         body: usize,
     },
+    /// M11: an `assault` body CHASING -- walking to the cell where it last saw, was shot by, or was
+    /// told about an enemy. `FixedEnemyNode` never produces this act, because it has no
+    /// `thinkPursuit` and its own dead ends walk it back to its post instead.
+    Pursue {
+        body: usize,
+        cell: usize,
+    },
     /// The body had a state to act in but the world refused every action it could take, so it was
     /// declared played out -- this module's own doc on why that exists.
     GaveUp {
@@ -213,7 +268,45 @@ pub trait AiWorld {
     /// Fire at the target. `false` when the shot did not happen (rejected outright).
     fn fire(&mut self, body: usize, target: usize) -> bool;
     /// Start walking toward the target. `false` when no step could be started.
+    ///
+    /// ⚠️ **Only `AssaultEnemyNode` does this.** `FixedEnemyNode::thinkAttack` (`sub_59CEB0`) has no
+    /// walk-at-the-target anywhere in it -- see [`AiWorld::reposition`].
     fn approach(&mut self, body: usize, target: usize) -> bool;
+
+    /// M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- pick the firing cell with
+    /// `FixedHexComparator` and walk there.
+    ///
+    /// PROVED BY DISASSEMBLER (`sub_59CEB0`, the block guarded by `*(this+12) == 1`, i.e. the first
+    /// pass of the turn):
+    ///
+    /// ```asm
+    /// 0x0059d213  call 0x5b5450            ; the body's path entity
+    /// 0x0059d21c  call 0x55c270            ; flood its pass field
+    /// 0x0059d23c  lea  eax, [edi + 0x4c]   ; the node's CACHED candidate list (built once, r=10)
+    /// 0x0059d244  call 0x5b54f0            ; keep the reachable ones (strict = 1)
+    /// 0x0059d253  call 0x5b30f0            ; FixedHexComparator(owner, target)
+    /// 0x0059d261  call 0x5b48a0            ; best = min_element(candidates, comp)
+    /// 0x0059d26b  mov  [edi + 0x40], ecx   ; store the winning cell on the node
+    /// 0x0059d278  mov  dword ptr [edi + 0xc], 2
+    /// 0x0059d27f  call 0x5b5370            ; the body's own cell
+    /// 0x0059d28c  jne  0x59d324            ; differs -> route to it and queue the walk
+    /// 0x0059d353  call 0x55c2e0            ; build the route
+    /// 0x0059d36a  call 0x5b81b0            ; queue the MoveActivity (0x3a7)
+    /// ```
+    ///
+    /// When the winner IS the cell the body already stands on, the `jne` is not taken and execution
+    /// falls straight through to the interrupt switch -- the turn-and-shoot half. That is why
+    /// `false` here is not a failure: it means "stay put and get on with shooting".
+    ///
+    /// **This replaces an invention.** Until M12 the port sent a fixed body walking AT its target
+    /// through [`AiWorld::approach`], which `sub_59CEB0` never does; the walk it really makes is
+    /// this one, and its comparator's tie-break is "nearer to where I was standing".
+    ///
+    /// Defaulted to `false` so a world that drives no fixed leaves (`turn_ring`'s test double)
+    /// still compiles.
+    fn reposition(&mut self, _body: usize, _target: usize) -> bool {
+        false
+    }
     /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
     fn flee(&mut self, body: usize, from: usize) -> bool;
     /// Which hex `body` stands on, so the node can tell "дошел до заданной точки" from "идем в
@@ -260,6 +353,41 @@ pub trait AiWorld {
     /// `false` when no turn can be started, which the caller treats as "this body has nothing left
     /// to do this turn" rather than leaving it holding the turn forever.
     fn sweep_turn(&mut self, body: usize, leg: u32) -> bool;
+
+    // -- M11: the three seams `AssaultEnemyNode` needs and `FixedEnemyNode` does not ------------
+    //
+    // Defaulted so that a world which drives only fixed leaves (`turn_ring`'s own test double)
+    // keeps compiling. `level::scene::GameScene` overrides all three, which is what puts the
+    // assault node in front of a player's eyes rather than in front of a test's.
+
+    /// M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that
+    /// this body has spotted `target`.
+    ///
+    /// PROVED BY DISASSEMBLER for the radius: `0x5a67da  movss xmm0, [0x697c3c]`, and `0x697c3c`
+    /// holds `00 00 b0 41` = `22.0f`. `sub_596A40` walks the group's node list, skips the caller,
+    /// and calls vtable slot `+36` (slot 9, `sub_5A5460` for an assault node) on everyone inside the
+    /// radius -- which is what raises [`Sensed::enemy_reported`] on them.
+    ///
+    /// Called by `thinkFixed`, `thinkLookRound` and `thinkPursuit` at the moment each prints
+    /// "я увидел врага!".
+    fn alert_allies(&mut self, _body: usize, _target: usize) {}
+
+    /// M11: the tail of `sub_5A5230`/`sub_5A5000` -- take the cell to chase and CLEAR the flag that
+    /// offered it, so the same shot cannot start the same chase twice.
+    ///
+    /// `which` says which flag is being consumed, because the two are separate fields (`+68` and
+    /// `+48`) with separate cells (`+60/+64` and `+52/+56`).
+    fn take_pursuit_trigger(&mut self, _body: usize, _which: PursuitTrigger) -> Option<usize> {
+        None
+    }
+
+    /// M11: `sub_5A44A0`'s own gate, applied where this port can see the node's state.
+    ///
+    /// The engine refuses to RAISE the shot-at flag while the node sits in state `2`, `3` or `4`
+    /// (`0x5a44b7 cmp eax, 2 / 0x5a44bc cmp eax, 4 / jle`). This port raises the flag on the body
+    /// when damage lands, because that is the only place it knows the geometry, and drops it here
+    /// on the frames where the engine would never have raised it.
+    fn forget_being_shot_at(&mut self, _body: usize) {}
 }
 
 /// What one frame of a computer side produced.
@@ -301,13 +429,53 @@ pub struct Census {
     pub spent_points: usize,
 }
 
+/// M11: which leaf CLASS a body got, with its state inside.
+///
+/// The two are different classes in the original -- different vtables, different dispatchers,
+/// different state counts, numbers that do not line up -- so this port keeps them as different
+/// types rather than one machine with a mode flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Node {
+    /// `FixedEnemyNode` (`sub_59CCE0`), and its `patrols`/`tech` variants.
+    Fixed(LeafNode),
+    /// `AssaultEnemyNode` (`sub_5A4560`).
+    Assault(AssaultNode),
+}
+
+impl Node {
+    /// This node's state, whichever class it is -- for a log line or a test.
+    #[must_use]
+    pub fn state(self) -> NodeState {
+        match self {
+            Self::Fixed(node) => NodeState::Fixed(node.state()),
+            Self::Assault(node) => NodeState::Assault(node.state()),
+        }
+    }
+}
+
+/// M11: a state of either class, so one log line can name both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeState {
+    Fixed(State),
+    Assault(AssaultState),
+}
+
 /// One computer side's turn: a leaf per body, plus who has already played out.
 #[derive(Debug, Clone, Default)]
 pub struct AiSide {
     side: i32,
-    nodes: BTreeMap<usize, LeafNode>,
+    nodes: BTreeMap<usize, Node>,
     spent: BTreeSet<usize>,
     frames: u32,
+    /// M12: bodies whose fixed leaf has already chosen its firing cell THIS TURN.
+    ///
+    /// The engine gates the whole choose-a-cell block on `*(this+12) == 1`, its phase field, which
+    /// is `1` only on the first pass of a turn: the block itself writes `2` there
+    /// (`0x0059d278 mov dword ptr [edi + 0xc], 2`). The only writers that put it back to `1` are
+    /// the interrupt codes `4`/`5` ("сработала реакция или увидел нового врага"), and neither is
+    /// reachable in this port (`inputs_from`'s own note), so "once per turn" is exact here rather
+    /// than an approximation -- and stops being exact the moment a reaction subsystem lands.
+    repositioned: BTreeSet<usize>,
 }
 
 impl AiSide {
@@ -318,6 +486,7 @@ impl AiSide {
             nodes: BTreeMap::new(),
             spent: BTreeSet::new(),
             frames: 0,
+            repositioned: BTreeSet::new(),
         }
     }
 
@@ -326,21 +495,43 @@ impl AiSide {
         self.side
     }
 
-    /// The state one body's leaf is parked in, for a log line or a test.
+    /// The state one body's FIXED leaf is parked in, for a log line or a test. `None` for a body
+    /// with no node at all AND for one driven by an assault node -- see
+    /// [`Self::assault_state_of`].
     #[must_use]
     pub fn state_of(&self, body: usize) -> Option<State> {
-        self.nodes.get(&body).map(|node| node.state())
+        match self.nodes.get(&body) {
+            Some(Node::Fixed(node)) => Some(node.state()),
+            _ => None,
+        }
+    }
+
+    /// M11: the state one body's ASSAULT leaf is parked in. `None` for a fixed leaf, which is what
+    /// lets a test assert that a body is on the assault machine and not merely in a same-named
+    /// state of the wrong one.
+    #[must_use]
+    pub fn assault_state_of(&self, body: usize) -> Option<AssaultState> {
+        match self.nodes.get(&body) {
+            Some(Node::Assault(node)) => Some(node.state()),
+            _ => None,
+        }
+    }
+
+    /// M11: the whole node, class included.
+    #[must_use]
+    pub fn node_of(&self, body: usize) -> Option<Node> {
+        self.nodes.get(&body).copied()
     }
 
     /// M8.3: the bodies still holding the turn, with the state each is parked in -- what the frame
     /// budget's "this is a bug" line needs in order to name names.
     #[must_use]
-    pub fn still_holding(&self) -> Vec<(usize, Option<State>)> {
+    pub fn still_holding(&self) -> Vec<(usize, Option<NodeState>)> {
         self.nodes
             .keys()
             .copied()
             .filter(|body| !self.spent.contains(body))
-            .map(|body| (body, self.state_of(body)))
+            .map(|body| (body, self.nodes.get(&body).map(|node| node.state())))
             .collect()
     }
 
@@ -356,6 +547,9 @@ impl AiSide {
     pub fn begin_turn(&mut self) {
         self.spent.clear();
         self.frames = 0;
+        // The engine's phase field is `1` at the top of a turn, which is what re-opens the
+        // choose-a-firing-cell block -- see `AiSide::repositioned`.
+        self.repositioned.clear();
     }
 
     /// One frame of this side -- see the module doc for the shape.
@@ -380,7 +574,7 @@ impl AiSide {
         let mut fraction_total = 0.0_f32;
         let mut census = Census::default();
         // The first body that has not played out is the one whose action this frame performs.
-        let mut actor: Option<(usize, State, Sensed)> = None;
+        let mut actor: Option<(usize, NodeState, Sensed)> = None;
         // M8.1: an activity playing IS progress. Before this, a frame in which an AI body was
         // simply walking counted as a frame without progress, and once a hidden move stopped being
         // fast-forwarded (`GameScene::start_ai_move`) a normal-length walk tripped
@@ -420,7 +614,7 @@ impl AiSide {
                 self.spent.insert(body);
                 fraction_total += 1.0;
                 if actor.is_none() {
-                    actor = Some((body, State::Base, sensed));
+                    actor = Some((body, NodeState::Fixed(State::Base), sensed));
                 }
                 continue;
             }
@@ -431,6 +625,24 @@ impl AiSide {
             // `thinkWeaponSearch` to fall into, which is exactly where this port used to strand
             // them. So the combat leaf is never entered for these bodies at all.
             if let Some(civilian) = sensed.civilian {
+                // M12: `CivilianNode::tick` (`sub_59A760`) opens with the SAME gate the two combat
+                // leaves do -- `sub_5C3800()` non-zero and the whole eleven-state switch is skipped,
+                // `*a2 = 1` (played out) and `return 1.0`, without touching a single field. The
+                // civilian path used to reach `AiSide::tick` in front of the gate and walk
+                // regardless; it does not any more.
+                //
+                // ⚠️ **The gate's MEANING is unresolved and stays that way.** `sub_5C3800` is
+                // `*(dword_7112EC + 16) == 0` with 54 callers across unrelated subsystems, and
+                // `docs/audit/recon-civilian-node.md` §4 records two readings of it that cannot be
+                // told apart without a runtime capture. What is used here is the polarity this port
+                // already committed to for `LeafNode`/`AssaultNode` (`in_combat == false` is the
+                // skipping case), so at worst every node in the port is wrong the same way instead
+                // of two classes disagreeing.
+                if !in_combat {
+                    self.spent.insert(body);
+                    fraction_total += 1.0;
+                    continue;
+                }
                 match civilian {
                     // `IndifferentNode::tick` (`sub_59AA50`) and `FixedNPCNode::tick`
                     // (`sub_59A9B0`) both just hand the turn straight back -- the latter does
@@ -446,7 +658,7 @@ impl AiSide {
                         fraction_total += 1.0;
                         if sensed.can_act {
                             if actor.is_none() && !sensed.previous_action_busy {
-                                actor = Some((body, State::Base, sensed));
+                                actor = Some((body, NodeState::Fixed(State::Base), sensed));
                             }
                         } else {
                             self.spent.insert(body);
@@ -456,8 +668,79 @@ impl AiSide {
                 }
             }
 
-            let node = self.nodes.entry(body).or_default();
-            let ticked = node.tick(&inputs_from(in_combat, &sensed));
+            // M11: where this body stands, for `thinkPursuit`'s "дошел до заданной точки" test. The
+            // chased cell lives on the NODE (`+72/+76`), so the comparison cannot be made in
+            // `sense`.
+            let here = world.body_hex(body);
+            let assault = sensed.assault;
+            // M11 seams the world has to be told about AFTER the node has thought; collected here
+            // because the node entry holds a mutable borrow while it does.
+            let mut drop_shot_at = false;
+            let mut alert_about: Option<usize> = None;
+            let mut consume_trigger: Option<PursuitTrigger> = None;
+
+            let entry = self.nodes.entry(body).or_insert_with(|| {
+                if assault {
+                    Node::Assault(AssaultNode::new())
+                } else {
+                    Node::Fixed(LeafNode::new())
+                }
+            });
+            let ticked = match entry {
+                Node::Fixed(node) => node.tick(&inputs_from(in_combat, &sensed)),
+                Node::Assault(node) => {
+                    let mut ins = inputs_from(in_combat, &sensed);
+                    // The chase memory is the node's, so these two inputs are filled from it.
+                    ins.remembered_enemy_position = node.remembered_enemy().is_some();
+                    ins.at_remembered_position =
+                        node.remembered_enemy().is_some() && node.remembered_enemy() == here;
+                    // `sub_5A44A0` refuses to raise the shot-at flag while the node sits in state
+                    // 2, 3 or 4 -- so a body shot at while attacking must not remember it.
+                    if ins.shot_at
+                        && matches!(
+                            node.state(),
+                            AssaultState::Attack
+                                | AssaultState::WeaponSearch
+                                | AssaultState::WeaponTake
+                        )
+                    {
+                        ins.shot_at = false;
+                        drop_shot_at = true;
+                    }
+                    let before = node.state();
+                    let ticked = node.tick(&ins);
+                    // "я увидел врага!" -- the three handlers that print it all follow it with
+                    // `sub_596A40(..., 22.0)`, which is what raises `enemy_reported` on the allies.
+                    if let Some(target) = sensed.target {
+                        if matches!(
+                            before,
+                            AssaultState::Fixed | AssaultState::LookRound | AssaultState::Pursuit
+                        ) {
+                            alert_about = Some(target);
+                        }
+                    }
+                    if before != AssaultState::Pursuit && node.state() == AssaultState::Pursuit {
+                        consume_trigger = node.last_trigger();
+                    }
+                    ticked
+                }
+            };
+            if drop_shot_at {
+                world.forget_being_shot_at(body);
+            }
+            if let Some(target) = alert_about {
+                world.alert_allies(body, target);
+            }
+            if let Some(which) = consume_trigger {
+                let cell = world.take_pursuit_trigger(body, which);
+                if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                    node.set_remembered_enemy(cell);
+                }
+            }
+            let state_now = self
+                .nodes
+                .get(&body)
+                .map_or(NodeState::Fixed(State::Base), |node| node.state());
             fraction_total += ticked.fraction;
             if ticked.turn_spent {
                 // M7.7: `thinkPatrol` is state 0 of `PatrolEnemyNode` the way `thinkBase` is state
@@ -472,7 +755,17 @@ impl AiSide {
                 // it has had its leg -- or been refused one.
                 if sensed.patrols && sensed.target.is_none() && sensed.can_act {
                     if actor.is_none() && !sensed.previous_action_busy {
-                        actor = Some((body, State::Base, sensed));
+                        actor = Some((body, NodeState::Fixed(State::Base), sensed));
+                    }
+                    continue;
+                }
+                // M11: an assault body that has ended its turn in `thinkPursuit` still owes the
+                // world the walk toward the cell it is chasing -- the same shape as the patrol leg
+                // above, and for the same reason (one actor per frame).
+                if matches!(state_now, NodeState::Assault(AssaultState::Pursuit)) && sensed.can_act
+                {
+                    if actor.is_none() && !sensed.previous_action_busy {
+                        actor = Some((body, state_now, sensed));
                     }
                     continue;
                 }
@@ -480,7 +773,7 @@ impl AiSide {
                 continue;
             }
             if actor.is_none() && !sensed.previous_action_busy {
-                actor = Some((body, node.state(), sensed));
+                actor = Some((body, state_now, sensed));
             }
         }
 
@@ -561,7 +854,16 @@ impl AiSide {
         // A civilian body may never have been given a node by the combat path above, so this
         // creates one rather than reading through an `Option`: the node is only being used as the
         // place the destination lives (the original keeps it in the node too).
-        let stored = self.nodes.entry(body).or_default().patrol_target();
+        // Only patrolling and civilian bodies reach here, and neither is ever an `assault` row, so
+        // the fixed leaf is the right default -- see the `patrols`/`civilian` guards in `tick`.
+        let stored = match self
+            .nodes
+            .entry(body)
+            .or_insert_with(|| Node::Fixed(LeafNode::new()))
+        {
+            Node::Fixed(node) => node.patrol_target(),
+            Node::Assault(_) => None,
+        };
         let here = world.body_hex(body);
 
         // `None` covers both the constructor's zeroed point and the reset below; either way the
@@ -583,7 +885,7 @@ impl AiSide {
         };
 
         let walked = world.patrol_walk(body, target);
-        if let Some(node) = self.nodes.get_mut(&body) {
+        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
             // An empty route clears the point: the original writes the body's own position into
             // `+80/+84`, which is exactly "arrived", so the next pass draws again.
             node.set_patrol_target(walked.then_some(target));
@@ -591,12 +893,82 @@ impl AiSide {
         walked
     }
 
+    /// M11: `thinkPursuit`'s "идем в заданную точку" -- one leg of a chase.
+    ///
+    /// The route is built to the cell stored on the node (`+72/+76`), the same way a patrol leg
+    /// routes to its stored point, because in the engine both are `sub_55C2E0` plus a
+    /// `MoveActivity`. An empty route is the engine's own `*(this+72/76) = own position` case: the
+    /// node forgets the cell so the next pass reads "arrived" and gives up.
+    fn pursuit_step(&mut self, body: usize, world: &mut dyn AiWorld) -> Option<usize> {
+        let Some(Node::Assault(node)) = self.nodes.get(&body) else {
+            return None;
+        };
+        let cell = node.remembered_enemy()?;
+        if world.body_hex(body) == Some(cell) {
+            return None;
+        }
+        let walked = world.patrol_walk(body, cell);
+        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+            if !walked {
+                node.set_remembered_enemy(None);
+            }
+        }
+        walked.then_some(cell)
+    }
+
+    /// The attack chain, which is NOT the same for the two leaf classes.
+    ///
+    /// Both start by turning onto the target and then shooting -- `sub_59CEB0` and `sub_5A5B10`
+    /// both test the angle before anything else. What differs is the WALK, and M12 made the
+    /// difference the engine's rather than this port's:
+    ///
+    /// | class | walk | engine |
+    /// |---|---|---|
+    /// | `FixedEnemyNode` | to the cell `FixedHexComparator` picked, ONCE at the top of the turn, BEFORE turning or firing | `sub_59CEB0`'s `*(this+12) == 1` block -- "выбираем лучшую точку и идем в нее" |
+    /// | `AssaultEnemyNode` | at the target, after failing to fire | interrupt code `1` -- "подойдем поближе" |
+    ///
+    /// ⚠️ **The fixed class no longer approaches at all**, and that is a removal, not an omission:
+    /// `sub_59CEB0` has exactly two routing calls (`0x0059d353 call 0x55c2e0` and its
+    /// `0x0059d36a call 0x5b81b0`), both inside the comparator block, and its own code-`1` branch
+    /// (`0x0059d324` is not reached from it) never routes. The straight-at-the-target walk this
+    /// port used to give it was invented.
+    fn attack_chain(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        sensed: &Sensed,
+    ) -> Option<Act> {
+        let target = sensed.target?;
+
+        // The fixed class chooses where to stand FIRST, and only once per turn. On `false` the
+        // winner was the cell it already occupies, and the engine falls straight through to the
+        // turn-and-shoot half in the same pass -- so this does too.
+        if !sensed.assault && self.repositioned.insert(body) && world.reposition(body, target) {
+            return Some(Act::Reposition { body, target });
+        }
+
+        // M8.3: THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
+        // `AIM_EPSILON` before anything else and, when it fails, queues a `RotateActivity` rather
+        // than a shot (`sub_59CEB0`'s `sub_5B81F0(..., 0x87)` branch). Before this the port fired
+        // regardless of where the body was looking.
+        if !sensed.turned_onto_target && world.turn_toward(body, target) {
+            return Some(Act::Turn { body, target });
+        }
+        if sensed.aimed_at_target && world.fire(body, target) {
+            return Some(Act::Fire { body, target });
+        }
+        if sensed.assault && sensed.route_to_target && world.approach(body, target) {
+            return Some(Act::Approach { body, target });
+        }
+        None
+    }
+
     /// The body of the state the node is in -- this port's own minimum, see the module doc.
     fn act(
         &mut self,
         world: &mut dyn AiWorld,
         body: usize,
-        state: State,
+        state: NodeState,
         sensed: &Sensed,
     ) -> Option<Act> {
         // M7.3: the mood comes first, because in the original it is a different driver entirely.
@@ -617,69 +989,88 @@ impl AiSide {
             Mood::Normal | Mood::Berserk => {}
         }
 
+        // M9: a civilian never reaches either state machine -- see the `civilian` arm in `tick`.
+        // Its whole turn is one walk toward the point its `CheckPoints` object drew.
+        if let Some(CivilianBehaviour::Wanders { spread }) = sensed.civilian {
+            let walked = self.civilian_step(body, world, spread);
+            self.spent.insert(body);
+            return walked.then_some(Act::Patrol { body });
+        }
+
+        // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
+        //
+        // Before this, `LookRound` fell into the give-up arm and returned `None` without marking
+        // the body spent, so a body that entered the sweep just sat there: its counter only moved
+        // on frames when nobody else was walking, and a live run stalled fifteen bodies in this
+        // state until the frame budget cut the turn off.
+        //
+        // The leg is the node's own counter AFTER this frame's tick, which lines up with the
+        // engine: `thinkBase`/`thinkFixed` queues the first leg on the way in, so leg `0` is the
+        // entry turn, `1` and `2` are queued by the sweep itself, and reading `2` ends it.
+        if matches!(
+            state,
+            NodeState::Fixed(State::LookRound) | NodeState::Assault(AssaultState::LookRound)
+        ) {
+            let leg = match self.nodes.get(&body) {
+                Some(Node::Fixed(node)) => node.look_step(),
+                Some(Node::Assault(node)) => node.look_step(),
+                None => 0,
+            };
+            if world.sweep_turn(body, leg) {
+                return Some(Act::Sweep { body, leg });
+            }
+            // Nowhere to turn: end the turn rather than hold it.
+            self.spent.insert(body);
+            return Some(Act::GaveUp { body });
+        }
+
         let acted = match state {
-            State::Attack | State::PursueLastSeen => match sensed.target {
-                // M8.3: THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
-                // `AIM_EPSILON` before anything else and, when it fails, queues a `RotateActivity`
-                // rather than a shot (`sub_59CEB0`'s `sub_5B81F0(..., 0x87)` branch). Before this
-                // the port fired regardless of where the body was looking.
-                Some(target) if !sensed.turned_onto_target && world.turn_toward(body, target) => {
-                    Some(Act::Turn { body, target })
+            NodeState::Fixed(state) => match state {
+                State::Attack | State::PursueLastSeen => self.attack_chain(world, body, sensed),
+                // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
+                // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
+                State::Base if sensed.patrols && sensed.target.is_none() => {
+                    let walked = self.patrol_step(body, world);
+                    // Either way this body's turn is over: it either walked toward its point or has
+                    // nowhere to walk to, and asking it again every frame would hold the turn open.
+                    self.spent.insert(body);
+                    return walked.then_some(Act::Patrol { body });
                 }
-                Some(target) if sensed.aimed_at_target && world.fire(body, target) => {
-                    Some(Act::Fire { body, target })
-                }
-                Some(target) if sensed.route_to_target && world.approach(body, target) => {
-                    Some(Act::Approach { body, target })
-                }
-                _ => None,
+                State::Base | State::Return2Base => return None,
+                // ⚠️ These two DO NOT end on their own, and that is a real trap, not a theoretical
+                // one: an unarmed body enters `WeaponSearch` from `thinkBase` and its handler
+                // leaves it there while it walks to a dropped weapon -- a subsystem this port does
+                // not have, so `weapon_site_known` is permanently false and the node never reports
+                // anything. Live run: the civilian side (nine unarmed bodies) held the turn until
+                // the frame budget cut it off. Declared played out here instead.
+                State::WeaponSearch | State::WeaponTake => None,
+                // Handled above, before the class dispatch.
+                State::LookRound => None,
             },
-            // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
-            // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
-            // M9: a civilian never reaches the state machine below -- see the `civilian` arm in
-            // `tick`. Its whole turn is one walk toward the point its `CheckPoints` object drew.
-            _ if matches!(sensed.civilian, Some(CivilianBehaviour::Wanders { .. })) => {
-                let Some(CivilianBehaviour::Wanders { spread }) = sensed.civilian else {
-                    unreachable!("guarded by the arm's own pattern")
-                };
-                let walked = self.civilian_step(body, world, spread);
-                self.spent.insert(body);
-                return walked.then_some(Act::Patrol { body });
-            }
-            State::Base if sensed.patrols && sensed.target.is_none() => {
-                let walked = self.patrol_step(body, world);
-                // Either way this body's turn is over: it either walked toward its point or has
-                // nowhere to walk to, and asking it again every frame would hold the turn open.
-                self.spent.insert(body);
-                return walked.then_some(Act::Patrol { body });
-            }
-            // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
-            //
-            // Before this, `LookRound` fell into the arm below and returned `None` without marking
-            // the body spent, so a body that entered the sweep just sat there: its counter only
-            // moved on frames when nobody else was walking, and a live run stalled fifteen bodies
-            // in this state until the frame budget cut the turn off.
-            //
-            // The leg is the node's own counter AFTER this frame's tick, which lines up with the
-            // engine: `thinkBase` queues the first leg on the way in, so leg `0` is the entry turn,
-            // `1` and `2` are queued by the sweep itself, and reading `2` leaves for `Base`.
-            State::LookRound => {
-                let leg = self.nodes.get(&body).map_or(0, LeafNode::look_step);
-                if world.sweep_turn(body, leg) {
-                    return Some(Act::Sweep { body, leg });
+            // M11: `AssaultEnemyNode`. The states that HAVE a body in this port are the four whose
+            // engine handlers were read whole.
+            NodeState::Assault(state) => match state {
+                AssaultState::Attack => self.attack_chain(world, body, sensed),
+                // "|A|thinkPursuit: идем в заданную точку" -- the walk `FixedEnemyNode` never
+                // makes, because it has no such state.
+                AssaultState::Pursuit => {
+                    let walked = self.pursuit_step(body, world);
+                    self.spent.insert(body);
+                    return walked.map(|cell| Act::Pursue { body, cell });
                 }
-                // Nowhere to turn: end the turn rather than hold it.
-                self.spent.insert(body);
-                return Some(Act::GaveUp { body });
-            }
-            State::Base | State::Return2Base => return None,
-            // ⚠️ These two DO NOT end on their own, and that is a real trap, not a theoretical one:
-            // an unarmed body enters `WeaponSearch` from `thinkBase` and its handler leaves it
-            // there while it walks to a dropped weapon -- a subsystem this port does not have, so
-            // `weapon_site_known` is permanently false and the node never reports anything. Live
-            // run: the civilian side (nine unarmed bodies) held the turn until the frame budget
-            // cut it off. Declared played out here instead.
-            State::WeaponSearch | State::WeaponTake => None,
+                // `thinkFixed` decided on its own (idle, sweep entry, weapon hunt) and reported the
+                // turn through the phase, exactly like `thinkBase`.
+                AssaultState::Fixed => return None,
+                // ⚠️ Bodies NOT READ (`sub_5A7480`, `sub_5A7860`). Declared played out rather than
+                // given an invented walk to a weapon this port cannot find anyway.
+                AssaultState::WeaponSearch | AssaultState::WeaponTake => None,
+                // `sub_561140` does nothing at all, and nothing in this port sets state `6` yet;
+                // `sub_5A6F40`/`sub_5A7430` both put the node back in `thinkFixed` and have no act
+                // of their own.
+                AssaultState::Parked | AssaultState::WaitMove | AssaultState::Interrupted => None,
+                // Handled above, before the class dispatch.
+                AssaultState::LookRound => None,
+            },
         };
         match acted {
             Some(act) => Some(act),
@@ -712,10 +1103,18 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         //
         // The other codes stay unreachable and say why: `4`/`5` need the reaction subsystem
         // (`ReactionDrv`), `1` needs the per-turn ignore list, and neither exists in this port.
-        interrupt: if sensed.can_act {
-            Interrupt::None
-        } else {
+        //
+        // M11: code `1` DOES have a writer for an assault body. "Нет линии огня" is exactly what
+        // `Sensed::aimed_at_target == false` means with a target in sight, and `thinkAttack`'s
+        // code-`1` branch is the one that prints "подойдем поближе" and walks. Only the assault
+        // class is fed it: `FixedEnemyNode`'s own code-`1` branch has no routing call at all, so
+        // handing the fixed leaf this code would invent an approach the engine does not make.
+        interrupt: if !sensed.can_act {
             Interrupt::OutOfMovePoints
+        } else if sensed.assault && sensed.target.is_some() && !sensed.aimed_at_target {
+            Interrupt::NoLineOfFire
+        } else {
+            Interrupt::None
         },
         at_home: sensed.at_home,
         route_available: sensed.route_to_target,
@@ -730,6 +1129,16 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         patrols: sensed.patrols,
         // M9: ...and a tech one has no weapon-search state.
         tech: sensed.tech,
+        // M11: the assault class's own inputs. `at_remembered_position` and
+        // `remembered_enemy_position` are overwritten by `AiSide::tick` from the NODE, which is
+        // where the chased cell lives; they are left false here rather than guessed.
+        shot_at: sensed.shot_at,
+        enemy_reported: sensed.enemy_reported,
+        at_remembered_position: false,
+        target_hex: sensed.target_hex,
+        // `sub_5A5730` never queues a repositioning walk in this port -- the hex comparators are
+        // not ported. See `Inputs::repositioning`.
+        repositioning: false,
     }
 }
 
@@ -751,8 +1160,15 @@ mod tests {
         refuse_flee: BTreeSet<usize>,
         /// Bodies whose `wander` is refused by the world.
         refuse_wander: BTreeSet<usize>,
+        /// M12: bodies for which the comparator picked a cell OTHER than the one they stand on, so
+        /// `reposition` reports a walk. Empty by default -- every test written before M12 therefore
+        /// asks exactly what it used to.
+        offer_reposition: BTreeSet<usize>,
         fired: Vec<(usize, usize)>,
         approached: Vec<(usize, usize)>,
+        /// M12: every `reposition` call, refused or not -- so a test can tell "was not asked" from
+        /// "was asked and stayed put".
+        reposition_calls: Vec<(usize, usize)>,
         fled: Vec<(usize, usize)>,
         wandered: Vec<usize>,
         turned: Vec<(usize, usize)>,
@@ -769,10 +1185,22 @@ mod tests {
         walked_to: Vec<(usize, usize)>,
         /// M9: which bodies asked for a CIVILIAN point, and with what spread.
         civilian_draws: Vec<(usize, i32)>,
+        /// M11: the cell each trigger hands back when the node consumes it.
+        pursuit_cells: BTreeMap<(usize, PursuitTrigger), usize>,
+        /// M11: which triggers were consumed, in order -- the flag must be taken exactly once.
+        triggers_taken: Vec<(usize, PursuitTrigger)>,
+        /// M11: `sub_596A40`'s broadcasts.
+        alerted: Vec<(usize, usize)>,
+        /// M11: bodies whose shot-at flag was dropped by the state gate.
+        forgotten: Vec<usize>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
     const HOME_HEX: usize = 100;
+
+    /// M11: where the fake target stands, so an assault node has a cell to chase once the target
+    /// is taken away from it.
+    const TARGET_HEX: usize = 200;
 
     impl FakeWorld {
         fn armed_and_aimed(bodies: &[usize], target: usize) -> Self {
@@ -800,6 +1228,12 @@ mod tests {
                         patrols: false,
                         civilian: None,
                         tech: false,
+                        // M11: the fixed class by default, so every test written before the
+                        // assault node existed keeps asking exactly what it used to.
+                        assault: false,
+                        shot_at: false,
+                        enemy_reported: false,
+                        target_hex: Some(TARGET_HEX),
                     },
                 );
             }
@@ -830,6 +1264,10 @@ mod tests {
             }
             self.approached.push((body, target));
             true
+        }
+        fn reposition(&mut self, body: usize, target: usize) -> bool {
+            self.reposition_calls.push((body, target));
+            self.offer_reposition.contains(&body)
         }
         fn flee(&mut self, body: usize, from: usize) -> bool {
             if self.refuse_flee.contains(&body) {
@@ -877,6 +1315,20 @@ mod tests {
             self.wandered.push(body);
             self.walked_to.push((body, target));
             true
+        }
+
+        fn alert_allies(&mut self, body: usize, target: usize) {
+            self.alerted.push((body, target));
+        }
+
+        fn take_pursuit_trigger(&mut self, body: usize, which: PursuitTrigger) -> Option<usize> {
+            let cell = self.pursuit_cells.remove(&(body, which))?;
+            self.triggers_taken.push((body, which));
+            Some(cell)
+        }
+
+        fn forget_being_shot_at(&mut self, body: usize) {
+            self.forgotten.push(body);
         }
     }
 
@@ -1061,19 +1513,128 @@ mod tests {
         assert!(world.approached.is_empty());
     }
 
-    /// With no line of fire the body walks toward its target instead of shooting.
+    /// With no line of fire an ASSAULT body walks toward its target instead of shooting -- the
+    /// engine's own "|A|thinkAttack: подойдем поближе".
     #[test]
-    fn a_body_without_a_line_of_fire_approaches_instead() {
+    fn an_assault_body_without_a_line_of_fire_approaches_instead() {
         let mut world = FakeWorld::armed_and_aimed(&[1], 5);
-        world
-            .sensed
-            .entry(1)
-            .and_modify(|s| s.aimed_at_target = false);
+        world.sensed.entry(1).and_modify(|s| {
+            s.aimed_at_target = false;
+            s.assault = true;
+        });
         let mut side = AiSide::new(2);
+        // `thinkFixed` spends the first frame putting the node into `thinkAttack` -- see
+        // `AssaultNode::tick_fixed`, which reproduces the engine's own "sets state 2 and then keeps
+        // thinking". The approach is what the frame AFTER that does.
+        side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Attack));
+        side.begin_turn();
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 5 }));
         assert!(world.fired.is_empty());
         assert_eq!(world.approached, vec![(1, 5)]);
+    }
+
+    /// M12: **the same setup on a FIXED body must not produce a walk at the target.**
+    ///
+    /// `sub_59CEB0`'s code-`1` branch ("нет линии огня - добавляем врага в список игнорирования")
+    /// contains no routing call at all; its only two routing calls (`0x0059d353 call 0x55c2e0` and
+    /// `0x0059d36a call 0x5b81b0`) sit inside the comparator block, which walks to a chosen CELL
+    /// and not to the enemy. The straight approach this port used to give the fixed class was
+    /// invented, and this test fails the moment it comes back.
+    #[test]
+    fn a_fixed_body_never_walks_at_its_target() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| {
+            s.aimed_at_target = false;
+            s.route_to_target = true;
+            s.assault = false;
+        });
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_ne!(
+            tick.acted,
+            Some(Act::Approach { body: 1, target: 5 }),
+            "FixedEnemyNode has no walk-at-the-target anywhere in thinkAttack"
+        );
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(world.approached.is_empty());
+    }
+
+    /// M12: a fixed body DOES walk -- to the cell `FixedHexComparator` picked.
+    #[test]
+    fn a_fixed_body_walks_to_the_cell_its_comparator_chose() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
+        assert_eq!(world.reposition_calls, vec![(1, 5)]);
+        assert!(
+            world.fired.is_empty(),
+            "the cell is chosen BEFORE the shot, not after it"
+        );
+    }
+
+    /// ...and only ONCE per turn -- the engine's block is gated on `*(this+12) == 1` and the block
+    /// itself writes `2` there. A second frame of the same turn shoots instead of asking again.
+    #[test]
+    fn the_firing_cell_is_chosen_once_per_turn_and_again_after_it_ends() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+
+        assert_eq!(
+            side.tick(&mut world).acted,
+            Some(Act::Reposition { body: 1, target: 5 })
+        );
+        assert_eq!(
+            side.tick(&mut world).acted,
+            Some(Act::Fire { body: 1, target: 5 }),
+            "the second frame of the same turn must not choose again"
+        );
+        assert_eq!(world.reposition_calls, vec![(1, 5)], "asked exactly once");
+
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5), (1, 5)],
+            "a new turn re-opens the choice"
+        );
+    }
+
+    /// A comparator that picks the cell the body already occupies is not a failure: the engine's
+    /// `jne` is simply not taken and the pass falls through to turning and shooting in the SAME
+    /// frame. So a refused reposition must still let the body fire that frame.
+    #[test]
+    fn staying_on_the_chosen_cell_falls_straight_through_to_the_shot() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(world.reposition_calls, vec![(1, 5)], "it WAS asked");
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 5 }));
+    }
+
+    /// An assault body is never asked where to stand: its own comparator's body is unread, so
+    /// wiring it to the fixed one would be an invention. `assert_ne!`-grade, because "asked and
+    /// refused" and "not asked" look identical from the act alone.
+    #[test]
+    fn an_assault_body_is_never_asked_for_a_firing_cell() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| s.assault = true);
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+        // Same two-frame shape as the approach test above: frame one only puts the node in
+        // `thinkAttack`.
+        side.tick(&mut world);
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert!(
+            world.reposition_calls.is_empty(),
+            "AssaultHexComparator's operator() is unread -- see HexComparatorKind::Assault"
+        );
+        assert_ne!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
     }
 
     /// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live
@@ -1375,6 +1936,51 @@ mod tests {
         assert_eq!(tick.fraction, 1.0);
     }
 
+    /// M12: `CivilianNode::tick`'s own preamble gate. Out of combat the eleven-state switch is not
+    /// entered at all -- the node reports the turn played out and returns `1.0` without touching a
+    /// field -- and the civilian path used to skip past that gate and walk anyway.
+    ///
+    /// `assert_ne!` on the walk, because "did not act this frame" and "did not walk" are different
+    /// answers and only the second is the engine's.
+    #[test]
+    fn a_civilian_does_not_walk_when_the_combat_gate_is_shut() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.in_combat = false;
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.has_usable_weapon = false;
+            s.civilian = Some(CivilianBehaviour::Wanders { spread: 4 });
+        });
+        world.next_draw = 55;
+        let mut side = AiSide::new(8);
+
+        let tick = side.tick(&mut world);
+        assert_ne!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(tick.acted, None);
+        assert!(world.civilian_draws.is_empty(), "it must not even draw");
+        assert!(world.walked_to.is_empty());
+        assert!(tick.done, "\"*a2 = 1\" -- the turn is declared played out");
+        assert_eq!(tick.fraction, 1.0, "\"return 1.0\"");
+    }
+
+    /// ...and with the gate open the very same body walks, so the test above is pinning the gate
+    /// and not some other refusal.
+    #[test]
+    fn the_same_civilian_walks_once_the_combat_gate_is_open() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.in_combat = true;
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.has_usable_weapon = false;
+            s.civilian = Some(CivilianBehaviour::Wanders { spread: 4 });
+        });
+        world.next_draw = 55;
+        let mut side = AiSide::new(8);
+
+        assert_eq!(side.tick(&mut world).acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(world.civilian_draws, vec![(1, 4)]);
+    }
+
     /// A patrolling body that SEES somebody attacks instead of patrolling.
     #[test]
     fn a_patrolling_body_with_a_target_attacks_instead() {
@@ -1454,5 +2060,254 @@ mod tests {
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 9 }));
         assert!(world.fled.is_empty(), "berserk is not flight");
+    }
+
+    // -----------------------------------------------------------------------
+    // M11: an assault body in a running turn
+    // -----------------------------------------------------------------------
+
+    /// An `assault` side, armed and looking at a target it cannot shoot.
+    fn assault_world(bodies: &[usize], target: usize) -> FakeWorld {
+        let mut world = FakeWorld::armed_and_aimed(bodies, target);
+        for &body in bodies {
+            world.sensed.entry(body).and_modify(|s| s.assault = true);
+        }
+        world
+    }
+
+    /// The difference the whole class exists for, end to end: with the target gone, an assault body
+    /// WALKS to where it last saw it; a fixed body on identical inputs does not walk at all.
+    #[test]
+    fn an_assault_body_chases_the_last_known_position_where_a_fixed_body_does_not() {
+        // Turn one takes the target (`thinkFixed` -> state 2 and the rest of the turn spent);
+        // turn two is the first one `thinkAttack` itself runs, and that is what writes `+84/+88`.
+        let mut world = assault_world(&[1], 9);
+        world.stands_on.insert(9, TARGET_HEX);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Attack));
+        side.begin_turn();
+        side.tick(&mut world);
+
+        // ...and then the target is gone.
+        side.begin_turn();
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.target_hex = None;
+            s.aimed_at_target = false;
+        });
+        let tick = side.tick(&mut world);
+
+        assert_eq!(
+            side.assault_state_of(1),
+            Some(AssaultState::Pursuit),
+            "thinkAttack with no target chases, it does not go home"
+        );
+        assert_eq!(
+            tick.acted,
+            Some(Act::Pursue {
+                body: 1,
+                cell: TARGET_HEX
+            })
+        );
+        assert_eq!(world.walked_to, vec![(1, TARGET_HEX)]);
+
+        // The control: the same scene with the fixed class walks nowhere at all.
+        let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 9);
+        fixed_world.stands_on.insert(9, TARGET_HEX);
+        let mut fixed_side = AiSide::new(2);
+        fixed_side.tick(&mut fixed_world);
+        fixed_side.begin_turn();
+        fixed_world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+        });
+        let fixed_tick = fixed_side.tick(&mut fixed_world);
+        assert_eq!(fixed_side.state_of(1), Some(State::Return2Base));
+        assert_eq!(fixed_tick.acted, None, "a fixed body stands there");
+        assert!(fixed_world.walked_to.is_empty());
+        assert_ne!(fixed_tick.acted, tick.acted);
+    }
+
+    /// Being shot at starts the chase, the chase walks to the SHOOTER's cell, and the flag is
+    /// consumed so the same shot cannot restart it next turn.
+    #[test]
+    fn a_shot_starts_one_chase_and_only_one() {
+        let mut world = assault_world(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.shot_at = true;
+        });
+        world.pursuit_cells.insert((1, PursuitTrigger::ShotAt), 77);
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Pursuit));
+        assert_eq!(tick.acted, Some(Act::Pursue { body: 1, cell: 77 }));
+        assert_eq!(
+            world.triggers_taken,
+            vec![(1, PursuitTrigger::ShotAt)],
+            "the flag is consumed exactly once"
+        );
+        assert_eq!(world.walked_to, vec![(1, 77)]);
+
+        // The world now reports the flag down, as `take_pursuit_trigger` cleared it; the body keeps
+        // walking to the SAME cell instead of asking for another.
+        world.sensed.entry(1).and_modify(|s| s.shot_at = false);
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(
+            world.triggers_taken,
+            vec![(1, PursuitTrigger::ShotAt)],
+            "a consumed flag must not be taken twice"
+        );
+    }
+
+    /// A report from an ally starts a chase of the reported cell, and it is the OTHER field: the
+    /// two triggers must not be collapsed into one.
+    #[test]
+    fn an_allys_report_starts_a_chase_of_the_reported_cell() {
+        let mut world = assault_world(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.enemy_reported = true;
+        });
+        world
+            .pursuit_cells
+            .insert((1, PursuitTrigger::Reported), 55);
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Pursue { body: 1, cell: 55 }));
+        assert_eq!(world.triggers_taken, vec![(1, PursuitTrigger::Reported)]);
+        assert_ne!(world.triggers_taken, vec![(1, PursuitTrigger::ShotAt)]);
+    }
+
+    /// `sub_5A44A0`'s state gate, end to end: a body shot at while it is ATTACKING must not
+    /// remember it -- the engine refuses the write for states 2, 3 and 4. Held against the same
+    /// body in `thinkFixed`, which does remember.
+    #[test]
+    fn a_body_shot_at_while_attacking_never_remembers_it() {
+        let mut attacking = assault_world(&[1], 9);
+        attacking.sensed.entry(1).and_modify(|s| s.shot_at = true);
+        let mut side = AiSide::new(2);
+        side.nodes.insert(1, {
+            let mut node = AssaultNode::new();
+            node.set_state(AssaultState::Attack);
+            Node::Assault(node)
+        });
+        side.tick(&mut attacking);
+        assert_eq!(
+            attacking.forgotten,
+            vec![1],
+            "the flag is dropped, exactly as the engine declines to raise it"
+        );
+        assert_ne!(side.assault_state_of(1), Some(AssaultState::Pursuit));
+        assert!(attacking.triggers_taken.is_empty());
+
+        // The control: the same flag on a body in state 0 does start the chase.
+        let mut standing = assault_world(&[1], 9);
+        standing.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.shot_at = true;
+        });
+        standing
+            .pursuit_cells
+            .insert((1, PursuitTrigger::ShotAt), 12);
+        let mut standing_side = AiSide::new(2);
+        standing_side.tick(&mut standing);
+        assert_eq!(
+            standing_side.assault_state_of(1),
+            Some(AssaultState::Pursuit)
+        );
+        assert!(standing.forgotten.is_empty());
+    }
+
+    /// "Я увидел врага!" broadcasts -- that is what raises the report on everybody else, and it is
+    /// the only writer of the second trigger.
+    #[test]
+    fn spotting_an_enemy_tells_the_allies() {
+        let mut world = assault_world(&[1], 9);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert_eq!(
+            world.alerted,
+            vec![(1, 9)],
+            "thinkFixed follows \"я увидел врага!\" with sub_596A40(..., 22.0)"
+        );
+
+        // A FIXED body has no such broadcast in this port -- it is an assault-class call site.
+        let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 9);
+        let mut fixed_side = AiSide::new(2);
+        fixed_side.tick(&mut fixed_world);
+        assert!(fixed_world.alerted.is_empty());
+    }
+
+    /// The chase is one leg per turn, to the same cell, until the body arrives -- and arriving is
+    /// what ends it, in `thinkFixed`, on the spot.
+    #[test]
+    fn a_chase_walks_to_the_same_cell_until_it_arrives_and_then_gives_up_there() {
+        let mut world = assault_world(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.shot_at = true;
+        });
+        world.pursuit_cells.insert((1, PursuitTrigger::ShotAt), 42);
+        let mut side = AiSide::new(2);
+
+        side.tick(&mut world);
+        world.sensed.entry(1).and_modify(|s| s.shot_at = false);
+        for _ in 0..2 {
+            side.begin_turn();
+            side.tick(&mut world);
+        }
+        assert_eq!(
+            world.walked_to,
+            vec![(1, 42), (1, 42), (1, 42)],
+            "the same cell every turn -- the memory lives on the node"
+        );
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Pursuit));
+
+        // Arrived: "никого не догнал - переход стационарное состояние".
+        world.stands_on.insert(1, 42);
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Fixed));
+        assert_eq!(tick.acted, None, "and it does not walk anywhere else");
+        assert_eq!(world.walked_to.len(), 3);
+    }
+
+    /// The class a body gets comes from its `ai.txt` row and nothing else: an assault body is never
+    /// handed a fixed leaf, and a fixed body never an assault one.
+    #[test]
+    fn the_two_classes_never_swap_bodies() {
+        let mut world = assault_world(&[1], 9);
+        world.sensed.entry(2).or_insert(Sensed {
+            can_act: true,
+            has_usable_weapon: true,
+            target: Some(9),
+            aimed_at_target: true,
+            turned_onto_target: true,
+            route_to_target: true,
+            at_home: true,
+            target_hex: Some(TARGET_HEX),
+            ..Default::default()
+        });
+        world.bodies = vec![1, 2];
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+
+        assert!(side.assault_state_of(1).is_some());
+        assert_eq!(side.state_of(1), None, "body 1 must not carry a fixed leaf");
+        assert!(side.state_of(2).is_some());
+        assert_eq!(
+            side.assault_state_of(2),
+            None,
+            "body 2 must not carry an assault leaf"
+        );
     }
 }

@@ -4,13 +4,18 @@
 //! same way [`super::attack`] is the wiring for a shot:
 //!
 //! ```text
-//! grenade::max_throw_distance   -- may this body reach that far at all?
-//! grenade::throw_accuracy_percent -- did the throw land where it was aimed?
-//! explosion::body_falloff       -- how much of the blast survives the gap to each body
-//! damage::route                 -- what each surviving damage entry is worth
-//! health::Health::apply_delta   -- where it lands
-//! damage::tears_the_body_apart  -- and whether the body comes apart
+//! grenade::max_throw_distance     -- may this body reach that far at all?
+//! grenade::throw_accuracy_percent -- how much the scatter circle SHRINKS by
+//! grenade::scatter_landing        -- where inside that circle it actually falls (two draws)
+//! explosion::Blast::from_grenade  -- the radius and the two damage entries it carries
+//! explosion::body_falloff         -- how much of the blast survives the gap to each body
+//! damage::route                   -- what each surviving damage entry is worth
+//! health::Health::apply_delta     -- where it lands
+//! damage::tears_the_body_apart    -- and whether the body comes apart
 //! ```
+//!
+//! Wired into the running game by `level::scene::GameScene::throw_between`, which the `V` key and
+//! `AiWorld::fire` (through `GameScene::fire_between`, when the hands hold a grenade) both reach.
 //!
 //! ⚠️ **Two different falloff curves exist and they are NOT interchangeable.**
 //! [`super::explosion::falloff`] is the OBJECT curve (a fixed one-metre plateau) and is what
@@ -35,52 +40,49 @@ pub enum ThrowRejected {
     OutOfRange { max: f32, asked: f32 },
 }
 
-/// Where the grenade landed, relative to the aim point.
-///
-/// The exact landing position within a [`Scattered`] radius is NOT chosen here: the direction and
-/// distribution inside the circle are unrecovered from the original (see recon note `sub_5273C0`),
-/// so this module reports only the radius and leaves the point selection to the caller.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ThrowLanding {
-    /// The grenade landed exactly on the aim point.
-    OnAim,
-    /// The grenade landed somewhere within a circle of the given radius around the aim point.
-    ///
-    /// PORT ASSUMPTION: the scatter direction and the distribution within the circle are not
-    /// recovered. The radius itself (`sub_5273C0`) is verified; where exactly the grenade lands
-    /// inside it is the caller's problem.
-    Scattered { radius: f32 },
-}
-
 /// The outcome of a resolved throw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrowResolved {
-    /// The percentage chance the throw had of landing on aim, as computed by the accuracy formula.
+    /// [`grenade::throw_accuracy_percent`], `0..=100`. It does NOT decide hit or miss -- see
+    /// [`resolve_throw`].
     pub accuracy_percent: i32,
-    /// The PRNG draw that was compared against the percentage, or `None` when the throw was certain
-    /// and no draw happened -- [`attack::hits`]'s own doc.
-    pub roll: Option<f32>,
-    /// Where the grenade ended up.
-    pub landing: ThrowLanding,
+    /// The radius of the circle the landing point was drawn from: [`grenade::scatter_radius`]
+    /// shrunk by `1 - accuracy_percent * 0.01f`. Zero for a certain throw.
+    pub scatter_radius: f32,
+    /// Where the grenade ended up. Equal to the aim point only when `scatter_radius` is zero.
+    pub landing: [f32; 3],
 }
 
-/// Resolve a single grenade throw from intent to landing.
+/// Resolve a single grenade throw from intent to landing -- `ThrowActivity` slot `0xD`
+/// (`sub_5BC750` at `0x5BC85B..0x5BC89A`) with `sub_5AE600`'s accuracy term folded in.
 ///
-/// The PRNG is advanced at most once (for the accuracy roll) when the throw is within range, not at
-/// all when it is rejected, and -- since M7 -- not at all when the throw is certain either
-/// ([`attack::hits`]'s own short circuit). Callers that want to preserve the sequence for a failed
-/// throw must advance the generator themselves.
+/// # There is no hit roll, and the port used to think there was
 ///
-/// ⚠️ **INFERENCE, and the only one left in this function:** the throw reuses [`attack::hits`], the
-/// comparison recovered from the SHOT path (`sub_5BDF90`). Recon looked for a second, independent
-/// hit roll for grenades and did not find one, but it also did not prove that grenades go through
-/// this one (recon note `0x5BDF90`'s own UNRESOLVED list). The three throw FORMULAS feeding it are
-/// recovered (`sub_5273C0`); the comparison they feed is assumed.
+/// The previous revision of this function rolled [`attack::hits`] against the accuracy percentage
+/// and reported `OnAim` or `Scattered`, marked INFERENCE because nothing proved grenades went
+/// through the shot's comparison. They do not. `sub_527310`'s answer is scaled by `0.01f`
+/// (`0x5B7114`, `mulss xmm0, [0x6822ec]` -- the same constant [`attack::hit_probability`] carries),
+/// stored on the activity, and used to SHRINK the scatter circle:
+/// `radius * (1.0f - p)` at `0x5BC872`. Nothing compares it to a draw.
+///
+/// ⇒ every throw scatters; a perfect throw scatters by zero. See [`grenade`]'s module doc for the
+/// full disassembly and for both call sites that build the activity.
+///
+/// # PRNG cost
+///
+/// Exactly **two draws** on a throw that happens, both inside [`grenade::scatter_landing`], and
+/// **none at all** when the throw is rejected for range. That count does not depend on the accuracy:
+/// there is no short circuit for a certain throw, unlike [`attack::hits`].
+///
+/// `distance` is measured from the THROWER's own position to the aim point -- both `sub_5BC750`
+/// (for the scatter) and `sub_5B6E20`/`sub_567EE0` (for the accuracy) call `sub_546990` on the
+/// throwing entity and measure to the aim, so the two formulas are fed the same number.
 pub fn resolve_throw(
     inv: &UnitInv,
     dexterity: i32,
     strength: i32,
     distance: f32,
+    aim: [f32; 3],
     rng: &mut Lehmer,
 ) -> Result<ThrowResolved, ThrowRejected> {
     let max = grenade::max_throw_distance(inv, strength);
@@ -92,19 +94,15 @@ pub fn resolve_throw(
     }
 
     let accuracy_percent = grenade::throw_accuracy_percent(inv, dexterity, distance);
-    let (on_aim, roll) = attack::hits(accuracy_percent, rng);
-
-    let landing = if on_aim {
-        ThrowLanding::OnAim
-    } else {
-        ThrowLanding::Scattered {
-            radius: grenade::scatter_radius(inv, dexterity, distance),
-        }
-    };
+    // `sub_527310`'s integer percentage turned into the activity's `+0x24` -- the SAME `* 0.01f`
+    // the shot path uses, which is why it is borrowed rather than written out again.
+    let probability = attack::hit_probability(accuracy_percent);
+    let scatter_radius = grenade::effective_scatter_radius(inv, dexterity, distance, probability);
+    let landing = grenade::scatter_landing(aim, scatter_radius, rng);
 
     Ok(ThrowResolved {
         accuracy_percent,
-        roll,
+        scatter_radius,
         landing,
     })
 }

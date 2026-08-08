@@ -3,7 +3,7 @@
 use glam::Vec3;
 use kdgame::logic::accuracy::FireMode;
 use kdgame::logic::attack::{
-    hit_probability, hits, lands, resolve_shot, Shooter, ShotRejected, Target,
+    hit_probability, hits, lands, resolve_pull, resolve_shot, Shooter, ShotRejected, Target,
 };
 use kdgame::logic::damage::Resistances;
 use kdgame::logic::health::Health;
@@ -675,4 +675,443 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
         Some(kdgame::logic::damage::HitReaction::Light)
     );
     assert_ne!(result.reaction, None, "only death silences the reaction");
+}
+
+// ---------------------------------------------------------------------------
+// M11-fix wave 3: a burst is N shots, not one -- `resolve_pull`
+// ---------------------------------------------------------------------------
+
+/// A five-round burst against a certain-hit target deals FIVE blocks of damage, not one.
+///
+/// The expectation is arithmetic done here, not a number read back out of the thing under test:
+/// the weapon deals 7 and the pool holds 100, so five certain hits leave `100 - 5*7 = 65`. Before
+/// this function existed, the same call debited five rounds and left `93`.
+#[test]
+fn a_five_round_burst_deals_five_blocks_of_damage() {
+    let inv = shipped_inv();
+    let damage = 7;
+    let w = weapon(20, 5, damage, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        // At 1 unit with a 0.5-degree cone the gate short-circuits to 100%, so every bullet lands
+        // and the count is deterministic.
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(100),
+    };
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Autoshot,
+        5,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut Lehmer::new(1),
+    )
+    .expect("burst must resolve");
+
+    assert_eq!(pull.bullets.len(), 5, "five rounds, five bullets");
+    assert!(pull.bullets.iter().all(|bullet| bullet.hit));
+    assert_eq!(pull.health_after.current, 100 - 5 * damage);
+    // The rejected reading, the one wave 2 shipped deliberately: one bullet's worth of damage.
+    assert_ne!(
+        pull.health_after.current,
+        100 - damage,
+        "a burst must not deal a single shot's damage"
+    );
+    // Each bullet carries its OWN block, and each block is the same size here because nothing
+    // about the shot changed between them.
+    for bullet in &pull.bullets {
+        assert_eq!(
+            bullet.damage.expect("a hit carries a block").health_lost,
+            damage
+        );
+    }
+}
+
+/// The price is per PULL, not per round -- `shot::mp_cost` prices the mode. A five-round burst on a
+/// weapon whose aimed shot costs 30 pays `trunc(30 / 1.5) = 20`, and NOT `5 * 20`.
+#[test]
+fn a_burst_is_charged_once_however_many_rounds_it_sends() {
+    let inv = shipped_inv();
+    let w = weapon(30, 5, 7, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(1000),
+    };
+    let mut prices = Vec::new();
+    for rounds in [1, 5] {
+        let pull = resolve_pull(
+            &inv,
+            &shooter,
+            &target,
+            FireMode::Autoshot,
+            rounds,
+            1.0,
+            0.0,
+            0.5,
+            None,
+            &[],
+            &mut Lehmer::new(1),
+        )
+        .expect("burst must resolve");
+        assert_eq!(pull.bullets.len(), rounds as usize);
+        prices.push(pull.mp_spent);
+    }
+    assert_eq!(prices[0], 20, "trunc(30 / AUTOSHOT_MP_FACTOR)");
+    assert_eq!(prices[1], 20, "the same price for five rounds");
+    assert_ne!(prices[1], 100, "the price must not scale with the burst");
+}
+
+/// The PRNG cost of a burst is EXACTLY the sum of its bullets' -- the property that keeps every
+/// later roll in the game on the original's value.
+///
+/// Asserted on the generator's own state against an independent reference driven by
+/// `resolve_shot`, one call per round: at the end the two must be at the same place, and one draw
+/// either side of it must not be.
+#[test]
+fn a_burst_spends_exactly_as_many_draws_as_it_has_bullets() {
+    let inv = shipped_inv();
+    // 0 accuracy at 100 units through a 1-degree cone: every bullet MISSES (the same deterministic
+    // construction `a_miss_spends_mp_and_leaves_the_pool_untouched` documents), so each spends the
+    // hit draw and no zone draw -- one draw per bullet, exactly.
+    let w = weapon(20, 4, 10, DamageType::Strike, 0);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 0.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(100.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(100),
+    };
+
+    let mut burst_rng = Lehmer::new(31337);
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Autoshot,
+        4,
+        1.0,
+        0.0,
+        1.0,
+        None,
+        &[],
+        &mut burst_rng,
+    )
+    .expect("burst must resolve");
+    assert_eq!(
+        pull.accuracy_percent, 0,
+        "the clamp's floor makes it certain"
+    );
+    assert_eq!(pull.bullets.len(), 4);
+    assert!(pull.bullets.iter().all(|bullet| !bullet.hit));
+
+    // Four independent draws is what four missing bullets cost.
+    let mut reference = Lehmer::new(31337);
+    for _ in 0..4 {
+        let _ = reference.next_f32();
+    }
+    assert_eq!(
+        burst_rng.next_f32().to_bits(),
+        reference.next_f32().to_bits(),
+        "a four-round burst must spend exactly four draws"
+    );
+
+    // ...and each bullet's roll is a DIFFERENT draw, in order -- not one roll reused four times.
+    let mut in_order = Lehmer::new(31337);
+    for bullet in &pull.bullets {
+        assert_eq!(
+            bullet.roll.map(f32::to_bits),
+            Some(in_order.next_f32().to_bits()),
+            "each bullet takes the next draw"
+        );
+    }
+    let distinct: std::collections::BTreeSet<u32> = pull
+        .bullets
+        .iter()
+        .filter_map(|bullet| bullet.roll.map(f32::to_bits))
+        .collect();
+    assert_eq!(distinct.len(), 4, "four bullets, four different rolls");
+}
+
+/// A LANDED bullet costs two draws (hit + zone) and a missed one costs a single draw, so the
+/// stream position after a burst depends on how many landed. Pinned against a hand-built reference
+/// that replays exactly that rule.
+#[test]
+fn a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one() {
+    let inv = shipped_inv();
+    let w = weapon(20, 3, 7, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(1000),
+    };
+    let mut burst_rng = Lehmer::new(90210);
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Autoshot,
+        3,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut burst_rng,
+    )
+    .expect("burst must resolve");
+
+    // At 100% the hit itself is FREE (`hits`'s short circuit), so each landed bullet costs exactly
+    // the one zone draw.
+    assert_eq!(pull.accuracy_percent, 100);
+    assert!(pull.bullets.iter().all(|bullet| bullet.roll.is_none()));
+    let mut reference = Lehmer::new(90210);
+    for _ in 0..3 {
+        let _ = reference.next_f32();
+    }
+    assert_eq!(
+        burst_rng.next_f32().to_bits(),
+        reference.next_f32().to_bits(),
+        "three certain hits cost three zone draws and nothing else"
+    );
+    // The rejected reading: a certain burst costing SIX draws (a hit roll it never makes plus a
+    // zone roll) would leave the generator three steps further along.
+    let mut six = Lehmer::new(90210);
+    for _ in 0..7 {
+        let _ = six.next_f32();
+    }
+    let mut again_rng = Lehmer::new(90210);
+    let _ = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Autoshot,
+        3,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut again_rng,
+    )
+    .expect("burst must resolve");
+    assert_ne!(again_rng.next_f32().to_bits(), six.next_f32().to_bits());
+}
+
+/// One round through `resolve_pull` and one through `resolve_shot` are the same event -- same
+/// damage, same price, same generator position. `resolve_shot` is the loop with `rounds == 1` and
+/// must not drift from it.
+#[test]
+fn one_round_through_the_pull_is_the_same_event_as_a_single_shot() {
+    let inv = shipped_inv();
+    let w = weapon(20, 3, 11, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health::full(100),
+    };
+
+    let mut pull_rng = Lehmer::new(64);
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Aimed,
+        1,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut pull_rng,
+    )
+    .expect("must resolve");
+
+    let mut shot_rng = Lehmer::new(64);
+    let shot = resolve_shot(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Aimed,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut shot_rng,
+    )
+    .expect("must resolve");
+
+    assert_eq!(pull.mp_spent, shot.mp_spent);
+    assert_eq!(pull.accuracy_percent, shot.accuracy_percent);
+    assert_eq!(pull.health_after, shot.health_after);
+    assert_eq!(pull.died, shot.died);
+    assert_eq!(pull.bullets[0].hit, shot.hit);
+    assert_eq!(pull.bullets[0].zone, shot.zone);
+    assert_eq!(pull.bullets[0].damage, shot.damage);
+    assert_eq!(
+        pull_rng.next_f32().to_bits(),
+        shot_rng.next_f32().to_bits(),
+        "both forms must leave the generator in the same place"
+    );
+}
+
+/// A burst that kills mid-way keeps firing -- the port's own recorded decision -- and the pool is
+/// clamped at zero rather than going negative. `died` latches at the bullet that emptied it.
+#[test]
+fn a_burst_that_kills_mid_way_still_resolves_every_round() {
+    let inv = shipped_inv();
+    // 40 a bullet against a 50-point pool: the second bullet empties it, three more follow.
+    let w = weapon(20, 5, 40, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: Health {
+            current: 50,
+            max: 100,
+        },
+    };
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Autoshot,
+        5,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut Lehmer::new(1),
+    )
+    .expect("burst must resolve");
+
+    assert_eq!(pull.bullets.len(), 5, "the burst is not cut short");
+    assert!(pull.died);
+    assert_eq!(pull.health_after.current, 0, "the pool floors at zero");
+    assert_ne!(
+        pull.health_after.current,
+        50 - 5 * 40,
+        "and never goes below"
+    );
+    // The first bullet finds the target alive and reports a reaction; every one after the kill does
+    // not, which is `resolve_pull`'s own latch.
+    assert!(pull.bullets[0].reaction.is_some());
+    assert!(pull.bullets[1].reaction.is_none());
+    assert!(pull.bullets[4].reaction.is_none());
+}
+
+/// A zero-round pull -- the original's own `cmp dword ptr [edi+0x44], 0` refusal -- resolves no
+/// bullet and touches no draw, but still reports the mode's price.
+#[test]
+fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
+    let inv = shipped_inv();
+    let w = weapon(20, 3, 10, DamageType::Strike, 100);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    let health_before = Health::full(100);
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: None,
+        from_rear: false,
+        resistances: Resistances::default(),
+        health: health_before,
+    };
+    let mut rng = Lehmer::new(5);
+    let untouched = rng;
+    let pull = resolve_pull(
+        &inv,
+        &shooter,
+        &target,
+        FireMode::Aimed,
+        0,
+        1.0,
+        0.0,
+        0.5,
+        None,
+        &[],
+        &mut rng,
+    )
+    .expect("must resolve");
+    assert!(pull.bullets.is_empty());
+    assert_eq!(pull.health_after, health_before);
+    assert!(!pull.died);
+    assert_eq!(pull.mp_spent, 20);
+    assert_eq!(rng, untouched, "no bullet, no draw");
 }

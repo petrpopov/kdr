@@ -87,6 +87,41 @@ fn route_scene(assets: Rc<Assets>, route: &Route, options: &LaunchOptions) -> Sc
     }
 }
 
+/// Brings up `muffle` and loads the shipped `.seng` sound scripts — the port's
+/// `Muffle::ISound::initInstance`, which `kdgame.exe` calls once at startup (one of the four
+/// symbols it imports from `muffle.dll` at all, `imports.tsv`).
+///
+/// Every failure is reported and swallowed. A machine with no output device, a CI runner and a
+/// headless capture all have to keep running: with the singleton uninitialised,
+/// [`crate::logic::sound::SoundBridge`] silently plays nothing, which is exactly the state the
+/// port was in before this call existed.
+fn start_audio(assets: &Assets) {
+    let backend = match muffle::CpalBackend::default_output() {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("kdr: no audio output ({error}); the game runs silent");
+            return;
+        }
+    };
+    if let Err(error) = muffle::Sound::init(Box::new(backend), assets.file_source()) {
+        eprintln!("kdr: audio engine refused to start ({error}); the game runs silent");
+        return;
+    }
+    let mut blocks = 0usize;
+    let scripts = assets.sound_scripts();
+    for (logical, text) in &scripts {
+        match muffle::Sound::with(|sound| sound.load_script(text)) {
+            Some(Ok(count)) => blocks += count,
+            Some(Err(error)) => eprintln!("kdr: sound script {logical}: {error:?}"),
+            None => return,
+        }
+    }
+    eprintln!(
+        "kdr: audio up, {} sound script(s), {blocks} block(s)",
+        scripts.len()
+    );
+}
+
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
     let _instance = match InstanceGuard::acquire() {
@@ -98,6 +133,7 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
+    start_audio(&assets);
     let config = SystemConfig::load(&assets.base);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);

@@ -1,0 +1,691 @@
+//! Sound: how a game event becomes the `(group, variant)` pair `Muffle::ISound` actually plays.
+//!
+//! `kdgame.exe` imports only four symbols from `muffle.dll` (`instance`/`initInstance`/
+//! `shutInstance`/`isInitialized`, `imports.tsv`); everything else goes through the `ISound`
+//! vtable. The shape of every call site is the same, and it is NOT `emitSound("<file>")`:
+//!
+//! 1. a GROUP name is resolved ONCE through slot `+32` and cached in a static
+//!    (`"onetime"` in [`sub_558870`], `"logic_2d"` in [`sub_558740`], `"amb_onetime"` in
+//!    `FixedSound`'s ctor `sub_4FA810`, `"looping"` in `ActiveSound`'s ctor `sub_4FA660`,
+//!    `"lodinamic"`/`"lodinamiccycled"`/`"loambient"` in the per-object player's ctor
+//!    `sub_40FC70`). The group is a `.seng` block that carries `use3D`/`repeat`/`distance` —
+//!    `Scripts/Sound/*.seng`, shipped;
+//! 2. the FILE is passed on every event as the **variant** string, built fresh, and the variant
+//!    always spells a VFS path: `"sounds/" + name (+ ".wav")`. `sub_558650` is the canonical
+//!    builder and is reproduced verbatim by [`variant_path`].
+//!
+//! So the port never needs a name→file table of its own: the file name comes from shipped data
+//! (`weapons.txt:shot_sound`, `Scripts/species/sounds.txt`, `3DEffects.txt`'s sound column, a
+//! `.mllev` object's `sounds=`) and this module only reproduces the two rules that turn it into a
+//! call: which group, and what the variant string looks like.
+//!
+//! What is deliberately NOT here: the numeric activity/observer event codes
+//! (`HumanSoundStrategy::sub_583800`, `ShootSndPlayer::sub_583AE0` → `sub_547660` → the
+//! red-black tree of registered bindings). That chain hands out an `int`, and the table that
+//! turns that `int` into a base sound name was not found — see
+//! `docs/audit/recon-sound-danger-respawn.md`.
+
+use std::collections::BTreeMap;
+
+/// 3-D one-shot group, resolved and cached by `SndPlayerImp`'s `sub_558870` (`0x558870`).
+/// `Scripts/Sound/effects.seng`: `effect onetime { file "sounds/readyeffects/denied.wav";
+/// distance 20.0 100.0; }` — the `file` is a placeholder the variant always overrides.
+pub const GROUP_ONETIME: &str = "onetime";
+
+/// Non-positional group, resolved and cached by `SndPlayerImp`'s `sub_558740` (`0x558740`).
+/// `Scripts/Sound/logic.seng`: `effect logic_2d { no3D; }` — file-less by design.
+pub const GROUP_LOGIC_2D: &str = "logic_2d";
+
+/// One-shot positional group of `FixedSound`'s constructor `sub_4FA810` (`0x4FA810`) — the
+/// effect-system sound with the `SndMov` column clear.
+pub const GROUP_AMB_ONETIME: &str = "amb_onetime";
+
+/// Looping positional group of `ActiveSound`'s constructor `sub_4FA660` (`0x4FA660`) — the
+/// effect-system sound with the `SndMov` column set; `ActiveSound::sub_4FAA80` then keeps
+/// pushing `setPosition`/`setVelocity` into the emitter as the effect moves.
+pub const GROUP_LOOPING: &str = "looping";
+
+/// One-shot group of a placed object's sound player, cached at `+80` by `sub_40FC70`
+/// (`0x40FC70`) and chosen by `sub_410060` (`0x410060`) for slots 1 and 2.
+pub const GROUP_LODINAMIC: &str = "lodinamic";
+
+/// Looping group of the same player, cached at `+84`, chosen by `sub_410060` for slots 3 and 4.
+pub const GROUP_LODINAMIC_CYCLED: &str = "lodinamiccycled";
+
+/// The 3-D one-shot group every character VOICE plays in — `sub_448930` (`0x448930`) picks
+/// between it and `charactercycled` on its `cycled` flag. `Scripts/Sound/character.seng`:
+/// `speech character { distance 20.0 100.0; use3D; }`, file-less, so the variant is the whole
+/// content of the sound.
+pub const GROUP_CHARACTER: &str = "character";
+
+/// Its non-positional twin, `sub_448890` (`0x448890`) — used for the `2d:`-marked cells of
+/// `Scripts/species/sounds.txt`.
+pub const GROUP_CHARACTER_2D: &str = "character2d";
+
+/// Third group the object player caches (`+88`, `sub_40FC70`). No branch of `sub_410060` selects
+/// it, so nothing in the port emits with it either; named here because the constructor proves the
+/// handle is taken.
+pub const GROUP_LOAMBIENT: &str = "loambient";
+
+/// `"sounds/" + lowercase(name)`, plus `".wav"` unless the name already contains it — the
+/// variant string every `SndPlayerImp` event builds, `sub_558650` (`0x558650`), read verbatim:
+///
+/// ```text
+/// for c in name: *out++ = tolower(c)
+/// if (rfind(".wav", npos) == npos) out += ".wav"
+/// return "sounds/" + out
+/// ```
+///
+/// Two details are the original's, not tidy-ups of it: the test is `rfind` over the WHOLE string
+/// (any `.wav` anywhere suppresses the suffix, not just a trailing one), and the lower-casing
+/// happens BEFORE the test, so a name spelled `A.WAV` gets no second extension.
+#[must_use]
+pub fn variant_path(name: &str) -> String {
+    let lowered = name.to_lowercase();
+    let mut out = String::with_capacity(lowered.len() + 12);
+    out.push_str("sounds/");
+    out.push_str(&lowered);
+    if !lowered.contains(".wav") {
+        out.push_str(".wav");
+    }
+    out
+}
+
+/// `"sounds/" + name + ".wav"`, unconditionally and without lower-casing — the builder every
+/// call site OUTSIDE `SndPlayerImp` uses:
+///
+/// * the placed-object player, `sub_410060` (`0x410060`), which concatenates the static strings
+///   `unk_70BEC0` (`"sounds/"`, initialised by `sub_6794D0`) and `unk_70BECC` around the slot text;
+/// * `FixedSound`'s constructor `sub_4FA810` (`0x4FA810`) and `ActiveSound`'s `sub_4FA660`
+///   (`0x4FA660`), which both build `"sounds/"` then `+= sub_404100(name, ".wav")`;
+/// * the periodic level-sound player `sub_4210E0` (`0x4210E0`), same shape.
+///
+/// Deliberately NOT [`variant_path`]: only `sub_558650` lower-cases and only `sub_558650` tests
+/// for an already-present extension. (`unk_70BECC`'s own initialiser is not in the decompiled
+/// corpus; that it holds `".wav"` is read off the three siblings that spell the literal — вывод.)
+#[must_use]
+pub fn plain_variant_path(name: &str) -> String {
+    format!("sounds/{name}.wav")
+}
+
+/// `"sounds/units/" + name + ".wav"` — the character-voice builder, `sub_448240` (`0x448240`),
+/// which concatenates the static `unk_70C49C` (`"sounds/units/"`) with a token that has already
+/// had **every** whitespace character removed by `sub_491DD0` (`0x491DD0`) — not trimmed, removed.
+#[must_use]
+pub fn unit_variant_path(name: &str) -> String {
+    format!("sounds/units/{}.wav", strip_whitespace(name))
+}
+
+/// `sub_491DD0` (`0x491DD0`): copy the string, dropping every `isspace` character. Interior
+/// spaces go too, which is why `"guard/death_01, guard/death_02"` splits cleanly on `,` without
+/// a trim step.
+#[must_use]
+pub fn strip_whitespace(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Which cached group a placed object's sound slot plays in, `sub_410060` (`0x410060`):
+///
+/// * slot `0` — never plays. The method's guard is `if (newState != 0 && !slotText.empty())`,
+///   so index 0 is unreachable by construction (it is also the "no sound" column in the shipped
+///   `sounds=` strings, which spell it `none`);
+/// * slots `3` and `4` — `*(this+84)`, the **looping** `lodinamiccycled` handle;
+/// * slots `1` and `2` — `*(this+80)`, the one-shot `lodinamic` handle.
+#[must_use]
+pub fn object_slot_group(slot: usize) -> Option<&'static str> {
+    match slot {
+        3 | 4 => Some(GROUP_LODINAMIC_CYCLED),
+        1 | 2 => Some(GROUP_LODINAMIC),
+        _ => None,
+    }
+}
+
+/// The slot a placed object plays when it STARTS moving, `sub_426BD0` (`0x426BD0`):
+/// `v8 = 2; if (currentState != 0.0) v8 = 1;` — 1 when it was open, 2 when it was shut.
+#[must_use]
+pub fn object_motion_slot(state_before: f32) -> usize {
+    if state_before != 0.0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// The slot it switches to when the movement ENDS, `sub_427EE0` (`0x427EE0`):
+/// `v11 = 4; if (finalState != 0.0) v11 = 3;` — 3 settled open, 4 settled shut. Both are looping
+/// ([`object_slot_group`]), i.e. an end state is a steady hum, not a one-shot.
+#[must_use]
+pub fn object_settled_slot(state_after: f32) -> usize {
+    if state_after != 0.0 {
+        3
+    } else {
+        4
+    }
+}
+
+/// A `Scripts/species/sounds.txt` cell: the sound names it offers and the percentage written
+/// after `=`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SoundCue {
+    /// The `,`-separated names, whitespace already removed, in file order. Duplicates are KEPT:
+    /// `player`'s `lucky strike` cell lists `hacker/ls_01` twice, which doubles its odds.
+    pub names: Vec<String>,
+    /// The number between `=` and the terminating `%` or `;`. `0` when the cell had none.
+    pub percent: i32,
+}
+
+impl SoundCue {
+    /// The `index`-th name as a VFS path (`sounds/units/<name>.wav`).
+    #[must_use]
+    pub fn path(&self, index: usize) -> Option<String> {
+        self.names.get(index).map(|name| unit_variant_path(name))
+    }
+}
+
+/// One cell of `Scripts/species/sounds.txt`, parsed exactly the way `sub_448240` (`0x448240`)
+/// parses it:
+///
+/// ```text
+/// start = 0
+/// if !key.empty():  start = cell.find(key); if none -> nothing; start += key.len()
+/// loop:
+///     stop = cell.find_first_of(",=", start); if none -> nothing more
+///     push strip_whitespace(cell[start..stop])
+///     start = stop + 1
+///     if cell[stop] == '=' : break
+/// end = cell.find_first_of(";%", start)      // the percentage
+/// ```
+///
+/// `key` is the per-row sub-key held at `+30` of the event table at `0x683E68` (stride 72): the
+/// `random sound` row uses `"2d:"`, the `treatment`/`teammate` rows use `"high:"`, `"come:"`,
+/// `"dismiss:"` and `"leave:"`, and every other row — including `death` — uses the empty key,
+/// i.e. reads from the start of the cell.
+///
+/// Returns `None` for a cell that never reaches an `=`, which is how the shipped file spells "no
+/// sound for this character" (most cells are empty).
+#[must_use]
+pub fn parse_cue(cell: &str, key: &str) -> Option<SoundCue> {
+    let bytes = cell.as_bytes();
+    let mut start = 0usize;
+    if !key.is_empty() {
+        start = cell.find(key)? + key.len();
+    }
+    let mut names = Vec::new();
+    loop {
+        let stop = bytes[start..]
+            .iter()
+            .position(|&b| b == b',' || b == b'=')
+            .map(|offset| start + offset)?;
+        let token = strip_whitespace(&cell[start..stop]);
+        if !token.is_empty() {
+            names.push(token);
+        }
+        let terminator = bytes[stop];
+        start = stop + 1;
+        if terminator == b'=' {
+            break;
+        }
+    }
+    let end = bytes[start..]
+        .iter()
+        .position(|&b| b == b';' || b == b'%')
+        .map_or(cell.len(), |offset| start + offset);
+    let percent = strip_whitespace(&cell[start..end])
+        .parse::<i32>()
+        .unwrap_or(0);
+    Some(SoundCue { names, percent })
+}
+
+/// `Scripts/species/sounds.txt` — the per-character sound scheme table.
+///
+/// `sub_448F40` (`0x448F40`) reads it into a two-level map keyed **column header first**:
+/// `schemes[row0[i]][col0[j]] = cell[j][i]`, skipping empty cells. Column headers are character
+/// scheme names (`player`, `guard`, `soldier`, …) and row headers are event names that match the
+/// static table at `0x683E68` (`random sound`, `hurt`, `critical hurt`, `lucky strike`, `death`,
+/// `enemy sighted`, …). `sub_447440` then walks that table per scheme and hands each cell to
+/// [`parse_cue`].
+#[derive(Debug, Clone, Default)]
+pub struct SoundSchemes {
+    schemes: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl SoundSchemes {
+    /// Row 0 is the header (column = scheme name), column 0 is the event name. `sub_448F40`'s
+    /// loops both start at 1, so the `A1` cell (`sound scheme name`) and the `Priority` column
+    /// are read as an ordinary scheme/event pair rather than skipped — reproduced as-is, since
+    /// no lookup this port makes ever asks for them.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let mut rows = text
+            .lines()
+            .map(|line| line.split('\t').collect::<Vec<_>>());
+        let Some(header) = rows.next() else {
+            return SoundSchemes::default();
+        };
+        let mut schemes: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for row in rows {
+            let Some(event) = row.first().map(|cell| cell.trim()) else {
+                continue;
+            };
+            if event.is_empty() {
+                continue;
+            }
+            for (column, cell) in row.iter().enumerate().skip(1) {
+                if cell.is_empty() {
+                    continue;
+                }
+                let Some(scheme) = header.get(column).map(|name| name.trim()) else {
+                    continue;
+                };
+                if scheme.is_empty() {
+                    continue;
+                }
+                schemes
+                    .entry(scheme.to_ascii_lowercase())
+                    .or_default()
+                    .insert(event.to_ascii_lowercase(), (*cell).to_owned());
+            }
+        }
+        SoundSchemes { schemes }
+    }
+
+    /// The raw cell for one scheme/event pair.
+    #[must_use]
+    pub fn cell(&self, scheme: &str, event: &str) -> Option<&str> {
+        self.schemes
+            .get(&scheme.to_ascii_lowercase())?
+            .get(&event.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+
+    /// The parsed cue for one scheme/event pair, with the empty sub-key every row but
+    /// `random sound`/`treatment`/`teammate` uses.
+    #[must_use]
+    pub fn cue(&self, scheme: &str, event: &str) -> Option<SoundCue> {
+        parse_cue(self.cell(scheme, event)?, "")
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.schemes.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.schemes.is_empty()
+    }
+}
+
+/// The event row of `Scripts/species/sounds.txt` a killed body plays — `death` is the literal
+/// row name in the shipped file and the literal string at `0x684018` in the event table.
+pub const EVENT_DEATH: &str = "death";
+
+/// The row a body plays when it takes damage but lives (`0x683F88` spells `critical hurt`; the
+/// plain `hurt` row's own name is 4 characters and so below the string-dump threshold, but the
+/// shipped file has it and it sits between `run` and `critical hurt`, exactly where the table's
+/// 72-byte stride puts the two unnamed entries).
+pub const EVENT_HURT: &str = "hurt";
+
+/// The playable side of `Muffle::ISound` for the game layer.
+///
+/// The original throws the `IEmitter` away as soon as it has called `play()` (`sub_558870`
+/// releases its reference on the next line) because the sound system owns the voice from then on.
+/// This port's [`muffle::Emitter`] stops its voices when it drops, so a fire-and-forget positional
+/// sound has to be parked somewhere until it finishes — that is all this type is. Nothing here
+/// touches the audio device when `muffle` was never initialised (`Sound::with` answers `None`),
+/// so a headless test or a machine with no output device plays no sound and reports no error.
+pub struct SoundBridge {
+    active: Vec<muffle::Emitter>,
+    rng: crate::logic::rng::Lehmer,
+}
+
+/// Seed of the bridge's OWN generator. It is deliberately separate from the scene's
+/// [`crate::logic::rng::Lehmer`]: which clip of a cue plays, and whether its percentage lets it
+/// play at all, are rolled somewhere this port has not found (`sub_447440` stores the percentage
+/// next to the name list; the site that consumes it is not identified). Rolling those off the
+/// scene's generator would shift every subsequent shot, panic and scatter roll — an audible
+/// feature would silently change the game's arithmetic. This keeps the two streams apart.
+const SOUND_SEED: u32 = 0x5344_4E53; // "SDNS"
+
+impl Default for SoundBridge {
+    fn default() -> Self {
+        SoundBridge {
+            active: Vec::new(),
+            rng: crate::logic::rng::Lehmer::new(SOUND_SEED),
+        }
+    }
+}
+
+impl SoundBridge {
+    /// ≙ `SndPlayerImp::sub_558870` (`0x558870`): `createEmitter(group, variant)` →
+    /// `setPosition(p)` → `play()`. Answers whether a voice was actually started.
+    pub fn emit_at(&mut self, group: &str, variant: &str, position: [f32; 3]) -> bool {
+        let Some(Some(mut emitter)) =
+            muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
+        else {
+            return false;
+        };
+        emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
+        emitter.play();
+        self.active.push(emitter);
+        true
+    }
+
+    /// ≙ `SndPlayerImp::sub_558740` (`0x558740`): the non-positional form, `emitSound(group,
+    /// variant, …)`. No emitter is kept: `emitSound` is fire-and-forget on the `muffle` side too.
+    pub fn emit_2d(&mut self, group: &str, variant: &str) -> bool {
+        muffle::Sound::with(|sound| sound.emit_sound_variant(group, variant, 1.0)).is_some()
+    }
+
+    /// Plays one character-voice cue at a body: rolls the cell's percentage, picks one of its
+    /// names, and emits it in the 3-D [`GROUP_CHARACTER`] group.
+    ///
+    /// A cue with `percent == 0` never plays — the shipped file writes a number on every cell it
+    /// means, and a missing one is not "always".
+    pub fn play_cue(&mut self, cue: &SoundCue, position: [f32; 3]) -> bool {
+        if cue.names.is_empty() || cue.percent <= 0 {
+            return false;
+        }
+        if cue.percent < 100 && self.rng.next_below(100) >= cue.percent as u32 {
+            return false;
+        }
+        let index = self.rng.next_below(cue.names.len() as u32) as usize;
+        let Some(variant) = cue.path(index) else {
+            return false;
+        };
+        self.emit_at(GROUP_CHARACTER, &variant, position)
+    }
+
+    /// Drops the emitters whose voices have finished. Called once a frame; without it a level's
+    /// gunfire would accumulate one live emitter per shot for the whole session.
+    pub fn reap(&mut self) {
+        self.active.retain(muffle::Emitter::is_playing);
+    }
+
+    /// How many one-shot emitters are still parked. Test/diagnostic seam.
+    #[must_use]
+    pub fn parked(&self) -> usize {
+        self.active.len()
+    }
+}
+
+impl std::fmt::Debug for SoundBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SoundBridge")
+            .field("parked", &self.active.len())
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variant_path_is_sub_558650_verbatim() {
+        // The shipped `weapons.txt` spells `shot_sound` with capitals; the original lower-cases.
+        assert_eq!(variant_path("weapons/Amc4_s"), "sounds/weapons/amc4_s.wav");
+        // ...and the suffix is added only when `rfind(".wav")` misses.
+        assert_eq!(variant_path("a.wav"), "sounds/a.wav");
+        // `rfind` searches the WHOLE string, so a `.wav` in the middle suppresses the suffix too.
+        // A "must end with .wav" reading would have produced `sounds/a.wav/b.wav`.
+        assert_eq!(variant_path("a.wav/b"), "sounds/a.wav/b");
+        assert_ne!(variant_path("a.wav/b"), "sounds/a.wav/b.wav");
+        // Lower-casing happens BEFORE the test, so an upper-case extension is recognised.
+        assert_eq!(variant_path("A.WAV"), "sounds/a.wav");
+        assert_ne!(variant_path("A.WAV"), "sounds/a.wav.wav");
+        // The empty name still gets both fixtures — the original has no early-out.
+        assert_eq!(variant_path(""), "sounds/.wav");
+    }
+
+    #[test]
+    fn the_object_and_unit_builders_are_not_the_variant_builder() {
+        // `sub_410060` neither lower-cases nor checks for an existing extension, and the shipped
+        // `sounds=` slots use a BACKSLASH the engine passes through untouched.
+        assert_eq!(
+            plain_variant_path("doors\\wood_door_03"),
+            "sounds/doors\\wood_door_03.wav"
+        );
+        assert_eq!(plain_variant_path("A.wav"), "sounds/A.wav.wav");
+        assert_ne!(plain_variant_path("A.wav"), variant_path("A.wav"));
+        // `sub_448240` prefixes `sounds/units/` and drops every space, not just the outer ones.
+        assert_eq!(
+            unit_variant_path(" guard/death_01 "),
+            "sounds/units/guard/death_01.wav"
+        );
+        assert_eq!(strip_whitespace("a b\tc"), "abc");
+    }
+
+    #[test]
+    fn object_slots_pick_the_group_sub_410060_picks() {
+        // Both sides of both branches, and the unreachable slot 0.
+        assert_eq!(object_slot_group(0), None);
+        assert_eq!(object_slot_group(1), Some(GROUP_LODINAMIC));
+        assert_eq!(object_slot_group(2), Some(GROUP_LODINAMIC));
+        assert_eq!(object_slot_group(3), Some(GROUP_LODINAMIC_CYCLED));
+        assert_eq!(object_slot_group(4), Some(GROUP_LODINAMIC_CYCLED));
+        assert_eq!(object_slot_group(5), None);
+        // The looping/one-shot split is the whole point: slots 1/2 must NOT be the cycled group.
+        assert_ne!(object_slot_group(2), object_slot_group(3));
+    }
+
+    #[test]
+    fn object_state_transitions_choose_slots_sub_426bd0_and_sub_427ee0_choose() {
+        assert_eq!(object_motion_slot(0.0), 2);
+        assert_eq!(object_motion_slot(1.0), 1);
+        assert_eq!(object_motion_slot(0.25), 1);
+        assert_eq!(object_settled_slot(0.0), 4);
+        assert_eq!(object_settled_slot(1.0), 3);
+        // A door's shipped `sounds=` is `none;<door>;<door>;none;none`: the two named slots are
+        // exactly the two MOTION slots, and the two settled slots are silent.
+        let slots = [
+            "none",
+            "doors\\wood_door_03",
+            "doors\\wood_door_03",
+            "none",
+            "none",
+        ];
+        assert_eq!(slots[object_motion_slot(0.0)], "doors\\wood_door_03");
+        assert_eq!(slots[object_motion_slot(1.0)], "doors\\wood_door_03");
+        assert_eq!(slots[object_settled_slot(1.0)], "none");
+        assert_eq!(slots[object_settled_slot(0.0)], "none");
+    }
+
+    #[test]
+    fn parse_cue_reads_a_shipped_death_cell() {
+        let cue = parse_cue("guard/death_01, guard/death_02, guard/death_03=100%", "").unwrap();
+        assert_eq!(
+            cue.names,
+            ["guard/death_01", "guard/death_02", "guard/death_03"]
+        );
+        assert_eq!(cue.percent, 100);
+        assert_eq!(
+            cue.path(1).as_deref(),
+            Some("sounds/units/guard/death_02.wav")
+        );
+        assert_eq!(cue.path(3), None);
+    }
+
+    #[test]
+    fn parse_cue_keeps_the_duplicate_the_shipped_file_has() {
+        // `player`'s `lucky strike` row lists `hacker/ls_01` twice. Deduplicating it would halve
+        // that clip's odds against the original's.
+        let cue = parse_cue(
+            "hacker/ls_01, hacker/ls_01, hacker/ls_02, hacker/ls_03=100%",
+            "",
+        )
+        .unwrap();
+        assert_eq!(cue.names.len(), 4);
+        assert_eq!(cue.names[0], cue.names[1]);
+    }
+
+    #[test]
+    fn parse_cue_honours_the_sub_key_and_refuses_a_cell_without_one() {
+        let cell = "2d: hacker/rs_01, hacker/rs_02 =600";
+        let two_d = parse_cue(cell, "2d:").unwrap();
+        assert_eq!(two_d.names, ["hacker/rs_01", "hacker/rs_02"]);
+        assert_eq!(two_d.percent, 600);
+        // With the empty key the parse starts at 0 and the marker becomes part of the first
+        // token -- that is what `sub_448240` does, not a bug this port fixes.
+        let from_start = parse_cue(cell, "").unwrap();
+        assert_eq!(from_start.names[0], "2d:hacker/rs_01");
+        // A key that is not present yields nothing at all.
+        assert_eq!(parse_cue("guard/death_01=100%", "2d:"), None);
+        // A cell that never reaches `=` yields nothing (this is how "no sound" is spelled).
+        assert_eq!(parse_cue("", ""), None);
+        assert_eq!(parse_cue("guard/death_01", ""), None);
+    }
+
+    #[test]
+    fn parse_cue_stops_the_percentage_at_either_terminator() {
+        assert_eq!(parse_cue("a=40%", "").unwrap().percent, 40);
+        assert_eq!(parse_cue("a=40;b", "").unwrap().percent, 40);
+        assert_eq!(parse_cue("a=40", "").unwrap().percent, 40);
+        // No number at all reads as 0, not as "always".
+        assert_eq!(parse_cue("a=%", "").unwrap().percent, 0);
+    }
+
+    #[test]
+    fn schemes_are_keyed_by_column_then_row() {
+        let text = "sound scheme name\tPriority\tplayer\tguard\n\
+                    hurt\t50\thacker/hurt_01=40%\tguard/hurt_01, guard/hurt_02=40%\n\
+                    death\t100\thacker/death_01=100%\tguard/death_01=100%\n";
+        let schemes = SoundSchemes::parse(text);
+        assert_eq!(schemes.cell("guard", "death"), Some("guard/death_01=100%"));
+        assert_eq!(schemes.cue("player", "hurt").unwrap().percent, 40);
+        assert_eq!(
+            schemes.cue("guard", "hurt").unwrap().names,
+            ["guard/hurt_01", "guard/hurt_02"]
+        );
+        // The lookup order is column-then-row, so the transposed pair must NOT resolve.
+        assert_eq!(schemes.cell("death", "guard"), None);
+        assert_eq!(schemes.cue("nobody", "death"), None);
+        assert_eq!(schemes.cue("guard", "no such event"), None);
+        // `Priority` is column 1 and is read as an ordinary scheme, exactly as `sub_448F40`
+        // reads it -- both loops start at 1, and neither skips it.
+        assert_eq!(schemes.cell("priority", "death"), Some("100"));
+    }
+
+    /// The shipped table itself: 112 scheme columns, and `guard`'s death cue naming three files
+    /// that exist on disk. Independent of every fixture above.
+    #[test]
+    fn the_shipped_sounds_table_parses() {
+        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root)
+            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let text: String = bytes.iter().map(|&b| b as char).collect(); // CP1251 -> latin1 is
+                                                                       // enough: every column and
+                                                                       // row name is ASCII.
+        let schemes = SoundSchemes::parse(&text);
+        assert_eq!(schemes.len(), 112, "scheme columns in the shipped table");
+        let death = schemes.cue("guard", EVENT_DEATH).expect("guard/death");
+        assert_eq!(
+            death.names,
+            ["guard/death_01", "guard/death_02", "guard/death_03"]
+        );
+        assert_eq!(death.percent, 100);
+        for index in 0..death.names.len() {
+            let variant = death.path(index).unwrap();
+            let on_disk = std::path::Path::new(&root)
+                .join("Data_unpacked/kdr_sounds")
+                .join(variant.replace("sounds/units/", "Sounds/UNITS/"));
+            assert!(on_disk.is_file(), "{} missing", on_disk.display());
+        }
+        // `player`'s scheme is the hero's, and it is NOT the same clips as the guard's.
+        let player = schemes.cue("player", EVENT_DEATH).expect("player/death");
+        assert_ne!(player.names, death.names);
+    }
+
+    /// The whole chain, once, in one test — it has to be one test because `muffle::Sound` is a
+    /// process-wide singleton and the first half of this asserts that it is NOT initialised.
+    ///
+    /// Phase 1: with no audio engine (a CI runner, a headless capture, a machine with no output
+    /// device) every entry point answers `false`, parks nothing and does not panic.
+    ///
+    /// Phase 2: with the engine up on a capture backend, the shipped `.seng` groups loaded and the
+    /// shipped `.wav` files on disk, a shot sound emitted at the listener produces audible
+    /// samples. This is the only test in the port that proves a game event reaches the mixer:
+    /// everything else proves a string.
+    #[test]
+    fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
+        let mut bridge = SoundBridge::default();
+        assert!(
+            !muffle::Sound::is_initialized(),
+            "no other test in this binary may initialise the audio singleton"
+        );
+        assert!(!bridge.emit_at(GROUP_ONETIME, "sounds/weapons/amc4_s.wav", [1.0, 2.0, 3.0]));
+        assert!(!bridge.emit_2d(GROUP_LOGIC_2D, "sounds/interface/pickup.wav"));
+        bridge.reap();
+        assert_eq!(bridge.parked(), 0);
+
+        let root = std::path::PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        )
+        .join("Data_unpacked/kdr_sounds");
+        // The shipped tree spells the directories `Sounds/...`; the variant spells them
+        // `sounds/...`. On a case-insensitive volume `DirSource` resolves that by itself; where it
+        // does not, the whole point of `Assets::file_source` is that the game does. Skip rather
+        // than fail when the corpus is not mounted at all.
+        if !root.join("Sounds/weapons/Amc4_s.wav").is_file() {
+            eprintln!(
+                "SKIPPED phase 2: no shipped corpus under {}",
+                root.display()
+            );
+            return;
+        }
+        let scripts = std::path::PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        )
+        .join("Data_unpacked/kdr_scripts/Scripts/Sound");
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&root)),
+        )
+        .expect("audio engine starts");
+        let effects = std::fs::read_to_string(scripts.join("effects.seng")).expect("effects.seng");
+        assert_eq!(
+            muffle::Sound::with(|s| s.load_script(&effects)).unwrap(),
+            Ok(3),
+            "effects.seng defines amb_onetime, onetime and looping"
+        );
+
+        // The listener sits on top of the source: `effect onetime` is `distance 20.0 100.0`, so a
+        // sound 200 units away would be attenuated to silence and this test would prove nothing.
+        muffle::Sound::with(|s| s.set_listener(muffle::Listener::default()));
+        let variant = variant_path("weapons/Amc4_s");
+        assert!(
+            bridge.emit_at(GROUP_ONETIME, &variant, [0.0, 0.0, 0.0]),
+            "the shipped shot sound resolves and starts"
+        );
+        assert_eq!(
+            bridge.parked(),
+            1,
+            "the emitter is held until its voice ends"
+        );
+        let block = capture.render_block(4096);
+        assert!(
+            block.iter().any(|sample| sample.abs() > 0.01),
+            "the shot is audible in the mixer's output"
+        );
+
+        // A group no script defines resolves nothing, and an existing group with a file that is
+        // not shipped decodes nothing -- both are no-ops rather than panics or silent successes.
+        assert!(!bridge.emit_at("no_such_group", &variant, [0.0, 0.0, 0.0]));
+        assert!(!bridge.emit_at(GROUP_ONETIME, "sounds/none.wav", [0.0, 0.0, 0.0]));
+        assert_eq!(bridge.parked(), 1);
+
+        muffle::Sound::shutdown();
+    }
+}

@@ -84,7 +84,39 @@ use super::activity::{Interrupt, TurnPhase};
 pub const INTERRUPT_VALUE: i32 = 7;
 
 /// How many times `Base` retries before it gives up and looks around.
+///
+/// PROVED BY DISASSEMBLER, `FixedEnemyNode::thinkBase` (`sub_59D950`):
+///
+/// ```asm
+/// 0x0059df68  inc  dword ptr [edi + 0x38]
+/// 0x0059df6b  mov  eax, dword ptr [edi + 0x38]
+/// 0x0059df71  cmp  eax, dword ptr [0x697c28]
+/// 0x0059df77  jge  0x59dfcb
+/// ```
+///
+/// and the dword at `0x697c28` is `03 00 00 00`. It is a memory operand, not the immediate
+/// Hex-Rays prints -- see [`ASSAULT_RETRY_LIMIT`], which is a DIFFERENT dword with a DIFFERENT
+/// value.
 pub const RETRY_LIMIT: u32 = 3;
+
+/// The same counter for `AssaultEnemyNode::thinkFixed`, and it is **not the same number**.
+///
+/// PROVED BY DISASSEMBLER (`sub_5A6650`):
+///
+/// ```asm
+/// 0x005a6931  inc  dword ptr [esi + 0x2c]
+/// 0x005a6934  mov  eax, dword ptr [esi + 0x2c]
+/// 0x005a693a  cmp  eax, dword ptr [0x697c40]
+/// 0x005a6940  jge  0x5a6990
+/// ```
+///
+/// and the dword at `0x697c40` is `02 00 00 00`. Both handlers increment FIRST and compare the new
+/// value, so a `fixed` body stands still for two turns and sweeps on the third, while an `assault`
+/// body stands still for ONE and sweeps on the second.
+///
+/// ⚠️ Hex-Rays prints both thresholds as immediates (`>= 3`, `>= 2`) and hides that each is a
+/// separate `.rdata` dword. The values happen to be right; the reading is not.
+pub const ASSAULT_RETRY_LIMIT: u32 = 2;
 
 /// The step value at which the look-round sweep is over.
 ///
@@ -171,6 +203,69 @@ pub struct Inputs {
     /// Until the port has real per-behaviour node types this one flag stands in for the class,
     /// which is enough to stop a patrolling body from idling two turns in three.
     pub patrols: bool,
+    /// M11: **"в меня стреляли"** -- `AssaultEnemyNode`'s own flag, byte `+68`.
+    ///
+    /// PROVED BY DISASSEMBLER (`sub_5A44A0` @ `0x5A44A0`, the only writer, reached through vtable
+    /// slot 1 `sub_5A4650` on damage event `6`):
+    ///
+    /// ```asm
+    /// 0x5a44b4  mov  eax, [esi+0x28]     ; the state field
+    /// 0x5a44b7  cmp  eax, 2
+    /// 0x5a44ba  jl   0x5a44c5
+    /// 0x5a44bc  cmp  eax, 4
+    /// 0x5a44bf  jle  0x5a454f            ; 2 <= state <= 4 -> the flag is NOT set
+    /// ...
+    /// 0x5a4511  movss xmm0, [0x697c18]   ; 00 00 a0 40 = 5.0f
+    /// 0x5a451c  comiss xmm0, xmm1        ; 5.0 vs distance(me, impact point)
+    /// 0x5a451f  ja   0x5a4531            ; closer than 5.0 -> remember
+    /// 0x5a4524  call 0x5b5450            ; ...or I am the shot's actual target
+    /// 0x5a453f  mov  [esi+0x3c], ecx     ; +60/+64 = the SHOOTER's cell
+    /// 0x5a4548  mov  [esi+0x40], eax
+    /// 0x5a454b  mov  byte ptr [esi+0x44], 1
+    /// ```
+    ///
+    /// So it is set when a shot lands within `5.0` units of the body OR the body was the target,
+    /// and **never while the node sits in state `2`/`3`/`4`** (attack, weapon search, weapon take).
+    /// [`super::ai_turn::AiSide`] applies that last gate, because it is the only place in this port
+    /// that can see the node's state at the moment damage lands.
+    ///
+    /// `FixedEnemyNode` has no such reaction at all -- its own contract (recon note `0x59CCE0`)
+    /// lists neither the flag nor a state to go to.
+    pub shot_at: bool,
+    /// M11: **"мне сообщили о враге"** -- `AssaultEnemyNode`'s field `+48`, written by vtable slot
+    /// 9 (`sub_5A5460`) when an ally within `22.0` units spots somebody.
+    ///
+    /// The broadcast is `sub_596A40(group, self, 0, &target, 22.0)`, called by `thinkFixed`,
+    /// `thinkLookRound` and `thinkPursuit` the moment they print "я увидел врага!". PROVED BY
+    /// DISASSEMBLER for the radius (`0x5a67da  movss xmm0, [0x697c3c]`, and `0x697c3c` holds
+    /// `00 00 b0 41` = `22.0f`); `sub_596A40` walks the group's node list and calls slot `+36`
+    /// (= slot 9 = `sub_5A5460`) on every OTHER node whose distance is `<= 22.0`.
+    ///
+    /// `sub_5A5460` keeps the CLOSEST report: with a report already stored it compares the stored
+    /// cell's distance against the new one and only replaces when the new one is nearer.
+    pub enemy_reported: bool,
+    /// M11: the body stands on the cell it is pursuing -- `thinkPursuit`'s own test
+    /// `*(this+72) == pos.x && *(this+76) == pos.y`.
+    pub at_remembered_position: bool,
+    /// M11: which cell the current target stands on -- the engine's `+84/+88`, written by
+    /// `thinkAttack` every time it picks a target (`sub_5B5370(&v, target)` into `*(this+84/88)`).
+    ///
+    /// It is what `thinkAttack` copies into the pursuit cell when the target disappears, so without
+    /// it an assault body would have nothing to chase and the difference this class exists for
+    /// would collapse back into standing still.
+    pub target_hex: Option<usize>,
+    /// M11: `sub_5A5730` queued a repositioning walk (it returned `1`).
+    ///
+    /// That function is "take this target": it sets state `2` and phase `2` UNCONDITIONALLY at its
+    /// very top (`0x5A5730`: `*(this+10) = 2; *(this+3) = 2;`), then picks a firing cell with
+    /// `AssaultHexComparator` and only returns `1` when the body has to walk there. On `0` the
+    /// caller **falls through to the pursuit triggers in the same frame**, which is why this is an
+    /// input and not an invention -- see [`AssaultNode::tick_fixed`].
+    ///
+    /// Always `false` in this port today: the hex comparators are not ported (recon note
+    /// `docs/audit/recon-hex-comparators.md` -- the middle of `sub_5B31E0` is unread), so no
+    /// repositioning walk is ever queued.
+    pub repositioning: bool,
     /// M9: this leaf is one of the TECH node classes (`FixedTechEnemyNode` `0x696E78`,
     /// `PatrolTechEnemyNode` `0x69709C`, `AssaultTechEnemyNode` `0x6974AC`).
     ///
@@ -504,6 +599,953 @@ impl LeafNode {
                 steps,
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AssaultEnemyNode -- a DIFFERENT class with a DIFFERENT dispatcher
+// ---------------------------------------------------------------------------
+
+/// M11: the nine states of `AssaultEnemyNode` (`sub_5A4560`, vtable `0x69688C` slot 2).
+///
+/// PROVED BY DISASSEMBLER. The dispatcher is not a `switch` at all -- it indexes two parallel
+/// arrays, `dword_711140[2*state]` (the handler) and `dword_711144[2*state]` (a multiple-inheritance
+/// thunk offset added to `this`), and the whole table is written by one initialiser, `sub_67D130`:
+///
+/// ```asm
+/// 0x0067d130  mov dword ptr [0x711140], 0x5a6650   ; 0 thinkFixed
+/// 0x0067d144  mov dword ptr [0x711148], 0x5a6ac0   ; 1 thinkLookRound
+/// 0x0067d158  mov dword ptr [0x711150], 0x5a5b10   ; 2 thinkAttack
+/// 0x0067d16c  mov dword ptr [0x711158], 0x5a7480   ; 3 thinkWeaponSearch
+/// 0x0067d180  mov dword ptr [0x711160], 0x5a7860   ; 4 thinkWeaponTake
+/// 0x0067d194  mov dword ptr [0x711168], 0x5a6f70   ; 5 thinkPursuit
+/// 0x0067d1a8  mov dword ptr [0x711170], 0x561140   ; 6 (parked)
+/// 0x0067d1bc  mov dword ptr [0x711178], 0x5a6f40   ; 7 (wait, then back to 0)
+/// 0x0067d1d0  mov dword ptr [0x711180], 0x5a7430   ; 8 (interrupt cleanup)
+/// 0x0067d1e4  ret
+/// ```
+///
+/// Every odd slot (`0x711144`, `0x71114c`, ...) is written `0`, and the `ret` right after slot `8`
+/// is what proves the table has EXACTLY nine entries. Two consequences the port must not lose:
+///
+/// * **Nine states, not six.** `FixedEnemyNode` has six plus an inline case `7`.
+/// * **The numbers do not line up between the two classes.** Assault's `3` is `thinkWeaponSearch`;
+///   Fixed's `3` is `thinkReturn2Base`. Reusing a bare integer across the two would fuse a weapon
+///   hunt with a walk home.
+///
+/// ⚠️ This CORRECTS the project's own note on `0x59CCE0`, which listed `sub_5A5000`, `sub_5A5230`
+/// and `sub_5A4980` as states. They are in no slot of the table: `callers sub_5A5000` and
+/// `callers sub_5A5230` are exactly `sub_5A6650, sub_5A6AC0` (they are the two pursuit triggers,
+/// called FROM those handlers) and `callers sub_5A4980` is `sub_5A7480, sub_5A7860`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssaultState {
+    /// `0` `sub_5A6650` -- `thinkFixed`. The "standing" state, which nevertheless walks.
+    Fixed,
+    /// `1` `sub_5A6AC0` -- `thinkLookRound`.
+    LookRound,
+    /// `2` `sub_5A5B10` -- `thinkAttack`.
+    Attack,
+    /// `3` `sub_5A7480` -- `thinkWeaponSearch`. **Body not read** -- see [`AssaultNode::tick`].
+    WeaponSearch,
+    /// `4` `sub_5A7860` -- `thinkWeaponTake`. **Body not read** -- see [`AssaultNode::tick`].
+    WeaponTake,
+    /// `5` `sub_5A6F70` -- `thinkPursuit`. **`FixedEnemyNode` has no such state at all.**
+    Pursuit,
+    /// `6` `sub_561140` -- parked. Not a stub in the port's sense: the handler is `xor al, al; ret 4`
+    /// (PROVED BY DISASSEMBLER, `0x561140`, five bytes), i.e. it does nothing and never leaves.
+    ///
+    /// It is reached only from outside, through vtable slot 8 (`sub_5A4B90`: `*(this+10) = 6`), and
+    /// slot 7 (`sub_59CE60`: `return *(this+10) == 6 && *(this+4) == 0`) asks whether a node is
+    /// parked AND idle. Both slots are SHARED with `FixedEnemyNode`, so this is not an assault-only
+    /// state; nothing in this port calls either slot yet.
+    Parked,
+    /// `7` `sub_5A6F40` -- wait for the queued walk, then back to [`Self::Fixed`].
+    ///
+    /// PROVED BY DISASSEMBLER (`0x5A6F40`, 36 bytes, read whole):
+    ///
+    /// ```asm
+    /// 0x005a6f49  lea  eax, [esi + 0x48]      ; +72 -- the remembered enemy cell
+    /// 0x005a6f4d  call 0x5b8230
+    /// 0x005a6f52  test al, al
+    /// 0x005a6f54  jne  0x5a6f5d
+    /// 0x005a6f56  mov  dword ptr [esi + 0x28], 0   ; state = 0 (thinkFixed)
+    /// 0x005a6f5d  xor  al, al                      ; always returns false
+    /// ```
+    ///
+    /// Fixed's equivalent branch sends the node to its state `3` (`thinkReturn2Base`); assault's
+    /// sends it to `0`, because **assault has no return-to-post state to send it to**.
+    WaitMove,
+    /// `8` `sub_5A7430` -- interrupt cleanup.
+    ///
+    /// PROVED BY DISASSEMBLER (`0x5A7430`, 67 bytes, read whole):
+    ///
+    /// ```asm
+    /// 0x005a7430  mov  eax, [ecx + 0x24]           ; the interrupt code
+    /// 0x005a7433  mov  dword ptr [ecx + 0x28], 0   ; STATE = 0 -- unconditional, before anything
+    /// 0x005a743a  test eax, eax
+    /// 0x005a743c  jne  0x5a7462                    ; code 0: pop the head of the list at +0x78
+    /// 0x005a745d  mov  al, 1                       ; ...and RE-DISPATCH
+    /// 0x005a7462  cmp  eax, 7
+    /// 0x005a7465  jne  0x5a745d                    ; any other code: re-dispatch too
+    /// 0x005a7467  mov  dword ptr [ecx + 0xc], 3    ; code 7: phase = spent...
+    /// 0x005a746e  xor  al, al                      ; ...and stop
+    /// ```
+    ///
+    /// ⚠️ The Hex-Rays reading quoted in `docs/audit/recon-assault-node.md` §1 **drops the
+    /// unconditional `state = 0`** and shows only the phase write. The instruction stream has it
+    /// first, before the branch, so this state always lands the node back in `thinkFixed`.
+    Interrupted,
+}
+
+impl AssaultState {
+    /// The table index the original dispatches on. `AssaultEnemyNode` and `FixedEnemyNode` do NOT
+    /// share these numbers -- see the enum's own doc.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Fixed => 0,
+            Self::LookRound => 1,
+            Self::Attack => 2,
+            Self::WeaponSearch => 3,
+            Self::WeaponTake => 4,
+            Self::Pursuit => 5,
+            Self::Parked => 6,
+            Self::WaitMove => 7,
+            Self::Interrupted => 8,
+        }
+    }
+
+    /// The handler's address in `kdgame.exe`, straight off `sub_67D130`'s table.
+    #[must_use]
+    pub const fn handler_va(self) -> u32 {
+        match self {
+            Self::Fixed => 0x005A_6650,
+            Self::LookRound => 0x005A_6AC0,
+            Self::Attack => 0x005A_5B10,
+            Self::WeaponSearch => 0x005A_7480,
+            Self::WeaponTake => 0x005A_7860,
+            Self::Pursuit => 0x005A_6F70,
+            Self::Parked => 0x0056_1140,
+            Self::WaitMove => 0x005A_6F40,
+            Self::Interrupted => 0x005A_7430,
+        }
+    }
+
+    /// The name the engine prints for this state (`|A|<name>:` lines), or `None` for the four the
+    /// engine never names.
+    #[must_use]
+    pub const fn printed_name(self) -> Option<&'static str> {
+        match self {
+            Self::Fixed => Some("thinkFixed"),
+            Self::LookRound => Some("thinkLookRound"),
+            Self::Attack => Some("thinkAttack"),
+            Self::WeaponSearch => Some("thinkWeaponSearch"),
+            Self::WeaponTake => Some("thinkWeaponTake"),
+            Self::Pursuit => Some("thinkPursuit"),
+            Self::Parked | Self::WaitMove | Self::Interrupted => None,
+        }
+    }
+}
+
+/// M11: which of the two triggers put an assault body into [`AssaultState::Pursuit`].
+///
+/// They are separate functions with separate flags, separate radii and separate log lines, and
+/// `FixedEnemyNode` has neither. Both are checked -- in this order -- by `thinkFixed` AND
+/// `thinkLookRound`, before either of them does anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PursuitTrigger {
+    /// `sub_5A5230`, flag `+68`: "|A|thinkLookRound: в меня стреляли - будем преследовать"
+    /// (`0x696934`). Chases the SHOOTER's cell, scattered over a radius of `3`.
+    ShotAt,
+    /// `sub_5A5000`, flag `+48`: "|A|thinkLookRound: мне сообщили о враге" (`0x69696C`). Chases the
+    /// REPORTED enemy's cell, scattered over a radius of `1`.
+    Reported,
+}
+
+/// M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.
+///
+/// This is a SECOND class, not a mode of [`LeafNode`]. The weight is the reason it exists: measured
+/// on the shipped corpus, `assault` is 125 of the 787 placements across all 31 maps (16%), 3.3x as
+/// many as `fixed` (38) -- so until now the most common combat behaviour in the game was being
+/// played by the wrong state machine.
+///
+/// # What is different from `FixedEnemyNode`, and what proves it
+///
+/// | difference | proof |
+/// |---|---|
+/// | nine states, not six | `sub_67D130`, disassembled -- [`AssaultState`] |
+/// | **no return-to-post state exists** | the table has no such handler; every give-up path ends on the spot or in `thinkFixed` |
+/// | **`thinkAttack` with no target CHASES** instead of walking home | `sub_5A5B10`: `*(this+72) = *(this+84); *(this+76) = *(this+88); *(this+40) = 5` |
+/// | two pursuit triggers Fixed does not have | `sub_5A5230` / `sub_5A5000`, both ending `*(this+40) = 5` |
+/// | `thinkPursuit` is a real state | `sub_5A6F70`, 1205 bytes |
+/// | it sweeps a turn EARLIER | `[0x697c40] = 2` against Fixed's `[0x697c28] = 3` |
+///
+/// # Evidence level
+///
+/// The dispatcher table, the two retry thresholds, the `5.0` and `22.0` radii, states `6`, `7` and
+/// `8` and the shot-at writer are DISASSEMBLER-grade (addresses quoted at each site). The bodies of
+/// states `0`, `1`, `2` and `5` were read from Hex-Rays pseudocode in full, and their state and
+/// phase writes were spot-checked against the instruction stream; their float constants were not
+/// all re-read, so nothing here carries one that was not disassembled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssaultNode {
+    state: AssaultState,
+    phase: TurnPhase,
+    /// `+44`, the idle counter of `thinkFixed`. NOT the same field as [`LeafNode`]'s `+56`.
+    retries: u32,
+    /// `+20`, the sweep leg of `thinkLookRound`.
+    look_step: u32,
+    /// `+72/+76` -- the cell this body is chasing. Survives across turns, like the patrol point.
+    remembered_enemy: Option<usize>,
+    /// `+84/+88` -- where the target stood the last time `thinkAttack` saw one. `thinkAttack` copies
+    /// it into `+72/+76` the moment the target is gone, which is the chase this class has instead of
+    /// a walk home.
+    last_enemy_seen: Option<usize>,
+    /// Which trigger last fired, for the caller's log line and for tests.
+    last_trigger: Option<PursuitTrigger>,
+}
+
+impl Default for AssaultNode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AssaultNode {
+    /// A node parked in [`AssaultState::Fixed`], which is state `0`.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            state: AssaultState::Fixed,
+            phase: TurnPhase::Clear,
+            retries: 0,
+            look_step: 0,
+            remembered_enemy: None,
+            last_enemy_seen: None,
+            last_trigger: None,
+        }
+    }
+
+    #[must_use]
+    pub fn state(&self) -> AssaultState {
+        self.state
+    }
+
+    #[must_use]
+    pub fn phase(&self) -> TurnPhase {
+        self.phase
+    }
+
+    #[must_use]
+    pub fn retries(&self) -> u32 {
+        self.retries
+    }
+
+    #[must_use]
+    pub fn look_step(&self) -> u32 {
+        self.look_step
+    }
+
+    /// The cell this body is chasing -- the original's `+72/+76`.
+    #[must_use]
+    pub fn remembered_enemy(&self) -> Option<usize> {
+        self.remembered_enemy
+    }
+
+    /// Which of the two triggers last sent this node into [`AssaultState::Pursuit`].
+    #[must_use]
+    pub fn last_trigger(&self) -> Option<PursuitTrigger> {
+        self.last_trigger
+    }
+
+    /// Place the node in a given state. For tests and for a caller restoring a saved node.
+    pub fn set_state(&mut self, state: AssaultState) {
+        self.state = state;
+    }
+
+    /// Store the cell to chase -- what `sub_5A5230`/`sub_5A5000` write into `+72/+76` after they
+    /// pick a cell near the shooter, and what `thinkPursuit` walks to.
+    pub fn set_remembered_enemy(&mut self, cell: Option<usize>) {
+        self.remembered_enemy = cell;
+    }
+
+    /// The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.
+    ///
+    /// Both bodies end identically -- `sub_5AD6D0(this+32, 7); *(this+40) = 5; *(this+12) = 2;
+    /// return 1` -- so the only thing that differs between them is which flag opened the door and
+    /// which cell is chased. Verified on the tail of `sub_5A5230`:
+    ///
+    /// ```text
+    /// *(_DWORD *)(this + 40) = 5;   // state = 5, thinkPursuit
+    /// *(_DWORD *)(this + 12) = 2;   // phase = 2, the turn goes on
+    /// return 1;
+    /// ```
+    ///
+    /// ⚠️ What is NOT reproduced, and is not guessed: the original does not chase the trigger's cell
+    /// itself. It builds a disc of candidate cells around it (`sub_5B47D0`, radius `3` for the
+    /// shot-at trigger and `1` for the report), filters them (`sub_5B54F0`) and picks a UNIFORMLY
+    /// RANDOM one (`sub_5B54A0`). This port has none of those three functions
+    /// (`docs/audit/recon-hex-comparators.md`), so it chases the cell itself -- a radius of zero.
+    fn pursuit_trigger(&mut self, inputs: &Inputs) -> Option<PursuitTrigger> {
+        if inputs.shot_at {
+            Some(PursuitTrigger::ShotAt)
+        } else if inputs.enemy_reported {
+            Some(PursuitTrigger::Reported)
+        } else {
+            None
+        }
+    }
+
+    fn enter_pursuit(&mut self, trigger: PursuitTrigger) {
+        self.last_trigger = Some(trigger);
+        self.state = AssaultState::Pursuit;
+        self.phase = TurnPhase::Working;
+    }
+
+    /// `thinkFixed` (`sub_5A6650`, state `0`) -- read in full.
+    ///
+    /// The order below is the engine's, and the fall-through in the middle is the engine's too:
+    ///
+    /// ```text
+    /// no assault weapon AND no grenade -> "надо искать пушку!"  state = 3, phase = 2, retries = 0
+    /// enemy found -> "я увидел врага!", alert allies within 22.0, retries = 0, sub_5A5730:
+    ///     sub_5A5730 sets state = 2 / phase = 2 AT ITS TOP, then returns 1 only if it queued a
+    ///     repositioning walk. On 0 the handler FALLS THROUGH to LABEL_7 in the same frame.
+    /// LABEL_7:
+    ///     sub_5A5230 ("в меня стреляли")   -> state = 5, retries = 0
+    ///     sub_5A5000 ("сообщили о враге")  -> state = 5, retries = 0
+    ///     a remembered enemy cell with a route -> queue the walk, state = 7, phase = 2
+    ///     ++retries >= [0x697c40] (=2) -> "пора оборачиваться": state = 1, look_step = 0,
+    ///                                     retries = 0, phase = 2, first sweep leg queued
+    ///     otherwise -> "еще не время обернуться": phase = 3 and NOTHING else
+    /// ```
+    ///
+    /// The fall-through is PROVED BY DISASSEMBLER, not read off pseudocode -- it is odd enough to
+    /// be worth the check:
+    ///
+    /// ```asm
+    /// 0x005a67fc  mov  dword ptr [esi + 0x2c], 0   ; retries = 0, BEFORE the call
+    /// 0x005a6803  call 0x5a5730
+    /// 0x005a6808  test al, al
+    /// 0x005a680a  jne  0x5a6a7a                    ; queued a walk -> done for this frame
+    /// 0x005a6810  ...                              ; otherwise straight on into the ignore-list
+    /// 0x005a6828  call 0x5a5230                    ; ...the two triggers...
+    /// 0x005a683f  call 0x5a5000
+    /// 0x005a6931  inc  dword ptr [esi + 0x2c]      ; ...and the idle counter, target or no target
+    /// ```
+    ///
+    /// So a body that spots somebody while standing on a cell it does not need to leave sets state
+    /// `2` and then keeps thinking: it can end the same frame chasing a shooter instead, and it
+    /// spends the rest of the turn (`phase = 3`) rather than shooting on the spot. Reproduced as
+    /// written -- the mandate is to reproduce the engine's mistakes too.
+    fn tick_fixed(&mut self, inputs: &Inputs) -> bool {
+        // The engine's test is "no weapon passing `AssaultWeaponComparator` AND no grenade": a
+        // grenade alone counts as armed. A tech node has no weapon-search state to go to at all --
+        // see [`Inputs::tech`].
+        if !inputs.has_usable_weapon && !inputs.tech {
+            self.state = AssaultState::WeaponSearch;
+            self.phase = TurnPhase::Working;
+            self.retries = 0;
+            return false;
+        }
+        if inputs.target_found {
+            self.retries = 0;
+            // `sub_5A5730`'s own first two instructions, before any comparator runs.
+            self.state = AssaultState::Attack;
+            self.phase = TurnPhase::Working;
+            if inputs.repositioning {
+                return false;
+            }
+            // ...and otherwise the engine keeps going into the triggers below. Left in on purpose:
+            // it is why a body that spots somebody while being shot at ends the frame chasing the
+            // SHOOTER rather than attacking what it saw.
+        }
+        if let Some(trigger) = self.pursuit_trigger(inputs) {
+            self.retries = 0;
+            self.enter_pursuit(trigger);
+            return false;
+        }
+        if inputs.remembered_enemy_position && inputs.route_available {
+            self.state = AssaultState::WaitMove;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        self.retries += 1;
+        if self.retries >= ASSAULT_RETRY_LIMIT {
+            self.retries = 0;
+            self.look_step = 0;
+            self.state = AssaultState::LookRound;
+            self.phase = TurnPhase::Working;
+        } else {
+            self.phase = TurnPhase::Spent;
+        }
+        false
+    }
+
+    /// `thinkLookRound` (`sub_5A6AC0`, state `1`) -- read in full.
+    ///
+    /// Structurally the same three-leg sweep as `FixedEnemyNode`'s, with ONE difference that shows
+    /// on screen: the two pursuit triggers are consulted before the sweep is, so an assault body
+    /// that is shot at mid-sweep abandons the sweep and goes hunting, where a fixed body finishes
+    /// turning around.
+    ///
+    /// The engine's guard is a single conjunction -- `ignore-list check && sub_5A5230(this) == 0 &&
+    /// sub_5A5000(this) == 0` -- so the sweep runs only when BOTH triggers are silent.
+    ///
+    /// ⚠️ Unlike `thinkFixed`, this handler does NOT reset the idle counter on either trigger; only
+    /// `thinkFixed` writes `*(this+44) = 0` there. Reproduced as written.
+    ///
+    /// ⚠️ Not reproduced, and shared with [`LeafNode::tick_look_round`]: the engine advances the leg
+    /// only once the body is actually facing the leg's angle (`fabs(*(this+80) - facing) <
+    /// [0x7088D0]`, `0.10471975` = 6 degrees), and re-queues the rotation otherwise. This port's
+    /// [`super::ai_turn::AiSide`] queues one leg per tick and reads the counter directly, which is
+    /// the divergence `LeafNode` already carries.
+    fn tick_look_round(&mut self, inputs: &Inputs) -> bool {
+        if inputs.target_found {
+            self.state = AssaultState::Attack;
+            self.phase = TurnPhase::Working;
+            if inputs.repositioning {
+                return false;
+            }
+        }
+        if let Some(trigger) = self.pursuit_trigger(inputs) {
+            self.enter_pursuit(trigger);
+            return false;
+        }
+        if self.look_step >= LOOK_STEPS {
+            // "полностью закончил разворот": `*(this+40) = 0`, `*(this+12) = 3`. State ZERO -- there
+            // is no return-to-post to go to.
+            self.state = AssaultState::Fixed;
+            self.look_step = 0;
+            self.phase = TurnPhase::Spent;
+        } else {
+            self.look_step += 1;
+            self.phase = TurnPhase::Working;
+        }
+        false
+    }
+
+    /// `thinkAttack` (`sub_5A5B10`, state `2`) -- read in full, 2869 bytes.
+    ///
+    /// Three things here have no counterpart in `FixedEnemyNode`'s `thinkAttack` (`sub_59CEB0`):
+    ///
+    /// 1. **No target left -> a CHASE, not a walk home.** The engine's own tail:
+    ///    ```text
+    ///    *(_DWORD *)(this + 72) = *(_DWORD *)(this + 84);   // remembered cell = last seen cell
+    ///    *(_DWORD *)(this + 76) = *(_DWORD *)(this + 88);
+    ///    *(_DWORD *)(this + 40) = 5;                        // state = thinkPursuit
+    ///    *(_DWORD *)(this + 12) = 2;                        // the turn goes ON
+    ///    *(_DWORD *)(this + 36) = 0;
+    ///    ```
+    ///    Fixed prints "врагов нет - на базу" and goes to its state `3`. Assault has no such state.
+    /// 2. **Interrupt `1` ("нет линии офня") walks toward the target** -- "|A|thinkAttack: подойдем
+    ///    поближе" (`0x696C18`): it builds a pass field, picks a reachable enemy's cell (or, if
+    ///    none is reachable, a random cell within radius `6` of itself) and queues a move. Fixed's
+    ///    code-`1` branch has no routing call at all.
+    /// 3. The weapon test is "no assault weapon AND no grenade", so a body holding only grenades is
+    ///    armed here.
+    ///
+    /// ⚠️ NOT reproduced, deliberately: the engine halves the route it builds
+    /// (`sub_530FD0(&route, begin, begin + 8 * (len / 2))`) so the body closes only half the
+    /// distance per turn. This port's [`super::ai_turn::AiWorld::approach`] walks the route it is
+    /// given and has no route-truncation seam.
+    ///
+    /// ⚠️ NOT reproduced, deliberately: the health-driven weapon switch. The engine compares
+    /// `sub_510BE0()` against `0.60000002` and calls `sub_5B6D80` or `sub_5B6D30`; the threshold was
+    /// never checked against the instruction stream, and this port has no weapon-mode switch to
+    /// drive with it, so it carries neither.
+    fn tick_attack(&mut self, inputs: &Inputs) -> bool {
+        if let Some(hex) = inputs.target_hex {
+            // `*(this+84/88) = the target's cell`, written every time a target is picked.
+            self.last_enemy_seen = Some(hex);
+        }
+        if !inputs.has_usable_weapon && !inputs.tech {
+            self.state = AssaultState::WeaponSearch;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        if !inputs.target_found {
+            self.remembered_enemy = self.last_enemy_seen;
+            self.state = AssaultState::Pursuit;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        match inputs.interrupt {
+            Interrupt::OutOfMovePoints => {
+                self.phase = TurnPhase::Spent;
+                false
+            }
+            Interrupt::Reaction | Interrupt::NewEnemy => {
+                self.phase = TurnPhase::Started;
+                // `LABEL_63: v79 = 1` -- these two codes are the ones that re-dispatch.
+                true
+            }
+            Interrupt::NoLineOfFire => {
+                // "подойдем поближе". The route is built toward the target; with no route the
+                // engine sets phase 3 and stops, with one it queues the walk and keeps the turn.
+                if inputs.route_available {
+                    self.phase = TurnPhase::Working;
+                } else {
+                    self.phase = TurnPhase::Spent;
+                }
+                false
+            }
+            Interrupt::None => {
+                if inputs.aimed_at_target {
+                    self.state = AssaultState::Attack;
+                    true
+                } else {
+                    self.phase = TurnPhase::Working;
+                    false
+                }
+            }
+        }
+    }
+
+    /// `thinkPursuit` (`sub_5A6F70`, state `5`) -- read in full, 1205 bytes. **`FixedEnemyNode` has
+    /// no state like this: its six handlers contain no pursuit at all.**
+    ///
+    /// ```text
+    /// enemy found -> "|A|thinkPursuit: я увидел врага!", alert allies (22.0), sub_5A5730
+    /// interrupt == 7 -> "не хватило мувпоинтов", clear it, phase = 3
+    /// standing on the remembered cell:
+    ///     not facing the way it wants -> queue the rotation, phase = 2
+    ///     facing it -> "никого не догнал - переход стационарное состояние": state = 0, phase = 2
+    /// otherwise -> "идем в заданную точку", route to the cell:
+    ///     empty route -> remembered cell = where the body stands, RETURN TRUE (re-dispatch, and
+    ///                    the next pass therefore takes the "standing on it" branch)
+    ///     a route -> queue the walk, phase = 2
+    /// ```
+    ///
+    /// The give-up branch is the one that matters for the port's shape: it lands the body in
+    /// `thinkFixed` **where it is standing**, and the log line says so in the engine's own words.
+    /// Nothing anywhere in this class walks back to a post.
+    fn tick_pursuit(&mut self, inputs: &Inputs) -> bool {
+        if inputs.target_found {
+            if let Some(hex) = inputs.target_hex {
+                self.last_enemy_seen = Some(hex);
+            }
+            self.state = AssaultState::Attack;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        if inputs.interrupt == Interrupt::OutOfMovePoints {
+            self.phase = TurnPhase::Spent;
+            return false;
+        }
+        if inputs.at_remembered_position || self.remembered_enemy.is_none() {
+            // "никого не догнал". Straight into thinkFixed, on the spot.
+            self.state = AssaultState::Fixed;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        if inputs.route_available {
+            self.phase = TurnPhase::Working;
+            false
+        } else {
+            // The engine writes the body's own cell into `+72/+76` here and re-dispatches, so the
+            // very next pass reads "standing on it" and gives up. Dropping the cell is the same
+            // thing said in this port's terms.
+            self.remembered_enemy = None;
+            self.phase = TurnPhase::Working;
+            true
+        }
+    }
+
+    /// One frame -- the dispatcher of `sub_5A4560`, which is the same shape as [`LeafNode::tick`]'s
+    /// (`sub_5B8750` pre-gate, `sub_5C3800` combat gate, then `while (handler(...)) ;`).
+    ///
+    /// # The four states whose bodies are NOT reproduced
+    ///
+    /// * [`AssaultState::WeaponSearch`] (`sub_5A7480`) and [`AssaultState::WeaponTake`]
+    ///   (`sub_5A7860`) -- **bodies not read.** Only their shared helper `sub_5A4980` ("недалеко
+    ///   есть оружие - переход к его захвату!", `0x6968F0`) was seen. They are entered here and do
+    ///   nothing rather than being given invented transitions; [`super::ai_turn::AiSide::act`]
+    ///   declares such a body played out, exactly as it already does for [`LeafNode`], so nothing
+    ///   parks forever.
+    /// * [`AssaultState::Parked`] (`sub_561140`) does nothing because the ORIGINAL does nothing --
+    ///   its whole body is `xor al, al; ret 4`. Not a stub.
+    /// * [`AssaultState::Interrupted`] (`sub_5A7430`) and [`AssaultState::WaitMove`]
+    ///   (`sub_5A6F40`) are reproduced from the instruction stream; see [`AssaultState`].
+    pub fn tick(&mut self, inputs: &Inputs) -> Ticked {
+        let mut steps: u32 = 0;
+
+        if inputs.previous_action_busy {
+            return Ticked {
+                fraction: 0.0,
+                turn_spent: false,
+                steps: 0,
+            };
+        }
+        if !inputs.in_combat {
+            return Ticked {
+                fraction: 1.0,
+                turn_spent: true,
+                steps: 0,
+            };
+        }
+
+        loop {
+            if steps >= MAX_STEPS_PER_FRAME {
+                break;
+            }
+            steps += 1;
+
+            let keep = match self.state {
+                AssaultState::Fixed => self.tick_fixed(inputs),
+                AssaultState::LookRound => self.tick_look_round(inputs),
+                AssaultState::Attack => self.tick_attack(inputs),
+                AssaultState::Pursuit => self.tick_pursuit(inputs),
+                // Bodies not read -- see this function's own doc. No transition is invented.
+                AssaultState::WeaponSearch | AssaultState::WeaponTake => false,
+                // `xor al, al; ret 4` -- the original's whole body.
+                AssaultState::Parked => false,
+                AssaultState::WaitMove => {
+                    if inputs.sub_machine_finished {
+                        self.state = AssaultState::Fixed;
+                    }
+                    false
+                }
+                AssaultState::Interrupted => {
+                    // `mov [ecx+0x28], 0` comes FIRST, before the branch on the code.
+                    self.state = AssaultState::Fixed;
+                    if inputs.interrupt == Interrupt::OutOfMovePoints {
+                        self.phase = TurnPhase::Spent;
+                        false
+                    } else {
+                        true
+                    }
+                }
+            };
+
+            if !keep {
+                break;
+            }
+        }
+
+        if self.phase.is_spent() || !inputs.can_act {
+            self.phase = TurnPhase::Clear;
+            Ticked {
+                fraction: 1.0,
+                turn_spent: true,
+                steps,
+            }
+        } else {
+            Ticked {
+                fraction: 0.0,
+                turn_spent: false,
+                steps,
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// M12: WHERE a leaf stands to shoot from -- the shared `*HexComparator` pipeline
+// ---------------------------------------------------------------------------
+
+/// M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.
+///
+/// PROVED BY DISASSEMBLER, `sub_59CAC0` (the node's own serialiser, whose LOAD branch builds the
+/// list once and caches it on the node at `+76`):
+///
+/// ```asm
+/// 0x0059cc44  lea  ebx, [edi + 0x2c]     ; &node[+44] -- the post cell (x, y)
+/// 0x0059ccb5  lea  eax, [edi + 0x4c]     ; &node[+76] -- the cached candidate list
+/// 0x0059ccb8  push eax
+/// 0x0059ccb9  push 0xa                   ; radius = 10, a real immediate
+/// 0x0059ccbb  push ebx
+/// 0x0059ccc3  call 0x5b47d0
+/// ```
+///
+/// So the set a fixed body may ever stand on is fixed ONCE, around its POST, and never recomputed:
+/// every `thinkBase`/`thinkAttack` pass re-filters this same list. That is the mechanical reason a
+/// `fixed` body cannot wander -- not a rule in the comparator.
+pub const POST_CANDIDATE_RADIUS: i32 = 10;
+
+/// M12: `sub_5B47D0` -- the raw candidate cells, a disc around `center` of `radius`.
+///
+/// PROVED BY DISASSEMBLER via the body read whole (`0x5B47D0`, 199 bytes). Three things in it are
+/// easy to get wrong and are reproduced literally:
+///
+/// * **the square is half-open**: `for (x = cx - r; x < cx + r; ++x)` and the same for `y`, so the
+///   scan reaches `cx + r - 1` and NEVER `cx + r`. The disc is therefore lopsided by one cell on
+///   the high side, which is the original's own asymmetry, not a rounding choice here;
+/// * the admission test is a real `sqrt`, `sqrt(dx*dx + dy*dy) <= r` -- a DISC inside a square
+///   scan, not the Chebyshev square the loops suggest;
+/// * **passability is not consulted at all.** The only other test is the map bounds. Whether a cell
+///   can be stood on or walked to is decided later, by [`keep_reachable`].
+///
+/// The emission order is x-major ascending then y ascending, which matters because
+/// [`pick_best`] keeps the FIRST element as its initial best and ties therefore resolve by scan
+/// order.
+#[must_use]
+pub fn candidate_disc(
+    center: (i32, i32),
+    radius: i32,
+    width: usize,
+    height: usize,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    if radius <= 0 {
+        return out;
+    }
+    #[expect(
+        clippy::cast_possible_wrap,
+        reason = "grid dimensions are file-bounded (57x77 on the largest shipped map)"
+    )]
+    let (width, height) = (width as i32, height as i32);
+    for x in (center.0 - radius)..(center.0 + radius) {
+        for y in (center.1 - radius)..(center.1 + radius) {
+            let (dx, dy) = (center.0 - x, center.1 - y);
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the engine's own `(float)(dx*dx + dy*dy)` before `sqrtps`"
+            )]
+            let far = ((dx * dx + dy * dy) as f32).sqrt();
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the engine compares the sqrt against the radius as a float"
+            )]
+            let limit = radius as f32;
+            if far <= limit && x >= 0 && x < width && y >= 0 && y < height {
+                #[expect(
+                    clippy::cast_sign_loss,
+                    reason = "both are bounds-checked non-negative in the same condition"
+                )]
+                out.push((x as usize, y as usize));
+            }
+        }
+    }
+    out
+}
+
+/// M12: `sub_5B54F0` -- keep only the cells the body can actually get to.
+///
+/// PROVED BY DISASSEMBLER for the two tests, and the first one is a correction of an earlier
+/// reading in this project. The filter keeps a cell when
+///
+/// ```text
+/// basis[56*idx + 12] != -1  &&  (strict == 0 || basis[56*idx + 52] == 0)
+/// ```
+///
+/// **`+12` is the PASS-FIELD DISTANCE, not a floor index.** `sub_55A080` (the wave that
+/// `sub_55C270` runs, i.e. this port's [`super::path::PassField`]) opens by writing `-1` into
+/// `+12` of every cell and then writes `0` into `+12` of the start cell
+/// (`00559D30_sub_559D30.c:56`/`:80` and `0055A080_sub_55A080.c:44`/`:68`). Every call site of this
+/// filter runs `sub_55C270(entity, 0, 0, 0)` on the line before, so the test reads "this cell is
+/// in the wave the body just flooded" -- i.e. REACHABLE THIS TURN. `docs/audit/recon-hex-comparators.md`
+/// records `+12` as "валидный этаж/пол"; that is wrong, and the cell record's real shape is
+/// `+0/+4/+8` world point, `+12` wave distance, `+16` property index plus one, `+20..+40` the six
+/// edge costs, `+48` the occupant (`sub_55AC80`), `+44`/`+52` unread.
+///
+/// **`strict` is NOT reproduced and is deliberately a no-op.** Every observed call site passes `1`,
+/// so the extra `+52 == 0` test IS active in the original -- but nothing in the corpus writes
+/// `+52`, so what it means is unknown and guessing it would invent a rule. Said out loud rather
+/// than silently dropped; the parameter is kept so the call sites still record which of them the
+/// engine runs strictly.
+#[must_use]
+pub fn keep_reachable<F>(
+    candidates: &[(usize, usize)],
+    mut reachable: F,
+    strict: bool,
+) -> Vec<(usize, usize)>
+where
+    F: FnMut((usize, usize)) -> bool,
+{
+    let _ = strict;
+    candidates
+        .iter()
+        .copied()
+        .filter(|&cell| reachable(cell))
+        .collect()
+}
+
+/// M12: `sub_5B48A0` -- the reducer, a hand-written `min_element`.
+///
+/// PROVED BY DISASSEMBLER (`0x5B48D0`-`0x5B492D`, the call site inside the loop): the predicate is
+/// called `comp(this, &candidate[i], &best)` and **`true` means the candidate REPLACES the best**.
+/// The initial best is `candidate[0]`, so an empty list has no winner at all (the engine writes
+/// `(0, 0)`, which this reports as `None` rather than as the cell `(0, 0)` -- that cell is a real
+/// one on every map and returning it would silently send bodies to the map corner).
+#[must_use]
+pub fn pick_best<T, F>(candidates: &[T], mut better: F) -> Option<T>
+where
+    T: Copy,
+    F: FnMut(T, T) -> bool,
+{
+    let mut best = *candidates.first()?;
+    for &candidate in &candidates[1..] {
+        if better(candidate, best) {
+            best = candidate;
+        }
+    }
+    Some(best)
+}
+
+/// M12: `sub_530F60` -- the distance every `*HexComparator` measures with.
+///
+/// PROVED BY DISASSEMBLER (`0x530F60`, 52 bytes, read whole):
+///
+/// ```asm
+/// 0x00530f69  movss xmm0, [ecx + 4]     ; b.y
+/// 0x00530f6e  movss xmm1, [ecx]         ; b.x
+/// 0x00530f72  subss xmm0, [eax + 4]     ; -= a.y
+/// 0x00530f77  subss xmm1, [eax]         ; -= a.x
+/// 0x00530f83  addss xmm0, xmm1
+/// 0x00530f87  sqrtps xmm0, xmm0
+/// ```
+///
+/// **It is PLANAR.** Both operands are three-float points (a cell record's `+0/+4/+8`, a body's
+/// world position), and the third component is never touched. A comparator therefore treats a body
+/// on the gallery above as being exactly as far away as one on the floor below it.
+#[must_use]
+pub fn plane_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// M12: which of the four `operator()` bodies to use. They share EVERYTHING else -- one constructor
+/// (`sub_5B3110`), one candidate generator, one filter, one reducer -- so the class is the
+/// predicate and nothing more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HexComparatorKind {
+    /// `FixedHexComparator` (`sub_5B3880`, vtable installed by `sub_5B30F0`).
+    Fixed,
+    /// `AssaultHexComparator` (`sub_5B31E0`, vtable installed by `sub_5B30D0`).
+    ///
+    /// ⚠️ **NOT IMPLEMENTED, and deliberately not approximated.** Its tail (a threshold at `5.0f`)
+    /// and its signature are read; the MIDDLE -- a lexicographic chain of boolean predicates over
+    /// the object's `+416`/`+420` through `sub_527130`/`sub_527930` -- is unread
+    /// (`docs/audit/recon-hex-comparators.md`, "Отрицательный результат"). Porting the tail alone
+    /// would produce a body that looks like it is following the engine and is not, which is the
+    /// one failure mode this project has no way to notice later.
+    Assault,
+}
+
+/// M12: one built `HexComparator` -- the state `sub_5B3110` snapshots and the predicate reads.
+///
+/// PROVED BY DISASSEMBLER for the fields (`sub_5B3110`, read whole): `+4` the owner's entity id,
+/// `+8` the second entity's, `+12..+20` the owner's WORLD POINT and `+24..+32` the second
+/// entity's, both taken through `sub_546990` **once, in the constructor**. The object lives for one
+/// `think()` and is rebuilt next time, so neither point moves while the reducer runs -- a candidate
+/// is never compared against a target that has since walked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HexComparator {
+    owner: [f32; 2],
+    target: [f32; 2],
+    range: f32,
+}
+
+impl HexComparator {
+    /// `sub_5B3110` plus the range block every `operator()` recomputes at its top.
+    #[must_use]
+    pub fn new(owner: [f32; 2], target: [f32; 2], range: i32) -> Self {
+        Self {
+            owner,
+            target,
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the engine's own `(float)v4` on an int range column"
+            )]
+            range: Self::effective_range(range) as f32,
+        }
+    }
+
+    /// The `if (v4 > 1) --v4;` every one of the four bodies ends its range block with.
+    ///
+    /// A range of `0` or `1` is left alone; anything else loses exactly one. Split out because it
+    /// is the one line of the range block that is shared by all four classes and is trivially
+    /// mutable-testable (`>=` instead of `>` would change `1` into `0` and disarm every pistol).
+    #[must_use]
+    pub const fn effective_range(range: i32) -> i32 {
+        if range > 1 {
+            range - 1
+        } else {
+            range
+        }
+    }
+
+    /// The range a PERSON's comparator computes, before [`Self::effective_range`].
+    ///
+    /// PROVED BY DISASSEMBLER (`sub_5B3880` head, `0x5B38DD`-`0x5B3912`):
+    ///
+    /// ```asm
+    /// 0x005b38dd  cmp  eax, 1              ; item type == 1 (firearm)
+    /// 0x005b38e0  jne  0x5b3914
+    /// 0x005b38e4  call 0x538050            ; the cartridge loaded in it (item+24)
+    /// 0x005b38e9  test eax, eax
+    /// 0x005b38eb  je   0x5b3914            ; NO CARTRIDGE -> the range stays ZERO
+    /// 0x005b38f6  call 0x537fb0            ; weapon row's `range`
+    /// 0x005b390d  call 0x537fb0            ; cartridge row's `range`
+    /// 0x005b3912  add  edi, eax
+    /// ```
+    ///
+    /// Two facts worth keeping:
+    ///
+    /// * `sub_537FB0` returns `*(this + 29)`, i.e. the row's dword at `+116`, and `+116` is the
+    ///   **`range`** column: `sub_5401D0` stores that column through the index pair
+    ///   `dword_7042CC`/`dword_7042D0` into `[ebx + 0x74]` (`0x005407a7`), and `sub_542F90` resolves
+    ///   that pair from the literal string `"range"` (`00542F90_sub_542F90.c:427`/`:436`). So this
+    ///   is `weapons.txt`'s `range` plus `ammunition.txt`'s `range`, not an unknown field.
+    /// * **An unloaded gun has range zero, and that is the engine's answer, not a gap here.** The
+    ///   `je` above skips the whole sum. A body holding an empty weapon therefore rates every
+    ///   candidate cell as out of range, which is reproduced rather than smoothed over.
+    ///
+    /// ⚠️ The type-`4` branch (a grenade: `v4 = (int)sub_527CC0(item)`, a different formula
+    /// entirely) is NOT reproduced -- this port has no throw-range accessor -- so a body whose only
+    /// armament is grenades comes through here as range zero.
+    #[must_use]
+    pub const fn person_range(weapon_range: i32, cartridge_range: Option<i32>) -> i32 {
+        match cartridge_range {
+            Some(cartridge) => weapon_range + cartridge,
+            None => 0,
+        }
+    }
+
+    /// `true` when `candidate` should replace `best`. `None` for [`HexComparatorKind::Assault`],
+    /// whose body is unread -- see that variant's own doc.
+    #[must_use]
+    pub fn prefers(
+        &self,
+        kind: HexComparatorKind,
+        candidate: [f32; 2],
+        best: [f32; 2],
+    ) -> Option<bool> {
+        match kind {
+            HexComparatorKind::Fixed => Some(self.fixed_prefers(candidate, best)),
+            HexComparatorKind::Assault => None,
+        }
+    }
+
+    /// `FixedHexComparator::operator()` -- `sub_5B3880`, 784 bytes, read whole.
+    ///
+    /// ```text
+    /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
+    /// if (range >= dc && db >  range) return true      // candidate can shoot, best cannot
+    /// if (dc >  range && range >= db) return false     // best can shoot, candidate cannot
+    /// return dist(best, OWNER) > dist(candidate, OWNER)
+    /// ```
+    ///
+    /// The tie-break's direction is PROVED BY DISASSEMBLER at `0x5B3B80`
+    /// (`comiss xmm0, [ebp+8]; seta al`, with `xmm0` the best's distance to the owner point and the
+    /// stack slot the candidate's): `best > candidate` wins, so **the candidate that is NEARER to
+    /// where the body was standing when the comparator was built wins**. That is the whole of
+    /// "стационар не сходит с места" -- there is no separate rule for it anywhere else.
+    ///
+    /// Note both gates use `>=` against the range on one side and `>` on the other, so a candidate
+    /// at EXACTLY `range` counts as able to shoot. Reproduced as written.
+    #[must_use]
+    pub fn fixed_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
+        let dc = plane_distance(candidate, self.target);
+        let db = plane_distance(best, self.target);
+        if self.range >= dc && db > self.range {
+            return true;
+        }
+        if dc > self.range && self.range >= db {
+            return false;
+        }
+        plane_distance(best, self.owner) > plane_distance(candidate, self.owner)
     }
 }
 
@@ -1329,5 +2371,926 @@ mod tests {
         assert_eq!(State::WeaponTake.printed_name(), Some("thinkWeaponTake"));
         assert_eq!(State::PursueLastSeen.printed_name(), None);
         assert_ne!(State::Base.printed_name(), State::LookRound.printed_name());
+    }
+
+    // -----------------------------------------------------------------------
+    // M11: AssaultEnemyNode
+    // -----------------------------------------------------------------------
+
+    /// Every state of the assault table, for the sweeps below.
+    const ALL_ASSAULT: [AssaultState; 9] = [
+        AssaultState::Fixed,
+        AssaultState::LookRound,
+        AssaultState::Attack,
+        AssaultState::WeaponSearch,
+        AssaultState::WeaponTake,
+        AssaultState::Pursuit,
+        AssaultState::Parked,
+        AssaultState::WaitMove,
+        AssaultState::Interrupted,
+    ];
+
+    /// The inputs both classes are handed in the "there is nobody left to shoot at" situation --
+    /// the one where the two behaviours part company.
+    fn nothing_left_to_shoot() -> Inputs {
+        inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.interrupt = Interrupt::None;
+        })
+    }
+
+    /// **THE test.** On the very inputs that walk a `fixed` body home, an `assault` body goes
+    /// hunting -- and it hunts the cell where it last saw the target.
+    ///
+    /// Both classes are driven side by side from the same state and the same inputs, so a
+    /// regression that quietly puts assault bodies back on the fixed machine fails here rather than
+    /// somewhere downstream.
+    #[test]
+    fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
+        // The assault node has to have SEEN the target for there to be a cell to chase; that is
+        // `+84/+88`, written on the tick before.
+        let mut assault = AssaultNode::new();
+        assault.set_state(AssaultState::Attack);
+        assault.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = true;
+            i.target_hex = Some(4242);
+            i.aimed_at_target = true;
+        }));
+
+        let gone = nothing_left_to_shoot();
+        assault.tick(&gone);
+
+        assert_eq!(
+            assault.state(),
+            AssaultState::Pursuit,
+            "an assault body chases the last known position"
+        );
+        assert_eq!(
+            assault.remembered_enemy(),
+            Some(4242),
+            "and it chases the exact cell thinkAttack copied out of +84/+88"
+        );
+
+        // The fixed body, same state, same inputs.
+        let mut fixed = LeafNode::new();
+        fixed.set_state(State::Attack);
+        fixed.tick(&gone);
+        assert_eq!(
+            fixed.state(),
+            State::Return2Base,
+            "the fixed body still goes home -- otherwise this test proves nothing"
+        );
+
+        // The rejected reading, named: assault must NOT behave like fixed here. `AssaultState` has
+        // no Return2Base variant at all, so the assertion is on the pair of behaviours.
+        assert_ne!(
+            assault.state(),
+            AssaultState::Fixed,
+            "\"stand still where you are\" is the fixed body's answer, not this one's"
+        );
+        assert_ne!(
+            format!("{:?}", assault.state()),
+            format!("{:?}", fixed.state()),
+            "the two classes must not agree on this input"
+        );
+    }
+
+    /// The nine states are the table's, in the table's order, at the table's addresses. A
+    /// reordering -- which is exactly what the old project note had -- fails here.
+    #[test]
+    fn the_dispatch_table_is_the_engines() {
+        let expected: [(AssaultState, usize, u32); 9] = [
+            (AssaultState::Fixed, 0, 0x005A_6650),
+            (AssaultState::LookRound, 1, 0x005A_6AC0),
+            (AssaultState::Attack, 2, 0x005A_5B10),
+            (AssaultState::WeaponSearch, 3, 0x005A_7480),
+            (AssaultState::WeaponTake, 4, 0x005A_7860),
+            (AssaultState::Pursuit, 5, 0x005A_6F70),
+            (AssaultState::Parked, 6, 0x0056_1140),
+            (AssaultState::WaitMove, 7, 0x005A_6F40),
+            (AssaultState::Interrupted, 8, 0x005A_7430),
+        ];
+        for (state, index, va) in expected {
+            assert_eq!(state.index(), index, "{state:?} sits in the wrong slot");
+            assert_eq!(state.handler_va(), va, "{state:?} names the wrong handler");
+        }
+        assert_eq!(ALL_ASSAULT.len(), 9, "the table has nine entries, not six");
+
+        // The old note's claim, refuted by name: these three are helpers, not slots.
+        for va in [0x005A_5000_u32, 0x005A_5230, 0x005A_4980] {
+            assert!(
+                !ALL_ASSAULT.iter().any(|state| state.handler_va() == va),
+                "{va:#x} is a helper (`callers` proves it), not a table slot"
+            );
+        }
+    }
+
+    /// The two classes number their states differently, and confusing the two would send a weapon
+    /// hunt on a walk home. Slot `3` is the one that bites.
+    #[test]
+    fn the_two_classes_do_not_share_state_numbers() {
+        assert_eq!(AssaultState::WeaponSearch.index(), 3);
+        assert_eq!(
+            AssaultState::WeaponSearch.printed_name(),
+            Some("thinkWeaponSearch")
+        );
+        // Fixed's own slot 3 is `thinkReturn2Base`, which assault does not have at all.
+        assert_eq!(State::Return2Base.printed_name(), Some("thinkReturn2Base"));
+        assert_ne!(
+            AssaultState::WeaponSearch.printed_name(),
+            State::Return2Base.printed_name()
+        );
+        assert!(
+            !ALL_ASSAULT
+                .iter()
+                .any(|state| state.printed_name() == Some("thinkReturn2Base")),
+            "no state of this class walks back to a post"
+        );
+    }
+
+    /// **No return to post, proved by exhaustion rather than by assertion.** Every one of the nine
+    /// states is driven through every combination of the seven booleans that can move it, and the
+    /// state it lands in is always one of the nine -- there is nowhere else to go.
+    ///
+    /// The half that makes this worth writing is the control: on the same sweep the FIXED class
+    /// does reach `Return2Base`, so "assault never goes home" is a difference and not a tautology
+    /// about a smaller enum.
+    #[test]
+    fn nothing_in_the_assault_class_ever_walks_back_to_a_post() {
+        let mut fixed_ever_went_home = false;
+        for bits in 0_u32..128 {
+            let make = || {
+                inputs(|i| {
+                    i.in_combat = true;
+                    i.can_act = true;
+                    i.has_usable_weapon = bits & 1 != 0;
+                    i.target_found = bits & 2 != 0;
+                    i.aimed_at_target = bits & 4 != 0;
+                    i.shot_at = bits & 8 != 0;
+                    i.enemy_reported = bits & 16 != 0;
+                    i.route_available = bits & 32 != 0;
+                    i.at_remembered_position = bits & 64 != 0;
+                    i.sub_machine_finished = true;
+                    i.target_hex = Some(7);
+                })
+            };
+            for start in ALL_ASSAULT {
+                let mut node = AssaultNode::new();
+                node.set_state(start);
+                node.set_remembered_enemy(Some(7));
+                node.tick(&make());
+                assert!(
+                    ALL_ASSAULT.contains(&node.state()),
+                    "{start:?} on bits {bits} left the table"
+                );
+            }
+            for start in [State::Attack, State::WeaponTake, State::Return2Base] {
+                let mut node = LeafNode::new();
+                node.set_state(start);
+                node.tick(&make());
+                if node.state() == State::Return2Base {
+                    fixed_ever_went_home = true;
+                }
+            }
+        }
+        assert!(
+            fixed_ever_went_home,
+            "the fixed class must reach Return2Base somewhere in this sweep, or the assault half \
+             above proves nothing"
+        );
+    }
+
+    /// Trigger one: "в меня стреляли". Alone, it takes a standing assault body into the chase --
+    /// and the same input leaves a fixed body counting its idle turns.
+    #[test]
+    fn being_shot_at_starts_a_chase_that_a_fixed_body_never_starts() {
+        let shot_at = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.shot_at = true;
+        });
+
+        let mut assault = AssaultNode::new();
+        assault.tick(&shot_at);
+        assert_eq!(assault.state(), AssaultState::Pursuit);
+        assert_eq!(assault.last_trigger(), Some(PursuitTrigger::ShotAt));
+        assert_eq!(assault.phase(), TurnPhase::Working, "the turn goes ON");
+        // `sub_5A5230` writes `*(this+44) = 0` on the way out, so the idle count starts over.
+        assert_eq!(assault.retries(), 0);
+
+        let mut fixed = LeafNode::new();
+        fixed.tick(&shot_at);
+        assert_eq!(
+            fixed.state(),
+            State::Base,
+            "a fixed body has no reaction to being shot at -- otherwise this proves nothing"
+        );
+        assert_eq!(fixed.retries(), 1, "it just counts another idle turn");
+    }
+
+    /// Trigger two: "мне сообщили о враге". Same destination, different flag, and it must be
+    /// distinguishable from trigger one -- the two read different fields and chase different cells.
+    #[test]
+    fn a_report_from_an_ally_starts_a_chase_of_its_own() {
+        let told = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.enemy_reported = true;
+        });
+
+        let mut assault = AssaultNode::new();
+        assault.tick(&told);
+        assert_eq!(assault.state(), AssaultState::Pursuit);
+        assert_eq!(assault.last_trigger(), Some(PursuitTrigger::Reported));
+        assert_ne!(
+            assault.last_trigger(),
+            Some(PursuitTrigger::ShotAt),
+            "the two triggers are different fields and must stay tellable apart"
+        );
+
+        let mut fixed = LeafNode::new();
+        fixed.tick(&told);
+        assert_eq!(fixed.state(), State::Base);
+    }
+
+    /// The engine's order: `sub_5A5230` is called first, and its `return 1` leaves the handler
+    /// before `sub_5A5000` is ever reached. With both flags up, the SHOT wins.
+    #[test]
+    fn the_shot_trigger_is_tested_before_the_report() {
+        let both = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+            i.shot_at = true;
+            i.enemy_reported = true;
+        });
+        let mut node = AssaultNode::new();
+        node.tick(&both);
+        assert_eq!(node.last_trigger(), Some(PursuitTrigger::ShotAt));
+        assert_ne!(node.last_trigger(), Some(PursuitTrigger::Reported));
+    }
+
+    /// Both triggers are consulted from the SWEEP too, and they abandon it -- a fixed body on the
+    /// same inputs turns another leg instead.
+    #[test]
+    fn a_trigger_abandons_the_sweep_where_a_fixed_body_carries_on_turning() {
+        for (flag, expected) in [
+            (PursuitTrigger::ShotAt, PursuitTrigger::ShotAt),
+            (PursuitTrigger::Reported, PursuitTrigger::Reported),
+        ] {
+            let ins = inputs(|i| {
+                i.in_combat = true;
+                i.can_act = true;
+                i.has_usable_weapon = true;
+                i.target_found = false;
+                i.shot_at = flag == PursuitTrigger::ShotAt;
+                i.enemy_reported = flag == PursuitTrigger::Reported;
+            });
+
+            let mut assault = AssaultNode::new();
+            assault.set_state(AssaultState::LookRound);
+            assault.tick(&ins);
+            assert_eq!(assault.state(), AssaultState::Pursuit, "{flag:?}");
+            assert_eq!(assault.last_trigger(), Some(expected));
+            assert_eq!(
+                assault.look_step(),
+                0,
+                "the sweep was dropped, not advanced"
+            );
+
+            let mut fixed = LeafNode::new();
+            fixed.set_state(State::LookRound);
+            fixed.tick(&ins);
+            assert_eq!(fixed.state(), State::LookRound);
+            assert_eq!(fixed.look_step(), 1, "the fixed body turned another leg");
+        }
+    }
+
+    /// The idle counter, both sides of the boundary and against the other class.
+    ///
+    /// `[0x697c40]` is `2` and `[0x697c28]` is `3`: an assault body stands still for exactly ONE
+    /// turn and sweeps on the SECOND, a fixed body for two and sweeps on the third. A mutant that
+    /// copies either constant into the other class fails on the very first assertion it reaches.
+    #[test]
+    fn an_assault_body_sweeps_one_turn_earlier_than_a_fixed_one() {
+        assert_eq!(ASSAULT_RETRY_LIMIT, 2);
+        assert_eq!(RETRY_LIMIT, 3);
+        assert_ne!(ASSAULT_RETRY_LIMIT, RETRY_LIMIT);
+
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+        });
+
+        let mut assault = AssaultNode::new();
+        let first = assault.tick(&ins);
+        assert_eq!(assault.state(), AssaultState::Fixed, "turn 1 is still idle");
+        assert_eq!(assault.retries(), 1);
+        assert!(
+            first.turn_spent,
+            "\"еще не время обернуться\" ends the turn"
+        );
+
+        let second = assault.tick(&ins);
+        assert_eq!(assault.state(), AssaultState::LookRound, "turn 2 sweeps");
+        assert_eq!(assault.retries(), 0, "the counter is cleared on the way in");
+        assert!(!second.turn_spent, "the sweep turn goes on (phase = 2)");
+
+        // The control: two idle turns for the fixed body, and it is still standing there on the
+        // turn the assault body has already started sweeping.
+        let mut fixed = LeafNode::new();
+        fixed.tick(&ins);
+        fixed.tick(&ins);
+        assert_eq!(
+            fixed.state(),
+            State::Base,
+            "a fixed body is still idling on turn 2"
+        );
+        assert_ne!(fixed.state(), State::LookRound);
+        fixed.tick(&ins);
+        assert_eq!(fixed.state(), State::LookRound, "and sweeps on turn 3");
+    }
+
+    /// "Подойдем поближе": with a target it cannot shoot at, an assault body KEEPS ITS TURN and
+    /// closes in. The fixed body handed the same interrupt spends the turn where it stands, which
+    /// is what its own branch does -- it has no routing call at all.
+    #[test]
+    fn no_line_of_fire_closes_the_distance_instead_of_ending_the_turn() {
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = true;
+            i.target_hex = Some(11);
+            i.aimed_at_target = false;
+            i.route_available = true;
+            i.interrupt = Interrupt::NoLineOfFire;
+        });
+
+        let mut assault = AssaultNode::new();
+        assault.set_state(AssaultState::Attack);
+        let ticked = assault.tick(&ins);
+        assert_eq!(assault.state(), AssaultState::Attack);
+        // `*(this+12) = 2` -- working, which is precisely NOT played out.
+        assert_eq!(assault.phase(), TurnPhase::Working);
+        assert_ne!(assault.phase(), TurnPhase::Spent);
+        assert!(
+            !ticked.turn_spent,
+            "the turn is kept so the walk can happen"
+        );
+        assert_eq!(ticked.fraction, 0.0);
+
+        let mut fixed = LeafNode::new();
+        fixed.set_state(State::Attack);
+        let fixed_ticked = fixed.tick(&ins);
+        assert!(
+            fixed_ticked.turn_spent,
+            "the fixed body's own code-1 branch ends the turn -- otherwise this proves nothing"
+        );
+        assert_eq!(fixed_ticked.fraction, 1.0);
+    }
+
+    /// ...and with no route to walk, the same branch gives the turn up rather than inventing one.
+    #[test]
+    fn no_line_of_fire_and_no_route_ends_the_turn() {
+        let mut node = AssaultNode::new();
+        node.set_state(AssaultState::Attack);
+        let ticked = node.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = true;
+            i.route_available = false;
+            i.interrupt = Interrupt::NoLineOfFire;
+        }));
+        assert!(ticked.turn_spent);
+        assert_eq!(ticked.fraction, 1.0);
+        assert_eq!(node.state(), AssaultState::Attack);
+    }
+
+    /// `thinkPursuit`, every branch, with the exact state and phase each one writes.
+    #[test]
+    fn think_pursuit_takes_each_of_its_four_exits() {
+        let base = |f: fn(&mut Inputs)| {
+            inputs(|i| {
+                i.in_combat = true;
+                i.can_act = true;
+                i.has_usable_weapon = true;
+                f(i);
+            })
+        };
+
+        // 1. "я увидел врага!" -- straight into the attack, remembering where it stood.
+        let mut seen = AssaultNode::new();
+        seen.set_state(AssaultState::Pursuit);
+        seen.set_remembered_enemy(Some(5));
+        seen.tick(&base(|i| {
+            i.target_found = true;
+            i.target_hex = Some(9);
+        }));
+        assert_eq!(seen.state(), AssaultState::Attack);
+
+        // 2. "не хватило мувпоинтов" -- the turn ends, the chase does not.
+        let mut spent = AssaultNode::new();
+        spent.set_state(AssaultState::Pursuit);
+        spent.set_remembered_enemy(Some(5));
+        let ticked = spent.tick(&base(|i| {
+            i.interrupt = Interrupt::OutOfMovePoints;
+        }));
+        assert!(ticked.turn_spent);
+        assert_eq!(
+            spent.state(),
+            AssaultState::Pursuit,
+            "still chasing next turn"
+        );
+        assert_eq!(spent.remembered_enemy(), Some(5));
+
+        // 3. "никого не догнал - переход стационарное состояние" -- state 0, ON THE SPOT.
+        let mut caught_nobody = AssaultNode::new();
+        caught_nobody.set_state(AssaultState::Pursuit);
+        caught_nobody.set_remembered_enemy(Some(5));
+        caught_nobody.tick(&base(|i| i.at_remembered_position = true));
+        assert_eq!(caught_nobody.state(), AssaultState::Fixed);
+        assert_ne!(
+            caught_nobody.state(),
+            AssaultState::Pursuit,
+            "giving up must actually leave the chase"
+        );
+
+        // 4. "идем в заданную точку" -- still walking, still chasing.
+        let mut walking = AssaultNode::new();
+        walking.set_state(AssaultState::Pursuit);
+        walking.set_remembered_enemy(Some(5));
+        let ticked = walking.tick(&base(|i| i.route_available = true));
+        assert_eq!(walking.state(), AssaultState::Pursuit);
+        assert!(!ticked.turn_spent);
+        assert_eq!(walking.remembered_enemy(), Some(5));
+    }
+
+    /// The engine's re-dispatch: an unreachable chase cell is dropped and the handler returns TRUE,
+    /// so the SAME frame reads "arrived" and gives up. Two dispatches, one frame.
+    #[test]
+    fn an_unreachable_chase_gives_up_in_the_same_frame() {
+        let mut node = AssaultNode::new();
+        node.set_state(AssaultState::Pursuit);
+        node.set_remembered_enemy(Some(5));
+        let ticked = node.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.route_available = false;
+        }));
+        assert_eq!(ticked.steps, 2, "the handler re-dispatched exactly once");
+        assert_eq!(node.state(), AssaultState::Fixed);
+        assert_eq!(node.remembered_enemy(), None);
+    }
+
+    /// State `8` writes `state = 0` BEFORE it looks at the interrupt code -- the correction the
+    /// instruction stream forced on the recon note, which showed only the phase write.
+    #[test]
+    fn the_interrupt_state_resets_first_and_reads_the_code_after() {
+        // Code 0: state reset, and the handler re-dispatches (`mov al, 1`).
+        let mut clean = AssaultNode::new();
+        clean.set_state(AssaultState::Interrupted);
+        let ticked = clean.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.interrupt = Interrupt::None;
+        }));
+        assert_eq!(clean.state(), AssaultState::Fixed);
+        assert_ne!(clean.state(), AssaultState::Interrupted);
+        assert!(ticked.steps >= 2, "code 0 re-dispatches");
+
+        // Code 7: state reset ALL THE SAME, then phase = 3 and the frame stops.
+        let mut out_of_points = AssaultNode::new();
+        out_of_points.set_state(AssaultState::Interrupted);
+        let ticked = out_of_points.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.interrupt = Interrupt::OutOfMovePoints;
+        }));
+        assert_eq!(
+            out_of_points.state(),
+            AssaultState::Fixed,
+            "the reset is unconditional -- this is the line Hex-Rays dropped"
+        );
+        assert_eq!(ticked.steps, 1, "code 7 stops the frame");
+        assert!(ticked.turn_spent);
+    }
+
+    /// State `7` lands in `thinkFixed`, which is state `0`. Fixed's equivalent branch lands in ITS
+    /// state `3`, and that is `thinkReturn2Base` -- the difference is the whole point.
+    #[test]
+    fn the_wait_state_returns_to_thinkfixed_and_not_to_a_post() {
+        let mut node = AssaultNode::new();
+        node.set_state(AssaultState::WaitMove);
+        node.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.sub_machine_finished = true;
+        }));
+        assert_eq!(node.state(), AssaultState::Fixed);
+
+        let mut still_waiting = AssaultNode::new();
+        still_waiting.set_state(AssaultState::WaitMove);
+        still_waiting.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.sub_machine_finished = false;
+        }));
+        assert_eq!(still_waiting.state(), AssaultState::WaitMove);
+
+        // The fixed class on the same branch goes home instead.
+        let mut fixed = LeafNode::new();
+        fixed.set_state(State::PursueLastSeen);
+        fixed.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.sub_machine_finished = true;
+        }));
+        assert_eq!(fixed.state(), State::Return2Base);
+    }
+
+    /// State `6` is `xor al, al; ret 4`. It does nothing, it never leaves, and it must not grow a
+    /// transition -- there is nothing in the original to grow one from.
+    #[test]
+    fn the_parked_state_does_nothing_whatever_it_is_asked() {
+        for bits in 0_u32..64 {
+            let mut node = AssaultNode::new();
+            node.set_state(AssaultState::Parked);
+            let ticked = node.tick(&inputs(|i| {
+                i.in_combat = true;
+                i.can_act = true;
+                i.has_usable_weapon = bits & 1 != 0;
+                i.target_found = bits & 2 != 0;
+                i.shot_at = bits & 4 != 0;
+                i.enemy_reported = bits & 8 != 0;
+                i.route_available = bits & 16 != 0;
+                i.aimed_at_target = bits & 32 != 0;
+            }));
+            assert_eq!(node.state(), AssaultState::Parked, "bits {bits}");
+            assert_eq!(ticked.steps, 1, "bits {bits}");
+        }
+    }
+
+    /// The two states whose engine bodies were NOT read invent nothing: whatever they are asked,
+    /// they stay put. A future revision that gives them a transition has to bring a reading of
+    /// `sub_5A7480`/`sub_5A7860` with it, and this test is where it will notice.
+    #[test]
+    fn the_two_unread_states_stay_exactly_where_they_are() {
+        for state in [AssaultState::WeaponSearch, AssaultState::WeaponTake] {
+            for bits in 0_u32..64 {
+                let mut node = AssaultNode::new();
+                node.set_state(state);
+                node.tick(&inputs(|i| {
+                    i.in_combat = true;
+                    i.can_act = true;
+                    i.has_usable_weapon = bits & 1 != 0;
+                    i.target_found = bits & 2 != 0;
+                    i.weapon_site_known = bits & 4 != 0;
+                    i.weapon_taken = bits & 8 != 0;
+                    i.route_available = bits & 16 != 0;
+                    i.shot_at = bits & 32 != 0;
+                }));
+                assert_eq!(node.state(), state, "{state:?} on bits {bits} moved");
+            }
+        }
+    }
+
+    /// The engine's own fall-through, pinned so nobody "fixes" it: a body that spots somebody while
+    /// standing where it wants to stand sets state `2` and then KEEPS THINKING, so a shot arriving
+    /// in the same frame sends it chasing the shooter instead.
+    ///
+    /// `0x5a680a jne` is the only exit from that branch, and this port never takes it (no hex
+    /// comparator, so `repositioning` is never true).
+    #[test]
+    fn spotting_an_enemy_does_not_stop_thinkfixed_thinking() {
+        let seen_and_shot = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = true;
+            i.target_hex = Some(3);
+            i.shot_at = true;
+        });
+        let mut node = AssaultNode::new();
+        node.tick(&seen_and_shot);
+        assert_eq!(
+            node.state(),
+            AssaultState::Pursuit,
+            "the trigger runs AFTER the target was taken -- 0x5a6828 follows 0x5a6803"
+        );
+        assert_ne!(node.state(), AssaultState::Attack);
+
+        // ...and with the repositioning walk queued, the handler leaves at `0x5a680a` instead.
+        let mut repositioning = AssaultNode::new();
+        let mut ins = seen_and_shot;
+        ins.repositioning = true;
+        repositioning.tick(&ins);
+        assert_eq!(repositioning.state(), AssaultState::Attack);
+        assert_ne!(repositioning.state(), AssaultState::Pursuit);
+    }
+
+    /// A grenade alone arms an assault body: the engine's test is "no assault weapon AND no
+    /// grenade", not "no weapon".
+    #[test]
+    fn the_two_gates_of_the_assault_class_match_the_fixed_ones_where_they_should() {
+        // Unarmed person -> weapon hunt (slot 3 of THIS class).
+        let mut person = AssaultNode::new();
+        person.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = false;
+        }));
+        assert_eq!(person.state(), AssaultState::WeaponSearch);
+
+        // Unarmed VEHICLE -> no weapon-search state exists for a tech class.
+        let mut vehicle = AssaultNode::new();
+        vehicle.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = false;
+            i.tech = true;
+        }));
+        assert_ne!(vehicle.state(), AssaultState::WeaponSearch);
+        assert_eq!(vehicle.state(), AssaultState::Fixed);
+    }
+
+    /// Both gates of the dispatcher, and the fraction, behave exactly as the fixed class's do --
+    /// `sub_5A4560` and `sub_59CCE0` share that shell verbatim.
+    #[test]
+    fn the_assault_dispatcher_keeps_the_shared_gates() {
+        let mut busy = AssaultNode::new();
+        let ticked = busy.tick(&inputs(|i| {
+            i.previous_action_busy = true;
+            i.in_combat = true;
+            i.target_found = true;
+        }));
+        assert_eq!(
+            ticked,
+            Ticked {
+                fraction: 0.0,
+                turn_spent: false,
+                steps: 0
+            }
+        );
+        assert_eq!(busy.state(), AssaultState::Fixed);
+
+        let mut peace = AssaultNode::new();
+        let ticked = peace.tick(&inputs(|_| {}));
+        assert_eq!(
+            ticked,
+            Ticked {
+                fraction: 1.0,
+                turn_spent: true,
+                steps: 0
+            }
+        );
+    }
+
+    /// The sweep is three legs and ends in `thinkFixed`, counted exactly.
+    #[test]
+    fn the_assault_sweep_runs_three_legs_and_ends_in_thinkfixed() {
+        let ins = inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.target_found = false;
+        });
+        let mut node = AssaultNode::new();
+        node.set_state(AssaultState::LookRound);
+
+        node.tick(&ins);
+        assert_eq!(node.look_step(), 1);
+        assert_eq!(node.state(), AssaultState::LookRound);
+        node.tick(&ins);
+        assert_eq!(node.look_step(), 2);
+        assert_eq!(node.state(), AssaultState::LookRound);
+        let ticked = node.tick(&ins);
+        assert_eq!(node.state(), AssaultState::Fixed);
+        assert_eq!(node.look_step(), 0);
+        assert!(
+            ticked.turn_spent,
+            "\"полностью закончил разворот\": phase = 3"
+        );
+    }
+
+    // -- M12: the `*HexComparator` pipeline ------------------------------------------------
+
+    /// The scan is HALF-OPEN: it reaches `cx + r - 1` and never `cx + r`, while it does reach
+    /// `cx - r`. Pinned on both sides of both ends, because a symmetric `..=` disc is the obvious
+    /// thing to write and produces a set that differs only at the rim.
+    #[test]
+    fn the_candidate_disc_is_lopsided_by_one_cell_on_the_high_side() {
+        let cells = candidate_disc((20, 20), 10, 57, 77);
+        assert!(cells.contains(&(10, 20)), "cx - r must be in");
+        assert!(cells.contains(&(29, 20)), "cx + r - 1 must be in");
+        assert!(!cells.contains(&(30, 20)), "cx + r must be OUT");
+        assert!(cells.contains(&(20, 10)), "cy - r must be in");
+        assert!(cells.contains(&(20, 29)), "cy + r - 1 must be in");
+        assert!(!cells.contains(&(20, 30)), "cy + r must be OUT");
+    }
+
+    /// A DISC, not the square the loops scan: the corner of the square is rejected by the `sqrt`
+    /// test while a cell at exactly the radius on the axis is kept.
+    #[test]
+    fn the_candidate_disc_rejects_the_corners_of_its_own_scan_square() {
+        let cells = candidate_disc((20, 20), 10, 57, 77);
+        // sqrt(2)*10 = 14.14 > 10.
+        assert!(!cells.contains(&(29, 29)));
+        // sqrt(6^2 + 8^2) = 10 exactly -- `<= r` keeps it.
+        assert!(cells.contains(&(26, 28)));
+        // sqrt(6^2 + 9^2) = 10.8 -- out.
+        assert!(!cells.contains(&(26, 29)));
+    }
+
+    /// The disc is clipped by the map, and a centre near the rim simply yields fewer cells --
+    /// there is no wrap and no clamp-to-edge.
+    #[test]
+    fn the_candidate_disc_is_clipped_by_the_map_bounds() {
+        let cells = candidate_disc((1, 1), 10, 57, 77);
+        assert!(cells.iter().all(|&(x, y)| x < 57 && y < 77));
+        assert!(cells.contains(&(0, 0)));
+        // Exactly the in-bounds half of the disc, counted by hand against the same rule.
+        let expected = (-10_i32..10)
+            .flat_map(|dx| (-10_i32..10).map(move |dy| (dx, dy)))
+            .filter(|&(dx, dy)| {
+                #[expect(clippy::cast_precision_loss, reason = "small integers")]
+                let far = ((dx * dx + dy * dy) as f32).sqrt();
+                far <= 10.0 && 1 + dx >= 0 && 1 + dy >= 0
+            })
+            .count();
+        assert_eq!(cells.len(), expected);
+    }
+
+    /// A radius of zero yields nothing at all: the half-open scan `cx..cx` is empty. The engine's
+    /// own answer, and the reason this is asserted is that a `..=` port would return one cell.
+    #[test]
+    fn a_zero_radius_disc_is_empty_not_the_centre_cell() {
+        assert!(candidate_disc((20, 20), 0, 57, 77).is_empty());
+        assert!(candidate_disc((20, 20), -3, 57, 77).is_empty());
+    }
+
+    /// `sub_5B48A0` keeps `candidates[0]` as its opening best and only swaps on a `true`. So a
+    /// predicate that always refuses leaves the FIRST cell winning, not the last.
+    #[test]
+    fn the_reducer_starts_from_the_first_candidate_and_swaps_only_on_true() {
+        let cells = [1_u32, 2, 3, 4];
+        assert_eq!(pick_best(&cells, |_, _| false), Some(1));
+        assert_eq!(pick_best(&cells, |_, _| true), Some(4));
+        assert_eq!(pick_best(&cells, |c, b| c > b), Some(4));
+        assert_eq!(pick_best(&cells, |c, b| c < b), Some(1));
+    }
+
+    /// An empty list has NO winner. The engine writes `(0, 0)`, which is a real cell on every
+    /// shipped map -- returning it would walk bodies to the map corner, so this reports `None` and
+    /// the caller decides.
+    #[test]
+    fn the_reducer_reports_no_winner_for_an_empty_list() {
+        let none: [u32; 0] = [];
+        assert_eq!(pick_best(&none, |_, _| true), None);
+        assert_ne!(
+            pick_best(&none, |_: u32, _: u32| true),
+            Some(0),
+            "the engine's own (0,0) must NOT be forwarded as a cell"
+        );
+    }
+
+    /// The distance is PLANAR -- the third component of both points is never read. Asserted with
+    /// an exact value, because "close enough" would pass for a 3-D distance too.
+    #[test]
+    fn the_comparator_distance_ignores_height_entirely() {
+        assert_eq!(plane_distance([0.0, 0.0], [3.0, 4.0]), 5.0);
+        assert_eq!(plane_distance([1.0, 1.0], [1.0, 1.0]), 0.0);
+    }
+
+    /// `if (v4 > 1) --v4;` -- both sides of the boundary, and the two values it leaves alone.
+    #[test]
+    fn the_range_loses_exactly_one_above_one_and_nothing_at_or_below_it() {
+        assert_eq!(HexComparator::effective_range(0), 0);
+        assert_eq!(HexComparator::effective_range(1), 1);
+        assert_eq!(HexComparator::effective_range(2), 1);
+        assert_eq!(HexComparator::effective_range(20), 19);
+    }
+
+    /// An unloaded firearm rates ZERO, because the engine's `je` skips the whole sum. This is the
+    /// engine's behaviour reproduced, not an omission -- so it is pinned with `assert_ne!` against
+    /// the plausible alternative (falling back to the weapon's own range).
+    #[test]
+    fn an_unloaded_weapon_has_no_range_at_all() {
+        assert_eq!(HexComparator::person_range(20, None), 0);
+        assert_ne!(
+            HexComparator::person_range(20, None),
+            20,
+            "the engine does NOT fall back to the weapon's own range"
+        );
+        assert_eq!(HexComparator::person_range(20, Some(6)), 26);
+    }
+
+    /// The primary gate: a cell from which the target is within range beats one from which it is
+    /// not, whichever way round the two are handed over.
+    #[test]
+    fn a_cell_in_weapon_range_of_the_target_beats_one_outside_it() {
+        // Owner at the origin, target ten units east, range 11 -> effective 10.
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 11);
+        let inside = [5.0, 0.0]; // 5 from the target
+        let outside = [-20.0, 0.0]; // 30 from the target
+        assert!(comp.fixed_prefers(inside, outside));
+        assert!(!comp.fixed_prefers(outside, inside));
+    }
+
+    /// The tie-break, and the whole reason the class exists: with BOTH cells able to shoot, the
+    /// one nearer to where the body was standing wins. Reversed (`>` the other way) this test
+    /// fails, which is the mutation that would turn a stationary guard into a patrol.
+    #[test]
+    fn with_both_cells_in_range_the_one_nearer_the_owners_own_point_wins() {
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
+        let near_home = [1.0, 0.0];
+        let far_from_home = [8.0, 0.0];
+        assert!(comp.fixed_prefers(near_home, far_from_home));
+        assert!(!comp.fixed_prefers(far_from_home, near_home));
+    }
+
+    /// With BOTH cells out of range the same tie-break runs -- the body does not creep toward the
+    /// target when it cannot shoot from anywhere. `assert_ne!` against the "step toward the enemy"
+    /// reading that the port used to implement.
+    #[test]
+    fn with_both_cells_out_of_range_it_still_prefers_the_one_nearer_home() {
+        let comp = HexComparator::new([0.0, 0.0], [100.0, 0.0], 5);
+        let near_home = [1.0, 0.0];
+        let near_target = [50.0, 0.0];
+        assert!(comp.fixed_prefers(near_home, near_target));
+        assert!(
+            !comp.fixed_prefers(near_target, near_home),
+            "a fixed body must NOT close on a target it cannot reach"
+        );
+    }
+
+    /// A candidate at EXACTLY the effective range counts as able to shoot (`range >= dist`), and
+    /// one a hair beyond does not. Both sides of the boundary.
+    #[test]
+    fn the_range_gate_admits_the_boundary_and_refuses_the_cell_past_it() {
+        // Owner and target on the same spot, range 11 -> effective 10.
+        let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 11);
+        let at_limit = [10.0, 0.0];
+        let past_limit = [10.001, 0.0];
+        // `at_limit` counts as able to shoot, so a cell a hair further out loses the primary gate
+        // outright -- not on the tie-break, which would have preferred it for being nearer home.
+        assert!(!comp.fixed_prefers(past_limit, at_limit), "10.001 > 10.0");
+        assert!(comp.fixed_prefers(at_limit, past_limit), "10.0 <= 10.0");
+        // ...and with BOTH past the limit the gate stops applying and the tie-break decides, which
+        // is the branch that would silently absorb an off-by-one in the gate.
+        let far = [40.0, 0.0];
+        assert!(comp.fixed_prefers(past_limit, far));
+    }
+
+    /// The assault predicate is a declared hole, not a silent fallback to the fixed one. If anyone
+    /// ever wires `Assault` up by copying `Fixed`, this fails.
+    #[test]
+    fn the_assault_comparator_answers_nothing_because_its_body_is_unread() {
+        let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 11);
+        assert_eq!(
+            comp.prefers(HexComparatorKind::Assault, [5.0, 0.0], [40.0, 0.0]),
+            None
+        );
+        assert_eq!(
+            comp.prefers(HexComparatorKind::Fixed, [5.0, 0.0], [40.0, 0.0]),
+            Some(true)
+        );
+    }
+
+    /// The filter drops exactly the cells the pass field never reached, and its `strict` flag is a
+    /// declared no-op -- passing `true` must not remove anything extra, because what `+52` means
+    /// has not been read.
+    #[test]
+    fn the_filter_keeps_the_reachable_cells_and_strict_changes_nothing_yet() {
+        let cells = [(1_usize, 1_usize), (2, 2), (3, 3)];
+        let reachable = |cell: (usize, usize)| cell.0 != 2;
+        assert_eq!(
+            keep_reachable(&cells, reachable, false),
+            vec![(1, 1), (3, 3)]
+        );
+        assert_eq!(
+            keep_reachable(&cells, reachable, true),
+            keep_reachable(&cells, reachable, false),
+            "`+52` is unread, so `strict` must not invent a rejection"
+        );
     }
 }

@@ -474,11 +474,24 @@ pub fn turn_start_mp(
     (raw as i32).max(0)
 }
 
-/// `max_weight = strength / max_weight_factor` — the carry limit [`is_overloaded`] compares
-/// against.
+/// `max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit
+/// [`is_overloaded`] compares against.
+///
+/// **`strength_bonus` was MISSING here until 2026-08-08, and the emulator oracle is what found it**
+/// (`crates/kdgame/oracle/gold/max_weight.tsv`). Proved by disassembler: `sub_516B20` reads
+/// `[+0x54] + [+0x2C]` before dividing —
+/// ```text
+/// 0x516b2d  mov ecx, [eax + 0x54]      ; the bonus term
+/// 0x516b30  add ecx, [eax + 0x2c]      ; the base
+/// 0x516b3a  divss xmm0, [0x703ebc]     ; / max_weight_factor
+/// ```
+/// — which is the SAME pair [`turn_start_mp`] already sums (`sub_5165F0`, `0x5165ff`/`0x516602`).
+/// The port took the bonus in one and dropped it in the other, so a body with a strength implant
+/// got a low carry limit and a FALSE overload — and an overloaded body's step budget is zero, i.e.
+/// it does not move at all. Same "the getter sums two fields" shape as the implant resist bug.
 #[must_use]
-pub fn max_weight(strength: i32, unit_inv: &UnitInv) -> f32 {
-    strength as f32 / unit_inv.max_weight_factor
+pub fn max_weight(strength: i32, strength_bonus: i32, unit_inv: &UnitInv) -> f32 {
+    (strength + strength_bonus) as f32 / unit_inv.max_weight_factor
 }
 
 /// Whether `carried_weight` exceeds [`max_weight`] — `sub_581A90`'s own first test, kept as its
@@ -486,8 +499,13 @@ pub fn max_weight(strength: i32, unit_inv: &UnitInv) -> f32 {
 /// DECIDES anything) so a caller can show the `weight_overload` hint independently of whatever the
 /// budget number itself says.
 #[must_use]
-pub fn is_overloaded(carried_weight: f32, strength: i32, unit_inv: &UnitInv) -> bool {
-    carried_weight > max_weight(strength, unit_inv)
+pub fn is_overloaded(
+    carried_weight: f32,
+    strength: i32,
+    strength_bonus: i32,
+    unit_inv: &UnitInv,
+) -> bool {
+    carried_weight > max_weight(strength, strength_bonus, unit_inv)
 }
 
 /// `StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`
@@ -968,12 +986,12 @@ pub fn character_movement(
         }
     }
 
-    let overloaded = is_overloaded(carried_weight, person.strength, unit_inv);
+    let overloaded = is_overloaded(carried_weight, person.strength, strength_bonus, unit_inv);
     Some(CharacterMovement {
         dexterity: person.dexterity,
         strength: person.strength,
         carried_weight,
-        max_weight: max_weight(person.strength, unit_inv),
+        max_weight: max_weight(person.strength, strength_bonus, unit_inv),
         overloaded,
         turn_start_mp: turn_start_mp(person.strength, strength_bonus, carried_weight, unit_inv),
         mp_per_hex: mp_per_hex(person.dexterity, stance, gait, unit_inv),
@@ -1503,17 +1521,38 @@ mod tests {
 
     #[test]
     fn max_weight_divides_strength_by_the_factor() {
-        assert_eq!(max_weight(40, &shipped()), 16.0);
+        assert_eq!(max_weight(40, 0, &shipped()), 16.0);
+    }
+
+    /// `sub_516B20` sums `[+0x54] + [+0x2C]` before dividing, exactly as `sub_5165F0` does for
+    /// turn-start MP. The port summed only one of them until the emulator oracle caught it, so a
+    /// strength implant SHRANK nothing and the body was called overloaded on weight it could
+    /// actually carry. The `assert_ne!` pins the rejected reading: dropping the bonus.
+    #[test]
+    fn the_strength_bonus_raises_the_carry_limit_exactly_like_it_raises_turn_mp() {
+        let inv = shipped();
+        assert_eq!(max_weight(40, 10, &inv), 20.0);
+        assert_ne!(
+            max_weight(40, 10, &inv),
+            max_weight(40, 0, &inv),
+            "the bonus term must reach the limit, not be dropped"
+        );
+        // and the consequence the oracle actually measured: no false overload.
+        assert!(!is_overloaded(18.0, 40, 10, &inv));
+        assert!(
+            is_overloaded(18.0, 40, 0, &inv),
+            "without the bonus the same weight WOULD read as overloaded"
+        );
     }
 
     #[test]
     fn overload_is_a_strict_greater_than_not_greater_or_equal() {
         let inv = shipped();
         assert!(
-            !is_overloaded(16.0, 40, &inv),
+            !is_overloaded(16.0, 40, 0, &inv),
             "exactly at the limit is not overloaded"
         );
-        assert!(is_overloaded(16.01, 40, &inv));
+        assert!(is_overloaded(16.01, 40, 0, &inv));
     }
 
     // -----------------------------------------------------------------------------------------

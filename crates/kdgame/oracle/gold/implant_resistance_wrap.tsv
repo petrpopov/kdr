@@ -1,0 +1,7 @@
+# снято ИСПОЛНЕНИЕМ байтов kdgame.exe -- tools/gen_gold_implants.py
+flavour	base	bonus	total
+shock	2147483647	1	-2147483648
+shock	2147483647	2147483647	-2
+shock	-2147483648	-1	2147483647
+shock	-2147483648	-2147483648	0
+shock	2000000000	2000000000	-294967296

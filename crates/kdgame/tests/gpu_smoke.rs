@@ -1922,6 +1922,9 @@ fn small_flame_def() -> EffectDef {
     EffectDef {
         class: "FireEffect".into(),
         material: "fire".into(),
+        // `small_flame`'s shipped row leaves both sound columns blank.
+        sound: String::new(),
+        sound_moves: false,
         params: ["0.5", "2.0", "0.05", "0.05", "0.04", "1.8"]
             .iter()
             .map(|value| (*value).to_owned())

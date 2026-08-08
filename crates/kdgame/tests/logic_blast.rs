@@ -67,7 +67,7 @@ fn a_throw_beyond_max_distance_is_rejected_with_exact_bounds_and_rng_unchanged()
     let _ = rng.next_f32();
     let mut rng_after = rng;
 
-    let result = resolve_throw(&inv, 30, 33, 10.5, &mut rng);
+    let result = resolve_throw(&inv, 30, 33, 10.5, [10.5, 0.0, 0.0], &mut rng);
     match result {
         Err(ThrowRejected::OutOfRange { max, asked }) => {
             assert!((max - 10.0).abs() < 1e-5, "max should be 10.0, got {max}");
@@ -91,8 +91,124 @@ fn a_throw_beyond_max_distance_is_rejected_with_exact_bounds_and_rng_unchanged()
 fn a_throw_at_exact_max_distance_is_allowed() {
     let inv = shipped();
     let mut rng = Lehmer::new(99);
-    let result = resolve_throw(&inv, 30, 33, 10.0, &mut rng);
+    let result = resolve_throw(&inv, 30, 33, 10.0, [10.0, 0.0, 0.0], &mut rng);
     assert!(result.is_ok(), "distance == max must be accepted");
+}
+
+/// A throw that HAPPENS spends exactly two draws -- the pair `sub_5BC640` makes -- and no more.
+/// This is the one property a port cannot restore later: an extra or a missing draw shifts every
+/// subsequent roll in the game.
+#[test]
+fn a_throw_that_happens_spends_exactly_two_draws() {
+    let inv = shipped();
+    let mut rng = Lehmer::new(7);
+    let mut reference = Lehmer::new(7);
+
+    resolve_throw(&inv, 30, 33, 6.0, [6.0, 0.0, 0.0], &mut rng).expect("in range");
+
+    // Two draws on the reference, and the two generators must then agree forever after.
+    let _ = reference.next_f32();
+    let _ = reference.next_f32();
+    assert_eq!(
+        rng.next_f32().to_bits(),
+        reference.next_f32().to_bits(),
+        "a throw must spend exactly two draws"
+    );
+
+    // ...and not three: a generator advanced ONCE more than the throw did must now disagree.
+    let mut too_far = Lehmer::new(7);
+    for _ in 0..3 {
+        let _ = too_far.next_f32();
+    }
+    let mut again = Lehmer::new(7);
+    resolve_throw(&inv, 30, 33, 6.0, [6.0, 0.0, 0.0], &mut again).expect("in range");
+    assert_ne!(
+        again.next_f32().to_bits(),
+        too_far.next_f32().to_bits(),
+        "a throw must NOT spend three draws"
+    );
+}
+
+/// A certain throw (accuracy clamped to 100) shrinks the scatter circle to nothing and lands
+/// exactly on the aim point -- and STILL spends both draws, because `sub_5BC640` has no short
+/// circuit the way `sub_5BDF90` does.
+#[test]
+fn a_certain_throw_lands_on_aim_and_still_draws_twice() {
+    let inv = shipped();
+    let mut rng = Lehmer::new(3);
+    let mut reference = Lehmer::new(3);
+    let aim = [0.4, -1.25, 2.0];
+
+    // (7 - (30-10)*0.07) * 0.5 / 10 = 0.28; ceil(90 / 0.28) = 322 -> clamped to 100.
+    let resolved = resolve_throw(&inv, 30, 33, 0.5, aim, &mut rng).expect("in range");
+    assert_eq!(resolved.accuracy_percent, 100);
+    assert_eq!(resolved.scatter_radius, 0.0);
+    assert_eq!(
+        resolved.landing, aim,
+        "a certain throw lands on the aim point"
+    );
+
+    let _ = reference.next_f32();
+    let _ = reference.next_f32();
+    assert_eq!(
+        rng.next_f32().to_bits(),
+        reference.next_f32().to_bits(),
+        "a certain throw still spends both draws"
+    );
+}
+
+/// The scatter radius is the RAW radius scaled by `1 - accuracy/100`, computed here from the two
+/// published formulas rather than by calling the thing under test.
+///
+/// Rejected hypothesis, explicitly: the throw is NOT a pass/fail roll against the accuracy. A
+/// throw at 27% accuracy lands off the aim point, where a pass/fail model would put it exactly on
+/// aim 27% of the time and at the FULL scatter radius otherwise.
+#[test]
+fn the_scatter_radius_is_the_raw_radius_shrunk_by_the_accuracy() {
+    let inv = shipped();
+    let mut rng = Lehmer::new(11);
+    let aim = [0.0, 0.0, 0.0];
+
+    // dexterity 30, distance 6: raw radius (7 - 20*0.07) * 6 / 10 = 3.36, accuracy ceil(90/3.36) = 27.
+    let resolved = resolve_throw(&inv, 30, 33, 6.0, aim, &mut rng).expect("in range");
+    assert_eq!(resolved.accuracy_percent, 27);
+    let expected = 3.36_f32 * (1.0 - 0.27_f32);
+    assert!(
+        (resolved.scatter_radius - expected).abs() < 1e-4,
+        "expected {expected}, got {}",
+        resolved.scatter_radius
+    );
+
+    // Never exactly the raw radius, which is what a pass/fail model would produce on a miss...
+    assert_ne!(
+        resolved.scatter_radius, 3.36,
+        "the accuracy must SHRINK the circle, not gate it"
+    );
+    // ...and never exactly the aim point, which is what it would produce on a hit.
+    assert_ne!(resolved.landing, aim, "a 27% throw does not land on aim");
+}
+
+/// The landing point stays inside the effective circle and keeps the aim point's own height: the
+/// scatter axis is `+Z` and the base offset lies in the XY plane, so nothing moves vertically.
+#[test]
+fn the_landing_stays_inside_the_circle_and_at_the_aim_height() {
+    let inv = shipped();
+    let mut rng = Lehmer::new(5);
+    let aim = [12.0, -3.0, 4.5];
+    for _ in 0..200 {
+        let resolved = resolve_throw(&inv, 30, 33, 6.0, aim, &mut rng).expect("in range");
+        let (dx, dy) = (resolved.landing[0] - aim[0], resolved.landing[1] - aim[1]);
+        let miss = (dx * dx + dy * dy).sqrt();
+        assert!(
+            miss <= resolved.scatter_radius + 1e-4,
+            "landed {miss} out of a {} circle",
+            resolved.scatter_radius
+        );
+        assert_eq!(
+            resolved.landing[2], aim[2],
+            "the scatter must not move the grenade vertically"
+        );
+    }
 }
 
 /// A body exactly at the blast radius receives damage; one epsilon farther does not appear

@@ -186,6 +186,66 @@ pub struct Blast {
 }
 
 impl Blast {
+    /// Build the blast one shipped grenade makes when it goes off at `point`.
+    ///
+    /// # The radius is the `range` column, and this is no longer a guess
+    ///
+    /// `grenade.rs` used to record the blast radius as UNRESOLVED ("`grenades.txt` has no
+    /// `damage_radius` column"). It has one under another name, and three independent readings agree:
+    ///
+    /// * **The loader.** `sub_541E70` binds the grenade table's column names to index globals;
+    ///   `range` gets `dword_704184`. `sub_53FA70` then does (disassembled at `0x5400E1..0x54011F`)
+    ///   `mov eax, [0x704184]` -> `str()` -> `clear()` -> `lea eax, [ebx+0x80]` /
+    ///   `call [0x681844]`, i.e. `operator>>(float&)` into field `+0x80`. So `range` is stored as a
+    ///   FLOAT at `+128`.
+    /// * **The consumer.** `sub_537850` is `fld dword ptr [ecx + 0x80]; ret` (disassembled), and
+    ///   `sub_5BE9C0` -- `GrenadeThrowManager`'s detonation slot -- passes exactly its result to
+    ///   `sub_5BE550` as `a4`, which stores it with `movss dword ptr [esi + 0x18]` (`0x5BE585`).
+    ///   `+0x18` is the word [`reaches`] compares against (`comiss xmm1, [ebx+0x18]` at `0x430E90`).
+    /// * **The tooltip.** `sub_539BE0` is the grenade's own tooltip and prints `+128` under the
+    ///   label `tp_dmg_radius` -- "damage radius" in the original developers' own vocabulary.
+    ///
+    /// Shipped values are `4..7` (`4` for the hand grenade, `7` for the plasma bomb), which is the
+    /// right order of magnitude for a blast and far too short for a throw range -- a body of
+    /// strength `30` throws `30 / 3.3 = 9.09` ([`super::grenade::max_throw_distance`]).
+    ///
+    /// # The pairs are SWAPPED on the way in, and that is the original's own doing
+    ///
+    /// The item record stores each damage entry as `(amount, type)`: `+0x64`/`+0x68` for the basic
+    /// pair and `+0x6C`/`+0x70` for the additional one (`sub_53FA70` again -- `operator>>(int&)`
+    /// into `+0x64`, then `sub_52FB70`'s type code into `+0x68`). `sub_5BE9C0` copies both pairs
+    /// verbatim into the throw's parameter block, so the block briefly holds `(amount, type)` where
+    /// [`Blast::damage`]'s `(kind, amount)` is expected. `sub_521550` is where they change places:
+    /// `this[8] = (float)*((int *)a2 + 7)` (the amount, converted `int -> float`) and
+    /// `this[7] = sub_523950(*((_DWORD *)a2 + 8))` (the type, passed through an identity map for
+    /// `1..=6` and zeroed otherwise). This constructor takes the item's own order and produces the
+    /// blast's, which is that whole chain collapsed.
+    ///
+    /// The third pair is `(0, 0.0)`: `sub_5BE9C0` zeroes `v43[4]`/`v43[5]` before it fills the other
+    /// two, so a grenade never uses the block's third slot. It is not dropped here because
+    /// [`DAMAGE_ENTRIES`] is the ORIGINAL's block width, and `0` is an inert kind
+    /// ([`delivers_kind`]).
+    ///
+    /// [`super::items::DamageType::Unknown`] has no code at all, and a cell the original's own
+    /// parser does not recognise reaches `sub_52FB70`'s `else` and becomes `0` -- the same inert
+    /// kind, which is why the fallback here is `0` rather than a panic.
+    #[must_use]
+    pub fn from_grenade(grenade: &super::items::GrenadeInfo, point: [f32; 3]) -> Blast {
+        let code = |damage_type: super::items::DamageType| damage_type.code().unwrap_or(0);
+        Blast {
+            point,
+            radius: grenade.range as f32,
+            damage: [
+                (code(grenade.basic_damage_type), grenade.basic_damage as f32),
+                (
+                    code(grenade.additional_damage_type),
+                    grenade.additional_damage as f32,
+                ),
+                (0, 0.0),
+            ],
+        }
+    }
+
     /// Does this blast break a body whose box is `low..high` and whose strength is `strength`?
     ///
     /// Mirrors the whole gate in `sub_430BD0`: distance to the box, the radius test, the falloff,
@@ -338,6 +398,99 @@ mod tests {
         assert_ne!(falloff(2.0), body_falloff(2.0, 9.0));
         // And far out the body keeps MORE, because its cube counts from the plateau.
         assert!(body_falloff(10.0, 9.0) > falloff(10.0));
+    }
+
+    /// `grenades.txt`'s own `handy_grenade` row, spelled out, turned into a blast.
+    ///
+    /// The values are the shipped ones (`iconv -f cp1251 Scripts/Logic/grenades.txt`: `range 4`,
+    /// `basic_dmg 30 strike`, `additional_dmg 0 none`), written here rather than loaded so the unit
+    /// test needs no game directory -- the real table is checked by the corpus gate.
+    #[test]
+    fn a_shipped_grenade_becomes_its_range_and_its_two_damage_entries() {
+        let grenade = super::super::items::GrenadeInfo {
+            common: super::super::items::ItemCommon {
+                sys_name: "handy_grenade".to_owned(),
+                name: String::new(),
+                basic_cost: 260,
+                item_model: String::new(),
+                item_shader: String::new(),
+                item_width: 2,
+                item_height: 3,
+                description: String::new(),
+            },
+            weight: 0.6,
+            min_rank: 0,
+            strength: 20,
+            wisdom: 10,
+            mp_to_activate: 15,
+            range: 4,
+            basic_damage: 30,
+            additional_damage: 0,
+            basic_damage_type: super::super::items::DamageType::Strike,
+            additional_damage_type: super::super::items::DamageType::None,
+            hold_model: String::new(),
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        };
+        let blast = Blast::from_grenade(&grenade, [1.0, 2.0, 3.0]);
+        assert_eq!(blast.point, [1.0, 2.0, 3.0]);
+        // `range`, and NOT `mp_to_activate` (15) or `strength` (20) -- the three int columns a
+        // mis-read could pick instead are all different numbers on this row on purpose.
+        assert_eq!(blast.radius, 4.0);
+        assert_ne!(blast.radius, 15.0);
+        assert_ne!(blast.radius, 20.0);
+        // KIND first, AMOUNT second -- `sub_521550` swaps the item's own `(amount, type)` order.
+        assert_eq!(blast.damage[0], (1, 30.0));
+        assert_ne!(
+            blast.damage[0],
+            (30, 1.0),
+            "the pair must be (kind, amount), not the item record's (amount, type)"
+        );
+        assert_eq!(blast.damage[1], (0, 0.0));
+        // The third slot is always inert: `sub_5BE9C0` zeroes it before it fills the other two.
+        assert_eq!(blast.damage[2], (0, 0.0));
+    }
+
+    /// A grenade whose additional entry is a real, delivered flavour keeps both -- and a flavour
+    /// the parser does not know falls to the inert kind `0` rather than to a sentinel.
+    #[test]
+    fn both_entries_survive_and_an_unknown_flavour_is_inert() {
+        let mut grenade = super::super::items::GrenadeInfo {
+            common: super::super::items::ItemCommon {
+                sys_name: "army_grenade".to_owned(),
+                name: String::new(),
+                basic_cost: 700,
+                item_model: String::new(),
+                item_shader: String::new(),
+                item_width: 2,
+                item_height: 3,
+                description: String::new(),
+            },
+            weight: 2.0,
+            min_rank: 0,
+            strength: 30,
+            wisdom: 0,
+            mp_to_activate: 33,
+            range: 5,
+            basic_damage: 90,
+            additional_damage: 5,
+            basic_damage_type: super::super::items::DamageType::Strike,
+            additional_damage_type: super::super::items::DamageType::Flame,
+            hold_model: String::new(),
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        };
+        let blast = Blast::from_grenade(&grenade, [0.0; 3]);
+        assert_eq!(blast.radius, 5.0);
+        assert_eq!(blast.damage[0], (1, 90.0));
+        assert_eq!(blast.damage[1], (6, 5.0));
+        assert!(delivers_kind(blast.damage[0].0));
+        assert!(delivers_kind(blast.damage[1].0));
+
+        grenade.additional_damage_type = super::super::items::DamageType::Unknown;
+        let blast = Blast::from_grenade(&grenade, [0.0; 3]);
+        assert_eq!(blast.damage[1], (0, 5.0));
+        assert!(!delivers_kind(blast.damage[1].0));
     }
 
     #[test]

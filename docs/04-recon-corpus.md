@@ -26,7 +26,35 @@ that is now step 1, `recon_query.py` is step 2, and IDA is step 3. Only fall bac
 `ida_dump.py` / `pe_recon.py` / the live IDA MCP for what the corpus genuinely cannot
 answer (see "What the corpus does NOT contain" below).
 
-## The order to ask in (since 2026-07-30)
+## The order to ask in (since 2026-08-08)
+
+0. **The class view — start here for anything that is a C++ CLASS**, which is nearly
+   everything the port reproduces. `~/.cache/kdr-recon/kdgame/classes/<Class>.c` is one
+   readable file per class: declaration with its base classes, the member accesses its
+   methods make through `this`, the slot map with every slot marked `[OVERRIDE of …]` or
+   `[inherited from …]`, and the FULL body of every virtual method with the corpus
+   annotations already inlined.
+
+   ```bash
+   cat ~/.cache/kdr-recon/kdgame/classes/_INDEX.md        # 825 classes by code size
+   cat ~/.cache/kdr-recon/kdgame/classes/_HIERARCHY.md    # the inheritance forest
+   cat ~/.cache/kdr-recon/kdgame/classes/PatrolEnemyNode.c
+   ```
+
+   Why this exists: reconstructing one class used to cost 10–15 blind queries, and the
+   project repeatedly paid a whole session for a class it then read only half of. The
+   join is mechanical, so it is done once for all 825 classes instead of per agent.
+   Rebuild after the corpus or the annotations change:
+
+   ```bash
+   python3 tools/recon_hierarchy.py --target kdgame   # RTTI -> inheritance (PE only)
+   python3 tools/recon_classes.py   --target kdgame   # the per-class files
+   ```
+
+   ⚠️ Two limits, both stated in every generated file: the bodies are raw Hex-Rays and
+   stay HYPOTHESES until the disassembler or the data confirms them, and the `this + N`
+   offsets are decimal at a scale that depends on the type Hex-Rays inferred — read the
+   expression, never the bare number.
 
 1. **The graph** — `search_code` / `search_graph` / `query_graph` in `codebase-memory-mcp`,
    project `Users-petrpopov-.cache-kdr-recon-kdgame-index_src`. That exact string is the

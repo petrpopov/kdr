@@ -387,6 +387,19 @@ impl SealedGrid {
     pub fn into_inner(self) -> Grid {
         self.0
     }
+
+    /// Write access for the ONE mutation the original performs on already-sealed cell data:
+    /// `sub_437170` (`0x437170`) rewrites a hex's six edge costs every time a door or a lift
+    /// changes state, long after the loader's seal has run. The seal is a load-time pass, not an
+    /// invariant the engine maintains, so a door opening genuinely edits this table in place.
+    ///
+    /// Deliberately a named method rather than a `DerefMut` impl: this is the door path
+    /// ([`crate::logic::doors::write_edges`]), spelled out, and not general write access that
+    /// would let any caller silently invalidate the seal — which is exactly what this type's own
+    /// doc comment says must not be possible.
+    pub fn door_edges_mut(&mut self) -> &mut Grid {
+        &mut self.0
+    }
 }
 
 impl std::ops::Deref for SealedGrid {

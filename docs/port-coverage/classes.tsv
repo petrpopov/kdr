@@ -1,0 +1,826 @@
+class	methods	code_bytes	methods_cited	methods_annotated	verdict	port_files
+Person	28	11782	8	5	CITED	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/level/skin_pass.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/idle.rs;crates/kdgame/src/logic/items.rs
+Vehicle	28	11522	6	2	CITED	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/level/skin_pass.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/idle.rs;crates/kdgame/src/logic/items.rs
+RealEntity	25	9345	5	2	CITED	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/level/skin_pass.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/idle.rs;crates/kdgame/src/logic/items.rs
+ShdRecorder	48	6046	0	0	UNTOUCHED	
+JournalDetail::VehiclesUnit1	10	6020	0	0	UNTOUCHED	
+JournalDetail::HumansUnit1	10	4790	0	0	UNTOUCHED	
+JournalDetail::EquipmentUnit1	10	4209	0	0	UNTOUCHED	
+SpawnDetail::UsualSpawner	13	4126	1	1	CITED	crates/kdgame/src/logic/spawn_runtime.rs
+PoLGameLevel	24	3910	1	2	CITED	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/skybox.rs
+GameFormImp	16	3617	0	0	UNTOUCHED	
+MeatEffect	7	3586	0	0	UNTOUCHED	
+JournalDetail::ForcesUnit1	10	3517	0	0	UNTOUCHED	
+GameFormDetail::AttackCursorMgr	6	3506	0	0	UNTOUCHED	
+Edit	21	3324	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/people.rs
+TextBox	28	3287	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/people.rs
+FlyCylinderEffect	4	3264	0	0	UNTOUCHED	
+elText	16	3056	0	0	UNTOUCHED	
+GameScreen	6	3010	0	1	NOTED	
+GameFormDetail::SwapCursorMgr	2	2951	0	0	UNTOUCHED	
+JournalDetail::CommonUnit<InfoHandbook<InfoArchive<ThingInfo,thing_type,ThingInfoFactory>>,JournalDetail::EquipmentTopic>	7	2950	0	0	UNTOUCHED	
+GameFormDetail::HackCursorMgr	2	2901	0	0	UNTOUCHED	
+JournalDetail::CommonUnit<InfoHandbook<InfoArchive<EntityInfo,entity_type,EntityInfoFactory>>,JournalDetail::VehicleTopic>	7	2864	0	0	UNTOUCHED	
+JournalDetail::CommonUnit<InfoHandbook<InfoArchive<ForceInfo,int,ForceInfoFactory>>,JournalDetail::ForceTopic>	7	2864	0	0	UNTOUCHED	
+JournalDetail::CommonUnit<InfoHandbook<InfoArchive<EntityInfo,entity_type,EntityInfoFactory>>,JournalDetail::HumanTopic>	7	2811	0	0	UNTOUCHED	
+WeaponInfo	2	2808	1	1	CITED	crates/kdgame/examples/combat_bench.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/attack.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/hold.rs
+TailCircleEffect	7	2789	0	0	UNTOUCHED	
+GameFormDetail::TreatmentCursorMgr	2	2784	0	0	UNTOUCHED	
+BombSparkles	6	2742	0	0	UNTOUCHED	
+GameLogicDetail::UsualLogicFrame	5	2713	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/turn_ring.rs
+TailEffect	7	2707	0	0	UNTOUCHED	
+DirectSparkles	6	2605	0	0	UNTOUCHED	
+FireEffect	10	2587	3	2	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/particle_pass.rs;crates/kdgame/src/level/particles.rs;crates/kdgame/tests/gpu_smoke.rs
+GameFormDetail::MoveCursorMgr	6	2539	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/cursor_manager.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs
+TailParabolaEffect	7	2531	0	0	UNTOUCHED	
+GameFormDetail::UsualInputManager	2	2517	0	0	UNTOUCHED	
+SpangleEffect	7	2441	0	0	UNTOUCHED	
+FlyEffect	5	2433	2	1	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/particle_pass.rs;crates/kdgame/src/level/particles.rs
+GameFormDetail::LandingCursorMgr	2	2423	0	0	UNTOUCHED	
+JournalDetail::JF_DiarySheet	11	2375	0	0	UNTOUCHED	
+HumanContext	5	2344	0	0	UNTOUCHED	
+RotateSpotEffect2	6	2337	0	0	UNTOUCHED	
+KeyAnimation	7	2293	0	0	NAME-ONLY	crates/kdgame/src/model/pose.rs
+Shadows::ComplexShadow	8	2288	1	1	CITED	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/level/shadow_pass.rs;crates/kdgame/src/level/skin_pass.rs;crates/kdgame/tests/level_shadows.rs
+SmokeEffect	7	2227	2	1	CITED	crates/kdgame/src/level/particle_pass.rs;crates/kdgame/src/level/particles.rs
+GameFormDetail::ShipmentCursorMgr	2	2204	0	0	UNTOUCHED	
+GameFormDetail::ObjectUseManager	10	2199	0	0	UNTOUCHED	
+`anonymous namespace'::UsualSheet	6	2117	0	0	UNTOUCHED	
+HeavySmokeEffect	5	2095	2	1	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/particle_pass.rs;crates/kdgame/src/level/particles.rs
+ModelDestructEffect	5	2074	0	0	UNTOUCHED	
+MultiTexFlashEffect	7	2051	0	0	UNTOUCHED	
+AmmoInfo	2	1990	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/attack.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/inventory.rs;crates/kdgame/src/logic/items.rs
+ParadiseWorld	18	1957	0	0	UNTOUCHED	
+GameFormDetail::RotateCursorMgr	6	1944	0	0	UNTOUCHED	
+ArmorInfo	2	1913	0	0	NAME-ONLY	crates/kdgame/src/logic/attack.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/inventory.rs;crates/kdgame/src/logic/items.rs;crates/kdgame/src/logic/movepoints.rs
+InventoryFormImp3	12	1885	0	0	UNTOUCHED	
+RotateSpotEffect	6	1877	0	0	UNTOUCHED	
+JournalDetail::JF_NewsSheet	7	1855	0	0	UNTOUCHED	
+LineBallEffect	7	1847	0	0	UNTOUCHED	
+ExplosionSmokeEffect	6	1835	0	0	UNTOUCHED	
+SSceneMgrImp	7	1833	0	0	UNTOUCHED	
+EntityDamagerImpDetails::EntityDamagerImp	7	1828	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/death.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/tests/oracle_m6_math.rs
+GrenadeEffect	6	1814	0	0	NAME-ONLY	crates/kdgame/src/level/particles.rs
+SelectionEffect	9	1776	0	0	UNTOUCHED	
+GrenadeInfo	2	1773	1	0	CITED	crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/explosion.rs;crates/kdgame/src/logic/inventory.rs;crates/kdgame/src/logic/items.rs;crates/kdgame/tests/logic_hold.rs
+ShotTracer	1	1772	1	0	CITED	crates/kdgame/src/logic/pick.rs;crates/kdgame/src/logic/shot.rs;crates/kdgame/src/logic/world_trace.rs
+ShieldEffect	6	1769	0	0	UNTOUCHED	
+SparkleEffect	6	1769	0	0	UNTOUCHED	
+ANTLRParser	18	1767	0	0	UNTOUCHED	
+ShdParser	18	1744	0	0	UNTOUCHED	
+EntityBuilder	14	1737	1	0	CITED	crates/kdgame/src/logic/spawn_runtime.rs;crates/kdgame/tests/logic_movepoints.rs
+Lagoon	16	1735	0	0	UNTOUCHED	
+FlashEffect	7	1734	0	0	UNTOUCHED	
+TextBox::ConsoleStrategy	9	1701	0	0	UNTOUCHED	
+GrenadeTracer	5	1653	0	0	UNTOUCHED	
+ShellTracer	5	1653	0	0	UNTOUCHED	
+GraphHuman	8	1642	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/level/skin_pass.rs;crates/kdgame/src/logic/hold.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/src/model/species.rs
+ShootActivity	9	1641	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs
+PatrolEnemyNode	10	1628	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs
+`anonymous namespace'::DamagerImp	6	1627	0	0	NAME-ONLY	crates/kdgame/src/logic/explosion.rs
+AssaultEnemyNode	10	1584	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_node.rs
+StrategyDetail::VehicleSpectator	13	1581	4	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/grenade.rs;crates/kdgame/src/logic/vision.rs;crates/kdgame/src/logic/world_trace.rs
+HaloEffect	6	1580	3	2	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/halo.rs;crates/kdgame/src/level/particles.rs
+ShootSmokeEffect	7	1549	0	0	UNTOUCHED	
+PassDrv	5	1516	0	1	NOTED	
+StrategyDetail::EntitySpectator	12	1489	4	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/grenade.rs;crates/kdgame/src/logic/vision.rs;crates/kdgame/src/logic/world_trace.rs
+WaveSpot2	7	1465	0	0	UNTOUCHED	
+CMouse	6	1461	0	0	UNTOUCHED	
+GlassDestruct	4	1460	0	0	UNTOUCHED	
+GameFormDetail::DebugCursorMgr	1	1451	0	0	UNTOUCHED	
+ShopFormImp	11	1427	0	0	UNTOUCHED	
+TwoUpsizingSpot	7	1421	0	0	UNTOUCHED	
+LightningEffect	6	1412	0	0	UNTOUCHED	
+MultiEdit::EditController	6	1404	0	0	UNTOUCHED	
+BlinkingHaloEffect	6	1403	1	1	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/halo.rs
+AIUtilsDetail::CameramanImp	7	1395	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/hidden_movement.rs
+GrenadeThrowManager	3	1385	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/explosion.rs
+DragDropManagerDetails::HandsSlotStrategy	11	1363	0	0	UNTOUCHED	
+Text	14	1362	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/people.rs
+DragDropManagerDetails::HumanSlotStrategy	7	1351	0	0	UNTOUCHED	
+GameFormDetail::UseCursorMgr	3	1333	0	0	UNTOUCHED	
+ActScriptLexer	50	1328	0	0	UNTOUCHED	
+ThingDetails::UsualThingFactory	11	1325	0	0	UNTOUCHED	
+GraphEntity	5	1316	0	0	UNTOUCHED	
+MedikitInfo	2	1286	0	0	UNTOUCHED	
+TextBox::ConsoleStrategy::Caret	14	1277	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/people.rs
+EnemyDetector	2	1247	0	0	NAME-ONLY	crates/kdgame/src/logic/alignment.rs
+EnemyRoot	8	1241	0	0	UNTOUCHED	
+AssaultTechEnemyNode	10	1236	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_node.rs
+PatrolTechEnemyNode	10	1236	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_node.rs
+JournalScreen	6	1227	0	0	UNTOUCHED	
+DragDropManagerDetails::BodySlotStrategy	7	1226	0	0	UNTOUCHED	
+OneUpsizingSpot	7	1217	0	0	UNTOUCHED	
+`anonymous namespace'::SimpleBusRoute	6	1213	0	0	NAME-ONLY	crates/kdgame/src/logic/checkpoints.rs
+OptionsScreen	3	1212	0	0	UNTOUCHED	
+CameraInfo	2	1211	0	0	UNTOUCHED	
+ShieldInfo	2	1211	0	0	UNTOUCHED	
+AssaultHexComparator	1	1208	0	0	UNTOUCHED	
+DragDropManagerDetails::ImplantSlotStrategy	7	1208	0	0	UNTOUCHED	
+ScannerInfo	2	1208	0	0	UNTOUCHED	
+GraphVehicle	8	1202	0	0	UNTOUCHED	
+Console	8	1182	0	0	UNTOUCHED	
+SimpleHaloEffect	6	1174	3	1	CITED	crates/kdgame/src/level/effect_table.rs;crates/kdgame/src/level/halo.rs;crates/kdgame/src/level/particles.rs
+AIUtilsDetail::DiaryManagerImp	5	1167	0	0	UNTOUCHED	
+RespawnerDeadList	4	1163	0	0	UNTOUCHED	
+PersonBoneCameraStrategy	2	1147	0	0	NAME-ONLY	crates/kdgame/src/model/attachment.rs
+AIUtilsDetail::CameraSpectator	7	1145	0	0	UNTOUCHED	
+PatrolHexComparator	1	1145	0	0	UNTOUCHED	
+ImplantInfo	2	1137	0	0	UNTOUCHED	
+GameFormDetail::RadiusHeroScroller	9	1135	0	0	UNTOUCHED	
+LineEffect	6	1132	0	0	UNTOUCHED	
+StrategyDetail::HumanSpectator	13	1123	3	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/grenade.rs;crates/kdgame/src/logic/vision.rs;crates/kdgame/src/logic/world_trace.rs
+AIUtilsDetail::RiskAreaImp	7	1118	0	0	UNTOUCHED	
+PoL::MovePersonAct	7	1105	1	0	CITED	crates/kdgame/src/logic/movepoints.rs
+JournalDetail::JF_HandbookSheet	9	1087	0	0	UNTOUCHED	
+Shell	7	1084	0	0	UNTOUCHED	
+OptionsWrapper	28	1083	0	0	UNTOUCHED	
+`anonymous namespace'::StandartLeveluper	9	1081	0	0	UNTOUCHED	
+GraphPipe	4	1077	0	0	UNTOUCHED	
+GameScreen::MessageWindow	5	1065	0	0	UNTOUCHED	
+GameFormDetail::UsualCursorSelector	5	1040	1	1	CITED	crates/kdgame/src/core/cli.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/cursor_manager.rs;crates/kdgame/src/logic/squad.rs
+GameFormDetail::GameFormHeroScroller	9	1038	0	0	UNTOUCHED	
+ShineSpotEffect	6	1030	0	0	UNTOUCHED	
+JournalDetail::JF_NavigationSheet	8	1022	0	0	UNTOUCHED	
+WaveSpot	7	1019	0	0	UNTOUCHED	
+PoL::GiveItemsActDetails::ThingsGiver	16	999	0	0	UNTOUCHED	
+LensEffect	6	995	0	0	UNTOUCHED	
+CivilianNode	9	988	2	0	CITED	crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/checkpoints.rs;crates/kdgame/src/logic/people.rs
+FixedEnemyNode	9	987	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/turn_ring.rs
+`anonymous namespace'::SndPlayerImp	9	987	0	0	UNTOUCHED	
+AIUtilsDetail::FirstEnemyHelper	11	985	0	0	UNTOUCHED	
+DragDropManagerDetails::GroundSlotStrategy	5	980	0	0	UNTOUCHED	
+ExplosionSmokeRing	6	966	0	0	UNTOUCHED	
+NavigationSheet	6	961	0	0	UNTOUCHED	
+TradingBotNode	6	941	0	0	UNTOUCHED	
+GraphMgr::Console	2	915	0	0	UNTOUCHED	
+GameFormDetail::EntityUseManager	5	914	0	0	UNTOUCHED	
+GameLogicDetail::UsualLevelEnter	2	909	0	0	UNTOUCHED	
+ShdLexer	11	909	0	0	UNTOUCHED	
+DragDropManager	14	907	0	0	UNTOUCHED	
+ExplosionEffect	3	906	0	0	UNTOUCHED	
+LineDLightEffect	6	906	0	0	UNTOUCHED	
+ShootManagerDetails::SingleShotEffectPlayer	6	901	0	0	UNTOUCHED	
+NhtTarga	7	895	0	0	UNTOUCHED	
+ShootManagerDetails::UsualEffectPlayer	6	884	0	0	UNTOUCHED	
+CameraShieldThrowManager	3	882	0	0	UNTOUCHED	
+ShootManagerDetails::Initializer	2	866	2	1	CITED	crates/kdgame/examples/combat_bench.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/hit_zone.rs;crates/kdgame/src/logic/shot.rs
+TraderContext	4	863	0	0	UNTOUCHED	
+FixedTechEnemyNode	7	861	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_node.rs
+Internal	6	858	0	0	UNTOUCHED	
+SplineCameraStrategy	2	853	0	0	UNTOUCHED	
+AIUtilsDetail::NewsInfoPoolImp	10	852	0	0	UNTOUCHED	
+PoL::ShootDieAct	5	836	0	0	UNTOUCHED	
+SpotEffect	6	835	0	0	UNTOUCHED	
+AdvertisingBotNode	6	828	0	0	UNTOUCHED	
+GameFormDetail::MenuCursorMgr	1	828	0	0	UNTOUCHED	
+VehicleDeadList	4	827	0	0	UNTOUCHED	
+CivilRoot	8	826	0	0	UNTOUCHED	
+SpawnDetail::ItemSetAcceptor	2	825	0	0	UNTOUCHED	
+StrategyDetail::UsualCrewStrategy	7	821	0	0	UNTOUCHED	
+CreditsMenu	4	818	0	0	NAME-ONLY	crates/kdgame/src/core/boot.rs;crates/kdgame/tests/menu_golden.rs
+BaseHalo	4	816	1	1	CITED	crates/kdgame/src/level/halo.rs
+OptionsScreen::TipOfTheDay	2	814	0	0	UNTOUCHED	
+GraphWindow	5	794	0	0	UNTOUCHED	
+JournalSheet	5	790	0	0	UNTOUCHED	
+FixedHexComparator	1	784	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/people.rs
+Skin	2	781	0	0	UNTOUCHED	
+External	4	766	0	0	UNTOUCHED	
+EnemyComparator	2	756	0	1	NAME-ONLY	crates/kdgame/src/level/scene.rs
+VehicleContext	5	756	0	0	UNTOUCHED	
+StrategyDetail::UsualFastAccessStrategy	8	755	0	0	UNTOUCHED	
+RepairBotNode	6	751	0	0	UNTOUCHED	
+TraderEntity	4	750	0	0	UNTOUCHED	
+UsualPanicBehaviour	3	749	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/panic.rs
+JournalFormImp3	9	748	0	0	UNTOUCHED	
+`anonymous namespace'::SimpleCheckPoints	7	748	0	0	NAME-ONLY	crates/kdgame/src/logic/checkpoints.rs
+VehicleEntity	4	740	0	0	UNTOUCHED	
+Shadows::SimpleShadow	7	736	0	0	NAME-ONLY	crates/kdgame/src/level/shadow_pass.rs
+TradeScreen	4	736	0	0	UNTOUCHED	
+GameLogicDetail::EnemyMusicChanger	10	724	0	0	UNTOUCHED	
+Button	7	719	0	0	UNTOUCHED	
+StrategyDetail::HumanSoundStrategy	5	710	0	0	UNTOUCHED	
+AIUtilsDetail::EntityTurnCalcer	2	697	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/health.rs;crates/kdgame/src/logic/treatment.rs;crates/kdgame/src/logic/turn.rs
+TextBox::NormalStrategy	5	697	0	0	UNTOUCHED	
+DIBData	7	692	0	0	UNTOUCHED	
+PoL::DullSizer	3	685	0	0	UNTOUCHED	
+PoL::TaskList	10	680	0	0	UNTOUCHED	
+GameFormDetail::EntityMoveManager	4	675	0	0	UNTOUCHED	
+SESlotView	3	668	0	0	UNTOUCHED	
+SubteamNode	6	661	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs
+DialogScreen	5	655	0	0	UNTOUCHED	
+TexturesInfo	2	652	0	0	UNTOUCHED	
+HumanEntity	4	642	0	0	NAME-ONLY	crates/kdgame/src/logic/shot.rs
+RotateActivity	2	636	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/ai_turn.rs
+AIUtilsDetail::DamageTake	5	635	0	0	UNTOUCHED	
+BusNode	6	633	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Monitor	5	629	0	0	UNTOUCHED	
+WidgetKeyboardFocus	5	624	0	0	UNTOUCHED	
+UpsizingSpot	5	623	0	0	UNTOUCHED	
+InventoryScreen	3	621	0	0	UNTOUCHED	
+BaseEntity	2	619	0	0	UNTOUCHED	
+CommodityItem	4	613	0	0	UNTOUCHED	
+ElevatorProperty	6	613	0	0	UNTOUCHED	
+HumanIcons	4	613	0	0	UNTOUCHED	
+PoL::CamSplineAct	6	613	0	0	UNTOUCHED	
+GameFormDetail::StoreBoxGround2	6	612	0	0	UNTOUCHED	
+EntityContext	2	610	0	0	UNTOUCHED	
+StrategyDetail::HumanDeathStrategy	2	599	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/death.rs;crates/kdgame/src/logic/health.rs
+StrategyDetail::HumanMoveStrategy	6	588	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/src/logic/path.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_movepoints.rs
+PlayerTeamSpectator	10	585	0	0	UNTOUCHED	
+DatabaseSheet	4	583	0	0	UNTOUCHED	
+GameFormDetail::ButtonStateSelector	2	578	1	0	CITED	crates/kdgame/src/logic/movepoints.rs
+FeralCarNode	6	576	0	0	UNTOUCHED	
+PoL::SayAct	2	576	0	0	UNTOUCHED	
+`anonymous namespace'::HumanPlayer	6	560	0	1	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/turn_ring.rs
+`anonymous namespace'::CircleCheckPoints	6	557	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/checkpoints.rs
+StepLimitDrv	5	553	2	1	CITED	crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_movepoints.rs
+OpponentViewDrv	6	552	0	0	UNTOUCHED	
+PoL::EliminateTask	5	548	0	0	UNTOUCHED	
+load_helper	1	540	0	0	UNTOUCHED	
+DoorProperty	7	539	0	0	UNTOUCHED	
+PlasmaBeamEffect	5	537	0	0	UNTOUCHED	
+AIUtilsDetail::EntityTake	5	529	0	0	UNTOUCHED	
+AIUtilsDetail::LevelLoadHelper	6	525	0	0	UNTOUCHED	
+GameFormDetail::Selector	4	517	0	0	UNTOUCHED	
+VisMapDetails::UnlimitedMovesSpectator	7	513	0	0	NAME-ONLY	crates/kdgame/src/logic/path.rs
+StoreBox	3	510	0	0	UNTOUCHED	
+HMForm	4	504	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/turn_ring.rs
+VideoMenuImp	4	501	0	0	UNTOUCHED	
+ActScriptParser	27	494	0	0	UNTOUCHED	
+OptionsScreen::SaveLoad	4	493	0	0	NAME-ONLY	crates/kdgame/tests/menu_golden.rs
+GameFormDetail::ThingThrowManager	2	490	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/blast.rs;crates/kdgame/src/logic/grenade.rs
+DeadListImp1<DeadListDetails::IsHeroCondition>	6	487	0	0	UNTOUCHED	
+PoL::Quest	5	484	0	0	UNTOUCHED	
+HelperScreen	4	476	0	0	UNTOUCHED	
+WalkingTechHexComparator	1	476	0	0	UNTOUCHED	
+GameFormDetail::WeaponSelector	2	475	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+SavSlot	4	474	0	0	UNTOUCHED	
+ANTLRTokenBuffer	7	471	0	0	UNTOUCHED	
+StrategyDetail::VehicleDeathStrategy	2	471	0	0	UNTOUCHED	
+StrategyDetail::HumanMarker	9	466	0	0	UNTOUCHED	
+CKeyboard	6	465	0	0	UNTOUCHED	
+`anonymous namespace'::CommonPlayer	4	463	0	0	UNTOUCHED	
+GameLogicDetail::SpawnProgressBar	2	462	0	0	UNTOUCHED	
+GameFormDetail::EntityShootManager	2	461	0	0	UNTOUCHED	
+NavigationSheet::Flag	3	460	0	0	UNTOUCHED	
+AIUtilsDetail::NewEventHelper	6	449	0	0	UNTOUCHED	
+FlagDescScreen	4	448	0	0	UNTOUCHED	
+AIUtilsDetail::NewHeroHelper	6	447	0	0	UNTOUCHED	
+Slide	5	447	0	0	UNTOUCHED	
+CutInRelay	7	441	0	0	UNTOUCHED	
+BerserkBehaviour	3	440	1	0	CITED	crates/kdgame/src/logic/panic.rs
+ReactionDrv	7	439	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_turn.rs
+GameLogicDetail::EntityLoadProgressBar	2	438	0	0	UNTOUCHED	
+DeadListImp1<DeadListDetails::IsTraderCondition>	6	437	0	0	UNTOUCHED	
+EnemyIcons	5	436	0	0	UNTOUCHED	
+StrategyDetail::UsualFastAccessStrategy::BackwardIterator	4	431	0	0	UNTOUCHED	
+MoveActivity	8	430	2	2	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/src/logic/shot.rs
+PathUtilsDetail::PassFieldCalcer	3	429	2	1	CITED	crates/kdgame/src/level/grid_pass.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/mod.rs;crates/kdgame/src/logic/path.rs
+DXImage	4	425	0	0	UNTOUCHED	
+GameFormDetail::BodySelector	1	423	0	0	UNTOUCHED	
+AIUtilsDetail::MenuHelper	6	422	0	0	UNTOUCHED	
+GameFormDetail::Deselector	3	414	0	0	UNTOUCHED	
+GameLogicDetail::DoNotSpawnKilledVehiclesRule	3	414	0	0	UNTOUCHED	
+MPLimitDrv	6	412	0	1	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/movepoints.rs
+_GrenadeTracer	1	411	0	0	UNTOUCHED	
+GameMenu	2	408	0	0	UNTOUCHED	
+MainMenu	2	408	0	0	NAME-ONLY	crates/kdgame/src/core/boot.rs;crates/kdgame/src/core/menu.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/shell/app.rs;crates/kdgame/src/shell/scenes.rs;crates/kdgame/tests/build_smoke.rs
+PoL::BringTaskDetails::ThingsFinder	12	407	0	0	UNTOUCHED	
+PoL::CameraFocusAct	6	406	0	0	UNTOUCHED	
+GameFormDetail::SelectCursorMgr	2	402	0	0	NAME-ONLY	crates/kdgame/src/core/cli.rs;crates/kdgame/src/logic/squad.rs
+ANTLRCommonToken	4	401	0	0	UNTOUCHED	
+DLightEffect	4	399	0	0	UNTOUCHED	
+GameLogicDetail::PrintForceRelationChange	1	399	1	0	CITED	crates/kdgame/src/logic/alignment.rs
+ActiveContext	3	396	0	0	UNTOUCHED	
+PoL::MovieAct	6	394	0	0	UNTOUCHED	
+TracerParabolaModel	5	391	0	0	NAME-ONLY	crates/kdgame/src/logic/grenade.rs
+WeaponThing	6	391	0	0	UNTOUCHED	
+BureauDetails::BureauBoxSpawner	3	390	0	0	UNTOUCHED	
+FastToken	1	386	0	0	UNTOUCHED	
+SaveStrategy	5	384	0	0	UNTOUCHED	
+ConsoleInfo	2	383	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Monitor::SlowCloseStrategy	2	380	0	0	UNTOUCHED	
+`anonymous namespace'::CivilianPlayer	6	373	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/turn_ring.rs
+`anonymous namespace'::EnemyPlayer	6	373	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/turn_ring.rs
+OptionsScreen::Camera	3	371	0	0	UNTOUCHED	
+HeroInfoScreen	4	369	0	0	UNTOUCHED	
+`anonymous namespace'::ComputerPlayer	5	367	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_node.rs;crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/turn_ring.rs
+GameFormDetail::EntityHackManager	2	366	0	0	UNTOUCHED	
+Walkers	4	366	0	0	UNTOUCHED	
+PoL::GiveItemsAct	2	365	0	0	UNTOUCHED	
+PoL::BringTaskDetails::ThingsTaker	12	364	0	0	UNTOUCHED	
+AIUtilsDetail::ScriptSceneHelper	6	361	0	0	UNTOUCHED	
+GameFormDetail::CursorDeviceImp	7	361	0	0	NAME-ONLY	crates/kdgame/src/logic/pick.rs
+PoL::ParallelAct	7	359	0	0	UNTOUCHED	
+`anonymous namespace'::DamagerImp::DSBridge	6	357	1	0	CITED	crates/kdgame/src/logic/explosion.rs
+TracerLineModel	5	356	0	0	UNTOUCHED	
+StrategyDetail::BusCrewStrategy	7	354	0	0	UNTOUCHED	
+Static	5	353	0	0	UNTOUCHED	
+GameFormDetail::UsualGround	6	348	0	0	UNTOUCHED	
+DDFrame::MWController	8	342	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Monitor::QuickCloseStrategy	2	342	0	0	UNTOUCHED	
+PoL::Task	4	338	0	0	UNTOUCHED	
+UseActivity	2	338	1	0	CITED	crates/kdgame/src/logic/activity.rs
+DragDropManagerDetails::MarketSlotStrategy	5	337	0	0	UNTOUCHED	
+Win32File	4	336	0	0	UNTOUCHED	
+EntityDamagerImpDetails::UsualHumanDriver	4	330	2	1	CITED	crates/kdgame/examples/combat_bench.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/attack.rs;crates/kdgame/src/logic/damage.rs;crates/kdgame/src/logic/facing.rs;crates/kdgame/src/logic/hit_zone.rs
+PoL::SequentialAct	6	326	0	0	UNTOUCHED	
+GameLogicDetail::DifficultyRespawnerRule	2	323	0	0	UNTOUCHED	
+StrategyDetail::UsualPanicSelector	5	320	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/panic.rs
+PoL::ScriptSceneAct	6	319	0	0	UNTOUCHED	
+MultiEdit	4	318	0	0	UNTOUCHED	
+GameLogicDetail::UsualLevelData	2	317	0	0	UNTOUCHED	
+GameFormDetail::UsualGround::UsualGroundItor	5	316	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Monitor::OpenStrategy	2	314	0	0	UNTOUCHED	
+StrategyDetail::VisSndPlayer	4	312	0	0	UNTOUCHED	
+WidgetSoundMgr::Player	3	312	0	0	UNTOUCHED	
+GameScreen::HackVehicleMgr::IconAsWidget	3	311	0	0	UNTOUCHED	
+RobotIcons	4	309	0	0	UNTOUCHED	
+AIUtilsDetail::RiskSiteImp	5	305	0	0	UNTOUCHED	
+PoL::CamFollowAct	6	305	0	0	UNTOUCHED	
+StrategyDetail::FeralCarDeathStrategy	2	302	0	0	UNTOUCHED	
+StrategyDetail::ShootSndPlayer	4	301	0	0	UNTOUCHED	
+IndifferentNode	4	295	1	0	CITED	crates/kdgame/src/logic/ai_turn.rs
+PoL::UsualCounter	9	295	0	0	UNTOUCHED	
+GameFormDetail::HumanShipmentManager	3	291	0	0	UNTOUCHED	
+cc_VFileSystem	3	290	0	0	UNTOUCHED	
+LoadingScreen	4	287	0	0	UNTOUCHED	
+MenuMgr	3	287	0	0	UNTOUCHED	
+GameFormDetail::ReloadButtonSelector	2	286	0	0	NAME-ONLY	crates/kdgame/src/logic/carried.rs
+DragDropManagerDetails::UsualSoundDecorator	6	285	0	0	UNTOUCHED	
+StrategyDetail::BusyCrewStrategy	4	285	0	0	UNTOUCHED	
+`anonymous namespace'::CameraDeviceImp	4	285	0	0	UNTOUCHED	
+PoL::DoorAct	4	282	0	0	UNTOUCHED	
+AIUtilsDetail::EntityFocus	2	280	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/hidden_movement.rs
+StrategyDetail::EntityMarker	7	280	0	0	UNTOUCHED	
+StrategyDetail::VehicleMarker	7	280	0	0	UNTOUCHED	
+WidgetSoundMgr::Sample	2	280	0	0	UNTOUCHED	
+PoL::QuestContextAct	6	277	0	0	UNTOUCHED	
+StrategyDetail::TraderDeathStrategy	2	277	0	0	UNTOUCHED	
+TrainProperty	3	277	0	0	UNTOUCHED	
+PoL::SpawnAct	1	276	0	0	UNTOUCHED	
+UpdateMPDrv	6	273	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs
+PoL::ParMoveActivity	6	271	1	0	CITED	crates/kdgame/src/logic/activity.rs
+TechIcons	4	268	0	0	UNTOUCHED	
+DragDropManagerDetails::GroundSoundDecorator	6	265	0	0	UNTOUCHED	
+QuestionBox	4	265	0	0	UNTOUCHED	
+OptionsScreen::Video	3	262	0	0	UNTOUCHED	
+GameFormDetail::UsualCursorAdviser	7	259	0	0	UNTOUCHED	
+FixedNPCNode	4	257	1	0	CITED	crates/kdgame/src/logic/ai_turn.rs
+StanceChangeDrv	8	257	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+GameFormDetail::HumanLandingManager	2	255	0	0	UNTOUCHED	
+StrategyDetail::HandsPackSndPlayer	2	253	0	0	UNTOUCHED	
+GameFormDetail::QuickSlotSelector	2	252	0	0	UNTOUCHED	
+AlarmistNode	4	249	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_turn.rs
+UpdateVisMapDrv	4	246	0	0	UNTOUCHED	
+GameFormDetail::EntityRotateManager	3	245	0	0	UNTOUCHED	
+`anonymous namespace'::OptionsDlg	4	245	0	0	UNTOUCHED	
+SEItemView	5	244	0	0	UNTOUCHED	
+DecAccuracyDrv	3	243	0	0	UNTOUCHED	
+MarketSlotDecorator	5	242	0	0	UNTOUCHED	
+Shadows::BaseShadow	4	242	0	0	NAME-ONLY	crates/kdgame/src/level/shadow_pass.rs
+ActiveSound	4	241	0	0	UNTOUCHED	
+DLGLexerBase	9	240	0	0	UNTOUCHED	
+PoL::QuestReportAct	6	240	0	0	UNTOUCHED	
+ShockBehaviour	3	239	1	0	CITED	crates/kdgame/src/logic/panic.rs
+PoL::MultiMoveActivity	2	238	1	0	CITED	crates/kdgame/src/logic/activity.rs
+OptionsScreen::System	3	236	0	0	UNTOUCHED	
+PoL::EpisodeCondition	4	236	0	0	UNTOUCHED	
+DMark	2	235	0	0	UNTOUCHED	
+LevelFile	3	230	0	0	UNTOUCHED	
+Marker	2	228	0	0	UNTOUCHED	
+PoL::LooseGameAct	1	226	0	0	UNTOUCHED	
+PoL::Trigger	6	226	0	0	UNTOUCHED	
+GameFormDetail::PanicForm	2	221	0	0	UNTOUCHED	
+PoL::Counter	2	219	0	0	UNTOUCHED	
+PoL::RefCounter	9	219	0	0	UNTOUCHED	
+ShellDetails::DS	1	213	0	0	UNTOUCHED	
+PoL::QuestCondition	3	211	0	0	UNTOUCHED	
+antlr::TokenStreamRecognitionException	3	210	0	0	UNTOUCHED	
+GameFormDetail::HandbookAcceptor	5	207	0	0	UNTOUCHED	
+DXView	2	200	0	0	UNTOUCHED	
+PoL::PrintAct	1	199	0	0	UNTOUCHED	
+SavSlotStr	4	199	0	0	UNTOUCHED	
+GameFormDetail::ActivityInputManager	2	195	0	0	UNTOUCHED	
+GameLogicDetail::HiddenMovementConfigurator	2	194	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/hidden_movement.rs
+Shadows::NullShadow	4	194	0	0	NAME-ONLY	crates/kdgame/src/level/shadow_pass.rs
+NewsSheet	3	189	0	0	UNTOUCHED	
+mll::io::debug_ostreambuf	14	189	0	0	UNTOUCHED	
+ActTreeParser	15	187	0	0	UNTOUCHED	
+PoL::ResetCounterAct	3	187	0	0	UNTOUCHED	
+PathShowDrv	3	186	1	0	CITED	crates/kdgame/src/level/grid_pass.rs;crates/kdgame/src/level/scene.rs
+oct_tree_drawer	1	185	0	1	NOTED	
+GameScreen::EnemyIconMgr::EnemyIconExtended	2	184	0	0	UNTOUCHED	
+GameScreen::HackVehicleMgr::IconExtended	2	184	0	0	UNTOUCHED	
+PoL::JournalAct	5	183	0	0	UNTOUCHED	
+Tree<Bone>	2	182	0	0	UNTOUCHED	
+`anonymous namespace'::CivilianAIContext	3	182	0	0	UNTOUCHED	
+`anonymous namespace'::CommonAIContext	3	182	0	0	UNTOUCHED	
+`anonymous namespace'::EnemyAIContext	3	182	0	0	UNTOUCHED	
+`anonymous namespace'::ThingGiver	3	182	0	0	UNTOUCHED	
+GameFormDetail::StoreBoxGround2::StoreBoxItor	5	180	0	0	UNTOUCHED	
+LandingActivity	2	180	1	0	CITED	crates/kdgame/src/logic/activity.rs
+PersonBoneCameraStrategy::Obs	2	179	0	0	UNTOUCHED	
+CDirectInputDevice	4	178	0	0	UNTOUCHED	
+PoL::BringTask	7	178	0	0	UNTOUCHED	
+UnloadingDecorator	6	177	0	0	UNTOUCHED	
+cc_VDirIt	4	175	0	0	UNTOUCHED	
+Splash	2	172	0	0	UNTOUCHED	
+ThrowActivity	2	169	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/activity.rs;crates/kdgame/src/logic/blast.rs;crates/kdgame/src/logic/grenade.rs
+SlotDecorator	6	168	0	0	UNTOUCHED	
+OptionsScreen::Audio	2	167	0	0	UNTOUCHED	
+PoL::AlignmentAct	2	166	0	0	NAME-ONLY	crates/kdgame/src/logic/alignment.rs
+ShipmentActivity	2	166	1	0	CITED	crates/kdgame/src/logic/activity.rs
+DLGPakStream	2	165	0	0	UNTOUCHED	
+GameLogicDetail::UsualGameObserver	2	164	0	0	UNTOUCHED	
+LogicalText	1	164	0	0	UNTOUCHED	
+DescriptionScreen	3	162	0	0	UNTOUCHED	
+CommonEnemyNode	3	161	0	0	UNTOUCHED	
+PathUtilsDetail::PathCalcer	2	160	1	0	CITED	crates/kdgame/src/logic/mod.rs;crates/kdgame/src/logic/path.rs
+PatrolWeaponComparator	1	160	0	0	UNTOUCHED	
+StrategyDetail::VehicleMoveStrategy	3	159	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movepoints.rs
+PoL::HeroAct	4	158	0	0	UNTOUCHED	
+PoL::PulseAct	2	158	0	0	UNTOUCHED	
+AmmoThing	4	157	0	0	UNTOUCHED	
+PoL::ContextCondition	5	155	0	0	UNTOUCHED	
+ShootManagerDetails::AmmoDec	2	155	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/carried.rs;crates/kdgame/src/logic/death.rs;crates/kdgame/src/logic/shot.rs
+AIUtilsDetail::DiaryManagerImp::IteratorImp	5	154	0	0	UNTOUCHED	
+GameLogicDetail::DoNotSpawnTeammateRule	4	154	0	0	UNTOUCHED	
+GameLogicDetail::InitQuestServer	2	152	0	0	UNTOUCHED	
+AIUtilsDetail::NewsInfo	3	151	0	0	UNTOUCHED	
+OptionsMenu	2	151	0	0	NAME-ONLY	crates/kdgame/src/core/boot.rs;crates/kdgame/tests/menu_golden.rs
+EnemyDetectionDetail::EnemyDetectionObserver	2	149	0	0	UNTOUCHED	
+PoL::StubTask	4	147	0	0	UNTOUCHED	
+AIUtilsDetail::CameraworkDecorator	3	146	0	0	UNTOUCHED	
+Dialog	1	146	0	0	UNTOUCHED	
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::CollectHexesFunctor>	2	145	0	0	UNTOUCHED	
+GameScreen::VehicleMonitor	3	144	0	0	UNTOUCHED	
+PoL::AddToCounterAct	2	144	0	0	UNTOUCHED	
+PoL::EntityRef<BaseEntity>	2	143	0	0	UNTOUCHED	
+PoL::EntityRef<HumanEntity>	2	143	0	0	UNTOUCHED	
+PoL::EntityRef<VehicleEntity>	2	143	0	0	UNTOUCHED	
+DDFrame	1	141	0	0	UNTOUCHED	
+GameLogicDetail::SaveLoadBar	2	141	0	0	UNTOUCHED	
+PoL::ComplexAct	2	141	0	0	UNTOUCHED	
+FixedToken<16>	2	137	0	0	UNTOUCHED	
+FixedToken<32>	2	137	0	0	UNTOUCHED	
+FixedToken<48>	2	137	0	0	UNTOUCHED	
+FixedToken<64>	2	137	0	0	UNTOUCHED	
+FixedToken<80>	2	137	0	0	UNTOUCHED	
+FixedToken<96>	2	137	0	0	UNTOUCHED	
+PoL::Bureau2Details::StoreBoxAcceptor	3	137	0	0	UNTOUCHED	
+PoL::SendQuestMessageAct	3	137	0	0	UNTOUCHED	
+BaseActivity	1	136	0	0	NAME-ONLY	crates/kdgame/src/logic/activity.rs
+mll::io::debug_ostream	1	136	0	0	UNTOUCHED	
+EntityValidator	2	133	0	0	UNTOUCHED	
+DecoratorDrv	2	131	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+Font2D	1	129	0	0	UNTOUCHED	
+PoL::ChangeLevelAct	3	129	0	0	UNTOUCHED	
+ThingDetails::FOSIterateCondition	3	129	0	0	UNTOUCHED	
+EntityInfo	1	127	0	0	UNTOUCHED	
+AssaultWeaponComparator	1	124	0	0	UNTOUCHED	
+CompoundNode<AIEnemyNode,AINode>	2	124	0	0	UNTOUCHED	
+CompoundNode<AINode,AINode>	2	124	0	0	UNTOUCHED	
+CompoundNode<SubteamNode,AINode>	2	124	0	0	UNTOUCHED	
+FixedWeaponComparator	1	124	0	0	UNTOUCHED	
+LongShot	1	124	0	0	NAME-ONLY	crates/kdgame/src/level/gpu.rs;crates/kdgame/src/level/skybox.rs
+PoL::Condition	1	124	0	0	UNTOUCHED	
+PoL::SpawnActDetails::SpawnOnlyWithSysId	2	124	0	0	UNTOUCHED	
+PoL::TalkTask	7	122	0	0	UNTOUCHED	
+WidgetMouseFocus	3	120	0	0	UNTOUCHED	
+HiddenMovementScreen	2	119	0	0	UNTOUCHED	
+PoL::BringSignal	6	117	0	0	UNTOUCHED	
+PoL::LeaveLevelSignal	6	117	0	0	UNTOUCHED	
+PoL::OnSmbUseSignal	6	117	0	0	UNTOUCHED	
+PoL::OnTaskDbSignal	6	117	0	0	UNTOUCHED	
+GameFormDetail::GroundBin	2	116	0	0	UNTOUCHED	
+LoadingMenu	1	116	0	0	UNTOUCHED	
+VideoMenu	1	116	0	0	NAME-ONLY	crates/kdgame/src/core/boot.rs;crates/kdgame/tests/menu_golden.rs
+GameFormDetail::TreatmentManager	3	115	0	0	NAME-ONLY	crates/kdgame/src/logic/health.rs;crates/kdgame/src/logic/turn.rs
+MenuMgr::ic_LoadSaveGameModifier	1	114	0	0	UNTOUCHED	
+ThingDetails::CircleIterateCondition	2	114	0	0	UNTOUCHED	
+ScriptSceneScreen	1	113	0	0	UNTOUCHED	
+FastFont	1	112	0	0	UNTOUCHED	
+GameFormDetail::Switch2Run	1	112	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_stance.rs
+GameFormDetail::Switch2Sit	1	112	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movement.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_stance.rs
+GameFormDetail::Switch2Stand	1	112	1	0	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_stance.rs
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::UnmarkRouteFunctor>	2	112	0	0	UNTOUCHED	
+PoL::VFileBuf	14	112	0	0	UNTOUCHED	
+Edit::Caret	2	111	0	0	UNTOUCHED	
+PoL::KillTask	6	110	0	0	UNTOUCHED	
+SpawnDetail::EntityThingAcceptor	3	110	0	0	UNTOUCHED	
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::IsEmptyFunctor>	2	108	0	0	UNTOUCHED	
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::MarkRouteFunctor>	2	108	0	0	UNTOUCHED	
+PoL::HeroCondition	4	108	0	0	UNTOUCHED	
+ShootNotifier	2	107	0	0	UNTOUCHED	
+KeyInfo	1	106	0	0	UNTOUCHED	
+MoneyInfo	1	106	0	0	UNTOUCHED	
+PoL::PreciousSizer	3	106	0	0	UNTOUCHED	
+`anonymous namespace'::ProgressBarImp	2	105	0	0	UNTOUCHED	
+ConsoleForm	1	104	0	0	UNTOUCHED	
+`anonymous namespace'::CanTakeThing	2	103	0	0	UNTOUCHED	
+PoL::AndCondition	3	100	0	0	UNTOUCHED	
+PoL::OrCondition	3	100	0	0	UNTOUCHED	
+BasePlayer	2	99	0	0	NAME-ONLY	crates/kdgame/src/logic/turn.rs;crates/kdgame/src/logic/turn_ring.rs
+DirectExplosion	3	97	0	0	UNTOUCHED	
+PoL::ActTemplate	1	97	0	0	UNTOUCHED	
+PoL::GiveItemsActDetails::ThingsGiver::Visitor	4	96	0	0	UNTOUCHED	
+StdFile	4	92	0	0	UNTOUCHED	
+TextureFormatMgr	1	92	0	0	UNTOUCHED	
+GLayer	1	90	0	0	UNTOUCHED	
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::UnlinkFunctor>	2	90	0	0	UNTOUCHED	
+PoL::AliveCondition	4	90	0	0	UNTOUCHED	
+SEMigrationMgr	1	90	0	0	UNTOUCHED	
+AIUtilsDetail::AccessibilityCalcer	1	88	1	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/mod.rs;crates/kdgame/src/logic/movepoints.rs;crates/kdgame/src/logic/path.rs;crates/kdgame/tests/logic_movement.rs;crates/kdgame/tests/logic_stance.rs
+Bone	1	88	0	0	UNTOUCHED	
+antlr::CharBuffer	10	88	0	0	UNTOUCHED	
+PathUtilsDetail::EntityTraceOperator<PathUtilsDetail::LinkFunctor>	2	87	2	1	CITED	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/hex.rs;crates/kdgame/src/logic/people.rs
+BaseParticle	1	86	0	0	UNTOUCHED	
+ExplosionParticle	1	86	0	0	UNTOUCHED	
+FireParticle	1	86	0	0	UNTOUCHED	
+FlyParticle	1	86	0	0	UNTOUCHED	
+ShootSmokeParticle	1	86	0	0	UNTOUCHED	
+SmokeParticle	1	86	0	0	UNTOUCHED	
+SpangleParticle	1	86	0	0	UNTOUCHED	
+PackageFile	3	84	0	0	UNTOUCHED	
+PoL::TaskCondition	4	81	0	0	UNTOUCHED	
+AIUtilsDetail::NewsInfoPoolImp::IteratorImp	5	80	0	0	UNTOUCHED	
+StrategyDetail::UsualMSRelation	1	80	0	0	UNTOUCHED	
+GameScreen::EnemyIconMgr::EnemyIconAsWidget	2	79	0	0	UNTOUCHED	
+MedikitThing	2	77	0	0	NAME-ONLY	crates/kdgame/src/logic/health.rs;crates/kdgame/src/logic/turn.rs
+MoneyThing	2	77	0	0	UNTOUCHED	
+`anonymous namespace'::DescDlg	4	73	0	0	UNTOUCHED	
+ActivityStatusSender	2	72	1	0	CITED	crates/kdgame/src/logic/activity.rs
+GameLogicDetail::DoNotSpawnKilledEntityRule	2	72	0	0	UNTOUCHED	
+DataBox	4	71	0	0	UNTOUCHED	
+GraphMgr	1	71	0	0	UNTOUCHED	
+PoL::WinGameAct	1	71	0	0	UNTOUCHED	
+BinkSurface	1	70	0	0	UNTOUCHED	
+GameFormDetail::StoreBoxAcceptor	3	70	0	0	UNTOUCHED	
+cc_VFile	3	70	0	0	UNTOUCHED	
+GameFormDetail::Switch2Autoshot	1	69	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/accuracy.rs
+LoadingMenuController	2	69	0	0	UNTOUCHED	
+OptionsMenuController	2	69	0	0	UNTOUCHED	
+GameFormDetail::MovepntsSelector	2	68	2	0	CITED	crates/kdgame/src/level/scene.rs
+PlayerTeamSpectatorDetails::PlayerMSRelation	1	67	0	0	UNTOUCHED	
+AIUtilsDetail::EntityReactionCalcer	2	65	0	0	UNTOUCHED	
+Image::ic_ColorMap	1	63	0	0	UNTOUCHED	
+LoadStrategy	3	63	0	0	UNTOUCHED	
+PoL::AddRankAct	1	63	0	0	UNTOUCHED	
+antlr::TokenStreamIOException	3	63	0	0	UNTOUCHED	
+GameFormDetail::SwapManager	2	60	0	0	UNTOUCHED	
+PoL::DisappearAct	1	60	0	0	UNTOUCHED	
+WidgetFocus	1	60	0	0	UNTOUCHED	
+AIUtilsDetail::CameraSpectator::CameraMSRelation	1	58	0	0	UNTOUCHED	
+PoL::WorkingThread	2	58	0	0	UNTOUCHED	
+StrategyDetail::UsualFastAccessStrategy::ForwardIterator	2	58	0	0	UNTOUCHED	
+FreeCameraStrategy	2	57	0	0	UNTOUCHED	
+VideoMenu::VMIObserver	2	57	0	0	UNTOUCHED	
+Widget::Clipper	1	57	0	0	UNTOUCHED	
+Widget::Location	1	57	0	0	UNTOUCHED	
+Banner	1	56	0	0	UNTOUCHED	
+MMgrController	3	56	0	0	UNTOUCHED	
+PanicPlayerDetails::PanicPlayerImp	2	56	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/panic.rs
+BaseDestructEffect	2	55	0	0	UNTOUCHED	
+CDirectInput	1	54	0	0	UNTOUCHED	
+DDSurface	1	54	0	0	UNTOUCHED	
+GFont	1	54	0	0	UNTOUCHED	
+SafetyBinkPlayer	3	54	0	0	UNTOUCHED	
+UsableProperty	3	53	0	0	UNTOUCHED	
+MenuMgr::ic_MouseCursor::Params	1	52	0	0	UNTOUCHED	
+GameFormDetail::Switch2Aimshot	1	51	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/accuracy.rs
+GameFormDetail::Switch2Snapshot	1	51	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/accuracy.rs
+BinkPlayer	1	50	0	0	UNTOUCHED	
+Interface	1	50	0	0	UNTOUCHED	
+VRegion	1	50	0	0	UNTOUCHED	
+BinkMgr::Reference	1	47	0	0	UNTOUCHED	
+CivilianActivityObserver	2	47	0	0	UNTOUCHED	
+EnemyActivityObserver	2	47	0	0	UNTOUCHED	
+PoL::CompareCondition	3	47	0	0	UNTOUCHED	
+SEItem	1	47	0	0	UNTOUCHED	
+SurfaceMgr::Reference	1	47	0	0	UNTOUCHED	
+WidgetSoundMgr::Reference	1	47	0	0	UNTOUCHED	
+Mark	2	46	0	0	UNTOUCHED	
+PoL::MovementController	1	46	0	0	NAME-ONLY	crates/kdgame/src/logic/movement.rs
+BaseBox	1	45	0	0	UNTOUCHED	
+IWorld	1	44	0	0	UNTOUCHED	
+VisMapDetails::UnlimitedMovesRelation	1	44	0	0	UNTOUCHED	
+GameScreen::EnemyIconMgr::EnemyIcon	1	43	0	0	UNTOUCHED	
+GameScreen::HackVehicleMgr::Icon	1	43	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Icon	1	43	0	0	UNTOUCHED	
+MenuMgr::ic_LoadLevelModifier	1	43	0	0	UNTOUCHED	
+Options::XVar	1	43	0	0	UNTOUCHED	
+ScatteredItem	1	43	0	0	UNTOUCHED	
+Activity	1	42	0	0	UNTOUCHED	
+Spectator	1	42	0	0	UNTOUCHED	
+PoL::AddNewsAct	1	41	0	0	UNTOUCHED	
+HumanInfo	2	40	0	0	NAME-ONLY	crates/kdgame/src/model/attachment.rs
+VehicleInfo	2	40	0	0	UNTOUCHED	
+Bitmap	1	39	0	0	UNTOUCHED	
+DestructObject	1	39	0	0	UNTOUCHED	
+Grid	1	39	0	0	UNTOUCHED	
+JournalScreen::Sheet	1	39	0	0	UNTOUCHED	
+Jpeg	1	39	0	0	UNTOUCHED	
+PanicScreen	1	39	0	0	UNTOUCHED	
+PoL::WaitAct	2	39	0	0	UNTOUCHED	
+ScriptSceneScreen::Curtain	1	39	0	0	UNTOUCHED	
+Targa	1	39	0	0	UNTOUCHED	
+TexObject	1	39	0	0	UNTOUCHED	
+WeaponIcon	1	39	0	0	UNTOUCHED	
+TraderInfo	2	37	0	0	UNTOUCHED	
+AIContext	1	34	0	0	UNTOUCHED	
+AINode	1	34	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_table.rs
+AIUtilsDetail::Helper	1	34	0	0	UNTOUCHED	
+AIUtilsDetail::NewsInfoReader::Acceptor	1	34	0	0	UNTOUCHED	
+ANTLRTokenStream	1	34	0	0	UNTOUCHED	
+AbstractBin	1	34	0	0	UNTOUCHED	
+AbstractGround	1	34	0	0	UNTOUCHED	
+AbstractGround::Iterator	1	34	0	0	UNTOUCHED	
+AbstractProgressBar	1	34	0	0	UNTOUCHED	
+AbstractScroller	1	34	0	0	UNTOUCHED	
+ActionManager	1	34	0	0	UNTOUCHED	
+BaseDialog	1	34	0	0	UNTOUCHED	
+BaseForm	1	34	0	0	UNTOUCHED	
+BloodParticle	1	34	0	0	UNTOUCHED	
+BoxSpawner	1	34	0	0	UNTOUCHED	
+BoxVisitor	1	34	0	0	UNTOUCHED	
+BusRoute	1	34	0	0	UNTOUCHED	
+CameraDevice	1	34	0	0	UNTOUCHED	
+CameraStrategy	1	34	0	0	UNTOUCHED	
+Cameraman	1	34	0	0	UNTOUCHED	
+Camerawork	1	34	0	0	UNTOUCHED	
+CheckPoints	1	34	0	0	NAME-ONLY	crates/kdgame/src/logic/ai_turn.rs;crates/kdgame/src/logic/checkpoints.rs
+CommoditySheet	1	34	0	0	UNTOUCHED	
+Console::Controller	1	34	0	0	UNTOUCHED	
+CursorAdviser	1	34	0	0	UNTOUCHED	
+CursorDevice	1	34	0	0	UNTOUCHED	
+CursorSelector	1	34	0	0	UNTOUCHED	
+DDFrame::Controller	1	34	0	0	UNTOUCHED	
+DDFrame::VideoMode	1	34	0	0	UNTOUCHED	
+DDMainWnd::Controller	1	34	0	0	UNTOUCHED	
+DLGInputStream	1	34	0	0	UNTOUCHED	
+DXImageMgr	1	34	0	0	UNTOUCHED	
+Damager	1	34	0	0	UNTOUCHED	
+DatabaseSheet::Controller	1	34	0	0	UNTOUCHED	
+Depot::Iterator::Condition	1	34	0	0	UNTOUCHED	
+DescriptionScreenController	1	34	0	0	UNTOUCHED	
+DiaryManager::Iterator	1	34	0	0	UNTOUCHED	
+Driver	1	34	0	0	UNTOUCHED	
+Edit::Controller	1	34	0	0	UNTOUCHED	
+EffectPlayer	1	34	0	0	UNTOUCHED	
+EmptySound	1	34	0	0	UNTOUCHED	
+EntityDamager	1	34	0	0	NAME-ONLY	crates/kdgame/src/logic/explosion.rs
+ExplosionManager	1	34	0	0	NAME-ONLY	crates/kdgame/src/logic/explosion.rs
+FastAccessStrategy::Iterator	1	34	0	0	UNTOUCHED	
+FixedSound	1	34	0	0	UNTOUCHED	
+FlyCylinderParticle	1	34	0	0	UNTOUCHED	
+Font	1	34	0	0	UNTOUCHED	
+GameFormDetail::EmptyInputManager	1	34	0	0	UNTOUCHED	
+GameFormDetail::SingleHumanScroller	1	34	0	0	UNTOUCHED	
+GameLevel	1	34	0	0	UNTOUCHED	
+GameLogicDetail::LogicFrame	1	34	0	0	UNTOUCHED	
+GameObserver	1	34	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr::Monitor::Strategy	1	34	0	0	UNTOUCHED	
+GameScreenController	1	34	0	0	UNTOUCHED	
+IEntity	1	34	0	0	UNTOUCHED	
+Image::ic_PixelFormat	1	34	0	0	UNTOUCHED	
+InputManager	1	34	0	0	UNTOUCHED	
+InventoryScreenController	1	34	0	0	UNTOUCHED	
+ItemSetParser::Acceptor	1	34	0	0	UNTOUCHED	
+JournalDetail::JF_HandbookSheet::Unit	1	34	0	0	UNTOUCHED	
+JournalFormImp3::Sheet	1	34	0	0	UNTOUCHED	
+JournalScreen::Controller	1	34	0	0	UNTOUCHED	
+JournalScreen::SheetController	1	34	0	0	UNTOUCHED	
+JournalSheet::Controller	1	34	0	0	UNTOUCHED	
+LevelAPI	1	34	0	0	UNTOUCHED	
+LevelupManager	1	34	0	0	UNTOUCHED	
+LogicAPI	1	34	0	0	UNTOUCHED	
+LogicDamageStrategy	1	34	0	0	UNTOUCHED	
+MarkerObserver	1	34	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+MenuMgr::ic_InterfaceTip	1	34	0	0	UNTOUCHED	
+MenuMgr::ic_State	1	34	0	0	UNTOUCHED	
+MenuMgr::ic_Tip	1	34	0	0	UNTOUCHED	
+ModalLoop	1	34	0	0	UNTOUCHED	
+Muffle::SndServices	1	34	0	0	NAME-ONLY	crates/muffle/src/api.rs;crates/muffle/src/backend.rs;crates/muffle/src/kernel.rs
+MusicChanger	1	34	0	0	UNTOUCHED	
+NavigationSheet::Controller	1	34	0	0	UNTOUCHED	
+NewsPool	1	34	0	0	UNTOUCHED	
+NewsPool::Info	1	34	0	0	UNTOUCHED	
+NewsPool::Iterator	1	34	0	0	UNTOUCHED	
+ObjectProperty	1	34	0	0	UNTOUCHED	
+Observer<Activity *,int,void *>	1	34	0	0	UNTOUCHED	
+Observer<BaseEntity *,int,void *>	1	34	0	0	UNTOUCHED	
+Observer<Marker *,int,void *>	1	34	0	0	UNTOUCHED	
+Observer<Spawner *,int,void *>	1	34	0	0	UNTOUCHED	
+Observer<Spectator *,int,void *>	1	34	0	0	UNTOUCHED	
+Observer<int,int,void *>	1	34	0	0	UNTOUCHED	
+OptionsScreen::SaveLoad::Strategy	1	34	0	0	UNTOUCHED	
+OptionsScreenController	1	34	0	0	UNTOUCHED	
+OptionsUpdater	1	34	0	0	UNTOUCHED	
+PanicBehaviour	1	34	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+PoL::DestructAct	1	34	0	0	UNTOUCHED	
+PoL::Sizer	1	34	0	0	UNTOUCHED	
+PoL::Worker	1	34	0	0	UNTOUCHED	
+RiskArea	1	34	0	0	UNTOUCHED	
+RiskSite	1	34	0	0	UNTOUCHED	
+SEController	1	34	0	0	UNTOUCHED	
+SEMigrationMgrController	1	34	0	0	UNTOUCHED	
+SESlot::Iterator	1	34	0	0	UNTOUCHED	
+SSceneMgr	1	34	0	0	UNTOUCHED	
+Screens	1	34	0	0	UNTOUCHED	
+ShaderOutput	1	34	0	0	UNTOUCHED	
+Shell::FPSometer	1	34	0	0	UNTOUCHED	
+SlotEnv	1	34	0	0	UNTOUCHED	
+SndPlayer	1	34	0	0	UNTOUCHED	
+SoundObject	1	34	0	0	UNTOUCHED	
+SpawnObserver	1	34	0	0	UNTOUCHED	
+Spawner	1	34	0	0	UNTOUCHED	
+Spawner::Rule	1	34	0	0	UNTOUCHED	
+SpectatorObserver	1	34	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+TailParticle	1	34	0	0	UNTOUCHED	
+TextBox::Strategy	1	34	0	0	UNTOUCHED	
+ThingScriptParser::Acceptor	1	34	0	0	UNTOUCHED	
+ThrowManager	1	34	0	0	UNTOUCHED	
+TradeScreenController	1	34	0	0	UNTOUCHED	
+VFocus	1	34	0	0	UNTOUCHED	
+VideoMenuImp::Observer	1	34	0	0	UNTOUCHED	
+Widget::Iterator	1	34	0	0	UNTOUCHED	
+Widget::Player	1	34	0	0	UNTOUCHED	
+Widget::Player::Sample	1	34	0	0	UNTOUCHED	
+WidgetFactory	1	34	0	0	UNTOUCHED	
+WidgetImage	1	34	0	0	UNTOUCHED	
+WidgetView	1	34	0	0	UNTOUCHED	
+AnimaLibrary	1	33	0	0	UNTOUCHED	
+BaseEffect	1	33	0	0	UNTOUCHED	
+BaseMark	1	33	0	0	UNTOUCHED	
+BinkMgr	1	33	0	0	UNTOUCHED	
+CLConsole	1	33	0	0	UNTOUCHED	
+CLog	1	33	0	0	UNTOUCHED	
+CodeProfiler	1	33	0	0	UNTOUCHED	
+D3DTexture	1	33	0	0	UNTOUCHED	
+DDMainWnd	1	33	0	0	UNTOUCHED	
+DestructibleProperty	1	33	0	0	UNTOUCHED	
+DynObject	1	33	0	0	UNTOUCHED	
+EntityObserver	1	33	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs
+FontMgr	1	33	0	0	UNTOUCHED	
+FormattedText	1	33	0	0	UNTOUCHED	
+GameScreen::EnemyIconMgr	1	33	0	0	UNTOUCHED	
+GameScreen::HackVehicleMgr	1	33	0	0	UNTOUCHED	
+GameScreen::PersonIconMgr	1	33	0	0	UNTOUCHED	
+HexGrid	1	33	0	0	UNTOUCHED	
+Image	1	33	0	0	UNTOUCHED	
+JournalScreen::HotLineControl	1	33	0	0	UNTOUCHED	
+MenuMgr::ic_MouseCursor	1	33	0	0	UNTOUCHED	
+PoL::QuestRef	1	33	0	0	UNTOUCHED	
+RuntimeDialog	1	33	0	0	UNTOUCHED	
+SESlot	1	33	0	0	UNTOUCHED	
+SimpleTexturedObject	1	33	0	0	NAME-ONLY	crates/kdgame/src/level/skybox.rs
+SlotsEngine	1	33	0	0	UNTOUCHED	
+SurfaceMgr	1	33	0	0	UNTOUCHED	
+ThemesManager	1	33	0	0	UNTOUCHED	
+ThingInfo	1	33	0	0	UNTOUCHED	
+TxtFile	1	33	0	0	UNTOUCHED	
+VFile	1	33	0	0	UNTOUCHED	
+VShader	1	33	0	0	UNTOUCHED	
+VirtualTexture	1	33	0	0	UNTOUCHED	
+Widget	1	33	0	0	UNTOUCHED	
+WidgetSoundMgr	1	33	0	0	UNTOUCHED	
+PoL::GiveExpAct	1	32	0	0	UNTOUCHED	
+PoL::EnableLevelAct	1	31	0	0	UNTOUCHED	
+PoL::GiveMoneyAct	1	30	0	0	UNTOUCHED	
+Relation	1	30	0	0	UNTOUCHED	
+PoL::PhaseAct	1	25	0	0	NAME-ONLY	crates/kdgame/src/core/cli.rs
+EntityDamagerImpDetails::GroundHumanDriver	2	13	0	0	UNTOUCHED	
+ArmorThing	1	6	0	0	UNTOUCHED	
+CameraThing	1	6	0	0	UNTOUCHED	
+GraphThing	1	6	0	0	UNTOUCHED	
+GrenadeThing	1	6	0	0	UNTOUCHED	
+ImplantThing	1	6	0	0	UNTOUCHED	
+KeyThing	1	6	0	0	UNTOUCHED	
+ScannerThing	1	6	0	0	UNTOUCHED	
+ShieldThing	1	6	0	0	UNTOUCHED	
+StrategyDetail::TraderSoundStrategy	1	6	0	0	UNTOUCHED	
+GameFormDetail::NullCursorMgr	1	5	0	0	UNTOUCHED	
+ANTLRAbstractToken	0	0	0	0	UNTOUCHED	
+BadItemSetError	0	0	0	0	UNTOUCHED	
+BaseStrategy	0	0	0	0	UNTOUCHED	
+BaseThing	0	0	0	0	UNTOUCHED	
+CasusImprovisus	0	0	0	0	NAME-ONLY	crates/kdgame/src/level/shadow_pass.rs;crates/kdgame/src/logic/death.rs;crates/kdgame/src/logic/loadout.rs;crates/kdgame/src/logic/panic.rs;crates/kdgame/src/logic/people.rs
+CursorManager	0	0	0	0	NAME-ONLY	crates/kdgame/examples/walk.rs;crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/cursor_manager.rs;crates/kdgame/tests/logic_movement.rs
+DirectoryScanner	0	0	0	0	UNTOUCHED	
+EntityVisitor	0	0	0	0	UNTOUCHED	
+HexComparator	0	0	0	0	NAME-ONLY	crates/kdgame/src/level/scene.rs;crates/kdgame/src/logic/ai_turn.rs
+ItemSetError	0	0	0	0	UNTOUCHED	
+MlRefCounted	0	0	0	0	UNTOUCHED	
+NoItemSetError	0	0	0	0	UNTOUCHED	
+PoL::Persistent	0	0	0	0	UNTOUCHED	
+RelationsObserver	0	0	0	0	UNTOUCHED	
+SavSlotBase	0	0	0	0	UNTOUCHED	
+SlotStrategy	0	0	0	0	UNTOUCHED	
+SpawnError	0	0	0	0	NAME-ONLY	crates/kdgame/src/logic/spawn.rs
+ThingFactory	0	0	0	0	NAME-ONLY	crates/kdgame/src/logic/items.rs
+mll::debug::exception	0	0	0	0	UNTOUCHED	
+mll::debug::exception_template<mll::utils::var_not_found_tag,mll::debug::exception>	0	0	0	0	UNTOUCHED	
+mll::utils::table_read_error	0	0	0	0	UNTOUCHED	
+mll::utils::wrong_format	0	0	0	0	UNTOUCHED	

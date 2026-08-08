@@ -141,6 +141,8 @@ pub struct WeaponInfo {
     pub basic_damage_type: DamageType,
     pub additional_damage_type: DamageType,
     pub range: i32,
+    /// **The magazine's capacity in rounds**, despite the column's name — see
+    /// [`WeaponInfo::magazine_capacity`], which is the accessor every consumer should use.
     pub basic_quality: i32,
     /// `basic_accuracy` as written: `70%` reads as `70`. Left as the authored percentage rather
     /// than divided, because nothing here knows yet how combat consumes it.
@@ -171,10 +173,75 @@ pub struct AmmoInfo {
     /// Distance past which damage starts dropping, and by how much.
     pub falloff_level: i32,
     pub damage_falloff: i32,
+    /// **The largest count one stack of this cartridge may hold** — see [`AmmoInfo::stack_cap`].
     pub basic_quality: i32,
     pub damage_radius: f32,
     pub trace_effect: String,
     pub hit_effect: String,
+}
+
+impl WeaponInfo {
+    /// `sub_537F70` — how many rounds this weapon's magazine holds. The reload
+    /// ([`super::carried::reload`]) fills up to exactly this, and its enable predicate
+    /// (`sub_566AD0`) refuses once the magazine has reached it.
+    ///
+    /// # Why a column called `basic_quality` is a capacity
+    ///
+    /// The column name is a red herring and `weapons.txt` has no column that reads as a magazine
+    /// size at all, so this was measured rather than guessed. Three independent readings, all of
+    /// them of bytes:
+    ///
+    /// * **The getter.** `0x00537F70: mov eax,[ecx+0x80]; ret` — a plain `int` at `WeaponInfo+0x80`.
+    /// * **The parser.** `sub_5401D0` reads each column through a pair of index globals resolved by
+    ///   `sub_542F90`. `basic_quality`'s pair is `dword_7042D4`/`dword_7042D8`
+    ///   (`00542F90_sub_542F90.c:445`/`:450`), and the store that consumes it is
+    ///   `0x005407B7 mov eax,[0x7042D4]` … `0x005407EE lea eax,[ebx+0x80]` /
+    ///   `0x005407FB call [0x68195C]` (`operator>>(int&)`). Hex-Rays drops that destination operand,
+    ///   as it does for six of the column's neighbours — the seventh time this binary's pseudocode
+    ///   has lost information this port needed. The same read, on the same function, lands
+    ///   `qty_in_aim_shot` at `+0x7C` and `mp_to_shot` at `+0x90`, which are exactly the two offsets
+    ///   [`super::shot::rounds_per_pull`] and [`super::shot::mp_cost`] had already established from
+    ///   the tooltip — so the method is cross-checked twice before it is used here.
+    /// * **The label the game shows the player.** The tooltip `sub_53AFE0` prints this field under
+    ///   the string key `tp_bquality`, and `Scripts/Logic/str_res.txt` spells that key out:
+    ///   `tp_bquality<TAB>Количество в обойме:` — literally "amount in the clip".
+    ///
+    /// A fourth, from the consumer side: `sub_53BCF0` (attach a magazine to a weapon) clamps a
+    /// magazine whose count exceeds `*(weaponInfo + 128)` down to it, `128 == 0x80`.
+    ///
+    /// **Доказано данными**: the shipped column reads as capacities and nothing else would —
+    /// `energic`/`mark4` (rocket launchers) `1`, `bumblebee` `3`, `du` `5`, `mark8` (the autocannon)
+    /// `100` — and for every caliber it stays at or below that caliber's own
+    /// [`AmmoInfo::stack_cap`], which a "quality" score would have no reason to do.
+    #[must_use]
+    pub const fn magazine_capacity(&self) -> i32 {
+        self.basic_quality
+    }
+}
+
+impl AmmoInfo {
+    /// The ceiling `sub_544DC0` clamps any write of a stack's count to — `AmmoInfo+0x78`, the same
+    /// `basic_quality` column, read out of `ammunition.txt` this time.
+    ///
+    /// `sub_544DC0(item, n)` is the original's only count SETTER for an ammunition item
+    /// (`sub_51FA60`, the shooting side's, is a different one with a floor at zero):
+    /// `v7 = *(*(this+4) + 120); if (v7 >= n) use n else use v7; *(this+6) = that` — i.e.
+    /// `count = min(n, info[+0x78])`, `120 == 0x78`. The offset is pinned by the ammunition parser
+    /// the same way [`WeaponInfo::magazine_capacity`]'s is: `basic_quality`'s index pair is
+    /// `dword_7041EC` (`00540CE0_sub_540CE0.c:292`/`:297`) and the store that consumes it is
+    /// `0x0053E1A5 mov eax,[0x7041EC]` … `0x0053E1DC lea eax,[esi+0x78]`. The column just before it,
+    /// `caliber` (`dword_7041B4`), lands at `+0x80` — which is exactly where `sub_537850` reads the
+    /// float a cartridge is matched to a weapon by, so the mapping is cross-checked here too.
+    ///
+    /// **Доказано данными: on the shipped tables this clamp never binds.** For every caliber the
+    /// cartridges' `basic_quality` is greater than or equal to the largest magazine of that caliber
+    /// (`0.4`: ammo 30 vs. weapons 5…15; `1.1`: 100 vs. 20…100; `2.0`: 128 vs. 36…64; `3.1`: 1 vs.
+    /// 1 …). It is reproduced anyway because it is proved, it is cheap, and a data overlay that
+    /// lowered one row would otherwise diverge silently.
+    #[must_use]
+    pub const fn stack_cap(&self) -> i32 {
+        self.basic_quality
+    }
 }
 
 /// A row of `armors.txt`.
@@ -243,6 +310,36 @@ pub struct GrenadeInfo {
     pub hold_model: String,
     pub trace_effect: String,
     pub hit_effect: String,
+}
+
+/// M11-fix: the `hit_effect` particle name a landed shot plays -- the CARTRIDGE's own when the gun
+/// fires one, the gun's own otherwise.
+///
+/// **Which of the two is authored where is proved by data, not chosen here.** Reading the shipped
+/// headers (`head -1 Scripts/Logic/*.txt`):
+/// * `weapons.txt` has NO `hit_effect` column at all -- its only effect column is
+///   `flash_effect_name`, the muzzle flash. So [`WeaponInfo`] has no such field and a person's shot
+///   can only take the name off its cartridge.
+/// * `ammunition.txt` has one, and all 51 rows fill it (`hit_small_sparks`, `hit_tiny_explosion`,
+///   ... -- counted over the shipped table, zero empty cells). So a shot WITH a cartridge always
+///   answers from the cartridge, and the `gun_hit_effect` fallback never fires for a person.
+/// * `tech.txt` has one too, and it is the vehicle-gun path: 12 of its 59 rows fill it, the other
+///   47 (the unarmed vehicles) leave it empty. A vehicle fires no cartridge
+///   (`GameScene::body_weapon` hands `None`), which is exactly when the fallback is taken.
+///
+/// So the two sources are disjoint on the shipped corpus and the rule cannot be observed to be
+/// ambiguous; it is written as a fallback rather than a `match` on "is this a vehicle" so that a
+/// modded `ammunition.txt` row with an empty cell degrades to the gun instead of to nothing.
+///
+/// ⚠️ This only makes the value ARRIVE at the point of impact. Playing the particle is a separate
+/// task: the original attaches it to one of four body-point slots (`RealEntity` slot 24,
+/// `sub_449A90`), and nothing here does that yet.
+#[must_use]
+pub fn hit_effect_at_impact<'a>(gun_hit_effect: &'a str, ammo: Option<&'a AmmoInfo>) -> &'a str {
+    match ammo {
+        Some(ammo) if !ammo.hit_effect.is_empty() => ammo.hit_effect.as_str(),
+        _ => gun_hit_effect,
+    }
 }
 
 /// Which table a name resolves to.
@@ -587,6 +684,121 @@ weapons/du\t4\t3\t\"0.257;0.013;0.083;\"\t\"0.108;0.022;0.081\"\t-\t0\t13",
         assert_eq!(weapon.shell, Some([0.108, 0.022, 0.081]));
         // `-` reads as absent, not as the literal text.
         assert_eq!(weapon.common.description, "");
+    }
+
+    /// M11-fix, audit `docs/audit/m4-characters.md` F6. Two things at once, both off the SHIPPED
+    /// `standart_shell` row copied verbatim (header and record) out of `ammunition.txt`:
+    ///
+    /// 1. `read_ammo` keeps `hit_effect` -- the parser is where the value enters the port at all;
+    /// 2. [`hit_effect_at_impact`] prefers the cartridge over the gun, and falls back to the gun
+    ///    only when there is no cartridge (a vehicle) or the cartridge's own cell is blank (no
+    ///    shipped row is, but a modded one could be).
+    ///
+    /// The gun string is deliberately DIFFERENT from the cartridge's, so an implementation that
+    /// returned the wrong one of the two cannot pass by accident.
+    #[test]
+    fn a_landed_shot_takes_its_hit_effect_from_the_cartridge_and_falls_back_to_the_gun() {
+        let table = row_of(
+            "sys_name\tname\tinitials\tcaliber\tshells_effect\tbasic_damage\tadditional_damage\t\
+basic_damage_type\tadditional_damage_type\trange\tfalloff_level\tdamage_falloff\tbasic_quality\t\
+damage_radius\tfile_name\tshot_name\ttrace_effect\thit_effect\tbasic_cost\titem_model\t\
+item_shader\titem_width\titem_height\tdescription",
+            "standart_shell\t----------------\t-\t0.4\tshell_0_4\t5\t0\tstrike\tnone\t14\t7\t0\t\
+30\t0.1\t\t\ttrace_small_line_orange\thit_small_sparks\t25\tshells_new/standart_shell\t\
+ammunition/standart_shell\t2\t2\t-",
+        );
+        let ammo = read_ammo(&table.row(0).expect("row")).expect("ammo");
+        assert_eq!(ammo.hit_effect, "hit_small_sparks");
+
+        // A vehicle gun's own cell, off `tech.txt`'s `cyber_spider_small` row.
+        let gun = "hit_shock_explosion";
+        assert_eq!(
+            hit_effect_at_impact(gun, Some(&ammo)),
+            "hit_small_sparks",
+            "a cartridge in the gun answers, not the gun"
+        );
+        assert_eq!(
+            hit_effect_at_impact(gun, None),
+            "hit_shock_explosion",
+            "no cartridge -- the vehicle-gun path"
+        );
+        let mut blank = ammo.clone();
+        blank.hit_effect = String::new();
+        assert_eq!(
+            hit_effect_at_impact(gun, Some(&blank)),
+            "hit_shock_explosion",
+            "a blank cartridge cell degrades to the gun, not to nothing"
+        );
+        assert_eq!(
+            hit_effect_at_impact("", Some(&blank)),
+            "",
+            "neither side authored one: the answer is empty, and the caller shows no particle"
+        );
+    }
+
+    /// The magazine capacity, off SHIPPED rows copied verbatim (header and record) out of
+    /// `weapons.txt` and `ammunition.txt` — `du` and `standart_shell`, the two the tests above
+    /// already use, so the fixtures cannot drift from the real columns.
+    ///
+    /// The expected numbers come from an independent source: the tables themselves, cross-read
+    /// against the tooltip label `tp_bquality` = «Количество в обойме» in `str_res.txt`. `du` holds
+    /// 5 rounds of a cartridge that stacks 30 to the box — the two are DIFFERENT numbers on purpose,
+    /// so an implementation that read the capacity off the cartridge (or the stack cap off the gun)
+    /// cannot pass.
+    #[test]
+    fn the_magazine_capacity_is_the_weapons_basic_quality_and_the_stack_cap_the_cartridges() {
+        let weapons = row_of(
+            "sys_name\tname\tinitials\tbasic_cost\thold_type\tstrength\twisdom\tcaliber\tweight\t\
+qty_in_aim_shot\tqty_in_auto_shot\tmp_to_shot\tmp2reload\tbasic_damage\tadditional_damage\t\
+basic_damage_type\tadditional_damage_type\trange\tbasic_quality\tbasic_accuracy\tshot_sound\t\
+autoshot_sound\tammo_load_sound\thold_model\tflash_effect_name\titem_model\titem_shader\t\
+item_width\titem_height\tbarrel\tshell\tdescription\tmin_rank\tmax_scatter",
+            "du\tDu\t-\t450\tpistol\t1\t7\t0.4\t0.5\t1\t1\t10\t1\t0\t6\tnone\tshock\t\
+0\t5\t60%\tweapons/Du_s\tweapons/Du_s\tweapons/Du_r\tdu\tflash_small_flame\tweapons/du\t\
+weapons/du\t4\t3\t\"0.257;0.013;0.083;\"\t\"0.108;0.022;0.081\"\t-\t0\t13",
+        );
+        let du = read_weapon(&weapons.row(0).expect("row")).expect("weapon");
+        assert_eq!(du.magazine_capacity(), 5);
+        assert_eq!(
+            du.basic_quality, 5,
+            "the accessor reads that column and no other"
+        );
+        // The neighbouring integer columns of the same row, so a reader that picked up the wrong
+        // one of them is caught by value rather than by luck.
+        assert_ne!(
+            du.magazine_capacity(),
+            du.mp_to_reload,
+            "mp2reload is 1, not 5"
+        );
+        assert_ne!(du.magazine_capacity(), du.mp_to_shot, "mp_to_shot is 10");
+        assert_ne!(
+            du.magazine_capacity(),
+            du.qty_in_aim_shot,
+            "one round a pull"
+        );
+        assert_eq!(
+            (du.mp_to_reload, du.mp_to_shot, du.qty_in_aim_shot),
+            (1, 10, 1)
+        );
+
+        let ammunition = row_of(
+            "sys_name\tname\tinitials\tcaliber\tshells_effect\tbasic_damage\tadditional_damage\t\
+basic_damage_type\tadditional_damage_type\trange\tfalloff_level\tdamage_falloff\tbasic_quality\t\
+damage_radius\tfile_name\tshot_name\ttrace_effect\thit_effect\tbasic_cost\titem_model\t\
+item_shader\titem_width\titem_height\tdescription",
+            "standart_shell\t----------------\t-\t0.4\tshell_0_4\t5\t0\tstrike\tnone\t14\t7\t0\t\
+30\t0.1\t\t\ttrace_small_line_orange\thit_small_sparks\t25\tshells_new/standart_shell\t\
+ammunition/standart_shell\t2\t2\t-",
+        );
+        let shell = read_ammo(&ammunition.row(0).expect("row")).expect("ammo");
+        assert_eq!(shell.stack_cap(), 30);
+        assert_eq!(shell.basic_quality, 30);
+        // The pairing the reload depends on: a box holds six magazines' worth, and the cartridge's
+        // own ceiling is never the binding one.
+        assert!(shell.stack_cap() > du.magazine_capacity());
+        // Both rows carry the caliber the compatibility test matches on, and they agree.
+        assert_eq!(du.caliber, 0.4);
+        assert_eq!(shell.caliber, 0.4);
     }
 
     #[test]

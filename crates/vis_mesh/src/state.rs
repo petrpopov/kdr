@@ -173,8 +173,9 @@ impl MeshState {
     /// `initMatrices`/`initMatrix` (RECON §5c): recompose every bone's world matrix. A node's world =
     /// `get_transformation_pure(node) * parentWorld` (row-vector); roots use `self.world` as parent.
     /// Nodes are processed parent-before-child (the mesh usually lists parents first; a defensive
-    /// pass handles any order). **Task 8 uses a stub `get_transformation_pure` (identity-compose of the
-    /// local transform); Task 9 replaces it with the recon-pinned formula.**
+    /// pass handles any order). `get_transformation_pure` composes the recon-pinned formula (see its
+    /// own doc below) — `pre_rotate · R(rotation) · pre_translate · T(translation) · post_transform` —
+    /// confirmed against the live diff-oracle (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`, 104/104).
     pub(crate) fn init_matrices(&mut self) {
         let n = self.nodes.len();
         let mut done = vec![false; n];

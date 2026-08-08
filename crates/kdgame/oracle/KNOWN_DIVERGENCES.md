@@ -1070,14 +1070,21 @@ Turns a parsed `Scripts/Spawn/<level>.txt` into concrete placed characters again
 logic, no rendering; see `logic/spawn_runtime.rs`'s own module doc for the full picture. The
 divergences worth recording separately here:
 
-- **The original's zone-to-hex slot-choice algorithm is not recovered.** The task brief itself
-  flags this as UNRESOLVED (a vtable call with no RTTI name in `sub_54C000`), and recon time was
-  not spent chasing it further. This port instead takes `Grid::regions()`'s hex list for a zone IN
-  GRID ORDER and hands out the first hex not yet used by any earlier body placed in the SAME
-  `populate()` call — a plausible, deterministic stand-in, not a measured fact. A real level's
-  spawn table can therefore observably disagree with this port on WHICH of several candidate
-  bodies gets a single contested hex (see the next item), even though both would agree on HOW MANY
-  bodies a zone can hold.
+- ~~**The original's zone-to-hex slot-choice algorithm is not recovered.**~~ **SUPERSEDED, see
+  `## M7.10` below.** The task brief itself flags this as UNRESOLVED (a vtable call with no RTTI
+  name in `sub_54C000`), and recon time was not spent chasing it further. This port instead takes
+  `Grid::regions()`'s hex list for a zone IN GRID ORDER and hands out the first hex not yet used by
+  any earlier body placed in the SAME `populate()` call — a plausible, deterministic stand-in, not
+  a measured fact. A real level's spawn table can therefore observably disagree with this port on
+  WHICH of several candidate bodies gets a single contested hex (see the next item), even though
+  both would agree on HOW MANY bodies a zone can hold. **Correction (`## M7.10`, "Recovered and
+  implemented"):** the algorithm IS recovered — the spawn seat search is a **draw with `n` retries
+  then a linear scan** (`sub_515B80`), not a grid-order first-free-hex scan. `logic::spawn_runtime
+  ::draw_free_hex` implements the recovered algorithm and is wired into the live `populate_into`
+  path (confirmed, not just exercised by tests). The paragraph above is kept rather than deleted —
+  it is the reasoning a future session should not redo — struck only where it claims the algorithm
+  is unrecovered. Left as found by the 2026-08-08 audit (`docs/audit/m4-characters.md` F9); not
+  touched by the 2026-08-08 M6 wave.
 - **The Lehmer/Park–Miller generator is a single stream, not the original's likely two independent
   ones.** `sub_510C20`'s real-valued and integer-valued forms read two different globals
   (`dword_702B50` / `dword_702B40`) in the decompile, suggesting two separately-seeded generator
@@ -1089,7 +1096,8 @@ divergences worth recording separately here:
   two streams. The generator's exact seed source at level load (`sub_510BE0`'s caller chain) is
   also unread — `Lehmer::new` takes an explicit seed for this reason, and nothing in this port
   invents a "the game always starts from seed X" claim it cannot back up.
-- **The 7-column equipment mapping is inferred by meaning, not measured.** The original's 7
+- ~~**The 7-column equipment mapping is inferred by meaning, not measured.**~~ **SUPERSEDED, see
+  `logic/death.rs`'s module doc (`§ Which group is which pocket`).** The original's 7
   equipment columns (`implants, grenades, weapons, knee_left, knee_right, armour, ammunition`) and
   `SpawnEntry`'s 7 item fields (`hands, implants, backpack, body, head, knee_left, knee_right`)
   agree on 5 by obvious meaning (`implants↔implants`, `weapons↔hands`, `armour↔body`,
@@ -1098,7 +1106,16 @@ divergences worth recording separately here:
   `backpack`/`head` have **no counterpart among the original's 7** (a headwear slot the original's
   list has no room for; `backpack` likewise). `spawn_runtime::ITEM_SLOTS` resolves all 7 of THIS
   crate's fields regardless, in the shipped column order — there is nothing else to do with a
-  `grenades`/`ammunition` distinction this reader never parsed a column for.
+  `grenades`/`ammunition` distinction this reader never parsed a column for. **Correction
+  (`logic/death.rs`, "Which group is which pocket — proved, and it corrects an earlier note"):**
+  the "7 equipment columns" vocabulary above (`grenades`/`weapons`/`armour`/`ammunition`) is not in
+  the binary at all. Disassembled `mov dword ptr [ebp-N], imm` stores at `0x54C916..0x54C978` give
+  the real, complete 7-in-7 map: `head→1 slot, body→2, hands→3, knee_left→4..8, knee_right→8..12,
+  implants→12..22, backpack→22..` (against the spawn table's real column names, read from the
+  descriptor array at VA `0x704B88`: `hands backpack body implants head knee_left knee_right`).
+  `logic::death::GROUPS` and `spawn_runtime::ITEM_SLOTS` already implement this correct map — only
+  the paragraph above (describing an inferred-by-meaning 5-of-7 guess) is stale. Left as found by
+  the 2026-08-08 audit (`docs/audit/m4-characters.md` F9); not touched by the 2026-08-08 M6 wave.
 - **Per-body RNG draw ORDER (direction, then the 7 item slots in table-column order) is this
   port's own choice, not recovered from the original.** `sub_54C000`'s factory-order list in the
   task brief does not place the 7 equipment columns relative to `direction`; this port resolves
@@ -2748,6 +2765,445 @@ stance-dependent `can_run` verdict**.
   whose `.SKEL` fails to resolve.** The fix is about the gate measuring the predicate the game runs,
   not about a number that was wrong.
 
+## M6 — combat: fire, damage, grenades, blast, death, treatment (`logic::{attack,accuracy,damage,
+hit_zone,shot,blast,explosion,grenade,death,health,treatment,implants,carried}`)
+
+Added 2026-08-08, reconciling `docs/audit/m6-combat.md` into the registry. M6 is roughly the size
+of M4/M5/M7, each of which has its own section above, and 8 of the oracle's 12 gold tables
+(`oracle/gold/*.tsv`) are combat arithmetic — this was a real process gap, not a sign M6 was
+divergence-free. This section is a reconciliation of that audit's findings, not a fresh recon pass
+of its own; confidence tags (`proved-by-disasm`/`proved-by-data`/`hypothesis`/`note`) are carried
+through from it unchanged. **Two of the findings below (F1, F6) are being actively wired by a
+concurrent session as of 2026-08-08** — marked inline; treat them as "documented as of the audit",
+not "closed by this edit".
+
+### Verified against the original — no divergence
+
+1. **The three damage slots and their asymmetry** (`damage::apply_block`, `sub_5844B0`). Slot 1
+   (the round's base damage) bypasses `sub_5844B0`/resist entirely and is assigned straight into
+   the running total; slots 2 and 3 route through `sub_5844B0`, get resisted, and only their
+   PHYSICAL types add to the total (`contributes_to_total`). The zero/type skip check
+   (`is_skipped()`) runs AFTER armour/range scaling for all three slots unconditionally — matches
+   the task brief's own wording and `HANDOFF.md:455-469`.
+2. **No resist clamp.** `damage::resisted()` clamps neither above `1.0` nor below `0.0`; the
+   `motty` scenario (`electric_res=100` base plus an implant bonus that pushes it past 100 →
+   multiplier `-0.90`, damage becomes healing) is a dedicated test in both `damage.rs` and
+   `implants.rs`. The formula itself is correct — do not confuse with F1 below, where the bug is
+   that an implant bonus never actually reaches this formula in a live game.
+3. **The body tear-apart threshold and hit-reaction codes.** `explosion_damage_base` is the
+   tear-apart threshold (not the blast's own damage), `explosion_damage_factor == 0` (no data
+   column for it, a zeroed `.bss`), rule `total >= 70`; `hit_reaction` is `>40` → heavy, `<=40` →
+   light; shock/electric/flame never contribute to `total` (`contributes_to_total` is exhaustively
+   tested). Oracle-verified: `oracle/gold/damage_tears_body_apart.tsv`.
+4. **The shot accuracy formula.** The weapon-weight term sits INSIDE the subtraction bracket (the
+   data file's own comment claims otherwise), the two-threshold spread cone with its range
+   substitution and linear blend toward 100, and the final `clamp(0,100)` before truncation are all
+   three oracle-verified (`oracle/gold/shot_accuracy.tsv`, 6918 rows; `shot_cone_gate.tsv`).
+   `unit_inv.txt`'s comment is deliberately NOT trusted; the disagreement between comment and code
+   is itself a test (`the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter`).
+5. **Hit-zone thresholds.** `0.1/0.3/0.6`, non-strict boundaries resolving in favour of the lower
+   code, code order `1,3,4,2` (not ascending) — reproduced exactly, including the non-obvious
+   non-strictness (`hit_zone.rs`).
+6. **Grenades: both formulas, and both data comments that lie about them (differently).**
+   `scatter_radius`'s data comment is literally true; `throw_accuracy_percent`'s data comment is
+   false (claims division by distance; the code divides by scatter radius instead) — both variants
+   are tested as deliberately DISAGREEING (`the_accuracy_comment_disagrees_with_the_code`).
+   Oracle-verified: `oracle/gold/grenade_scatter_radius.tsv`, `grenade_throw_accuracy.tsv`.
+7. **Explosion: two DIFFERENT falloffs, object vs body.** A `1.0` m plateau for objects vs
+   `radius/3` for bodies; both use a CUBE (not a square) falloff, but the body case measures from
+   the edge of its own plateau, not from the centre; distance is measured to the target's AABB, not
+   to its centre. Oracle-verified: `explosion_distance.tsv`, `explosion_falloff.tsv`,
+   `explosion_body_falloff.tsv` (the third specifically guards "not a square").
+8. **Death: the seven-group inventory split parses correctly.** Boundaries from `0x690014`,
+   verified against the disassembled `mov dword ptr [ebp-N], imm` stores at `0x54C916..0x54C978`
+   (see the M4 section's two now-SUPERSEDED entries above — this same finding is what corrected a
+   previous project error naming `grenades`/`weapons`/`armour`/`ammunition` columns that do not
+   exist); implants-before-drop ordering tested independently; slot 0 unreachable.
+9. **Dropped-item scatter.** Constants `0.45`/`0.5` bit-matched; the four-draw order (mag-x, mag-y,
+   sign-x, sign-y) and the non-strict `<` threshold (not `<=`) are tested.
+10. **`mp_cost` of the three fire modes.** `mp_to_shot` is the AIMED-mode cost; the other two
+    divide by compiled-in (not data-driven) divisors `2.5`/`1.5`; the port correctly distinguishes
+    "no burst mode" (`qty_in_auto_shot <= 1`) from "has one". The formulas are correct — do not
+    confuse with F4 below, where the bug is that no mode but Aimed is ever SELECTED at runtime.
+11. **The shot trace mask vs the cursor-pick mask.** `128` vs `103`, all four unpacked bits
+    inverted correctly, the third independent channel (`level_query_flags`) reproduced with one
+    condition honestly flagged as unrecognised.
+12. **`Health::apply_delta` and `StatPenalties`'s own arithmetic are correct in isolation.** Health
+    clamps to `[0, max]`, a `delta == 0` is a true no-op before the pool is even read, death is
+    strictly `current == 0` (not `<= 0`); `StatPenalties` divides by 5 with an integer floor and a
+    minimum step of `1`, and resets fully at full health, tested before the delta is read.
+    Disassembler-level evidence, not oracle-verified. Correct arithmetic does not mean the mechanic
+    runs anywhere — see F3 below.
+13. **`HumanDeathStrategy` is the only death strategy the cited roadmap gate requires.** The other
+    three (`Vehicle`/`FeralCar`/`TraderDeathStrategy`, all `UNTOUCHED` in `classes.tsv`) are outside
+    the quoted M6 scope; their absence is not a defect against that gate.
+
+### Written and oracle-verified, but not reachable in the live game — F1–F7
+
+- **F1. ✅ ЗАКРЫТО волной 1, 2026-08-08.** Импланты доведены до боевого резиста:
+  `scene.rs` снимает инвентарь один раз и складывает базу `people.txt` с
+  `implants::Bonuses::from_worn(...).resistances(...)` по группам `Group::Body` + `Group::Implants`.
+  Клампа по-прежнему нет — это поведение оригинала, а не недосмотр. Закреплено двумя тестами на
+  живых данных: `oilrill` на карте `science` даёт shock 70 / flame 145 / electric 50 (числа сняты
+  руками с `people.txt` + `equipment.txt`), а `police` с четырьмя имплантами `always`, ни один из
+  которых не резистный, остаётся на 0/0/0 — то есть тест ловит и «бонус не пришёл», и «пришёл
+  лишний».
+  ⚠️ **Решение порта, факта нет:** какие карманы дают бонус. Писатель поля бонуса в оригинале не
+  найден; порт читает `Group::Implants` (колонка `implants` спавн-таблиц) и `Group::Body` (набор из
+  `item_sets.txt` может содержать вложенный `implant(...)`); голова, колени и рюкзак не читаются.
+  ⚠️ Резист техники и торговцев оставлен нулевым: колонок `*_res` в `tech.txt` нет (замерено).
+  Исходная формулировка находки — ниже, сохранена намеренно.
+  <s>**Implants never reach combat resist, so the formula they exist for never fires — `MISSING`,
+  severity `high`.**</s>
+  `Bonuses::resistances()` (`implants.rs:119-136`) correctly sums the `people.txt` base with the
+  equipment bonus, but it is called only from the module's own unit tests. The only runtime
+  construction of `damage::Resistances` for a live body (`scene.rs:6224-6235`) uses `people.txt`'s
+  base alone — no equipment bonus is added. Consequence: the entire scenario the module was built
+  for (base+bonus exceeding 100 → negative multiplier → damage heals) cannot happen in the actual
+  game, only in isolated unit tests. Confidence: `proved-by-disasm` (the formula and vocabulary),
+  `proved-by-data` (the missing wiring — empty grep). Fix: replace the literal
+  `damage::Resistances { .. }` at `scene.rs:6224` with `implants::Bonuses::from_worn(worn_items)
+  .resistances(...)`; `worn_items` is already read for armour two lines above (`scene.rs:4159-4162`).
+  Cost S.
+- **F2. ✅ ЗАКРЫТО волной 3, 2026-08-08.** Гранаты и площадной взрыв доведены до игрового цикла:
+  `GameScene::throw_between` (клавиша `V` — бросок в точку под курсором; ИИ приходит туда же через
+  `GameScene::fire_between`). `explosion`, `grenade`, `blast` сняты из `UNWIRED_WAIVERS.md`, файл
+  отсрочек теперь пуст.
+  **Что при этом РАЗВЕДАНО заново, а не выдумано** (три находки, каждая с адресом):
+  * **Броска «попал / не попал» у гранаты НЕТ.** Порт до этого катал `attack::hits` против
+    процента и помечал это INFERENCE. Оригинал делает другое: `sub_527310 * 0.01f`
+    (`0x5B7114 mulss xmm0,[0x6822ec]` — та же константа, что у выстрела) кладётся в
+    `ThrowActivity+0x24` (`sub_5AE600` → `sub_5BC4A0`), а `ThrowActivity` слот `0xD`
+    (`sub_5BC750`, `0x5BC872`: `movss xmm0,[0x68210c]; subss xmm0,[edi+0x24]; mulss xmm1,xmm0`)
+    УМЕНЬШАЕТ на `1 − p` радиус разлёта. Точность сжимает круг, а не решает исход. Оба места,
+    строящие активность (`sub_5B6E20` — ИИ, `sub_567EE0` — игрок), делают это одинаково.
+  * **Направление разлёта НАЙДЕНО** — `sub_5BC640` (`0x5BC640..0x5BC747`, дизассемблировано):
+    `offset = (1,0,0)·radius` (`[0x708B88]`), `offset *= rand()`, `angle = rand()·2π`
+    (`[0x684A04] = 0x40C90FDB`), кватернион `(cos a, (0,0,1)·sin a)` (`sub_4B0950`, ось
+    `[0x708B94]`), поворот `sub_4B07C0`, `landing = aim + offset`. **ДВА броска ГПСЧ, сначала
+    модуль, потом угол**; распределение равномерно по РАДИУСУ (плотнее к центру), а поворот идёт на
+    `2·angle`, потому что угол подан туда, где ждут ПОЛОВИННЫЙ. Порт воспроизводит и то и другое.
+  * **Радиус взрыва — это колонка `range` из `grenades.txt`**, а не «UNRESOLVED», как было записано
+    в `grenade.rs`. Три независимых чтения: загрузчик (`sub_541E70` вяжет `range` к
+    `dword_704184`, `sub_53FA70` в `0x5400E1..0x54011F` кладёт её `operator>>(float&)` в `+0x80`),
+    потребитель (`sub_537850` = `fld [ecx+0x80]`, результат уходит в `sub_5BE550` и ложится в
+    `movss [esi+0x18]` — то самое слово, с которым сравнивает `reaches` на `0x430E90`) и тултип
+    (`sub_539BE0` печатает `+128` под меткой `tp_dmg_radius`). Шипнутые значения `4..7`.
+  * **Пары урона переставляются по дороге, и это делает сам оригинал.** В записи предмета лежит
+    `(amount, type)` (`+0x64/+0x68`, `+0x6C/+0x70`), `sub_5BE9C0` копирует их в блок как есть, а
+    `sub_521550` меняет местами: `this[8] = (float)*(int*)(a2+7)` (величина) и
+    `this[7] = sub_523950(a2[8])` (вид). `explosion::Blast::from_grenade` — вся эта цепочка разом.
+  ⚠️ **Решения порта, факта нет:**
+  * **клавиша `V` — добавка порта.** У оригинала бросок начинается с кнопки нижней панели, которая
+    переводит курсор в режим прицеливания `GrenadeThrowManager`; интерфейса и такого курс-менеджера
+    в порте нет. То же основание, что у `KeyB`/`KeyC`/`KeyM`/`KeyH`.
+  * **MP за бросок НЕ списывается.** Колонка `grenades.txt::mp_to_activate` заполнена у всех девяти
+    строк (15…33) и загрузчик кладёт её в `+0x74`, но единственный аксессор этого поля
+    (`sub_537FB0`) все семь его вызывающих читают как ДАЛЬНОСТЬ (`sub_5B3880` складывает её с
+    дальностью магазина для оружия и подменяет на `sub_527CC0` для гранаты) — то есть это поле
+    другой таблицы по тому же смещению. Код, дебетующий бросок, разведкой не найден. Ровно то же
+    основание, по которому бесплатен медкомплект (F3).
+  * **Полёта, отскока и цепной детонации нет.** `sub_40DA40` строит настоящую параболу с
+    `grenade_max_bounce` отскоками и трассирует её; порт взрывает прямо в точке приземления. Значит
+    граната, брошенная в стену, взорвётся за стеной, а пять входов взрыва, которые `sub_5BE6C0`
+    выбирает по исходу трассировки (ничего / геометрия / сущность / именованный объект / спрайты),
+    схлопываются в один.
+  * **Декорации взрывом не ломаются.** `explosion::Blast::breaks_body` — ОБЪЕКТНАЯ кривая, а реестра
+    разрушаемых объектов у порта нет; поэтому `explosion::MAX_CHAIN_DEPTH` нечего ограничивать.
+  * **Бросающий не исключается из зоны поражения** — `sub_401760` не пропускает сущность, которая
+    бросила, и порт тоже не пропускает.
+  * **Броня к урону взрыва не применяется** — это записанное допущение самого
+    `blast::BlastTarget` (`sub_401760` шага, читающего поля брони, не содержит).
+  * **`strength`/`dexterity` берутся БАЗОВЫМИ.** У оригинала сила — `sub_516760 = pool[+11] +
+    pool[+21]` (база плюс живой модификатор), ловкость — `sub_581860 = pool[+13]` без модификатора
+    вовсе. Живого пула характеристик у порта нет (см. F3), поэтому слагаемое-модификатор
+    недоступно, а не проигнорировано.
+  * **ИИ бросает только потому, что держит гранату.** Отдельной ветки «решить бросить» в порте нет:
+    `AiWorld::fire` уходит в `fire_between`, а тот переключается по предмету в руках. Это ветка
+    самого оригинала (`sub_5B6E20` читает предмет один раз и смотрит `sub_4FB390`: `1` — стрелять,
+    `4` — бросать), но узел дерева, который РЕШАЕТ достать гранату, не разобран, и файлы
+    `ai_node.rs`/`ai_turn.rs` этой волной не трогались.
+  <s>**F2. Grenades and the area blast are unreachable in the live game — `MISSING`, severity
+  `high`.**</s> Исходная формулировка: `grenade.rs`/`blast.rs`/`explosion.rs` — три полных,
+  оракл-верифицированных модуля, но
+  `grep -rln "logic::blast\|logic::explosion\|logic::grenade" crates/kdgame/src` находил только
+  `examples/combat_bench.rs`; `scene.rs` не ссылался ни на один из трёх.
+- **F3. ✅ ЗАКРЫТО волной 2, 2026-08-08.** Штраф характеристик заведён полем
+  `PopulationPlacement::stat_penalties` и пересчитывается через
+  `StatPenalties::after_health_change` при КАЖДОМ изменении здоровья в `GameScene::fire_between`;
+  лечение доступно действием `GameScene::use_medikit` (клавиша `H`, лечит выбранное тело им же
+  носимым медкомплектом). `treatment` снят из `UNWIRED_WAIVERS.md`.
+  ⚠️ **Решения порта, факта нет:**
+  * **клавиша `H` — добавка порта.** У оригинала это действие инвентарного экрана, которого в порте
+    нет вовсе; ровно то же основание, что у `KeyB`/`KeyC` вехи M5.9 и у `KeyM` ниже.
+  * **MP за применение НЕ списывается.** Колонка `equipment.txt::mp_to_activate` существует и у всех
+    пяти строк `medic` заполнена (`standart_medikit` = 6), но код, который её дебетует, разведкой не
+    найден. Выстрел платит MP потому, что цену доказывает тултип `sub_53AFE0`; у лечения такого
+    доказательства нет, поэтому оно бесплатно до находки дебета.
+  * **лечится только сам себя, без проверки дистанции.** `sub_52E540` принимает пациента аргументом
+    — значит оригинал лечит и других; какой селектор выбирает пациента и нужна ли смежность, не
+    прочитано. Самолечение — единственный случай, которому не нужно ни одного невосстановленного
+    правила.
+  * **какой карман обыскивается.** Порт сметает `Group::Everything` (слот 1..конец) в порядке
+    слотов — тот же порядок, которым `sub_582180` обходит хранилище. Как выбирает предмет кнопка
+    оригинала, не прочитано.
+  * **потраченный медкомплект НЕ уничтожается**, остаётся с зарядом `0`.
+  * **тик автолечения имплантами (`metabolism_accelerator` +6, `auto_medikit` +9) НЕ заведён** — это
+    прямо названный UNRESOLVED самого модуля, и он остаётся долгом разведки.
+  ⚠️ Само вычитание штрафа из живой характеристики по-прежнему НЕ сделано: порт нигде не
+  пересчитывает живые статы (`accuracy` берётся снимком с `people.txt`), потребителя нет. Закрыта
+  половина «штраф возникает и движется», не «штраф на что-то влияет».
+  Исходная формулировка находки — ниже, сохранена намеренно.
+  <s>**F3. Treatment (medkits, wound stat penalties) is never invoked — `MISSING`, severity
+  `high`.**</s>
+  `treatment.rs::treat()`/`StatPenalties` are implemented and tested; the module's own doc admits
+  it (`treatment.rs:22-25`): "not yet subtracted from anything ... modelled and tested here, ready
+  to be read, rather than wired into stats." `grep -n "StatPenalties\|treatment::treat\b" scene.rs
+  turn.rs` — zero hits. The roadmap's M6 gate ("stats drop from wounds and heal ONLY through
+  treatment, not HP regen") is unmet on both halves: nothing ever heals, and no penalty is ever
+  applied or read (no body struct stores a `StatPenalties`). Confidence: `proved-by-data`. Fix:
+  (1) add a `StatPenalties` field to the scene body, run an `after_health_change` hook on every
+  `Health::apply_delta`; (2) give medkits a command (key or AI action) calling `treatment::treat`.
+  The source of implant auto-heal tick frequency is a separate UNRESOLVED item below — do not
+  invent a tick rate. Cost M.
+- **F4. ⚠️ ЗАКРЫТО ЧАСТИЧНО волной 2, 2026-08-08: патроны и режимы — да, перезарядка — нет.**
+  Цепочка списания снята дизассемблером целиком и разложена в `shot::rounds_per_pull` /
+  `shot::has_rounds` / `carried::spend_rounds`:
+  `sub_5BA9C0` пишет число выстрелов в `+60` своего инициализатора, `sub_5B9E60` копирует его в
+  `+0x44` шут-менеджера, а само число даёт `sub_537FF0`:
+  `mode == 2 ? weaponInfo[+0x88] : weaponInfo[+0x7C]`, зажатое сверху тем, что реально заряжено
+  (`magazine[+0x18]`). Какая колонка какая — доказано инструкциями тултипа `sub_53AFE0`
+  (`0x53B802 mov edi,[esi+0x7c]` печатается и для прицельного, и для навскидку; `0x53B83B` +
+  `0x53B841 cmp eax,1` — это `qty_in_auto_shot`), потому что Hex-Rays теряет оба назначения.
+  Далее `sub_5BA800` (одно событие выстрела): `cmp dword ptr [edi+0x44], 0` — при нуле выстрела НЕТ,
+  `0x5BA857 dec` — минус один, и после вылета пули строится визитёр `ShootManagerDetails::AmmoDec`
+  (`0x5BA8C6` vtable `0x697e28`, `0x5BA8D0` **величина = 1**), тело которого (`sub_5BA990`) —
+  `set(count − amount)` с полом на нуле в сеттере `sub_51FA60`.
+  ⇒ **списывается ПРИ ВЫСТРЕЛЕ, а не при попадании, по одному патрону на выстрел**, и одно нажатие
+  тратит `min(qty_режима, заряжено)`.
+  Режимы: `PopulationPlacement::fire_mode` — состояние ТЕЛА (оригинал читает режим со стреляющей
+  сущности, `sub_516640` = `*(this+21)`), переключается `GameScene::toggle_selected_fire_mode`;
+  `fire_between` и `ai_can_fire` больше не содержат литерала `Aimed`.
+  ⚠️ **Решения порта, факта нет:**
+  * **клавиша `M` — добавка порта.** У оригинала это три кнопки интерфейса
+    (`GameFormDetail::WeaponSelector`: `Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`),
+    интерфейса в порте нет. Один трёхтактный цикл вместо трёх клавиш — потому что кнопки оригинала
+    взаимоисключающие, и попасть в конкретный режим за одно нажатие никому здесь не нужно.
+    Режим очереди в цикле ПРОПУСКАЕТСЯ, когда `qty_in_auto_shot <= 1` (ветка `"-"` того же тултипа,
+    21 из 49 шипнутых стволов).
+  * **✅ ЗАКРЫТО волной 3, 2026-08-08: очередь стреляет N раз.** `attack::resolve_pull` прогоняет
+    выстрел `rounds_per_pull` раз, у каждой пули свой бросок точности (`sub_5BDF90`), свой бросок
+    зоны (`sub_584AF0`, только на попадании) и свой блок урона; `fire_between` передаёт туда ровно
+    то число, на которое дебетует магазин. Цена хода по-прежнему за НАЖАТИЕ, а не за пулю
+    (`shot::mp_cost` считает режим), и `accuracy_percent` считается один раз на нажатие — оригинал
+    держит вероятность в `+0x58` шут-менеджера и каждый `sub_5BDF90` сравнивает с этим же словом.
+    Расход ГПСЧ закреплён тестами `a_burst_spends_exactly_as_many_draws_as_it_has_bullets` и
+    `a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one`.
+    ⚠️ **Решение порта, факта нет: очередь НЕ обрывается на смерти цели.** Ничего в прочитанном
+    `sub_5BA800` не проверяет здоровье цели перед выстрелом, а пули оригинала — события, уже
+    запущенные анимацией; поэтому все `rounds` разрешаются, пул зажимается нулём в
+    `Health::apply_delta`, а `died` защёлкивается. Обрыв тратил бы МЕНЬШЕ бросков, чем пуль, — ровно
+    то, что этой функции нельзя переврать.
+    <s>**порт стреляет ОДНОЙ пулей за нажатие, а списывает ВСЕ.**</s>
+  * **опустевший магазин НЕ уничтожается — и это оказалось ПРАВИЛЬНО.** Формулировка «оригинал при
+    нуле зовёт `sub_53BCF0(weapon, 0)`» не подтвердилась: визитёр `ShootManagerDetails::AmmoDec`
+    (`sub_5BA990`) весь состоит из `sub_51FA60(magazine, count - amount)` — это СЕТТЕР счётчика с
+    полом в нуле, никакого уничтожения объекта в нём нет. Значит опустевший магазин у оригинала
+    продолжает существовать, и перезарядка попадает в ветку «долить в имеющийся», требующую
+    совпадения имени патрона, — ровно то, что делает порт с `ammo: Some(name), rounds: Some(0)`.
+  * **`rounds == None` — это «магазин не отслеживается», а не «пуст»**, и такое оружие стреляет и
+    ничего не тратит. Техника (`tech_weapon`) сюда же: её ствол — строка `tech.txt`, не предмет
+    инвентаря, а визитёр оригинала добирается до магазина ЧЕРЕЗ предмет в руках.
+  * **✅ ЗАКРЫТО волной 4, 2026-08-08: ПЕРЕЗАРЯДКА ЕСТЬ.** Действие — `sub_568A90` (единственные
+    вызывающие — `sub_56A420` и `sub_56DE20`, оба сразу за предикатом `sub_566AD0`), в порте
+    `carried::reload` + `carried::can_reload` + `carried::reload_affordable`, живой вызов —
+    `GameScene::reload_body` на клавише `L`.
+    * **Ёмкость магазина найдена: это колонка `basic_quality` из `weapons.txt`** (`WeaponInfo+0x80`,
+      геттер `0x537F70: mov eax,[ecx+0x80]`). Имя колонки — ложный след, доказательств три и все
+      по байтам: парсер `sub_5401D0` (`0x005407B7 mov eax,[0x7042D4]` … `0x005407EE lea eax,[ebx+0x80]`,
+      где `dword_7042D4` — индекс колонки `basic_quality`; тем же чтением `qty_in_aim_shot` ложится
+      в `+0x7C`, а `mp_to_shot` в `+0x90` — два смещения, которые порт установил РАНЬШЕ и другим
+      путём, из тултипа), кламп при навешивании магазина (`sub_53BCF0` режет счётчик по
+      `*(weaponInfo+128)`), и метка, которую видит игрок: тултип `sub_53AFE0` печатает это поле под
+      ключом `tp_bquality`, а `str_res.txt` расшифровывает его как **«Количество в обойме:»**.
+      Шипнутые значения читаются только как ёмкости: РПГ `energic`/`mark4` — 1, `du` — 5,
+      автопушка `mark8` — 100.
+    * **Совместимость патрона — это равенство калибров и ничего больше.** `sub_52D030(a, b)` = «одна
+      сторона — патрон (`info+0x14 == 2`), другая — ствол (`== 1`), и `fld [ammo+0x80]` равен
+      `fld [weapon+0x94]`», а нераскрытый разведкой fallback `sub_528780(b, a)` — та же функция с
+      переставленными аргументами, то есть проверка симметрична, а не двойная.
+    * **Переносится не «магазин», а до ёмкости, из скольких угодно стопок за одно нажатие.**
+      Опустевшая стопка удаляется (`sub_51F670`), частично истощённая остаётся; пустому стволу
+      большая стопка РЕЖЕТСЯ ровно по ёмкости, а стопка не больше ёмкости уходит в ствол целиком;
+      магазин чужого патрона пропускается, а не меняется.
+    * **Цена хода — `mp2reload` (`WeaponInfo+0xF4`, `0x537F50`), списывается БЕЗУСЛОВНО**, а
+      проверка «хватает ли» — только в бою (`if (mp < cost && sub_5C3800() == 0)`); вне боя
+      перезарядка проходит при любом остатке, но списание всё равно происходит.
+    * **Выстрел с пустым магазином — простой отказ, авто-перезарядки нет.** `sub_528330` отдаёт код
+      `1`, `sub_52F380` превращает его в `aiu_no_ammo` = «Магазин пуст»; ни `sub_528330`, ни
+      `sub_5B6E20` не касаются `sub_568A90`. Порт связи тоже не заводит.
+    ⚠️ **Решения порта, факта нет:**
+    * **клавиша `L` — добавка порта.** У оригинала это кнопка нижней панели
+      (`GameFormDetail::ReloadButtonSelector`, `sub_572E10`), интерфейса в порте нет; ровно то же
+      основание, что у `KeyB`/`KeyC`/`KeyM`/`KeyH`/`KeyV`/`KeyX`. `R` — очевидная мнемоника — занята
+      сбросом камеры с вехи M2, поэтому взята начальная буква «load».
+    * **оружие с `ammo: Some(_)`, но `rounds: None` перезарядить нельзя.** У оригинала счётчик есть
+      всегда; у порта его может не быть (двухаргументная запись `weapon(имя, патрон)`), а шаг
+      «в магазине уже `>= ёмкости`?» без числа не задать. Отказ — единственный ответ, который
+      ничего не выдумывает; в шипнутом `item_sets.txt` такой записи нет (89 из 92 вызовов `weapon`
+      дают все три аргумента, остальные — только имя).
+    * **стопка с `count: None` пропускается** по тому же основанию; в шипнутых данных таких нет
+      (107 вызовов `ammo(...)` из 107 дают счёт).
+    * **«ничего не сдвинулось» порт отдаёт как `None`.** У `sub_568A90` такого ответа нет — он
+      прогоняет цикл и записывает те же числа обратно, — но входят в него только через
+      `sub_566AD0`, который единственный нулевой случай (магазин уже полон) уже исключил.
+    * **кламп счёта стопки по `AmmoInfo::basic_quality` (`+0x78`, `sub_544DC0`) воспроизведён, хотя
+      на шипнутых таблицах он никогда не срабатывает** — у каждого калибра потолок патрона не меньше
+      самого большого магазина этого калибра.
+    ⚠️ **Долг, не закрытый этой волной:** `sub_53BCF0` режет счётчик навешиваемого магазина по
+    ёмкости ствола, а порт при СПАВНЕ этого не делает — шипнутая строка
+    `set_hands weapon(wolf2, bursting_cannon_shell, 10000)` даёт в порте 10000 патронов там, где
+    оригинал оставил бы 64. Трогать спавн этой волной не стали: это чужой файл и чужие голдены.
+    <s>**ПЕРЕЗАРЯДКА НЕ СДЕЛАНА И ЧИСЛО НЕ ВЫДУМАНО.** Найден только предикат доступности кнопки
+    `sub_566AD0`; само ДЕЙСТВИЕ не найдено — остаётся долгом разведки.</s>
+  Исходная формулировка находки — ниже, сохранена намеренно.
+  <s>**F4. Ammo, reload, and fire-mode selection are not wired — every shot is free and infinite,
+  mode is always Aimed — `MISSING`, severity `high`.**</s> `Carried::Weapon.rounds` (`carried.rs:34-38`) is
+  never read or decremented anywhere (`grep` across `attack.rs`/`scene.rs`/`ai_turn.rs` — zero
+  hits); no reload exists anywhere (`grep -rln "reload\|Reload" crates/kdgame/src` finds only the
+  data field name `mp_to_reload`). `FireMode`'s three multipliers and their MP costs are correct
+  (`shot.rs::mp_cost`, see item 10 above) but `grep -n "FireMode::" scene.rs` shows exactly two call
+  sites, both the literal `Aimed` (`scene.rs:4186, 4470`) — Snapshot/Autoshot are never selected by
+  player or AI. `WeaponSelector`/`ReloadButtonSelector` (both `UNTOUCHED` in `classes.tsv`) have no
+  analogue at all. Confidence: `proved-by-data`. Fix: (1) decrement `rounds` on fire, block firing
+  at `rounds == Some(0)`; (2) a reload action moving rounds `Carried::Ammo → Carried::Weapon.rounds`
+  (order/cost unread, `sub_5401D0` neighbours — see UNRESOLVED below); (3) a key/state for mode
+  choice using the already-ready `FireMode::{Snapshot,Autoshot}`. Cost M — arithmetic is ready,
+  needs wiring plus a reload-cost recon pass.
+- **F5. Armour applies regardless of damage type — `armor_type` is parsed but never read —
+  `WRONG`, severity `medium`.** `damage.rs:343-347`'s own module doc admits it: "multiplies by
+  whatever armour the target wears for every slot." `armour_multiplier()` (`damage.rs:112-122`)
+  takes `zone`/`from_rear` but not `damage_type`; `grep -rn "armor_type" logic/*.rs` finds only the
+  field's declaration and test literals. The original (`sub_537790`, same module doc) returns `0.0`
+  when the armour row's own type differs from the slot's — armour in the original protects ONLY
+  against its matching damage type and does nothing at all against the rest. The port applies the
+  zonal multiplier to all three damage slots regardless of type, systematically UNDER-damaging a
+  body wearing armour of the wrong type. Confidence: `note` — a divergence the port itself already
+  documents, but not numerically confirmed by any gold table (no `oracle/gold/*.tsv` targets
+  `sub_537790`/`armour_multiplier`). Fix: disassemble `sub_537790`, confirm which of
+  `+0x74/+0x6C/+0x78/+0x70` maps to which damage type, add the comparison. Cost M.
+- **F6. ✅ ЗАКРЫТО волной 1, 2026-08-08 — и предикат оказался НАЙДЕН, а не выдуман.**
+  Аудит предполагал, что порог «сзади» придётся выбрать самим. Он нашёлся: `sub_584D60` берёт флаг
+  виртуальным слотом у драйвера (`*(this+52)+8`) → `EntityDamagerImpDetails::UsualHumanDriver`,
+  vtable `0x694B30`, слот 2 = **`sub_584B90`**. Разобран дизассемблером (`0x584B90..0x584C05`),
+  **и Hex-Rays там врёт про порядок операций**. Настоящий предикат:
+  `dot(v.xy, forward(facing_цели)) > v.z * v.z`, где `forward` строится из `cosf`/`sinf` угла,
+  сдвинутого на константу `[0x689a2c]` = `1.5707963` = π/2 (прочитана из образа), финал —
+  `comiss xmm0, xmm1` + `seta`. Член `v.z²` — родная особенность оригинала, воспроизведён как есть.
+  Порт: `facing::is_from_rear` + `GameScene::shot_from_rear`, литерал `false` убран; поле
+  `last_shot_from_rear` заведено специально, чтобы тест мог отличить вычисленный флаг от
+  захардкоженного — без него тест прошёл бы на старом коде.
+  ⚠️ **Две посылки порта, факта нет:** что вектор `v` (`driver+8`) — это направление
+  **стрелок→цель**, а не наоборот, и что он **единичный**. Второе не косметика: при неединичном
+  векторе член `v.z²` (десятки единиц²) забил бы скалярное произведение, и «сзади» не случилось бы
+  никогда. Конструктор драйвера не восстановлен — вот где это проверять.
+  Исходная формулировка находки — ниже, сохранена намеренно.
+  <s>**`from_rear` is hardcoded `false` — the rear-hit damage amplifier never fires — `PARTIAL`,
+  severity `medium`.**</s>
+  `scene.rs:4166` (the only runtime constructor of `attack::Target`) writes the literal
+  `from_rear: false`; `armour_multiplier`'s `rear_amplify` handling is itself correct and tested
+  (`a_shot_from_behind_multiplies_by_rear_amplify`, `damage.rs:891-897`), but the input feeding it
+  is fixed at "never from behind" — no geometry computing shooter-vs-target facing exists at all.
+  Confidence: `proved-by-data`. Fix: compute the angle between the target's `facing` (already used
+  for M5/M7 turning) and the shooter's direction inside `fire_between`, pass the result instead of
+  the literal. Cost S.
+- **F7. ⚠️ ЗАКРЫТО ЛОГИЧЕСКИ волной 2, 2026-08-08; визуальное снятие тела осталось долгом
+  рендера.** `GameScene::retire_dead_body(index, torn_apart)` теперь исполняет `sub_582180`
+  целиком: `death::die_over_hex` (группа 6 уничтожается, затем группа 8 падает на землю с разбросом
+  `0.9×0.9`, четыре броска ГПСЧ на предмет) в новый реестр `GameScene::world_drops`, потом
+  `death::corpse_fate` пишет судьбу в `PopulationPlacement::corpse`. Индекс НЕ удаляется — именно
+  это и было блокером аудита; поле `corpse` и есть состояние «мертво и пусто», оно же гарантия
+  однократности.
+  Бит разрыва вычисляется на месте: `damage::tears_the_body_apart(block.total, &unit_inv)` от
+  фактического блока урона убившего выстрела.
+  **Попутно поправлен собственный docstring `logic/death.rs`:** его фраза «тело, потерявшее 70+ за
+  один удар, не оставляет ни трупа, ни вещей на земле» противоречит разобранному порядку
+  `0x582180` — оба инвентарных прохода (включая `sub_53DD60`) идут ДО ветвления на `0x200000`, то
+  есть вещи падают всегда, а бит убирает только ТЕЛО. Порт следует коду, и на это есть отдельный
+  тест `a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes`.
+  ⚠️ **Долг рендера:** `CorpseFate::RemovedFromScene` записывается, но не рисуется —
+  `level/skin_pass.rs` не умеет прятать отдельное тело вовсе, так что разорванное тело сохраняет
+  модель и тень. Вся ЛОГИКА уже считает его выбывшим (`is_dead` закрывает выделение, стрельбу,
+  refill MP, ростер ИИ и `occupancy_by_hex`), поэтому это долг картинки, а не правил.
+  ⚠️ **Ничего не подбирается и не рисуется на земле:** `WorldDrops::take` — это шов оригинала для
+  подбора, но инвентарного экрана и модели предмета на земле в порте нет; выпавшее сегодня — запись
+  в реестре и строка в логе.
+  Исходная формулировка находки — ниже, сохранена намеренно.
+  <s>**F7. Death does not drop loot or remove the body — deliberately unwired, not forgotten —
+  `MISSING`, severity `medium`.**</s> `death.rs`'s `strip_on_death`/`die_over_hex`/`corpse_fate` are
+  fully implemented and independently tested (implants-before-drop order, `0.9×0.9` scatter, a
+  hole-reusing registry), but `scene.rs::retire_dead_body` (4278-4288, also 2124) says outright:
+  "does NOT remove the body, drop its loot, or set the tear-apart bit ... `corpse_fate` models all
+  three and is not wired." `grep -n "strip_on_death\|die_over_hex\|corpse_fate\|WorldDrops" scene.rs`
+  — zero calls, only the two doc comments. Roadmap's gate: "an enemy dies with an animation and
+  drops its things." A deliberate compromise (removing the index risks a body-id reindexing bug —
+  `population_placements` is used as a flat list everywhere), hence `medium` not `high`, but still
+  an unmet gate item. Confidence: `proved-by-data`. Fix: not index removal — a logical "dead and
+  empty" state plus a `WorldDrops` registry the API is already shaped for. Cost M.
+
+### Open questions carried from the audit
+
+- **Damage falloff-by-distance coefficient source** (`ammunition.txt::falloff_level` vs
+  `damage_falloff`) — `damage.rs` takes it as a parameter; the constructor that fills `this+52` for
+  `sub_584750` was not found. The one live caller (`scene.rs:4191`) passes the neutral `0.0`, i.e.
+  distance falloff on damage is currently OFF for the entire live game — honestly flagged in code
+  as a stand-in, worth a dedicated follow-up.
+- **Accuracy formula's `falloff` term source** (`ShotInputs::falloff`) — same status: a parameter
+  whose source is unknown, called with the neutral `1.0` (`scene.rs:4190`). Not established whether
+  "neutral" is actually neutral here — the formula is logarithmic in this term, so an unverified
+  default carries real risk of being wrong, not just incomplete.
+- **`accuracy_fall_factor`** (running-accuracy penalty) — the column is read into `UnitInv` but
+  consulted by no formula in the port (only test fixtures reference it); `accuracy.rs`'s own module
+  doc names this as a separate, not-yet-found formula. Debt for M6/M7, not a divergence against an
+  already-ported branch.
+- **Reload cost and rules** (`sub_5401D0` neighbours, `ReloadButtonSelector`) — **всё ещё не
+  найдено, волна 2 дошла только до предиката кнопки.** Прочитано: `GameFormDetail::ReloadButtonSelector`
+  = `sub_572E10`/`sub_572EB0`, обе просто гоняют состояние кнопки через `sub_4647E0`; условие
+  доступности — `sub_566AD0` (разбор в F4 выше), из него дополнительно следуют два факта о записи
+  оружия: **`sub_537F70(weaponInfo)` = ёмкость магазина** и **`sub_537F80(info)` = строка, по
+  которой сверяются патрон и заряженное** (сравнение по длине + `char_traits::compare`). Не найдено:
+  кто исполняет само действие, сколько патронов переносится за раз и списывается ли
+  `weapons.txt::mp2reload` (его собственное смещение в `WeaponInfo` тоже не дизассемблировано —
+  тултип печатает его без делителя, но откуда — не прослежено). Следующий лид: `sub_566AD0`'s
+  остальные вызывающие `sub_56A420`/`sub_56DE20` и то, что висит на самой кнопке.
+- **Частота автолечения имплантами** (`sub_5B4490`'s callers `sub_5A0BB0`/`sub_5B85B0`) — раз в ход,
+  по получению урона или каждый кадр. Волна 2 тик НЕ выдумывала: `metabolism_accelerator` (+6) и
+  `auto_medikit` (+9) в порте не срабатывают вовсе, лечение доступно только явным действием.
+- **`equipment.txt::mp_to_activate`** — колонка заполнена у всех пяти строк `medic`, но код, который
+  её дебетует при применении, не найден; лечение в порте поэтому бесплатно (F3).
+- **Кто выбирает пациента у медкомплекта** (`sub_52E540` принимает его аргументом) и требуется ли
+  смежность — не прочитано; порт умеет только самолечение.
+- **`sub_537790`'s numeric zone code → armour column mapping — ✅ ЗАКРЫТО разведкой волны 1,
+  2026-08-08** (`docs/audit/recon-armor-and-rotate.md`). Противоречие разрешено в пользу
+  `hit_zone.rs`: соответствие доказано двойной перекрёстной проверкой — бросок `sub_584AF0` даёт
+  порядок кодов `1,3,4,2`, а загрузчик `sub_53E580` читает поля в файловом порядке
+  `body→legs→hands→head`. `damage.rs`'s doc просто устарел и правится волной 2.
+  Попутно найдено то, что делает эту ветку рабочей: **загрузчик строки типа в число —
+  `sub_52FB70`** (`none=0, strike=1, shock=2, energy=3, electric=4, explosive=5, flame=6`), и
+  `logic/items.rs` уже использует ровно эту нумерацию. И **множитель `0.0` при несовпадении типа
+  подтверждён дизассемблером** (`fldz` на VA `0x53779e`), а не только псевдокодом — то есть F5
+  выше это не гипотеза. Данными измерен и вес: в шипнутых `armors.txt` только `strike` (7 строк) и
+  `energy` (6), ни одна броня не защищает от `shock`/`electric`/`explosive`/`flame`.
+- **Damager-flag `bit 2` gate**, which decides whether slot 1 and all of `sub_5844B0` apply at all
+  — the port assumes the bit is always set (`damage.rs:336-341`); the finding's own author calls
+  this an incomplete reproduction, and the writer of the bit was never found. Not independently
+  re-checked in this edit.
+- **`tests/oracle_m6_math.rs`/`oracle_m7_math.rs` were not read line-by-line against
+  `tools/gen_gold_m6.py`'s/`tools/gen_gold_explosion.py`'s VA lists.** If the asserted functions do
+  not 1:1 match the addresses those generators target, some "oracle-verified" claims in the
+  Verified section above could be weaker than they look. A future session should reconcile the two
+  lists directly. See `docs/audit/m6-combat.md` for the full audit this section reconciles.
+
 ## M7 (AI, factions, panic) — the port's own inventions, listed so they can be REPLACED
 
 ⚠️ **Read this before extending the AI.** M7 wired six recovered modules into a running game, and
@@ -2862,3 +3318,95 @@ the mapping for the "M8"/"M9"/"M10" labels older commit messages use.
 - **A body can stand where a bin or a crate is drawn.** Same measurement: the editor blocked
   `securitystolb02`/`sofa02`/`strecl` and left `trash01..03`, `texbox01/03`, `cartonbox_*` and the
   barrels open. The `r6` run's drone standing under a bin is what the data says.
+
+## Sound (M11) — what plays, what names it, and what is still guessed
+
+Recon: `docs/audit/recon-sound-danger-respawn.md` §1 plus this task's own reading of
+`sub_40FC70`/`sub_410060`/`sub_426BD0`/`sub_427EE0` (placed-object player), `sub_4FA660`/
+`sub_4FA810` (`ActiveSound`/`FixedSound`), `sub_448240`/`sub_448F40`/`sub_447440`/`sub_491DD0`
+(character voices) and `sub_448890`/`sub_448930` (their groups). Port: `crates/kdgame/src/logic/sound.rs`.
+
+**Settled by disassembly, and reproduced verbatim:**
+
+- the call shape is always `resolve(group)` once + `(group handle, variant)` per event, and the
+  **variant is a VFS path**, never an effect name;
+- `sub_558650` builds it as `"sounds/" + lowercase(name)` + `".wav"` **iff `rfind(".wav")` misses
+  anywhere in the string** — not "unless it ends with `.wav`";
+- every other builder (`sub_410060`, `sub_4FA660`, `sub_4FA810`, `sub_4210E0`) concatenates
+  `"sounds/" + name + ".wav"` **unconditionally and without lower-casing**. Two different rules,
+  two functions in the port;
+- the placed-object player's five `sounds=` slots: slot 0 never plays, slots 1/2 are one-shot
+  (`lodinamic`) and fire when movement STARTS (1 from open, 2 from shut), slots 3/4 are looping
+  (`lodinamiccycled`) and are the settled states (3 open, 4 shut). The shipped door
+  `none;<door>;<door>;none;none` is exactly this shape;
+- an effect system's sound is its `3DEffects.txt` `Sound File` cell, and its `SndMov` cell chooses
+  `ActiveSound`/`looping` over `FixedSound`/`amb_onetime`; an EMPTY cell builds `EmptySound` and
+  never touches `ISound`;
+- `Scripts/species/sounds.txt` is a scheme×event table keyed **column first** (`sub_448F40`), each
+  cell parsed by `sub_448240` into `name,name,… = NN%` with **all whitespace removed** (not
+  trimmed) and an optional per-row sub-key (`2d:`, `high:`, `come:`, `dismiss:`, `leave:`).
+
+**Divergent / вывод, listed so nobody mistakes them for findings:**
+
+1. **Which group a weapon shot plays in.** The FILE is data (`weapons.txt:shot_sound` /
+   `autoshot_sound`) and the path rule is `sub_558650`. The routing is not: `ShootSndPlayer::
+   sub_583AE0` → `sub_547660` hands out an `int` and the table that maps that `int` to a name was
+   not found. The port emits in `onetime`, the only 3-D one-shot group `SndPlayerImp` has.
+2. **Which scheme column a body uses.** The port looks it up by the body's `people.txt` `sys_name`,
+   because 97 of the 112 column headers of `sounds.txt` are `sys_name` values verbatim. The call
+   that hands `sub_447440` its scheme name was not read. A body whose name matches no column is
+   simply mute.
+3. **The percentage roll.** `sub_447440` stores the `= NN%` next to the name list; the site that
+   consumes it was not found. The port rolls it — and picks which of the listed clips plays — from
+   a generator of its OWN (`sound::SOUND_SEED`), deliberately not the scene's `Lehmer`, so that
+   adding sound cannot shift a single shot, panic or scatter roll.
+4. **The listener.** Nothing was read that moves it; the port pins it to the camera. Left at the
+   origin every 3-D group's `distance 20.0 100.0` would silence the whole map, so this is stated
+   rather than skipped.
+5. **Emitter lifetime.** `sub_558870` releases its `IEmitter` reference immediately after `play()`;
+   this port's `muffle::Emitter` stops its voices on drop, so `SoundBridge` parks one-shots until
+   `is_playing()` goes false (once a frame, from `GpuScene::tick`).
+6. **`sounds/none.wav`.** The shipped `sounds=` slots spell silence as the literal `none`, and
+   `sub_410060` tests `empty()`, not `"none"` — so the original really does ask for a file that was
+   never shipped. The port asks too, and `muffle` logs one "file not found" per attempt.
+
+**Not wired, because the name has no data source in this port yet:** reload
+(`ammo_load_sound` is parsed, no reload sound site was written), footsteps (`levels.txt`'s
+`step sounds` column + `sounds/units/…`, parser present in `logic::sound` but no per-step site),
+`equipment.txt:use_sound`, `tech.txt`'s `move_sound`/`lazy_sound`/`engine_sound`, the whole
+`Scripts/Logic/logic_sounds.txt` UI table (drag&drop, trade, quest, level-up — the port has no
+inventory UI to raise those events), and the `hurt` row of `sounds.txt` (the port has no
+non-fatal-damage site that is not also the death site).
+
+## Doors (M11) — the one trigger that exists, and the four that were not found
+
+Recon: `docs/audit/recon-doors.md`. Port: `crates/kdgame/src/logic/doors.rs`,
+`GameScene::blow_doors_open`.
+
+**Implemented, settled by disassembly:** `sub_437170`'s edge write (`0` open / `100` shut, on the
+hex's own edge AND the neighbour's return edge `(d+3)%6`), the per-name cell registry
+(`ManObjName`), the default-shut construction (`sub_436100`), and the ONLY runtime trigger the
+corpus has — `sub_430BD0` (explosion damage) → `sub_4368E0` (`Entity::ForceOpen`), including its
+`byte(base+400)` "already forced" latch.
+
+**Deliberately absent — do not add these without recon:**
+
+- **"the player clicks a door and it opens" DOES NOT EXIST in the port.** `UseActivity`,
+  `ObjectUseManager`, `EntityUseManager` and `PoL::DoorAct` were read in full; `DoorProperty::
+  Toggle` (`sub_426740`) and `SetOpen` (`sub_426670`) have **no direct callers at all**. The likely
+  next lead is the callback pointer at `UseActivity+12`;
+- `usekey` / `usewisdom`: parsed by `DynObjectOldData::ReadVars`, never read back anywhere;
+- the SECOND cell registry (`dword_70FC4C+56`), which `sub_4370A0` drives in antiphase with the
+  first. Which cells go to which registry is decided at load by `sub_532750` and is unresolved, so
+  the port drives one registry and a door only ever gains passability;
+- the open-path guard in `sub_437170` (`sub_43A950(cell)==0 && cell.room != neighbour.room` skips
+  the write). The port's parsed `.grid` carries no room id, so there is nothing to test against.
+  The SHUT path has no such guard and is exact;
+- the per-object "a blast may not break this one" bit (`+401`, from object data byte `+24 & 0x80`).
+  Its source property is unidentified, so the port force-opens **every** door the blast reaches
+  rather than some of them;
+- lifts. `ElevatorProperty` shares the door interface but adds slot 6 (`sub_4379C0` → `sub_437A10`,
+  not disassembled), and six shipped maps do name lifts. Nothing lift-specific is implemented.
+
+The previous entry above ("A door never closes") stands and is now sharper: nothing closes a door
+because **nothing in the corpus closes a door at runtime** — the only trigger found opens it.

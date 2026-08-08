@@ -126,9 +126,15 @@
 //! **What sets the bit is now known**, and it is the damage pipeline:
 //! [`super::damage::tears_the_body_apart`]. `sub_584D60` sums the points one damage event actually
 //! took off the body and sets `0x200000` when that total reaches `explosion_damage_base`, i.e. `70`
-//! at the shipped constants. So the bit means "blown apart", and a body that loses 70 or more in one
-//! hit leaves neither a corpse nor anything on the ground. See `damage`'s module doc for the
+//! at the shipped constants. So the bit means "blown apart". See `damage`'s module doc for the
 //! disassembly.
+//!
+//! **The bit takes away the BODY, not the loot** -- corrected 2026-08-08, and an earlier revision
+//! of this very paragraph had it wrong ("leaves neither a corpse nor anything on the ground"). Both
+//! inventory passes, `sub_53DD60` included, run BEFORE the branch in `sub_582180`'s disassembled
+//! order, so the belongings are already on the ground by the time `sub_546430` unregisters the
+//! object. `crate::level::scene::GameScene::retire_dead_body` follows the code, and
+//! `a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes` is what holds it there.
 //!
 //! What state `3` RENDERS is still unread, but it is no longer a mystery number: the same
 //! `vtable[6]` takes `4` and `7` for the light and heavy hit reactions
@@ -341,6 +347,17 @@ impl<T> Inventory<T> {
     #[must_use]
     pub fn slot(&self, slot: usize) -> Option<&T> {
         self.slots.get(slot).and_then(Option::as_ref)
+    }
+
+    /// Mutable access to what one slot holds.
+    ///
+    /// The original never needs this, because a storage holds POINTERS: `AmmoDec` (`sub_5BA990`)
+    /// reaches the magazine object straight through the entity and writes its count without asking
+    /// the storage at all. This port's [`Inventory`] owns its items, so the same "change the item,
+    /// leave it where it is" write has to go through the slot -- and it must stay distinct from
+    /// [`Inventory::place`], which REPLACES an item and is how slot 0 gets written.
+    pub fn slot_mut(&mut self, slot: usize) -> Option<&mut T> {
+        self.slots.get_mut(slot).and_then(Option::as_mut)
     }
 
     /// Write one slot directly, returning whatever it held.

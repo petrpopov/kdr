@@ -207,6 +207,80 @@ pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> Option<i32> {
     }
 }
 
+/// How many rounds ONE trigger pull takes out of the loaded magazine -- `sub_537FF0`, and the
+/// per-shot debit `sub_5BA800` drives with it.
+///
+/// # The chain, all of it disassembled
+///
+/// A shooting activity is set up by `ShootManagerDetails::Initializer` (`sub_5BA9C0`), which writes
+/// the shot COUNT into its own `+60`; `sub_5B9E60` then copies that field into the shoot manager's
+/// `+0x44`. The count itself comes from `sub_537FF0(weaponState, mode)`:
+///
+/// ```text
+/// if (mode == 2) result = weaponInfo[+0x88]; else result = weaponInfo[+0x7C];
+/// if (result > magazine[+0x18]) result = magazine[+0x18];   // clamped by what is LOADED
+/// ```
+///
+/// The two weapon columns are pinned by the tooltip `sub_53AFE0`, read instruction by instruction
+/// (Hex-Rays drops both destinations, as it does for six of their neighbours):
+/// `0x53B802 mov edi,[esi+0x7c]` is the number printed for the aimed AND the snap line, and
+/// `0x53B83B mov eax,[esi+0x88]` / `0x53B841 cmp eax,1` is the burst number the tooltip replaces
+/// with a literal `"-"` when it is `<= 1`. So `+0x7C` is `qty_in_aim_shot` and `+0x88` is
+/// `qty_in_auto_shot`, and mode `2` is the burst.
+///
+/// Then `sub_5BA800` -- one shot event -- opens with `cmp dword ptr [edi+0x44], 0` / `jne`, i.e. it
+/// REFUSES to fire when the counter is at zero, and `0x5BA857 dec dword ptr [edi+0x44]` spends one.
+/// Once the bullet is away it builds a `ShootManagerDetails::AmmoDec` visitor on the stack --
+/// `0x5BA8C6 mov [ebp-0x6c], 0x697e28` (the vtable) and `0x5BA8D0 mov [ebp-0x68], 1` (the amount) --
+/// and hands it to the entity's `accept` slot. `AmmoDec`'s own body (`sub_5BA990`) is
+/// `set(count(item) - this->amount)`, so **exactly one round per shot event, on a hit and on a miss
+/// alike**: the debit sits after the shot is emitted and before anything about the target is known.
+///
+/// ⇒ one trigger pull spends `min(qty_for_mode, loaded)` rounds, and the answer never depends on
+/// whether the shot connected.
+///
+/// # `None` means "this port tracks no magazine", not "empty"
+///
+/// [`super::carried::Carried::Weapon`]'s `rounds` is `None` for a weapon whose spawn spelling never
+/// gave it a count ([`super::things::ThingSpec::Weapon`]'s optional third argument). That is the
+/// same distinction [`crate::level::scene::PopulationPlacement::health`] draws, and it is why an
+/// untracked weapon takes the mode's full count here rather than being refused.
+#[must_use]
+pub fn rounds_per_pull(weapon: &WeaponInfo, mode: FireMode, loaded: Option<i32>) -> i32 {
+    let by_mode = match mode {
+        FireMode::Autoshot => weapon.qty_in_auto_shot,
+        FireMode::Aimed | FireMode::Snapshot => weapon.qty_in_aim_shot,
+    };
+    match loaded {
+        Some(rounds) => by_mode.min(rounds).max(0),
+        None => by_mode,
+    }
+}
+
+/// `sub_5BA800`'s opening `cmp dword ptr [edi+0x44], 0` -- a magazine with nothing in it fires
+/// nothing, whatever the mode's shot count says.
+///
+/// `None` ([`rounds_per_pull`]'s own doc) is not an empty magazine and does not refuse.
+///
+/// # An empty magazine is a plain refusal -- there is no automatic reload
+///
+/// **Доказано декомпилятором**, and it is worth stating because the opposite is what a modern
+/// shooter would do. `sub_528330` ("may this body shoot") opens with `if (sub_538050(weapon) != 0)`
+/// -- the loaded count -- and its `else` writes error code `1` and returns false. `sub_52F380`, the
+/// refusal formatter, maps `1` to the string key `aiu_no_ammo`, which `Scripts/Logic/str_res.txt`
+/// spells «Магазин пуст». Neither `sub_528330` nor its caller `sub_5B6E20` reaches
+/// `sub_568A90`/`sub_566AD0` at all: **the fire path and the reload path
+/// ([`super::carried::reload`]) are not connected in the original**, and a body that runs dry must
+/// be told to reload as a separate action. This port does the same, so nothing here calls into
+/// `carried`'s reload either.
+#[must_use]
+pub const fn has_rounds(loaded: Option<i32>) -> bool {
+    match loaded {
+        Some(rounds) => rounds > 0,
+        None => true,
+    }
+}
+
 /// What, if anything, stands between the muzzle and the aim point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LineOfFire {
@@ -373,6 +447,48 @@ mod tests {
             shell: None,
             max_scatter: 0,
         }
+    }
+
+    /// `sub_537FF0`'s branch: the burst reads `qty_in_auto_shot`, and BOTH other modes read
+    /// `qty_in_aim_shot` -- the tooltip prints the aim column twice for exactly that reason
+    /// (`0x53B802`/`0x53B81D`, one `mov edi,[esi+0x7c]` pushed on both lines).
+    ///
+    /// The two numbers are deliberately different and neither is `1`, so an implementation that
+    /// returned a constant, or that read the auto column for a snap shot, fails here.
+    #[test]
+    fn the_burst_reads_its_own_column_and_the_other_two_modes_share_the_aim_one() {
+        let mut rifle = weapon(90, 7);
+        rifle.qty_in_aim_shot = 3;
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Aimed, None), 3);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Snapshot, None), 3);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, None), 7);
+        // The hypothesis this test exists to reject: "a snap shot is one bullet".
+        assert_ne!(rounds_per_pull(&rifle, FireMode::Snapshot, None), 1);
+    }
+
+    /// The clamp `if (result > magazine[+0x18]) result = magazine[+0x18]`, on both sides of its
+    /// boundary: a magazine one round short of the burst gives the burst one round fewer, a
+    /// magazine holding exactly the burst gives it whole, and one round more changes nothing.
+    #[test]
+    fn a_short_magazine_clamps_the_burst_to_what_is_actually_loaded() {
+        let rifle = weapon(90, 7);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, Some(6)), 6);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, Some(7)), 7);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, Some(8)), 7);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, Some(0)), 0);
+    }
+
+    /// An untracked magazine is NOT an empty one: it takes the mode's full count and it fires.
+    #[test]
+    fn an_untracked_magazine_is_not_an_empty_one() {
+        let rifle = weapon(90, 7);
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, None), 7);
+        assert!(has_rounds(None));
+        assert!(!has_rounds(Some(0)));
+        assert!(has_rounds(Some(1)));
+        // A negative count cannot arise from `spend_rounds`, but must not resurrect a spent weapon.
+        assert!(!has_rounds(Some(-1)));
+        assert_eq!(rounds_per_pull(&rifle, FireMode::Autoshot, Some(-1)), 0);
     }
 
     /// The three prices of one shipped-looking rifle: aimed is the column verbatim, the other two

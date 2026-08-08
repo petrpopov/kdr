@@ -217,6 +217,417 @@ pub fn weapon_in_hands_with_ammo<'a>(
     None
 }
 
+/// The SLOT the weapon a body fires with sits in, and how many rounds are loaded into it.
+///
+/// The slot is what a caller needs to write the magazine back down ([`spend_rounds`]);
+/// [`weapon_in_hands_with_ammo`] hands over the records instead, and a borrow of the tables cannot
+/// be held across the mutation. Same rule for which item counts: the first [`Group::Hands`] slot
+/// whose name the weapons table still carries.
+#[must_use]
+pub fn armed_slot(
+    inventory: &Inventory<Carried>,
+    tables: &ItemTables,
+) -> Option<(usize, Option<i32>)> {
+    for (slot, item) in inventory.iter_group(Group::Hands) {
+        if item.weapon(tables).is_some() {
+            let rounds = match item {
+                Carried::Weapon { rounds, .. } => *rounds,
+                _ => None,
+            };
+            return Some((slot, rounds));
+        }
+    }
+    None
+}
+
+/// `ShootManagerDetails::AmmoDec` (`sub_5BA990`): set the magazine's count to `current - count`.
+///
+/// The floor is the ORIGINAL's, not a guard added here -- the setter `sub_51FA60` is
+/// `v5 = 0; if (a2 > 0) v5 = a2; *(this + 17) = v5;`, so a debit larger than the magazine leaves
+/// zero rather than a negative count. Returns what is left, or `None` for a slot that holds no
+/// weapon or a weapon this port tracks no magazine for ([`super::shot::rounds_per_pull`]'s own doc
+/// on that distinction) -- neither is written.
+pub fn spend_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32) -> Option<i32> {
+    let item = inventory.slot_mut(slot)?;
+    let Carried::Weapon { rounds, .. } = item else {
+        return None;
+    };
+    let loaded = (*rounds)?;
+    let left = (loaded - count).max(0);
+    *rounds = Some(left);
+    Some(left)
+}
+
+/// Load a magazine outright, rather than debiting one ([`spend_rounds`]) or reloading by the
+/// original's own rule ([`reload`]).
+///
+/// This SETS a count with no rule at all, which is what a test or a save-file reconstruction needs
+/// and what nothing in the game does: the original's own loader is `sub_568A90`, reproduced by
+/// [`reload`]. Returns `false` for a slot holding anything but a weapon.
+pub fn set_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32) -> bool {
+    match inventory.slot_mut(slot) {
+        Some(Carried::Weapon { rounds, .. }) => {
+            *rounds = Some(count.max(0));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// What one press of the reload action moved -- [`reload`]'s report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reload {
+    /// The hands slot whose weapon was loaded.
+    pub weapon_slot: usize,
+    /// The cartridge now in the magazine: the one that was already there, or -- for a weapon that
+    /// held none -- the first compatible stack's.
+    pub ammo: String,
+    /// The magazine's count before the pass. `0` for a weapon that held no magazine at all, which
+    /// is a DIFFERENT state (see [`reload`]'s doc) that this report flattens deliberately: nothing
+    /// downstream needs to tell them apart, and both mean "no rounds were in the gun".
+    pub before: i32,
+    /// The magazine's count after the pass.
+    pub after: i32,
+    /// `(inventory slot, rounds taken)` for every stack the pass drew from, in slot order. More
+    /// than one entry is the original's loop doing the thing a "swap in one magazine" reload
+    /// cannot: topping up out of several stacks in a single action.
+    pub drawn_from: Vec<(usize, i32)>,
+    /// Slots whose stack ran out and was removed from the inventory outright (`sub_51F670`).
+    pub emptied: Vec<usize>,
+}
+
+/// Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the
+/// filter both `sub_566AD0` and `sub_568A90` run their group-`8`/mask-`2` walk through.
+///
+/// **Доказано декомпилятором и дизассемблером.** `sub_52D030(a1, a2)` is
+///
+/// ```text
+/// if (info(a1)[+0x14] == 2 && info(a2)[+0x14] == 1 && sub_537850(info(a1)) == sub_537860(info(a2)))
+///     return true;
+/// return sub_528780(a2, a1);          // the SAME body, with the two arguments swapped
+/// ```
+///
+/// and `sub_528780` is that first test written out again, byte for byte. So the pair is checked in
+/// both orders and the predicate is symmetric -- which is what the recon report left open as
+/// "fallback `sub_528780` not resolved": it is not a second rule, it is the first one mirrored.
+///
+/// The two getters are `0x00537850: fld [ecx+0x80]` and `0x00537860: fld [ecx+0x94]` -- the
+/// `caliber` float of an `ammunition.txt` record and of a `weapons.txt` record respectively (the
+/// offsets are the two parsers', pinned in [`super::items::AmmoInfo::stack_cap`]'s and
+/// [`super::items::WeaponInfo::magazine_capacity`]'s docs). ⇒ **compatibility is caliber equality,
+/// and nothing else** -- no ammunition "type" beyond the number, no per-weapon whitelist.
+///
+/// The comparison is an exact float compare because the original's is (`fld`/`fcompp` on the two
+/// column values, no epsilon); both sides are parsed from the same one-decimal spellings
+/// (`0.4`, `1.1`, `2.0`, ...), so the shipped tables match exactly.
+fn compatible_stacks<'a>(
+    inventory: &'a Inventory<Carried>,
+    tables: &'a ItemTables,
+    caliber: f32,
+) -> impl Iterator<Item = (usize, &'a str, Option<i32>, &'a AmmoInfo)> {
+    inventory
+        .iter_group(Group::Everything)
+        .filter_map(move |(slot, item)| match item {
+            Carried::Ammo { ammo, count } => {
+                let record = tables.ammunition.get(ammo.as_str())?;
+                (record.caliber == caliber).then_some((slot, ammo.as_str(), *count, record))
+            }
+            _ => None,
+        })
+}
+
+/// `GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload
+/// right now?
+///
+/// **Доказано декомпилятором**, in the order the original asks:
+///
+/// 1. `sub_516A10(storage, 1)` -- the weapon in the hands. Nothing held, `false`.
+/// 2. If the weapon HAS a magazine and its count has reached
+///    [`super::items::WeaponInfo::magazine_capacity`], `false`. Note it is the magazine's existence
+///    that is tested, not its count: an emptied magazine still exists (`ShootManagerDetails::AmmoDec`
+///    sets the count to zero through `sub_51FA60` and destroys nothing), so a gun fired dry takes
+///    this branch with `0 >= capacity` false and goes on.
+/// 3. Walk group `8` with type mask `2` -- every ammunition item, slot 1 to the end
+///    ([`Group::Everything`]) -- through [`compatible_stacks`]. The first compatible stack answers
+///    `true` **if the weapon holds no magazine**; otherwise it answers `true` only when its
+///    `sys_name` equals the loaded cartridge's (the original compares the two strings, `sub_537F80`
+///    = `lea eax,[ecx+8]`, by length and then `char_traits::compare` -- not by pointer, so two
+///    separately-created stacks of the same cartridge do match).
+/// 4. Nothing matched: `false`.
+///
+/// ⚠️ **Port decision, no fact behind it:** a weapon whose magazine this port tracks NO count for
+/// (`rounds == None` beside `ammo == Some`, the two-argument `weapon(name, ammo)` spelling of an
+/// item script) is refused here and by [`reload`]. The original always has a number; this port can
+/// have none, and step 2 cannot be asked without one. Refusing is the only answer that invents
+/// nothing -- treating the unknown as `0` would top up a magazine that may be full, and treating it
+/// as `capacity` would refuse one that may be empty. No shipped `item_sets.txt` row spells a weapon
+/// that way (89 of the 92 weapon calls give all three arguments, the rest give only the name).
+#[must_use]
+pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables) -> bool {
+    let Some((slot, _rounds)) = armed_slot(inventory, tables) else {
+        return false;
+    };
+    let Some(Carried::Weapon {
+        weapon,
+        ammo,
+        rounds,
+    }) = inventory.slot(slot)
+    else {
+        return false;
+    };
+    let Some(record) = tables.weapons.get(weapon.as_str()) else {
+        return false;
+    };
+    let loaded = match ammo {
+        Some(name) => {
+            let Some(count) = *rounds else {
+                return false; // untracked magazine -- see the doc's last paragraph
+            };
+            if count >= record.magazine_capacity() {
+                return false;
+            }
+            Some(name.as_str())
+        }
+        None => None,
+    };
+    compatible_stacks(inventory, tables, record.caliber)
+        .any(|(_slot, name, _count, _record)| loaded.is_none_or(|loaded| loaded == name))
+}
+
+/// The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.
+///
+/// This is the ammunition half only. The move-point half of the same function
+/// ([`reload_affordable`], and the unconditional debit that follows it) is left to the caller,
+/// which is where a body's point balance lives in this port.
+///
+/// # What one press moves -- not "a magazine", and not "one stack"
+///
+/// **Доказано декомпилятором** (`sub_568A90`, walked statement by statement). It loops over the
+/// same group-`8`/mask-`2` walk [`can_reload`] previews, and for each compatible stack:
+///
+/// * **the weapon already holds a magazine of the SAME cartridge** (the `sys_name` compare, again
+///   by string): `new = min(capacity, loaded + stack)`, the difference is taken out of the stack,
+///   and a stack that hits zero is removed from the inventory (`sub_51F670`, then a virtual
+///   `(this)(1)` -- a destroy) while a partly-drained one stays with what is left;
+/// * **the weapon holds a magazine of a DIFFERENT cartridge**: the stack is skipped entirely. The
+///   original does not swap magazines here; it goes on to the next stack;
+/// * **the weapon holds NO magazine**: a stack larger than the capacity is SPLIT -- the factory
+///   (`sub_537C20()[+32]`) makes a fresh item of the same cartridge holding exactly `capacity`, that
+///   becomes the magazine, and the original stack keeps the rest; a stack at or below the capacity
+///   is moved into the weapon WHOLE and leaves the inventory.
+///
+/// After each stack the loop stops if the magazine has reached the capacity, and otherwise goes on
+/// to the next one. ⇒ **one press can drain several stacks**, and it fills to the capacity rather
+/// than to "one magazine's worth". That is the hypothesis this module's test rejects explicitly.
+///
+/// Every count written goes through `sub_544DC0`, which clamps to
+/// [`super::items::AmmoInfo::stack_cap`]; that clamp is reproduced and, on the shipped tables,
+/// never binds (see its own doc).
+///
+/// # What is deliberately NOT modelled
+///
+/// * **The magazine is a pair of values here, not an object.** The original moves an item BETWEEN
+///   the inventory and the weapon's slot, so a cartridge swapped out could in principle come back
+///   as an inventory stack; this port stores `(name, count)` on the weapon
+///   ([`Carried::Weapon`]), so the "different cartridge" branch can only skip, which is exactly
+///   what the original does inside this function anyway.
+/// * **A stack whose count this port does not track (`count == None`) is skipped**, on the same
+///   ground [`can_reload`]'s last paragraph gives. No shipped `ammo(...)` call omits its count
+///   (107 of 107 give both arguments).
+///
+/// Returns `None` when nothing moved: no weapon in the hands, a weapon whose row the table no
+/// longer carries, an untracked magazine, or no compatible stack to draw from.
+pub fn reload(inventory: &mut Inventory<Carried>, tables: &ItemTables) -> Option<Reload> {
+    let (weapon_slot, _rounds) = armed_slot(inventory, tables)?;
+    let (weapon_name, mut magazine) = match inventory.slot(weapon_slot)? {
+        Carried::Weapon {
+            weapon,
+            ammo,
+            rounds,
+        } => (weapon.clone(), ammo.clone().zip(*rounds)),
+        _ => return None,
+    };
+    // `Some(name)` with no count is the untracked magazine `can_reload` refuses; `zip` above turned
+    // it into `None`, which would have been read as "no magazine at all" and would have moved a
+    // whole stack into a gun that may already be loaded.
+    if magazine.is_none() {
+        if let Some(Carried::Weapon { ammo: Some(_), .. }) = inventory.slot(weapon_slot) {
+            return None;
+        }
+    }
+    let record = tables.weapons.get(weapon_name.as_str())?;
+    let capacity = record.magazine_capacity();
+    let before = magazine.as_ref().map_or(0, |(_name, count)| *count);
+    // The walk is fixed BEFORE the first write, which is safe only because a removed item leaves
+    // its slot empty rather than shifting the ones after it (`Inventory::take`) -- the original's
+    // own iterator is likewise advanced past the current element before that element is touched
+    // (`sub_513B40` runs before the deref of the saved iterator).
+    let candidates: Vec<(usize, i32)> = compatible_stacks(inventory, tables, record.caliber)
+        .filter_map(|(slot, _name, count, ammo)| count.map(|_| (slot, ammo.stack_cap())))
+        .collect();
+
+    let mut drawn_from: Vec<(usize, i32)> = Vec::new();
+    let mut emptied: Vec<usize> = Vec::new();
+    for (slot, stack_cap) in candidates {
+        let Some(Carried::Ammo {
+            ammo: name,
+            count: Some(stack),
+        }) = inventory.slot(slot)
+        else {
+            continue;
+        };
+        let (name, stack) = (name.clone(), *stack);
+        match &magazine {
+            Some((loaded, count)) => {
+                if *loaded != name {
+                    continue; // a different cartridge: skipped, never swapped
+                }
+                let current = *count;
+                let after = capacity.min(current + stack).min(stack_cap);
+                let moved = after - current;
+                magazine = Some((name, after));
+                let left = (stack - moved).min(stack_cap);
+                if left == 0 {
+                    inventory.take(slot);
+                    emptied.push(slot);
+                } else if let Some(Carried::Ammo { count, .. }) = inventory.slot_mut(slot) {
+                    *count = Some(left);
+                }
+                drawn_from.push((slot, moved));
+            }
+            None => {
+                if stack > capacity {
+                    magazine = Some((name, capacity));
+                    if let Some(Carried::Ammo { count, .. }) = inventory.slot_mut(slot) {
+                        *count = Some(stack - capacity);
+                    }
+                    drawn_from.push((slot, capacity));
+                } else {
+                    magazine = Some((name, stack));
+                    inventory.take(slot);
+                    emptied.push(slot);
+                    drawn_from.push((slot, stack));
+                }
+            }
+        }
+        // The original's own stop, at the bottom of its loop: a magazine that exists and has
+        // reached the capacity ends the pass; anything short of it goes on to the next stack.
+        if let Some((_name, count)) = &magazine {
+            if *count != 0 && *count >= capacity {
+                break;
+            }
+        }
+    }
+
+    // "Nothing moved" is reported as `None` rather than as an empty success. The original has no
+    // such answer -- `sub_568A90` runs its loop, writes the same numbers back and returns -- but it
+    // is only ever entered behind `sub_566AD0`, which has already ruled out the one case that
+    // produces a zero move (a magazine at the capacity). A caller that skips the predicate gets a
+    // report it can act on instead of a success that changed nothing.
+    if drawn_from.iter().all(|(_slot, moved)| *moved == 0) {
+        return None;
+    }
+    let (ammo, after) = magazine?;
+    if let Some(Carried::Weapon {
+        ammo: loaded,
+        rounds,
+        ..
+    }) = inventory.slot_mut(weapon_slot)
+    {
+        *loaded = Some(ammo.clone());
+        *rounds = Some(after);
+    }
+    Some(Reload {
+        weapon_slot,
+        ammo,
+        before,
+        after,
+        drawn_from,
+        emptied,
+    })
+}
+
+/// `sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.
+///
+/// **Доказано дизассемблером и декомпилятором.** The function opens with
+///
+/// ```text
+/// v53 = sub_5C3800();                      // "no enemy is visible" -- see GameScene::combat_mode
+/// v4  = sub_5B23E0(sub_516680(v1));        // the unit's current move points
+/// v6  = sub_537F50(sub_5164E0(v2));        // the weapon's price
+/// if (v4 < v6 && v53 == 0) { ... "aui_no_movepnts" ...; return; }
+/// sub_518DF0(sub_516680(v1), -v6);         // and the debit runs unconditionally
+/// ```
+///
+/// so the refusal needs BOTH terms: short of points AND in combat. Out of combat the check is
+/// skipped and the reload happens whatever the balance is -- **but the debit below it still runs**,
+/// which is why a caller must subtract the price on every success, not only on the paths that
+/// checked it. `str_res.txt` spells the message `aui_no_movepnts` as «Не хватает ходов!».
+///
+/// The price is `WeaponInfo+0xF4` (`0x00537F50: mov eax,[ecx+0xF4]; ret`), which the parser
+/// `sub_5401D0` fills from `weapons.txt`'s `mp2reload` column, and the tooltip `sub_53AFE0` prints
+/// under the key `tp_mp2reload` = «О.Х. на перезарядку:». That is
+/// [`super::items::WeaponInfo::mp_to_reload`].
+///
+/// ⚠️ The reading of `sub_5C3800` as "no enemy is visible" is inherited from the M5 finish
+/// (`docs/history/2026-08-05-m5-finish.md`) and was NOT re-disassembled for this call site; it is
+/// the same flag `GameScene::combat_mode` already carries, and `in_combat` here is its sense
+/// (`true` = in combat = `sub_5C3800() == 0` = the check bites).
+#[must_use]
+pub const fn reload_affordable(current_mp: i32, mp_to_reload: i32, in_combat: bool) -> bool {
+    !(current_mp < mp_to_reload && in_combat)
+}
+
+/// The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.
+///
+/// Hands, and only hands: `sub_5BE6C0` (`GrenadeThrowManager`'s launch slot) opens with
+/// `sub_516A10(storage, 4)`, and `4` is the grenade bit of the same item-type mask `sub_5B6E20`
+/// passes as `2047` when it asks what is in the hands at all -- the call whose failure prints
+/// `"empty hands"`. Nothing sweeps the backpack for one, which is why this does not either
+/// (unlike [`medikit_slot`], whose pocket genuinely is unrecovered).
+///
+/// This is also the switch the AI's own attack command runs on: `sub_5B6E20` reads the hands item
+/// once and branches on `sub_4FB390(item)` -- `1` shoots, `4` throws -- so "what is in the hands"
+/// decides which of the two happens, not a separate order.
+#[must_use]
+pub fn grenade_slot(inventory: &Inventory<Carried>) -> Option<usize> {
+    inventory
+        .iter_group(Group::Hands)
+        .find_map(|(slot, item)| matches!(item, Carried::Grenade(_)).then_some(slot))
+}
+
+/// The first medikit a body is carrying, as `(slot, charge)`, swept the way `sub_582180` sweeps a
+/// storage: [`Group::Everything`], i.e. slot 1 to the end, in slot order.
+///
+/// ⚠️ **Which pocket the original reaches into is NOT recovered.** `sub_5B4490` (the always-on
+/// implant path, [`super::treatment`]'s own module doc) pulls its item out of a named slot with a
+/// type mask; nothing traced says how the interface's own medikit button chooses one. Sweeping
+/// every pocket in slot order is this port's choice, and it is the only sweep order the original
+/// uses anywhere in this module's evidence.
+#[must_use]
+pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32>)> {
+    inventory
+        .iter_group(Group::Everything)
+        .find_map(|(slot, item)| match item {
+            Carried::Medikit { charge, .. } => Some((slot, *charge)),
+            _ => None,
+        })
+}
+
+/// Write a medikit's remaining charge back after [`super::treatment::treat`] spent some of it.
+///
+/// Returns `false` for a slot that holds anything else, so a caller cannot silently turn another
+/// item into a spent medikit.
+pub fn set_medikit_charge(inventory: &mut Inventory<Carried>, slot: usize, charge: i32) -> bool {
+    match inventory.slot_mut(slot) {
+        Some(Carried::Medikit { charge: stored, .. }) => {
+            *stored = Some(charge);
+            true
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,5 +1139,571 @@ mod tests {
         );
         // No table backs an encyclopedia key -- it has no `sys_name` at all.
         assert_eq!(carried.sys_name(), None);
+    }
+
+    /// [`armed_slot`] must report the SLOT, not just "there is a weapon": the number is what
+    /// [`spend_rounds`] writes through. `Group::Hands` is slot 3 alone
+    /// ([`super::super::death::GROUP_STARTS`]), so the expected value is exact.
+    #[test]
+    fn the_armed_slot_is_the_hands_slot_and_carries_its_magazine() {
+        let mut tables = ItemTables::default();
+        tables.weapons.insert("du".to_owned(), weapon_info("du", 0));
+
+        let mut inv = Inventory::new();
+        inv.insert(
+            Group::Hands,
+            Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: None,
+                rounds: Some(12),
+            },
+        )
+        .expect("hands not full");
+        assert_eq!(armed_slot(&inv, &tables), Some((3, Some(12))));
+
+        // A weapon the table no longer carries is not a weapon here, exactly as
+        // `weapon_in_hands_with_ammo` already rules.
+        let mut orphan = Inventory::new();
+        orphan
+            .insert(
+                Group::Hands,
+                Carried::Weapon {
+                    weapon: "deleted_row".to_owned(),
+                    ammo: None,
+                    rounds: Some(12),
+                },
+            )
+            .expect("hands not full");
+        assert_eq!(armed_slot(&orphan, &tables), None);
+    }
+
+    /// `AmmoDec`'s write, on both sides of the floor `sub_51FA60` imposes: an ordinary debit
+    /// subtracts exactly, and an over-debit lands on zero rather than going negative.
+    #[test]
+    fn spending_rounds_subtracts_exactly_and_floors_at_zero() {
+        let mut inv = Inventory::new();
+        inv.place(
+            3,
+            Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("bullet".to_owned()),
+                rounds: Some(7),
+            },
+        );
+        assert_eq!(spend_rounds(&mut inv, 3, 1), Some(6));
+        assert_eq!(spend_rounds(&mut inv, 3, 5), Some(1));
+        assert_eq!(spend_rounds(&mut inv, 3, 4), Some(0));
+        assert_ne!(
+            inv.slot(3),
+            Some(&Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("bullet".to_owned()),
+                rounds: Some(-3),
+            }),
+            "an over-debit must floor, not underflow"
+        );
+        // The cartridge NAME survives an empty magazine: this port does not model
+        // `sub_53BCF0(weapon, 0)`, the original's destruction of the spent magazine object.
+        assert_eq!(
+            inv.slot(3),
+            Some(&Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("bullet".to_owned()),
+                rounds: Some(0),
+            })
+        );
+    }
+
+    /// An untracked magazine and a non-weapon slot are both refused, and neither is written.
+    #[test]
+    fn spending_rounds_refuses_an_untracked_magazine_and_a_non_weapon() {
+        let mut inv = Inventory::new();
+        inv.place(
+            3,
+            Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+        );
+        inv.place(2, Carried::Armor("vest".to_owned()));
+        assert_eq!(spend_rounds(&mut inv, 3, 1), None);
+        assert_eq!(
+            inv.slot(3),
+            Some(&Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: None,
+                rounds: None,
+            })
+        );
+        assert_eq!(spend_rounds(&mut inv, 2, 1), None);
+        assert_eq!(inv.slot(2), Some(&Carried::Armor("vest".to_owned())));
+        assert_eq!(spend_rounds(&mut inv, 999, 1), None);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Reload -- `sub_566AD0` (the predicate) and `sub_568A90` (the action).
+    //
+    // The fixtures are the SHIPPED numbers, so every expected value below comes from
+    // `Scripts/Logic/*.txt` rather than from this port: `du` is a 0.4 pistol whose magazine holds
+    // 5 (`basic_quality`), `standart_shell` is a 0.4 cartridge that stacks 30 to the box, and
+    // `standart_police_shell` is the 0.6 cartridge no 0.4 weapon can take.
+    // ---------------------------------------------------------------------------------------
+
+    fn gun(sys_name: &str, caliber: f32, capacity: i32, mp_to_reload: i32) -> WeaponInfo {
+        let mut weapon = weapon_info(sys_name, 0);
+        weapon.caliber = caliber;
+        weapon.basic_quality = capacity;
+        weapon.mp_to_reload = mp_to_reload;
+        weapon
+    }
+
+    fn cartridge(sys_name: &str, caliber: f32, stack_cap: i32) -> AmmoInfo {
+        let mut ammo = ammo_info(sys_name);
+        ammo.caliber = caliber;
+        ammo.basic_quality = stack_cap;
+        ammo
+    }
+
+    /// `du` + its two shipped cartridges, plus a 0.6 one it cannot take.
+    fn reload_tables() -> ItemTables {
+        let mut tables = ItemTables::default();
+        tables.weapons.insert("du".to_owned(), gun("du", 0.4, 5, 1));
+        tables
+            .weapons
+            .insert("mark8".to_owned(), gun("mark8", 1.1, 100, 8));
+        tables.ammunition.insert(
+            "standart_shell".to_owned(),
+            cartridge("standart_shell", 0.4, 30),
+        );
+        tables.ammunition.insert(
+            "advanced_shell".to_owned(),
+            cartridge("advanced_shell", 0.4, 30),
+        );
+        tables.ammunition.insert(
+            "standart_police_shell".to_owned(),
+            cartridge("standart_police_shell", 0.6, 64),
+        );
+        tables
+    }
+
+    fn armed(weapon: &str, ammo: Option<&str>, rounds: Option<i32>) -> Inventory<Carried> {
+        let mut inventory = Inventory::new();
+        inventory.place(
+            3,
+            Carried::Weapon {
+                weapon: weapon.to_owned(),
+                ammo: ammo.map(str::to_owned),
+                rounds,
+            },
+        );
+        inventory
+    }
+
+    /// A box of ammunition in the backpack. `Inventory::new` hands out exactly [`FIXED_SLOTS`]
+    /// slots and the backpack starts at the first index past them, so the pack has to GROW --
+    /// `place` would silently refuse. `slot` is asserted rather than passed, so a reader of the
+    /// expectations below can see which index each box got.
+    fn stack(inventory: &mut Inventory<Carried>, slot: usize, ammo: &str, count: i32) {
+        let landed = inventory
+            .insert(
+                Group::Backpack,
+                Carried::Ammo {
+                    ammo: ammo.to_owned(),
+                    count: Some(count),
+                },
+            )
+            .expect("the backpack grows rather than filling up");
+        assert_eq!(landed, slot, "backpack slots are handed out in order");
+    }
+
+    fn magazine(inventory: &Inventory<Carried>) -> (Option<String>, Option<i32>) {
+        match inventory.slot(3) {
+            Some(Carried::Weapon { ammo, rounds, .. }) => (ammo.clone(), *rounds),
+            _ => (None, None),
+        }
+    }
+
+    /// The whole point of `sub_568A90`: it fills to the CAPACITY, taking only what it needs, and
+    /// it does not move "a magazine".
+    ///
+    /// `du` holds 5; the gun has 2 left and a box of 30 in the backpack. The original takes 3.
+    /// The rejected readings are pinned by name: "the whole stack moves in" (30 in the gun) and
+    /// "a fresh magazine replaces the old one" (5 in the gun, 30 still in the box).
+    #[test]
+    fn a_reload_fills_to_the_capacity_and_takes_only_what_it_needs() {
+        let tables = reload_tables();
+        let mut inventory = armed("du", Some("standart_shell"), Some(2));
+        stack(&mut inventory, 22, "standart_shell", 30);
+
+        assert!(can_reload(&inventory, &tables));
+        let done = reload(&mut inventory, &tables).expect("a compatible box is in the backpack");
+        assert_eq!((done.weapon_slot, done.before, done.after), (3, 2, 5));
+        assert_eq!(done.ammo, "standart_shell");
+        assert_eq!(done.drawn_from, vec![(22, 3)]);
+        assert!(done.emptied.is_empty());
+        assert_eq!(
+            magazine(&inventory),
+            (Some("standart_shell".to_owned()), Some(5))
+        );
+        assert_eq!(
+            inventory.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(27),
+            })
+        );
+
+        assert_ne!(
+            magazine(&inventory).1,
+            Some(30),
+            "the rejected reading: the whole stack is moved into the gun"
+        );
+        assert_ne!(
+            done.drawn_from,
+            vec![(22, 5)],
+            "the rejected reading: a full magazine's worth is taken however much is already loaded"
+        );
+        // And the reload is now refused, because the magazine has reached the capacity.
+        assert!(!can_reload(&inventory, &tables));
+    }
+
+    /// The loop, on both sides of "one stack is enough".
+    ///
+    /// A `mark8` holds 100. With three 1.1 boxes of 30 it drains the first two whole and takes 40
+    /// of the third, in slot order, and stops there -- a single pass, four stacks touched, one of
+    /// which is only partly drained. With only two boxes it drains both and stops short.
+    #[test]
+    fn one_press_drains_several_stacks_and_stops_at_the_capacity() {
+        let mut tables = reload_tables();
+        tables.ammunition.insert(
+            "small_battery".to_owned(),
+            cartridge("small_battery", 1.1, 100),
+        );
+
+        let mut inventory = armed("mark8", Some("small_battery"), Some(0));
+        stack(&mut inventory, 22, "small_battery", 30);
+        stack(&mut inventory, 23, "small_battery", 30);
+        stack(&mut inventory, 24, "small_battery", 60);
+        let done = reload(&mut inventory, &tables).expect("three compatible boxes");
+        assert_eq!(done.after, 100);
+        assert_eq!(done.drawn_from, vec![(22, 30), (23, 30), (24, 40)]);
+        assert_eq!(done.emptied, vec![22, 23]);
+        assert!(inventory.slot(22).is_none(), "an emptied stack is removed");
+        assert!(inventory.slot(23).is_none());
+        assert_eq!(
+            inventory.slot(24),
+            Some(&Carried::Ammo {
+                ammo: "small_battery".to_owned(),
+                count: Some(20),
+            }),
+            "a partly drained stack stays with what is left"
+        );
+        assert_ne!(
+            done.drawn_from.len(),
+            1,
+            "the rejected reading: one press draws from one stack only"
+        );
+
+        // The other side: not enough in the inventory to fill it, so the pass ends with the
+        // magazine SHORT and every stack gone.
+        let mut short = armed("mark8", Some("small_battery"), Some(0));
+        stack(&mut short, 22, "small_battery", 30);
+        stack(&mut short, 23, "small_battery", 30);
+        let done = reload(&mut short, &tables).expect("two compatible boxes");
+        assert_eq!(done.after, 60);
+        assert_eq!(done.emptied, vec![22, 23]);
+        assert!(short.slot(22).is_none() && short.slot(23).is_none());
+        // ... and with nothing left to draw from, the button goes dead even though the gun is not
+        // full: `sub_566AD0`'s walk finds no compatible stack.
+        assert!(!can_reload(&short, &tables));
+        assert_eq!(reload(&mut short, &tables), None);
+    }
+
+    /// The "no magazine" branch, on both sides of `stack > capacity`.
+    ///
+    /// `du` holds 5. A box of 30 is SPLIT: 5 into the gun, 25 left behind. A box of 3 is moved
+    /// WHOLE and leaves the inventory -- and the gun then holds 3, not 5, which is what "the stack
+    /// becomes the magazine" means.
+    #[test]
+    fn an_empty_weapon_splits_a_big_stack_and_swallows_a_small_one() {
+        let tables = reload_tables();
+
+        let mut big = armed("du", None, None);
+        stack(&mut big, 22, "standart_shell", 30);
+        let done = reload(&mut big, &tables).expect("a compatible box");
+        assert_eq!((done.before, done.after), (0, 5));
+        assert_eq!(done.drawn_from, vec![(22, 5)]);
+        assert!(done.emptied.is_empty(), "the stack was split, not consumed");
+        assert_eq!(magazine(&big), (Some("standart_shell".to_owned()), Some(5)));
+        assert_eq!(
+            big.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(25),
+            })
+        );
+
+        let mut small = armed("du", None, None);
+        stack(&mut small, 22, "standart_shell", 3);
+        let done = reload(&mut small, &tables).expect("a compatible box");
+        assert_eq!(done.after, 3);
+        assert_eq!(done.emptied, vec![22]);
+        assert!(small.slot(22).is_none());
+        assert_eq!(
+            magazine(&small),
+            (Some("standart_shell".to_owned()), Some(3))
+        );
+        assert_ne!(
+            magazine(&small).1,
+            Some(5),
+            "a stack smaller than the magazine does not top itself up out of nowhere"
+        );
+
+        // Exactly at the boundary: a stack the size of the magazine is the WHOLE-stack branch
+        // (`count > capacity` is strict), so it leaves the inventory rather than being split.
+        let mut exact = armed("du", None, None);
+        stack(&mut exact, 22, "standart_shell", 5);
+        let done = reload(&mut exact, &tables).expect("a compatible box");
+        assert_eq!(done.after, 5);
+        assert_eq!(done.emptied, vec![22]);
+        assert!(exact.slot(22).is_none());
+    }
+
+    /// A magazine of a DIFFERENT cartridge is skipped, never swapped -- and the pass goes on to
+    /// find the matching stack behind it.
+    #[test]
+    fn a_loaded_weapon_ignores_every_cartridge_but_its_own() {
+        let tables = reload_tables();
+        let mut inventory = armed("du", Some("advanced_shell"), Some(1));
+        stack(&mut inventory, 22, "standart_shell", 30);
+        stack(&mut inventory, 23, "advanced_shell", 30);
+
+        let done = reload(&mut inventory, &tables).expect("the matching box is in slot 23");
+        assert_eq!(done.ammo, "advanced_shell");
+        assert_eq!(done.drawn_from, vec![(23, 4)]);
+        assert_eq!(
+            magazine(&inventory),
+            (Some("advanced_shell".to_owned()), Some(5))
+        );
+        assert_eq!(
+            inventory.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(30),
+            }),
+            "the other cartridge is untouched"
+        );
+        assert_ne!(
+            done.ammo, "standart_shell",
+            "the rejected reading: the first compatible stack replaces the loaded magazine"
+        );
+
+        // With ONLY the other cartridge in the pack, the button is dead and nothing moves.
+        let mut wrong = armed("du", Some("advanced_shell"), Some(1));
+        stack(&mut wrong, 22, "standart_shell", 30);
+        assert!(!can_reload(&wrong, &tables));
+        assert_eq!(reload(&mut wrong, &tables), None);
+        assert_eq!(
+            magazine(&wrong),
+            (Some("advanced_shell".to_owned()), Some(1)),
+            "a refused reload writes nothing"
+        );
+    }
+
+    /// `sub_52D030` is caliber equality: an EMPTY gun takes any cartridge of its caliber and no
+    /// cartridge of another one, however much of it is carried.
+    #[test]
+    fn compatibility_is_caliber_and_only_caliber() {
+        let tables = reload_tables();
+
+        let mut other_caliber = armed("du", None, None);
+        stack(&mut other_caliber, 22, "standart_police_shell", 64);
+        assert!(!can_reload(&other_caliber, &tables));
+        assert_eq!(reload(&mut other_caliber, &tables), None);
+        assert_eq!(magazine(&other_caliber), (None, None));
+
+        // The same gun, the same box count, a cartridge of ITS caliber: now it loads.
+        let mut right_caliber = armed("du", None, None);
+        stack(&mut right_caliber, 22, "advanced_shell", 64);
+        assert!(can_reload(&right_caliber, &tables));
+        assert_eq!(
+            reload(&mut right_caliber, &tables).map(|done| done.ammo),
+            Some("advanced_shell".to_owned())
+        );
+    }
+
+    /// `sub_566AD0`'s step 2, on both sides of its boundary, plus the two refusals that come
+    /// before it.
+    #[test]
+    fn the_predicate_refuses_a_full_magazine_and_an_empty_pair_of_hands() {
+        let tables = reload_tables();
+
+        let mut one_short = armed("du", Some("standart_shell"), Some(4));
+        stack(&mut one_short, 22, "standart_shell", 30);
+        assert!(can_reload(&one_short, &tables), "4 < 5: still reloadable");
+
+        let mut full = armed("du", Some("standart_shell"), Some(5));
+        stack(&mut full, 22, "standart_shell", 30);
+        assert!(!can_reload(&full, &tables), "5 >= 5: refused");
+        // The ACTION has no fullness check of its own -- `sub_568A90` would run its loop and write
+        // the same numbers back -- so what is asserted here is the port's own "nothing moved"
+        // report, and that the box is untouched by it.
+        assert_eq!(reload(&mut full, &tables), None);
+        assert_eq!(
+            full.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(30),
+            })
+        );
+
+        // An emptied magazine still EXISTS in the original (`AmmoDec` destroys nothing), so a gun
+        // fired dry is the ordinary top-up case and not the "no magazine" one.
+        let mut dry = armed("du", Some("standart_shell"), Some(0));
+        stack(&mut dry, 22, "standart_shell", 30);
+        assert!(can_reload(&dry, &tables));
+        let done = reload(&mut dry, &tables).expect("a compatible box");
+        assert_eq!(done.drawn_from, vec![(22, 5)]);
+        assert!(done.emptied.is_empty(), "the box was split, not consumed");
+
+        // Nothing in the hands, and something in the hands that is not a weapon.
+        let mut empty_hands = Inventory::new();
+        stack(&mut empty_hands, 22, "standart_shell", 30);
+        assert!(!can_reload(&empty_hands, &tables));
+        assert_eq!(reload(&mut empty_hands, &tables), None);
+
+        let mut armour_in_hand = Inventory::new();
+        armour_in_hand.place(3, Carried::Armor("vest".to_owned()));
+        stack(&mut armour_in_hand, 22, "standart_shell", 30);
+        assert!(!can_reload(&armour_in_hand, &tables));
+
+        // A weapon whose row the table no longer carries is not a weapon here either -- the same
+        // rule `armed_slot` already follows.
+        let mut orphan = armed("deleted_row", Some("standart_shell"), Some(0));
+        stack(&mut orphan, 22, "standart_shell", 30);
+        assert!(!can_reload(&orphan, &tables));
+        assert_eq!(reload(&mut orphan, &tables), None);
+    }
+
+    /// The port's own refusal, spelled out so a later change cannot quietly turn it into a guess:
+    /// a magazine whose count this port does not track is not reloaded.
+    #[test]
+    fn an_untracked_magazine_is_refused_rather_than_assumed_empty_or_full() {
+        let tables = reload_tables();
+        let mut inventory = armed("du", Some("standart_shell"), None);
+        stack(&mut inventory, 22, "standart_shell", 30);
+
+        assert!(!can_reload(&inventory, &tables));
+        assert_eq!(reload(&mut inventory, &tables), None);
+        assert_eq!(
+            magazine(&inventory),
+            (Some("standart_shell".to_owned()), None),
+            "nothing is written"
+        );
+        assert_eq!(
+            inventory.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(30),
+            })
+        );
+
+        // A weapon with no cartridge name at all IS the "no magazine" branch and does reload --
+        // the two `None`s mean different things and must not be collapsed.
+        let mut no_magazine = armed("du", None, None);
+        stack(&mut no_magazine, 22, "standart_shell", 30);
+        assert!(can_reload(&no_magazine, &tables));
+        assert!(reload(&mut no_magazine, &tables).is_some());
+    }
+
+    /// `sub_544DC0`'s clamp to the CARTRIDGE's own ceiling. Inert on the shipped tables (every
+    /// caliber's cartridge stacks at least as high as its biggest magazine), so it is proved here
+    /// on a row that makes it bite: a 100-round magazine and a cartridge that stacks 40.
+    #[test]
+    fn a_write_is_clamped_to_the_cartridges_own_stack_ceiling() {
+        let mut tables = reload_tables();
+        tables.ammunition.insert(
+            "thin_battery".to_owned(),
+            cartridge("thin_battery", 1.1, 40),
+        );
+
+        let mut inventory = armed("mark8", Some("thin_battery"), Some(30));
+        stack(&mut inventory, 22, "thin_battery", 40);
+        let done = reload(&mut inventory, &tables).expect("a compatible box");
+        // Without the clamp this would be min(100, 30 + 40) = 70.
+        assert_eq!(done.after, 40);
+        assert_ne!(done.after, 70, "the clamp is what makes this 40 and not 70");
+        assert_eq!(done.drawn_from, vec![(22, 10)]);
+        assert_eq!(
+            inventory.slot(22),
+            Some(&Carried::Ammo {
+                ammo: "thin_battery".to_owned(),
+                count: Some(30),
+            })
+        );
+        // And on a shipped-shaped pairing (magazine 5, cartridge 30) the same code path is inert.
+        let mut shipped = armed("du", Some("standart_shell"), Some(2));
+        stack(&mut shipped, 22, "standart_shell", 30);
+        assert_eq!(
+            reload(&mut shipped, &tables).map(|done| done.after),
+            Some(5)
+        );
+    }
+
+    /// `sub_568A90`'s move-point gate needs BOTH terms, and the out-of-combat bypass is real:
+    /// three of the four combinations let the reload through.
+    #[test]
+    fn the_move_point_gate_bites_only_in_combat_and_only_when_short() {
+        // In combat: one point short is refused, exactly the price is allowed.
+        assert!(!reload_affordable(0, 1, true));
+        assert!(reload_affordable(1, 1, true));
+        assert!(reload_affordable(2, 1, true));
+        // Out of combat the balance is not consulted at all.
+        assert!(reload_affordable(0, 1, false));
+        assert!(reload_affordable(-5, 8, false));
+        // A free reload is affordable at zero even in combat, since the test is strict.
+        assert!(reload_affordable(0, 0, true));
+    }
+
+    /// The medikit sweep runs in SLOT order over `Group::Everything`, so a kit in a knee pouch
+    /// (slot 4) is found before one in the backpack (slot 22), and slot 0 is never swept.
+    #[test]
+    fn the_medikit_sweep_takes_the_lowest_slot_and_skips_slot_zero() {
+        let mut inv = Inventory::new();
+        inv.place(
+            0,
+            Carried::Medikit {
+                equipment: "reserved_slot_kit".to_owned(),
+                charge: Some(99),
+            },
+        );
+        inv.place(
+            22,
+            Carried::Medikit {
+                equipment: "backpack_kit".to_owned(),
+                charge: Some(45),
+            },
+        );
+        inv.place(
+            4,
+            Carried::Medikit {
+                equipment: "knee_kit".to_owned(),
+                charge: Some(24),
+            },
+        );
+        assert_eq!(medikit_slot(&inv), Some((4, Some(24))));
+        assert_ne!(
+            medikit_slot(&inv),
+            Some((0, Some(99))),
+            "slot 0 is outside Group::Everything and must never be swept"
+        );
+
+        assert!(set_medikit_charge(&mut inv, 4, 18));
+        assert_eq!(medikit_slot(&inv), Some((4, Some(18))));
+        // A non-medikit slot is refused and left alone.
+        inv.place(5, Carried::Armor("vest".to_owned()));
+        assert!(!set_medikit_charge(&mut inv, 5, 0));
+        assert_eq!(inv.slot(5), Some(&Carried::Armor("vest".to_owned())));
     }
 }

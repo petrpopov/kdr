@@ -154,7 +154,46 @@ pub fn lands(probability: f32, roll: f32) -> bool {
     probability >= roll
 }
 
-/// Resolve one shot from start to finish. See the module doc for the full pipeline.
+/// What ONE bullet of a trigger pull did. The per-pull facts (`mp_spent`, `distance`,
+/// `accuracy_percent`) are not repeated here -- they live on [`PullResolved`], because the original
+/// computes them once per pull and every bullet of the burst reuses them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BulletResolved {
+    /// This bullet's OWN roll, or `None` when the shot was certain and the original never drew --
+    /// [`hits`]'s own doc.
+    pub roll: Option<f32>,
+    pub hit: bool,
+    /// Rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a miss.
+    pub zone: Option<HitZone>,
+    /// This bullet's OWN damage block. `None` on a miss.
+    pub damage: Option<BlockOutcome>,
+    /// `None` on a miss, or once the target is down.
+    pub reaction: Option<HitReaction>,
+}
+
+/// What one TRIGGER PULL did -- one entry per bullet the pull sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PullResolved {
+    /// Charged ONCE for the pull, whatever the burst length -- `shot::mp_cost`, which prices the
+    /// MODE and not the round.
+    pub mp_spent: i32,
+    pub distance: f32,
+    /// The `accuracy::shot_accuracy` result, as whole percentage points. One value for the whole
+    /// pull: the original computes the probability once (into the shoot manager's `+0x58`) and
+    /// every `sub_5BA800` compares against that same word.
+    pub accuracy_percent: i32,
+    /// One entry per bullet, in the order they left the barrel.
+    pub bullets: Vec<BulletResolved>,
+    /// The target's HP pool after ALL the bullets.
+    pub health_after: Health,
+    /// Whether the pool ran out at any point during the pull.
+    pub died: bool,
+}
+
+/// Resolve one BULLET from start to finish -- the single-round form of [`resolve_pull`], kept
+/// because most callers (and every test that pins one roll) want exactly one shot.
+///
+/// See the module doc for the full pipeline.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_shot(
     inv: &UnitInv,
@@ -172,6 +211,87 @@ pub fn resolve_shot(
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<ShotResolved, ShotRejected> {
+    let pull = resolve_pull(
+        inv,
+        shooter,
+        target,
+        mode,
+        1,
+        accuracy_falloff,
+        damage_falloff,
+        cone_angle_degrees,
+        world_trace,
+        bystanders,
+        rng,
+    )?;
+    // `rounds == 1` always produces exactly one entry -- see `resolve_pull`'s loop.
+    let bullet = pull.bullets[0];
+    Ok(ShotResolved {
+        mp_spent: pull.mp_spent,
+        distance: pull.distance,
+        accuracy_percent: pull.accuracy_percent,
+        roll: bullet.roll,
+        hit: bullet.hit,
+        zone: bullet.zone,
+        damage: bullet.damage,
+        health_after: pull.health_after,
+        reaction: bullet.reaction,
+        died: pull.died,
+    })
+}
+
+/// Resolve one TRIGGER PULL -- `rounds` bullets, each with its own accuracy roll and its own
+/// damage block, charged for ONCE.
+///
+/// # Why the loop is here and not at the call site
+///
+/// `sub_5BA800` is ONE shot event: it opens with `cmp dword ptr [edi+0x44], 0` (refuse when the
+/// counter is empty), `0x5BA857 dec` spends one, and the whole hit/zone/damage chain follows. The
+/// count in `+0x44` is `sub_537FF0`'s answer, which [`super::shot::rounds_per_pull`] reproduces, and
+/// the shooting activity drives `sub_5BA800` that many times. So a burst is N INDEPENDENT shot
+/// resolutions against the same aim, not one resolution with a multiplier -- and before this
+/// function existed the port debited every round and resolved a single shot, which made a burst
+/// deal a single shot's damage (`oracle/KNOWN_DIVERGENCES.md`, F4).
+///
+/// # What is per PULL and what is per BULLET
+///
+/// Per pull, computed once: the mode's move-point price (`shot::mp_cost` -- **the price is for the
+/// PULL, not for the round**, which is why the burst divisor is smaller than the snap one and not a
+/// multiple of the burst length), the line of fire, and the accuracy percentage. The original keeps
+/// the probability in the shoot manager's `+0x58` and every `sub_5BDF90` compares against that same
+/// word, so re-deriving it per bullet would be this port's invention, not the original's.
+///
+/// Per bullet: the hit roll (`sub_5BDF90`), the zone roll on a hit (`sub_584AF0`) and the damage
+/// block. **The generator therefore advances once per bullet that is not a certainty, plus once
+/// more for every bullet that lands** -- exactly the shape [`hits`] documents for a single shot,
+/// repeated. A port that drew once for a whole burst would leave the stream N-1 draws behind the
+/// original's from that pull on.
+///
+/// # The burst does not stop when the target falls
+///
+/// ⚠️ **PORT DECISION, no fact either way.** Nothing read in `sub_5BA800` tests the target's health
+/// before firing, and the original's bullets are animation-driven events already in flight. So all
+/// `rounds` are resolved; the pool is clamped at zero by [`Health::apply_delta`] and `died` latches
+/// once it reaches it. The alternative (stop at death) would spend FEWER draws than bullets, which
+/// is the one thing this function must not get wrong.
+///
+/// `rounds` is clamped to at least zero; a zero-round pull resolves no bullet at all (the
+/// original's own `cmp [edi+0x44], 0` refusal) but still reports the price, and callers gate on
+/// [`super::shot::has_rounds`] before ever reaching here.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_pull(
+    inv: &UnitInv,
+    shooter: &Shooter,
+    target: &Target,
+    mode: FireMode,
+    rounds: i32,
+    accuracy_falloff: f32,
+    damage_falloff: f32,
+    cone_angle_degrees: f32,
+    world_trace: Option<&WorldTrace>,
+    bystanders: &[BodyCandidate],
+    rng: &mut Lehmer,
+) -> Result<PullResolved, ShotRejected> {
     // Step 1: can this weapon fire in this mode?
     let needed = shot::mp_cost(shooter.weapon, mode).ok_or(ShotRejected::ModeUnavailable)?;
 
@@ -190,7 +310,7 @@ pub fn resolve_shot(
         other => return Err(ShotRejected::Blocked(*other)),
     };
 
-    // Step 4: accuracy.
+    // Step 4: accuracy. Once for the pull -- see this function's own doc.
     let weapon_accuracy = shooter.weapon.basic_accuracy_percent as f32;
     let inputs = ShotInputs {
         unit_accuracy: shooter.unit_accuracy,
@@ -202,71 +322,80 @@ pub fn resolve_shot(
     };
     let accuracy_percent = accuracy::shot_accuracy(inv, inputs, cone_angle_degrees);
 
-    // Step 5: the roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
-    let (hit, roll) = hits(accuracy_percent, rng);
+    let count = rounds.max(0);
+    let mut bullets: Vec<BulletResolved> = Vec::with_capacity(count.max(0) as usize);
+    let mut health_after = target.health;
+    let mut died = false;
 
-    // Step 6: miss -- return immediately with MP spent and no damage.
-    if !hit {
-        return Ok(ShotResolved {
-            mp_spent: needed,
+    for _ in 0..count {
+        // Step 5: this bullet's roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
+        let (hit, roll) = hits(accuracy_percent, rng);
+
+        // Step 6: miss -- no zone draw, no damage. The zone roll happening ONLY on a hit is what
+        // keeps the generator in step with the original's.
+        if !hit {
+            bullets.push(BulletResolved {
+                roll,
+                hit: false,
+                zone: None,
+                damage: None,
+                reaction: None,
+            });
+            continue;
+        }
+
+        // Step 7: hit.
+        // 7a: WHERE it landed. The zone is a second, independent draw (`sub_584AF0`) and it happens
+        // only once a hit is established -- so a miss must never consume it, or the generator parts
+        // company with the original's from the next shot on.
+        let zone = hit_zone::roll_zone(rng);
+
+        // 7b: the damage block -- THREE slots, built from the weapon AND the cartridge, each scaled
+        // by armour and range and then applied through its own type. `damage::apply_block`'s doc
+        // carries the asymmetry between slot 1 and the other two. Rebuilt per bullet: this is the
+        // half of the burst the port used to skip.
+        let block = damage::apply_block(
+            damage::shot_slots(shooter.weapon, shooter.ammo),
+            target.armor,
+            zone,
+            target.from_rear,
             distance,
-            accuracy_percent,
+            damage_falloff,
+            target.resistances,
+        );
+
+        // 7c: apply what reached the HP pool. Cumulative across the burst -- the second bullet hits
+        // the pool the first one already lowered.
+        health_after.apply_delta(-block.health_lost);
+
+        // 7d: death check. Latches: a later bullet cannot un-kill the body.
+        died |= health_after.is_dead();
+
+        // 7e: hit reaction. The original pushes a state for EVERY surviving target, off the block
+        // total rather than off one slot -- so a hit that took nothing off the pool still plays the
+        // light reaction. Its own gate (bit `0x10` of the damager's flags) is not modelled; see
+        // `damage::apply_block`.
+        let reaction = if died {
+            None
+        } else {
+            Some(damage::hit_reaction(block.total))
+        };
+
+        bullets.push(BulletResolved {
             roll,
-            hit: false,
-            zone: None,
-            damage: None,
-            health_after: target.health,
-            reaction: None,
-            died: false,
+            hit: true,
+            zone: Some(zone),
+            damage: Some(block),
+            reaction,
         });
     }
 
-    // Step 7: hit.
-    // 7a-: WHERE it landed. The zone is a second, independent draw (`sub_584AF0`) and it happens
-    // only once a hit is established -- so a miss must never consume it, or the generator parts
-    // company with the original's from the next shot on.
-    let zone = hit_zone::roll_zone(rng);
-
-    // 7b: the damage block -- THREE slots, built from the weapon AND the cartridge, each scaled by
-    // armour and range and then applied through its own type. `damage::apply_block`'s doc carries
-    // the asymmetry between slot 1 and the other two.
-    let block = damage::apply_block(
-        damage::shot_slots(shooter.weapon, shooter.ammo),
-        target.armor,
-        zone,
-        target.from_rear,
-        distance,
-        damage_falloff,
-        target.resistances,
-    );
-
-    // 7c: apply what reached the HP pool.
-    let mut health_after = target.health;
-    health_after.apply_delta(-block.health_lost);
-
-    // 7d: death check.
-    let died = health_after.is_dead();
-
-    // 7e: hit reaction. The original pushes a state for EVERY surviving target, off the block total
-    // rather than off one slot -- so a hit that took nothing off the pool still plays the light
-    // reaction. Its own gate (bit `0x10` of the damager's flags) is not modelled; see
-    // `damage::apply_block`.
-    let reaction = if died {
-        None
-    } else {
-        Some(damage::hit_reaction(block.total))
-    };
-
-    Ok(ShotResolved {
+    Ok(PullResolved {
         mp_spent: needed,
         distance,
         accuracy_percent,
-        roll,
-        hit: true,
-        zone: Some(zone),
-        damage: Some(block),
+        bullets,
         health_after,
-        reaction,
         died,
     })
 }

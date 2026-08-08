@@ -81,6 +81,45 @@ impl Assets {
         self.index.get(&normalize_logical(logical)).cloned()
     }
 
+    /// The overlay index as a `Send + Sync` file source for the audio engine.
+    ///
+    /// [`Assets`] itself is handed round as an `Rc` and so cannot cross the thread boundary
+    /// `muffle::FileSource` requires (the decode thread reads through it). The index is a plain
+    /// map of already-resolved paths, so a snapshot of it is all the audio engine needs, and
+    /// taking one at boot keeps sound resolution on exactly the same overlay order — including
+    /// `kdr_sounds_new` shadowing `kdr_sounds` — that textures and maps already use.
+    #[must_use]
+    pub fn file_source(&self) -> std::sync::Arc<dyn muffle::FileSource> {
+        std::sync::Arc::new(IndexedFiles {
+            index: self.index.clone(),
+        })
+    }
+
+    /// Every `.seng` sound script in the overlays, as `(logical path, text)`, in path order.
+    ///
+    /// The original does not name its sound scripts: `sub_4F21C0` walks a directory listing and
+    /// takes every entry whose extension compares equal to `".seng"`. Reproduced here over the
+    /// index, which is the port's directory listing — restricted to `Scripts/Sound/`, which is
+    /// the directory the shipped scripts live in. Without the prefix the last overlay root (the
+    /// install directory itself) yields every script a SECOND time under its
+    /// `Data_unpacked/kdr_scripts/...` spelling, and the engine scans one directory, not a tree.
+    #[must_use]
+    pub fn sound_scripts(&self) -> Vec<(String, String)> {
+        let mut logical: Vec<&String> = self
+            .index
+            .keys()
+            .filter(|path| path.starts_with("scripts/sound/") && path.ends_with(".seng"))
+            .collect();
+        logical.sort_unstable();
+        logical
+            .into_iter()
+            .filter_map(|path| {
+                let bytes = fs::read(self.index.get(path)?).ok()?;
+                Some((path.clone(), String::from_utf8_lossy(&bytes).into_owned()))
+            })
+            .collect()
+    }
+
     /// Resolves a texture reference against the index, applying the ordered fallback rule
     /// (first hit wins) when the exact logical path is not shipped:
     ///
@@ -166,6 +205,17 @@ impl Assets {
             Err(poisoned) => poisoned.into_inner(),
         };
         std::mem::take(&mut *diagnostics).into_iter().collect()
+    }
+}
+
+/// A snapshot of the overlay index that reads bytes by logical path. See [`Assets::file_source`].
+struct IndexedFiles {
+    index: HashMap<String, PathBuf>,
+}
+
+impl muffle::FileSource for IndexedFiles {
+    fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
+        fs::read(self.index.get(&normalize_logical(vfs_path))?).ok()
     }
 }
 
@@ -255,4 +305,103 @@ pub(crate) fn normalize_logical(logical: &str) -> String {
         .collect::<Vec<_>>()
         .join("/")
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    fn game_dir() -> Option<PathBuf> {
+        let base = PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        );
+        base.join("Data_unpacked/kdr_sounds")
+            .is_dir()
+            .then_some(base)
+    }
+
+    /// The variant string `sub_558650` builds is LOWER-CASE, and the shipped file it names is not
+    /// (`Sounds/weapons/Amc4_s.wav`, capital A). The audio engine therefore cannot resolve it by
+    /// joining paths: it has to go through the same case-folded overlay index the rest of the port
+    /// uses. This test is the one that fails if it ever stops doing so.
+    #[test]
+    fn the_audio_file_source_resolves_a_lower_cased_variant_to_a_differently_cased_file() {
+        let Some(base) = game_dir() else {
+            return;
+        };
+        let assets = Assets::new(base.clone());
+        let files = assets.file_source();
+        let variant = crate::logic::sound::variant_path("weapons/Amc4_s");
+        assert_eq!(variant, "sounds/weapons/amc4_s.wav");
+        let bytes = files.read(&variant).expect("shot sound resolves");
+        assert_eq!(&bytes[..4], b"RIFF", "and it really is the WAV file");
+        // The on-disk spelling differs in case, which is the whole point.
+        let on_disk = base.join("Data_unpacked/kdr_sounds/Sounds/weapons/Amc4_s.wav");
+        assert!(on_disk.is_file());
+        assert_eq!(bytes.len() as u64, on_disk.metadata().unwrap().len());
+        // A character voice and an object slot go through the same source, and the object slot
+        // arrives with a BACKSLASH straight out of the `.mllev` property string.
+        assert!(files
+            .read(&crate::logic::sound::unit_variant_path("guard/death_01"))
+            .is_some());
+        assert!(files
+            .read(&crate::logic::sound::plain_variant_path(
+                "doors\\wood_door_03"
+            ))
+            .is_some());
+        // ...and a name the data does not ship answers `None` rather than panicking.
+        assert!(files.read("sounds/none.wav").is_none());
+    }
+
+    /// The engine takes its sound scripts by extension, not by name (`sub_4F21C0`). Reproduced
+    /// here against the shipped set, and against the group names the port emits with: every one
+    /// of them has to be a block some shipped script defines, or the emit would resolve nothing.
+    #[test]
+    fn every_group_the_port_names_is_defined_by_a_shipped_seng_script() {
+        use crate::logic::sound as snd;
+        let Some(base) = game_dir() else {
+            return;
+        };
+        let scripts = Assets::new(base).sound_scripts();
+        let names: Vec<&str> = scripts.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "scripts/sound/character.seng",
+                "scripts/sound/debug.seng",
+                "scripts/sound/effects.seng",
+                "scripts/sound/gamelevel.seng",
+                "scripts/sound/interface.seng",
+                "scripts/sound/logic.seng",
+                "scripts/sound/music.seng",
+                "scripts/sound/sound.seng",
+            ]
+        );
+        let mut defined: Vec<String> = Vec::new();
+        for (path, text) in &scripts {
+            for def in muffle::parse_str(text).unwrap_or_else(|e| panic!("{path}: {e:?}")) {
+                defined.push(def.name);
+            }
+        }
+        for group in [
+            snd::GROUP_ONETIME,
+            snd::GROUP_LOGIC_2D,
+            snd::GROUP_AMB_ONETIME,
+            snd::GROUP_LOOPING,
+            snd::GROUP_LODINAMIC,
+            snd::GROUP_LODINAMIC_CYCLED,
+            snd::GROUP_LOAMBIENT,
+            snd::GROUP_CHARACTER,
+            snd::GROUP_CHARACTER_2D,
+        ] {
+            assert!(
+                defined.iter().any(|name| name == group),
+                "group `{group}` is named by the port but by no shipped .seng script"
+            );
+        }
+        // A name that is NOT a group must not accidentally be one -- this is what would happen if
+        // the port ever passed a FILE where a group belongs.
+        assert!(!defined.iter().any(|name| name == "weapons/amc4_s"));
+    }
 }

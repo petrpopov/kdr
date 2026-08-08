@@ -4717,6 +4717,8 @@ mod tests {
             &crate::level::effect_table::EffectDef {
                 class: "FireEffect".to_owned(),
                 material: "fire".to_owned(),
+                sound: String::new(),
+                sound_moves: false,
                 params: ["0.5", "2.0", "0.05", "0.05", "0.04", "1.8"]
                     .iter()
                     .map(|value| (*value).to_owned())

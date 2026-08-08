@@ -471,7 +471,7 @@ impl TechInfo {
     ///
     /// ⚠️ What is NOT mapped, and is left at its zero rather than invented: `qty_in_auto_shot`
     /// (`tech.txt`'s `shots` is a magazine size, not a burst length -- every shipped row says `50`
-    /// or `0`, which no burst is), `max_scatter`, `caliber` and the sound/model columns. A vehicle
+    /// or `0`, which no burst is), `max_scatter`, `caliber` and the model columns. A vehicle
     /// therefore fires single shots only. `fall_off` IS a `tech.txt` column but this port's
     /// accuracy falloff is supplied by the caller (`accuracy::ShotInputs::falloff`, whose source is
     /// unresolved), so it stays out of here too.
@@ -496,6 +496,14 @@ impl TechInfo {
             basic_quality: self.quality,
             // One shot per trigger pull: see the warning above on why `shots` is not a burst.
             qty_in_aim_shot: 1,
+            // `tech.txt` carries its own `shot_sound` column, in the same spelling
+            // `weapons.txt` uses (`technics/drone_shot`), so the shot site can name a vehicle's
+            // sound off shipped data instead of falling silent. There is deliberately NO
+            // `autoshot_sound` here: `tech.txt` has no such column, and a vehicle fires single
+            // shots anyway (see above). The three remaining sound columns (`move_sound`,
+            // `lazy_sound`, `engine_sound`, `damage_sound`, `explode_sound`) belong to events this
+            // port has no site for and stay on `TechInfo` rather than being smuggled in here.
+            shot_sound: self.shot_sound.clone(),
             ..WeaponInfo::default()
         }
     }
@@ -757,6 +765,9 @@ mod tests {
             accuracy: 80,
             quality: 30,
             mp_shot: 15,
+            // `patrol_drone`'s own shipped cell.
+            shot_sound: "tech/patrol_drone_s".to_owned(),
+            move_sound: "tech/patrol_drone_m".to_owned(),
             ..TechInfo::default()
         };
 
@@ -776,6 +787,17 @@ mod tests {
         assert_eq!(weapon.qty_in_auto_shot, 0);
         // The identity travels, so a log line about the shot names the vehicle.
         assert_eq!(weapon.common.sys_name, "patrol_drone");
+        // ...and so does the one sound column `tech.txt` shares with `weapons.txt`, which is what
+        // makes a drone's shot audible. `autoshot_sound` has NO tech column and must stay empty
+        // rather than being filled from `shot_sound`.
+        assert_eq!(weapon.shot_sound, "tech/patrol_drone_s");
+        assert_eq!(weapon.autoshot_sound, "");
+        assert_eq!(
+            crate::logic::sound::variant_path(&weapon.shot_sound),
+            "sounds/tech/patrol_drone_s.wav"
+        );
+        // `move_sound` is a different column and a different event; it must not leak in here.
+        assert_ne!(weapon.shot_sound, drone.move_sound);
     }
 
     fn row_of(header: &str, record: &str) -> Table {

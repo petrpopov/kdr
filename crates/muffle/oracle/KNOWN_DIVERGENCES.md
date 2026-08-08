@@ -19,11 +19,19 @@ why, and how it was verified.
 4. **`repeat 0`.** Parsed as `Some(0)` and treated as PLAY-ONCE (not loop) —
    evidence: the shipped blocks named `amb_onetime` / `lodinamic2d` use it.
    Bare `repeat` = infinite loop.
-5. **Variant string (2-string emitSound/createEmitter).** Decompile proves:
-   2nd string, empty => default. Grounded interpretation: a non-empty variant
-   IS the VFS file path (the corpus ships file-less speech/gamelevel templates
-   that must receive a file at call time). Re-verify against kdgame's call
-   sites when kdgame is decompiled/ported.
+5. **Variant string (2-string emitSound/createEmitter). ✅ NO LONGER AN
+   INTERPRETATION — CONFIRMED 2026-08-08 against kdgame's own call site.**
+   The instruction to "re-verify when kdgame is ported" has been carried out:
+   `kdgame.exe`'s `sub_558650` builds the variant as
+   `"sounds/" + lowercase(name) + ".wav"` — it appends `.wav` only when `rfind`
+   says the name does not already end in it, then prefixes `"sounds/"`.
+   So a non-empty variant IS the VFS file path, exactly as this entry guessed.
+   Recon: `docs/audit/recon-sound-danger-respawn.md`, question 1; the call
+   itself goes through `Muffle::ISound::instance()` as a virtual, which is why
+   `kdgame.exe` imports neither `emitSound` nor `createEmitter` by name.
+   ⚠️ Still a divergence in ONE respect: nothing in the port calls any of this
+   yet — `muffle` is a dependency of `kdgame` that no code invokes. Wiring is
+   roadmap debt item 16.
 6. **OGG decode.** symphonia vs the original's libVorbis 20030909: per-sample
    epsilon 2e-4 tolerance vs an ffmpeg reference (measured typically <1e-5).
    Vorbis is spec-deterministic; ULP-level differences are expected.

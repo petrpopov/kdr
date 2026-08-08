@@ -23,6 +23,8 @@ use super::particles::ParticleSystem;
 const SYSTEM_COLUMN: usize = 0;
 const CLASS_COLUMN: usize = 3;
 const MATERIAL_COLUMN: usize = 4;
+const SOUND_COLUMN: usize = 5;
+const SOUND_MOVES_COLUMN: usize = 6;
 const FIRST_PARAM_COLUMN: usize = 7;
 
 /// One implementing effect of one system: a class name, the material it draws with, and its
@@ -31,6 +33,16 @@ const FIRST_PARAM_COLUMN: usize = 7;
 pub struct EffectDef {
     pub class: String,
     pub material: String,
+    /// The `Sound File` column: a name for [`crate::logic::sound::variant_path`], not a path with
+    /// an extension (`crush/wood_crash_01`). Empty on most rows, and an empty one is decisive —
+    /// the effect constructor (e.g. `sub_4D2A50`) compares this string against the empty string
+    /// and builds an `EmptySound` when it matches, instead of touching `ISound` at all.
+    pub sound: String,
+    /// The `SndMov` column, as the effect constructors read it: byte `+24` of the effect
+    /// descriptor. Non-zero builds an `ActiveSound` (`sub_4FA660`, group `looping`, repositioned
+    /// as the effect moves); zero builds a `FixedSound` (`sub_4FA810`, group `amb_onetime`, one
+    /// shot at the point it was created at).
+    pub sound_moves: bool,
     pub params: Vec<String>,
 }
 
@@ -92,9 +104,21 @@ impl EffectTable {
                 .take_while(|value| !value.is_empty())
                 .map(str::to_owned)
                 .collect();
+            let sound = columns
+                .get(SOUND_COLUMN)
+                .map_or("", |cell| cell.trim())
+                .to_owned();
+            // Any non-empty, non-`0` cell counts: the original tests a byte for zero, and the
+            // shipped file only ever writes `0`, `1` or nothing at all.
+            let sound_moves = matches!(
+                columns.get(SOUND_MOVES_COLUMN).map(|cell| cell.trim()),
+                Some(flag) if !flag.is_empty() && flag != "0"
+            );
             systems.entry(system.clone()).or_default().push(EffectDef {
                 class: class.to_owned(),
                 material,
+                sound,
+                sound_moves,
                 params,
             });
         }
@@ -105,6 +129,28 @@ impl EffectTable {
     #[must_use]
     pub fn effects(&self, system: &str) -> &[EffectDef] {
         self.systems.get(system).map_or(&[], Vec::as_slice)
+    }
+
+    /// The `(group, variant)` pair a named effect system plays when it is created, or `None` if
+    /// no row of the system names a sound.
+    ///
+    /// One system is several rows and each row carries its own sound cell; the original builds a
+    /// sound object per row (`sub_4D2A50` and its 28 siblings each do their own
+    /// `EmptySound`/`FixedSound`/`ActiveSound` choice), so the first row that names one is the one
+    /// this port plays. Measured over the shipped table, no system names a sound on more than one
+    /// row, so "first" and "only" coincide today.
+    #[must_use]
+    pub fn system_sound(&self, system: &str) -> Option<(&'static str, String)> {
+        let def = self
+            .effects(system)
+            .iter()
+            .find(|def| !def.sound.is_empty())?;
+        let group = if def.sound_moves {
+            crate::logic::sound::GROUP_LOOPING
+        } else {
+            crate::logic::sound::GROUP_AMB_ONETIME
+        };
+        Some((group, crate::logic::sound::plain_variant_path(&def.sound)))
     }
 
     /// How many systems the table defines, halo or not.
@@ -223,6 +269,98 @@ mixed\tdescription\t2\n\
 \t\t\tMarkEffect\tblackmark\t\t\tRadius=1.0\tconstmark\n\
 mark\tdescription\t1\n\
 \t\t\tMarkEffect\tblackmark,blackmark2\t\t\tRadius=1.0\tconstmark\n";
+
+    /// The `Sound File`/`SndMov` pair, verbatim from the shipped `model_destruct` and
+    /// `glass_destruct` systems (both name a sound, both with `SndMov` clear) plus a synthetic
+    /// row with the flag set, since the shipped table never combines the two.
+    const SOUND_TABLE: &str =
+        "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+glass_destruct\tdescription\t1\n\
+\t\t\tGlassDestruct\t\tcrush/glass_crash_04\t0\tMinVelFactor=1\tMaxVelFactor=10\n\
+model_destruct\tdescription\t2\n\
+\t\t\tSparkleEffect\thit_smoke_sparks\t\t\tVel=1.5, 1.5, 1.5\n\
+\t\t\tGrenadeEffect\tsmoke\tcrush/wood_crash_01\t0\tVel=0.1, 0.1, 0.6\n\
+engine\tdescription\t1\n\
+\t\t\tSmokeEffect\tsmoke\ttechnics/Engine_01\t1\tBirthRange=0.02\n\
+silent\tdescription\t1\n\
+\t\t\tSmokeEffect\tsmoke\t\t0\tBirthRange=0.02\n";
+
+    #[test]
+    fn the_sound_columns_choose_the_group_the_effect_constructors_choose() {
+        let table = EffectTable::parse(SOUND_TABLE);
+        // `SndMov` clear -> FixedSound -> `amb_onetime`, one shot where it was created.
+        assert_eq!(
+            table.system_sound("glass_destruct"),
+            Some(("amb_onetime", "sounds/crush/glass_crash_04.wav".to_owned()))
+        );
+        // `SndMov` set -> ActiveSound -> `looping`. The two must not collapse to one group.
+        assert_eq!(
+            table.system_sound("engine"),
+            Some(("looping", "sounds/technics/Engine_01.wav".to_owned()))
+        );
+        assert_ne!(
+            table.system_sound("engine").map(|(group, _)| group),
+            table.system_sound("glass_destruct").map(|(group, _)| group)
+        );
+        // A multi-row system takes the row that names a sound, not row 0.
+        assert_eq!(
+            table.system_sound("model_destruct"),
+            Some(("amb_onetime", "sounds/crush/wood_crash_01.wav".to_owned()))
+        );
+        assert!(table.effects("model_destruct")[0].sound.is_empty());
+        // An empty cell is decisive: the constructor builds `EmptySound` and never calls `ISound`.
+        assert_eq!(table.system_sound("silent"), None);
+        assert_eq!(table.system_sound("no such system"), None);
+        // The path is the plain builder: `Engine_01` keeps its capital, unlike `variant_path`.
+        assert_ne!(
+            table.system_sound("engine").map(|(_, path)| path),
+            Some("sounds/technics/engine_01.wav".to_owned())
+        );
+    }
+
+    /// The SHIPPED table, not a fixture: the systems a bullet and a grenade actually name have to
+    /// resolve to sound files that are really on disk. This is the test that catches an off-by-one
+    /// in [`SOUND_COLUMN`] — the neighbouring columns hold a material name and a `0`, and neither
+    /// would ever be a `.wav` under `kdr_sounds`.
+    #[test]
+    fn the_shipped_table_gives_a_real_file_for_the_hit_and_explosion_systems() {
+        let base = std::path::PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        );
+        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+        let Ok(bytes) = std::fs::read(&scripts) else {
+            return;
+        };
+        let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+        let sounds = base.join("Data_unpacked/kdr_sounds");
+        // `standart_shell`'s `hit_effect`, i.e. what the starting weapon plays on a hit, and one
+        // grenade explosion system.
+        for (system, expected) in [
+            ("hit_small_sparks", "sounds/stuff/ricoshot_00.wav"),
+            ("hit_huge_g_explosion", "sounds/explodes/ex1.wav"),
+            ("model_destruct", "sounds/crush/wood_crash_01.wav"),
+        ] {
+            let (group, variant) = table
+                .system_sound(system)
+                .unwrap_or_else(|| panic!("{system} names no sound"));
+            assert_eq!(variant, expected, "{system}");
+            assert_eq!(
+                group, "amb_onetime",
+                "{system} does not move with the effect"
+            );
+            let on_disk = sounds.join(variant.replacen("sounds/", "Sounds/", 1));
+            assert!(on_disk.is_file(), "{} missing", on_disk.display());
+        }
+        // `spc_shield` is the one shipped family with `SndMov` set: a looping sound that follows
+        // the effect. If the flag column were misread, this would come back as `amb_onetime`.
+        assert_eq!(
+            table.system_sound("spc_shield"),
+            Some(("looping", "sounds/effects/shield.wav".to_owned()))
+        );
+        // And a system with an empty cell stays silent.
+        assert_eq!(table.system_sound("small_flame"), None);
+    }
 
     #[test]
     fn a_distance_halo_takes_its_six_parameters_in_column_order() {

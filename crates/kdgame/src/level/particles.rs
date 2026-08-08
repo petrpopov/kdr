@@ -660,6 +660,8 @@ mod tests {
         EffectDef {
             class: class.to_owned(),
             material: material.to_owned(),
+            sound: String::new(),
+            sound_moves: false,
             params: params.iter().map(|value| (*value).to_owned()).collect(),
         }
     }

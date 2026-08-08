@@ -69,7 +69,7 @@
 //! (`docs/bugs/2026-08-04-walking-sideways.md`). A per-consumer compensation is what let that
 //! survive to a play-test, so: **the conversion lives here, and only here.**
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use std::f32::consts::FRAC_PI_2;
 
 /// Degrees per clock-face hour on `sub_54A140`'s dial -- see [`facing_degrees_from_clock_hour`].
@@ -111,6 +111,64 @@ pub fn forward(facing: f32) -> Vec2 {
 #[must_use]
 pub fn heading_of(facing: f32) -> f32 {
     facing - FRAC_PI_2
+}
+
+/// Was this shot fired at the target's BACK -- the `from_rear` flag
+/// [`super::damage::armour_multiplier`] multiplies `rear_amplify` by.
+///
+/// **Proved by disassembler.** The flag is not computed at the damage site: `sub_584D60`
+/// (`EntityDamagerImpDetails::EntityDamagerImp`) asks its damage DRIVER for it through a vtable
+/// slot (`v10 = (*(*(this+52) + 8))(driver, target)`), hands the byte down to `sub_584750`, which
+/// passes it to `sub_537790` as the argument that routine reads as `LOBYTE(a4) != 0`. That slot is
+/// `EntityDamagerImpDetails::UsualHumanDriver`'s vtable `0x694B30` slot 2 = `sub_584B90`, whose
+/// 117 bytes disassemble (`tools/pe_disasm.py <kdgame.exe> 0x584B90 0x584C05`) to:
+///
+/// ```text
+/// call 0x5164e0 / call 0x5466c0   ; f = the TARGET's own stored facing
+/// fstp  [ebp+8]
+/// addss xmm0, [0x689a2c]          ; f += 1.5707963  (pi/2, bytes da 0f c9 3f)
+/// call 0x63fcda -> [ebp-4]        ; cosf(f + pi/2)   (callgraph.tsv: __libm_sse2_cosf)
+/// call 0x63fce0 -> xmm0           ; sinf(f + pi/2)   (callgraph.tsv: __libm_sse2_sinf)
+/// mulss xmm1, [esi+0x0C] * sinf
+/// mulss xmm0, [esi+0x08] * cosf
+/// addss xmm1, xmm0
+/// movss xmm0, [esi+0x10] / mulss xmm0, xmm0   ; + v.z * v.z   -- squared, not scaled
+/// addss xmm1, xmm0
+/// xorps xmm0, xmm0 / comiss xmm0, xmm1 / seta al              ; return 0.0 > sum
+/// ```
+///
+/// `cos(f + pi/2)`/`sin(f + pi/2)` is exactly `-`[`forward`]`(f)` (the module doc's invariant:
+/// [`forward`] is `cos/sin` of `f - pi/2`), so the sum is `-dot(v.xy, forward(f)) + v.z^2` and the
+/// predicate is
+///
+/// ```text
+/// from_rear  <=>  dot(v.xy, forward(f)) > v.z * v.z
+/// ```
+///
+/// The `v.z^2` term is the original's own, reproduced rather than dropped: it makes a steep shot
+/// need to come from further behind than a level one, and it is what a "clean" 90-degree half-plane
+/// test would silently lose. With a level shot (`v.z == 0`) it degenerates to the plain half-plane
+/// `dot > 0`, which is why the quirk is invisible on flat ground.
+///
+/// ⚠️ **What is NOT proved: what `v` is.** It is the three floats at `driver+8`, and the driver's
+/// constructor was not recovered (`recon_query grep 694B30` finds no writer; the vtable is written
+/// by a thunk or by data). Two readings of it are this port's own:
+/// * **Direction, not position.** `v` must point SHOOTER -> TARGET: the predicate fires when `v`
+///   agrees with where the target LOOKS, and a shot travelling the same way the target faces is the
+///   one that hits its back. The opposite reading (target -> shooter) would apply `rear_amplify` to
+///   face-on shots, which is absurd rather than merely unproven.
+/// * **Unit length.** The `v.z^2` term only has a scale-free meaning against a normalized `v`; on
+///   an unnormalized world-space delta (tens of units) it would swamp the dot product and no shot
+///   would ever be rear. So callers pass a normalized direction. If a session finds the writer of
+///   `driver+8` and it stores something else, THIS is the assumption to fix -- the predicate itself
+///   above is instruction-level and stands.
+///
+/// A zero `shot_direction` answers `false` (`0.0 > 0.0` is false), which is the same "a degenerate
+/// delta is not a direction" contract [`facing_from_heading`] states.
+#[must_use]
+pub fn is_from_rear(target_facing: f32, shot_direction: Vec3) -> bool {
+    let forward = forward(target_facing);
+    shot_direction.truncate().dot(forward) > shot_direction.z * shot_direction.z
 }
 
 /// A spawn table's `direction` clock-face hour turned into a stored facing, in DEGREES --
@@ -364,6 +422,67 @@ mod tests {
             "a raw clock hour of 0 is NOT the sentinel -- it reads as twelve o'clock ({}), which \
              is exactly the 180-degree confusion this module exists to prevent",
             facing_degrees_from_clock_hour(0.0)
+        );
+    }
+
+    /// [`is_from_rear`] on the sentinel facing, whose forward is `-Y` (pinned by the test above,
+    /// independently of this one). A shot travelling along `-Y` catches that body from behind; the
+    /// same shot travelling along `+Y` walks into its face.
+    ///
+    /// Both signs are asserted because a mutation that dropped the `- pi/2` (or added it twice)
+    /// flips exactly one of them, and a test that only checked "rear is true somewhere" would pass
+    /// on a predicate that called EVERY direction rear.
+    #[test]
+    fn a_shot_travelling_the_way_the_target_looks_is_from_behind_it() {
+        assert!(
+            is_from_rear(0.0, Vec3::new(0.0, -1.0, 0.0)),
+            "the sentinel body looks along -Y, so a shot flying along -Y hits its back"
+        );
+        assert!(
+            !is_from_rear(0.0, Vec3::new(0.0, 1.0, 0.0)),
+            "the same body shot from in front, flying along +Y"
+        );
+        // Twelve o'clock looks along +Y (`the_clock_dial_...` pins that separately), so the whole
+        // pair swaps -- this catches a predicate that ignored `target_facing` altogether.
+        let noon = facing_degrees_from_clock_hour(12.0).to_radians();
+        assert!(is_from_rear(noon, Vec3::new(0.0, 1.0, 0.0)));
+        assert!(!is_from_rear(noon, Vec3::new(0.0, -1.0, 0.0)));
+    }
+
+    /// `sub_584B90`'s own boundary: the comparison is `dot > z*z`, STRICTLY, so a shot exactly on
+    /// the line is NOT from the rear. Values chosen to be exact in binary floating point, so the
+    /// tie is a real tie rather than a rounding accident.
+    #[test]
+    fn the_rear_test_is_strict_and_a_perpendicular_shot_is_not_rear() {
+        // Perpendicular to the sentinel's -Y forward: dot == 0, z == 0, so `0 > 0` is false.
+        assert!(!is_from_rear(0.0, Vec3::new(1.0, 0.0, 0.0)));
+        // dot == 0.25 exactly, z*z == 0.25 exactly -- the tie.
+        assert!(!is_from_rear(0.0, Vec3::new(0.0, -0.25, 0.5)));
+        // One step past it on the same z.
+        assert!(is_from_rear(0.0, Vec3::new(0.0, -0.26, 0.5)));
+    }
+
+    /// The `+ v.z * v.z` term of `sub_584B90`, isolated: two UNIT directions that are both behind
+    /// the target horizontally, differing only in how steep they are. The shallow one is rear, the
+    /// steep one is not -- a port that dropped the term (a plain `dot > 0` half-plane) would call
+    /// both of them rear and fail the second assertion.
+    #[test]
+    fn a_steep_enough_shot_stops_counting_as_rear_even_from_directly_behind() {
+        let shallow = Vec3::new(0.0, -0.8, 0.6); // dot 0.8 > z*z 0.36
+        let steep = Vec3::new(0.0, -0.6, 0.8); // dot 0.6 < z*z 0.64
+        assert!(
+            (shallow.length() - 1.0).abs() < 1.0e-6,
+            "must be a unit direction"
+        );
+        assert!(
+            (steep.length() - 1.0).abs() < 1.0e-6,
+            "must be a unit direction"
+        );
+        assert!(is_from_rear(0.0, shallow));
+        assert!(
+            !is_from_rear(0.0, steep),
+            "the z^2 term outweighs the dot product here -- this is the original's own quirk, not \
+             a rounding artefact"
         );
     }
 }

@@ -166,14 +166,18 @@ fn main() {
     // ── Section 2: Throws ────────────────────────────────────────────────────────────
     println!();
     println!("== Section 2: Throws ==");
-    // `acc%` is the FORMULA's own chance, `on_aim%` the rate actually observed over the sample.
-    // They are separate columns on purpose: the formula figure does NOT depend on the grenade at
-    // all (`grenade::throw_accuracy_percent` takes only the unit_inv constants, the thrower's
-    // dexterity and the distance), so every row at a given distance must show the SAME `acc%`.
-    // A table that showed only the observed rate would read as if grenades differed in accuracy.
+    // `acc%` is the FORMULA's own chance and `scatter_r` the circle it leaves after shrinking it by
+    // `1 - acc/100`; `mean_miss` is how far the sample's landings actually fell from the aim point.
+    // The accuracy figure does NOT depend on the grenade at all
+    // (`grenade::throw_accuracy_percent` takes only the unit_inv constants, the thrower's dexterity
+    // and the distance), so every row at a given distance must show the SAME `acc%` — a table that
+    // showed only the observed spread would read as if grenades differed in accuracy.
+    //
+    // There is no `on_aim%` column any more: a throw is not a pass/fail roll (see
+    // `blast::resolve_throw`), so "landed exactly on aim" only ever happens at 100% accuracy.
     println!(
-        "{:<20} {:>4} {:>10} {:>5} {:>8} {:>10} {:>14}",
-        "grenade", "dist", "max_throw", "acc%", "on_aim%", "on_aim/20", "scatter_radius"
+        "{:<20} {:>4} {:>10} {:>5} {:>10} {:>10} {:>10}",
+        "grenade", "dist", "max_throw", "acc%", "scatter_r", "mean_miss", "max_miss"
     );
     println!("{}", "-".repeat(82));
 
@@ -183,20 +187,30 @@ fn main() {
     for (name, _grenade) in &grenades {
         let max_throw = grenade::max_throw_distance(inv, THROW_STRENGTH);
         for &dist in &THROW_DISTANCES {
-            let mut on_aim_count = 0u32;
-            let mut last_scatter: Option<f32> = None;
+            let aim = [dist, 0.0, 0.0];
+            let mut scatter_radius = 0.0f32;
             let mut formula_percent: i32 = 0;
+            let mut miss_total = 0.0f64;
+            let mut miss_max = 0.0f32;
+            let mut sampled = 0u32;
 
             for _ in 0..THROWS_PER_COMBO {
-                match blast::resolve_throw(inv, THROW_DEXTERITY, THROW_STRENGTH, dist, &mut rng) {
+                match blast::resolve_throw(
+                    inv,
+                    THROW_DEXTERITY,
+                    THROW_STRENGTH,
+                    dist,
+                    aim,
+                    &mut rng,
+                ) {
                     Ok(resolved) => {
                         formula_percent = resolved.accuracy_percent;
-                        match resolved.landing {
-                            blast::ThrowLanding::OnAim => on_aim_count += 1,
-                            blast::ThrowLanding::Scattered { radius } => {
-                                last_scatter = Some(radius);
-                            }
-                        }
+                        scatter_radius = resolved.scatter_radius;
+                        let (dx, dy) = (resolved.landing[0] - aim[0], resolved.landing[1] - aim[1]);
+                        let miss = (dx * dx + dy * dy).sqrt();
+                        miss_total += f64::from(miss);
+                        miss_max = miss_max.max(miss);
+                        sampled += 1;
                         total_throws += 1;
                     }
                     Err(_) => {
@@ -205,15 +219,15 @@ fn main() {
                 }
             }
 
-            let observed_pct = on_aim_count as f64 / THROWS_PER_COMBO as f64 * 100.0;
-            let scatter_str = match last_scatter {
-                Some(r) => format!("{:.2}", r),
-                None => "-".to_owned(),
+            let mean_miss = if sampled == 0 {
+                0.0
+            } else {
+                miss_total / f64::from(sampled)
             };
 
             println!(
-                "{:<20} {:>4.0} {:>10.2} {:>5} {:>8.1} {:>10} {:>14}",
-                name, dist, max_throw, formula_percent, observed_pct, on_aim_count, scatter_str
+                "{:<20} {:>4.0} {:>10.2} {:>5} {:>10.2} {:>10.2} {:>10.2}",
+                name, dist, max_throw, formula_percent, scatter_radius, mean_miss, miss_max
             );
         }
     }

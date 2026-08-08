@@ -23,33 +23,40 @@ use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
 use crate::logic::activity;
+use crate::logic::ai_node;
 use crate::logic::ai_table;
 use crate::logic::ai_turn::{self, AiWorld};
 use crate::logic::alignment;
 use crate::logic::attack;
+use crate::logic::blast;
 use crate::logic::carried;
 use crate::logic::cursor_manager::{
     choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
 };
 use crate::logic::damage;
+use crate::logic::doors;
+use crate::logic::explosion;
 use crate::logic::facing;
 use crate::logic::grid::Grid;
 use crate::logic::health;
 use crate::logic::hex::{self, SealedGrid};
 use crate::logic::hidden_movement;
 use crate::logic::hold;
+use crate::logic::implants;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
 use crate::logic::loadout;
 use crate::logic::movement;
 use crate::logic::movepoints;
+use crate::logic::objects;
 use crate::logic::panic;
 use crate::logic::path::PassField;
 use crate::logic::people::{PeopleTables, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
 use crate::logic::shot;
+use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use crate::logic::squad::{self, Squad};
@@ -446,6 +453,22 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
+    /// The playable side of `Muffle::ISound` for this level: what `SndPlayerImp` is in the
+    /// original ([`crate::logic::sound::SoundBridge`]). Plays nothing at all when the audio engine
+    /// was never initialised, which is the state every headless test and capture runs in.
+    sound: sound::SoundBridge,
+    /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
+    /// the file would not load, and an empty table simply plays no voice.
+    sound_schemes: sound::SoundSchemes,
+    /// `Scripts/Effects/3DEffects.txt`, kept for the whole level so a hit or an explosion can ask
+    /// which sound its named effect system carries ([`EffectTable::system_sound`]).
+    effect_table: EffectTable,
+    /// The level's doors and the hexes each of them governs ([`crate::logic::doors`]). Every one
+    /// starts shut, as `sub_436100` starts them.
+    doors: doors::Doors,
+    /// The `.mllev` object placements' behaviour properties, kept because a door that opens has to
+    /// find its own `sounds=` slots ([`crate::logic::objects::LevelObject::sounds`]).
+    level_objects: objects::LevelObjects,
     /// M7.2: `Scripts/Logic/alignment.txt` -- who counts as an enemy of whom, by SUBTEAM
     /// ([`PopulationPlacement::subteam`]). This is what the AI's target search asks; without it a
     /// computer side has no notion of an enemy at all. Empty when the file would not load, which
@@ -514,6 +537,30 @@ pub struct GameScene {
     /// M5.7 test/capture pin for [`Self::combat_mode`] -- [`Self::debug_pin_combat_mode`]'s own doc.
     /// `None` in every ordinary session: the flag is then whatever vision says.
     combat_mode_override: Option<bool>,
+    /// M11-fix test/capture seam: what the LAST shot this scene resolved was told about its
+    /// target's back ([`attack::Target::from_rear`]), or `None` before any shot.
+    ///
+    /// It exists because the audit's finding was not "the formula is wrong" but "the call site
+    /// hands the formula a constant" (`docs/audit/m6-combat.md` F6) -- and no test can tell a
+    /// computed flag from a hardcoded one without seeing what the resolver was actually given. The
+    /// same reason [`Self::combat_mode_override`] is a field rather than a local.
+    ///
+    /// Written by [`Self::fire_between`] on every shot it resolves, including a miss (the flag is
+    /// computed before the roll, so a miss says just as much about the wiring as a hit).
+    last_shot_from_rear: Option<bool>,
+    /// M11-fix: everything the dead have dropped on this level -- `sub_53DD60`'s world registry
+    /// (`crate::logic::death::WorldDrops`), scattered over the hexes their owners fell on.
+    ///
+    /// It is a SEPARATE registry rather than items left in the corpse's own inventory precisely
+    /// because the audit's blocker was renumbering (`docs/audit/m6-combat.md` F7): a placement index
+    /// is this scene's body id everywhere, so nothing may be removed from
+    /// [`Self::population_placements`] -- but the loot has to leave the body, and a registry keyed
+    /// by its own index is exactly how the original stores it.
+    ///
+    /// ⚠️ **Nothing picks an item back up, and nothing DRAWS one.** `WorldDrops::take` exists and is
+    /// the original's own "pick it up" seam; this port has no inventory screen and no ground-item
+    /// model, so what a drop produces today is a registry entry and a log line.
+    world_drops: crate::logic::death::WorldDrops<carried::Carried>,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -585,6 +632,21 @@ pub struct PopulationPlacement {
     /// whose `tech.txt` row has no weapon at all (`armored_vechicle`: zeroes across every damage,
     /// range and accuracy column).
     pub tech_weapon: Option<crate::logic::items::WeaponInfo>,
+    /// M11-fix: that same vehicle gun's `hit_effect` -- the particle the original plays where its
+    /// shot LANDS, off its own `tech.txt` row.
+    ///
+    /// Kept beside [`Self::tech_weapon`] rather than inside it because
+    /// [`crate::logic::people::TechInfo::as_weapon`] structurally cannot carry it:
+    /// [`crate::logic::items::WeaponInfo`] mirrors `weapons.txt`, and that table has no
+    /// `hit_effect` column at all (measured on the shipped header, which carries only
+    /// `flash_effect_name`). Inventing the field on `WeaponInfo` would put a column into
+    /// `weapons.txt` that the shipped data does not have; snapshotting it here, exactly the way
+    /// [`Self::tech_weapon`] itself is snapshotted, invents nothing.
+    ///
+    /// Empty for a person -- a person's hit effect is authored on the CARTRIDGE
+    /// ([`crate::logic::items::AmmoInfo::hit_effect`]) and is read live from the item tables at the
+    /// shot, so it needs no snapshot -- and for the 47 unarmed `tech.txt` rows whose cell is blank.
+    pub tech_hit_effect: String,
     /// M10: how many rings of cells AROUND [`Self::hex`] this body also occupies —
     /// [`crate::logic::people::TechSize::occupied_rings`] of its `tech.txt` row, and `0` for every
     /// `people.txt` person (the human branch of the engine's own occupancy visitor never sets a
@@ -801,6 +863,23 @@ pub struct PopulationPlacement {
     /// accuracy formula. Cached for the same reason [`Self::sight`] is: the table does not outlive
     /// the load. `None` for a vehicle or a trader.
     pub accuracy: Option<f32>,
+    /// M11-fix wave 3: the `strength` and `dexterity` columns of the same `people.txt` row, cached
+    /// alongside [`Self::accuracy`] and for the same reason -- the tables do not outlive the load,
+    /// and the grenade throw needs both ([`crate::logic::grenade`]: `strength` bounds the reach,
+    /// `dexterity` narrows the scatter).
+    ///
+    /// ⚠️ **The port reads the BASE columns and nothing else.** The original's own getters are
+    /// `sub_516760` for strength -- `pool[+11] + pool[+21]`, a base PLUS a live modifier -- and
+    /// `sub_581860` for dexterity, which is the bare `pool[+13]` with no modifier at all. This port
+    /// keeps no live stat pool ([`Self::stat_penalties`]' own doc: the wound penalty exists and is
+    /// subtracted from nothing), so the modifier summand is unavailable, not ignored. When a live
+    /// pool appears, the strength half gains a term and the dexterity half does not.
+    ///
+    /// `None` for a vehicle or a trader, the same population every other `people.txt` snapshot here
+    /// is `None` for.
+    pub strength: Option<i32>,
+    /// See [`Self::strength`] -- read from the same row, `sub_581860`'s own bare column.
+    pub dexterity: Option<i32>,
     /// M7.8: the three resistance columns of the same row. Zero for a body no row backs -- which
     /// is what an unresisted hit means, not a placeholder.
     pub resistances: crate::logic::damage::Resistances,
@@ -835,6 +914,65 @@ pub struct PopulationPlacement {
     /// M7.3: this body's own panic state and how long it stays -- one selector per body, the way
     /// the original gives each `PanicBehaviour` its own.
     pub panic: crate::logic::panic::PanicSelector,
+    /// M11: "в меня стреляли" -- the cell the shooter stood on, or `None` for a body nobody has
+    /// shot at since its node last looked.
+    ///
+    /// The original keeps this on the NODE (`AssaultEnemyNode+60/+64`, with the flag byte at `+68`)
+    /// and it is written by `sub_5A44A0`, reached through the node's own damage listener. This port
+    /// keeps it on the BODY because the damage path is the only place that knows the geometry the
+    /// writer tests, and the node's state gate (`2 <= state <= 4` refuses the write) is applied by
+    /// [`crate::logic::ai_turn::AiSide`], which is the only place that can see the state.
+    ///
+    /// Read by nothing but an assault node: `FixedEnemyNode` has no reaction to being shot at.
+    pub shot_at_from: Option<usize>,
+    /// M11: "мне сообщили о враге" -- the cell an ally within `22.0` units last reported an enemy
+    /// on. The original's `AssaultEnemyNode+48` (the reported entity) plus `+52/+56` (its cell).
+    ///
+    /// `sub_5A5460`, the vtable slot the alert calls, keeps the CLOSEST report: with one already
+    /// stored it compares `dist(me, stored)` against `dist(me, new)` and replaces only when the new
+    /// one is nearer. [`GameScene::alert_allies`] reproduces that comparison.
+    pub reported_enemy_at: Option<usize>,
+    /// M11-fix: which of the three fire modes this body's NEXT shot uses -- the state the
+    /// original's `GameFormDetail::WeaponSelector` buttons (`Switch2Aimshot`/`Switch2Snapshot`/
+    /// `Switch2Autoshot`) write, and `sub_516640` (`*(this + 21)`) reads back for
+    /// `sub_537FF0`'s burst branch (`mode == 2`).
+    ///
+    /// Per BODY rather than per scene because that is where the original keeps it: `sub_5BA9C0`
+    /// reads the mode off the shooting entity, not off the interface. [`accuracy::FireMode::Aimed`]
+    /// at load -- `sub_5B9E60` copies whatever the entity already carries and nothing in the load
+    /// path writes a mode, so the port starts every body on the mode its own key toggle starts
+    /// from.
+    ///
+    /// Before this field existed, [`GameScene::fire_between`] passed the literal
+    /// `accuracy::FireMode::Aimed`, so the snap and burst multipliers
+    /// ([`crate::logic::accuracy::FireMode`]) and their separate prices
+    /// ([`crate::logic::shot::mp_cost`]) were unreachable in the running game
+    /// (`docs/audit/m6-combat.md` F4).
+    pub fire_mode: accuracy::FireMode,
+    /// M11-fix: the five stat penalties this body's wounds have accumulated -- `sub_526B50`'s
+    /// `pool+23..+27`, driven through [`crate::logic::treatment::StatPenalties::after_health_change`]
+    /// on EVERY change to [`Self::health`].
+    ///
+    /// ⚠️ **Nothing subtracts it from a stat yet**, exactly as
+    /// [`crate::logic::treatment`]'s own module doc says: this port recomputes no live stat from
+    /// anywhere, so there is no consumer to feed. What this field closes is the other half of the
+    /// audit's finding (`docs/audit/m6-combat.md` F3) -- the penalty now EXISTS in a running game
+    /// and moves with the body's health, instead of being a formula only its own unit tests ever
+    /// called.
+    pub stat_penalties: crate::logic::treatment::StatPenalties,
+    /// M11-fix: `sub_582180`'s closing branch, once this body has died and been emptied --
+    /// [`crate::logic::death::corpse_fate`]. `None` while it is alive, and `None` is also what a
+    /// body this port tracks no health for keeps forever.
+    ///
+    /// This is the "the body is dead and empty" state [`GameScene::retire_dead_body`]'s own doc
+    /// asks for: the placement index survives (every id in this scene is one, and renumbering would
+    /// break picking, occupancy and the AI's rosters at once), but the inventory is gone into
+    /// [`GameScene::world_drops`] and the fate says whether the original would have left a corpse
+    /// standing there at all.
+    ///
+    /// It is also the idempotence guard: a body is stripped exactly once, however many times
+    /// something notices it is dead.
+    pub corpse: Option<crate::logic::death::CorpseFate>,
 }
 
 impl PopulationPlacement {
@@ -1384,6 +1522,12 @@ impl GameScene {
         // Sealed once here, alongside the raw parse -- see `GameScene::sealed_grid`'s own doc for
         // why this must not be redone on every `grid_overlay_layers` call.
         let sealed_grid = grid.clone().map(SealedGrid::seal);
+        // Built off the SEALED grid, since that is the table a door's edge writes land in.
+        let level_doors = sealed_grid
+            .as_ref()
+            .map_or_else(doors::Doors::default, |sealed| {
+                doors::Doors::from_grid(sealed)
+            });
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
         // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
         // land anybody against (a level whose grid fails to parse loses no squad member that was
@@ -1399,6 +1543,28 @@ impl GameScene {
         // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
         let mut alignment_graph = alignment::Alignment::default();
         let mut panic_table = panic::PanicTable::default();
+        // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
+        // on first use, not per level, and a level with no bodies still has an audible world.
+        // CP1251 in the description cells never reaches a lookup key -- every scheme and event
+        // name in the file is ASCII.
+        let sound_schemes = match assets.asset_bytes("scripts/species/sounds.txt") {
+            Ok(bytes) => sound::SoundSchemes::parse(&String::from_utf8_lossy(&bytes)),
+            Err(error) => {
+                diagnostics.insert(format!("species sound schemes: {error}"));
+                sound::SoundSchemes::default()
+            }
+        };
+        // `load_effects` parses the same file, but only when the map places a static effect, and
+        // it drops the table when it is done. Impact and explosion sounds are named by systems no
+        // placement mentions (`hit_small_sparks`, `model_destruct`, ...), so the table has to
+        // outlive the load and exist on maps with no placed effects at all.
+        let effect_table = match assets.effects_table_text() {
+            Ok(text) => EffectTable::parse(&text),
+            Err(error) => {
+                diagnostics.insert(format!("no effect sounds: {error}"));
+                EffectTable::default()
+            }
+        };
         if let Some(grid) = grid.as_ref() {
             let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
@@ -1552,6 +1718,11 @@ impl GameScene {
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
+            sound: sound::SoundBridge::default(),
+            sound_schemes,
+            effect_table,
+            doors: level_doors,
+            level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
             // The player's own turn is the one the ring parks on first, and its mask is empty.
@@ -1564,6 +1735,8 @@ impl GameScene {
             // (`+16 = 1`) and lets the first visibility recompute settle it.
             combat_mode: true,
             combat_mode_override: None,
+            last_shot_from_rear: None,
+            world_drops: crate::logic::death::WorldDrops::new(),
         };
         // M7.1: the driver's own sentinel frame -- `current == 7` starts slot 0's turn and ticks
         // nobody (`crate::logic::turn_ring`'s module doc). In the original this is simply the first
@@ -3035,6 +3208,19 @@ impl GameScene {
             self.pending_stance_pools.push((index, pools));
         }
         self.invalidate_move_range();
+        // M11-fix: `classes/StanceChangeDrv.c`'s own class header -- `class StanceChangeDrv :
+        // public DecoratorDrv, public EntityObserver, public MarkerObserver, public
+        // SpectatorObserver`. Inheriting `SpectatorObserver` is what makes a stance change a
+        // visibility EVENT in the original, and it has to be one here too now that the stance
+        // really moves the eye (`Self::visible_targets`).
+        //
+        // There is no per-body visibility cache to invalidate -- `Self::visible_targets` answers
+        // fresh on every call and `logic::vision`'s own module doc says the original keeps no fog
+        // cache either. The one thing this scene DOES cache off visibility is `Self::combat_mode`
+        // (`sub_5C3800`'s flag, recomputed from "does any player body see a hostile one"), so that
+        // is what a crouch has to re-derive: dropping behind a wall can end combat mode, and
+        // standing up can start it.
+        self.refresh_combat_mode();
         Some(change)
     }
 
@@ -3247,6 +3433,173 @@ impl GameScene {
             self.switch_to_run(index)
         };
         gait
+    }
+
+    /// M11-fix (audit F4): the SELECTED body's fire mode, advanced one step -- what the `KeyM`
+    /// binding runs ([`GpuScene::on_event`]).
+    ///
+    /// The original switches modes with three interface buttons,
+    /// `GameFormDetail::WeaponSelector`'s `Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`, and
+    /// keeps the chosen one on the shooting entity (`sub_516640` reads it back for `sub_537FF0`'s
+    /// `mode == 2` branch). **This port has no interface at all**, so the KEY is this port's own
+    /// addition, on exactly the same standing as `KeyB` (gait) and `KeyC` (stance) already are --
+    /// see [`Self::toggle_selected_gait`]'s own doc and `oracle/KNOWN_DIVERGENCES.md`. A three-state
+    /// cycle on one key, rather than three keys, because the original's three buttons are mutually
+    /// exclusive and nothing here needs to reach a given mode in one press.
+    ///
+    /// **A weapon with no burst is skipped, not offered and refused.**
+    /// [`crate::logic::shot::mp_cost`] returns `None` for [`accuracy::FireMode::Autoshot`] when
+    /// `qty_in_auto_shot <= 1` (21 of the 49 shipped weapons), which is the tooltip's own `"-"`
+    /// branch; cycling into a mode the body cannot fire in would leave it unable to shoot at all.
+    ///
+    /// Returns the mode the body ended up on, or `None` when nothing is selected. A body holding no
+    /// weapon still cycles -- the mode is the BODY's state in the original too, not the weapon's --
+    /// but it can only reach the two modes every weapon has.
+    pub fn toggle_selected_fire_mode(&mut self) -> Option<(usize, accuracy::FireMode)> {
+        let index = self.selected?;
+        let placement = self.population_placements.get(index)?;
+        let burst_available =
+            Self::body_weapon(placement, &self.item_tables).is_some_and(|(weapon, _ammo)| {
+                shot::mp_cost(weapon, accuracy::FireMode::Autoshot).is_some()
+            });
+        let next = match placement.fire_mode {
+            accuracy::FireMode::Aimed => accuracy::FireMode::Snapshot,
+            accuracy::FireMode::Snapshot if burst_available => accuracy::FireMode::Autoshot,
+            accuracy::FireMode::Snapshot | accuracy::FireMode::Autoshot => {
+                accuracy::FireMode::Aimed
+            }
+        };
+        self.population_placements.get_mut(index)?.fire_mode = next;
+        Some((index, next))
+    }
+
+    /// M11-fix (audit F3): apply the first medikit `index` is carrying to `index` itself --
+    /// `sub_52E540`, through [`crate::logic::treatment::treat`].
+    ///
+    /// The heal amount is `min(equipment.basic_effect, charge)`, the charge is debited by exactly
+    /// that, and the same [`crate::logic::health::Health::apply_delta`] clamp damage uses caps it at
+    /// `max` -- all of that is `treatment`'s, not this seam's. What this adds is the three lookups
+    /// the original does around it: which item ([`crate::logic::carried::medikit_slot`]), what its
+    /// row says, and writing the remaining charge back into the item.
+    ///
+    /// # What is NOT modelled, and why nothing is invented here
+    ///
+    /// * **No MP is charged.** `equipment.txt` has an `mp_to_activate` column and the medikit rows
+    ///   fill it, but recon never found the code that debits it for an equipment use, so a number
+    ///   that looks obvious is still a guess. Firing pays MP here because `sub_53AFE0` proves the
+    ///   price; healing does not, so it is free until the debit is found.
+    /// * **No range check, and no healing anyone else.** `sub_52E540` takes a patient as an
+    ///   argument, so the original clearly heals others; which selector picks the patient, and
+    ///   whether adjacency is required, is unread. Self-treatment is the one case that needs no
+    ///   unrecovered rule.
+    /// * **A spent medikit is not destroyed.** It stays at charge `0`, where
+    ///   [`crate::logic::treatment::treat`] refuses it.
+    /// * **The always-on implants (`metabolism_accelerator` +6, `auto_medikit` +9) are not ticked.**
+    ///   `treatment`'s own module doc names the tick as the one UNRESOLVED thing standing between it
+    ///   and working regeneration, and this seam deliberately does not invent one.
+    ///
+    /// Returns `None` when the body carries no medikit, its row is missing or has no
+    /// `basic_effect`, the charge is spent, or the body is already whole.
+    fn use_medikit(&mut self, index: usize) -> Option<crate::logic::treatment::Treatment> {
+        let placement = self.population_placements.get(index)?;
+        let (slot, carried_charge) = carried::medikit_slot(&placement.inventory)?;
+        let record = placement
+            .inventory
+            .slot(slot)?
+            .equipment(&self.item_tables)?;
+        let effect = record.basic_effect?;
+        // The instance's own charge when the spawn spelling gave it one, otherwise the row's --
+        // `things::ThingSpec`'s third argument is optional and `equipment.txt` carries the default.
+        let charge = carried_charge.or(record.charge)?;
+        let mut health = placement.health?;
+        let placement = self.population_placements.get_mut(index)?;
+        let done = crate::logic::treatment::treat(
+            &mut health,
+            &mut placement.stat_penalties,
+            effect,
+            charge,
+        )?;
+        placement.health = Some(health);
+        carried::set_medikit_charge(&mut placement.inventory, slot, done.remaining_charge);
+        Some(done)
+    }
+
+    /// M11-fix wave 4: **reload `index`'s weapon** -- `sub_568A90` behind its own enable predicate
+    /// `sub_566AD0`, through [`crate::logic::carried::can_reload`] and
+    /// [`crate::logic::carried::reload`].
+    ///
+    /// Until this existed a magazine could only ever go DOWN: wave 3 taught the port to spend
+    /// rounds and gave it no way to put any back, so a weapon emptied itself once and stayed empty
+    /// for the rest of the level. That is worse than not tracking ammunition at all.
+    ///
+    /// The three steps are the original's own, in its order:
+    ///
+    /// 1. **The predicate.** `sub_566AD0` -- both places that call the action call it first, and it
+    ///    is also what greys the interface's own button out. A body it refuses reloads nothing and
+    ///    is charged nothing.
+    /// 2. **The price.** `weapons.txt`'s `mp2reload` column (`WeaponInfo+0xF4`, `sub_537F50`),
+    ///    gated by [`crate::logic::carried::reload_affordable`]: out of combat the balance is not
+    ///    consulted, in combat a body short of the price is refused with `aui_no_movepnts`
+    ///    («Не хватает ходов!»). The debit that follows is UNCONDITIONAL -- it runs on the
+    ///    out-of-combat path too, where nothing checked it -- which is why it is written here as a
+    ///    plain subtraction rather than inside the gate.
+    /// 3. **The rounds.** [`crate::logic::carried::reload`], which fills to the magazine's capacity
+    ///    out of as many compatible stacks as it takes.
+    ///
+    /// ⚠️ **The KEY is this port's own addition.** The original reloads from a bottom-panel button
+    /// (`GameFormDetail::ReloadButtonSelector`, `sub_572E10`) and this port has no interface at all
+    /// -- exactly the standing `KeyB`/`KeyC`/`KeyM`/`KeyH`/`KeyV`/`KeyX` already have, and recorded
+    /// in `oracle/KNOWN_DIVERGENCES.md` alongside them.
+    ///
+    /// Returns what moved, or `None` when the body reloads nothing -- with the reason logged.
+    fn reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
+        let placement = self.population_placements.get(index)?;
+        if !carried::can_reload(&placement.inventory, &self.item_tables) {
+            eprintln!(
+                "kdr level {}: body #{index} cannot reload (no weapon in hand, the magazine is \
+                 already full, or nothing of its caliber is carried) -- sub_566AD0",
+                self.level_name
+            );
+            return None;
+        }
+        // The predicate has already established there IS a weapon in the hands whose row the table
+        // carries, so this lookup cannot fail -- it is here for the price, not for the check.
+        let (weapon, _ammo) =
+            carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)?;
+        let cost = weapon.mp_to_reload;
+        let balance = placement.current_mp.unwrap_or(0);
+        if !carried::reload_affordable(balance, cost, self.combat_mode) {
+            eprintln!(
+                "kdr level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
+                 {balance}) -- aui_no_movepnts",
+                self.level_name
+            );
+            return None;
+        }
+        let placement = self.population_placements.get_mut(index)?;
+        // Unconditional, exactly as `sub_518DF0(unit, -mp2reload)` is: out of combat the gate above
+        // never bites and this still runs.
+        placement.current_mp = placement.current_mp.map(|mp| mp - cost);
+        let done = carried::reload(&mut placement.inventory, &self.item_tables)?;
+        eprintln!(
+            "kdr level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
+             {:?}, emptied {:?}",
+            self.level_name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
+        );
+        Some(done)
+    }
+
+    /// M11-fix wave 4 test/capture seam: `KeyL` on a chosen body ([`Self::reload_body`]).
+    pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
+        self.reload_body(index)
+    }
+
+    /// M11-fix test/capture seam: `KeyH` on the selected body ([`Self::use_medikit`]).
+    pub fn debug_use_medikit(
+        &mut self,
+        index: usize,
+    ) -> Option<crate::logic::treatment::Treatment> {
+        self.use_medikit(index)
     }
 
     /// M5.9 test/capture seam: what [`Self::set_stance`] has queued for the renderer and
@@ -3531,11 +3884,17 @@ impl GameScene {
         let observer = self.population_placements.get(index)?;
         let spectator = self.spectator_of(index)?;
         let from_hex = observer.hex;
-        // No live crouch state exists yet -- `vision::eye_height`'s own doc.
+        // M11-fix: the observer's own LIVE stance (`PopulationPlacement::stance`, live since M5.9
+        // and written through `Self::set_stance`). This read used to be the literal `false` under a
+        // comment saying no live crouch state existed -- which had been untrue since M5.9, and cost
+        // a crouching body the `1.8 -> 1.2` eye drop `vision::eye_height` disassembled. The shot
+        // path (`Self::fire_between`, `Self::ai_can_fire`) had already been reading the real stance
+        // for its muzzle and aim, so this file disagreed with itself about how tall a crouched body
+        // is depending on whether it was looking or shooting.
         let observer_eye = [
             observer.position[0],
             observer.position[1],
-            vision::eye_height(observer.position[2], false),
+            vision::eye_height(observer.position[2], observer.stance.is_crouching()),
         ];
         Some(
             self.population_placements
@@ -3547,7 +3906,10 @@ impl GameScene {
                         &spectator,
                         observer_eye,
                         target.position,
-                        false, // no live crouch state exists yet -- `vision::eye_height`'s own doc
+                        // The TARGET's own live stance -- `vision::sample_points` puts its upper
+                        // sample at the crouched eye height, so a crouching body is harder to see
+                        // over a low wall, which is the whole point of the stance.
+                        target.stance.is_crouching(),
                         grid,
                         from_hex,
                         target.hex,
@@ -4071,12 +4433,20 @@ impl GameScene {
         self.fire_between(shooter_index, id as usize)
     }
 
-    /// M7.2: one body fires at another -- the whole `attack::resolve_shot` chain on live bodies,
-    /// with the move points and the target's HP pool written back.
+    /// M7.2: one body ATTACKS another -- the whole `attack::resolve_pull` chain on live bodies,
+    /// with the move points, the magazine and the target's HP pool written back.
     ///
-    /// Split out of [`Self::fire_at_cursor`] so the AI fires through EXACTLY the same path the
+    /// Split out of [`Self::fire_at_cursor`] so the AI attacks through EXACTLY the same path the
     /// player's own key does ([`crate::logic::ai_turn::AiWorld::fire`]); a second copy of this
     /// would be a second set of rules for the same act.
+    ///
+    /// M11-fix wave 3: "attacks", not "fires" -- a body holding a GRENADE throws it here instead
+    /// ([`Self::throw_between`]), which is the switch `sub_5B6E20` makes on the hands item and the
+    /// only way the AI reaches a throw at all.
+    ///
+    /// M11-fix wave 3: the whole PULL, not one bullet of it -- a burst now resolves
+    /// `shot::rounds_per_pull` shots, each with its own accuracy roll and its own damage block,
+    /// which is the same number the magazine is debited by.
     fn fire_between(&mut self, shooter_index: usize, target_index: usize) -> bool {
         if target_index == shooter_index {
             eprintln!(
@@ -4109,6 +4479,24 @@ impl GameScene {
             );
             return false;
         };
+        // M11-fix wave 3 (audit F2): **a body holding a GRENADE throws it instead of shooting.**
+        // That branch is the original's own, not a convenience: `sub_5B6E20` -- the one command the
+        // AI issues to attack -- reads the hands item once and switches on `sub_4FB390(item)`,
+        // `1` taking the shooting path (`sub_528330`, "not safe shoot") and `4` the throwing one
+        // (`sub_528670`, "not safe throw"); both ends converge on `sub_5AE600`, which builds either
+        // a `ShootActivity` or a `ThrowActivity` out of the SAME command. Putting the switch here
+        // rather than at the key is what gives `crate::logic::ai_turn::AiWorld::fire` the throw for
+        // free, through exactly the path the original gives it.
+        if self
+            .population_placements
+            .get(shooter_index)
+            .is_some_and(|body| carried::grenade_slot(&body.inventory).is_some())
+        {
+            let Some(aim) = self.body_aim_point(target_index) else {
+                return false;
+            };
+            return self.throw_between(shooter_index, aim);
+        }
         let (Some(shooter_body), Some(target_body)) = (
             self.population_placements.get(shooter_index),
             self.population_placements.get(target_index),
@@ -4129,6 +4517,49 @@ impl GameScene {
                 self.level_name
             );
             return false;
+        };
+        // M11-fix (audit F4): the magazine. `armed_slot` is `None` for a vehicle -- its gun is a
+        // `tech.txt` row, not an inventory item, and the original's own `AmmoDec` visitor reaches
+        // the magazine THROUGH the held item, so a body with no held item is not charged a round.
+        let (weapon_slot, loaded) =
+            match carried::armed_slot(&shooter_body.inventory, &self.item_tables) {
+                Some((slot, rounds)) => (Some(slot), rounds),
+                None => (None, None),
+            };
+        if !shot::has_rounds(loaded) {
+            // A plain refusal, and deliberately NOT a reload: `sub_528330` answers error code `1`
+            // (`aiu_no_ammo`, «Магазин пуст») and nothing on the fire path ever reaches
+            // `sub_568A90` -- see `shot::has_rounds`'s own doc. The reload is a separate action,
+            // `Self::reload_body` on `KeyL`.
+            eprintln!(
+                "kdr level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
+                 with `L`; the original does not reload on a dry trigger either",
+                self.level_name
+            );
+            return false;
+        }
+        // M11-fix (audit F4): the mode this body is on, not the literal `Aimed` two call sites used
+        // to pass -- `PopulationPlacement::fire_mode`'s own doc.
+        let fire_mode = shooter_body.fire_mode;
+        let rounds_spent = shot::rounds_per_pull(weapon, fire_mode, loaded);
+        // M11-fix: resolved HERE, off the shipped tables, and owned -- `items::hit_effect_at_impact`
+        // for which of the two sources answers. Taken before the shot rather than after it because
+        // the borrow of `self.item_tables` that `ammo` carries also pins `self.population_placements`
+        // (`Self::body_weapon` unifies both lifetimes), and the write-back below needs that free.
+        //
+        // ⚠️ This value is resolved and LOGGED, not played. The particle system is not driven from
+        // here yet: the original attaches the effect to one of four body-point slots (`RealEntity`
+        // slot 24, `sub_449A90`) and this port has no such attachment. What this line closes is the
+        // audit's actual finding -- the name reaching the moment of impact at all.
+        let hit_effect =
+            crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
+                .to_owned();
+        // Taken under the same borrow and for the same reason as `hit_effect` above: playing it
+        // needs `&mut self`, which the `weapon` borrow forbids. `autoshot_sound` is a separate
+        // shipped column, not the same file under another name -- see the emit site below.
+        let shot_sound = match fire_mode {
+            accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
+            accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
         };
         // Muzzle and aim both sit at eye height, the same point vision already traces between --
         // this port has no barrel bone wired up, and `shot_bone` is an open recon debt.
@@ -4160,10 +4591,14 @@ impl GameScene {
             .inventory
             .iter_group(crate::logic::death::Group::Body)
             .find_map(|(_, item)| item.armor(&self.item_tables));
+        // M11-fix: computed, not hardcoded -- `Self::shot_from_rear`. Bound to a local first so
+        // that `Self::last_shot_from_rear` records exactly the value the resolver is handed, with
+        // no second call that could drift from it.
+        let from_rear = Self::shot_from_rear(target_body.facing_degrees, muzzle, aim);
         let target = attack::Target {
             aim,
             armor,
-            from_rear: false,
+            from_rear,
             resistances: target_body.resistances,
             health,
         };
@@ -4179,11 +4614,16 @@ impl GameScene {
                 base: placement.position,
             })
             .collect();
-        let resolved = attack::resolve_shot(
+        let resolved = attack::resolve_pull(
             &inv,
             &shooter,
             &target,
-            accuracy::FireMode::Aimed,
+            fire_mode,
+            // M11-fix wave 3 (audit F4's leftover): the WHOLE burst, not one bullet of it --
+            // `attack::resolve_pull`'s own doc. `rounds_spent` is the same number the magazine is
+            // debited by three lines below, so a burst can no longer charge five rounds and deal
+            // one round's damage.
+            rounds_spent,
             // Both falloff terms are unresolved in recon (`accuracy::ShotInputs::falloff` and
             // `damage::after_falloff`), so the neutral values are passed deliberately rather than
             // a guessed column being wired in silently.
@@ -4203,29 +4643,80 @@ impl GameScene {
                 false
             }
             Ok(shot) => {
+                // The gun's own shot sound, named by `weapons.txt` and played AT the muzzle in the
+                // 3-D one-shot group (`sub_558870`'s `onetime`). Which of the two columns applies
+                // is the fire mode, and it is the shipped data that distinguishes them: `mag31`
+                // spells `Mag31_s` for a single shot and `Mag31_as` for a burst, while `amc4`
+                // spells the same file in both.
+                //
+                // ⚠️ The GROUP is a вывод. The file name is data (`shot_sound`/`autoshot_sound`)
+                // and the variant rule is `sub_558650` verbatim, but the event code that routes a
+                // shot into `SndPlayerImp` was not traced (`ShootSndPlayer::sub_583AE0` hands out
+                // an `int`), so "3-D one-shot" is read off the only positional per-entity group
+                // the class has rather than off the call.
+                if !shot_sound.is_empty() {
+                    let variant = sound::variant_path(&shot_sound);
+                    self.sound
+                        .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
+                }
+                // M11-fix: what the resolver was told, kept for the test/capture seam --
+                // `Self::last_shot_from_rear`'s own doc.
+                self.last_shot_from_rear = Some(from_rear);
                 if let Some(body) = self.population_placements.get_mut(shooter_index) {
                     body.current_mp = body.current_mp.map(|mp| mp - shot.mp_spent);
+                    // M11-fix (audit F4): `ShootManagerDetails::AmmoDec`, once per bullet the pull
+                    // sends -- `crate::logic::shot::rounds_per_pull`'s own doc for the chain and for
+                    // why the debit does not care whether the shot connected.
+                    //
+                    // The rounds debited and the bullets RESOLVED are now the same number
+                    // (`attack::resolve_pull` above took `rounds_spent`); wave 2 left them
+                    // deliberately out of step and recorded it, and this closes that.
+                    if let Some(slot) = weapon_slot {
+                        if let Some(left) =
+                            carried::spend_rounds(&mut body.inventory, slot, rounds_spent)
+                        {
+                            eprintln!(
+                                "kdr level {}: body {shooter_index} spent {rounds_spent} round(s) \
+                                 on {fire_mode:?}, {left} left",
+                                self.level_name
+                            );
+                        }
+                    }
                 }
                 if let Some(body) = self.population_placements.get_mut(target_index) {
+                    // M11-fix (audit F3): the stat penalty moves with EVERY health change, which is
+                    // what `sub_526B50` is for -- `treatment::StatPenalties::after_health_change`
+                    // flips the sign the way `sub_52E540` does. Computed off the pool this scene
+                    // actually held, so a miss (`health_after == health`) is a zero delta and moves
+                    // nothing.
+                    let delta = shot.health_after.current - health.current;
+                    body.stat_penalties
+                        .after_health_change(delta, shot.health_after);
                     body.health = Some(shot.health_after);
                 }
-                // The three damage slots, spelled out: the whole point of the block is that they
-                // are applied separately, so a log that folded them into one number would hide
-                // exactly the thing worth watching.
-                let damage_note = match &shot.damage {
-                    None => String::new(),
-                    Some(block) => {
-                        let slots: Vec<String> = block
-                            .slots
-                            .iter()
-                            .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
-                            .collect();
-                        format!(
-                            ", dmg {} -> hp -{}, total {}",
-                            slots.join(" + "),
-                            block.health_lost,
-                            block.total
-                        )
+                // The three damage slots, spelled out PER BULLET: the whole point of the block is
+                // that they are applied separately, so a log that folded them into one number would
+                // hide exactly the thing worth watching -- and a burst that resolves five of them
+                // separately would hide four.
+                let landed = shot.bullets.iter().filter(|bullet| bullet.hit).count();
+                let damage_note = {
+                    let per_bullet: Vec<String> = shot
+                        .bullets
+                        .iter()
+                        .filter_map(|bullet| bullet.damage.as_ref())
+                        .map(|block| {
+                            let slots: Vec<String> = block
+                                .slots
+                                .iter()
+                                .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
+                                .collect();
+                            format!("[{} -> hp -{}]", slots.join(" + "), block.health_lost)
+                        })
+                        .collect();
+                    if per_bullet.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", dmg {}", per_bullet.join(" "))
                     }
                 };
                 let (shooter_name, target_name) = (
@@ -4240,27 +4731,83 @@ impl GameScene {
                             format!("{}/{}", body.sys_name, body.subteam)
                         }),
                 );
+                // M11-fix: the `hit_effect` this shot would play, spelled out on a HIT only -- a
+                // miss lands nowhere and the original plays nothing.
+                let effect_note = if landed > 0 && !hit_effect.is_empty() {
+                    format!(", effect {hit_effect}")
+                } else {
+                    String::new()
+                };
+                let rolls: Vec<String> = shot
+                    .bullets
+                    .iter()
+                    .map(|bullet| match bullet.roll {
+                        Some(roll) => format!("{roll:.3}"),
+                        None => "certain".to_owned(),
+                    })
+                    .collect();
+                let zones: Vec<String> = shot
+                    .bullets
+                    .iter()
+                    .filter_map(|bullet| bullet.zone)
+                    .map(|zone| format!("{zone:?}"))
+                    .collect();
                 eprintln!(
                     "kdr level {}: shot {shooter_index} ({shooter_name}) -> \
-                     {target_index} ({target_name}): {} at {:.1} units, \
-                     acc {}%, roll {:?}, zone {:?}{}, hp {} -> {}{}",
+                     {target_index} ({target_name}): {landed}/{} hit at {:.1} units, \
+                     acc {}%, rolls [{}], zones [{}]{}{}, hp {} -> {}{}",
                     self.level_name,
-                    if shot.hit { "HIT" } else { "miss" },
+                    shot.bullets.len(),
                     shot.distance,
                     shot.accuracy_percent,
-                    shot.roll,
-                    shot.zone,
+                    rolls.join(" "),
+                    zones.join(" "),
                     damage_note,
+                    effect_note,
                     health.current,
                     shot.health_after.current,
                     if shot.died { ", DEAD" } else { "" },
                 );
                 // M7.3: being shot is what makes a body panic here.
-                if shot.hit && !shot.died {
+                if landed > 0 && !shot.died {
                     self.roll_panic(target_index);
                 }
+                // M11: ...and it is also what raises "в меня стреляли" on the target and on
+                // everyone within `NEAR_MISS_RADIUS` of it -- `sub_5A44A0`, reached through the
+                // node's damage listener, which is why it fires on a DAMAGE event and so needs at
+                // least one bullet to have landed. A killing shot still alerts the neighbours, so
+                // this is not gated on `!shot.died` the way the panic roll is.
+                if landed > 0 {
+                    if let Some(impact) = self
+                        .population_placements
+                        .get(target_index)
+                        .map(|placement| placement.position)
+                    {
+                        // The impact effect's own sound, at the point it lands. Both halves are
+                        // data: the SYSTEM is `ammunition.txt`'s `hit_effect` (already resolved
+                        // into `hit_effect` above), the FILE is that system's `Sound File` cell in
+                        // `3DEffects.txt`. Most hit systems name none and stay silent -- that is
+                        // the shipped table's answer, not a gap in the wiring.
+                        self.play_effect_sound(&hit_effect, impact);
+                        self.note_shot_landed(shooter_index, impact, Some(target_index));
+                    }
+                }
                 if shot.died {
-                    self.retire_dead_body(target_index);
+                    // M11-fix (audit F7): the entity bit `sub_584D60` sets when ONE event takes
+                    // `explosion_damage_base` points or more -- `damage::tears_the_body_apart`. It
+                    // is the only input `death::corpse_fate` has, and until now nothing computed it
+                    // at all.
+                    //
+                    // Per BULLET, and ANY bullet: the original's bit is set by one damage EVENT
+                    // clearing the threshold, so a burst of five 20-point hits does not tear a body
+                    // apart the way one 100-point hit does.
+                    let torn_apart = shot.bullets.iter().any(|bullet| {
+                        bullet
+                            .damage
+                            .as_ref()
+                            .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv))
+                    });
+                    self.retire_dead_body(target_index, torn_apart);
                 }
                 // The move-range overlay was priced against the pre-shot budget.
                 self.anchored_overlay = None;
@@ -4275,18 +4822,430 @@ impl GameScene {
         self.fire_at_cursor()
     }
 
-    /// M7.6: everything the scene has to let go of the moment a body dies.
+    /// M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --
+    /// that body's own position, which is what `sub_5B6E20` reads (`sub_546990` on the target
+    /// entity) before handing it to `sub_5AE600`.
+    ///
+    /// Deliberately NOT the eye-height point [`Self::fire_between`] builds for the line of fire: a
+    /// blast is measured from where the grenade lies to where each body stands
+    /// ([`crate::logic::blast::deliver`] measures to `BlastTarget::position`), so raising the aim
+    /// would put every body a constant distance further from every blast.
+    fn body_aim_point(&self, index: usize) -> Option<[f32; 3]> {
+        self.population_placements
+            .get(index)
+            .map(|placement| placement.position)
+    }
+
+    /// M11-fix wave 3 (audit F2): the SELECTED body throws the grenade in its hands at whatever the
+    /// cursor is over -- the `V` key.
+    ///
+    /// ⚠️ **The key is this port's own**, on exactly the same standing as `KeyB` (gait), `KeyC`
+    /// (stance), `KeyM` (fire mode) and `KeyH` (medikit) already are. The original has no hotkey
+    /// here either: a throw starts from the bottom panel, which puts the cursor into
+    /// `GrenadeThrowManager`'s own aiming mode, and this port has neither an interface nor a cursor
+    /// manager for it (`crate::logic::cursor_manager`'s own doc: six of the original's thirteen
+    /// managers exist here and none of them is a throw cursor). `V` is unbound and is the initial of
+    /// nothing in particular -- the mnemonic letters `G` (overlay) and `T` (tactical cursor) have
+    /// been bound since M2/M5 and rebinding a tested key to free a letter is the worse trade.
+    ///
+    /// Unlike firing, the cursor may be over a HEX rather than a body: the original throws at a
+    /// POINT (`sub_567EE0` takes one straight off the command, `this+4..12`), so aiming at empty
+    /// ground is the throw's normal case and not a degenerate one.
+    fn throw_at_cursor(&mut self) -> bool {
+        let Some(thrower_index) = self.selected else {
+            eprintln!(
+                "kdr level {}: no body selected to throw with",
+                self.level_name
+            );
+            return false;
+        };
+        let aim = match self.cursor_pick {
+            Some(Pick::Body { id, .. }) => match self.body_aim_point(id as usize) {
+                Some(point) => point,
+                None => return false,
+            },
+            Some(Pick::Hex { point, .. }) => point,
+            Some(Pick::Miss { .. }) | None => {
+                eprintln!(
+                    "kdr level {}: the cursor is over nothing to throw at",
+                    self.level_name
+                );
+                return false;
+            }
+        };
+        self.throw_between(thrower_index, aim)
+    }
+
+    /// M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the
+    /// blast reaches every living body around it.
+    ///
+    /// This is the whole `ThrowActivity` -> `GrenadeThrowManager` -> `ParadiseExpMan` chain, as much
+    /// of it as this port has arithmetic for:
+    ///
+    /// ```text
+    /// grenade::max_throw_distance   -- sub_527CC0, may this body reach that far
+    /// grenade::throw_accuracy_percent + effective_scatter_radius -- sub_527310 * 0.01f, then 1 - p
+    /// grenade::scatter_landing      -- sub_5BC640, TWO draws, where it actually falls
+    /// explosion::Blast::from_grenade -- sub_537850 + sub_5BE550 + sub_521550, radius and damage
+    /// blast::deliver                -- sub_401760, the per-body falloff and the three entries
+    /// ```
+    ///
+    /// # What is NOT modelled, spelled out rather than guessed
+    ///
+    /// * **No move points are charged.** `grenades.txt` has an `mp_to_activate` column and every row
+    ///   fills it (`handy_grenade` 15, `plasma_bomb` 30), and the loader stores it at the item
+    ///   record's `+0x74` -- but the only accessor for that field, `sub_537FB0`, is read as a RANGE
+    ///   by every one of its seven callers (`sub_5B3880` adds it to a magazine's range for a weapon
+    ///   and swaps in `sub_527CC0` for a grenade), so it is a different table's field at the same
+    ///   offset. The code that debits a throw was not found. Firing pays MP because `sub_53AFE0`
+    ///   proves the price; a throw does not, so it is free until the debit is found -- the same
+    ///   standing [`Self::use_medikit`] already records for the medikit.
+    /// * **No flight, no bounce, no chain.** `sub_40DA40` builds a real parabola with
+    ///   `grenade_max_bounce` bounces and traces it; this port detonates at the landing point
+    ///   directly. So a grenade thrown into a wall goes off past the wall here, and the five
+    ///   detonation entry points `sub_5BE6C0`'s trace outcome selects between (nothing / geometry /
+    ///   entity / named object / sprites) collapse into one.
+    /// * **Scenery is not broken.** [`crate::logic::explosion::Blast::breaks_body`] is the OBJECT
+    ///   curve and this port has no destructible-object registry to hand it, so only the living are
+    ///   touched. That is why [`crate::logic::explosion::MAX_CHAIN_DEPTH`] has nothing to limit.
+    /// * **The thrower is not excluded.** `sub_401760` walks the scene's entities and nothing in it
+    ///   skips the one that threw; a grenade dropped at your own feet hurts you here too.
+    /// * **Armour is not applied**, which is [`crate::logic::blast::BlastTarget`]'s own recorded
+    ///   assumption, not a shortcut taken here.
+    ///
+    /// Returns `false` when nothing was thrown: no `unit_inv.txt`, a dead thrower, no grenade in
+    /// hand, no `people.txt` stats to throw with, or the point out of reach.
+    fn throw_between(&mut self, thrower_index: usize, aim: [f32; 3]) -> bool {
+        if self.is_dead(thrower_index) {
+            eprintln!(
+                "kdr level {}: body {thrower_index} is dead and cannot throw",
+                self.level_name
+            );
+            return false;
+        }
+        let Some(inv) = self.unit_inv else {
+            eprintln!(
+                "kdr level {}: no unit_inv.txt, no throw arithmetic",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(thrower) = self.population_placements.get(thrower_index) else {
+            return false;
+        };
+        let Some(slot) = carried::grenade_slot(&thrower.inventory) else {
+            eprintln!(
+                "kdr level {}: body {thrower_index} holds no grenade",
+                self.level_name
+            );
+            return false;
+        };
+        // Owned: the blast is delivered while `self.population_placements` is being written back,
+        // so nothing may still be borrowing `self.item_tables` through the record.
+        let Some(grenade) = thrower
+            .inventory
+            .slot(slot)
+            .and_then(|item| item.grenade(&self.item_tables))
+            .cloned()
+        else {
+            eprintln!(
+                "kdr level {}: body {thrower_index} holds a grenade no grenades.txt row backs",
+                self.level_name
+            );
+            return false;
+        };
+        let (Some(strength), Some(dexterity)) = (thrower.strength, thrower.dexterity) else {
+            eprintln!(
+                "kdr level {}: body {thrower_index} has no strength/dexterity to throw with",
+                self.level_name
+            );
+            return false;
+        };
+        // 3-D, exactly as `sub_5BC750` measures it: the squares of all three axis gaps, then one
+        // square root.
+        let from = thrower.position;
+        let distance = {
+            let (dx, dy, dz) = (aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]);
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        };
+        let thrower_name = thrower.sys_name.clone();
+
+        let resolved =
+            match blast::resolve_throw(&inv, dexterity, strength, distance, aim, &mut self.rng) {
+                Ok(resolved) => resolved,
+                Err(rejected) => {
+                    eprintln!(
+                        "kdr level {}: throw {thrower_index} -> {aim:?} rejected: {rejected:?}",
+                        self.level_name
+                    );
+                    return false;
+                }
+            };
+
+        // The grenade leaves the hand whether or not it lands where it was aimed --
+        // `sub_5BE6C0` pulls it out of the storage as its FIRST act (`sub_516A10` then
+        // `sub_51F670`) and `sub_5BE9C0` destroys it once it goes off.
+        if let Some(body) = self.population_placements.get_mut(thrower_index) {
+            body.inventory.take(slot);
+        }
+
+        let blast = explosion::Blast::from_grenade(&grenade, resolved.landing);
+        // Every living body with an HP pool is a candidate; `blast::deliver` drops the ones outside
+        // the radius itself. The thrower is in this list on purpose -- see this method's own doc.
+        let targets: Vec<blast::BlastTarget> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, placement)| !self.is_dead(index) && placement.health.is_some())
+            .map(|(index, placement)| blast::BlastTarget {
+                id: index as u32,
+                position: placement.position,
+                resistances: placement.resistances,
+                health: placement.health.unwrap_or_else(|| health::Health::full(0)),
+            })
+            .collect();
+        let hits = blast::deliver(&blast, &inv, &targets);
+        // The explosion's own sound, where it actually went off. Named by data end to end:
+        // `grenades.txt`'s `hit_effect` column for the system, that system's `Sound File` cell for
+        // the file. `hit_shine_explosion1` and its siblings carry no sound cell, so a grenade whose
+        // effect names none is silent -- the shipped table's answer, not a gap here.
+        self.play_effect_sound(&grenade.hit_effect.clone(), resolved.landing);
+        // ...and the same blast blows open any door it reaches -- `sub_430BD0`'s own second act.
+        self.blow_doors_open(&blast);
+
+        eprintln!(
+            "kdr level {}: throw {thrower_index} ({thrower_name}) -> {aim:?}: \
+             {} at {distance:.1} units, acc {}%, scatter r {:.2}, landed {:?}, \
+             blast r {:.1}, dmg {:?}, {} bodies caught",
+            self.level_name,
+            grenade.common.sys_name,
+            resolved.accuracy_percent,
+            resolved.scatter_radius,
+            resolved.landing,
+            blast.radius,
+            blast.damage,
+            hits.len(),
+        );
+
+        for hit in &hits {
+            let index = hit.id as usize;
+            let before = self
+                .population_placements
+                .get(index)
+                .and_then(|body| body.health)
+                .map_or(0, |health| health.current);
+            if let Some(body) = self.population_placements.get_mut(index) {
+                // Same rule the shot path follows: the wound penalty moves with EVERY health change
+                // (`treatment::StatPenalties::after_health_change`), off the pool this scene held.
+                let delta = hit.health_after.current - before;
+                body.stat_penalties
+                    .after_health_change(delta, hit.health_after);
+                body.health = Some(hit.health_after);
+            }
+            eprintln!(
+                "kdr level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
+                 hp {before} -> {}{}{}",
+                self.level_name,
+                hit.distance,
+                hit.falloff,
+                hit.health_after.current,
+                if hit.died { ", DEAD" } else { "" },
+                if hit.torn_apart { ", TORN APART" } else { "" },
+            );
+            if hit.died {
+                self.retire_dead_body(index, hit.torn_apart);
+            } else if hit.health_lost > 0 {
+                // M7.3: taking damage is what makes a body panic, blast or bullet.
+                self.roll_panic(index);
+            }
+        }
+        // M11: the same damage event that panics them raises "в меня стреляли" -- `sub_5A44A0` is a
+        // listener on damage, not on shooting, so a blast reaches it exactly as a bullet does. It
+        // has no single target, so only the `NEAR_MISS_RADIUS` half of the test applies, measured
+        // from where the grenade actually landed.
+        if !hits.is_empty() {
+            self.note_shot_landed(thrower_index, resolved.landing, None);
+        }
+
+        // The move-range overlay was priced against a world where those bodies were still standing.
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+        true
+    }
+
+    /// M11-fix wave 3 test/capture seam: throws exactly the way the `V` key does.
+    pub fn debug_throw_at_cursor(&mut self) -> bool {
+        self.throw_at_cursor()
+    }
+
+    /// M11-fix wave 3 test/capture seam: `throw_between` without a cursor, so a headless test can
+    /// aim at a chosen point.
+    pub fn debug_throw_between(&mut self, thrower_index: usize, aim: [f32; 3]) -> bool {
+        self.throw_between(thrower_index, aim)
+    }
+
+    /// M11-fix test/capture hook: what the last resolved shot was told about its target's back --
+    /// [`Self::last_shot_from_rear`]'s own doc for why this is observable at all.
+    #[must_use]
+    pub fn debug_last_shot_from_rear(&self) -> Option<bool> {
+        self.last_shot_from_rear
+    }
+
+    /// M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to
+    /// let go of it, and `HumanDeathStrategy`'s own slot 3 (`sub_582180`).
     ///
     /// The gates in [`Self::is_dead`]'s own doc refuse a corpse's ACTIONS; this drops the state
     /// that would otherwise keep pointing at it: the selection (a live run had a body die while
     /// selected, and the next click sent the corpse walking), the leftover move points it died
     /// with, and a walk it was in the middle of.
     ///
-    /// ⚠️ What this does NOT do, deliberately: remove the body, drop its loot, or set the
-    /// tear-apart bit. [`crate::logic::death::corpse_fate`] models all three and is not wired --
-    /// removing a placement would renumber every index this scene uses as a body id (picking,
-    /// occupancy, the AI's own rosters), which is its own task.
-    fn retire_dead_body(&mut self, index: usize) {
+    /// # The death strategy itself, in the original's own order
+    ///
+    /// `sub_582180` runs two inventory passes and only then branches on the entity, and the order
+    /// is what makes the passes differ ([`crate::logic::death`]'s module doc): group 6 (the
+    /// implants) is destroyed outright, then group 8 (slot 1 to the end, which CONTAINS group 6) is
+    /// dropped into the world registry. [`crate::logic::death::die_over_hex`] is both passes plus
+    /// the four-draw scatter each dropped item costs, and [`Self::world_drops`] is the registry.
+    ///
+    /// `torn_apart` is the entity's `0x200000` bit, which the damage pipeline sets when one event
+    /// takes [`crate::logic::damage::tears_the_body_apart`]'s worth of points. It decides only
+    /// [`crate::logic::death::corpse_fate`]: the loot passes have already run either way. That
+    /// contradicts one sentence of `death`'s own module doc ("a body that loses 70 or more in one
+    /// hit leaves neither a corpse nor anything on the ground") -- the disassembled order at
+    /// `0x582180` puts `sub_53DD60` before the branch, so the drops happen first and the branch
+    /// only removes the BODY.
+    ///
+    /// # What this still does not do
+    ///
+    /// [`crate::logic::death::CorpseFate::RemovedFromScene`] is RECORDED, not rendered: this port
+    /// has no per-character hide in `level/skin_pass.rs` at all, so a torn-apart body keeps its
+    /// model and its shadow. Every LOGIC consumer already treats it as gone
+    /// ([`Self::is_dead`] gates selection, firing, the MP refill, the AI roster and
+    /// [`Self::occupancy_by_hex`]), which is why this is a render debt rather than a rules one.
+    /// The placement index itself is never removed -- see [`PopulationPlacement::corpse`].
+    /// Blows every door the blast reaches open — the ONE runtime door trigger recon found.
+    ///
+    /// `sub_430BD0` (the explosion's damage function) is the single caller of
+    /// `Entity::ForceOpen` (`sub_4368E0`) in the whole binary; there is no other path from
+    /// gameplay to `sub_437170`, and in particular no "the player clicked it" path (see
+    /// [`crate::logic::doors`]'s module doc and `docs/audit/recon-doors.md` §7). A door this port
+    /// opens therefore stays open: nothing shuts it again, exactly as the original's persistent
+    /// `+400` flag arranges.
+    ///
+    /// Reach is measured from a door's own hex centres with the blast's own radius test
+    /// ([`explosion::reaches`]) — the original walks a red-black tree of objects in range and this
+    /// port has no such tree, but the RADIUS is the grenade's own, off `grenades.txt`.
+    fn blow_doors_open(&mut self, blast: &explosion::Blast) {
+        let Self {
+            sealed_grid: Some(sealed),
+            doors,
+            level_objects,
+            sound,
+            grid_overlay_dirty,
+            level_name,
+            ..
+        } = self
+        else {
+            return;
+        };
+        let grid = sealed.door_edges_mut();
+        let reached: Vec<(String, [f32; 3])> = doors
+            .cells()
+            .names()
+            .filter_map(|name| {
+                doors
+                    .cells()
+                    .cells(name)
+                    .iter()
+                    .filter_map(|&(x, y)| grid.hex(x, y).map(|hex| hex.center))
+                    .find(|centre| {
+                        let (dx, dy, dz) = (
+                            centre[0] - blast.point[0],
+                            centre[1] - blast.point[1],
+                            centre[2] - blast.point[2],
+                        );
+                        explosion::reaches((dx * dx + dy * dy + dz * dz).sqrt(), blast.radius)
+                    })
+                    .map(|centre| (name.to_owned(), centre))
+            })
+            .collect();
+        for (name, centre) in reached {
+            if !doors.force_open(&name, grid) {
+                continue;
+            }
+            *grid_overlay_dirty = true;
+            eprintln!("kdr level {level_name}: blast forced door {name:?} open (sub_4368E0)");
+            // Slot 2 of the object's `sounds=`: "started moving, and it was shut"
+            // (`sub_426BD0`), played one-shot in `lodinamic` (`sub_410060`).
+            let slot = sound::object_motion_slot(0.0);
+            let Some(group) = sound::object_slot_group(slot) else {
+                continue;
+            };
+            let Some(name) = level_objects
+                .by_name(&name)
+                .map(|object| object.sounds[slot].as_str())
+                .find(|slot| !slot.is_empty())
+            else {
+                continue;
+            };
+            sound.emit_at(group, &sound::plain_variant_path(name), centre);
+        }
+    }
+
+    /// Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the
+    /// camera.
+    ///
+    /// **вывод, not disassembly.** `kdgame.exe` moves emitters (`ActiveSound::sub_4FAA80`) and
+    /// this port has read no call site that moves the LISTENER; the `.seng` groups' `distance
+    /// 20.0 100.0` only means anything against one, and the camera is the only viewpoint this port
+    /// has. Left at the origin, every sound on the map would be past the 100-unit cutoff and the
+    /// whole feature would be inaudible — which is why this is stated rather than skipped.
+    fn update_listener(&self) {
+        let position = self.camera.pose().position;
+        let front = self.camera.forward();
+        muffle::Sound::with(|engine| {
+            engine.set_listener(muffle::Listener {
+                position: muffle::Vec3::new(position.x, position.y, position.z),
+                front: muffle::Vec3::new(front.x, front.y, front.z),
+            });
+        });
+    }
+
+    /// Plays the sound a named effect system carries, at a world point — the port's stand-in for
+    /// the `FixedSound`/`ActiveSound` an effect's constructor builds (`sub_4D2A50` and siblings).
+    ///
+    /// The name comes from shipped data on both ends: the SYSTEM from the cartridge's `hit_effect`
+    /// or the grenade's, the FILE from that system's `Sound File` column.
+    fn play_effect_sound(&mut self, system: &str, at: [f32; 3]) {
+        let Some((group, variant)) = self.effect_table.system_sound(system) else {
+            return;
+        };
+        self.sound.emit_at(group, &variant, at);
+    }
+
+    /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body.
+    ///
+    /// The scheme is looked up by the body's `sys_name`. **вывод:** `sub_448F40` keys the table by
+    /// its column headers and `sub_447440` takes a scheme name as its argument, but the call that
+    /// supplies that argument was not read; `sys_name` is the link because 97 of the 112 column
+    /// headers are `people.txt` `sys_name` values verbatim. A body whose `sys_name` names no
+    /// column simply has no voice, which is also what the original does with a miss.
+    fn play_voice(&mut self, body: usize, event: &str) {
+        let Some((scheme, position)) = self
+            .population_placements
+            .get(body)
+            .map(|placement| (placement.sys_name.clone(), placement.position))
+        else {
+            return;
+        };
+        let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
+            return;
+        };
+        self.sound.play_cue(&cue, position);
+    }
+
+    fn retire_dead_body(&mut self, index: usize, torn_apart: bool) {
+        self.play_voice(index, sound::EVENT_DEATH);
         if self.selected == Some(index) {
             self.selected = None;
         }
@@ -4298,13 +5257,61 @@ impl GameScene {
             self.active_movement = None;
             self.just_stopped_movement = Some(index);
         }
-        if let Some(placement) = self.population_placements.get_mut(index) {
+        // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
+        // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
+        let Self {
+            population_placements,
+            world_drops,
+            rng,
+            grid,
+            level_name,
+            ..
+        } = self;
+        if let Some(placement) = population_placements.get_mut(index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(0);
+            }
+            // Stripped exactly once, however many times something notices the death.
+            if placement.corpse.is_none() {
+                // Where the loot lands: the CENTRE of the hex the body fell on, which is what
+                // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
+                // that same centre for a body that has not moved, but a walker's is wherever it
+                // stopped, and the original re-derives the hex either way.
+                let hex_centre = grid
+                    .as_ref()
+                    .and_then(|grid| grid.hexes.get(placement.hex))
+                    .map_or(placement.position, |hex| hex.center);
+                let (destroyed, dropped) = crate::logic::death::die_over_hex(
+                    &mut placement.inventory,
+                    world_drops,
+                    hex_centre,
+                    rng,
+                );
+                let fate = crate::logic::death::corpse_fate(if torn_apart {
+                    crate::logic::death::VANISH_BIT
+                } else {
+                    0
+                });
+                placement.corpse = Some(fate);
+                eprintln!(
+                    "kdr level {level_name}: body {index} ({}) died on hex {}: {} implants \
+                     destroyed, {} items dropped, fate {fate:?}",
+                    placement.sys_name,
+                    placement.hex,
+                    destroyed.len(),
+                    dropped.len(),
+                );
             }
         }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+    }
+
+    /// M11-fix test/capture seam: the level's registry of dropped loot
+    /// ([`Self::world_drops`]).
+    #[must_use]
+    pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
+        &self.world_drops
     }
 
     /// M7.6: has this body's HP pool run out?
@@ -4451,6 +5458,27 @@ impl GameScene {
         carried::weapon_in_hands_with_ammo(&placement.inventory, tables)
     }
 
+    /// M11-fix: `attack::Target::from_rear`, computed instead of hardcoded.
+    ///
+    /// The predicate itself is `sub_584B90` and lives in [`crate::logic::facing::is_from_rear`],
+    /// with the disassembly in its own doc. What this seam adds is the two conversions the shot
+    /// site has to get right and nothing else checks:
+    /// * the target's facing is stored in DEGREES on [`PopulationPlacement::facing_degrees`] while
+    ///   [`crate::logic::facing`] works in radians throughout, and
+    /// * the direction handed over must run MUZZLE -> AIM (the way the shot travels, not the way
+    ///   back to the shooter) and must be NORMALIZED, because the predicate's `z * z` term is only
+    ///   scale-free against a unit vector.
+    ///
+    /// Until this existed the call site passed a literal `false`, so `armors.txt`'s `rear_amplify`
+    /// column never took part in a single shot in the running game.
+    #[must_use]
+    fn shot_from_rear(target_facing_degrees: f32, muzzle: Vec3, aim: Vec3) -> bool {
+        facing::is_from_rear(
+            target_facing_degrees.to_radians(),
+            (aim - muzzle).normalize_or_zero(),
+        )
+    }
+
     /// M7.2: can `body` fire at `target` RIGHT NOW -- a clear line of fire and an affordable shot.
     ///
     /// This is [`crate::logic::ai_node::Inputs::aimed_at_target`]. The original's own handler turns
@@ -4467,10 +5495,21 @@ impl GameScene {
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {
             return false;
         };
-        let Some(cost) = shot::mp_cost(weapon, accuracy::FireMode::Aimed) else {
+        // M11-fix (audit F4): priced in the mode this body is actually on, so the AI's affordability
+        // check and `Self::fire_between`'s own debit can never disagree about what a shot costs.
+        let Some(cost) = shot::mp_cost(weapon, shooter.fire_mode) else {
             return false;
         };
         if cost > shooter.current_mp.unwrap_or(0) {
+            return false;
+        }
+        // M11-fix (audit F4): an empty magazine is `sub_5BA800`'s own first refusal. Without this
+        // the AI would keep choosing a shot `Self::fire_between` then declines, and spend its whole
+        // turn doing it.
+        if !shot::has_rounds(
+            carried::armed_slot(&shooter.inventory, &self.item_tables)
+                .and_then(|(_slot, rounds)| rounds),
+        ) {
             return false;
         }
         let muzzle = Vec3::new(
@@ -4514,6 +5553,109 @@ impl GameScene {
     #[must_use]
     fn ai_route_toward(&self, body: usize, target: usize) -> Option<(usize, Vec<usize>)> {
         self.ai_route(body, target, true)
+    }
+
+    /// M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks
+    /// when it decides where to shoot from, and the replacement for the invented straight walk at
+    /// the target that stood here before.
+    ///
+    /// The pipeline is the engine's, function for function (`sub_59CEB0`'s `*(this+12) == 1` block;
+    /// the disassembly is quoted on [`crate::logic::ai_turn::AiWorld::reposition`]):
+    ///
+    /// 1. **`sub_5B47D0`** -- the candidate cells, a disc of radius
+    ///    [`crate::logic::ai_node::POST_CANDIDATE_RADIUS`] around the body's POST. The engine builds
+    ///    that list once, in `sub_59CAC0`, and caches it on the node at `+76`; this rebuilds it per
+    ///    call, which is the same set for the same post and saves carrying a cache the node has no
+    ///    other use for.
+    /// 2. **`sub_55C270`** -- flood the body's pass field, which is
+    ///    [`crate::logic::path::PassField`].
+    /// 3. **`sub_5B54F0`** -- keep the cells the flood reached (`+12 != -1`).
+    /// 4. **`sub_5B30F0` + `sub_5B48A0`** -- build `FixedHexComparator` off the two bodies' world
+    ///    points and reduce.
+    /// 5. **`sub_5B5370`** -- if the winner is the cell the body already stands on there is no walk
+    ///    at all, and the engine falls through to turning and shooting. `None` says exactly that.
+    ///
+    /// ⚠️ **The POST is [`PopulationPlacement::spawn_hex`], and that is an inference, not a
+    /// reading.** The engine's own post lives in the node's `+44/+48` and reaches it through the
+    /// node deserialiser (`sub_59CAC0`), whose writer -- whatever puts the cell there when a level
+    /// is first built rather than loaded -- was not found. The cell a body is placed on is the only
+    /// candidate this port has, and it is what `randomNPC` already uses for the same purpose.
+    #[must_use]
+    fn ai_reposition_route(&self, body: usize, target: usize) -> Option<Vec<usize>> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mover = self.population_placements.get(body)?;
+        let victim = self.population_placements.get(target)?;
+        let (post_x, post_y) = sealed.coords(mover.spawn_hex)?;
+        #[expect(
+            clippy::cast_possible_wrap,
+            reason = "grid coordinates are file-bounded (57x77 on the largest shipped map)"
+        )]
+        let raw = ai_node::candidate_disc(
+            (post_x as i32, post_y as i32),
+            ai_node::POST_CANDIDATE_RADIUS,
+            sealed.width,
+            sealed.height,
+        );
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let reachable = ai_node::keep_reachable(
+            &raw,
+            |(x, y)| {
+                sealed
+                    .index(x, y)
+                    .is_some_and(|hex| field.distance(hex).is_some())
+            },
+            // The engine passes `1` here. What the extra `+52 == 0` test means is unread, so the
+            // flag is carried and does nothing -- see `keep_reachable`.
+            true,
+        );
+        let candidates: Vec<usize> = reachable
+            .into_iter()
+            .filter_map(|(x, y)| sealed.index(x, y))
+            .collect();
+
+        let comparator = ai_node::HexComparator::new(
+            [mover.position[0], mover.position[1]],
+            [victim.position[0], victim.position[1]],
+            Self::ai_weapon_range(mover, &self.item_tables),
+        );
+        let point = |hex: usize| {
+            let centre = sealed.hexes[hex].center;
+            [centre[0], centre[1]]
+        };
+        let best = ai_node::pick_best(&candidates, |candidate, best| {
+            comparator.fixed_prefers(point(candidate), point(best))
+        })?;
+        if best == mover.hex {
+            return None;
+        }
+        let path = field.path_to(sealed, best)?;
+        if path.is_empty() {
+            return None;
+        }
+        Some(path)
+    }
+
+    /// M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the
+    /// shared `if (v4 > 1) --v4`.
+    ///
+    /// Two branches, both the engine's and both proved on
+    /// [`crate::logic::ai_node::HexComparator::person_range`]:
+    ///
+    /// * a PERSON sums the `range` column of the weapon in their hands and of the cartridge loaded
+    ///   in it -- and scores **zero** with nothing loaded, because the engine's `je` skips the sum;
+    /// * a VEHICLE's slot-7 answer overwrites that unconditionally (`sub_516690(sub_5B23E0(...))`),
+    ///   and this port already presents a `tech.txt` row through
+    ///   [`crate::logic::people::TechInfo::as_weapon`], so its `range` is taken directly.
+    #[must_use]
+    fn ai_weapon_range(placement: &PopulationPlacement, tables: &ItemTables) -> i32 {
+        let Some((weapon, ammo)) = Self::body_weapon(placement, tables) else {
+            return 0;
+        };
+        if placement.is_vehicle {
+            return weapon.range;
+        }
+        ai_node::HexComparator::person_range(weapon.range, ammo.map(|ammo| ammo.range))
     }
 
     /// M9: draw this body's NEXT patrol point -- `thinkPatrol`'s "дошел до заданной точки -
@@ -4589,6 +5731,52 @@ impl GameScene {
         )?;
         // Re-borrowed rather than held across the draw: `self.rng` is taken mutably above.
         self.grid.as_ref()?.index(point.cell.0, point.cell.1)
+    }
+
+    /// M11: the world point of a hex INDEX, for the two distance tests the assault node's inputs
+    /// rest on ([`ALERT_RADIUS`] and [`NEAR_MISS_RADIUS`]).
+    ///
+    /// `z` is `0.0`: both engine tests square three differences, but every cell this is asked about
+    /// is a floor cell on the same level as the body asking, and this port has no per-cell height
+    /// to feed the third term. Said out loud because it is a simplification, not a reading.
+    #[must_use]
+    fn hex_world_point(&self, hex: usize) -> Option<[f32; 3]> {
+        let (x, y) = self.grid.as_ref()?.coords(hex)?;
+        Some(crate::logic::hex::hex_to_world(x, y, 0.0))
+    }
+
+    /// M11: `sub_5A44A0` -- "в меня стреляли", raised on every body a shot came near.
+    ///
+    /// PROVED BY DISASSEMBLER (`0x5A44A0`, the flag's only writer, read whole): the body remembers
+    /// the SHOOTER's cell when the shot landed within [`NEAR_MISS_RADIUS`] of it **or** it was the
+    /// shot's own target, and never when the shooter is itself.
+    ///
+    /// The one part of that function this cannot do here is its state gate (`2 <= state <= 4`
+    /// refuses the write) -- see [`PopulationPlacement::shot_at_from`];
+    /// [`crate::logic::ai_turn::AiSide`] applies it, because it is the only place that can see the
+    /// node's state.
+    ///
+    /// Only an assault node ever reads the flag, so raising it on every body is harmless and keeps
+    /// this out of the business of guessing which class a body has.
+    fn note_shot_landed(&mut self, shooter: usize, impact: [f32; 3], target: Option<usize>) {
+        let Some(shooter_hex) = self.body_hex(shooter) else {
+            return;
+        };
+        let noticed: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                *index != shooter
+                    && !placement.health.is_some_and(|health| health.is_dead())
+                    && (target == Some(*index)
+                        || distance3(placement.position, impact) < NEAR_MISS_RADIUS)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in noticed {
+            self.population_placements[index].shot_at_from = Some(shooter_hex);
+        }
     }
 
     /// M9: the route to a patrol point already drawn -- `thinkPatrol`'s "идем в заданную точку".
@@ -6136,6 +7324,34 @@ fn load_population(
                     )
                 })
             });
+            // M11-fix: resolved HERE, before the struct literal, because two of its fields need it
+            // -- `inventory` takes it whole, and `resistances` reads the worn equipment out of it.
+            // The tables it is resolved against (`item_sets`, `item_tables`) do not outlive this
+            // function, which is the same reason every other per-body snapshot in this struct is
+            // taken at load.
+            let inventory = carried::carry(&loadout::equip(&item_sets, &item_tables, body));
+            // M11-fix: the SECOND summand of every resistance the original reads. Its three
+            // resistance getters are each an addition of two fields (`sub_5166E0` shock,
+            // `sub_516480` flame, `sub_516410` electric -- `crate::logic::implants`'s own module
+            // doc quotes all three), and until this line the port passed only the first, so
+            // `implants::Bonuses` was reachable from its own unit tests and from nowhere else.
+            //
+            // ⚠️ **Which pockets contribute is this port's reading, not a recovered fact.** The
+            // writer of the original's bonus field was never located, so there is no evidence about
+            // which slots feed it. `Group::Implants` is the pocket the shipped `implants` spawn
+            // column fills (measured: `anna` on `club_out` carries `(+ auto_medikit antishocker
+            // antishocker antishocker brain_accelarator)`, `oilrill` on `science` three
+            // `thermoregulator`s), and `Group::Body` is included because an `item_sets.txt` script
+            // may nest an `implant(...)` inside the same set the `body` column names, which
+            // `loadout::equip` then files under `Group::Body`. Head, knees and backpack are NOT
+            // read: a medikit in a knee pocket is carried, not worn. `Bonuses::from_worn` drops
+            // everything whose `status` is not `always` on top of that.
+            let worn = implants::Bonuses::from_worn(
+                inventory
+                    .iter_group(crate::logic::death::Group::Body)
+                    .chain(inventory.iter_group(crate::logic::death::Group::Implants))
+                    .filter_map(|(_slot, item)| item.equipment(&item_tables)),
+            );
             PopulationPlacement {
                 hex: body.hex,
                 is_vehicle: people.tech.contains_key(&body.person),
@@ -6144,6 +7360,15 @@ fn load_population(
                     .get(&body.person)
                     .filter(|tech| tech.is_armed())
                     .map(TechInfo::as_weapon),
+                // M11-fix: read off the SAME `tech.txt` row `tech_weapon` just read, because
+                // `as_weapon` drops it on the floor -- `PopulationPlacement::tech_hit_effect`'s own
+                // doc for why the field lives here and not on `WeaponInfo`. Not filtered by
+                // `is_armed`: an unarmed row's cell is blank anyway (measured: all 47 of them), so
+                // filtering would only add a branch that cannot change the answer.
+                tech_hit_effect: people
+                    .tech
+                    .get(&body.person)
+                    .map_or_else(String::new, |tech| tech.hit_effect.clone()),
                 // M10: `tech.txt`'s `size` column, translated through the engine's own out-of-order
                 // size codes -- `PopulationPlacement::footprint_rings`' own doc. A person is not in
                 // `people.tech` at all and keeps `0`, which is what the original gives it too.
@@ -6188,7 +7413,7 @@ fn load_population(
                 wears_scuba: movepoints::wears_scuba(body, &item_tables, &item_sets),
                 // M7.8: the seven spawn columns become a live, slotted inventory here and nowhere
                 // else -- this is the last place `PlacedCharacter::items` exists at all.
-                inventory: carried::carry(&loadout::equip(&item_sets, &item_tables, body)),
+                inventory,
                 // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
                 // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
                 // that is not evidence.
@@ -6214,6 +7439,10 @@ fn load_population(
                     Section::Vehicles | Section::Traders => None,
                 },
                 panic: panic::PanicSelector::new(),
+                // M11: both start empty -- nobody has been shot at or told anything before the
+                // first turn, which is also what the node's own zeroed fields mean.
+                shot_at_from: None,
+                reported_enemy_at: None,
                 accuracy: match body.section {
                     Section::People => people
                         .people
@@ -6221,16 +7450,41 @@ fn load_population(
                         .map(|person| person.accuracy as f32),
                     Section::Vehicles | Section::Traders => None,
                 },
-                resistances: match body.section {
+                // M11-fix wave 3: the two throw stats, off the same row and the same section match
+                // -- `PopulationPlacement::strength`'s own doc for what the original adds to
+                // strength that this port cannot.
+                strength: match body.section {
                     Section::People => people
                         .people
                         .get(&body.person)
-                        .map(|person| damage::Resistances {
-                            shock: person.shock_res,
-                            electric: person.electric_res,
-                            flame: person.flame_res,
-                        })
-                        .unwrap_or_default(),
+                        .map(|person| person.strength),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                dexterity: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| person.dexterity),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                // M11-fix: `people.txt` base PLUS the worn-equipment bonus, which is what all three
+                // of the original's getters return (`worn`'s own comment above). No clamp, on
+                // purpose: `damage::resisted` has none either, so a total past `100` turns the hit
+                // into healing, and the implants are the only data path that can get a body there
+                // (`implants`'s module doc; `oilrill` reaches `10 + 3*45 = 145` flame off the
+                // shipped `science.txt` row).
+                resistances: match body.section {
+                    Section::People => {
+                        let row = people.people.get(&body.person);
+                        worn.resistances(
+                            row.map_or(0, |person| person.shock_res),
+                            row.map_or(0, |person| person.electric_res),
+                            row.map_or(0, |person| person.flame_res),
+                        )
+                    }
+                    // A vehicle/trader keeps no resistance columns in `tech.txt` at all (measured:
+                    // no `*_res` header there) and this port models no worn equipment for one, so
+                    // both summands are zero and the sum is `Resistances::default()`.
                     Section::Vehicles | Section::Traders => damage::Resistances::default(),
                 },
                 can_run: false,
@@ -6263,6 +7517,14 @@ fn load_population(
                         .map(|tech| health::Health::full(tech.health)),
                     Section::Traders => None,
                 },
+                // M11-fix: the mode every body starts on -- `PopulationPlacement::fire_mode`'s own
+                // doc for why it is a body field and not a scene one.
+                fire_mode: accuracy::FireMode::Aimed,
+                // M11-fix: a freshly placed body is whole, and `sub_526B50` resets all five slots
+                // at full health anyway, so an unwounded body's penalty is zero by both routes.
+                stat_penalties: crate::logic::treatment::StatPenalties::default(),
+                // M11-fix: alive.
+                corpse: None,
             }
         })
         .collect();
@@ -7155,6 +8417,23 @@ impl AiWorld for GameScene {
                 placement.behaviour,
                 ai_table::Behaviour::Patrol | ai_table::Behaviour::PatrolTech
             ),
+            // M11: `assault`/`assaulttech` is a DIFFERENT node class (`AssaultEnemyNode`,
+            // `sub_5A4560`), not a mode of the fixed leaf -- nine states against six, two pursuit
+            // triggers the fixed class has none of, and no return-to-post state anywhere. It is
+            // also the heaviest combat behaviour in the shipped data: 125 of the 787 placements
+            // across all 31 maps, 3.3x as many as `fixed` (38).
+            assault: matches!(
+                placement.behaviour,
+                ai_table::Behaviour::Assault | ai_table::Behaviour::AssaultTech
+            ),
+            // M11: the two pursuit triggers. Both are flags on the node in the original
+            // (`+68` and `+48`); see `PopulationPlacement::shot_at_from` for why this port keeps
+            // them on the body.
+            shot_at: placement.shot_at_from.is_some(),
+            enemy_reported: placement.reported_enemy_at.is_some(),
+            // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
+            // moment its target is gone. Without it the chase would have nowhere to go.
+            target_hex: target.and_then(|target| self.body_hex(target)),
             // M9: the civilian factory's own types get civilian nodes. Before this every one of
             // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
             // and stayed there -- nine bodies on `h_house` that never moved all battle.
@@ -7189,6 +8468,13 @@ impl AiWorld for GameScene {
 
     fn approach(&mut self, body: usize, target: usize) -> bool {
         let Some((_hex, path)) = self.ai_route_toward(body, target) else {
+            return false;
+        };
+        self.start_ai_move(body, &path)
+    }
+
+    fn reposition(&mut self, body: usize, target: usize) -> bool {
+        let Some(path) = self.ai_reposition_route(body, target) else {
             return false;
         };
         self.start_ai_move(body, &path)
@@ -7229,6 +8515,120 @@ impl AiWorld for GameScene {
     fn sweep_turn(&mut self, body: usize, leg: u32) -> bool {
         self.start_sweep_leg(body, leg)
     }
+
+    /// M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises
+    /// `enemy_reported` on the allies who did not see the enemy themselves.
+    ///
+    /// PROVED BY DISASSEMBLER for the radius (`0x5a67da  movss xmm0, [0x697c3c]`; `0x697c3c` holds
+    /// `00 00 b0 41` = `22.0f`) and for the shape: `sub_596A40` walks the group's node list, skips
+    /// the caller, computes a 3-D distance between the two bodies' world points and calls slot
+    /// `+36` on every one within the radius.
+    ///
+    /// The receiver, `sub_5A5460`, keeps the CLOSEST report -- reproduced below.
+    fn alert_allies(&mut self, body: usize, target: usize) {
+        let Some((origin, side)) = self
+            .population_placements
+            .get(body)
+            .map(|placement| (placement.position, turn::side_of_team(&placement.team)))
+        else {
+            return;
+        };
+        let Some(enemy_hex) = self.body_hex(target) else {
+            return;
+        };
+        let Some(enemy_pos) = self
+            .population_placements
+            .get(target)
+            .map(|placement| placement.position)
+        else {
+            return;
+        };
+        // Decided first, written afterwards: the "closest report wins" test reads the grid, and the
+        // write borrows the placements mutably.
+        let mut told: Vec<usize> = Vec::new();
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            if index == body {
+                continue;
+            }
+            if turn::side_of_team(&placement.team) != side {
+                continue;
+            }
+            if placement.health.is_some_and(|health| health.is_dead()) {
+                continue;
+            }
+            let listener = placement.position;
+            if distance3(listener, origin) > ALERT_RADIUS {
+                continue;
+            }
+            // `sub_5A5460`: with a report already stored, the new one wins only if its cell is
+            // nearer to the LISTENER than the stored cell is.
+            let replace = match placement.reported_enemy_at {
+                None => true,
+                Some(stored) => match self.hex_world_point(stored) {
+                    Some(stored_point) => {
+                        distance3(listener, enemy_pos) < distance3(listener, stored_point)
+                    }
+                    // A stored cell that no longer resolves is worse than any live report.
+                    None => true,
+                },
+            };
+            if replace {
+                told.push(index);
+            }
+        }
+        for index in told {
+            self.population_placements[index].reported_enemy_at = Some(enemy_hex);
+        }
+    }
+
+    /// M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the
+    /// cell to chase and clear the flag that offered it (`*(this+68) = 0` / `*(this+12) = 0`), so
+    /// one shot cannot start the same chase on every later turn.
+    fn take_pursuit_trigger(
+        &mut self,
+        body: usize,
+        which: ai_node::PursuitTrigger,
+    ) -> Option<usize> {
+        let placement = self.population_placements.get_mut(body)?;
+        match which {
+            ai_node::PursuitTrigger::ShotAt => placement.shot_at_from.take(),
+            ai_node::PursuitTrigger::Reported => placement.reported_enemy_at.take(),
+        }
+    }
+
+    /// M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits
+    /// in state `2`, `3` or `4`; this port raises it on the body when damage lands and drops it here
+    /// on the frames the engine would have refused.
+    fn forget_being_shot_at(&mut self, body: usize) {
+        if let Some(placement) = self.population_placements.get_mut(body) {
+            placement.shot_at_from = None;
+        }
+    }
+}
+
+/// M11: how far "я увидел врага!" carries -- `sub_596A40`'s own last argument.
+///
+/// PROVED BY DISASSEMBLER: `0x5a67da  movss xmm0, dword ptr [0x697c3c]`, and the four bytes at
+/// `0x697c3c` are `00 00 b0 41` = `22.0f`. The same constant appears in `thinkLookRound` and
+/// `thinkPursuit`, and it is the same one `sub_5A13D0` uses -- it is the group's alert range, not
+/// anything to do with patrol radii.
+const ALERT_RADIUS: f32 = 22.0;
+
+/// M11: how close a shot has to land for a body that was not its target to notice.
+///
+/// PROVED BY DISASSEMBLER: `sub_5A44A0` compares the distance against `[0x697c18]`
+/// (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm0, xmm1`, `0x5a451f ja`), and
+/// the four bytes at `0x697c18` are `00 00 a0 40` = `5.0f`. A body that WAS the target notices
+/// whatever the distance.
+const NEAR_MISS_RADIUS: f32 = 5.0;
+
+/// Plain 3-D distance between two world points, which is what both radii above are measured in
+/// (`sub_596A40` and `sub_5A44A0` each square three differences and take one `sqrt`).
+fn distance3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
 impl GpuScene for GameScene {
@@ -7262,6 +8662,10 @@ impl GpuScene for GameScene {
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
         self.pump_turn_ring();
+        // The audio engine's own frame: the listener follows the camera, and the emitters parked
+        // by the one-shots this frame's events raised are released once their voices are done.
+        self.update_listener();
+        self.sound.reap();
         SceneCmd::Redraw
     }
 
@@ -7357,6 +8761,14 @@ impl GpuScene for GameScene {
                     // records it as a divergence. `X` is unbound; `F` is the floor cycle since M2.
                     self.fire_at_cursor();
                 }
+                if pressed && !repeat && code == KeyCode::KeyV {
+                    // M11-fix wave 3 (audit F2): throw the selected body's grenade at whatever the
+                    // cursor is over -- `Self::throw_at_cursor`'s own doc says why the key is this
+                    // port's own (the original starts a throw from the bottom panel, which puts the
+                    // cursor into `GrenadeThrowManager`'s aiming mode) and records it as a
+                    // divergence. `V` is unbound; `X` has been the shot since M7.8.
+                    self.throw_at_cursor();
+                }
                 if pressed && !repeat && code == KeyCode::KeyN {
                     // M5.6: "end turn" -- `WASDQE`/`R`/`F`/`G`/`T`/`P`/`Tab`/`Escape`/`1..8`/
                     // `Shift+1..8` are all already bound (see this scene's own struct doc for the
@@ -7450,6 +8862,73 @@ impl GpuScene for GameScene {
                                     if change.changed { "" } else { ", unchanged" }
                                 ),
                             },
+                        }
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyM {
+                    // M11-fix (audit F4): cycles the SELECTED body's fire mode --
+                    // `Self::toggle_selected_fire_mode`'s own doc says why the key is this port's
+                    // own addition (the original has three interface BUTTONS,
+                    // `GameFormDetail::WeaponSelector`, and this port has no interface), on the same
+                    // standing as `KeyB`/`KeyC` above. `KeyM` is unbound and is the initial of the
+                    // word this cycles. `!repeat`, like every other single-shot binding here.
+                    if let Some((index, mode)) = self.toggle_selected_fire_mode() {
+                        let price = self
+                            .population_placements
+                            .get(index)
+                            .and_then(|body| Self::body_weapon(body, &self.item_tables))
+                            .and_then(|(weapon, _ammo)| shot::mp_cost(weapon, mode));
+                        eprintln!(
+                            "kdr level {}: body #{index} fire mode = {mode:?} ({})",
+                            self.level_name,
+                            match price {
+                                Some(mp) => format!("{mp} MP a shot"),
+                                None => "this weapon has no such mode".to_owned(),
+                            }
+                        );
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyL {
+                    // M11-fix wave 4: the selected body reloads its weapon --
+                    // `Self::reload_body`'s own doc for the three steps and for why the key is this
+                    // port's own addition (the original has a bottom-panel button,
+                    // `GameFormDetail::ReloadButtonSelector`, and this port has no interface), on
+                    // exactly the standing `KeyB`/`KeyC`/`KeyM`/`KeyH` already have. `KeyL` is
+                    // unbound; `R` -- the obvious mnemonic -- has been the camera reset since M2,
+                    // so the initial of "load" is taken instead. `!repeat`, like every other
+                    // single-shot binding here: a held `L` must not drain the pack a frame at a
+                    // time.
+                    if let Some(index) = self.selected {
+                        self.reload_body(index);
+                    }
+                }
+                if pressed && !repeat && code == KeyCode::KeyH {
+                    // M11-fix (audit F3): the selected body treats ITSELF with the first medikit it
+                    // carries -- `Self::use_medikit`'s own doc for what the original does that this
+                    // deliberately does not. The original has no hotkey for this either (it is an
+                    // inventory-screen action), so `KeyH` is this port's own addition on the same
+                    // standing as `KeyB`/`KeyC`/`KeyM`; `H` is unbound and is the initial of "heal".
+                    if let Some(index) = self.selected {
+                        match self.use_medikit(index) {
+                            Some(done) => eprintln!(
+                                "kdr level {}: body #{index} treated: spent {}, restored {}, \
+                                 {} charge left, hp now {:?}, stat penalty {:?}",
+                                self.level_name,
+                                done.spent,
+                                done.restored,
+                                done.remaining_charge,
+                                self.population_placements
+                                    .get(index)
+                                    .and_then(|body| body.health),
+                                self.population_placements
+                                    .get(index)
+                                    .map(|body| *body.stat_penalties.slots()),
+                            ),
+                            None => eprintln!(
+                                "kdr level {}: body #{index} has no usable medikit (none carried, \
+                                 charge spent, or already whole)",
+                                self.level_name
+                            ),
                         }
                     }
                 }
@@ -9733,6 +11212,250 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// M11-fix wave 3 (audit F2): a THROWN GRENADE reaches live bodies through the real scene.
+    ///
+    /// This is the test the arithmetic ones could not be, and the reason the audit called
+    /// `blast`/`grenade`/`explosion` unreachable: all three were oracle-verified and no running
+    /// game ever called any of them. It goes through `GameScene::throw_between` -- the same method
+    /// the `V` key and the AI's own `fire_between` reach -- on a shipped level, with a shipped
+    /// `grenades.txt` row.
+    #[test]
+    fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .expect("h_house places a player body with people.txt stats");
+        let victim = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.health.is_some()
+            })
+            .expect("h_house places an enemy with an HP pool");
+        assert_ne!(thrower, victim);
+
+        // Stand the victim one unit from the thrower, well inside every shipped grenade's `range`
+        // and inside every body's throw reach -- the geometry of the shipped level is not the
+        // thing under test here.
+        let at = scene.population_placements[thrower].position;
+        scene.population_placements[victim].position = [at[0] + 1.0, at[1], at[2]];
+
+        // Put a shipped grenade in the thrower's hands. `handy_grenade` is `range 4`,
+        // `basic_dmg 30 strike` -- the row `explosion::Blast::from_grenade`'s own test spells out.
+        assert!(
+            scene.item_tables.grenades.contains_key("handy_grenade"),
+            "grenades.txt must carry handy_grenade"
+        );
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.population_placements[thrower].inventory.slot_count())
+            .start;
+        scene.population_placements[thrower]
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+
+        let before = scene.population_placements[victim]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        let aim = scene.population_placements[victim].position;
+        assert!(
+            scene.debug_throw_between(thrower, aim),
+            "the throw must happen"
+        );
+
+        let after = scene.population_placements[victim]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        assert!(
+            after < before,
+            "the blast must have reached the body next to it: {before} -> {after}"
+        );
+        // The grenade left the hand -- `sub_5BE6C0` pulls it out of the storage as its first act.
+        assert!(
+            carried::grenade_slot(&scene.population_placements[thrower].inventory).is_none(),
+            "a thrown grenade must leave the thrower's hands"
+        );
+        // ...and the thrower, standing one unit from the blast, is inside it too: nothing in
+        // `sub_401760` skips the entity that threw.
+        let thrower_hp = scene.population_placements[thrower]
+            .health
+            .expect("a person has an HP pool");
+        assert!(
+            thrower_hp.current < thrower_hp.max,
+            "a grenade at your own feet hurts you: {thrower_hp:?}"
+        );
+    }
+
+    /// The one runtime door trigger recon found: `sub_430BD0` (the explosion's damage function) is
+    /// the ONLY caller of `Entity::ForceOpen` (`sub_4368E0`) in the whole binary.
+    ///
+    /// Asserted on the grid the pathfinder reads, on a shipped level, on a shipped door: before
+    /// the blast the door's hexes are walled, after it they are not, and the effect is idempotent
+    /// (`byte(base+400)`).
+    #[test]
+    fn a_grenade_next_to_a_shipped_door_blows_it_open() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .expect("h_house places a player body with people.txt stats");
+
+        // A real door of a real map, and its real hexes.
+        let door = "edoor";
+        let cells = scene.doors.cells().cells(door).to_vec();
+        assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        let blocked = |scene: &GameScene| {
+            let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+            cells
+                .iter()
+                .filter(|&&(x, y)| {
+                    grid.hex(x, y).is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                })
+                .count()
+        };
+        assert!(blocked(&scene) > 0, "a shut door blocks something");
+        assert_eq!(scene.doors.get(door).map(|door| door.open), Some(false));
+
+        // Stand the thrower on the door's own hex so the blast certainly reaches it, and hand him
+        // the shipped `handy_grenade` (`range 4`).
+        let centre = scene
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.hex(cells[0].0, cells[0].1))
+            .expect("the door hex exists")
+            .center;
+        scene.population_placements[thrower].position = centre;
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.population_placements[thrower].inventory.slot_count())
+            .start;
+        scene.population_placements[thrower]
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+        assert!(
+            scene.debug_throw_between(thrower, centre),
+            "the throw lands"
+        );
+
+        assert_eq!(
+            blocked(&scene),
+            0,
+            "the blast opened every edge of the door"
+        );
+        let state = scene.doors.get(door).expect(door);
+        assert!(state.open && state.forced);
+        // ...and it opened the doors it REACHED, not every door on the map: a radius test that
+        // did nothing would open all of them, which is the failure this pins.
+        let opened = scene
+            .doors
+            .cells()
+            .names()
+            .filter(|name| scene.doors.get(name).is_some_and(|door| door.open))
+            .count();
+        assert!(
+            opened < scene.doors.len(),
+            "{opened} of {} doors opened -- a 4-unit blast must not reach the whole map",
+            scene.doors.len()
+        );
+
+        // ...and a second blast changes nothing: `sub_4368E0` returns early once `+400` is set.
+        let grid = scene
+            .sealed_grid
+            .as_mut()
+            .expect("grid")
+            .door_edges_mut()
+            .clone();
+        let blast = explosion::Blast {
+            point: centre,
+            radius: 4.0,
+            damage: [(0, 0.0); crate::logic::explosion::DAMAGE_ENTRIES],
+        };
+        scene.blow_doors_open(&blast);
+        assert_eq!(
+            scene.sealed_grid.as_ref().expect("grid").hexes,
+            grid.hexes,
+            "a door already forced is not written again"
+        );
+    }
+
+    /// M11-fix wave 3: `fire_between` DISPATCHES on what is in the hands -- a body holding a
+    /// grenade throws it instead of shooting, which is the branch `sub_5B6E20` makes on
+    /// `sub_4FB390(item)` and the only way the AI reaches a throw at all.
+    ///
+    /// Asserted on the effect rather than on the call: a shot only touches the target, a blast
+    /// touches everyone in radius -- including the thrower, whom a shot can never hurt.
+    #[test]
+    fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .expect("h_house places a player body with people.txt stats");
+        let victim = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.health.is_some()
+            })
+            .expect("h_house places an enemy with an HP pool");
+
+        let at = scene.population_placements[thrower].position;
+        scene.population_placements[victim].position = [at[0] + 1.0, at[1], at[2]];
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.population_placements[thrower].inventory.slot_count())
+            .start;
+        // Whatever weapon the spawn row gave this body is REPLACED, so the branch is the only
+        // reason a throw could happen.
+        scene.population_placements[thrower]
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+
+        let thrower_before = scene.population_placements[thrower]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        assert!(
+            scene.fire_between(thrower, victim),
+            "the attack must happen"
+        );
+        let thrower_after = scene.population_placements[thrower]
+            .health
+            .expect("a person has an HP pool")
+            .current;
+        assert!(
+            thrower_after < thrower_before,
+            "only a blast can hurt the attacker itself -- a shot never does: \
+             {thrower_before} -> {thrower_after}"
+        );
+        assert!(
+            carried::grenade_slot(&scene.population_placements[thrower].inventory).is_none(),
+            "the grenade must have been spent"
+        );
+    }
+
     /// M7.6: a body whose HP reached zero is out of the game -- it cannot be selected, cannot
     /// fire, is not fired at, gets no move points and blocks no route.
     ///
@@ -9903,6 +11626,1033 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             visible.is_some(),
             "a body with a sight snapshot and a loaded grid must resolve a visibility answer"
+        );
+    }
+
+    /// M11-fix, audit `docs/audit/m6-combat.md` F1: the equipment summand of a resistance actually
+    /// reaches a live body.
+    ///
+    /// Every number asserted here is read off the SHIPPED TABLES by hand, not produced by the code
+    /// under test. `science` at phase 0 spawns `oilrill`
+    /// (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator
+    /// thermoregulator metabolism_accelerator ir_filter)` in the `implants` column), whose
+    /// `people.txt` row reads `flame_res 10  electric_res 50  shock_res 25`, and whose implants are
+    /// priced by `equipment.txt` at `antishocker shock 45` and `thermoregulator flame 45`:
+    ///
+    /// | axis | base | worn | expected |
+    /// |---|---|---|---|
+    /// | shock | 25 | one `antishocker`, `+45` | `70` |
+    /// | flame | 10 | three `thermoregulator`s, `+135` | `145` |
+    /// | electric | 50 | nothing of that flavour | `50` |
+    ///
+    /// The three axes are asserted separately and only two of them move, so a port that added the
+    /// bonus to the wrong field, or to all three, fails on the electric row. `145` is also past
+    /// `100`, i.e. past the point where `damage::resisted` (which deliberately has no clamp) turns
+    /// a flame hit into healing -- the behaviour `implants`'s module doc exists for, previously
+    /// unreachable in a running game.
+    #[test]
+    fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
+        let Some(scene) = real_level("science") else {
+            return;
+        };
+        let body = scene
+            .population_placements()
+            .iter()
+            .find(|placement| placement.sys_name == "oilrill")
+            .expect("`science` spawns `oilrill` at phase 0 -- Scripts/Spawn/science.txt");
+        assert_eq!(
+            body.resistances.shock, 70,
+            "shock: people.txt 25 + one antishocker 45"
+        );
+        assert_eq!(
+            body.resistances.flame, 145,
+            "flame: people.txt 10 + three thermoregulators, 45 each"
+        );
+        assert_eq!(
+            body.resistances.electric, 50,
+            "electric: people.txt 50 and NOTHING worn of that flavour -- a bonus landing here \
+             would mean the effect type is being ignored"
+        );
+    }
+
+    /// The same level's own two controls for the test above, both read off the shipped tables:
+    ///
+    /// * `chingiz` -- `implants` cell `-`, `people.txt` row `shock 80  electric 20  flame 80`. A
+    ///   body wearing nothing must read its row EXACTLY, so a bonus added unconditionally (or a
+    ///   base silently replaced by the bonus) is caught here, on three different non-zero numbers.
+    /// * `police` -- `implants` cell `(+ strength_amplifier accuracy_implant ir_filter
+    ///   metabolism_accelerator)`, all four of them `status always` in `equipment.txt` but none of
+    ///   a RESISTED flavour (`strength`, `accuracy`, `sight`, `health`), against a `people.txt` row
+    ///   of all zeroes. This is the effect-type routing gate: an implementation that summed every
+    ///   worn `always` effect into the resistances would give this body `+7` sight and `+6` health
+    ///   worth of resistance and fail.
+    #[test]
+    fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistances() {
+        let Some(scene) = real_level("science") else {
+            return;
+        };
+        let triple = |name: &str| {
+            let body = scene
+                .population_placements()
+                .iter()
+                .find(|placement| placement.sys_name == name)
+                .unwrap_or_else(|| {
+                    panic!("`science` spawns `{name}` -- Scripts/Spawn/science.txt")
+                });
+            (
+                body.resistances.shock,
+                body.resistances.electric,
+                body.resistances.flame,
+            )
+        };
+        assert_eq!(
+            triple("chingiz"),
+            (80, 20, 80),
+            "chingiz wears nothing: its people.txt row must arrive untouched"
+        );
+        assert_eq!(
+            triple("police"),
+            (0, 0, 0),
+            "police wears four `always` implants, none of a resisted flavour"
+        );
+    }
+
+    /// M11-fix, audit `docs/audit/m6-combat.md` F6: the two conversions
+    /// [`GameScene::shot_from_rear`] exists for.
+    ///
+    /// The predicate itself is pinned in `logic::facing`'s own tests; what is checked here is that
+    /// the SHOT SITE hands it the right things. Each assertion below fails on a different specific
+    /// mistake:
+    /// * swapping `muzzle`/`aim` (the direction would run target -> shooter, and every face-on shot
+    ///   would count as a back shot),
+    /// * dropping `.to_radians()` (`120` degrees answers "not from behind", `120` RADIANS answers
+    ///   the opposite -- `cos(120 deg) = -0.5` against `cos(120 rad) = +0.81`),
+    /// * dropping the normalization (the last pair: the same geometry answers differently when the
+    ///   `z * z` term is fed a world-space delta instead of a unit direction).
+    #[test]
+    fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
+        // Facing `0` is `logic::facing`'s sentinel: the body looks along -Y.
+        let target = Vec3::new(0.0, 0.0, 0.0);
+        let from_behind = Vec3::new(0.0, 5.0, 0.0);
+        let from_the_front = Vec3::new(0.0, -5.0, 0.0);
+        assert!(GameScene::shot_from_rear(0.0, from_behind, target));
+        assert!(!GameScene::shot_from_rear(0.0, from_the_front, target));
+
+        // Degrees, not radians.
+        assert!(
+            !GameScene::shot_from_rear(120.0, from_behind, target),
+            "at 120 DEGREES the body has turned away from that line; only reading the number as \
+             radians makes this a back shot"
+        );
+
+        // Unit direction, not a world-space delta: the shooter is 5 units behind and 4 units above.
+        let steeply_behind = Vec3::new(0.0, 5.0, 4.0);
+        assert!(
+            GameScene::shot_from_rear(0.0, steeply_behind, target),
+            "normalized this is dot 0.781 against z*z 0.390 -- a back shot; unnormalized it would \
+             be dot 5 against z*z 16 and answer the opposite"
+        );
+    }
+
+    /// M11-fix, the other half of audit `docs/audit/m6-combat.md` F6: the SHOT SITE really computes
+    /// the flag, rather than handing the resolver a constant.
+    ///
+    /// The finding being fixed was not "the formula is wrong" -- `damage::armour_multiplier` was
+    /// always right -- but "`fire_between` writes `from_rear: false` literally". The only way to
+    /// tell those apart from a test is to see what the resolver was given, which is what
+    /// [`GameScene::debug_last_shot_from_rear`] exists for.
+    ///
+    /// One resolvable shot is found on a shipped level, and then fired TWICE with nothing changed
+    /// but the target's own `facing_degrees` -- once turned along the line of fire (shot in the
+    /// back), once turned into it (shot in the face). The recorded flag must follow. A hardcoded
+    /// `false` fails the first assertion, a hardcoded `true` the second, and a version that read
+    /// the SHOOTER's facing instead of the target's fails one of them too, since only the target
+    /// is turned.
+    #[test]
+    fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        // Any pair whose shot the resolver actually accepts (line of fire clear, weapon in hand).
+        // MP and HP are restored around every probe so the search cannot exhaust or kill anybody.
+        let mut pair = None;
+        'search: for shooter in 0..count {
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                let full = scene.population_placements[target].health;
+                scene.population_placements[shooter].current_mp = Some(500);
+                scene.last_shot_from_rear = None;
+                let fired = scene.fire_between(shooter, target);
+                scene.population_placements[target].health = full;
+                if fired && scene.debug_last_shot_from_rear().is_some() {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house must offer at least one shot the resolver accepts");
+
+        let along = {
+            let (from, to) = (
+                scene.population_placements[shooter].position,
+                scene.population_placements[target].position,
+            );
+            glam::Vec2::new(to[0] - from[0], to[1] - from[1])
+        };
+        // `facing_from_heading` is `forward`'s exact inverse (`logic::facing`'s own round-trip
+        // test), so this is the facing of a body looking exactly ALONG the incoming shot -- its
+        // back to the shooter.
+        let mut fire_with_target_facing = |heading: glam::Vec2| {
+            let full = scene.population_placements[target]
+                .health
+                .map(|health| health::Health::full(health.max));
+            scene.population_placements[target].health = full;
+            scene.population_placements[target].facing_degrees =
+                facing::facing_from_heading(heading).to_degrees();
+            scene.population_placements[shooter].current_mp = Some(500);
+            scene.last_shot_from_rear = None;
+            assert!(
+                scene.fire_between(shooter, target),
+                "the pair the search accepted must keep resolving"
+            );
+            scene.debug_last_shot_from_rear()
+        };
+        assert_eq!(
+            fire_with_target_facing(along),
+            Some(true),
+            "the target is looking away along the line of fire -- this is a shot in the back"
+        );
+        assert_eq!(
+            fire_with_target_facing(-along),
+            Some(false),
+            "the same shot with the target turned to face it"
+        );
+    }
+
+    /// M11-fix, audit `docs/audit/m4-characters.md` F6: a vehicle's own `hit_effect` survives the
+    /// `tech.txt` -> [`crate::logic::items::WeaponInfo`] synthesis that cannot carry it.
+    ///
+    /// `science` spawns `cyber_spider_small` at phase 0, and its `tech.txt` row's `hit_effect` cell
+    /// reads `hit_shock_explosion` (read off the shipped table, not off the port). The person
+    /// control matters as much: a `people.txt` body must carry NOTHING here, because its hit effect
+    /// is authored on the cartridge and looked up live -- a port that filled this field for
+    /// everybody would give every human shot a vehicle's explosion.
+    #[test]
+    fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
+        let Some(scene) = real_level("science") else {
+            return;
+        };
+        let spider = scene
+            .population_placements()
+            .iter()
+            .find(|placement| placement.sys_name == "cyber_spider_small")
+            .expect("`science` spawns `cyber_spider_small` at phase 0");
+        assert_eq!(spider.tech_hit_effect, "hit_shock_explosion");
+        let person = scene
+            .population_placements()
+            .iter()
+            .find(|placement| !placement.is_vehicle)
+            .expect("`science` spawns people too");
+        assert!(
+            person.tech_hit_effect.is_empty(),
+            "{} is a person and must carry no tech-row hit effect, got {:?}",
+            person.sys_name,
+            person.tech_hit_effect
+        );
+    }
+
+    /// M11-fix, the second half of audit `docs/audit/m5-tactical.md` F2: a stance change is a
+    /// VISIBILITY event, because `StanceChangeDrv` inherits `SpectatorObserver`
+    /// (`classes/StanceChangeDrv.c`'s own class header).
+    ///
+    /// This scene keeps exactly one thing cached off visibility -- [`GameScene::combat_mode`] --
+    /// so that is what a crouch has to re-derive. The flag is deliberately falsified before the
+    /// change and must come back agreeing with [`GameScene::recompute_combat_mode`] afterwards; a
+    /// `set_stance` that only invalidated the move-range overlay (its shape until this fix) leaves
+    /// the falsified value in place and fails here.
+    #[test]
+    fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
+        let Some(mut scene) = real_level("h_house") else {
+            return;
+        };
+        let expected = scene.recompute_combat_mode();
+        // Deliberately stale, the way it would be after a crouch that changed who sees whom.
+        scene.combat_mode = !expected;
+        let mut changed_index = None;
+        for index in 0..scene.population_placements.len() {
+            if scene
+                .set_stance(index, movepoints::Stance::Crouch)
+                .is_some_and(|change| change.changed)
+            {
+                changed_index = Some(index);
+                break;
+            }
+        }
+        let index =
+            changed_index.expect("h_house must hold at least one body that can afford to crouch");
+        assert!(scene.population_placements[index].stance.is_crouching());
+        assert_eq!(
+            scene.combat_mode, expected,
+            "the crouch left `combat_mode` at the falsified value -- nothing re-derived it"
+        );
+    }
+
+    /// M11-fix, audit `docs/audit/m5-tactical.md` F2: [`GameScene::visible_targets`] traces at the
+    /// bodies' LIVE stance, on both ends of the ray.
+    ///
+    /// The test does not assume that crouching changes any particular pair's answer -- it SEARCHES
+    /// the shipped levels for a pair whose answer `vision::body_visible` itself gives differs
+    /// between the standing and the crouching flag, and only then checks that the scene agrees with
+    /// the crouching one. That keeps the expectation coming from `logic::vision` (an independent
+    /// source that this file's change does not touch) rather than from the code under test, and it
+    /// makes the test impossible to satisfy vacuously: if no such pair exists anywhere in the list,
+    /// the test fails rather than passing quietly.
+    ///
+    /// The stance is written directly into the placement rather than through
+    /// [`GameScene::set_stance`], on purpose: that setter has its own MP and scuba gates (M5.9) and
+    /// what is under test here is the visibility read, not the gate.
+    #[test]
+    fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
+        const LEVELS: [&str; 3] = ["h_house", "prison", "science"];
+        let mut checked_target_side = false;
+        let mut checked_observer_side = false;
+        for level in LEVELS {
+            let Some(mut scene) = real_level(level) else {
+                return;
+            };
+            // Whose visibility does the TARGET's own crouch change, and whose the OBSERVER's?
+            let (target_pair, observer_pair) = {
+                let Some(grid) = scene.sealed_grid.as_ref() else {
+                    continue;
+                };
+                let bodies = &scene.population_placements;
+                let trace = Some(&scene.world_trace);
+                let mut target_pair = None;
+                let mut observer_pair = None;
+                for observer_index in 0..bodies.len() {
+                    let Some(spectator) = scene.spectator_of(observer_index) else {
+                        continue;
+                    };
+                    let observer = &bodies[observer_index];
+                    let eye = |crouching: bool| {
+                        [
+                            observer.position[0],
+                            observer.position[1],
+                            vision::eye_height(observer.position[2], crouching),
+                        ]
+                    };
+                    for (target_index, target) in bodies.iter().enumerate() {
+                        if target_index == observer_index {
+                            continue;
+                        }
+                        let seen = |observer_crouching: bool, target_crouching: bool| {
+                            vision::body_visible(
+                                &spectator,
+                                eye(observer_crouching),
+                                target.position,
+                                target_crouching,
+                                grid,
+                                observer.hex,
+                                target.hex,
+                                trace,
+                            )
+                        };
+                        if target_pair.is_none() && seen(false, false) != seen(false, true) {
+                            target_pair = Some((observer_index, target_index, seen(false, true)));
+                        }
+                        if observer_pair.is_none() && seen(false, false) != seen(true, false) {
+                            observer_pair = Some((observer_index, target_index, seen(true, false)));
+                        }
+                    }
+                }
+                (target_pair, observer_pair)
+            };
+
+            if let Some((observer_index, target_index, expected)) = target_pair {
+                if !checked_target_side {
+                    scene.population_placements[target_index].stance = movepoints::Stance::Crouch;
+                    let visible = scene
+                        .visible_bodies(observer_index)
+                        .expect("the observer resolved a spectator during the search above");
+                    assert_eq!(
+                        visible.contains(&target_index),
+                        expected,
+                        "{level}: body {target_index} crouched, so the scene must answer the way \
+                         `vision::body_visible` answers for a crouching TARGET"
+                    );
+                    scene.population_placements[target_index].stance =
+                        movepoints::Stance::SimpleStand;
+                    checked_target_side = true;
+                }
+            }
+            if let Some((observer_index, target_index, expected)) = observer_pair {
+                if !checked_observer_side {
+                    scene.population_placements[observer_index].stance = movepoints::Stance::Crouch;
+                    let visible = scene
+                        .visible_bodies(observer_index)
+                        .expect("the observer resolved a spectator during the search above");
+                    assert_eq!(
+                        visible.contains(&target_index),
+                        expected,
+                        "{level}: body {observer_index} crouched, so the scene must trace from \
+                         the CROUCHED eye height"
+                    );
+                    checked_observer_side = true;
+                }
+            }
+            if checked_target_side && checked_observer_side {
+                break;
+            }
+        }
+        assert!(
+            checked_target_side,
+            "no shipped pair in {LEVELS:?} changes visibility when the TARGET crouches -- the \
+             test proved nothing and must not pass"
+        );
+        assert!(
+            checked_observer_side,
+            "no shipped pair in {LEVELS:?} changes visibility when the OBSERVER crouches -- the \
+             test proved nothing and must not pass"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M11-fix -- audit `docs/audit/m6-combat.md` F3/F4/F7: four modules that were written,
+    // proved and never called from the running game.
+    // -----------------------------------------------------------------------------------------
+
+    /// F7: dying really runs `sub_582180` -- implants destroyed, everything else on the ground,
+    /// the placement index untouched.
+    ///
+    /// The expected drop count comes from counting the body's own slots BEFORE the death, group by
+    /// group, rather than from anything [`crate::logic::death::die_over_hex`] returns: implants sit
+    /// inside `Group::Everything`, so "dropped == everything minus implants" is a statement about
+    /// the shipped inventory that the code under test cannot make true by itself.
+    #[test]
+    fn death_destroys_the_implants_drops_the_rest_and_keeps_the_index() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let before_count = scene.population_placements.len();
+        // A body carrying BOTH kinds, so the two passes are told apart rather than assumed equal.
+        let index = scene
+            .population_placements
+            .iter()
+            .position(|body| {
+                body.inventory
+                    .iter_group(crate::logic::death::Group::Implants)
+                    .count()
+                    > 0
+                    && body
+                        .inventory
+                        .iter_group(crate::logic::death::Group::Everything)
+                        .count()
+                        > body
+                            .inventory
+                            .iter_group(crate::logic::death::Group::Implants)
+                            .count()
+            })
+            .expect("h_house must place at least one body wearing an implant AND carrying gear");
+        let implants = scene.population_placements[index]
+            .inventory
+            .iter_group(crate::logic::death::Group::Implants)
+            .count();
+        let everything = scene.population_placements[index]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .count();
+        assert_eq!(scene.debug_world_drops().len(), 0, "nothing is dropped yet");
+
+        scene.retire_dead_body(index, false);
+
+        assert_eq!(
+            scene.debug_world_drops().len(),
+            everything - implants,
+            "group 8 minus group 6 lands on the ground: {everything} carried, {implants} of them \
+             implants"
+        );
+        assert_ne!(
+            scene.debug_world_drops().len(),
+            everything,
+            "an implant must be DESTROYED, not dropped -- running the passes the other way round \
+             is exactly the bug `strip_on_death`'s order exists to prevent"
+        );
+        assert!(
+            scene.population_placements[index]
+                .inventory
+                .is_empty_of_items(),
+            "a corpse keeps nothing at all"
+        );
+        assert_eq!(
+            scene.population_placements[index].corpse,
+            Some(crate::logic::death::CorpseFate::CorpseState),
+            "an ordinary death leaves a corpse: the tear-apart bit was clear"
+        );
+        assert_eq!(
+            scene.population_placements.len(),
+            before_count,
+            "no index may be renumbered -- every body id in this scene is one"
+        );
+
+        // Idempotent: something noticing the death a second time must not re-drop an empty body.
+        let dropped = scene.debug_world_drops().len();
+        scene.retire_dead_body(index, false);
+        assert_eq!(scene.debug_world_drops().len(), dropped);
+    }
+
+    /// F7, the branch: the tear-apart bit changes the BODY's fate and nothing about the loot.
+    ///
+    /// This is the assertion that pins the disassembled ORDER of `sub_582180` (both inventory
+    /// passes, then `if (bit) sub_546430`) against `logic::death`'s own module doc, which claims a
+    /// torn-apart body "leaves neither a corpse nor anything on the ground". The drops happen
+    /// first, so they survive the branch.
+    #[test]
+    fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .population_placements
+            .iter()
+            .position(|body| {
+                body.inventory
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .count()
+                    > 0
+            })
+            .expect("h_house must place at least one body carrying something");
+
+        scene.retire_dead_body(index, true);
+
+        assert_eq!(
+            scene.population_placements[index].corpse,
+            Some(crate::logic::death::CorpseFate::RemovedFromScene)
+        );
+        assert!(
+            !scene.debug_world_drops().is_empty(),
+            "the drop pass runs BEFORE the fate branch, so a torn-apart body still leaves its \
+             belongings behind"
+        );
+    }
+
+    /// F4: a shot really takes rounds out of the magazine, and an empty magazine really refuses.
+    ///
+    /// The expected debit is computed from the weapon's own columns through
+    /// [`crate::logic::shot::rounds_per_pull`] -- an independent source from the scene wiring under
+    /// test -- and the magazine is loaded with far more than one pull needs, so an implementation
+    /// that always debited `1` fails whenever the weapon's `qty_in_aim_shot` is not `1`. The
+    /// empty-magazine half cannot be satisfied by a lucky number: it asserts the whole call is
+    /// refused.
+    #[test]
+    fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        let mut pair = None;
+        'search: for shooter in 0..count {
+            if carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables,
+            )
+            .is_none()
+            {
+                continue;
+            }
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                let full = scene.population_placements[target].health;
+                scene.population_placements[shooter].current_mp = Some(500);
+                let fired = scene.fire_between(shooter, target);
+                scene.population_placements[target].health = full;
+                if fired {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house must offer one shot from a body holding a real weapon");
+        let (slot, _) = carried::armed_slot(
+            &scene.population_placements[shooter].inventory,
+            &scene.item_tables,
+        )
+        .expect("the search only accepted a body with an inventory weapon");
+        let (weapon, _ammo) =
+            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
+                .expect("the same body resolves a weapon record");
+        let mode = scene.population_placements[shooter].fire_mode;
+        let expected = shot::rounds_per_pull(weapon, mode, Some(100));
+
+        // A full magazine, written directly so the count is exact whatever the spawn spelled.
+        assert!(carried::set_rounds(
+            &mut scene.population_placements[shooter].inventory,
+            slot,
+            100
+        ));
+        scene.population_placements[shooter].current_mp = Some(500);
+        let full = scene.population_placements[target].health;
+        assert!(scene.fire_between(shooter, target));
+        scene.population_placements[target].health = full;
+        assert_eq!(
+            carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables
+            ),
+            Some((slot, Some(100 - expected))),
+            "one pull must take `rounds_per_pull` rounds, not a constant"
+        );
+
+        assert!(carried::set_rounds(
+            &mut scene.population_placements[shooter].inventory,
+            slot,
+            0
+        ));
+        scene.population_placements[shooter].current_mp = Some(500);
+        assert!(
+            !scene.fire_between(shooter, target),
+            "an empty magazine is `sub_5BA800`'s own first refusal"
+        );
+        assert!(
+            carried::set_rounds(&mut scene.population_placements[shooter].inventory, slot, 1),
+            "and the refusal is about the count, not about the slot"
+        );
+        scene.population_placements[shooter].current_mp = Some(500);
+        let full = scene.population_placements[target].health;
+        assert!(scene.fire_between(shooter, target));
+        scene.population_placements[target].health = full;
+    }
+
+    /// F4, the mode: the key cycles all three, skips a burst the weapon does not have, and the
+    /// shot is PRICED in whatever mode the body ended up on.
+    ///
+    /// The expected prices come from [`crate::logic::shot::mp_cost`] against the weapon's own
+    /// `mp_to_shot`, which is a different source from the scene's spend path -- and they are
+    /// asserted as exact numbers, so a wiring that kept passing `FireMode::Aimed` to the resolver
+    /// fails on the second shot rather than on the field.
+    #[test]
+    fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        let mut pair = None;
+        'search: for shooter in 0..count {
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                let full = scene.population_placements[target].health;
+                scene.population_placements[shooter].current_mp = Some(5000);
+                let fired = scene.fire_between(shooter, target);
+                scene.population_placements[target].health = full;
+                if fired {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) = pair.expect("h_house must offer at least one resolvable shot");
+        let (weapon, _ammo) =
+            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
+                .expect("a body that fired holds a weapon");
+        let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed).expect("aimed always exists");
+        let snapshot =
+            shot::mp_cost(weapon, accuracy::FireMode::Snapshot).expect("snapshot always exists");
+        let burst = shot::mp_cost(weapon, accuracy::FireMode::Autoshot);
+        assert_ne!(
+            aimed, snapshot,
+            "the two prices must differ, or this test cannot tell the modes apart"
+        );
+
+        scene.selected = Some(shooter);
+        assert_eq!(
+            scene.population_placements[shooter].fire_mode,
+            accuracy::FireMode::Aimed,
+            "every body starts aimed"
+        );
+        assert_eq!(
+            scene.toggle_selected_fire_mode(),
+            Some((shooter, accuracy::FireMode::Snapshot))
+        );
+        let after_snapshot = match burst {
+            Some(_) => Some((shooter, accuracy::FireMode::Autoshot)),
+            None => Some((shooter, accuracy::FireMode::Aimed)),
+        };
+        assert_eq!(
+            scene.toggle_selected_fire_mode(),
+            after_snapshot,
+            "a weapon whose `qty_in_auto_shot <= 1` has no burst and must be skipped, not offered"
+        );
+        // However long the cycle is, it comes back round to aimed.
+        for _ in 0..3 {
+            if scene.population_placements[shooter].fire_mode == accuracy::FireMode::Aimed {
+                break;
+            }
+            scene.toggle_selected_fire_mode();
+        }
+        assert_eq!(
+            scene.population_placements[shooter].fire_mode,
+            accuracy::FireMode::Aimed
+        );
+
+        // And the price actually follows the field.
+        let mut price_of = |mode: accuracy::FireMode| {
+            scene.population_placements[shooter].fire_mode = mode;
+            scene.population_placements[shooter].current_mp = Some(5000);
+            let full = scene.population_placements[target].health;
+            let (slot, _) = carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables,
+            )
+            .unwrap_or((3, None));
+            carried::set_rounds(
+                &mut scene.population_placements[shooter].inventory,
+                slot,
+                100,
+            );
+            assert!(scene.fire_between(shooter, target));
+            scene.population_placements[target].health = full;
+            5000 - scene.population_placements[shooter]
+                .current_mp
+                .expect("a person has a pool")
+        };
+        assert_eq!(price_of(accuracy::FireMode::Aimed), aimed);
+        assert_eq!(price_of(accuracy::FireMode::Snapshot), snapshot);
+    }
+
+    /// F3: a wound raises the body's stat penalty in the running game, and a medikit lowers it.
+    ///
+    /// The expected penalty is `sub_526B50`'s own `delta / 5` computed here from the health the
+    /// scene actually lost, not read back out of [`crate::logic::treatment`], so a wiring that
+    /// called `apply` with the WRONG SIGN (the confusion `after_health_change` exists to prevent)
+    /// fails: it would floor every slot at zero instead.
+    #[test]
+    fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        let mut wounded = None;
+        'search: for shooter in 0..count {
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                scene.population_placements[shooter].current_mp = Some(5000);
+                scene.population_placements[target].health = scene.population_placements[target]
+                    .health
+                    .map(|health| health::Health::full(health.max));
+                scene.population_placements[target].stat_penalties =
+                    crate::logic::treatment::StatPenalties::default();
+                let before = scene.population_placements[target]
+                    .health
+                    .expect("checked above")
+                    .current;
+                if scene.fire_between(shooter, target) {
+                    let after = scene.population_placements[target]
+                        .health
+                        .expect("checked above")
+                        .current;
+                    if after < before {
+                        wounded = Some((target, before - after));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let (body, lost) =
+            wounded.expect("h_house must offer at least one shot that actually connects");
+        let expected_step = (lost / 5).max(1);
+        assert_eq!(
+            scene.population_placements[body].stat_penalties.slots(),
+            &[expected_step; 5],
+            "{lost} points lost must raise every one of the five slots by `delta / 5`"
+        );
+
+        // Now heal it, with a kit of KNOWN strength. Whichever body the search landed on may
+        // already be carrying one (`specops_1` on h_house carries an `advanced_medikit`), so its
+        // own kits are taken out first -- the expected numbers below are the shipped
+        // `standart_medikit` row's and must not silently become some other row's.
+        let existing: Vec<usize> = scene.population_placements[body]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .filter(|(_, item)| matches!(item, carried::Carried::Medikit { .. }))
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in existing {
+            scene.population_placements[body].inventory.take(slot);
+        }
+        assert_eq!(
+            carried::medikit_slot(&scene.population_placements[body].inventory),
+            None
+        );
+        let slot = scene.population_placements[body]
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Medikit {
+                    equipment: "standart_medikit".to_owned(),
+                    charge: Some(24),
+                },
+            )
+            .expect("the backpack grows rather than filling up");
+        assert!(slot > 0);
+        let hurt = scene.population_placements[body]
+            .health
+            .expect("checked above")
+            .current;
+        let done = scene
+            .debug_use_medikit(body)
+            .expect("`standart_medikit` is `basic_effect 6`, `charge 24` in the shipped table");
+        assert_eq!(done.spent, 6, "the shipped row's own `basic_effect`");
+        assert_eq!(
+            done.remaining_charge, 18,
+            "24 - 6, a POOL and not a use count"
+        );
+        assert_eq!(
+            scene.population_placements[body]
+                .health
+                .expect("checked above")
+                .current,
+            hurt + done.restored
+        );
+        assert_eq!(
+            carried::medikit_slot(&scene.population_placements[body].inventory),
+            Some((slot, Some(18))),
+            "the debited charge is written back into the item, not thrown away"
+        );
+        // Healing repairs the penalty through the same engine, so every slot fell.
+        let after = *scene.population_placements[body].stat_penalties.slots();
+        assert!(
+            after.iter().all(|slot| *slot < expected_step) || expected_step == 0,
+            "healing must LOWER the penalty ({expected_step} before, {after:?} after) -- a wiring \
+             that passed the health delta through unflipped would raise it instead"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // M11: the assault leaf's seams, against shipped data
+    // -----------------------------------------------------------------------
+
+    /// The shipped level this port's assault work is checked on. `prison` carries ten `assault`
+    /// placements (`Scripts/Spawn/prison.txt` labels `p_a`/`a_a`/... against `ai.txt`), where
+    /// `h_house` -- the file's usual corpus level -- carries none at all.
+    const ASSAULT_LEVEL: &str = "prison";
+
+    /// The class a body gets is decided by shipped data and reaches the AI through `sense`. Held
+    /// against the bodies on the SAME level that are not assault, so a `sense` that answered `true`
+    /// for everybody would fail here.
+    #[test]
+    fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
+        let Some(scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        let mut assault = 0_usize;
+        let mut other = 0_usize;
+        for body in 0..scene.population_placements.len() {
+            let is_assault_row = matches!(
+                scene.population_placements[body].behaviour,
+                ai_table::Behaviour::Assault | ai_table::Behaviour::AssaultTech
+            );
+            assert_eq!(
+                AiWorld::sense(&scene, body).assault,
+                is_assault_row,
+                "body {body} ({:?}) reached the AI as the wrong class",
+                scene.population_placements[body].behaviour
+            );
+            if is_assault_row {
+                assault += 1;
+            } else {
+                other += 1;
+            }
+        }
+        assert!(
+            assault > 0,
+            "{ASSAULT_LEVEL} must carry assault placements, or this test measures nothing"
+        );
+        assert!(
+            other > 0,
+            "...and non-assault ones, or the equality above is trivially satisfiable"
+        );
+
+        // The level the rest of this file uses has none, which is why the check moved here.
+        if let Some(h_house) = real_h_house() {
+            assert!(
+                (0..h_house.population_placements.len())
+                    .all(|body| !AiWorld::sense(&h_house, body).assault),
+                "h_house has no assault row -- a `sense` that said otherwise would be inventing"
+            );
+        }
+    }
+
+    /// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and
+    /// on every body within `NEAR_MISS_RADIUS` of the impact, remembers the SHOOTER's cell, and
+    /// never touches the shooter itself.
+    #[test]
+    fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        let shooter = 0_usize;
+        let target = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team)
+                    != turn::side_of_team(&scene.population_placements[shooter].team)
+            })
+            .expect("a shipped level has more than one side");
+        let impact = scene.population_placements[target].position;
+        let shooter_hex = scene.population_placements[shooter].hex;
+
+        scene.note_shot_landed(shooter, impact, Some(target));
+
+        assert_eq!(
+            scene.population_placements[target].shot_at_from,
+            Some(shooter_hex),
+            "the target notices whatever the distance, and remembers WHERE the shot came from"
+        );
+        assert_eq!(
+            scene.population_placements[shooter].shot_at_from, None,
+            "`sub_5B5450(owner) != a2` -- a body never reports itself"
+        );
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            if index == shooter || index == target {
+                continue;
+            }
+            let near = distance3(placement.position, impact) < NEAR_MISS_RADIUS;
+            assert_eq!(
+                placement.shot_at_from.is_some(),
+                near,
+                "body {index} at {:.2} units from the impact",
+                distance3(placement.position, impact)
+            );
+        }
+        // The radius is the engine's, and it is not "everybody": a shipped level is far wider than
+        // five units, so somebody must have been left out.
+        assert!(
+            scene
+                .population_placements
+                .iter()
+                .any(|placement| placement.shot_at_from.is_none()),
+            "a 5.0-unit radius that caught the whole level would not be a radius"
+        );
+    }
+
+    /// `sub_596A40` against a real level: spotting an enemy tells the ALLIES within `ALERT_RADIUS`
+    /// and nobody else -- not the other side, and not the caller.
+    #[test]
+    fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        // The body with the most same-side neighbours nearby, so the broadcast has an audience.
+        let side_of = |scene: &GameScene, body: usize| {
+            turn::side_of_team(&scene.population_placements[body].team)
+        };
+        let speaker = (0..scene.population_placements.len())
+            .max_by_key(|&body| {
+                scene
+                    .population_placements
+                    .iter()
+                    .enumerate()
+                    .filter(|&(index, placement)| {
+                        index != body
+                            && turn::side_of_team(&placement.team) == side_of(&scene, body)
+                            && distance3(
+                                placement.position,
+                                scene.population_placements[body].position,
+                            ) <= ALERT_RADIUS
+                    })
+                    .count()
+            })
+            .expect("a shipped level has bodies");
+        let enemy = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) != side_of(&scene, speaker))
+            .expect("a shipped level has more than one side");
+        let enemy_hex = scene.population_placements[enemy].hex;
+        let origin = scene.population_placements[speaker].position;
+        let speaker_side = side_of(&scene, speaker);
+
+        scene.alert_allies(speaker, enemy);
+
+        let mut told = 0_usize;
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            if index == speaker {
+                assert_eq!(
+                    placement.reported_enemy_at, None,
+                    "`v10 != a2` -- the caller is skipped"
+                );
+                continue;
+            }
+            let expected = turn::side_of_team(&placement.team) == speaker_side
+                && !placement.health.is_some_and(|health| health.is_dead())
+                && distance3(placement.position, origin) <= ALERT_RADIUS;
+            assert_eq!(
+                placement.reported_enemy_at.is_some(),
+                expected,
+                "body {index} at {:.2} units, side {:?}",
+                distance3(placement.position, origin),
+                turn::side_of_team(&placement.team)
+            );
+            if expected {
+                assert_eq!(placement.reported_enemy_at, Some(enemy_hex));
+                told += 1;
+            }
+        }
+        assert!(
+            told > 0,
+            "the broadcast must reach somebody, or it proves nothing"
+        );
+        // And it is a RADIUS, not a side-wide announcement.
+        assert!(
+            scene
+                .population_placements
+                .iter()
+                .enumerate()
+                .any(|(index, placement)| index != speaker
+                    && turn::side_of_team(&placement.team) == speaker_side
+                    && placement.reported_enemy_at.is_none()),
+            "a 22.0-unit radius that reached every ally on a shipped level would not be a radius"
+        );
+    }
+
+    /// The trigger seam is one-shot: `take_pursuit_trigger` hands the cell over and clears the flag,
+    /// so one shot cannot restart the same chase on every later turn.
+    #[test]
+    fn a_pursuit_trigger_is_consumed_exactly_once() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        scene.population_placements[1].shot_at_from = Some(31);
+        scene.population_placements[1].reported_enemy_at = Some(77);
+
+        assert_eq!(
+            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt),
+            Some(31)
+        );
+        assert_eq!(
+            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt),
+            None,
+            "the flag is cleared on the way out (`*(this+68) = 0`)"
+        );
+        // The other trigger is a DIFFERENT field and must survive the first one being taken.
+        assert_eq!(
+            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported),
+            Some(77)
+        );
+        assert_eq!(
+            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported),
+            None
         );
     }
 }
