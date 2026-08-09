@@ -3760,3 +3760,81 @@ data object. "Movement points of a vehicle, from `tech.txt`" is plausible from c
   wrong in one respect that matters: **a handler returning `0` re-dispatches in `BusNode` and ends
   the pass in the bot classes.** Read from `sub_59A660`'s `if (sub_598F90(a1) == 0) continue;`
   against `sub_59A520`'s `if (v7 == 0) { ...return... }`.
+
+## `RealEntity`'s active-mover pair (P1-15, 2026-08-09) — slot 8 is the port's walk, slot 7 is script-only
+
+The audit filed `sub_448EA0` (slot 7) / `sub_449ED0` (slot 8) as unported `RealEntity` debt, and the
+recon that followed (`docs/audit/recon-realentity-mover.md`) proved both live. This pass read the
+chain to its top and found the pair is **half already ported and half unreachable here**. All of it
+is Hex-Rays pseudocode out of the corpus; no instruction was walked for this entry.
+
+```text
+sub_5BB8B0  MoveActivity::step, the one-shot first-step block (= MovingBody::start's gate)
+  entity = activity[+56];  observer = sub_5164E0(entity) = entity[+16]
+  activity[+76] != 0 ? observer->slot7(path, controller)   // FORCED
+                     : observer->slot8(path, controller)   // DEFAULT
+sub_547550 / sub_5475A0   GraphHuman::slot8 / GraphVehicle::slot8
+  -> entity->slot8(flags, path, controller)     // flags 8, or 0x100 when GraphHuman+44 == 1
+sub_449ED0  RealEntity::slot8:  if (this[+596] == 0) { this[+44] = new mover(sub_44E1C0); }
+sub_448EA0  RealEntity::slot7:  the same, unconditional, plus this[+596] = 1
+```
+
+`activity[+76]` is `sub_5BB5D0`'s last constructor argument, which `sub_5AD870` fills with
+`(mask & 0x80000) != 0`. **All 22 call sites of `sub_5AD870` were read.** Click-to-move
+(`sub_5683A0`, `sub_568480`, `sub_568640`) passes `0x8FBB`; every AI `think*` passes
+`0x3A7`/`0x227`/`0x47`/`0x27`/`0x42`, plus `0x87`/`0x187`/`0x3` through the generic
+`sub_5B81B0`. **Exactly one caller in the image sets `0x80000`: `sub_633810`, slot 5 of the scripted
+scenario action `PoL::MovePersonAct`.** So the player and the AI both take the DEFAULT branch, and
+only a script forces.
+
+### What that means for the port
+
+- **`sub_449ED0` is `GameScene::start_move_along`** — every walk in this port (click, AI, patrol)
+  goes through it, and it is the same slot the original's own click and AI reach. Its `if
+  (this[+596] == 0)` test is missing because nothing here can make the byte non-zero (below); the
+  method's own doc comment carries the chain.
+- **`sub_448EA0` (the forced set) is NOT ported, and neither is the latch.** Its only caller is a
+  scenario-script action, and this port has no script-action runtime at all. Writing the pair would
+  add a `mover_forced` field with no code path able to set it — the exact defect
+  `docs/06-spec-driven-porting.md` exists to stop, so it is recorded here instead of written.
+- **`RealEntity`'s slot 4, `sub_449280`, is not ported for the same reason.** It reads the same
+  latch: while the latch is up it returns its `speed` argument unchanged instead of calling
+  `sub_448B40(this, kind, speed)`. With the latch permanently down its `else` branch is the only
+  reachable one, and that branch is inside the mover construction this port already does.
+- **The latch is written in four places, and only one raises it**: `sub_442070` (the `RealEntity`
+  constructor — this also answers the class file's "constructors: NONE found") zeroes it,
+  `sub_443880` (the clip-family picker, ported as `logic::movement::action_for`) zeroes it twice
+  before delegating to slot 4, `sub_44AF50` (`Person::update`) zeroes it when the mover's tick
+  answers `0`, and `sub_448EA0` sets it. The `Person::update` clear is
+  `GameScene::advance_active_movement` dropping `active_movement` on arrival.
+
+### Two corrections to the recon report
+
+- **`DragDropManager::slot3` (`sub_5B26F0`) is NOT a caller of `GraphEntity::slot7`.** The report
+  offered it as an inference from argument arity alone. The whole `sub_5B1xxx`/`sub_5B2xxx` block
+  it belongs to is INVENTORY drag-and-drop (`vtables.tsv`:
+  `DragDropManagerDetails::{Market,Ground,Human,Implant,Body}SlotStrategy`), and the offsets `28`
+  and `32` there are slots of the slot-strategy interface, not of `IEntity`. The arity match was a
+  coincidence, which is what the report's own §7 already suspected for its siblings
+  `sub_5B1840`/`sub_5B12C0`.
+- **The report's open question "who else calls `GraphEntity::slot7/8`" is closed**: nobody. The one
+  and only construction site of a `MoveActivity` is `sub_5AD870`, and the one and only place that
+  activity reaches the pair is `sub_5BB8B0`.
+
+### The M5 "root motion" conflict — there was never a conflict
+
+The recon report flagged `sub_44E1C0`'s closing `|pose(end) - pose(begin)| / (end - begin)` against
+the project's memory of M5 having "disproved root-motion speed". `docs/history/2026-08-05-m5-finish.md`
+says the opposite in its own words: *«скорости движения нет ни в одной таблице — она берётся из
+root-motion клипа»*. What M5 disproved was **speed coming from a data table**; the finding it
+established is root motion itself, and it is what `logic::movement::walking_speed` computes and what
+the 2026-08-05 play-test measured live (`speed=2.700u/s` walking, `5.143u/s` running). The topic list
+in the project's memory index compressed "root-motion speed" into a line that reads like a
+refutation. Nothing about `sub_44E1C0` needs revisiting.
+
+### Also identified while reading the chain
+
+`sub_44E1C0`'s fifth argument (the mover's own `+16`) is the activity's `MovementController`
+subobject: `sub_5BB5D0` writes `PoL::MovementController::vftable` at `this + 20`, and `this + 20` is
+exactly what `sub_5BB8B0` passes as the third argument of the slot-7/8 call. That is the per-hex
+deduct-then-ask chain `logic::movement::MovingBody::advance` already runs inline.

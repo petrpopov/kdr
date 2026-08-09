@@ -2888,6 +2888,52 @@ impl GameScene {
     /// ([`crate::logic::movement::MovingBody::start`], `sub_5BB8B0`'s first-step gate and all).
     /// `false` when the walk did not start: no movement snapshot, no measurable speed, or the gate
     /// refusing the first step.
+    ///
+    /// # P1-15: this line IS `RealEntity`'s slot 8, `sub_449ED0` — and slot 7 is script-only
+    ///
+    /// The audit filed the `RealEntity` mover pair (`sub_448EA0` slot 7 / `sub_449ED0` slot 8) as
+    /// port debt. It is half debt: the two differ by ONE latch, and the half this port actually
+    /// reaches is already right here. The chain, read end to end in the corpus (Hex-Rays only, no
+    /// instruction was walked for this note):
+    ///
+    /// ```text
+    /// sub_5BB8B0  MoveActivity::step, one-shot first-step block (the gate MovingBody::start is)
+    ///   entity = activity[+56];  observer = sub_5164E0(entity) = entity[+16]   // its Graph* twin
+    ///   activity[+76] != 0 ? observer->slot7(path, controller)                 // FORCED
+    ///                      : observer->slot8(path, controller)                 // DEFAULT
+    /// sub_547550 / sub_5475A0   GraphHuman::slot8 / GraphVehicle::slot8
+    ///   -> entity->slot8(flags, path, controller)      // flags 8, or 0x100 when GraphHuman+44 == 1
+    /// sub_449ED0  RealEntity::slot8: if (this[+596] == 0) { this[+44] = new mover(sub_44E1C0) }
+    /// sub_448EA0  RealEntity::slot7: the same, unconditional, and it SETS this[+596] = 1
+    /// ```
+    ///
+    /// `activity[+76]` is the MoveActivity constructor's last argument (`sub_5BB5D0`:
+    /// `*((_BYTE *)this + 76) = a6`), which `sub_5AD870` fills with `(mask & 0x80000) != 0` — the
+    /// same activity mask [`crate::logic::activity`] already carries. **All 22 call sites of
+    /// `sub_5AD870` in the image were read:** the click-to-move path (`sub_5683A0`, `sub_568480`,
+    /// `sub_568640`) passes `0x8FBB`, every AI `think*` passes `0x3A7`/`0x227`/`0x47`/`0x27`/`0x42`
+    /// (and `0x87`/`0x187`/`0x3` through `sub_5B81B0`), and **exactly one caller sets `0x80000`** —
+    /// `sub_633810`, slot 5 of the scripted scenario action `PoL::MovePersonAct`. So in the whole
+    /// original, the player and the AI both take the DEFAULT branch, and only a script forces.
+    ///
+    /// Therefore this method is `sub_449ED0` with an always-false condition, and that is not an
+    /// approximation. `RealEntity+596` is written in exactly four places, and **`sub_448EA0` is the
+    /// only one that raises it**: the constructor `sub_442070` zeroes it, `sub_443880` (the clip
+    /// family picker this crate already reproduces as
+    /// [`crate::logic::movement::action_for`]) zeroes it before delegating to slot 4, and
+    /// `Person::update` (`sub_44AF50`) zeroes it when the mover's own tick answers `0` — which is
+    /// [`Self::advance_active_movement`] dropping [`Self::active_movement`] on arrival, the same
+    /// place the original deletes the mover and nulls `+44`. With no script-action runtime in this
+    /// port there is nothing that can raise the latch, so reproducing the test would add a field no
+    /// code path could ever make `true`. Not written, on purpose —
+    /// `docs/06-spec-driven-porting.md`. The forced setter, the latch and `RealEntity`'s slot 4
+    /// (`sub_449280`, which hands back the speed unchanged instead of calling `sub_448B40` while
+    /// the latch is up) are recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// The third argument both slots pass on (`sub_44E1C0`'s `a5`, the mover's own `+16`) is the
+    /// activity's `MovementController` subobject (`sub_5BB5D0`: `this + 20` holds
+    /// `PoL::MovementController::vftable`) — the per-hex deduct-then-ask chain
+    /// [`crate::logic::movement::MovingBody::advance`] already runs inline.
     fn start_move_along(&mut self, index: usize, path: &[usize]) -> bool {
         // M7.6: the fifth place a corpse had to be stopped, and the one the first pass missed --
         // a live run walked a DEAD body across the map on the move points it had left when it
