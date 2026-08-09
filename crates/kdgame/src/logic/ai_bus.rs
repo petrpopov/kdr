@@ -37,14 +37,35 @@
 //! | 4 (`+16`) | `(1, &out)` | the cell the bus drives onto the map at |
 //! | 5 (`+20`) | `(cell, &outPath)` | the next leg of the route from here |
 //!
-//! ⚠️ **`SimpleBusRoute` itself is NOT ported, and the name `train01` does not resolve to
-//! coordinates.** The lookup is lazy, through `sub_403F60()` -> slot 32 -> slot 100(name), and that
-//! manager was not identified by either recon pass. So [`BusWorld`]'s three route seams are
-//! answered "no route" by this port, and the consequence is exact and worth stating: the machine
-//! below runs, correctly, over an empty route -- a bus classifies its cell as plain, marks itself,
-//! hands the turn back, and finds no leg to drive next turn. It does not move. Recorded in
-//! `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; closing it is a separate task (`sub_522EB0`,
-//! `sub_522730`, `sub_522C60` plus the name resolution).
+//! ⚠️ **A NAMED ROUTE RESOLVES TO NOTHING IN 1.64 EITHER -- so a standing bus is FAITHFUL, not a
+//! gap.** The 2026-08-09 recon pass read the lazy lookup end to end and it terminates in a stub.
+//! Every link verified in the image by the lead agent, not just by the reporting one:
+//!
+//! ```asm
+//! 0x00403f60  mov eax, dword ptr [0x70bcdc]   ; sub_403F60 -- the IWorld global
+//! 0x00403f65  ret
+//! 0x00408f30  mov eax, dword ptr [ecx + 0x26c] ; slot 32 -> *(this+620) == PoLGameLevel
+//! 0x00408f36  ret
+//! 0x0041e330  xor eax, eax                     ; slot 100(name) -- THE ROUTE LOOKUP ITSELF
+//! 0x0041e332  ret 4
+//! ```
+//!
+//! `0x41E330` is the whole method: it returns null for every name, and it is the same address the
+//! base `GameLevel` leaves `_purecall`. The callers do not check it (`0x522ed0 mov edx, [eax+0xc]`
+//! dereferences the result immediately), so by the letter of the code stock 1.64 faults on a bus's
+//! first turn. Not verified by running the original, and both outcomes are informative: either it
+//! is a native 1.64 crash, or `BusNode` never ticks for a reason above the dispatcher.
+//!
+//! Confirmed independently by the shipped data: `train01` occurs four times in the whole game
+//! (`ai.txt` plus a `RegionName` in two `.grid`s), `gigamarket` has three buses on that route and no
+//! such region at all, and `police_dept` has two lone markers. There is no route table anywhere.
+//!
+//! ⇒ [`BusWorld`]'s three route seams answer "no route", the machine below runs correctly over an
+//! empty route -- classify the cell as plain, mark, hand the turn back, find no leg next turn -- and
+//! **that is what the original does too.** Synthesizing a path out of `.grid` regions was considered
+//! and REJECTED: it would be invention, and the port would then move buses the original cannot.
+//! `SimpleBusRoute` (`sub_5220D0`, 16 bytes: vtable + `std::string`, no coordinates) stays unported
+//! on purpose.
 //!
 //! # ⚠️ No authorial safety net
 //!
