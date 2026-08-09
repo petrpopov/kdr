@@ -51,10 +51,12 @@
 //!   relation the bit encodes (`docs/audit/recon-bots-and-buses.md`, negative result 8). The seam
 //!   [`BotWorld::visible_targets`] is therefore answered with this port's own vision and no
 //!   relation filter -- recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-//! * **the repair bot's shot.** The engine queues a `ShootActivity` at a POINT
-//!   ([`BotWorld::shoot_above_self`]); this port has no shot-at-a-point path at all, only
-//!   body-to-body. The seam answers `false`, which is the engine's own "выстрел не пошел" branch
-//!   (`0x695B10`) -- a branch that exists in the original, so the node stays on rails.
+//! * ~~**the repair bot's shot.**~~ **CLOSED at P1-18.** The engine queues a `ShootActivity` at a
+//!   POINT ([`BotWorld::shoot_above_self`]), and the reason this port had no such path was a wrong
+//!   reading rather than a missing subsystem: `sub_5B71F0` builds its target descriptor from the
+//!   SHOOTER's own entity id (`0x5b72f0 push esi`), so the "point" is a GATE argument and the pull
+//!   has no target to damage at all. `crate::logic::shoot_activity::ShootTarget` carries the
+//!   difference and `GameScene::shoot_at_point` is the factory. A repair bot fires now.
 
 use super::ai_node::Ticked;
 
@@ -222,7 +224,11 @@ pub trait BotWorld {
 
     /// `sub_5B71F0(myId, &(my position + (1, 1, 1)), &activity, &error)` -- the repair bot's shot.
     ///
-    /// See the module doc: this port answers `false`, which is a branch the engine has.
+    /// P1-18: the live implementation is `GameScene::bot_repair_shot` -> `GameScene::shoot_at_point`
+    /// and it really starts a `ShootActivity`. The DEFAULT stays `false` on purpose: `false` is the
+    /// engine's own "выстрел не пошел" branch (`0x695B10`), so a `BotWorld` that cannot fire -- a
+    /// test bench, or a level with no weapon data -- still walks a real branch of the machine
+    /// instead of a fabricated one.
     fn shoot_above_self(&mut self) -> bool {
         false
     }

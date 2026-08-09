@@ -3742,13 +3742,43 @@ meaning; the two are the same thing.
   answers this port's own vision with **no relation filter at all**, so an `a_bot`/`t_bot` follows
   the first body it can see rather than whatever class the bit selects. The ZONE half of
   `sub_5B4E00` **is** reproduced.
-- **The repair bot's shot never happens.** The engine queues a `ShootActivity` at the POINT
-  `(x+1, y+1, z+1)` off the bot's own position (`sub_5B71F0`; the constant is `1.0f` exactly, bytes
-  `00 00 80 3f` at `0x68210C`, checked in the instruction stream). Every shot path in this port
-  needs a target BODY, because the damage chain is written against one. `bot_repair_shot` therefore
-  answers `false`, which is the engine's own «выстрел не пошел» branch (`0x695B10`) — an existing
-  branch, so the machine stays on rails and an `r_bot` still spends the right number of turns
-  standing over its work. **It just does not fire.**
+- ~~**The repair bot's shot never happens.**~~ **CLOSED at P1-18 — and the entry above was wrong
+  about WHY.** It read: "every shot path in this port needs a target BODY, because the damage chain
+  is written against one". The damage chain was never the obstacle. `sub_5B71F0` builds its target
+  descriptor from **the shooter's own entity id**, so the pull it starts has no target at all:
+
+  ```text
+  0x5b748d  53          push ebx     ; sub_5B7360 (mask 0x17087): EBX = [ebp+0xC], the TARGET's id
+  0x5b72f0  56          push esi     ; sub_5B71F0 (mask 0x10085): ESI = [ebp+8],  the SHOOTER's id
+  ```
+
+  `esi` is loaded once (`0x5B7217 mov esi, [ebp+8]`) and is the same value the function resolves the
+  shooter from and checks the line of fire for. The float triple the caller hands in reaches exactly
+  two calls — `sub_5283B0` (reach) and `sub_5B5D60` (safe line of fire) — and is stored nowhere.
+  Confirmed twice over: mask `0x10085` omits `0x2000`/`0x4000`, the two bits that make `sub_5AE2E0`
+  build the target-side objects (`sub_5B9460` → `mgr+80`, `sub_5BAE00` → `mgr+88`) out of the
+  descriptor; and the one caller, `sub_59B200` = `RepairBotNode::thinkAttack` (`|RBOT|` strings at
+  `0x695AC4`/`0x695AE8`), passes its own position plus `(1, 1, 1)`.
+  ⇒ **an `r_bot` "repairs" by firing its `tech.txt` weapon at its own feet.** The missing piece was
+  a TYPE (`shoot_activity::ShootTarget`), not a subsystem. `GameScene::shoot_at_point` is the
+  factory, `bot_repair_shot` calls it, and
+  `level::scene::tests::a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn` plays two whole
+  turns of the shipped `factory` through `AiSide` + `GameScene::tick` and catches the pull.
+- **A point shot's OUTCOME CODE is UNRESOLVED, so the bullet applies nothing when it lands.**
+  `sub_5BA230` writes a code into `rec+80` and `sub_5BA080` switches on it across six arms, each
+  calling a slot of the singleton `sub_5228E0()` **with the target entity as its first argument**.
+  With no target entity there is nothing to pass, and which of the six codes a trace ending inside
+  the shooter's own cell produces was not read. `fire_one_bullet_at_point` therefore puts a record
+  in the air whose outcome hits nothing (`PendingHit::target: None`) and `apply_bullet_arrival`
+  returns on it. Everything upstream of the outcome IS reproduced: the counter, one pass of state
+  `13` per round, the muzzle sound (`sub_5BA440`), and the ammunition (`0x10085` lacks `0x40000`,
+  so `ShootManagerDetails::AmmoDec` runs).
+- **And no draw is taken from the generator for a point bullet.** The original rolls inside the
+  trace (`sub_5BDF90`). A port that consumed a fabricated draw here and one that consumes none are
+  both wrong; consuming none is the one that cannot silently shift every LATER shot's roll.
+- **`sub_5283B0` ("can this body reach the point?") is not reproduced** in `shoot_at_point`. It asks
+  a `PassFieldCalcer` this port has no equivalent of. Permissive direction, and the only caller aims
+  1.7 units from its own feet, so the branch could not fire in shipped data anyway.
 - **The bus has no route, so it does not move.** `SimpleBusRoute` is not ported and the name
   `train01` does not resolve to coordinates: the lookup is lazy through `sub_403F60()` → slot 32 →
   slot 100(name), and neither recon pass identified that manager. The six-state machine IS ported

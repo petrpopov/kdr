@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 2237,
-  "distinct_addresses": 1001,
-  "distinct_symbols": 764,
-  "wired_false": 58,
+  "entries": 2288,
+  "distinct_addresses": 1019,
+  "distinct_symbols": 773,
+  "wired_false": 59,
   "verified_gold": 72,
-  "verified_test": 1261,
-  "verified_none": 904,
+  "verified_test": 1281,
+  "verified_none": 935,
   "unwired_logic_modules": [],
   "gold_tables": [
    "damage_tears_body_apart",
@@ -65,7 +65,7 @@
   {
    "rva_fn": "sub_401760",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -142,7 +142,7 @@
   {
    "rva_fn": "sub_4037C0",
    "ours": "level::scene::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene.rs:5118",
+   "at": "crates/kdgame/src/level/scene.rs:5276",
    "role": "M13 (P1-16): `sub_5BA800` -- ONE bullet leaves the barrel.",
    "verified": "none",
    "wired": true,
@@ -286,7 +286,7 @@
   {
    "rva_fn": "sub_40DA40",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -319,7 +319,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::scene::GameScene::civilian_projected_cell",
-   "at": "crates/kdgame/src/level/scene.rs:6639",
+   "at": "crates/kdgame/src/level/scene.rs:6873",
    "role": "M12 (P1-12): `sub_5993A0`'s projection -- this body's own cell in world XY plus",
    "verified": "none",
    "wired": true,
@@ -640,7 +640,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::basis_bounds",
-   "at": "crates/kdgame/src/level/scene.rs:7205",
+   "at": "crates/kdgame/src/level/scene.rs:7439",
    "role": "The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.",
    "verified": "none",
    "wired": true,
@@ -651,7 +651,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::project_basis_geometry",
-   "at": "crates/kdgame/src/level/scene.rs:7128",
+   "at": "crates/kdgame/src/level/scene.rs:7362",
    "role": "Projects the level's `general/basis` geometry into renderer-neutral pieces, one per",
    "verified": "none",
    "wired": true,
@@ -794,7 +794,7 @@
   {
    "rva_fn": "sub_41E660",
    "ours": "level::scene::undrawn_effect_systems",
-   "at": "crates/kdgame/src/level/scene.rs:7565",
+   "at": "crates/kdgame/src/level/scene.rs:7799",
    "role": "The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.",
    "verified": "test",
    "wired": true,
@@ -994,7 +994,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene.rs:5755",
+   "at": "crates/kdgame/src/level/scene.rs:5989",
    "role": "M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to",
    "verified": "test",
    "wired": true,
@@ -1306,7 +1306,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "level::scene::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene.rs:5755",
+   "at": "crates/kdgame/src/level/scene.rs:5989",
    "role": "M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to",
    "verified": "test",
    "wired": true,
@@ -1372,7 +1372,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "level::scene::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene.rs:5755",
+   "at": "crates/kdgame/src/level/scene.rs:5989",
    "role": "M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to",
    "verified": "test",
    "wired": true,
@@ -2186,7 +2186,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:8789",
+   "at": "crates/kdgame/src/level/scene.rs:9023",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -2386,7 +2386,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:9316",
+   "at": "crates/kdgame/src/level/scene.rs:9550",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -2419,7 +2419,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:9316",
+   "at": "crates/kdgame/src/level/scene.rs:9550",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -2430,7 +2430,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:9325",
+   "at": "crates/kdgame/src/level/scene.rs:9559",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -2441,7 +2441,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:9233",
+   "at": "crates/kdgame/src/level/scene.rs:9467",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -2496,7 +2496,7 @@
   {
    "rva_fn": "sub_447440",
    "ours": "level::scene::GameScene::play_voice",
-   "at": "crates/kdgame/src/level/scene.rs:5850",
+   "at": "crates/kdgame/src/level/scene.rs:6084",
    "role": "Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body.",
    "verified": "none",
    "wired": true,
@@ -2696,7 +2696,7 @@
   {
    "rva_fn": "sub_448F40",
    "ours": "level::scene::GameScene::play_voice",
-   "at": "crates/kdgame/src/level/scene.rs:5850",
+   "at": "crates/kdgame/src/level/scene.rs:6084",
    "role": "Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body.",
    "verified": "none",
    "wired": true,
@@ -2839,7 +2839,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:9013",
+   "at": "crates/kdgame/src/level/scene.rs:9247",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -3886,6 +3886,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4714D0",
+   "ours": "level::scene::GameScene::shoot_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "role": "P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4714D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_47FED0",
    "ours": "model::pose::DEFAULT_ANISPEED",
    "at": "crates/kdgame/src/model/pose.rs:139",
@@ -4583,7 +4594,7 @@
   {
    "rva_fn": "sub_4D2A50",
    "ours": "level::scene::GameScene::play_effect_sound",
-   "at": "crates/kdgame/src/level/scene.rs:5836",
+   "at": "crates/kdgame/src/level/scene.rs:6070",
    "role": "Plays the sound a named effect system carries, at a world point — the port's stand-in for",
    "verified": "none",
    "wired": true,
@@ -5056,7 +5067,7 @@
   {
    "rva_fn": "sub_4FAA80",
    "ours": "level::scene::GameScene::update_listener",
-   "at": "crates/kdgame/src/level/scene.rs:5820",
+   "at": "crates/kdgame/src/level/scene.rs:6054",
    "role": "Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the",
    "verified": "none",
    "wired": true,
@@ -5441,7 +5452,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -5452,7 +5463,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::ai_bot::roll_int",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:189",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:191",
    "role": "`sub_510C20(n)` -- a uniform integer over `[0, n - 1]`. The two uniform picks the engine",
    "verified": "test",
    "wired": true,
@@ -5914,12 +5925,23 @@
   {
    "rva_fn": "sub_515C40",
    "ours": "logic::ai_bot::BotWorld",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:185",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:187",
    "role": "The seams a bot node needs from a running level, already bound to ONE body.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_515C40",
    "kind": "trait",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515C40",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_515C40",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -6013,7 +6035,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::ai_bot::here",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:192",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:194",
    "role": "`sub_546900(sub_5164E0(entity))` -- the cell this body stands on.",
    "verified": "test",
    "wired": true,
@@ -6079,7 +6101,7 @@
   {
    "rva_fn": "sub_516510",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -6101,7 +6123,7 @@
   {
    "rva_fn": "sub_516550",
    "ours": "logic::ai_bot::BotWorld",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:185",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:187",
    "role": "The seams a bot node needs from a running level, already bound to ONE body.",
    "verified": "test",
    "wired": true,
@@ -6233,7 +6255,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene.rs:6683",
+   "at": "crates/kdgame/src/level/scene.rs:6917",
    "role": "M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in",
    "verified": "none",
    "wired": true,
@@ -6244,7 +6266,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::GameScene::roll_panic",
-   "at": "crates/kdgame/src/level/scene.rs:5964",
+   "at": "crates/kdgame/src/level/scene.rs:6198",
    "role": "M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).",
    "verified": "none",
    "wired": true,
@@ -6299,7 +6321,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:9582",
+   "at": "crates/kdgame/src/level/scene.rs:9816",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -6354,7 +6376,7 @@
   {
    "rva_fn": "sub_516690",
    "ours": "level::scene::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene.rs:6318",
+   "at": "crates/kdgame/src/level/scene.rs:6552",
    "role": "M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the",
    "verified": "none",
    "wired": true,
@@ -6409,7 +6431,7 @@
   {
    "rva_fn": "sub_516760",
    "ours": "level::scene::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene.rs:6412",
+   "at": "crates/kdgame/src/level/scene.rs:6646",
    "role": "M12 (P1-17): what `AssaultHexComparator` finds in this body's hands --",
    "verified": "none",
    "wired": true,
@@ -6431,7 +6453,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene.rs:6412",
+   "at": "crates/kdgame/src/level/scene.rs:6646",
    "role": "M12 (P1-17): what `AssaultHexComparator` finds in this body's hands --",
    "verified": "none",
    "wired": true,
@@ -6442,7 +6464,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:9614",
+   "at": "crates/kdgame/src/level/scene.rs:9848",
    "role": "`sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.",
    "verified": "test",
    "wired": true,
@@ -6453,7 +6475,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:9606",
+   "at": "crates/kdgame/src/level/scene.rs:9840",
    "role": "`sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.",
    "verified": "test",
    "wired": true,
@@ -6607,7 +6629,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:9691",
+   "at": "crates/kdgame/src/level/scene.rs:9925",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -7246,7 +7268,7 @@
   {
    "rva_fn": "sub_521550",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -7332,6 +7354,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5228E0",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5228E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_522ED0",
    "ours": "logic::ai_bus",
    "at": "crates/kdgame/src/logic/ai_bus.rs:1",
@@ -7400,7 +7433,7 @@
   {
    "rva_fn": "sub_523EF0",
    "ours": "level::scene::GameScene::civilian_next_point",
-   "at": "crates/kdgame/src/level/scene.rs:6599",
+   "at": "crates/kdgame/src/level/scene.rs:6833",
    "role": "M12 (P1-12): `CheckPoints` slot 5 -- `CircleCheckPoints::operator++` (`sub_523EF0`), a fresh",
    "verified": "test",
    "wired": true,
@@ -7665,7 +7698,7 @@
   {
    "rva_fn": "sub_527310",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -7764,7 +7797,7 @@
   {
    "rva_fn": "sub_527720",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -8128,7 +8161,7 @@
   {
    "rva_fn": "sub_527CC0",
    "ours": "level::scene::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene.rs:6412",
+   "at": "crates/kdgame/src/level/scene.rs:6646",
    "role": "M12 (P1-17): what `AssaultHexComparator` finds in this body's hands --",
    "verified": "none",
    "wired": true,
@@ -8139,7 +8172,7 @@
   {
    "rva_fn": "sub_527CC0",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -8261,7 +8294,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene.rs:6683",
+   "at": "crates/kdgame/src/level/scene.rs:6917",
    "role": "M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in",
    "verified": "none",
    "wired": true,
@@ -8289,6 +8322,28 @@
    "wired": true,
    "cited_as": "sub_528330",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5283B0",
+   "ours": "level::scene::GameScene::shoot_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "role": "P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5283B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5283B0",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5283B0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -8459,6 +8514,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52E700",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52E700",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52F380",
    "ours": "logic::shot::has_rounds",
    "at": "crates/kdgame/src/logic/shot.rs:277",
@@ -8527,7 +8593,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "level::scene::GameScene::body_budget_hexes",
-   "at": "crates/kdgame/src/level/scene.rs:6772",
+   "at": "crates/kdgame/src/level/scene.rs:7006",
    "role": "The move-range budget IN HEXES of an arbitrary body -- [`Self::overlay_anchor_budget_hexes`]",
    "verified": "test",
    "wired": true,
@@ -9045,7 +9111,7 @@
   {
    "rva_fn": "sub_537850",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -9221,7 +9287,7 @@
   {
    "rva_fn": "sub_537EF0",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -9243,7 +9309,7 @@
   {
    "rva_fn": "sub_537F34",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -9320,7 +9386,7 @@
   {
    "rva_fn": "sub_537FB0",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -9386,7 +9452,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "logic::shoot_activity::ShootActivity::new",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:323",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:434",
    "role": "`sub_5BBA80`: a fresh activity, in state `5` with a zero deadline and `rounds` bullets loaded",
    "verified": "gold",
    "wired": true,
@@ -9397,7 +9463,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "logic::shoot_activity::ShootManager",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:190",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:300",
    "role": "`ShootManager` (`sub_5B9990`), reduced to the two fields the machine actually reads.",
    "verified": "none",
    "wired": true,
@@ -9419,7 +9485,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "level::scene::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene.rs:6412",
+   "at": "crates/kdgame/src/level/scene.rs:6646",
    "role": "M12 (P1-17): what `AssaultHexComparator` finds in this body's hands --",
    "verified": "none",
    "wired": true,
@@ -9540,7 +9606,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -9672,7 +9738,7 @@
   {
    "rva_fn": "sub_53DD60",
    "ours": "level::scene::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene.rs:5755",
+   "at": "crates/kdgame/src/level/scene.rs:5989",
    "role": "M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to",
    "verified": "test",
    "wired": true,
@@ -9980,7 +10046,7 @@
   {
    "rva_fn": "sub_545CF0",
    "ours": "level::scene::GameScene::anim_seconds",
-   "at": "crates/kdgame/src/level/scene.rs:5334",
+   "at": "crates/kdgame/src/level/scene.rs:5558",
    "role": "M13 (P1-16): how long the clip a body would play for `action` runs, in the CLOCK's own",
    "verified": "none",
    "wired": true,
@@ -10002,7 +10068,7 @@
   {
    "rva_fn": "sub_545CF0",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10013,7 +10079,7 @@
   {
    "rva_fn": "sub_545D0E",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10024,7 +10090,7 @@
   {
    "rva_fn": "sub_545D17",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10035,7 +10101,7 @@
   {
    "rva_fn": "sub_545D1E",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10046,7 +10112,7 @@
   {
    "rva_fn": "sub_545D39",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10057,7 +10123,7 @@
   {
    "rva_fn": "sub_545D54",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10068,7 +10134,7 @@
   {
    "rva_fn": "sub_545D6F",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10079,7 +10145,7 @@
   {
    "rva_fn": "sub_545D8D",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10090,7 +10156,7 @@
   {
    "rva_fn": "sub_545DA8",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10101,7 +10167,7 @@
   {
    "rva_fn": "sub_545DC6",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10112,7 +10178,7 @@
   {
    "rva_fn": "sub_545DE4",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10123,7 +10189,7 @@
   {
    "rva_fn": "sub_545E02",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10134,7 +10200,7 @@
   {
    "rva_fn": "sub_545E20",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10145,7 +10211,7 @@
   {
    "rva_fn": "sub_545E3E",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10156,7 +10222,7 @@
   {
    "rva_fn": "sub_545E59",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10167,7 +10233,7 @@
   {
    "rva_fn": "sub_545E74",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10178,7 +10244,7 @@
   {
    "rva_fn": "sub_545E8F",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10189,7 +10255,7 @@
   {
    "rva_fn": "sub_545EB0",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10200,7 +10266,7 @@
   {
    "rva_fn": "sub_545EB8",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -10222,7 +10288,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene.rs:9632",
+   "at": "crates/kdgame/src/level/scene.rs:9866",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running",
    "verified": "test",
    "wired": true,
@@ -10596,7 +10662,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "logic::ai_bot::here",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:192",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:194",
    "role": "`sub_546900(sub_5164E0(entity))` -- the cell this body stands on.",
    "verified": "test",
    "wired": true,
@@ -10629,7 +10695,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::GameScene::body_aim_point",
-   "at": "crates/kdgame/src/level/scene.rs:5450",
+   "at": "crates/kdgame/src/level/scene.rs:5684",
    "role": "M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --",
    "verified": "none",
    "wired": true,
@@ -10662,7 +10728,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "logic::shoot_activity::RETURN_TOLERANCE",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:145",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:191",
    "role": "How close to the remembered firing cell counts as \"back where I shot from\".",
    "verified": "test",
    "wired": true,
@@ -10696,7 +10762,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "logic::shoot_activity::RETURN_TOLERANCE",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:145",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:191",
    "role": "How close to the remembered firing cell counts as \"back where I shot from\".",
    "verified": "test",
    "wired": true,
@@ -10729,7 +10795,7 @@
   {
    "rva_fn": "sub_5475E0",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -10773,7 +10839,7 @@
   {
    "rva_fn": "sub_547870",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -10894,7 +10960,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:8071",
+   "at": "crates/kdgame/src/level/scene.rs:8305",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -11060,7 +11126,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:8071",
+   "at": "crates/kdgame/src/level/scene.rs:8305",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -11801,7 +11867,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12131,7 +12197,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12307,7 +12373,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12318,7 +12384,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -12329,7 +12395,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:9713",
+   "at": "crates/kdgame/src/level/scene.rs:9947",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -12351,7 +12417,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::ai_bot::reachable_cells",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:205",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:207",
    "role": "`sub_55C270(entity, 0, &out, 4)` -- the cells this body can reach this turn.",
    "verified": "test",
    "wired": true,
@@ -12428,7 +12494,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "level::scene::GameScene::ai_patrol_path",
-   "at": "crates/kdgame/src/level/scene.rs:6750",
+   "at": "crates/kdgame/src/level/scene.rs:6984",
    "role": "M9: the route to a patrol point already drawn -- `thinkPatrol`'s \"идем в заданную точку\".",
    "verified": "none",
    "wired": true,
@@ -12439,7 +12505,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "logic::ai_bot::walk_to",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:211",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:213",
    "role": "`sub_55C2E0(entity, x, y, &path)` followed by `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": true,
@@ -12549,7 +12615,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:9754",
+   "at": "crates/kdgame/src/level/scene.rs:9988",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -12560,7 +12626,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "logic::ai_bot::approach_cell",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:221",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:223",
    "role": "`sub_55CC20(target)` plus `sub_55CAA0(target)` -- the cell to walk to in order to reach",
    "verified": "test",
    "wired": true,
@@ -12593,7 +12659,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:9754",
+   "at": "crates/kdgame/src/level/scene.rs:9988",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -12604,7 +12670,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "logic::ai_bot::approach_cell",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:221",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:223",
    "role": "`sub_55CC20(target)` plus `sub_55CAA0(target)` -- the cell to walk to in order to reach",
    "verified": "test",
    "wired": true,
@@ -12714,7 +12780,7 @@
   {
    "rva_fn": "sub_55D3B0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12769,7 +12835,7 @@
   {
    "rva_fn": "sub_55D4C0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -12880,7 +12946,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:9623",
+   "at": "crates/kdgame/src/level/scene.rs:9857",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -12958,7 +13024,7 @@
   {
    "rva_fn": "sub_567EE0",
    "ours": "level::scene::GameScene::throw_at_cursor",
-   "at": "crates/kdgame/src/level/scene.rs:5471",
+   "at": "crates/kdgame/src/level/scene.rs:5705",
    "role": "M11-fix wave 3 (audit F2): the SELECTED body throws the grenade in its hands at whatever the",
    "verified": "none",
    "wired": true,
@@ -13840,7 +13906,7 @@
   {
    "rva_fn": "sub_581930",
    "ours": "level::scene::GameScene::roll_panic",
-   "at": "crates/kdgame/src/level/scene.rs:5964",
+   "at": "crates/kdgame/src/level/scene.rs:6198",
    "role": "M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).",
    "verified": "none",
    "wired": true,
@@ -13851,7 +13917,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -13961,7 +14027,7 @@
   {
    "rva_fn": "sub_581B00",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -14027,7 +14093,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene.rs:5755",
+   "at": "crates/kdgame/src/level/scene.rs:5989",
    "role": "M7.6/M11-fix: everything that happens the moment a body dies -- the scene state that has to",
    "verified": "test",
    "wired": true,
@@ -14126,7 +14192,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:9799",
+   "at": "crates/kdgame/src/level/scene.rs:10046",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -14137,7 +14203,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::roll_panic",
-   "at": "crates/kdgame/src/level/scene.rs:5964",
+   "at": "crates/kdgame/src/level/scene.rs:6198",
    "role": "M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).",
    "verified": "none",
    "wired": true,
@@ -14522,7 +14588,7 @@
   {
    "rva_fn": "sub_584B90",
    "ours": "level::scene::GameScene::shot_from_rear",
-   "at": "crates/kdgame/src/level/scene.rs:6092",
+   "at": "crates/kdgame/src/level/scene.rs:6326",
    "role": "M11-fix: `attack::Target::from_rear`, computed instead of hardcoded.",
    "verified": "test",
    "wired": true,
@@ -14854,7 +14920,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9921",
+   "at": "crates/kdgame/src/level/scene.rs:10168",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -14865,7 +14931,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -14876,7 +14942,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:9834",
+   "at": "crates/kdgame/src/level/scene.rs:10081",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -14887,7 +14953,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:9933",
+   "at": "crates/kdgame/src/level/scene.rs:10180",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -14965,7 +15031,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene.rs:9594",
+   "at": "crates/kdgame/src/level/scene.rs:9828",
    "role": "`sub_597BA0` -- \"is there a type-8 (mode 1) item to be had\".",
    "verified": "test",
    "wired": true,
@@ -15020,7 +15086,7 @@
   {
    "rva_fn": "sub_597C40",
    "ours": "logic::ai_bot::BotNode::new",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:288",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:294",
    "role": "A node of `kind` parked in [`BotState::Searching`], with nothing drawn yet.",
    "verified": "gold",
    "wired": true,
@@ -15031,7 +15097,7 @@
   {
    "rva_fn": "sub_597CF0",
    "ours": "logic::ai_bot::BotNode",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:250",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:256",
    "role": "M12 (P1-14): one bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0` and their six handlers.",
    "verified": "test",
    "wired": true,
@@ -15064,7 +15130,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene.rs:9780",
+   "at": "crates/kdgame/src/level/scene.rs:10027",
    "role": "`sub_598390`'s home cell: where the trading bot was placed.",
    "verified": "test",
    "wired": true,
@@ -15075,7 +15141,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_zone_cells",
-   "at": "crates/kdgame/src/level/scene.rs:6514",
+   "at": "crates/kdgame/src/level/scene.rs:6748",
    "role": "M12 (P1-14): the cells of a trading bot's zone -- `sub_5B47D0(this + 32, 10, this + 40)`.",
    "verified": "test",
    "wired": true,
@@ -15086,7 +15152,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "logic::ai_bot::BotNode",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:250",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:256",
    "role": "M12 (P1-14): one bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0` and their six handlers.",
    "verified": "test",
    "wired": true,
@@ -15097,7 +15163,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "logic::ai_bot::BotNode::set_home",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:365",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:371",
    "role": "`sub_598390`'s \"the home cell has been read\" -- where a `t_bot` lives, which is also the",
    "verified": "test",
    "wired": true,
@@ -15108,7 +15174,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "logic::ai_bot::BotNode::zone",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:350",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:356",
    "role": "The zone this node may walk in, or `None` for a class that has none.",
    "verified": "test",
    "wired": true,
@@ -15119,7 +15185,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "logic::ai_bot::TRADING_ZONE_RADIUS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:95",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:97",
    "role": "The radius of the disc a `t_bot` may never leave, in cells.",
    "verified": "test",
    "wired": true,
@@ -15141,7 +15207,7 @@
   {
    "rva_fn": "sub_598550",
    "ours": "level::scene::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene.rs:6683",
+   "at": "crates/kdgame/src/level/scene.rs:6917",
    "role": "M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in",
    "verified": "none",
    "wired": true,
@@ -15240,7 +15306,7 @@
   {
    "rva_fn": "sub_598AB0",
    "ours": "level::scene::GameScene::note_civilian_hit",
-   "at": "crates/kdgame/src/level/scene.rs:6544",
+   "at": "crates/kdgame/src/level/scene.rs:6778",
    "role": "M12 (P1-12): `sub_598AB0` -- event `5` of `CivilianNode`'s observer, \"somebody hit ME\".",
    "verified": "none",
    "wired": true,
@@ -15473,7 +15539,7 @@
   {
    "rva_fn": "sub_5993A0",
    "ours": "level::scene::GameScene::civilian_offset_cell",
-   "at": "crates/kdgame/src/level/scene.rs:6653",
+   "at": "crates/kdgame/src/level/scene.rs:6887",
    "role": "M12 (P1-12): the same test for the fallback's integer `(dx, dy)` offset from the current",
    "verified": "none",
    "wired": true,
@@ -15484,7 +15550,7 @@
   {
    "rva_fn": "sub_5993A0",
    "ours": "level::scene::GameScene::civilian_projected_cell",
-   "at": "crates/kdgame/src/level/scene.rs:6639",
+   "at": "crates/kdgame/src/level/scene.rs:6873",
    "role": "M12 (P1-12): `sub_5993A0`'s projection -- this body's own cell in world XY plus",
    "verified": "none",
    "wired": true,
@@ -15605,7 +15671,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:9623",
+   "at": "crates/kdgame/src/level/scene.rs:9857",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -15693,7 +15759,7 @@
   {
    "rva_fn": "sub_59A520",
    "ours": "logic::ai_bot::BotNode",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:250",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:256",
    "role": "M12 (P1-14): one bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0` and their six handlers.",
    "verified": "test",
    "wired": true,
@@ -15704,7 +15770,7 @@
   {
    "rva_fn": "sub_59A520",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -15979,7 +16045,7 @@
   {
    "rva_fn": "sub_59AAE0",
    "ours": "logic::ai_bot::BotKind::rests",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:135",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:137",
    "role": "Whether this class has a rest state at all. `r_bot` does not: its dispatcher",
    "verified": "test",
    "wired": true,
@@ -15990,7 +16056,7 @@
   {
    "rva_fn": "sub_59AAE0",
    "ours": "logic::ai_bot::BotNode",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:250",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:256",
    "role": "M12 (P1-14): one bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0` and their six handlers.",
    "verified": "test",
    "wired": true,
@@ -16001,7 +16067,7 @@
   {
    "rva_fn": "sub_59AAE0",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -16034,7 +16100,7 @@
   {
    "rva_fn": "sub_59AC10",
    "ours": "logic::ai_bot::BotNode",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:250",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:256",
    "role": "M12 (P1-14): one bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0` and their six handlers.",
    "verified": "test",
    "wired": true,
@@ -16045,7 +16111,7 @@
   {
    "rva_fn": "sub_59AC10",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -16067,7 +16133,7 @@
   {
    "rva_fn": "sub_59AD60",
    "ours": "level::scene::GameScene::note_civilian_hit",
-   "at": "crates/kdgame/src/level/scene.rs:6544",
+   "at": "crates/kdgame/src/level/scene.rs:6778",
    "role": "M12 (P1-12): `sub_598AB0` -- event `5` of `CivilianNode`'s observer, \"somebody hit ME\".",
    "verified": "none",
    "wired": true,
@@ -16144,7 +16210,7 @@
   {
    "rva_fn": "sub_59AEA0",
    "ours": "logic::ai_bot::BotNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:466",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:472",
    "role": "`case 1` -- `thinkAttack`, which for two of the three classes fires nothing at all.",
    "verified": "none",
    "wired": true,
@@ -16155,7 +16221,7 @@
   {
    "rva_fn": "sub_59AED2",
    "ours": "logic::ai_bot::BOT_ATTACK_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:79",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:81",
    "role": "How many turns of \"attack\" a bot spends before it gives up and rests.",
    "verified": "test",
    "wired": true,
@@ -16165,8 +16231,19 @@
   },
   {
    "rva_fn": "sub_59B200",
+   "ours": "level::scene::GameScene::bot_repair_shot",
+   "at": "crates/kdgame/src/level/scene.rs:10008",
+   "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_59B200",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59B200",
    "ours": "logic::ai_bot::BotNode::tick_repair",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:539",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:545",
    "role": "The repair half of `case 1` -- `sub_59B200`, and the one place any of the six classes fires.",
    "verified": "none",
    "wired": true,
@@ -16175,9 +16252,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_59B200",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59B200",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59B328",
+   "ours": "level::scene::GameScene::bot_repair_shot",
+   "at": "crates/kdgame/src/level/scene.rs:10008",
+   "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x59b328",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_59B328",
    "ours": "logic::ai_bot::BotNode::tick_repair",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:539",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:545",
    "role": "The repair half of `case 1` -- `sub_59B200`, and the one place any of the six classes fires.",
    "verified": "none",
    "wired": true,
@@ -16188,7 +16287,7 @@
   {
    "rva_fn": "sub_59B4F0",
    "ours": "logic::ai_bot::BotNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:466",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:472",
    "role": "`case 1` -- `thinkAttack`, which for two of the three classes fires nothing at all.",
    "verified": "none",
    "wired": true,
@@ -16199,7 +16298,7 @@
   {
    "rva_fn": "sub_59B7B7",
    "ours": "logic::ai_bot::ACTIVITY_BOT",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:70",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:72",
    "role": "The activity type all three bots build their walk with -- `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": false,
@@ -16211,7 +16310,7 @@
   {
    "rva_fn": "sub_59BC00",
    "ours": "logic::ai_bot::BotNode::tick_rest",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:576",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:582",
    "role": "`case 2` -- `sub_59BC00` / `sub_59BCF0`, two turns of standing still.",
    "verified": "none",
    "wired": true,
@@ -16222,7 +16321,7 @@
   {
    "rva_fn": "sub_59BC28",
    "ours": "logic::ai_bot::BOT_REST_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:87",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:89",
    "role": "How many turns of rest, for the two classes that have a rest state.",
    "verified": "test",
    "wired": true,
@@ -16233,7 +16332,7 @@
   {
    "rva_fn": "sub_59BCF0",
    "ours": "logic::ai_bot::BotNode::tick_rest",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:576",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:582",
    "role": "`case 2` -- `sub_59BC00` / `sub_59BCF0`, two turns of standing still.",
    "verified": "none",
    "wired": true,
@@ -16244,7 +16343,7 @@
   {
    "rva_fn": "sub_59BDE0",
    "ours": "logic::ai_bot::BotNode::tick_searching",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:393",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:399",
    "role": "`case 0` -- `thinkSearching`, and the state where a bot spends nearly all its life.",
    "verified": "none",
    "wired": true,
@@ -16255,7 +16354,7 @@
   {
    "rva_fn": "sub_59C13B",
    "ours": "logic::ai_bot::ACTIVITY_BOT",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:70",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:72",
    "role": "The activity type all three bots build their walk with -- `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": false,
@@ -16267,7 +16366,7 @@
   {
    "rva_fn": "sub_59C582",
    "ours": "logic::ai_bot::ACTIVITY_BOT",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:70",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:72",
    "role": "The activity type all three bots build their walk with -- `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": false,
@@ -16290,7 +16389,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:9799",
+   "at": "crates/kdgame/src/level/scene.rs:10046",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -16400,7 +16499,7 @@
   {
    "rva_fn": "sub_59CAC0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16499,7 +16598,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16598,7 +16697,7 @@
   {
    "rva_fn": "sub_59D950",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16675,7 +16774,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16686,7 +16785,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -16774,7 +16873,7 @@
   {
    "rva_fn": "sub_59FE0D",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16785,7 +16884,7 @@
   {
    "rva_fn": "sub_5A00A9",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -16807,7 +16906,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9921",
+   "at": "crates/kdgame/src/level/scene.rs:10168",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -16818,7 +16917,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -16884,7 +16983,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:9908",
+   "at": "crates/kdgame/src/level/scene.rs:10155",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -16895,7 +16994,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::note_shot_landed",
-   "at": "crates/kdgame/src/level/scene.rs:6724",
+   "at": "crates/kdgame/src/level/scene.rs:6958",
    "role": "M11: `sub_5A44A0` -- \"в меня стреляли\", raised on every body a shot came near.",
    "verified": "test",
    "wired": true,
@@ -16906,7 +17005,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9929",
+   "at": "crates/kdgame/src/level/scene.rs:10176",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -16917,7 +17016,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:9933",
+   "at": "crates/kdgame/src/level/scene.rs:10180",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -16961,7 +17060,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9929",
+   "at": "crates/kdgame/src/level/scene.rs:10176",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -16972,7 +17071,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9929",
+   "at": "crates/kdgame/src/level/scene.rs:10176",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -16983,7 +17082,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9929",
+   "at": "crates/kdgame/src/level/scene.rs:10176",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -17082,7 +17181,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:9893",
+   "at": "crates/kdgame/src/level/scene.rs:10140",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -17170,7 +17269,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:9893",
+   "at": "crates/kdgame/src/level/scene.rs:10140",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -17258,7 +17357,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:9834",
+   "at": "crates/kdgame/src/level/scene.rs:10081",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -17313,7 +17412,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "level::scene::GameScene::ai_route_toward",
-   "at": "crates/kdgame/src/level/scene.rs:6171",
+   "at": "crates/kdgame/src/level/scene.rs:6405",
    "role": "M7.2: the reachable hex that gets `body` CLOSEST to `target`, and the route to it.",
    "verified": "none",
    "wired": true,
@@ -17423,7 +17522,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9921",
+   "at": "crates/kdgame/src/level/scene.rs:10168",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -17434,7 +17533,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:9834",
+   "at": "crates/kdgame/src/level/scene.rs:10081",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -17632,7 +17731,7 @@
   {
    "rva_fn": "sub_5A9000",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -17687,7 +17786,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -17775,7 +17874,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "logic::ai_bot::BotNode::begin_turn",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:376",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:382",
    "role": "The `a2 == nullptr` call of the dispatcher: `*(this + 8) = 0` and nothing else.",
    "verified": "test",
    "wired": true,
@@ -17786,7 +17885,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -18004,6 +18103,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5AD550",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5ad550",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AD550",
+   "ours": "logic::shoot_activity::MASK_SHOOT_ENTITY",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:198",
+   "role": "`sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AD550",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::activity::Interrupt",
    "at": "crates/kdgame/src/logic/activity.rs:214",
@@ -18028,7 +18149,7 @@
   {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::ai_bot::BotNode::on_event",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:384",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:390",
    "role": "The observer's delivery -- `sub_5AD6D0(this + 5, 7)` subscribed, and this is the callback.",
    "verified": "test",
    "wired": true,
@@ -18039,7 +18160,7 @@
   {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::ai_bot::EVENT_OUT_OF_POINTS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:102",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:104",
    "role": "The event code all three subscribe to with `sub_5AD6D0(observer, 7)`: **out of move points**.",
    "verified": "test",
    "wired": true,
@@ -18061,7 +18182,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -18162,7 +18283,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::ai_bot::ACTIVITY_BOT",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:70",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:72",
    "role": "The activity type all three bots build their walk with -- `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": false,
@@ -18174,7 +18295,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::ai_bot::walk_to",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:211",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:213",
    "role": "`sub_55C2E0(entity, x, y, &path)` followed by `sub_5AD870(entity, &path, 0x47)`.",
    "verified": "test",
    "wired": true,
@@ -18285,7 +18406,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene.rs:9568",
+   "at": "crates/kdgame/src/level/scene.rs:9802",
    "role": "`sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike",
    "verified": "test",
    "wired": true,
@@ -18361,6 +18482,17 @@
   },
   {
    "rva_fn": "sub_5AE2E0",
+   "ours": "level::scene::GameScene::shoot_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "role": "P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5AE2E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AE2E0",
    "ours": "logic::activity::MASK_SHOOT_AI",
    "at": "crates/kdgame/src/logic/activity.rs:122",
    "role": "M13 (P1-16): the flag word the AI passes to `sub_5AE2E0` for \"shoot at ENTITY id\".",
@@ -18405,9 +18537,53 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5AE2E0",
+   "ours": "logic::shoot_activity::MASK_SHOOT_ENTITY",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:198",
+   "role": "`sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AE2E0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AE2E0",
+   "ours": "logic::shoot_activity::ShootActivity::new_at_point",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:445",
+   "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: the same activity,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AE2E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AE2E0",
+   "ours": "logic::shoot_activity::ShootTarget",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:217",
+   "role": "What a pull is aimed at -- `sub_5AE2E0`'s fourth argument, the target descriptor.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AE2E0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AE2E0",
+   "ours": "logic::shoot_activity::ShootTarget::mask",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:243",
+   "role": "Which mask `sub_5AE2E0` was handed for this kind of pull.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AE2E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5AE600",
    "ours": "level::scene::GameScene::body_aim_point",
-   "at": "crates/kdgame/src/level/scene.rs:5450",
+   "at": "crates/kdgame/src/level/scene.rs:5684",
    "role": "M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --",
    "verified": "none",
    "wired": true,
@@ -18440,7 +18616,7 @@
   {
    "rva_fn": "sub_5AEB10",
    "ours": "logic::shoot_activity::ShootActivity::interrupt",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:372",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:500",
    "role": "`sub_5AEB10(activity, 1, 0)`'s effect: stop the burst at the next pass of state 13.",
    "verified": "test",
    "wired": true,
@@ -18451,7 +18627,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene.rs:6318",
+   "at": "crates/kdgame/src/level/scene.rs:6552",
    "role": "M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the",
    "verified": "none",
    "wired": true,
@@ -18462,7 +18638,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:9582",
+   "at": "crates/kdgame/src/level/scene.rs:9816",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -18605,7 +18781,7 @@
   {
    "rva_fn": "sub_5B30F0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -18979,7 +19155,7 @@
   {
    "rva_fn": "sub_5B3880",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -19144,7 +19320,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -19155,7 +19331,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::GameScene::bot_zone_cells",
-   "at": "crates/kdgame/src/level/scene.rs:6514",
+   "at": "crates/kdgame/src/level/scene.rs:6748",
    "role": "M12 (P1-14): the cells of a trading bot's zone -- `sub_5B47D0(this + 32, 10, this + 40)`.",
    "verified": "test",
    "wired": true,
@@ -19166,7 +19342,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "logic::ai_bot::BotZone",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:237",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:243",
    "role": "A trading bot's zone, as the world needs it to rebuild the cell list.",
    "verified": "test",
    "wired": true,
@@ -19177,7 +19353,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "logic::ai_bot::TRADING_ZONE_RADIUS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:95",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:97",
    "role": "The radius of the disc a `t_bot` may never leave, in cells.",
    "verified": "test",
    "wired": true,
@@ -19221,7 +19397,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -19320,7 +19496,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:9691",
+   "at": "crates/kdgame/src/level/scene.rs:9925",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -19342,7 +19518,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "logic::ai_bot::visible_targets",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:198",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:200",
    "role": "`sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.",
    "verified": "test",
    "wired": true,
@@ -19364,7 +19540,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:9691",
+   "at": "crates/kdgame/src/level/scene.rs:9925",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -19375,7 +19551,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "logic::ai_bot::visible_targets",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:198",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:200",
    "role": "`sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.",
    "verified": "test",
    "wired": true,
@@ -19397,7 +19573,7 @@
   {
    "rva_fn": "sub_5B5280",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -19419,7 +19595,7 @@
   {
    "rva_fn": "sub_5B5370",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -19485,7 +19661,7 @@
   {
    "rva_fn": "sub_5B5470",
    "ours": "logic::ai_bot::roll_int",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:189",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:191",
    "role": "`sub_510C20(n)` -- a uniform integer over `[0, n - 1]`. The two uniform picks the engine",
    "verified": "test",
    "wired": true,
@@ -19496,7 +19672,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "level::scene::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene.rs:6488",
+   "at": "crates/kdgame/src/level/scene.rs:6722",
    "role": "M9: draw this body's NEXT patrol point -- `thinkPatrol`'s \"дошел до заданной точки -",
    "verified": "none",
    "wired": true,
@@ -19507,7 +19683,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "logic::ai_bot::roll_int",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:189",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:191",
    "role": "`sub_510C20(n)` -- a uniform integer over `[0, n - 1]`. The two uniform picks the engine",
    "verified": "test",
    "wired": true,
@@ -19540,7 +19716,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene.rs:6230",
+   "at": "crates/kdgame/src/level/scene.rs:6464",
    "role": "M12: `|F|thinkAttack: выбираем лучшую точку и идем в нее` -- the route a FIXED body walks",
    "verified": "test",
    "wired": true,
@@ -19551,7 +19727,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:9713",
+   "at": "crates/kdgame/src/level/scene.rs:9947",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -19562,7 +19738,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "logic::ai_bot::reachable_cells",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:205",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:207",
    "role": "`sub_55C270(entity, 0, &out, 4)` -- the cells this body can reach this turn.",
    "verified": "test",
    "wired": true,
@@ -19595,7 +19771,7 @@
   {
    "rva_fn": "sub_5B55B0",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -19617,7 +19793,7 @@
   {
    "rva_fn": "sub_5B56C0",
    "ours": "level::scene::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene.rs:6353",
+   "at": "crates/kdgame/src/level/scene.rs:6587",
    "role": "M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --",
    "verified": "test",
    "wired": true,
@@ -19672,7 +19848,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene.rs:9660",
+   "at": "crates/kdgame/src/level/scene.rs:9894",
    "role": "`sub_5B59A0` -- the nearest object of type `7`.",
    "verified": "test",
    "wired": true,
@@ -19727,7 +19903,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:9691",
+   "at": "crates/kdgame/src/level/scene.rs:9925",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -19738,7 +19914,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "logic::ai_bot::target_in_zone",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:217",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:219",
    "role": "`sub_5B5C70(target, zone)` -- \"is he standing inside my trading zone?\".",
    "verified": "test",
    "wired": true,
@@ -19749,7 +19925,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "logic::ai_bot::visible_targets",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:198",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:200",
    "role": "`sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.",
    "verified": "test",
    "wired": true,
@@ -19771,7 +19947,7 @@
   {
    "rva_fn": "sub_5B5CF0",
    "ours": "logic::ai_bot::can_see",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:214",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:216",
    "role": "`sub_5B5CF0(me, target)` -- \"can I still see him?\".",
    "verified": "test",
    "wired": true,
@@ -19788,6 +19964,28 @@
    "wired": true,
    "cited_as": "sub_5B5CF0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B5D60",
+   "ours": "level::scene::GameScene::shoot_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "role": "P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B5D60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B5D60",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B5D60",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -19826,7 +20024,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "level::scene::GameScene::body_aim_point",
-   "at": "crates/kdgame/src/level/scene.rs:5450",
+   "at": "crates/kdgame/src/level/scene.rs:5684",
    "role": "M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --",
    "verified": "none",
    "wired": true,
@@ -19914,7 +20112,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:9771",
+   "at": "crates/kdgame/src/level/scene.rs:10008",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -19924,8 +20122,42 @@
   },
   {
    "rva_fn": "sub_5B71F0",
+   "ours": "level::scene::GameScene::debug_shot_target",
+   "at": "crates/kdgame/src/level/scene.rs:5672",
+   "role": "P1-18 test/capture seam: what the pull running right now is aimed at.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5B71F0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5B71F0",
+   "ours": "level::scene::GameScene::shoot_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "role": "P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B71F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B71F0",
+   "ours": "logic::ai_bot",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:1",
+   "role": "M12 (P1-14): the three BOT nodes of the civilian factory -- `a_bot`, `t_bot`, `r_bot`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B71F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B71F0",
    "ours": "logic::ai_bot::BotNode::tick_attack",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:466",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:472",
    "role": "`case 1` -- `thinkAttack`, which for two of the three classes fires nothing at all.",
    "verified": "none",
    "wired": true,
@@ -19936,7 +20168,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "logic::ai_bot::shoot_above_self",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:226",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:232",
    "role": "`sub_5B71F0(myId, &(my position + (1, 1, 1)), &activity, &error)` -- the repair bot's shot.",
    "verified": "test",
    "wired": true,
@@ -19953,6 +20185,116 @@
    "wired": true,
    "cited_as": "sub_5B71F0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B71F0",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B71F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B71F0",
+   "ours": "logic::shoot_activity::MASK_SHOOT_POINT",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:210",
+   "role": "`sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B71F0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B71F0",
+   "ours": "logic::shoot_activity::ShootActivity::new_at_point",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:445",
+   "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: the same activity,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B71F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7217",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5B7217",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72F0",
+   "ours": "level::scene::GameScene::bot_repair_shot",
+   "at": "crates/kdgame/src/level/scene.rs:10008",
+   "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5b72f0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72F0",
+   "ours": "logic::ai_bot",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:1",
+   "role": "M12 (P1-14): the three BOT nodes of the civilian factory -- `a_bot`, `t_bot`, `r_bot`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b72f0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72F0",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b72f0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72F1",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b72f1",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72FC",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b72fc",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B72FC",
+   "ours": "logic::shoot_activity::MASK_SHOOT_POINT",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:210",
+   "role": "`sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5b72fc",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -19974,6 +20316,72 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B7360",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7360",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B7360",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7360",
+   "ours": "logic::shoot_activity::MASK_SHOOT_ENTITY",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:198",
+   "role": "`sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B7360",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B748D",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b748d",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B748E",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b748e",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7499",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5b7499",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7499",
+   "ours": "logic::shoot_activity::MASK_SHOOT_ENTITY",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:198",
+   "role": "`sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5b7499",
    "kind": "const",
    "noisy_symbol": false
   },
@@ -20024,7 +20432,7 @@
   {
    "rva_fn": "sub_5B8160",
    "ours": "logic::ai_bot::BotPhase",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:159",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:161",
    "role": "The turn phase, the field `+8`. Not the same field as [`BotState`] and not the same values.",
    "verified": "test",
    "wired": true,
@@ -20333,7 +20741,7 @@
   {
    "rva_fn": "sub_5B8C20",
    "ours": "level::scene::GameScene::ai_route_away_from",
-   "at": "crates/kdgame/src/level/scene.rs:6793",
+   "at": "crates/kdgame/src/level/scene.rs:7027",
    "role": "M7.3: the mirror image -- the reachable hex that gets `body` FURTHEST from `from`, which is",
    "verified": "none",
    "wired": true,
@@ -20364,14 +20772,47 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B9460",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9460",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9460",
+   "ours": "logic::shoot_activity::MASK_SHOOT_POINT",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:210",
+   "role": "`sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B9460",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B9990",
    "ours": "logic::shoot_activity::ShootManager",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:190",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:300",
    "role": "`ShootManager` (`sub_5B9990`), reduced to the two fields the machine actually reads.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5B9990",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9AA0",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9AA0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -20388,7 +20829,7 @@
   {
    "rva_fn": "sub_5BA040",
    "ours": "logic::shoot_activity::ShootManager::queue_spent",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:203",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:313",
    "role": "`sub_5BA040`: is the burst over? Also applies the interrupt, exactly where the original does.",
    "verified": "none",
    "wired": true,
@@ -20399,7 +20840,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -20410,8 +20851,19 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::GameScene::apply_bullet_arrival",
-   "at": "crates/kdgame/src/level/scene.rs:5240",
+   "at": "crates/kdgame/src/level/scene.rs:5459",
    "role": "M13 (P1-16): `sub_5BA080` -- one bullet's already-decided outcome finally lands.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA080",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA080",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA080",
@@ -20431,8 +20883,19 @@
   },
   {
    "rva_fn": "sub_5BA230",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA230",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA230",
    "ours": "logic::shoot_activity::PendingHit",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:172",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:276",
    "role": "One bullet in the air -- the 92-byte record `sub_5BA230` pushes onto the manager's list.",
    "verified": "test",
    "wired": true,
@@ -20443,7 +20906,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "logic::shoot_activity::ShootActivity::push_bullet",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:356",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:484",
    "role": "`sub_5BA230`'s tail: the resolved record joins the in-flight list.",
    "verified": "test",
    "wired": true,
@@ -20454,7 +20917,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -20465,7 +20928,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::GameScene::apply_bullet_arrival",
-   "at": "crates/kdgame/src/level/scene.rs:5240",
+   "at": "crates/kdgame/src/level/scene.rs:5459",
    "role": "M13 (P1-16): `sub_5BA080` -- one bullet's already-decided outcome finally lands.",
    "verified": "none",
    "wired": true,
@@ -20487,7 +20950,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::PendingHit",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:172",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:276",
    "role": "One bullet in the air -- the 92-byte record `sub_5BA230` pushes onto the manager's list.",
    "verified": "test",
    "wired": true,
@@ -20498,7 +20961,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:471",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:599",
    "role": "`sub_5BBE30`, slot 1 of vtable `0x697ED4`: the visitor's machine, then the bullet pump, then",
    "verified": "test",
    "wired": true,
@@ -20509,7 +20972,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::ShootManager::pump",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:226",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:336",
    "role": "`sub_5BA6B0`: walk the in-flight list, hand back everything the clock has caught up with, and",
    "verified": "none",
    "wired": true,
@@ -20520,7 +20983,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -20531,8 +20994,19 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene.rs:5118",
+   "at": "crates/kdgame/src/level/scene.rs:5276",
    "role": "M13 (P1-16): `sub_5BA800` -- ONE bullet leaves the barrel.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA800",
@@ -20564,7 +21038,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "logic::shoot_activity::ShootManager::take_bullet",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:212",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:322",
    "role": "`sub_5BA800`'s opening `cmp dword ptr [edi+0x44], 0` and its `dec`: take one bullet off the",
    "verified": "none",
    "wired": true,
@@ -20746,6 +21220,28 @@
    "wired": true,
    "cited_as": "sub_5BABF0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BAE00",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BAE00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BAE00",
+   "ours": "logic::shoot_activity::MASK_SHOOT_POINT",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:210",
+   "role": "`sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BAE00",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -20949,7 +21445,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:286",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:396",
    "role": "The activity itself: `sub_5BBA80`'s object, with the fields the machine reads.",
    "verified": "test",
    "wired": true,
@@ -20959,8 +21455,19 @@
   },
   {
    "rva_fn": "sub_5BBA80",
+   "ours": "logic::shoot_activity::ShootActivity::at",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:451",
+   "role": "`sub_5BBA80` proper -- the one constructor both paths share.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BBA80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity::new",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:323",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:434",
    "role": "`sub_5BBA80`: a fresh activity, in state `5` with a zero deadline and `rounds` bullets loaded",
    "verified": "gold",
    "wired": true,
@@ -20969,9 +21476,20 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_5BBA80",
+   "ours": "logic::shoot_activity::ShootActivity::new_at_point",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:445",
+   "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: the same activity,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BBA80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5BBDF0",
    "ours": "logic::shoot_activity::FLAG_FIRED",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:314",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:425",
    "role": "`+108` bit `4`: at least one bullet actually left the barrel. The base activity (`sub_5BBDF0`)",
    "verified": "none",
    "wired": false,
@@ -20983,7 +21501,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -21016,7 +21534,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:471",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:599",
    "role": "`sub_5BBE30`, slot 1 of vtable `0x697ED4`: the visitor's machine, then the bullet pump, then",
    "verified": "test",
    "wired": true,
@@ -21038,7 +21556,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::ShootActivity::step",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:398",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:526",
    "role": "`sub_5BC260`'s switch, with the deadline gate in front of it.",
    "verified": "test",
    "wired": true,
@@ -21049,7 +21567,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::ShootOrder",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:267",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:377",
    "role": "One thing the tick decided the world must do this frame -- the calls `sub_5BC260` makes through",
    "verified": "test",
    "wired": true,
@@ -21060,7 +21578,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::anim_action",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:108",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:154",
    "role": "The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).",
    "verified": "test",
    "wired": true,
@@ -21181,7 +21699,7 @@
   {
    "rva_fn": "sub_5BC330",
    "ours": "logic::shoot_activity::ANIM_READY",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:129",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:175",
    "role": "`push 0xc` at `0x5BC330` -- \"raise the weapon\", the row `Shoot` of the species matrix.",
    "verified": "test",
    "wired": true,
@@ -21192,7 +21710,7 @@
   {
    "rva_fn": "sub_5BC394",
    "ours": "logic::shoot_activity::ANIM_RETURN",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:135",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:181",
    "role": "`push 1` at `0x5BC394` -- the walk back onto the firing cell (row `Walk`). ⚠️ Its returned end",
    "verified": "test",
    "wired": true,
@@ -21203,7 +21721,7 @@
   {
    "rva_fn": "sub_5BC40D",
    "ours": "logic::shoot_activity::ANIM_FIRE",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:131",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:177",
    "role": "`push 0xd` at `0x5BC40D` -- **the shot itself**, one pass per bullet, the row `Shoot Recoil`.",
    "verified": "test",
    "wired": true,
@@ -21214,7 +21732,7 @@
   {
    "rva_fn": "sub_5BC41A",
    "ours": "logic::shoot_activity::RETURN_TOLERANCE",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:145",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:191",
    "role": "How close to the remembered firing cell counts as \"back where I shot from\".",
    "verified": "test",
    "wired": true,
@@ -21225,7 +21743,7 @@
   {
    "rva_fn": "sub_5BC44F",
    "ours": "logic::shoot_activity::ANIM_SETTLE",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:137",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:183",
    "role": "`push 2` at `0x5BC44F` -- the pose the shot ends on (row `Stay`).",
    "verified": "test",
    "wired": true,
@@ -21247,7 +21765,7 @@
   {
    "rva_fn": "sub_5BC45A",
    "ours": "logic::shoot_activity::ShootActivity::set_deadline",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:351",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:479",
    "role": "`fstp dword ptr [esi+0x58]` at `0x5BC45A`: the animation just requested ends at `clock`.",
    "verified": "test",
    "wired": true,
@@ -21291,7 +21809,7 @@
   {
    "rva_fn": "sub_5BC488",
    "ours": "logic::shoot_activity::ShootState",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:153",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:257",
    "role": "The state field, `activity+0x84` -- the values `0x5BC488`'s byte table selects on.",
    "verified": "test",
    "wired": true,
@@ -21313,7 +21831,7 @@
   {
    "rva_fn": "sub_5BC640",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -21632,6 +22150,17 @@
   },
   {
    "rva_fn": "sub_5BDF90",
+   "ours": "level::scene::GameScene::fire_one_bullet_at_point",
+   "at": "crates/kdgame/src/level/scene.rs:5415",
+   "role": "P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BDF90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDF90",
    "ours": "logic::attack::hit_probability",
    "at": "crates/kdgame/src/logic/attack.rs:102",
    "role": "`sub_52E700`: the integer percentage the accuracy formula returns, turned into the probability",
@@ -21688,7 +22217,7 @@
   {
    "rva_fn": "sub_5BE550",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -21721,7 +22250,7 @@
   {
    "rva_fn": "sub_5BE6C0",
    "ours": "level::scene::GameScene::throw_between",
-   "at": "crates/kdgame/src/level/scene.rs:5535",
+   "at": "crates/kdgame/src/level/scene.rs:5769",
    "role": "M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the",
    "verified": "none",
    "wired": true,
@@ -21837,6 +22366,17 @@
    "wired": true,
    "cited_as": "sub_5C0440",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C0B00",
+   "ours": "logic::shoot_activity::MASK_SHOOT_POINT",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:210",
+   "role": "`sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C0B00",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -21974,7 +22514,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::ai_bot::BotNode::tick",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:593",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:599",
    "role": "One frame -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.",
    "verified": "test",
    "wired": true,
@@ -22680,8 +23220,19 @@
   },
   {
    "rva_fn": "sub_68210C",
+   "ours": "level::scene::GameScene::bot_repair_shot",
+   "at": "crates/kdgame/src/level/scene.rs:10008",
+   "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x68210c",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_68210C",
    "ours": "logic::ai_bot::BotNode::tick_repair",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:539",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:545",
    "role": "The repair half of `case 1` -- `sub_59B200`, and the one place any of the six classes fires.",
    "verified": "none",
    "wired": true,
@@ -23441,7 +23992,7 @@
   {
    "rva_fn": "sub_695574",
    "ours": "logic::ai_bot::EVENT_OUT_OF_POINTS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:102",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:104",
    "role": "The event code all three subscribe to with `sub_5AD6D0(observer, 7)`: **out of move points**.",
    "verified": "test",
    "wired": true,
@@ -23452,7 +24003,7 @@
   {
    "rva_fn": "sub_695600",
    "ours": "logic::ai_bot::BOT_ATTACK_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:79",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:81",
    "role": "How many turns of \"attack\" a bot spends before it gives up and rests.",
    "verified": "test",
    "wired": true,
@@ -23463,7 +24014,7 @@
   {
    "rva_fn": "sub_695664",
    "ours": "logic::ai_bot::EVENT_OUT_OF_POINTS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:102",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:104",
    "role": "The event code all three subscribe to with `sub_5AD6D0(observer, 7)`: **out of move points**.",
    "verified": "test",
    "wired": true,
@@ -23474,7 +24025,7 @@
   {
    "rva_fn": "sub_6956B0",
    "ours": "logic::ai_bot::approach_cell",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:221",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:223",
    "role": "`sub_55CC20(target)` plus `sub_55CAA0(target)` -- the cell to walk to in order to reach",
    "verified": "test",
    "wired": true,
@@ -23485,7 +24036,7 @@
   {
    "rva_fn": "sub_6956E4",
    "ours": "logic::ai_bot::BOT_REST_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:87",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:89",
    "role": "How many turns of rest, for the two classes that have a rest state.",
    "verified": "test",
    "wired": true,
@@ -23496,7 +24047,7 @@
   {
    "rva_fn": "sub_69570C",
    "ours": "logic::ai_bot::BOT_REST_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:87",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:89",
    "role": "How many turns of rest, for the two classes that have a rest state.",
    "verified": "test",
    "wired": true,
@@ -23507,7 +24058,7 @@
   {
    "rva_fn": "sub_6959E8",
    "ours": "logic::ai_bot::EVENT_OUT_OF_POINTS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:102",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:104",
    "role": "The event code all three subscribe to with `sub_5AD6D0(observer, 7)`: **out of move points**.",
    "verified": "test",
    "wired": true,
@@ -23518,7 +24069,7 @@
   {
    "rva_fn": "sub_695A68",
    "ours": "logic::ai_bot::BOT_ATTACK_TURNS",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:79",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:81",
    "role": "How many turns of \"attack\" a bot spends before it gives up and rests.",
    "verified": "test",
    "wired": true,
@@ -23527,10 +24078,32 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_695AC4",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x695AC4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_695AE8",
+   "ours": "logic::shoot_activity",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:1",
+   "role": "M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x695AE8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_695B10",
-   "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:9771",
-   "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
+   "ours": "logic::ai_bot::shoot_above_self",
+   "at": "crates/kdgame/src/logic/ai_bot.rs:232",
+   "role": "`sub_5B71F0(myId, &(my position + (1, 1, 1)), &activity, &error)` -- the repair bot's shot.",
    "verified": "test",
    "wired": true,
    "cited_as": "0x695B10",
@@ -23538,20 +24111,9 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_695B10",
-   "ours": "logic::ai_bot",
-   "at": "crates/kdgame/src/logic/ai_bot.rs:1",
-   "role": "M12 (P1-14): the three BOT nodes of the civilian factory -- `a_bot`, `t_bot`, `r_bot`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "0x695B10",
-   "kind": "module",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_695B94",
    "ours": "level::scene::GameScene::ai_target_for",
-   "at": "crates/kdgame/src/level/scene.rs:6033",
+   "at": "crates/kdgame/src/level/scene.rs:6267",
    "role": "M7.2: the enemy this body would shoot at -- the NEAREST hostile body it can currently see.",
    "verified": "none",
    "wired": true,
@@ -23716,7 +24278,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9929",
+   "at": "crates/kdgame/src/level/scene.rs:10176",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -23795,7 +24357,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:9921",
+   "at": "crates/kdgame/src/level/scene.rs:10168",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -23806,7 +24368,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:9834",
+   "at": "crates/kdgame/src/level/scene.rs:10081",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -23905,7 +24467,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "level::scene::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene.rs:5006",
+   "at": "crates/kdgame/src/level/scene.rs:5153",
    "role": "M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.",
    "verified": "none",
    "wired": true,
@@ -23938,7 +24500,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/shoot_activity.rs:471",
+   "at": "crates/kdgame/src/logic/shoot_activity.rs:599",
    "role": "`sub_5BBE30`, slot 1 of vtable `0x697ED4`: the visitor's machine, then the bullet pump, then",
    "verified": "test",
    "wired": true,

@@ -56,7 +56,7 @@ use crate::logic::path::PassField;
 use crate::logic::people::{PeopleTables, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
-use crate::logic::shoot_activity::{self, ShootOrder};
+use crate::logic::shoot_activity::{self, ShootOrder, ShootTarget};
 use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
@@ -4980,6 +4980,153 @@ impl GameScene {
         true
     }
 
+    /// P1-18: one body fires at a POINT -- **`sub_5B71F0`**, the engine's other shot factory.
+    ///
+    /// Same factory (`sub_5AE2E0`), same activity, same manager, same burst; the mask is
+    /// [`shoot_activity::MASK_SHOOT_POINT`] and the target descriptor is built from **the shooter's
+    /// own entity id**, which is the whole of the difference and is proved on the bytes in
+    /// [`crate::logic::shoot_activity`]'s module doc. So this is [`Self::fire_between`] with the
+    /// target half deleted rather than replaced: nothing is aimed at, nothing is damaged, and the
+    /// point survives only as the argument of the two gates the original runs it through.
+    ///
+    /// The gates, in the original's own order:
+    ///
+    /// * `sub_4714D0` -- "no weapon or ammo". Both halves: a weapon at all, and rounds in it.
+    /// * `sub_5283B0` -- can this body reach the point? **Not reproduced**: the engine asks a
+    ///   `PassFieldCalcer` this port has no equivalent of. It is the permissive direction and the
+    ///   one caller aims 1.7 units from its own feet, so the branch could not fire anyway.
+    /// * `sub_5B5D60(shooter, nullptr, point)` -- "not safe shoot", the line of fire, reproduced
+    ///   with [`shot::line_of_fire`] against every other body.
+    /// * the mode's price and the budget, `attack::resolve_pull`'s own steps 1 and 2, run by hand
+    ///   because there is no [`attack::Target`] to build and therefore no pull to resolve.
+    ///
+    /// Wired from [`Self::bot_repair_shot`], which is
+    /// [`crate::logic::ai_bot::BotWorld::shoot_above_self`] -- the ONE caller `sub_5B71F0` has in
+    /// the whole engine.
+    fn shoot_at_point(&mut self, shooter_index: usize, aim: [f32; 3]) -> bool {
+        if self.is_dead(shooter_index) {
+            eprintln!(
+                "kdr level {}: body {shooter_index} is dead and cannot fire",
+                self.level_name
+            );
+            return false;
+        }
+        // `CameramanImp` slot 7, asked before any field borrow -- as in `Self::fire_between`.
+        let camera_follows = self.shows_move_of(shooter_index);
+        let Some(shooter_body) = self.population_placements.get(shooter_index) else {
+            // `"bad entity"` (`0x697B94`).
+            return false;
+        };
+        // `sub_5B23E0` + `sub_4714D0`: `"no weapon or ammo"` (`0x697BB8`). A repair bot is a
+        // `tech.txt` vehicle, so this resolves through `tech_weapon` -- `repair_bot`'s row carries
+        // `weapons/hcyber` and `24,energy`, which is why the branch is reachable in shipped data at
+        // all.
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+            eprintln!(
+                "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
+                self.level_name
+            );
+            return false;
+        };
+        let (weapon_slot, loaded) =
+            match carried::armed_slot(&shooter_body.inventory, &self.item_tables) {
+                Some((slot, rounds)) => (Some(slot), rounds),
+                None => (None, None),
+            };
+        if !shot::has_rounds(loaded) {
+            eprintln!(
+                "kdr level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
+                self.level_name
+            );
+            return false;
+        }
+        let fire_mode = shooter_body.fire_mode;
+        // `sub_537FF0(weapon, mode)` -- `mgr+68`, one pass of state 13 per round.
+        let rounds_spent = shot::rounds_per_pull(weapon, fire_mode, loaded);
+        let hit_effect =
+            crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
+                .to_owned();
+        let shot_sound = match fire_mode {
+            accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
+            accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
+        };
+        let home = [shooter_body.position[0], shooter_body.position[1]];
+        let mp_at_pull = shooter_body.current_mp.unwrap_or(0);
+        let muzzle = Vec3::new(
+            shooter_body.position[0],
+            shooter_body.position[1],
+            vision::eye_height(
+                shooter_body.position[2],
+                shooter_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        // `attack::resolve_pull` steps 1 and 2, by hand: `shot::mp_cost` prices the MODE.
+        let Some(needed) = shot::mp_cost(weapon, fire_mode) else {
+            eprintln!(
+                "kdr level {}: body {shooter_index} cannot fire in {fire_mode:?}",
+                self.level_name
+            );
+            return false;
+        };
+        if needed > mp_at_pull {
+            eprintln!(
+                "kdr level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
+                self.level_name
+            );
+            return false;
+        }
+        // `sub_5B5D60(shooter, nullptr, point)` -- "not safe shoot" (`0x697BB8`). The shooter is the
+        // only body excluded, because unlike `Self::fire_between` there is no target to exclude as
+        // well: any body on the line really would be shot at.
+        let bystanders: Vec<BodyCandidate> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != shooter_index)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect();
+        let lof = shot::line_of_fire(
+            muzzle,
+            Vec3::new(aim[0], aim[1], aim[2]),
+            Some(&self.world_trace),
+            &bystanders,
+        );
+        if !matches!(lof, shot::LineOfFire::Clear { .. }) {
+            eprintln!(
+                "kdr level {}: shot {shooter_index} -> point blocked: {lof:?} (not safe shoot)",
+                self.level_name
+            );
+            return false;
+        }
+        if let Some(body) = self.population_placements.get_mut(shooter_index) {
+            body.current_mp = body.current_mp.map(|mp| mp - needed);
+        }
+        eprintln!(
+            "kdr level {}: SHOOT {shooter_index} -> point [{:.1}, {:.1}, {:.1}]: {rounds_spent} \
+             round(s) of {fire_mode:?}, {needed} MP (camera={})",
+            self.level_name,
+            aim[0],
+            aim[1],
+            aim[2],
+            if camera_follows { "follows" } else { "hidden" },
+        );
+        self.active_shot = Some(ActiveShot {
+            activity: shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
+            weapon_slot,
+            fire_mode,
+            mp_at_pull,
+            home,
+            hit_effect,
+            shot_sound,
+            camera_follows,
+        });
+        self.invalidate_move_range();
+        true
+    }
+
     /// M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.
     ///
     /// The machine itself is [`crate::logic::shoot_activity::ShootActivity`]; this is the half that
@@ -5012,8 +5159,19 @@ impl GameScene {
             return;
         };
         // `sub_547630` / `sub_546BE0`, answered off this port's own bodies.
-        let heading_to_target = self.facing_from_body_to(shooter, target);
-        let turned_onto_target = self.is_aimed_at(shooter, target);
+        //
+        // ⚠️ A POINT shot answers them without asking. `sub_5B71F0` builds its descriptor from the
+        // SHOOTER's own entity id (`0x5b72f0 push esi`), so state `5` computes `atan2` of a body
+        // minus itself -- the degenerate case `facing_from_body_to` already reports as `None` and
+        // `is_turned_onto` already treats as "aimed". Feeding the POINT in here instead would make
+        // the bot swing round to face its own feet, which is a turn the engine never orders.
+        let (heading_to_target, turned_onto_target) = match target {
+            ShootTarget::Body(index) => (
+                self.facing_from_body_to(shooter, index),
+                self.is_aimed_at(shooter, index),
+            ),
+            ShootTarget::Point(_) => (None, true),
+        };
         let home = self
             .active_shot
             .as_ref()
@@ -5082,7 +5240,7 @@ impl GameScene {
             return;
         }
         eprintln!(
-            "kdr level {}: SHOT DONE {shooter} -> {target} (camera={}, {} fired)",
+            "kdr level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
             self.level_name,
             if shot.camera_follows {
                 "follows"
@@ -5117,7 +5275,14 @@ impl GameScene {
     /// effects are off -- so the bullet lands on the frame after it is fired.
     fn fire_one_bullet(&mut self, shot: &mut ActiveShot, clock: f32) {
         let shooter_index = shot.activity.shooter;
-        let target_index = shot.activity.target;
+        let target_index = match shot.activity.target {
+            ShootTarget::Body(index) => index,
+            // `sub_5B71F0`'s record names no target entity -- see [`Self::fire_one_bullet_at_point`].
+            ShootTarget::Point(point) => {
+                self.fire_one_bullet_at_point(shot, clock, point);
+                return;
+            }
+        };
         let Some(inv) = self.unit_inv else {
             return;
         };
@@ -5223,8 +5388,62 @@ impl GameScene {
         }
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
-            target: target_index,
+            target: Some(target_index),
             outcome: bullet,
+        });
+    }
+
+    /// P1-18: `sub_5BA800` for a POINT shot -- the same call, on a record that names no target.
+    ///
+    /// `sub_5BA800` does not branch on the descriptor at all: it decrements `mgr+68`, copies the aim
+    /// structure (`sub_5B9AA0`), hands it to `sub_5BA230` (which traces, fills the 92-byte record
+    /// and pushes it onto the in-flight list) and then runs `ShootManagerDetails::AmmoDec` unless
+    /// `mgr+104` is set -- and `0x10085` does not carry `0x40000`, so **a point shot spends its
+    /// rounds like any other**. All of that is reproduced here.
+    ///
+    /// What is NOT reproduced is the outcome. `sub_5BA230` writes a code into `rec+80` and
+    /// `sub_5BA080` switches on it across six arms, each calling a slot of the singleton
+    /// `sub_5228E0()` **with the target entity**; there is no target entity here, and which of the
+    /// six codes a trace that ends inside the shooter's own cell produces is UNRESOLVED. So this
+    /// port puts a bullet in the air with an outcome that hits nothing and, at arrival, applies
+    /// nothing. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⚠️ **No draw is taken from the generator either.** The original rolls (`sub_5BDF90` is inside
+    /// the trace), so a port that consumed a draw here and one that does not are both wrong; not
+    /// drawing is the one of the two that cannot silently shift every LATER shot's roll by a
+    /// fabricated amount.
+    fn fire_one_bullet_at_point(&mut self, shot: &mut ActiveShot, clock: f32, point: [f32; 3]) {
+        let shooter_index = shot.activity.shooter;
+        let Some(muzzle) = self.body_aim_point(shooter_index) else {
+            return;
+        };
+        // `sub_5BA440` -- the `EffectPlayer` slot 2 call `sub_5BA230` makes on the first pass. It is
+        // upstream of the outcome, so it plays for a point shot exactly as it does for any other,
+        // and it is the thing that makes a repair bot AUDIBLE.
+        if !shot.shot_sound.is_empty() {
+            let variant = sound::variant_path(&shot.shot_sound);
+            self.sound.emit_at(sound::GROUP_ONETIME, &variant, muzzle);
+        }
+        if let Some(slot) = shot.weapon_slot {
+            if let Some(body) = self.population_placements.get_mut(shooter_index) {
+                carried::spend_rounds(&mut body.inventory, slot, 1);
+            }
+        }
+        eprintln!(
+            "kdr level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
+             entity: sub_5B71F0's descriptor names the shooter)",
+            self.level_name, point[0], point[1], point[2],
+        );
+        shot.activity.push_bullet(shoot_activity::PendingHit {
+            arrive_at: clock,
+            target: None,
+            outcome: attack::BulletResolved {
+                roll: None,
+                hit: false,
+                zone: None,
+                damage: None,
+                reaction: None,
+            },
         });
     }
 
@@ -5243,7 +5462,12 @@ impl GameScene {
         hit: shoot_activity::PendingHit,
         effect: &str,
     ) {
-        let target_index = hit.target;
+        // P1-18: a record with no target entity -- `sub_5B71F0`'s. `sub_5BA6B0` still walks it off
+        // the list on the frame the clock passes its arrival, which is all that happens here: every
+        // arm of `sub_5BA080`'s switch takes the target as its first argument.
+        let Some(target_index) = hit.target else {
+            return;
+        };
         let Some(inv) = self.unit_inv else {
             return;
         };
@@ -5437,6 +5661,16 @@ impl GameScene {
     /// M7.8 test/capture hook: fires exactly the way the key does.
     pub fn debug_fire_at_cursor(&mut self) -> bool {
         self.fire_at_cursor()
+    }
+
+    /// P1-18 test/capture seam: what the pull running right now is aimed at.
+    ///
+    /// Exists because "a shot happened" and "a shot at a POINT happened" are two different claims,
+    /// and only the second one is what `sub_5B71F0` adds. A turn-long test cannot tell them apart
+    /// from outside without this.
+    #[must_use]
+    pub fn debug_shot_target(&self) -> Option<ShootTarget> {
+        self.active_shot.as_ref().map(|shot| shot.activity.target)
     }
 
     /// M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --
@@ -9761,15 +9995,28 @@ impl AiWorld for GameScene {
 
     /// `sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's "repair".
     ///
-    /// ⚠️ **Always `false`, and that is a missing subsystem rather than a reading.** The engine
-    /// queues a `ShootActivity` at a POINT; every shot path in this port
-    /// ([`Self::fire_between`]) needs a target BODY, because the whole damage chain is written
-    /// against one. So the node takes the engine's own "выстрел не пошел" branch (`0x695B10`) --
-    /// a branch that exists in the original, so the state machine stays on rails and a repair bot
-    /// still spends the right number of turns standing over its work. Recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`.
-    fn bot_repair_shot(&mut self, _body: usize) -> bool {
-        false
+    /// **P1-18: this fires now.** It used to answer `false` unconditionally, on the reading that a
+    /// shot needs a target body; reading `sub_5B71F0` on the bytes showed the opposite -- it has no
+    /// target at all, because the descriptor it builds names the SHOOTER
+    /// (`0x5b72f0 push esi`, and `esi` is `[ebp+8]`). [`Self::shoot_at_point`] is that factory, and
+    /// what a repair bot does is stand over its work firing its own `hcyber` into its feet for
+    /// three turns.
+    ///
+    /// The point is `sub_59B200`'s: the bot's own world position plus `1.0f` on each of the three
+    /// axes. **The constant is bytes, not the decompiler** -- `0x59b328 movss xmm0, [0x68210c]` and
+    /// the four bytes there are `00 00 80 3f`.
+    fn bot_repair_shot(&mut self, body: usize) -> bool {
+        let Some(position) = self
+            .population_placements
+            .get(body)
+            .map(|placement| placement.position)
+        else {
+            return false;
+        };
+        self.shoot_at_point(
+            body,
+            [position[0] + 1.0, position[1] + 1.0, position[2] + 1.0],
+        )
     }
 
     /// `sub_598390`'s home cell: where the trading bot was placed.
@@ -14140,6 +14387,179 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ...and the level the ALARMIST half is checked on: `cityhall` carries three `alarm` rows and
     /// `china_town` none.
     const ALARMIST_LEVEL: &str = "cityhall";
+
+    /// P1-18: the levels whose shipped `Spawn/*.txt` carries an `r_bot` row -- measured with
+    /// `grep -l r_bot`, which answers exactly these seven (`ai.txt` being the behaviour table
+    /// itself, not a level). More than one because the first that LOADS is the one that matters and
+    /// naming a single map would make this test hostage to that map's own loader debts.
+    const REPAIR_BOT_LEVELS: &[&str] =
+        &["factory", "service", "science", "radar", "sewer", "reactor"];
+
+    /// ⭐ **P1-18: the repair bot fires.** The acceptance criterion of this task, on shipped data.
+    ///
+    /// Until this commit `bot_repair_shot` answered `false` for every body in the game, on the
+    /// reading that a shot needs a target and `sub_5B71F0` has none this port could supply. The
+    /// bytes say the opposite: `sub_5B71F0` builds its target descriptor from the SHOOTER's own
+    /// entity id (`0x5b72f0 push esi`, `esi = [ebp+8]`), so the pull genuinely has no target and the
+    /// missing piece was a TYPE ([`ShootTarget`]), not a subsystem.
+    ///
+    /// Three things are pinned, and each one would have been green on its own before:
+    ///
+    /// 1. the seam the node actually calls returns `true` and leaves a pull running;
+    /// 2. that pull asks for the same clips a real shot does -- `Shoot`, then `ShootRecoil` per
+    ///    round -- which is the only thing a player can SEE of it;
+    /// 3. **nobody's health moves.** A point shot that quietly went through the body pipeline would
+    ///    pass (1) and (2) and be a fabrication; this is the assertion that says it did not.
+    #[test]
+    fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
+        let mut found = None;
+        for name in REPAIR_BOT_LEVELS {
+            let Some(scene) = real_level(name) else {
+                // No game directory at all -- the same silent skip every other real-data test takes.
+                return;
+            };
+            if let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+                matches!(
+                    scene.population_placements[body].behaviour,
+                    ai_table::Behaviour::RepairBot
+                )
+            }) {
+                found = Some((scene, body, *name));
+                break;
+            }
+        }
+        let (mut scene, body, level) = found.expect(
+            "one of the shipped r_bot levels must place a repair bot, or this test measures nothing",
+        );
+        // `tech.txt`'s `repair_bot` row carries `weapons/hcyber` and `24,energy`, so `sub_4714D0`
+        // has something to answer with. A row that did not would be a DATA answer, and saying so
+        // beats a green test that proves nothing.
+        assert!(
+            GameScene::body_weapon(&scene.population_placements[body], &scene.item_tables)
+                .is_some(),
+            "{level}: the repair bot's own tech row must carry a weapon"
+        );
+        let before: Vec<Option<i32>> = scene
+            .population_placements
+            .iter()
+            .map(|placement| placement.health.map(|health| health.current))
+            .collect();
+        scene.population_placements[body].current_mp = Some(500);
+
+        assert!(
+            AiWorld::bot_repair_shot(&mut scene, body),
+            "{level}: body {body} is an r_bot with a weapon -- `sub_5B71F0` must take the shot"
+        );
+        assert!(
+            scene.debug_shot_playing(),
+            "a point shot is an activity like any other and must outlive its factory"
+        );
+        let played = scene.debug_finish_shot();
+        assert!(!scene.debug_shot_playing(), "...and must finish");
+
+        assert!(
+            played.iter().all(|&(index, _)| index == body),
+            "the repair bot animates itself and nobody else: {played:?}"
+        );
+        let actions: Vec<Action> = played.iter().map(|&(_, action)| action).collect();
+        assert_eq!(
+            actions.first(),
+            Some(&Action::Shoot),
+            "anim code 12 first, exactly as at a body: {actions:?}"
+        );
+        assert!(
+            actions.contains(&Action::ShootRecoil),
+            "anim code 13 -- the shot itself, once per round: {actions:?}"
+        );
+
+        let after: Vec<Option<i32>> = scene
+            .population_placements
+            .iter()
+            .map(|placement| placement.health.map(|health| health.current))
+            .collect();
+        assert_eq!(
+            before, after,
+            "{level}: a point shot has no target entity and must take nobody's health"
+        );
+
+        // ...and the body really does reach the AI as the class whose node makes that call. Without
+        // this the test would prove a seam nothing routes to.
+        assert_eq!(
+            AiWorld::sense(&scene, body).civilian,
+            Some(ai_turn::CivilianBehaviour::Bot {
+                kind: ai_bot::BotKind::Repair
+            }),
+            "{level}: body {body} must reach `BotNode` as an r_bot"
+        );
+    }
+
+    /// ⭐ **P1-18, the wiring half: a repair bot fires ON ITS OWN, inside a real turn.**
+    ///
+    /// The test above drives the seam by hand. This one never mentions it: it plays whole civilian
+    /// turns of the shipped `factory` through `ai_turn::AiSide` and `GameScene::tick`, exactly the
+    /// two calls the running game makes, and watches for a pull whose target is a POINT.
+    ///
+    /// Two turns, because the machine needs them: an `r_bot` in `thinkSearching` draws a cell and
+    /// enters `thinkAttack` in the SAME tick (`sub_59B880` writes `*(this + 1) = 1` in the "дошел до
+    /// заданной точки" branch) but ends its turn there, so the first shot can only fall on the turn
+    /// after. That is the engine's own shape, not a delay this port added.
+    #[test]
+    fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
+        let Some(mut scene) = real_level("factory") else {
+            return;
+        };
+        let bots: Vec<usize> = (0..scene.population_placements.len())
+            .filter(|&body| {
+                matches!(
+                    scene.population_placements[body].behaviour,
+                    ai_table::Behaviour::RepairBot
+                )
+            })
+            .collect();
+        assert!(
+            !bots.is_empty(),
+            "`factory` must carry r_bot rows, or this test measures nothing"
+        );
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let frame = std::time::Duration::from_millis(16);
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"),
+        );
+        let mut point_shots = 0_u32;
+        for _ in 0..2 {
+            for &body in &bots {
+                scene.population_placements[body].current_mp = Some(500);
+            }
+            side.begin_turn();
+            let mut frames = 0;
+            loop {
+                // `sub_5C3800` -- the same forced gate `a_real_civilian_turn_on_china_town_...`
+                // opens, and for the same reason.
+                scene.combat_mode = true;
+                let ticked = AiWorld::in_combat(&scene)
+                    .then(|| side.tick(&mut scene))
+                    .expect("the gate was just forced open");
+                if matches!(scene.debug_shot_target(), Some(ShootTarget::Point(_))) {
+                    point_shots += 1;
+                }
+                scene.tick(frame, &mut ctx);
+                frames += 1;
+                if ticked.done {
+                    break;
+                }
+                assert!(frames < 24000, "the side never played out");
+            }
+        }
+        assert!(
+            point_shots > 0,
+            "no r_bot of `factory` fired in two whole turns -- `sub_5B71F0` is not wired"
+        );
+    }
 
     /// A shipped `a_bot`/`t_bot`/`r_bot`/`bus`/`alarmist` row must reach the AI as ITS OWN class.
     ///

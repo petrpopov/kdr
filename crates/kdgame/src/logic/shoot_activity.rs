@@ -63,6 +63,52 @@
 //! record whose arrival time the clock has passed. **The outcome is fixed when the trigger is
 //! pulled; only its application is delayed.** [`ShootManager::pump`] is that walk.
 //!
+//! # The shot at a POINT -- `sub_5B71F0`, and what it turns out to be
+//!
+//! P1-18. The engine has one shot factory (`sub_5AE2E0`) and four callers; what tells them apart is
+//! the TARGET DESCRIPTOR and the mask, not any code of their own. `sub_5B7360` and `sub_5B71F0` are
+//! the same 400 bytes twice over -- the same refusals (`"bad entity"`, `"bad vehicle"`,
+//! `"no weapon or ammo"`, `"not safe shoot"`), the same `sub_52E700` accuracy, the same tail.
+//! **Their whole difference is one `push`:**
+//!
+//! ```text
+//! 0x5b748d  53          push ebx     ; sub_5B7360: EBX = [ebp+0xC], the TARGET's entity id
+//! 0x5b748e  call 0x5ad550
+//! 0x5b7499  push 0x17087
+//!
+//! 0x5b72f0  56          push esi     ; sub_5B71F0: ESI = [ebp+8],  the SHOOTER's OWN entity id
+//! 0x5b72f1  call 0x5ad550
+//! 0x5b72fc  push 0x10085
+//! ```
+//!
+//! ⚠️ **So "shoot at a point" does not aim at the point.** `esi` is loaded once, at
+//! `0x5B7217 mov esi, [ebp + 8]`, and is the very value the function resolves the shooter from
+//! (`sub_515C40`) and checks the line of fire for (`sub_5B5D60`). The float triple the caller hands
+//! in (`[ebp+0xC]`) reaches exactly two calls -- `sub_5283B0` (can the shooter reach it?) and
+//! `sub_5B5D60(shooter, nullptr, point)` (is the line of fire safe?) -- and is stored nowhere. The
+//! descriptor `sub_5AD550` builds names the shooter, kind `3`, and that is the descriptor the whole
+//! `ShootManager` is built on.
+//!
+//! Two independent confirmations that this is a reading and not a mis-trace of a register:
+//!
+//! * the mask. `0x10085` lacks bits `0x2000` and `0x4000`, the two that make `sub_5AE2E0` build the
+//!   target-side objects out of the descriptor (`sub_5B9460`, `sub_5BAE00`). A shot at an entity
+//!   (`0x17087`) and the player's own (`0x1F083`) both set them. There is no target side here to
+//!   build.
+//! * the only caller. `sub_59B200` is `RepairBotNode::thinkAttack` -- named by its own log lines,
+//!   `"|RBOT|thinkAttack:  будем стрелять"` at `0x695AC4` and `"|RBOT|thinkAttack:  выстрел
+//!   пошел!!!"` at `0x695AE8` -- and the point it passes is its OWN position plus `(1, 1, 1)`.
+//!
+//! ⇒ **the repair bot does not repair anything, and does not shoot at anything either.** It runs a
+//! whole trigger pull whose target descriptor is itself: it turns onto a degenerate heading (so, not
+//! at all), raises the weapon, plays `Shoot Recoil` once per round of the burst, spends the rounds,
+//! and puts records in the air that name no target entity. What a player sees is a robot standing
+//! over a machine firing its `hcyber` into its own feet -- which is exactly what "repairing" looks
+//! like in this game, and it is why nothing in the port's damage chain was ever going to produce it.
+//!
+//! [`ShootTarget`] is that difference, and it is the only thing about a point shot this module
+//! treats differently: the machine, the animations, the deadlines and the counter are shared.
+//!
 //! # What this module is NOT
 //!
 //! It computes no damage and no accuracy -- [`super::attack::resolve_pull`] still owns all of that,
@@ -144,6 +190,64 @@ pub const ANIM_SETTLE: u32 = 2;
 /// distance against the square of this, so it is a radius in world units and the height is ignored.
 pub const RETURN_TOLERANCE: f32 = 0.2;
 
+/// `sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.
+///
+/// PROVED BY DISASSEMBLER: `0x5b7499  6887700100  push 0x17087`, the third argument of
+/// `sub_5AE2E0`, pushed right after the descriptor `sub_5AD550` built from `ebx` -- the TARGET's
+/// entity id.
+pub const MASK_SHOOT_ENTITY: u32 = 0x1_7087;
+
+/// `sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.
+///
+/// PROVED BY DISASSEMBLER: `0x5b72fc  6885000100  push 0x10085`.
+///
+/// It differs from [`MASK_SHOOT_ENTITY`] in exactly four bits, and two of them are the load-bearing
+/// ones: `0x2000` builds `sub_5B9460(descriptor, 0)` into `mgr+80` and `0x4000` builds
+/// `sub_5BAE00(descriptor)` into `mgr+88` -- both read the descriptor as a TARGET, and a point shot
+/// sets neither. The other two are minor: `0x1000` picks the manager's flag word `59` over `25`,
+/// and `0x2` adds a `sub_5C0B00` decorator (`UpdateVisMapDrv`, named by its own constructor) that a
+/// point shot does without.
+pub const MASK_SHOOT_POINT: u32 = 0x1_0085;
+
+/// What a pull is aimed at -- `sub_5AE2E0`'s fourth argument, the target descriptor.
+///
+/// The two variants are the two `push`es quoted in the module doc, and nothing else in the engine
+/// distinguishes a shot at a body from a shot at a point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShootTarget {
+    /// `sub_5B7360` + [`MASK_SHOOT_ENTITY`]: `sub_5AD550(descriptor, targetEntityId)`. A placement
+    /// index in this port.
+    Body(usize),
+    /// `sub_5B71F0` + [`MASK_SHOOT_POINT`]: `sub_5AD550(descriptor, MY OWN entityId)`.
+    ///
+    /// The point carried here is the one the two gates were run against (`sub_5283B0`,
+    /// `sub_5B5D60`) and is kept for the log and for the muzzle line only. **It is not an aim
+    /// point**: the descriptor names the shooter, so state `5` turns onto itself (a degenerate
+    /// `atan2`, i.e. no turn at all) and the bullets name no target entity.
+    Point([f32; 3]),
+}
+
+impl ShootTarget {
+    /// The body this pull can damage, or `None` for a point shot -- `*(descriptor + 28)` being the
+    /// shooter's own `EntityRef` rather than somebody else's.
+    #[must_use]
+    pub const fn body(self) -> Option<usize> {
+        match self {
+            Self::Body(index) => Some(index),
+            Self::Point(_) => None,
+        }
+    }
+
+    /// Which mask `sub_5AE2E0` was handed for this kind of pull.
+    #[must_use]
+    pub const fn mask(self) -> u32 {
+        match self {
+            Self::Body(_) => MASK_SHOOT_ENTITY,
+            Self::Point(_) => MASK_SHOOT_POINT,
+        }
+    }
+}
+
 /// The state field, `activity+0x84` -- the values `0x5BC488`'s byte table selects on.
 ///
 /// The numbers are the original's own and are kept as the discriminants, because the whole dispatch
@@ -175,7 +279,13 @@ pub struct PendingHit {
     /// the frame it was fired on lands on the NEXT frame, never the same one.
     pub arrive_at: f32,
     /// The body this bullet was resolved against, by the scene's own placement index.
-    pub target: usize,
+    ///
+    /// **`None` for a point shot** (`sub_5B71F0`), and that is the record's own shape rather than a
+    /// port convenience: the descriptor `sub_5AD550` built names the SHOOTER, so `sub_5BA080`'s
+    /// `switch (*(rec + 80))` has no other entity to hand its outcome to. Which of the six codes
+    /// such a record carries is UNRESOLVED -- see `oracle/KNOWN_DIVERGENCES.md` -- so this port
+    /// lands the bullet and applies nothing, rather than inventing an outcome.
+    pub target: Option<usize>,
     /// What the roll already decided -- fixed at the pull, applied here.
     pub outcome: BulletResolved,
 }
@@ -286,9 +396,10 @@ pub enum ShootOrder {
 pub struct ShootActivity {
     /// `+120/124`: the `EntityRef` to the shooter. A placement index here.
     pub shooter: usize,
-    /// The body being shot at. In the original this is inside the target descriptor the factory was
-    /// handed; the port carries the index because its whole damage chain is written against bodies.
-    pub target: usize,
+    /// `sub_5AE2E0`'s fourth argument -- the target descriptor, in the only shape that matters
+    /// here: a body ([`ShootTarget::Body`], `sub_5B7360`) or a point ([`ShootTarget::Point`],
+    /// `sub_5B71F0`).
+    pub target: ShootTarget,
     /// `+132`: the state. The constructor sets `5`.
     state: ShootState,
     /// `+112`: the deadline, in the clock's own absolute seconds. **The constructor sets `0`**, so
@@ -321,6 +432,23 @@ impl ShootActivity {
     /// and it is the ONLY thing that decides how many bullets the burst sends.
     #[must_use]
     pub fn new(shooter: usize, target: usize, rounds: i32) -> Self {
+        Self::at(shooter, ShootTarget::Body(target), rounds)
+    }
+
+    /// `sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: the same activity,
+    /// aimed at a point.
+    ///
+    /// Identical to [`Self::new`] in every field, because the constructor `sub_5BBA80` is the same
+    /// call in both paths and reads the descriptor only for `+96..104` (the "target minus shooter"
+    /// vector, which for this path is the zero vector) and for the camera focus.
+    #[must_use]
+    pub fn new_at_point(shooter: usize, point: [f32; 3], rounds: i32) -> Self {
+        Self::at(shooter, ShootTarget::Point(point), rounds)
+    }
+
+    /// `sub_5BBA80` proper -- the one constructor both paths share.
+    #[must_use]
+    pub fn at(shooter: usize, target: ShootTarget, rounds: i32) -> Self {
         Self {
             shooter,
             target,
@@ -700,7 +828,7 @@ mod tests {
         let mut activity = ShootActivity::new(0, 1, 1);
         activity.push_bullet(PendingHit {
             arrive_at: 1.0,
-            target: 1,
+            target: Some(1),
             outcome: bullet(),
         });
         assert!(activity.has_fired());
@@ -732,7 +860,7 @@ mod tests {
         // A bullet still in the air keeps it alive -- `sub_5BBE30`'s `pump(...) || state != 2`.
         activity.push_bullet(PendingHit {
             arrive_at: 10.0,
-            target: 1,
+            target: Some(1),
             outcome: bullet(),
         });
         activity.set_frame(frame(1.0));
@@ -770,6 +898,83 @@ mod tests {
         let activity = ShootActivity::new(0, 1, 1);
         assert_eq!(activity.kind(), Kind::Shoot);
         assert_eq!(activity.kind().class_name(), "ShootActivity");
+    }
+
+    #[test]
+    fn shoot_the_two_masks_are_the_two_pushed_immediates() {
+        // `0x5b7499 push 0x17087` and `0x5b72fc push 0x10085`.
+        assert_eq!(MASK_SHOOT_ENTITY, 0x1_7087);
+        assert_eq!(MASK_SHOOT_POINT, 0x1_0085);
+        // The bits that make `sub_5AE2E0` build the TARGET-side objects out of the descriptor are
+        // the ones a point shot does not set -- which is the second, independent reason to read
+        // `sub_5B71F0` as having no target at all.
+        assert_eq!(MASK_SHOOT_ENTITY & 0x2000, 0x2000, "sub_5B9460 -> mgr+80");
+        assert_eq!(MASK_SHOOT_ENTITY & 0x4000, 0x4000, "sub_5BAE00 -> mgr+88");
+        assert_eq!(MASK_SHOOT_POINT & 0x6000, 0, "a point shot builds neither");
+        // ...and the two masks differ in FOUR bits and no others: those two, plus `0x1000` (the
+        // manager's flag word `59` instead of `25`) and `0x2` (`sub_5C0B00` -- `UpdateVisMapDrv`,
+        // named by its own constructor). Everything else about the two calls is identical.
+        assert_eq!(
+            MASK_SHOOT_ENTITY ^ MASK_SHOOT_POINT,
+            0x2 | 0x1000 | 0x2000 | 0x4000
+        );
+    }
+
+    #[test]
+    fn shoot_at_a_point_names_no_body_and_carries_the_point_mask() {
+        let activity = ShootActivity::new_at_point(3, [1.0, 2.0, 3.0], 2);
+        assert_eq!(activity.target, ShootTarget::Point([1.0, 2.0, 3.0]));
+        assert_eq!(activity.target.body(), None, "nothing to damage");
+        assert_eq!(activity.target.mask(), MASK_SHOOT_POINT);
+        // The constructor is `sub_5BBA80` either way: state 5, deadline 0, the burst loaded.
+        assert_eq!(activity.state(), ShootState::Aiming);
+        assert_eq!(activity.deadline(), 0.0);
+        assert_eq!(activity.manager.bullets_left, 2);
+
+        let at_body = ShootActivity::new(3, 7, 2);
+        assert_eq!(at_body.target, ShootTarget::Body(7));
+        assert_eq!(at_body.target.body(), Some(7));
+        assert_eq!(at_body.target.mask(), MASK_SHOOT_ENTITY);
+    }
+
+    #[test]
+    fn shoot_at_a_point_runs_the_same_machine_and_spends_the_same_burst() {
+        // The whole point of `ShootTarget`: nothing else about the pull changes. Three rounds, three
+        // passes of state 13, then home and settle -- the same script
+        // `shoot_a_burst_is_one_activity_and_one_pass_of_state_13_per_bullet` runs at a body.
+        let mut activity = ShootActivity::new_at_point(0, [5.0, 5.0, 5.0], 3);
+        // ⚠️ `heading_to_target: None` is the FAITHFUL frame for this path, not a stand-in: the
+        // descriptor names the shooter, so `atan2` of the shooter minus himself has no answer.
+        let mut f = frame(0.0);
+        f.heading_to_target = None;
+        f.turned_onto_target = false;
+        let (_, orders) = tick_with(&mut activity, f);
+        assert!(orders.is_empty(), "turning onto yourself orders no turn");
+        assert_eq!(activity.state(), ShootState::Ready);
+
+        tick_with(&mut activity, f);
+        activity.set_deadline(0.0);
+        for _ in 0..3 {
+            let (_, orders) = tick_with(&mut activity, f);
+            assert!(orders.contains(&ShootOrder::FireOne));
+            activity.set_deadline(0.0);
+        }
+        assert_eq!(activity.manager.bullets_left, 0);
+
+        // A record with no target still holds the activity open and still lands.
+        activity.push_bullet(PendingHit {
+            arrive_at: 0.5,
+            target: None,
+            outcome: bullet(),
+        });
+        assert!(activity.has_fired());
+        let mut late = frame(1.0);
+        late.heading_to_target = None;
+        activity.set_frame(late);
+        activity.tick();
+        let landed = activity.take_arrivals();
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].target, None, "no entity to apply an outcome to");
     }
 
     #[test]
