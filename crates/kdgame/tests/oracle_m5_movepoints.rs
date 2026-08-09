@@ -14,6 +14,7 @@
 //! | `hex_budget.tsv` | `sub_581A90` | перегруз => `0`, иначе целочисленное `MP / цена` |
 //! | `spend_mp.tsv` | `sub_518DF0` | зажим остатка нулём и обе ранние ветки |
 //! | `route_cost.tsv` | `sub_572470` | цена маршрута и ОТРИЦАТЕЛЬНАЯ нехватка вместо цены |
+//! | `turn_cost.tsv` | `sub_527830` + плита `0x5313B8` | цена разворота и множитель порога `π/360` |
 //!
 //! # Три расхождения, которые эти таблицы вскрыли
 //!
@@ -504,4 +505,155 @@ fn the_route_grid_covers_both_sides_of_the_shortfall_switch() {
             .all(|row| row[4].parse::<i32>().expect("цена") >= 0),
         "с выключенным учётом оригинал отдаёт цену, а не нехватку"
     );
+}
+
+// -- sub_527830: цена разворота --------------------------------------------------------
+
+/// Разобрать `turn_cost.tsv`: `turn_angle_for_1mp`, порог, курс, цель, цена.
+///
+/// Таблица передаётся аргументом, а не читается здесь: `tools/portmap_gen.py` считает функцию
+/// сверенной с БАЙТАМИ оригинала по тому, что вызов `gold(` и имя порта стоят в ОДНОМ теле, —
+/// спрятав чтение в помощник, мы бы у самих себя отняли отметку `verified: gold`.
+fn turn_rows(raw: Vec<Vec<String>>) -> Vec<(f32, u32, f32, f32, i32)> {
+    raw.iter()
+        .map(|row| {
+            (
+                row[0].parse::<f32>().expect("turn_angle_for_1mp"),
+                u32::from_str_radix(&row[1], 16).expect("узор порога"),
+                f32_from_hex(&row[2]),
+                f32_from_hex(&row[3]),
+                row[4].parse::<i32>().expect("цена разворота"),
+            )
+        })
+        .collect()
+}
+
+fn with_turn_angle(angle_for_1mp: f32) -> UnitInv {
+    UnitInv {
+        turn_angle_for_1mp: angle_for_1mp,
+        ..unit_inv(0.0, 0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+/// Цена разворота обязана совпасть с оригиналом на каждой точке — и порог, который она делит,
+/// тоже: `threshold_f32` снят ИСПОЛНЕНИЕМ плиты парсера `0x5313B8` (`movss`/`mulss` на
+/// `0x3C0EFA35`), а не пересчётом `π/360` в Python, поэтому эта же строка диффит
+/// [`UnitInv::turn_threshold_radians`].
+///
+/// Точки с нулевым порогом пропускаются — у них оригинал делит на ноль, и это отдельный тест
+/// ниже.
+#[test]
+fn the_turn_price_matches_the_original_bit_for_bit() {
+    let rows = turn_rows(gold("turn_cost.tsv"));
+    assert!(!rows.is_empty(), "таблица цены разворота пуста");
+    for &(angle_for_1mp, threshold_bits, from_angle, to_angle, expected) in &rows {
+        let inv = with_turn_angle(angle_for_1mp);
+        assert_eq!(
+            inv.turn_threshold_radians().to_bits(),
+            threshold_bits,
+            "порог для turn_angle_for_1mp = {angle_for_1mp}: оригинал складывает узор \
+             {threshold_bits:08x}, порт {:08x}",
+            inv.turn_threshold_radians().to_bits()
+        );
+        if threshold_bits == 0 {
+            continue;
+        }
+        let actual = movepoints::turn_cost(from_angle, to_angle, &inv);
+        assert_eq!(
+            i64::from(actual),
+            i64::from(expected),
+            "разворот {from_angle} -> {to_angle} при пороге {} рад: \
+             оригинал даёт {expected}, порт {actual}",
+            inv.turn_threshold_radians()
+        );
+    }
+}
+
+/// Сетка обязана накрывать всё, ради чего в `sub_527830` вообще есть инструкции: `fmod`
+/// (углы за пределом одного оборота), сгиб через π (обе стороны), `ceil` (соседние ULP вокруг
+/// ровно одного шага порога) и нулевую цену.
+///
+/// Без этой проверки таблица могла бы оказаться вырожденной и дифф-тест выше был бы зелен на
+/// порте, у которого нет ни `fmod`, ни сгиба (та же ловушка, что поймала `hit_zone_of_roll`).
+#[test]
+fn the_turn_grid_exercises_fmod_the_fold_and_the_ceiling() {
+    let rows: Vec<_> = turn_rows(gold("turn_cost.tsv"))
+        .into_iter()
+        .filter(|row| row.1 != 0)
+        .collect();
+
+    // 1. `fmod`: строки, где разность курсов больше полного оборота, а цена всё равно мала.
+    let wrapped = rows
+        .iter()
+        .filter(|&&(_, _, from, to, cost)| (from - to).abs() > std::f32::consts::TAU && cost <= 4)
+        .count();
+    assert!(wrapped > 10, "строк за полным оборотом всего {wrapped}");
+
+    // 2. Сгиб через π: при шипнутом пороге цена НИКОГДА не превышает четырёх.
+    let shipped_max = rows
+        .iter()
+        .filter(|&&(angle, ..)| angle == 90.0)
+        .map(|&(_, _, _, _, cost)| cost)
+        .max()
+        .expect("шипнутый порог обязан быть в сетке");
+    assert_eq!(
+        shipped_max, 4,
+        "со сгибом через π разворот на шипнутых данных стоит максимум 4 MP, а не {shipped_max}"
+    );
+
+    // 3. `ceil`: соседние ULP вокруг ровно одного шага порога дают РАЗНУЮ цену.
+    let at_step = |bits: u32| {
+        rows.iter()
+            .find(|&&(angle, _, from, to, _)| angle == 90.0 && from == 0.0 && to.to_bits() == bits)
+            .map(|&(_, _, _, _, cost)| cost)
+            .unwrap_or_else(|| panic!("узора {bits:08x} нет в сетке"))
+    };
+    assert_eq!(
+        at_step(0x3F49_0FDA),
+        1,
+        "на 1 ULP ниже порога -- ещё один шаг"
+    );
+    assert_eq!(at_step(0x3F49_0FDB), 1, "ровно порог -- ровно один шаг");
+    assert_eq!(
+        at_step(0x3F49_0FDC),
+        2,
+        "на 1 ULP выше порога -- уже два шага"
+    );
+
+    // 4. Нулевая цена: развернуться туда, куда уже смотришь, бесплатно.
+    let free = rows.iter().filter(|&&(.., cost)| cost == 0).count();
+    assert!(free > 5, "бесплатных разворотов в сетке всего {free}");
+}
+
+/// ⚠️ РАСХОЖДЕНИЕ, ЗАПИСАННОЕ, А НЕ ЗАМАСКИРОВАННОЕ: `turn_angle_for_1mp = 0`.
+///
+/// У оригинала нет ни одной проверки порога — `divss` делит на ноль, `ceil` пропускает
+/// `inf`/`NaN` как есть, и `cvttss2si` отдаёт «неопределённое целое» `0x80000000`, то есть
+/// [`i32::MIN`], на КАЖДОМ входе. Порт вместо этого возвращает `0` (ранний выход по
+/// `threshold <= 0.0`), и иначе не может: в Rust `as u32` из `f32` насыщает, а не отдаёт
+/// битовый узор x86.
+///
+/// Достижимости у этой точки нет — шипнутый `unit_inv.txt` кладёт `90.0`, — но она
+/// зафиксирована исполнением, чтобы «порт возвращает ноль» не приняли когда-нибудь за
+/// поведение оригинала.
+#[test]
+fn the_zero_threshold_is_the_ports_single_knowing_divergence() {
+    let rows: Vec<_> = turn_rows(gold("turn_cost.tsv"))
+        .into_iter()
+        .filter(|row| row.1 == 0)
+        .collect();
+    assert!(!rows.is_empty(), "вырожденный порог обязан быть в сетке");
+    for &(angle_for_1mp, _, from_angle, to_angle, expected) in &rows {
+        assert_eq!(
+            expected,
+            i32::MIN,
+            "при нулевом пороге оригинал отдаёт 0x80000000 на любом входе"
+        );
+        let inv = with_turn_angle(angle_for_1mp);
+        assert_eq!(
+            movepoints::turn_cost(from_angle, to_angle, &inv),
+            0,
+            "порт при нулевом пороге отдаёт 0 -- это и есть записанное расхождение"
+        );
+    }
 }

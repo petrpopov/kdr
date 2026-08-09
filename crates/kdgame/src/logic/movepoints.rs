@@ -640,21 +640,50 @@ pub fn route_cost(
 /// 0x00527840  call 0x5466c0                 ; the body's CURRENT heading, returned in st0
 /// 0x0052784d  subss xmm0, [ebp + 0xc]       ; cur - target
 /// 0x00527852  andps xmm0, [0x682c10]        ; fabs   (mask ffffff7f x4)
-/// 0x0052785b  call 0x63fd54                 ; fmod(|d|, [0x6849f8] = 6.2831854820251465, double)
+/// 0x00527859  cvtss2sd xmm0, xmm0           ; WIDEN to double for the CRT call
+/// 0x0052786b  call 0x63fd54                 ; fmod(|d|, [0x6849f8] = 6.2831854820251465, double)
+/// 0x00527878  cvtpd2ps xmm1, xmm1           ; narrow back to f32
 /// 0x0052787c  comiss xmm1, [0x684a00]       ; > pi ?          ([0x684a00] = 3.1415927f)
 /// 0x00527885  movss  xmm0, [0x684a04]       ;   d = 2pi - d   ([0x684a04] = 6.2831855f)
 /// 0x00527894  divss  xmm1, [0x703f64]       ; / threshold     ([0x703f64] = 1.5707962f)
-/// 0x005278a7  call [0x6812b8]               ; ceil
+/// 0x0052789f  cvtps2pd xmm0, xmm1           ; WIDEN again
+/// 0x005278a7  call [0x6812b8]               ; ceil, in double
+/// 0x005278b5  cvtpd2ps xmm0, xmm0           ; narrow back to f32
 /// 0x005278bc  cvttss2si eax, xmm0           ; (int)
 /// ```
 ///
 /// All four constants were read as BYTES out of the image, not out of Hex-Rays (which has lied
-/// about float constants in this project twice). `0x703F64` is the built-in default `pi/2`; the
-/// shipped `unit_inv.txt` overwrites it with [`UnitInv::turn_threshold_radians`]'s `pi/4`.
+/// about float constants in this project twice). `0x703F64` holds the built-in default
+/// `0x3FC90FDA` — which is one ULP BELOW `f32` `pi/2` (`0x3FC90FDB`), so "the default is `pi/2`" is
+/// true only to the eye; the shipped `unit_inv.txt` overwrites it anyway, with
+/// [`UnitInv::turn_threshold_radians`]'s `pi/4` (`0x3F490FDB`, and that one IS exact).
 ///
-/// One knowing divergence: this returns `u32` where the original does `cvttss2si` into a signed
-/// `int`. `ceil` of a non-negative value is non-negative, so the two agree on every input this
-/// formula can produce.
+/// **Both CRT calls run in DOUBLE and their results are narrowed back to `f32`, yet the port's
+/// plain `f32` arithmetic agrees on every point of the golden table.** That is not luck: `fmod` is
+/// exact (its result is representable in the format of its operands), and `ceil` of an `f32` is an
+/// integer small enough here to survive the round trip, so widening changes nothing. The
+/// EXECUTION is what says so — this is exactly the sort of claim that reading alone gets wrong.
+///
+/// # PROVED BY EXECUTION (2026-08-09, `oracle/gold/turn_cost.tsv`, 1248 points)
+///
+/// `tools/gen_gold_movepoints.py` runs the bytes of `0x527848..0x5278C0` in the emulator
+/// (`tools/emu_oracle.py`) over 8 headings × 26 targets × 6 values of `turn_angle_for_1mp`, and
+/// `tests/oracle_m5_movepoints.rs` diffs them bit for bit. The threshold column is produced by
+/// EXECUTING the parser's own plate at `0x5313B8` (`mulss` by `0x3C0EFA35` = `f32(pi/360)`), so
+/// [`UnitInv::turn_threshold_radians`] is diffed by the same rows rather than assumed.
+/// The two leading calls are skipped — they are "give me the body's current heading" and nothing
+/// else — and the CRT `fmod`/`ceil` are stubbed literally, infinities and NaN passed through.
+///
+/// Two knowing divergences, both recorded rather than papered over:
+///
+/// 1. This returns `u32` where the original does `cvttss2si` into a signed `int`. `ceil` of a
+///    non-negative value is non-negative, so the two agree on every input this formula can produce.
+/// 2. **A `turn_angle_for_1mp` of `0` prices every turn at [`i32::MIN`] in the original and at `0`
+///    here.** The original has no guard at all: `divss` by zero, `ceil` passes `inf`/`NaN` through,
+///    and `cvttss2si` answers with the x86 "integer indefinite" pattern `0x80000000` on every
+///    input. Rust cannot reproduce that with `as u32` (which saturates), and the shipped file says
+///    `90.0`, so the early return below stands — pinned by
+///    `oracle_m5_movepoints::the_zero_threshold_is_the_ports_single_knowing_divergence`.
 ///
 /// At the shipped `turn_angle_for_1mp = 90.0` (threshold = `pi/4`, 45°), a maximal single-call turn
 /// (`delta == pi`, 180°) costs exactly `4` MP — matching the task brief's own "Максимум на разворот

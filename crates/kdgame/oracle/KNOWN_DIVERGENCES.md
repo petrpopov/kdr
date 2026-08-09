@@ -3455,7 +3455,26 @@ gate are the same ones a walk and a stance change already use.
   `turn_toward`/`sweep_turn`. A duplicate check inside the rotation would be unreachable code, so
   it was not added;
 - **the `owner_flags & 0x100000` early-out** is still unreproduced, as it already is for every other
-  MP deduction (`spend_mp`'s own doc).
+  MP deduction (`spend_mp`'s own doc);
+- **a `turn_angle_for_1mp` of `0` prices every turn at `i32::MIN` in the original and at `0` here.**
+  `sub_527830` has no guard on its threshold at all: `divss` divides by zero, the CRT `ceil` passes
+  `inf`/`NaN` straight through, and `cvttss2si` answers with the x86 "integer indefinite" pattern
+  `0x80000000` on EVERY input. `turn_cost` returns `u32` and Rust's `as` saturates, so the pattern
+  is not reproducible without special-casing; the early return on `threshold <= 0.0` stands. Not
+  reachable from shipped data (`unit_inv.txt` says `90.0`) but now pinned by EXECUTION —
+  `oracle/gold/turn_cost.tsv` carries 208 such rows and
+  `oracle_m5_movepoints::the_zero_threshold_is_the_ports_single_knowing_divergence` asserts both
+  halves of the disagreement.
+
+**Upgraded 2026-08-09 from `verified: test` to `verified: gold`.** The price above is no longer
+believed on the strength of our reading of `sub_527830`: `oracle/gold/turn_cost.tsv` (1248 points,
+`tools/gen_gold_movepoints.py`) is the answer the ORIGINAL BYTES give, executed in the emulator over
+8 headings × 26 targets × 6 thresholds, and the port matched all 1040 non-degenerate points bit for
+bit on the first run. Two claims the table moved off our reading and onto execution: the threshold
+column is produced by running the parser's own `mulss` plate at `0x5313B8` (so
+`UnitInv::turn_threshold_radians`'s `π/360` multiplier is executed, not recomputed), and the pair of
+`cvtss2sd`/`cvtpd2ps` round trips around the CRT `fmod` and `ceil` — invisible in the doc's earlier
+instruction listing — is proved harmless rather than assumed so.
 
 ## `AssaultEnemyNode`, second recon pass (P1-10, 2026-08-09) — what round 2 changed and what it did not
 

@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 2026,
-  "distinct_addresses": 903,
+  "entries": 2029,
+  "distinct_addresses": 906,
   "distinct_symbols": 715,
   "wired_false": 55,
-  "verified_gold": 55,
-  "verified_test": 1111,
+  "verified_gold": 70,
+  "verified_test": 1099,
   "verified_none": 860,
   "unwired_logic_modules": [],
   "gold_tables": [
@@ -46,6 +46,7 @@
    "shot_accuracy",
    "shot_cone_gate",
    "spend_mp",
+   "turn_cost",
    "turn_start_mp"
   ]
  },
@@ -2352,7 +2353,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -2860,7 +2861,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -3832,7 +3833,7 @@
   {
    "rva_fn": "sub_4714C0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1052",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -5715,7 +5716,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:734",
+   "at": "crates/kdgame/src/logic/movepoints.rs:763",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -5770,7 +5771,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:734",
+   "at": "crates/kdgame/src/logic/movepoints.rs:763",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -5792,7 +5793,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -6584,7 +6585,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -6694,7 +6695,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -6716,7 +6717,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -7576,20 +7577,42 @@
   {
    "rva_fn": "sub_527830",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_527830",
    "kind": "fn",
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_527848",
+   "ours": "logic::movepoints::turn_cost",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x527848",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5278C0",
+   "ours": "logic::movepoints::turn_cost",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5278C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5278C4",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x5278C4",
    "kind": "fn",
@@ -7919,7 +7942,7 @@
   {
    "rva_fn": "sub_527F40",
    "ours": "logic::movepoints::StanceRefusal::REASON_NOT_ENOUGH_MP",
-   "at": "crates/kdgame/src/logic/movepoints.rs:763",
+   "at": "crates/kdgame/src/logic/movepoints.rs:792",
    "role": "`sub_527F40`'s `*a2 = 3`.",
    "verified": "test",
    "wired": true,
@@ -7930,7 +7953,7 @@
   {
    "rva_fn": "sub_527F40",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -8423,6 +8446,17 @@
    "wired": true,
    "cited_as": "sub_531020",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5313B8",
+   "ours": "logic::movepoints::turn_cost",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5313B8",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -9451,7 +9485,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::character_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:998",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1027",
    "role": "Bridges [`PlacedCharacter`] (a placed body) to [`CharacterMovement`] (its movement facts),",
    "verified": "test",
    "wired": true,
@@ -9462,7 +9496,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -9561,7 +9595,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -9649,7 +9683,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:734",
+   "at": "crates/kdgame/src/logic/movepoints.rs:763",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -9671,7 +9705,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -9682,7 +9716,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -9792,9 +9826,9 @@
   {
    "rva_fn": "sub_5466C0",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x5466c0",
    "kind": "fn",
@@ -9958,7 +9992,7 @@
   {
    "rva_fn": "sub_547770",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -12054,7 +12088,7 @@
   {
    "rva_fn": "sub_561630",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -12804,7 +12838,7 @@
   {
    "rva_fn": "sub_57F2C0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1052",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -13057,7 +13091,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "logic::movepoints::vehicle_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1067",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1096",
    "role": "M9: a vehicle's movement facts -- the `tech.txt` counterpart of [`character_movement`].",
    "verified": "test",
    "wired": true,
@@ -13090,7 +13124,7 @@
   {
    "rva_fn": "sub_581B00",
    "ours": "logic::movepoints::vehicle_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1067",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1096",
    "role": "M9: a vehicle's movement facts -- the `tech.txt` counterpart of [`character_movement`].",
    "verified": "test",
    "wired": true,
@@ -13354,7 +13388,7 @@
   {
    "rva_fn": "sub_583730",
    "ours": "logic::movepoints::character_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:998",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1027",
    "role": "Bridges [`PlacedCharacter`] (a placed body) to [`CharacterMovement`] (its movement facts),",
    "verified": "test",
    "wired": true,
@@ -17095,9 +17129,9 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_5ADFC0",
    "kind": "fn",
@@ -17161,9 +17195,9 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_5AE170",
    "kind": "fn",
@@ -17304,7 +17338,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1052",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -19968,7 +20002,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:863",
+   "at": "crates/kdgame/src/logic/movepoints.rs:892",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -20223,7 +20257,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:710",
+   "at": "crates/kdgame/src/logic/movepoints.rs:739",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -20267,9 +20301,9 @@
   {
    "rva_fn": "sub_63FD54",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x63fd54",
    "kind": "fn",
@@ -20455,9 +20489,9 @@
   {
    "rva_fn": "sub_6812B8",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x6812b8",
    "kind": "fn",
@@ -20752,9 +20786,9 @@
   {
    "rva_fn": "sub_682C10",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x682c10",
    "kind": "fn",
@@ -20929,9 +20963,9 @@
   {
    "rva_fn": "sub_6849F8",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x6849f8",
    "kind": "fn",
@@ -20951,9 +20985,9 @@
   {
    "rva_fn": "sub_684A00",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x684a00",
    "kind": "fn",
@@ -20984,9 +21018,9 @@
   {
    "rva_fn": "sub_684A04",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x684a04",
    "kind": "fn",
@@ -22020,9 +22054,9 @@
   {
    "rva_fn": "sub_703F64",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:667",
+   "at": "crates/kdgame/src/logic/movepoints.rs:696",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x703f64",
    "kind": "fn",
