@@ -2872,6 +2872,51 @@ impl GameScene {
         }
     }
 
+    /// P1-17: **the original's one gate on player input** -- `GameFormImp::tick`, `sub_569F30`,
+    /// slot 2 of vtable `0x693868`, the very slot `sub_54F6E0` (`Inputs::previous_action_busy`)
+    /// calls with the `done` out-parameter from `HumanPlayer::tick` (`sub_557090`).
+    ///
+    /// While an ordered activity is still playing, **the game does not read the player's input at
+    /// all**. Proved by the disassembler (`0x56A0FC`..`0x56A11E`, not Hex-Rays):
+    ///
+    /// ```text
+    /// cmp dword ptr [edi+0x10], 0   ; "an order is in flight"
+    /// je  0x56A123                  ; == 0 -> the normal branch: state machine + UsualInputManager
+    /// cmp dword ptr [edi+0x18], 1   ; form state == 1 (playing)
+    /// jne 0x56A115                  ; else -> sub_56EBC0(this, 1)
+    /// mov ecx, [edi+0x24]           ; +0x24 = ActivityInputManager
+    /// call [[ecx]+4]                ; slot 1 = sub_569E80 -- picks a CURSOR SHAPE and nothing else
+    /// jmp end                       ; input is never read
+    /// ```
+    ///
+    /// `[edi+0x20]` (`UsualInputManager`, slot 1 = `sub_56A420`: every hotkey, plus `sub_570DA0`,
+    /// the cursor/click loop that ends in `GameForm::runManager`) is reached ONLY down the `je`.
+    /// The field is raised by `runManager` itself (`sub_56AE20`, disassembled at `0x56AEAF`:
+    /// `mov [esi+0x14], mgr` then `mov dword ptr [esi+0x10], 2`, then `mgr->test`, then
+    /// `GameForm[+0x2C] = mgr->execute()` -- the `Activity*`), and it is lowered in exactly one
+    /// place, `sub_56EBC0`, and only once the activity's own tick reports it has finished:
+    /// `if (a == 0 || a->slot1(cursor) == 0) { delete a; GF[+0x2C] = 0; switch (GF[+0x10]) {..};
+    /// GF[+0x10] = 0; }`.
+    ///
+    /// So of the three shapes a second order could take -- **ignored**, **interrupting**,
+    /// **queued** -- the original does the first. There is no order queue in the image and no
+    /// interrupt path: the click simply never reaches a manager. Recon note `0x569F30`.
+    ///
+    /// Without this gate a second `Move` click mid-walk rebuilt the route from
+    /// [`PopulationPlacement::hex`] -- the hex the INTERRUPTED walk started from, since the
+    /// placement only commits on arrival -- so the body snapped back to its starting hex and the
+    /// route was paid for a second time. That is the live symptom this reproduces away.
+    ///
+    /// The same three activities [`Self::sense`] already reports to the AI as
+    /// `Sensed::previous_action_busy`: in the original all three are one object in the node's
+    /// slot, and `sub_569F30` does not care which class is in it either.
+    #[must_use]
+    fn player_input_locked(&self) -> bool {
+        self.active_movement.is_some()
+            || self.active_rotation.is_some()
+            || self.active_shot.is_some()
+    }
+
     /// M5.4: the tactical cursor's own click (`Self::on_event`'s `MouseButton` handler) --
     /// resolves [`choose_cursor_manager`] over [`Self::cursor_target`] and [`Self::selected`], the
     /// same chain the original's `sub_56ED30` uses to pick a manager, then dispatches on it.
@@ -2883,7 +2928,14 @@ impl GameScene {
     /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] first
     /// ([`Self::refresh_cursor_pick_if_dirty`]'s own doc) -- a click must act on where the cursor
     /// IS right now, not wherever it was as of the last `render`.
+    ///
+    /// P1-17: the WHOLE method is the original's `sub_570DA0`, and `sub_570DA0` is reached only
+    /// from `UsualInputManager::slot1` -- so an activity in flight skips it entirely, selection
+    /// click and all ([`Self::player_input_locked`]).
     fn handle_tactical_click(&mut self) {
+        if self.player_input_locked() {
+            return;
+        }
         self.refresh_cursor_pick_if_dirty();
         let target = self.cursor_target();
         // `over_ui` is hardcoded `false`: this scene has no HUD/menu overlay a tactical click
@@ -2936,6 +2988,12 @@ impl GameScene {
     /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
     /// port has no move queue (that struct's own doc).
     fn start_move_to_cursor(&mut self) {
+        // P1-17: the second click mid-walk. `sub_569F30` never lets it reach a manager
+        // ([`Self::player_input_locked`]); before this line the port rebuilt the route from the
+        // hex the INTERRUPTED walk had started on and charged for it again.
+        if self.player_input_locked() {
+            return;
+        }
         let Some(index) = self.selected else {
             return;
         };
@@ -3633,6 +3691,11 @@ impl GameScene {
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     )> {
+        // P1-17: `Switch2Sit`/`Switch2Stand` are read inside `sub_56A420`, which an activity in
+        // flight skips whole -- [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return None;
+        }
         let index = self.selected?;
         let crouching = self.population_placements.get(index)?.stance.is_crouching();
         Some(if crouching {
@@ -3661,6 +3724,11 @@ impl GameScene {
     /// reachable through [`Self::switch_to_run`]/[`Self::switch_to_stand`] for a caller that wants
     /// both. `None` when nothing is selected.
     pub fn toggle_selected_gait(&mut self) -> Option<movepoints::GaitChange> {
+        // P1-17: `Switch2Run`/`Switch2Stand` live in the same skipped `sub_56A420` block --
+        // [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return None;
+        }
         let index = self.selected?;
         let running = self.population_placements.get(index)?.gait == movepoints::Gait::Run;
         let (_, gait) = if running {
@@ -3692,6 +3760,11 @@ impl GameScene {
     /// weapon still cycles -- the mode is the BODY's state in the original too, not the weapon's --
     /// but it can only reach the two modes every weapon has.
     pub fn toggle_selected_fire_mode(&mut self) -> Option<(usize, accuracy::FireMode)> {
+        // P1-17: `GameFormDetail::WeaponSelector` is polled from the skipped `sub_56A420` block --
+        // [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return None;
+        }
         let index = self.selected?;
         let placement = self.population_placements.get(index)?;
         let burst_available =
@@ -3737,6 +3810,12 @@ impl GameScene {
     /// Returns `None` when the body carries no medikit, its row is missing or has no
     /// `basic_effect`, the charge is spent, or the body is already whole.
     fn use_medikit(&mut self, index: usize) -> Option<crate::logic::treatment::Treatment> {
+        // P1-17: a player-only entry (`TreatmentManager` in the original, reached through
+        // `runManager`), so it is gated here rather than at the key site --
+        // [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return None;
+        }
         let placement = self.population_placements.get(index)?;
         let (slot, carried_charge) = carried::medikit_slot(&placement.inventory)?;
         let record = placement
@@ -4726,6 +4805,12 @@ impl GameScene {
     /// Returns `false` when nothing was fired at all, with the reason logged: nothing selected, no
     /// body under the cursor, the shooter holding no weapon, or the shot rejected outright.
     fn fire_at_cursor(&mut self) -> bool {
+        // P1-17: `EntityShootManager` is reached only through the skipped input branch --
+        // [`Self::player_input_locked`]. Note this is the PLAYER's entry; the AI shoots through
+        // [`Self::fire_between`], which is the manager's downstream half and stays reachable.
+        if self.player_input_locked() {
+            return false;
+        }
         let Some(shooter_index) = self.selected else {
             eprintln!(
                 "kdr level {}: no body selected to fire with",
@@ -5733,6 +5818,11 @@ impl GameScene {
     /// POINT (`sub_567EE0` takes one straight off the command, `this+4..12`), so aiming at empty
     /// ground is the throw's normal case and not a degenerate one.
     fn throw_at_cursor(&mut self) -> bool {
+        // P1-17: `ThingThrowManager` is reached only through the skipped input branch --
+        // [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return false;
+        }
         let Some(thrower_index) = self.selected else {
             eprintln!(
                 "kdr level {}: no body selected to throw with",
@@ -6109,6 +6199,11 @@ impl GameScene {
     /// (the `+32 & 4` half of `sub_436BC0` — see
     /// [`crate::logic::doors::Doors::is_usable`]).
     fn use_object_at_cursor(&mut self) -> bool {
+        // P1-17: `EntityUseManager`/`ObjectUseManager` are reached only through the skipped input
+        // branch -- [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return false;
+        }
         self.refresh_cursor_pick_if_dirty();
         let Some(hex) = self.cursor_pick.and_then(|pick| pick.hex()) else {
             eprintln!(
@@ -9786,9 +9881,11 @@ impl AiWorld for GameScene {
             // M13 (P1-16): a SHOT holds the side exactly as a walk or a turn does -- it is the
             // third activity, and `sub_5B8750` does not care which class is in the slot. Without
             // this the node would re-decide every frame while its own burst was still playing.
-            previous_action_busy: self.active_movement.is_some()
-                || self.active_rotation.is_some()
-                || self.active_shot.is_some(),
+            // P1-17: the same three activities, asked through one method, because the PLAYER's
+            // side asks the identical question of the identical slot -- `sub_569F30` reads
+            // `GameForm+0x10` exactly where `sub_5B8750` reads the node's. See
+            // [`Self::player_input_locked`].
+            previous_action_busy: self.player_input_locked(),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
@@ -10455,7 +10552,14 @@ impl GpuScene for GameScene {
                     // `Self::cycle_squad_selection`'s own doc. `!repeat` (M5.4 review fix): a held
                     // `Tab` must advance one slot per PRESS, not several times a second under OS
                     // key-repeat.
-                    self.cycle_squad_selection();
+                    //
+                    // P1-17: the original's hero scroller (`byte_70DBB9` ->
+                    // `GameFormHeroScroller` -> `sub_56B0E0`) also lives inside the skipped
+                    // `sub_56A420` block, so selection does not change mid-activity either --
+                    // [`Self::player_input_locked`].
+                    if !self.player_input_locked() {
+                        self.cycle_squad_selection();
+                    }
                 }
                 if pressed && !repeat && code == KeyCode::KeyX {
                     // M7.8: fire the selected body's weapon at the body under the cursor --
@@ -10485,7 +10589,14 @@ impl GpuScene for GameScene {
                     // frame (`Self::pump_turn_ring`). That is the original's own shape: a side
                     // reports from inside its tick that it is finished, nothing takes the turn from
                     // it.
-                    self.turn_ring.end_turn_current();
+                    //
+                    // P1-17: the original's own `endturn_hot` test is the FIRST block of
+                    // `sub_56A420`, so it is skipped whole while an activity plays, and
+                    // `sub_569F30` additionally leaves `*done` at 0 down that branch -- the turn
+                    // cannot end mid-walk by either route ([`Self::player_input_locked`]).
+                    if !self.player_input_locked() {
+                        self.turn_ring.end_turn_current();
+                    }
                 }
                 if pressed && !repeat && code == KeyCode::KeyB {
                     // M5.8/M5.9: the `game.button.run` toggle for the SELECTED body --
@@ -10600,8 +10711,14 @@ impl GpuScene for GameScene {
                     // so the initial of "load" is taken instead. `!repeat`, like every other
                     // single-shot binding here: a held `L` must not drain the pack a frame at a
                     // time.
+                    //
+                    // P1-17: gated HERE and not inside `Self::reload_body`, because that method is
+                    // shared with the AI (`Self::civilian_reload`, `sub_599EA0`) -- only the
+                    // PLAYER's key belongs behind `Self::player_input_locked`.
                     if let Some(index) = self.selected {
-                        self.reload_body(index);
+                        if !self.player_input_locked() {
+                            self.reload_body(index);
+                        }
                     }
                 }
                 if pressed && !repeat && code == KeyCode::KeyH {
@@ -10676,8 +10793,13 @@ impl GpuScene for GameScene {
                         // resolution for the digit-row collision with `exit_N`, since bare `1..8`
                         // was already the original's own binding for this AND this port's for
                         // level exits -- see `PressedKeys::shift`'s own doc).
+                        // P1-17: the original's `sub_56B8F0`/`sub_56B990` digit selection sits in
+                        // the same skipped `sub_56A420` block as the scroller above --
+                        // [`Self::player_input_locked`].
                         if let Some(slot) = digit_exit_slot(code) {
-                            self.select_squad_slot(slot as usize);
+                            if !self.player_input_locked() {
+                                self.select_squad_slot(slot as usize);
+                            }
                             return SceneCmd::Redraw;
                         }
                     } else if let Some(slot) = digit_exit_slot(code) {
@@ -14387,6 +14509,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             }
         }
         let (shooter, target) = pair.expect("h_house must offer at least one resolvable shot");
+        // P1-19: the search loop above fired for real, and since M13 (P1-16) a shot is an ACTIVITY
+        // that is still playing when the loop breaks. The original reads no player input at all
+        // while one is in flight (`sub_569F30`, `0x56A0FC cmp [edi+0x10], 0; je` -- the branch that
+        // reaches `UsualInputManager` is the zero one), so `toggle_selected_fire_mode` below would
+        // now correctly refuse. Drop the leftover activity: this test is about the PRICE of a mode,
+        // not about the input gate, which `a_second_order_mid_walk_is_ignored` covers on its own.
+        scene.active_shot = None;
         let (weapon, _ammo) =
             GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
                 .expect("a body that fired holds a weapon");

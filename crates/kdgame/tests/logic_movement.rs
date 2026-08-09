@@ -316,6 +316,106 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
     );
 }
 
+/// P1-19, straight from a live run: the player ordered a walk, the body had covered about five
+/// hexes with the clip still playing, and a SECOND click **teleported it back to where the first
+/// order had started**, walked the route again, and charged for it again -- every click, forever,
+/// because it never arrived.
+///
+/// Both halves came from one missing gate. `start_move_to_cursor` read `placement.hex`, which is
+/// only committed when a walk ENDS, so a mid-walk order routed from the stale start hex and
+/// replaced the mover.
+///
+/// **The original never reads player input at all while an ordered activity is in flight.**
+/// `sub_569F30` (`GameFormImp::tick`, slot 2 of vtable `0x693868`) gates the entire input branch on
+/// it. Proved by the disassembler, not by Hex-Rays:
+///
+/// ```text
+/// 0x56a0fc  cmp dword ptr [edi+0x10], 0   ; "an order is in flight"
+/// 0x56a100  je  0x56a123                  ; ONLY the zero branch reaches UsualInputManager
+/// 0x56a102  cmp dword ptr [edi+0x18], 1   ; otherwise: pick a cursor shape, or tick the activity,
+/// 0x56a110  jmp 0x56a3da                  ; and jump past every reader of input
+/// ```
+///
+/// Of the three shapes a second order could take -- **ignored**, **interrupting**, **queued** --
+/// the engine does the first. There is no order queue in the image and no interrupt path.
+#[test]
+fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: no corpus");
+        return;
+    };
+    let Some((index, start_hex, target_hex, _route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+
+    // A second, DIFFERENT reachable target for the interrupting click -- taken from the scene's own
+    // sealed grid, never from a fresh re-seal (see `assert_started_moving`'s own warning).
+    let second_target = {
+        let sealed = scene
+            .debug_sealed_grid()
+            .expect("a loaded scene has a grid");
+        let field = PassField::compute(sealed, start_hex, |_| None);
+        (0..sealed.hexes.len())
+            .find(|&hex| hex != start_hex && hex != target_hex && field.distance(hex).is_some())
+            .expect("h_house has more than two reachable hexes")
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert_started_moving(&scene, level, start_hex, target_hex);
+
+    // Walk a few frames, so the body is genuinely mid-route when the second order arrives.
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    for _ in 0..10 {
+        scene.debug_advance_movement(tick);
+    }
+    assert!(
+        scene.is_moving(),
+        "{level}: the route must still be playing, or this test proves nothing"
+    );
+    let mp_mid_walk = scene.population_placements()[index].current_mp;
+
+    // The interrupting click.
+    scene.debug_set_cursor_hex(Some(second_target));
+    scene.debug_start_move();
+
+    // ⭐ THE assertion of this test. A restart re-prices the route, so if the second order had
+    // replaced the mover the balance would have moved on this very line -- that is exactly the
+    // "points keep draining on every click" the live run showed.
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        mp_mid_walk,
+        "{level}: the refused order must not be priced"
+    );
+    assert!(
+        scene.is_moving(),
+        "{level}: the FIRST route must still be playing -- the engine ignores the second order, it \
+         does not cancel the first (`sub_569F30` has no interrupt path)"
+    );
+
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    let finished_at = scene.population_placements()[index].hex;
+    assert_ne!(
+        finished_at, second_target,
+        "{level}: landing on the SECOND click's target would mean it replaced the mover"
+    );
+    assert_ne!(
+        finished_at, start_hex,
+        "{level}: landing back on the start hex would mean the walk restarted -- the live symptom"
+    );
+    // Not `== target_hex`: in combat `StepLimitDrv` stops the body when the points run out, so a
+    // 90-hex route on 94 MP at 4/hex ends 23 hexes in. That is correct, and asserting arrival would
+    // make this test about the budget instead of about the input gate.
+}
+
 /// `sub_51FCC0` on real data: the start of a side's turn ASSIGNS a fresh turn's worth of MP -- it
 /// does not add to what the body had left. Two full turn cycles in a row must leave the same number,
 /// and a body that spent MP walking must be back at exactly its `turn_start_mp`, never above it.
