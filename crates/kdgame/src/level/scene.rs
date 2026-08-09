@@ -2910,11 +2910,73 @@ impl GameScene {
     /// The same three activities [`Self::sense`] already reports to the AI as
     /// `Sensed::previous_action_busy`: in the original all three are one object in the node's
     /// slot, and `sub_569F30` does not care which class is in it either.
+    ///
+    /// # B0.1: the SECOND gate on the same function -- whose turn it is
+    ///
+    /// The block quoted above is not the first thing `sub_569F30` does. **The whole body sits
+    /// inside `if (a2 != nullptr)`**, disassembled at `0x569F5D`:
+    ///
+    /// ```text
+    /// mov ebx, dword ptr [ebp + 8]   ; the `done` out-parameter
+    /// test ebx, ebx
+    /// je  0x56A3EA                   ; nullptr -> straight to the epilogue, nothing runs
+    /// mov dword ptr [ebx], 0         ; *done = false
+    /// ```
+    ///
+    /// And whether that parameter is null is exactly how the original encodes "whose turn is it".
+    /// The turn ring `sub_557150` ticks slot 2 of all seven seats every frame, but hands the
+    /// out-parameter only to the current one (`0x5571B0`..`0x5571DF`):
+    ///
+    /// ```text
+    /// for (i = 0; i < 7; ++i)
+    ///     if (players[i] && i != current) players[i]->slot2(0);   ; push 0
+    /// players[current]->slot2(&done);                             ; lea edx,[ebp-0x14]; push edx
+    /// ```
+    ///
+    /// `HumanPlayer::tick` (`sub_557090`) passes that parameter straight through to
+    /// `sub_54F6E0`, which hands it to `Inputs[0]->slot2` -- the `GameForm`, i.e. `sub_569F30`.
+    /// So during a computer side's turn the player's form is never ticked at all, and no click,
+    /// hotkey or cursor manager can run. There is no separate `if (side != player)` anywhere on
+    /// the input path, and looking for one is what cost the previous session its lead.
+    ///
+    /// This port carries the same `Option<&mut bool>` in
+    /// [`crate::logic::turn_ring::SidePlayer::tick`], so the condition is simply "is the player's
+    /// side the current one". Before the first turn has begun the ring answers `None`, and that
+    /// locks input too -- faithful, since the original's `current` sentinel `7` is handled by an
+    /// early return in `sub_557150` that ticks nobody.
+    ///
+    /// ⚠️ Camera input is deliberately NOT gated here and must stay ungated: the original keys it
+    /// off `byte_6F1001` (`sub_522510`), which `sub_550490` raises once when the level's form is
+    /// installed and only a menu lowers -- it does not follow the turn.
     #[must_use]
     fn player_input_locked(&self) -> bool {
+        self.activity_in_flight() || !self.player_side_has_the_turn()
+    }
+
+    /// P1-17's half of [`Self::player_input_locked`]: is one of this port's three activities still
+    /// playing? `GameForm+0x10` for the player, the node's own slot (`sub_5B8750`) for the AI.
+    ///
+    /// ⚠️ Kept SEPARATE from [`Self::player_input_locked`] on purpose. The AI asks this question
+    /// too, through `Sensed::previous_action_busy` -- and for the AI the turn-side half of that
+    /// gate is not just wrong but fatal: during a computer turn it is `true` by construction, so
+    /// folding it in makes every node believe its own previous action never finished and the side
+    /// plays nothing at all. (Caught by `an_enemy_turn_shoots_the_player`, which is exactly the
+    /// kind of live-scene test the arithmetic ones cannot be.)
+    #[must_use]
+    fn activity_in_flight(&self) -> bool {
         self.active_movement.is_some()
             || self.active_rotation.is_some()
             || self.active_shot.is_some()
+    }
+
+    /// B0.1: `a2 != nullptr` at `0x569F5D` -- is the player's seat the one the turn ring
+    /// (`sub_557150`) is currently handing its `done` out-parameter to?
+    ///
+    /// Split out of [`Self::player_input_locked`] so a test can name the two halves apart, and so
+    /// the "may I act at all" question has one answer for the whole scene.
+    #[must_use]
+    pub fn player_side_has_the_turn(&self) -> bool {
+        self.turn_ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE)
     }
 
     /// M5.4: the tactical cursor's own click (`Self::on_event`'s `MouseButton` handler) --
@@ -9884,8 +9946,10 @@ impl AiWorld for GameScene {
             // P1-17: the same three activities, asked through one method, because the PLAYER's
             // side asks the identical question of the identical slot -- `sub_569F30` reads
             // `GameForm+0x10` exactly where `sub_5B8750` reads the node's. See
-            // [`Self::player_input_locked`].
-            previous_action_busy: self.player_input_locked(),
+            // [`Self::activity_in_flight`].
+            // B0.1: deliberately NOT `player_input_locked` -- that one also asks whose turn it is,
+            // which is `false` for the AI by construction and would freeze every computer side.
+            previous_action_busy: self.activity_in_flight(),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,

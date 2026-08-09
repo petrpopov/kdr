@@ -416,6 +416,65 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     // make this test about the budget instead of about the input gate.
 }
 
+/// ⭐ B0.1: an order given DURING A COMPUTER SIDE'S TURN never reaches the body.
+///
+/// The second gate of the same function the test above is about. `sub_569F30`'s whole body sits
+/// inside `if (a2 != nullptr)` (`0x569F5D`: `mov ebx,[ebp+8]; test ebx,ebx; je epilogue`), and the
+/// turn ring `sub_557150` hands that out-parameter only to the side whose turn it is
+/// (`0x5571B0`..`0x5571DF`) -- so during an enemy turn the player's form is not ticked at all.
+///
+/// Deliberately arranged so NOTHING is playing when the order arrives: the P1-17 half of the gate
+/// is open, and the only thing that can refuse the order is the turn-side half.
+#[test]
+fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: no corpus");
+        return;
+    };
+    let Some((index, start_hex, target_hex, _route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+
+    // Hand the turn over. `debug_end_turn` is the `KeyN` seam, so this itself proves the player
+    // side held the turn up to here.
+    scene.debug_end_turn();
+    assert_ne!(
+        scene.current_turn_side(),
+        Some(kdgame::logic::turn::Side::Player),
+        "{level}: the ring must have moved off the player for this test to mean anything"
+    );
+    assert!(
+        !scene.is_moving(),
+        "{level}: nothing may be playing, or this would retest the P1-17 half"
+    );
+
+    let mp_before = scene.population_placements()[index].current_mp;
+    let hex_before = scene.population_placements()[index].hex;
+
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+
+    assert!(
+        !scene.is_moving(),
+        "{level}: a click during a computer side's turn must not start a walk"
+    );
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        mp_before,
+        "{level}: the refused order must not be priced"
+    );
+    assert_eq!(
+        scene.population_placements()[index].hex,
+        hex_before,
+        "{level}: the body must not have moved"
+    );
+}
+
 /// `sub_51FCC0` on real data: the start of a side's turn ASSIGNS a fresh turn's worth of MP -- it
 /// does not add to what the body had left. Two full turn cycles in a row must leave the same number,
 /// and a body that spent MP walking must be back at exactly its `turn_start_mp`, never above it.
