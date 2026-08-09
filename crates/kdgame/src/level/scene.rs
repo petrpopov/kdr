@@ -2070,7 +2070,14 @@ impl GameScene {
     /// wants a deterministic `path`/`front` overlay (routed to an exact hex) without a window, a
     /// physical cursor position, or a frame size to unproject against. `None` clears it, matching
     /// hovering nothing.
+    ///
+    /// Also clears [`Self::cursor_pick_dirty`], which starts `true` on a fresh scene: without that,
+    /// the first consumer to go through [`Self::refresh_cursor_pick_if_dirty`] (
+    /// [`Self::handle_tactical_click`], [`Self::use_object_at_cursor`]) would immediately throw the
+    /// pinned pick away and re-derive `None` from a scene that has no cursor position and no frame
+    /// size — i.e. the seam would silently do nothing for exactly the callers that need it most.
     pub fn debug_set_cursor_hex(&mut self, hex: Option<usize>) {
+        self.cursor_pick_dirty = false;
         self.cursor_pick = hex.and_then(|hex| {
             let grid = self.grid.as_ref()?;
             let point = grid.hexes.get(hex)?.center;
@@ -6064,6 +6071,121 @@ impl GameScene {
             };
             sound.emit_at(group, &sound::plain_variant_path(name), centre);
         }
+    }
+
+    /// The player uses the object under the cursor — the `U` key, and the SECOND runtime door
+    /// trigger, the one recon spent four passes finding (`docs/audit/recon-doors-open.md`).
+    ///
+    /// This is the tail of the original's own click chain, which is disassembled in full in
+    /// [`crate::logic::doors`]'s module doc: `ObjectUseManager` slot 2 (`sub_567E20`) takes the
+    /// default branch for a plain usable object, `sub_5AE860` starts a `UseActivity` with bit 1,
+    /// and that activity's `Update` (`sub_5BB470`, `0x5BB4CA`) calls `sub_5242D0`, "use the object
+    /// named X", which resolves the name to an entity (`sub_433890` → `sub_42D340`) and calls
+    /// `Entity::Toggle` (`sub_4370F0`) on it. This method is `sub_5242D0` downwards; everything
+    /// above it is this port's own input, because the port has no interface (that is M8).
+    ///
+    /// ⚠️ **The key is this port's own**, on exactly the standing `KeyB` (gait), `KeyC` (stance),
+    /// `KeyM` (fire mode), `KeyH` (medikit), `KeyL` (reload), `KeyX` (shot) and `KeyV` (grenade)
+    /// already have, and is recorded in `oracle/KNOWN_DIVERGENCES.md`. The original uses a LEFT
+    /// CLICK routed through `ObjectUseManager`, which this port cannot reproduce yet: its click
+    /// already belongs to [`Self::handle_tactical_click`]'s manager chain, and the manager that
+    /// would have to win here (`CursorManager::Use` over a non-body pick) is not one of the six
+    /// `crate::logic::cursor_manager` models. `U` is unbound and is the initial of the verb.
+    ///
+    /// # Two divergences, both deliberate
+    ///
+    /// * **The object is found from the hex, not from a ray against its mesh.** The original picks
+    ///   the entity and then looks its cells up by name; this port picks a hex and then asks
+    ///   [`crate::logic::doors::Doors::object_on_cell`] which name is registered on it. Same
+    ///   registry, opposite direction — the port has no per-object pick geometry.
+    /// * **`sub_566F50` is skipped.** That 1515-byte gate sits between the click and the toggle
+    ///   (`sub_567E20`: gate returns 0 → the target name is erased and nothing happens) and is the
+    ///   best remaining candidate for the consumer of `usekey`/`usewisdom`, which four recon passes
+    ///   have failed to find. It is UNRESOLVED, so this port opens every registered usable object
+    ///   it can reach rather than inventing a lock. Recorded, not guessed.
+    ///
+    /// Returns `false` when nothing happened: no grid, the cursor is not over a hex, no
+    /// passage-blocking object is registered on that hex, or that object carries no `use` property
+    /// (the `+32 & 4` half of `sub_436BC0` — see
+    /// [`crate::logic::doors::Doors::is_usable`]).
+    fn use_object_at_cursor(&mut self) -> bool {
+        self.refresh_cursor_pick_if_dirty();
+        let Some(hex) = self.cursor_pick.and_then(|pick| pick.hex()) else {
+            eprintln!(
+                "kdr level {}: the cursor is over nothing to use",
+                self.level_name
+            );
+            return false;
+        };
+        let Self {
+            sealed_grid: Some(sealed),
+            doors,
+            level_objects,
+            sound,
+            grid_overlay_dirty,
+            level_name,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        let grid = sealed.door_edges_mut();
+        let Some((x, y)) = grid.coords(hex) else {
+            return false;
+        };
+        let Some(name) = doors.object_on_cell(x, y).map(str::to_owned) else {
+            eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
+            return false;
+        };
+        // `sub_436BC0`'s `+32 & 4`: the `use` string in the `.mllev` is what makes an object
+        // clickable at all, and its value is the caption key (`uo_wooddoor` → «Деревянная дверь»).
+        // A placement's name may repeat, so any placement carrying a `use` is enough -- the
+        // original's registry is keyed by name and shares the cells between them.
+        let use_label = level_objects
+            .by_name(&name)
+            .find_map(|object| object.use_label.as_deref())
+            .map(str::to_owned);
+        if !doors.is_usable(&name, use_label.as_deref()) {
+            eprintln!(
+                "kdr level {level_name}: object {name:?} has no `use` property -- \
+                 it is scenery that blocks its hexes, not something to open"
+            );
+            return false;
+        }
+        let was_open = doors.get(&name).is_some_and(|door| door.open);
+        let Some(open) = doors.toggle(&name, grid) else {
+            return false;
+        };
+        let centre = grid.hex(x, y).map(|hex| hex.center);
+        *grid_overlay_dirty = true;
+        eprintln!(
+            "kdr level {level_name}: used {name:?} ({}) -- now {} (sub_4370F0)",
+            use_label.as_deref().unwrap_or(""),
+            if open { "OPEN" } else { "SHUT" }
+        );
+        // Slot 1 of the object's `sounds=` when it was open, slot 2 when it was shut --
+        // `sub_426BD0`'s "started moving" pair, one-shot in `lodinamic` (`sub_410060`). The same
+        // call `blow_doors_open` makes, with the state this port actually has to hand rather than
+        // its hardcoded "was shut".
+        let slot = sound::object_motion_slot(if was_open { 1.0 } else { 0.0 });
+        let cue = level_objects
+            .by_name(&name)
+            .map(|object| object.sounds[slot].as_str())
+            .find(|cue| !cue.is_empty());
+        if let (Some(group), Some(centre), Some(cue)) =
+            (sound::object_slot_group(slot), centre, cue)
+        {
+            sound.emit_at(group, &sound::plain_variant_path(cue), centre);
+        }
+        // The move-range overlay was flooded against a world where that door was the other way
+        // round -- the same invalidation the throw path does after a blast moves the walls.
+        self.anchored_overlay = None;
+        true
+    }
+
+    /// Test/capture seam: uses the object under the cursor exactly the way the `U` key does.
+    pub fn debug_use_at_cursor(&mut self) -> bool {
+        self.use_object_at_cursor()
     }
 
     /// Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the
@@ -10512,6 +10634,17 @@ impl GpuScene for GameScene {
                         }
                     }
                 }
+                if pressed && !repeat && code == KeyCode::KeyU {
+                    // The player uses the object under the cursor -- in practice, opens or shuts a
+                    // door. `Self::use_object_at_cursor`'s own doc carries the whole disassembled
+                    // click chain (`sub_567E20` -> `UseActivity` -> `sub_5242D0` ->
+                    // `Entity::Toggle`) and says why the key is this port's own rather than the
+                    // original's left click, on the same standing as `KeyB`/`KeyC`/`KeyM`/`KeyH`/
+                    // `KeyL`/`KeyX`/`KeyV`. `U` is unbound and is the initial of "use".
+                    // `!repeat`: a held `U` must flip the door once per PRESS, not open and shut it
+                    // dozens of times a second.
+                    self.use_object_at_cursor();
+                }
                 if pressed && code == KeyCode::Escape {
                     // M5.4: a selection is cleared FIRST, before the mouse is ever released -- the
                     // task brief's own ordering ("сначала гасит залипшие режимы, и только потом
@@ -13165,6 +13298,98 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.sealed_grid.as_ref().expect("grid").hexes,
             grid.hexes,
             "a door already forced is not written again"
+        );
+    }
+
+    /// The SECOND runtime trigger, wired: the player hovers a door's own hex, presses `U`, and the
+    /// scene's own passability table changes — `Self::use_object_at_cursor`, i.e. `sub_5242D0`
+    /// downwards.
+    ///
+    /// Asserted on `Self::sealed_grid`, the table `start_move_to_cursor` routes on, and on a
+    /// shipped door of a shipped map. `Door05` is the one that matters: on `h_house` its single
+    /// cell is worth 2084 reachable hexes (`tests/logic_grid.rs::
+    /// a_used_door_gives_h_house_its_map_back`).
+    #[test]
+    fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let door = "door05";
+        let cells = scene.doors.cells().cells(door).to_vec();
+        assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        // ...and it carries the `use` property that makes it clickable at all (`sub_436BC0`'s
+        // `+32 & 4`) -- the shipped value is `uo_wooddoor`, «Деревянная дверь».
+        let label = scene
+            .level_objects
+            .by_name(door)
+            .find_map(|object| object.use_label.clone());
+        assert_eq!(label.as_deref(), Some("uo_wooddoor"));
+
+        let blocked = |scene: &GameScene| {
+            let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+            cells
+                .iter()
+                .filter(|&&(x, y)| {
+                    grid.hex(x, y).is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                })
+                .count()
+        };
+        assert_eq!(
+            blocked(&scene),
+            cells.len(),
+            "the post-load pass left every one of the door's hexes a wall"
+        );
+
+        // Hovering nothing does nothing at all.
+        scene.debug_set_cursor_hex(None);
+        assert!(!scene.debug_use_at_cursor());
+        assert_eq!(blocked(&scene), cells.len());
+
+        // Hover the door's own hex and use it.
+        let hex = scene
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+            .expect("the door hex exists");
+        scene.debug_set_cursor_hex(Some(hex));
+        assert!(scene.debug_use_at_cursor(), "the use lands");
+        assert_eq!(blocked(&scene), 0, "the door is open on the routing table");
+        assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
+        // `sub_4370F0` never touches `+400`, so a used door is still a door a blast can force.
+        assert_eq!(scene.doors.get(door).map(|state| state.forced), Some(false));
+
+        // ...and again, which is the whole difference from `force_open`.
+        assert!(scene.debug_use_at_cursor());
+        assert_eq!(blocked(&scene), cells.len(), "using it again shuts it");
+        assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+
+        // A hex with no registered object on it is not usable, and neither is a registered object
+        // with no `use` property -- `h_house`'s bins and crates are in the same registry as its
+        // doors (`doors::DoorCells`) and must NOT answer to a use command.
+        let scenery = scene
+            .doors
+            .cells()
+            .names()
+            .map(str::to_owned)
+            .find(|name| {
+                scene
+                    .level_objects
+                    .by_name(name)
+                    .all(|object| object.use_label.is_none())
+            })
+            .expect("h_house registers at least one blocking object with no `use`");
+        let scenery_cell = scene.doors.cells().cells(&scenery)[0];
+        let scenery_hex = scene
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(scenery_cell.0, scenery_cell.1))
+            .expect("the hex exists");
+        scene.debug_set_cursor_hex(Some(scenery_hex));
+        assert!(
+            !scene.debug_use_at_cursor(),
+            "{scenery:?} blocks its hexes but has no `use` -- it is scenery, not a door"
         );
     }
 

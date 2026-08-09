@@ -1,8 +1,9 @@
-//! Doors and lifts: the hex edges a usable object rewrites when it opens or shuts, and the one
-//! runtime trigger recon found for it.
+//! Doors and lifts: the hex edges a usable object rewrites when it opens or shuts, and the two
+//! runtime triggers that drive them — a blast, and the player's own use command.
 //!
-//! Recon: `docs/audit/recon-doors.md` and `docs/audit/recon-doors-passability.md`. Four things are
-//! settled by disassembly and are what this module reproduces:
+//! Recon: `docs/audit/recon-doors.md`, `docs/audit/recon-doors-passability.md` and
+//! `docs/audit/recon-doors-open.md`. Four things are settled by disassembly and are what this
+//! module reproduces:
 //!
 //! * `sub_437170` (`0x437170`) is the ONLY function in the corpus that writes a hex's six stored
 //!   edge costs. It writes `0` when opening and `100` when shutting, on the hex's own edge AND on
@@ -15,16 +16,42 @@
 //!   constructor and not from the `.grid` — see [`Doors::seal_all`];
 //! * `sub_4368E0` (`Entity::ForceOpen`) has exactly one caller in the whole binary, and that
 //!   caller is `sub_430BD0`, the explosion's damage function. **A blast near a door blows it
-//!   open. That is the only door trigger the original was found to have.**
+//!   open.**
+//!
+//! The SECOND trigger — the player clicking the thing — was found on the fourth recon pass
+//! (`docs/audit/recon-doors-open.md`) and is [`Doors::toggle`]. Three earlier passes reported
+//! "`DoorProperty::Toggle` has no callers at all"; that was a GREP ARTEFACT, not a fact about the
+//! binary. Hex-Rays prints the owner's property pointer both as `+ 392)` (bytes) and as
+//! `*(this + 98)` (dword index), and only the second form contains `sub_4370F0`
+//! (`Entity::Toggle`), `sub_4367F0` (`SetOpen`), `sub_436BC0` (`IsUsableAndClosed`) and
+//! `sub_436990` (`HasProperty`). The chain, disassembled end to end:
+//!
+//! ```text
+//! ObjectUseManager slot 2 (sub_567E20)   the click; default branch, flags 0x28083
+//!   sub_5AE860 -> UseActivity (sub_5BB190), bit 1
+//!     UseActivity::Update (sub_5BB470)   0x5BB4CA: call 0x5242D0
+//!       sub_5242D0                       "use by name", argument = GAME TIME (dword_70D960)
+//!         sub_433870 -> sub_433890 -> sub_42D340   name -> first matching entity
+//!           sub_4370F0  Entity::Toggle   [ecx+0x188] = property, [eax+0xC] = slot 3
+//!             sub_426740  DoorProperty::Toggle   flips its own bool +8
+//!               sub_4370A0 -> sub_437170          the SAME six edge costs, 0 / 100
+//! ```
+//!
+//! **There is no second passability channel.** `Entity::ForceOpen` was re-read in full for this
+//! (`0x4368E0`, 150 bytes) precisely to test the opposite hypothesis, and it writes nothing but
+//! those edges plus the persistent byte `+400`; `+400` means "has been forced", is read only by
+//! serialisation and by the lift-floor gate `sub_4372B0`, and has no bearing on whether anybody can
+//! walk through. So opening and shutting share one mechanism, and this module already had it —
+//! what was missing was the caller.
 //!
 //! What is deliberately NOT here, because recon did not resolve it (see
 //! [`crate::logic::doors::LIMITS`] for the list the port has to answer for):
 //!
-//! * the "player clicked the door" path — `UseActivity`/`ObjectUseManager`/`EntityUseManager`/
-//!   `PoL::DoorAct` were all read in full and none of them calls `DoorProperty::Toggle`
-//!   (`sub_426740`) or `SetOpen` (`sub_426670`); both slots have NO direct callers at all;
 //! * `usekey`/`usewisdom` — the strings are parsed by `DynObjectOldData::ReadVars` and nothing
-//!   was found that reads them back;
+//!   was found that reads them back. The best remaining candidate is `sub_566F50` (1515 bytes),
+//!   the one gate between the click and `Toggle` (`sub_567E20`: gate returns 0 → the target name
+//!   is erased and the use does nothing), and it is UNRESOLVED. This port therefore skips the gate
+//!   entirely and opens everything it can reach — recorded in `oracle/KNOWN_DIVERGENCES.md`;
 //! * the guard on the OPEN path of `sub_437170` (`sub_43A950(cell) == 0 && cell.room != neighbour
 //!   .room` skips the write). The port's parsed `.grid` carries no room id at all, so the guard
 //!   has nothing to test. The SHUT path has no such guard and is exact.
@@ -51,8 +78,12 @@ pub const SHUT_COST: i32 = 100;
 /// The unresolved parts of the door mechanism, spelled out so a reader of this module does not
 /// have to infer them from what is missing. Referenced by the module doc.
 pub const LIMITS: &[&str] = &[
-    "player-initiated open/close: no caller of DoorProperty::Toggle/SetOpen exists in the corpus",
-    "usekey / usewisdom: parsed, never read back",
+    "usekey / usewisdom: parsed, never read back; the one gate that could read them (sub_566F50) \
+     is unresolved, so this port skips it and opens everything",
+    "how long a door takes to open: Entity::Toggle returns the animation deadline (max blend over \
+     the joints, sub_426B50) and UseActivity waits for it; this port has no use activity to wait",
+    "Entity::SetOpen (slot 4) is deliberately absent -- its only caller is the save/load loop \
+     sub_57A810 and this port has no saves",
     "the open-path room-id guard in sub_437170 (the parsed .grid has no room id)",
     "the per-object 'a blast may not break this' bit (+401, from object data byte +24 & 0x80)",
 ];
@@ -322,6 +353,83 @@ impl Doors {
         write_edges(grid, self.cells.cells(&key), true);
         true
     }
+
+    /// ≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and
+    /// `sub_4370A0`: flip the object's own bool and rewrite its cells to match. **This is the path
+    /// the player uses** — the click chain in this module's doc ends here.
+    ///
+    /// Answers `None` when no such object is registered (`sub_4370F0`'s `test ecx, ecx / je` arm,
+    /// which returns its argument untouched when the entity carries no property), and `Some(open)`
+    /// with the NEW state otherwise.
+    ///
+    /// Three differences from [`Self::force_open`], all of them read off the disassembly rather
+    /// than chosen:
+    ///
+    /// * `force_open` latches `forced` and refuses to run twice. `sub_4370F0` does not touch
+    ///   `+400` and does not test it, so a toggled door may be toggled again for ever;
+    /// * `force_open` always opens. This inverts, so it can SHUT a door too — the original's own
+    ///   `DoorProperty::Toggle` is a plain `v2 = !*(prop + 8)` before it calls `sub_4370A0`;
+    /// * `force_open` is reached from an explosion, this from a use command.
+    ///
+    /// Both end in the same [`write_edges`], because `sub_437170` is the only writer of a hex's
+    /// stored edge costs in the whole binary (module doc).
+    ///
+    /// **What the original returns and this does not:** a `float`, the moment the door's animation
+    /// finishes (the max blend over its joints, `sub_426B50`), which `UseActivity::Update` stores
+    /// as its own deadline (`0x5BB4CF  fstp dword ptr [esi + 0x18]`) and waits for. This port has
+    /// no use activity and no door animation to wait on, so the state change is instant. Recorded
+    /// in `oracle/KNOWN_DIVERGENCES.md`, not invented.
+    pub fn toggle(&mut self, name: &str, grid: &mut Grid) -> Option<bool> {
+        let key = name.to_ascii_lowercase();
+        let door = self.doors.get_mut(&key)?;
+        door.open = !door.open;
+        let open = door.open;
+        write_edges(grid, self.cells.cells(&key), open);
+        Some(open)
+    }
+
+    /// ≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this
+    /// registry: **can the player click this object at all.**
+    ///
+    /// Two conditions, and both are needed:
+    ///
+    /// * the name is in [`DoorCells`], i.e. the `.grid` gave the entity a `DoorProperty` to
+    ///   toggle (`sub_532750`, and §8 of `docs/audit/recon-doors-passability.md`);
+    /// * the object's `.mllev` carries a non-empty `use` — that string is what
+    ///   `DynObjectOldData::ReadVars` turns into the entity's `+32 & 4` bit, and its VALUE is the
+    ///   caption key `sub_522080` looks up in `Scripts/Logic/str_res.txt` (`uo_wooddoor` →
+    ///   «Деревянная дверь»). `h_house`'s `Door05`, the one placement that cuts that map in half,
+    ///   carries `use uo_wooddoor` and passes both.
+    ///
+    /// `use_label` is [`crate::logic::objects::LevelObject::use_label`]; it is passed in rather
+    /// than looked up here so this module keeps knowing nothing about `.mllev` documents.
+    ///
+    /// **The `&& property->IsClosed()` half of `sub_436BC0` is deliberately NOT here.** That
+    /// conjunct belongs to the CURSOR CAPTION, not to the click: `sub_436BC0`'s only reader is
+    /// `sub_522080`, which copies the object's caption out for `sub_567540` (the cursor/menu
+    /// builder), so the original stops OFFERING a caption once the door is open. The click itself
+    /// runs the default branch of `sub_567E20` and is gated by neither conjunct — an open door can
+    /// be used again to shut it, which is [`Self::toggle`]'s whole point. This port draws no
+    /// caption, so the half that only draws one has nothing to do; adding it would forbid shutting.
+    #[must_use]
+    pub fn is_usable(&self, name: &str, use_label: Option<&str>) -> bool {
+        !self.cells.cells(name).is_empty()
+            && use_label.is_some_and(|label| !label.trim().is_empty())
+    }
+
+    /// Which registered object governs the hex at `(x, y)`, if any — the port's stand-in for
+    /// `sub_42D340`'s "find the entity this click landed on".
+    ///
+    /// The original picks the entity by RAY against its mesh and then looks its cells up by name;
+    /// this port has no per-object pick geometry, so it goes the other way round, from the hex the
+    /// cursor resolved to back to the name registered on it. Same registry
+    /// (`dword_70FC4C+44`/[`DoorCells`]), opposite direction; recorded as a divergence.
+    #[must_use]
+    pub fn object_on_cell(&self, x: usize, y: usize) -> Option<&str> {
+        self.cells
+            .names()
+            .find(|name| self.cells.cells(name).contains(&(x, y)))
+    }
 }
 
 #[cfg(test)]
@@ -568,6 +676,92 @@ mod tests {
         );
 
         assert!(!doors.force_open("no such object", &mut grid));
+    }
+
+    /// `sub_4370F0` -> `sub_426740`: the use path flips the bool and rewrites the same edges, in
+    /// both directions, for ever. This is the blocker's own shape in miniature.
+    #[test]
+    fn using_a_door_opens_it_and_using_it_again_shuts_it() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        let centre = grid.index(1, 1).unwrap();
+        doors.seal_all(&mut grid);
+        assert_eq!(grid.hexes[centre].costs, [SHUT_COST; EDGES]);
+
+        assert_eq!(
+            doors.toggle("Door4", &mut grid),
+            Some(true),
+            "lookup is case-insensitive"
+        );
+        assert_eq!(grid.hexes[centre].costs, [OPEN_COST; EDGES]);
+        // Both ends, exactly as `write_edges` promises: the neighbours can step in too.
+        for dir in 0..EDGES {
+            let (nx, ny) = hex::neighbour(1, 1, dir).unwrap();
+            let neighbour = grid.index(nx, ny).unwrap();
+            assert_eq!(grid.hexes[neighbour].costs[hex::opposite(dir)], OPEN_COST);
+        }
+
+        // ...and back. `force_open` cannot do this at all.
+        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert_eq!(grid.hexes[centre].costs, [SHUT_COST; EDGES]);
+        assert_eq!(
+            doors.toggle("door4", &mut grid),
+            Some(true),
+            "no once-only latch"
+        );
+
+        assert_eq!(doors.toggle("no such object", &mut grid), None);
+    }
+
+    /// The one difference from [`Doors::force_open`] a reader is most likely to get wrong:
+    /// `sub_4370F0` never reads and never writes `+400`.
+    #[test]
+    fn using_a_door_neither_reads_nor_writes_the_forced_flag() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        assert_eq!(doors.toggle("door4", &mut grid), Some(true));
+        assert_eq!(doors.get("door4").map(|door| door.forced), Some(false));
+        // A door the player opened by hand is still a door a blast can force.
+        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert!(doors.force_open("door4", &mut grid));
+        // ...and a FORCED door is still usable: the latch stops `force_open`, not `toggle`.
+        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert_eq!(doors.get("door4").map(|door| door.forced), Some(true));
+    }
+
+    /// `sub_436BC0`: registry membership AND a non-empty `use`. `Door05`'s two shipped values are
+    /// the fixture here (`use uo_wooddoor`).
+    #[test]
+    fn only_a_registered_object_with_a_use_caption_can_be_clicked() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        assert!(doors.is_usable("Door4", Some("uo_wooddoor")));
+        assert!(
+            !doors.is_usable("door4", None),
+            "no `use` property, no bit 4"
+        );
+        assert!(
+            !doors.is_usable("door4", Some("   ")),
+            "an empty `use` is no `use`"
+        );
+        assert!(
+            !doors.is_usable("trash01", Some("uo_wooddoor")),
+            "a name with no DoorProperty has nothing to toggle"
+        );
+        // An OPEN door is still usable -- `sub_436BC0`'s `IsClosed` conjunct gates the cursor
+        // caption, not the click, and a door you cannot use while it is open is a door you can
+        // never shut.
+        assert_eq!(doors.toggle("door4", &mut grid), Some(true));
+        assert!(doors.is_usable("door4", Some("uo_wooddoor")));
+    }
+
+    /// The port's own hex -> object direction (`Doors::object_on_cell`).
+    #[test]
+    fn a_door_hex_names_its_own_object() {
+        let grid = walled_grid();
+        let doors = Doors::from_grid(&grid);
+        assert_eq!(doors.object_on_cell(1, 1), Some("door4"));
+        assert_eq!(doors.object_on_cell(0, 0), None);
     }
 
     /// A shipped grid, not a fixture: `h_house` really does name doors on its hexes, the file

@@ -3309,12 +3309,12 @@ the mapping for the "M8"/"M9"/"M10" labels older commit messages use.
 
 **Still divergent:**
 
-- **A door never closes.** `sub_532750` builds a `ManObjName → hexes` registry at load from the
-  first `DynamicManeuverability`, and something at runtime uses it to shut those hexes; the writer
-  was not found, and the shipped `.grid` costs leave 434 of 1117 door hexes fully passable
-  (`tests/logic_grid.rs` pins both numbers). So the `r4` run's "the special forces walked through a
-  closed door" is this port reproducing the FILE faithfully and lacking the runtime half — not a
-  passability-reading bug.
+- ~~**A door never closes.**~~ **Resolved 2026-08-09** by the section "Doors — the player's own
+  trigger" below: `Doors::seal_all` (`sub_436100`'s tail) shuts every registered object at load, and
+  `Doors::toggle` (`sub_4370F0`) both opens and shuts it at runtime. The paragraph is kept struck
+  through rather than deleted because the FILE measurement it rests on is still true and still
+  quoted by `tests/logic_grid.rs` — the shipped `.grid` really does leave those hexes passable; what
+  was missing was the post-load pass, not a passability reading.
 - **A body can stand where a bin or a crate is drawn.** Same measurement: the editor blocked
   `securitystolb02`/`sofa02`/`strecl` and left `trash01..03`, `texbox01/03`, `cartonbox_*` and the
   barrels open. The `r6` run's drone standing under a bin is what the data says.
@@ -3378,7 +3378,11 @@ Recon: `docs/audit/recon-sound-danger-respawn.md` §1 plus this task's own readi
 inventory UI to raise those events), and the `hurt` row of `sounds.txt` (the port has no
 non-fatal-damage site that is not also the death site).
 
-## Doors (M11) — the one trigger that exists, and the four that were not found
+## Doors (M11) — the blast trigger, and the four things that were not found
+
+⚠️ Superseded in part by "Doors — the player's own trigger (2026-08-09)" below: the second trigger
+this section calls non-existent does exist. Read both.
+
 
 Recon: `docs/audit/recon-doors.md`. Port: `crates/kdgame/src/logic/doors.rs`,
 `GameScene::blow_doors_open`.
@@ -3391,11 +3395,14 @@ corpus has — `sub_430BD0` (explosion damage) → `sub_4368E0` (`Entity::ForceO
 
 **Deliberately absent — do not add these without recon:**
 
-- **"the player clicks a door and it opens" DOES NOT EXIST in the port.** `UseActivity`,
-  `ObjectUseManager`, `EntityUseManager` and `PoL::DoorAct` were read in full; `DoorProperty::
-  Toggle` (`sub_426740`) and `SetOpen` (`sub_426670`) have **no direct callers at all**. The likely
-  next lead is the callback pointer at `UseActivity+12`;
-- `usekey` / `usewisdom`: parsed by `DynObjectOldData::ReadVars`, never read back anywhere;
+- ~~**"the player clicks a door and it opens" DOES NOT EXIST in the port.**~~ **Withdrawn
+  2026-08-09 — the claim was false.** The chain exists, is disassembled end to end, and is now in
+  the port; see "Doors — the player's own trigger" below. The three passes that reported "no direct
+  callers at all" were reading a grep for `+ 392)` alone, and Hex-Rays prints that same field as
+  `*(this + 98)` too;
+- `usekey` / `usewisdom`: parsed by `DynObjectOldData::ReadVars`, never read back anywhere. The one
+  remaining candidate is `sub_566F50` (1515 bytes), the gate `sub_567E20` runs between the click and
+  the toggle — still UNRESOLVED;
 - the SECOND cell registry (`dword_70FC4C+56`), which `sub_4370A0` drives in antiphase with the
   first. Which cells go to which registry is decided at load by `sub_532750` and is unresolved, so
   the port drives one registry and a door only ever gains passability;
@@ -3408,8 +3415,60 @@ corpus has — `sub_430BD0` (explosion damage) → `sub_4368E0` (`Entity::ForceO
 - lifts. `ElevatorProperty` shares the door interface but adds slot 6 (`sub_4379C0` → `sub_437A10`,
   not disassembled), and six shipped maps do name lifts. Nothing lift-specific is implemented.
 
-The previous entry above ("A door never closes") stands and is now sharper: nothing closes a door
-because **nothing in the corpus closes a door at runtime** — the only trigger found opens it.
+## Doors — the player's own trigger (2026-08-09), and what is still not there
+
+Recon: `docs/audit/recon-doors-open.md` (fourth pass). Port: `logic::doors::Doors::toggle` /
+`::is_usable` / `::is_usable_and_closed` / `::object_on_cell`, `GameScene::use_object_at_cursor`,
+bound to `KeyU`.
+
+**Why this mattered more than its size suggests.** With only `seal_all` and no way to open anything,
+`h_house` went from **2168** reachable hexes to **46**, and **2084** of the 2122 lost were cut off by
+`Door05` alone, on one cell. The map was not walkable. `tests/logic_grid.rs::
+a_used_door_gives_h_house_its_map_back` pins all three numbers.
+
+**Implemented, settled by disassembly:**
+
+- `Entity::Toggle` (`sub_4370F0`): `mov ecx, [ecx+0x188]` (the property, byte offset 392) then
+  `mov eax, [eax+0xC]` (slot 3), i.e. `DoorProperty::Toggle` (`sub_426740`), which flips its own
+  bool `+8` and calls `sub_4370A0` → `sub_437170` — **the same six edge costs `seal_all` and
+  `force_open` already write**. There is no second passability channel: `Entity::ForceOpen`
+  (`sub_4368E0`) was re-read in full to test the opposite hypothesis and writes only those edges
+  plus the persistent byte `+400`, and `+400` is read only by serialisation and by the lift-floor
+  gate `sub_4372B0`;
+- `Toggle` does **not** touch `+400` and does not test it, so unlike `force_open` it has no
+  once-only latch and can shut a door again;
+- the click predicate `sub_436BC0` = `(entity+32 & 4) && property->IsClosed()`, where bit 4 comes
+  from a non-empty `use` in the `.mllev` and the value of `use` is a caption key in
+  `Scripts/Logic/str_res.txt` (`uo_wooddoor` → «Деревянная дверь»). Split in the port into
+  `is_usable` (the click) and `is_usable_and_closed` (the cursor caption, `sub_522080`'s reader),
+  because the click itself is gated by neither.
+
+**Deliberately absent — do not add these without recon:**
+
+- **`sub_566F50`, the use gate, is UNRESOLVED** (1515 bytes; `sub_567E20` erases the target name and
+  does nothing when it answers 0). It is the best remaining candidate for the consumer of
+  `usekey`/`usewisdom`, which four passes have now failed to find. **The port skips the gate**: it
+  opens every registered usable object it can reach, locked or not;
+- **`U` is this port's own key.** The original uses a left click routed through `ObjectUseManager`
+  slot 2 (`sub_567E20`); this port's click already belongs to `handle_tactical_click`'s manager
+  chain and `logic::cursor_manager` models six of the original's thirteen managers, none of them a
+  use cursor over a non-body pick. Same standing as `KeyB`/`KeyC`/`KeyM`/`KeyH`/`KeyL`/`KeyX`/
+  `KeyV`; an interface is milestone M8;
+- **the object is resolved from the hex, not from a ray against its mesh.** The original picks the
+  entity (`sub_42D340` by name, after `ObjectUseManager` picked it by ray) and looks its cells up;
+  `use_object_at_cursor` goes the other way, from the hovered hex to the name registered on it
+  (`Doors::object_on_cell`). Same registry, opposite direction — the port has no per-object pick
+  geometry. Consequence: a door has to be hovered ON ITS OWN HEX, and an object whose cells are
+  several hexes wide answers to any of them;
+- **the door opens instantly.** `Entity::Toggle` returns a `float` — the moment the door's animation
+  ends, a max blend over its joints (`sub_426B50`) — and `UseActivity::Update` stores it as its own
+  deadline (`0x5BB4CF  fstp [esi+0x18]`) and waits. This port has no use activity and no door
+  animation, so there is nothing to wait for and nothing was invented;
+- **no move points are charged and no walk-up happens.** The original's `UseActivity` first brings
+  the body to the object; this port toggles from wherever the cursor is, with no selected body
+  required at all;
+- **`Entity::SetOpen` (slot 4, `sub_4367F0`) is not ported on purpose.** Its only caller is
+  `sub_57A810`, the save/load loop over the name tree, and this port has no saves.
 
 ## Turning on the spot is billed (P0-8, 2026-08-08) — what is reproduced and what is not
 

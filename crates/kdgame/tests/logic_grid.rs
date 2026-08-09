@@ -373,6 +373,116 @@ fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
     );
 }
 
+/// ⭐ The blocker itself, in numbers: `h_house` is unwalkable until somebody opens `Door05`.
+///
+/// The load order the scene runs is parse → [`SealedGrid::seal`] →
+/// [`kdgame::logic::doors::Doors::seal_all`] (`sub_436100`'s tail). Measured here from hex `2567`
+/// — a real `h_house` body's own hex, the one `GameScene::debug_sealed_grid`'s doc and
+/// `tests/logic_stance.rs` both quote:
+///
+/// | grid | reachable | what it means |
+/// |---|---|---|
+/// | file + `seal_solid_hexes` | **2168** | what `tests/logic_path.rs` pins for this map |
+/// | + `seal_all` | **46** | every registered object shut, nothing able to open one |
+/// | ONLY `door05` shut | **84** | that one placement, on ONE cell, is worth **2084** hexes |
+/// | `seal_all` + `toggle("door05")` | **1834** | the use command gives **1788** of them back |
+///
+/// The last two rows are two different questions and both are worth pinning: `door05` cuts the map
+/// in half by itself (2168 → 84), and opening it out of the fully-shut state does NOT restore the
+/// whole 2122, because 334 hexes sit behind other shut objects — which the same command opens, one
+/// at a time. That is the port's answer to "why is the level a closet", and its regression guard.
+///
+/// `Doors::toggle` (`Entity::Toggle`, `sub_4370F0`) is what the player's own use command reaches
+/// (`docs/audit/recon-doors-open.md`), and it must give the map back and then take it away again:
+/// unlike `force_open` it has no once-only latch, so opening and shutting are the same call twice.
+#[test]
+fn a_used_door_gives_h_house_its_map_back() {
+    use kdgame::logic::doors::{write_edges, Doors};
+    use kdgame::logic::hex::SealedGrid;
+    use kdgame::logic::path::PassField;
+
+    let path = models_dir().join("h_house.grid");
+    let Ok(bytes) = std::fs::read(&path) else {
+        eprintln!("skip: {} unavailable", path.display());
+        return;
+    };
+    let load = || {
+        let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
+        assert_eq!(grid.hexes.len(), 4389);
+        SealedGrid::seal(grid)
+    };
+    // The hex a real `h_house` body stands on (see this test's own doc), not an arbitrary index.
+    let start = 2567usize;
+    let reachable = |sealed: &SealedGrid| {
+        PassField::compute(sealed, start, |_| None)
+            .reachable(u32::MAX)
+            .count()
+    };
+
+    let mut sealed = load();
+    let mut doors = Doors::from_grid(&sealed);
+    assert_eq!(
+        reachable(&sealed),
+        2168,
+        "the FILE's own costs: what the map looks like before any entity is built"
+    );
+
+    // `door05` on its own, with nothing else shut -- this is the whole blocker in one line.
+    {
+        let mut alone = load();
+        let cells = doors.cells().cells("door05").to_vec();
+        assert_eq!(cells.len(), 1, "one cell, and it halves the map");
+        write_edges(alone.door_edges_mut(), &cells, false);
+        assert_eq!(
+            (reachable(&alone), 2168 - reachable(&alone)),
+            (84, 2084),
+            "ONE placement on ONE cell cuts 2084 hexes off this map"
+        );
+    }
+
+    // `sub_436100`'s tail -- every registered passage-blocking object shuts its own cells.
+    doors.seal_all(sealed.door_edges_mut());
+    let shut = reachable(&sealed);
+    assert_eq!(
+        shut, 46,
+        "with every door shut and no way to open one, h_house is a closet"
+    );
+
+    // ...and the player uses `Door05`. `Entity::Toggle` -> `DoorProperty::Toggle` -> `sub_4370A0`
+    // -> `sub_437170`, the same six edges `seal_all` just wrote.
+    assert!(
+        doors.is_usable("Door05", Some("uo_wooddoor")),
+        "Door05 is in the registry, and its .mllev carries `use uo_wooddoor`"
+    );
+    assert_eq!(
+        doors.toggle("Door05", sealed.door_edges_mut()),
+        Some(true),
+        "the object is registered, so the toggle lands"
+    );
+    let opened = reachable(&sealed);
+    assert_eq!(
+        (opened, opened - shut),
+        (1834, 1788),
+        "one use command hands the map back; the 334 hexes still missing are behind OTHER shut \
+         objects, which the same command opens one at a time"
+    );
+
+    // The difference from `force_open` that has to survive: no latch, and it closes again.
+    assert_eq!(doors.toggle("door05", sealed.door_edges_mut()), Some(false));
+    assert_eq!(
+        reachable(&sealed),
+        shut,
+        "shutting it again puts the map back exactly where the post-load pass left it"
+    );
+    assert_eq!(doors.toggle("DOOR05", sealed.door_edges_mut()), Some(true));
+    assert_eq!(reachable(&sealed), opened, "and it opens a second time");
+    assert_eq!(
+        doors.get("door05").map(|door| door.forced),
+        Some(false),
+        "`sub_4370F0` never touches the persistent `+400` flag"
+    );
+}
+
 /// Levels whose `.mllev` ships, i.e. the ones a transition can actually reach.
 fn shipped_levels() -> Vec<String> {
     let maps = models_dir().parent().expect("maps root").join("Maps");

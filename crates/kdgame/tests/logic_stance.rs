@@ -9,7 +9,6 @@
 //! `GameScene::load_from_bytes` never touches a GPU.
 
 use kdgame::level::scene::{GameScene, PopulationPlacement};
-use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::hold;
 use kdgame::logic::movement::walking_speed;
 use kdgame::logic::movepoints::{self, Gait, Stance, StanceRefusal};
