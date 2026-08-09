@@ -2033,13 +2033,36 @@ impl GameScene {
     }
 
     /// M5.5b test/capture hook: this level's own parsed `.grid` (`Self::grid`), read-only -- for a
-    /// corpus test that wants to build a real [`crate::logic::path::PassField`] itself, the same
-    /// way [`Self::start_move_to_cursor`] does, without duplicating this scene's own load-time grid
-    /// parsing. `None` for a level with no grid (or one that failed to parse) -- same as every
-    /// other `.grid`-dependent feature in this scene.
+    /// corpus test that wants the RAW file contents (hex centres, property blocks, `hexes.len()`).
+    /// `None` for a level with no grid (or one that failed to parse) -- same as every other
+    /// `.grid`-dependent feature in this scene.
+    ///
+    /// ⚠️ **Not the table this scene routes on.** Passability comes from
+    /// [`Self::debug_sealed_grid`], and re-deriving it with `SealedGrid::seal(debug_grid().clone())`
+    /// silently drops the post-load pass and answers a DIFFERENT question -- see that method's doc
+    /// for the h_house numbers.
     #[must_use]
     pub fn debug_grid(&self) -> Option<&Grid> {
         self.grid.as_ref()
+    }
+
+    /// The very table this scene's own pathfinding reads (`Self::sealed_grid`), read-only -- what a
+    /// corpus test must build its [`crate::logic::path::PassField`] on if it intends to agree with
+    /// [`Self::start_move_to_cursor`].
+    ///
+    /// This exists because `SealedGrid::seal(scene.debug_grid().clone())` is NOT the same grid, and
+    /// the difference is enormous. The load path is parse -> [`SealedGrid::seal`] ->
+    /// [`crate::logic::doors::Doors::seal_all`] (`sub_436100`'s tail), and only that third step
+    /// shuts the level's doors; re-sealing the raw grid reproduces the first two and stops. On
+    /// `h_house` a body standing on hex `2567` reaches **2168** hexes without the third step and
+    /// **46** with it -- the single doorway hex `door05` owns 2084 of that difference, because the
+    /// body is inside a room whose only exit is that door. A test that picks its target from the
+    /// re-sealed grid therefore aims through a shut door and the scene, correctly, refuses to move.
+    ///
+    /// `None` exactly when [`Self::debug_grid`] is.
+    #[must_use]
+    pub fn debug_sealed_grid(&self) -> Option<&SealedGrid> {
+        self.sealed_grid.as_ref()
     }
 
     /// M5.4: pins [`Self::cursor_pick`] to a specific hex directly, bypassing

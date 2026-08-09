@@ -9,6 +9,7 @@
 //! doc), and neither does anything `logic::movement`/`logic::path` do.
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::doors::{write_edges, Doors};
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movement::{step_turn, walking_speed};
 use kdgame::logic::movepoints::{self, Gait, Stance as MoveStance};
@@ -74,7 +75,7 @@ fn load(level: &str) -> Option<GameScene> {
 fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     let mut scene = load(level)?;
     let grid = scene.debug_grid()?.clone();
-    let sealed = SealedGrid::seal(grid.clone());
+    let sealed = scene.debug_sealed_grid()?.clone();
 
     let (start_index, start_hex) = scene
         .population_placements()
@@ -94,7 +95,10 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
 
     // The farthest hex this body's own field can reach -- a real, genuinely reachable target
     // (unlike an arbitrary other body's hex, which might sit behind a wall/door this map's data
-    // seals off).
+    // seals off). Computed on `GameScene::debug_sealed_grid`, i.e. the very table the scene's own
+    // `start_move_to_cursor` reads, and NOT on a fresh `SealedGrid::seal(debug_grid())` -- see
+    // `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal` for the 2168-vs-46
+    // measurement that says why those two grids are not the same grid.
     let field = PassField::compute(&sealed, start_hex, |_| None);
     let target_hex = (0..grid.hexes.len())
         .filter_map(|index| field.distance(index).map(|distance| (distance, index)))
@@ -111,11 +115,7 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     );
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: body #{start_index} on hex {start_hex} must actually start walking toward the \
-         farthest hex its own field reached ({target_hex})"
-    );
+    assert_started_moving(&scene, level, start_hex, target_hex);
 
     // Bounded iteration count: a real walk across even the largest shipped map finishes in well
     // under this many 1/30s ticks (a few real seconds of simulated time at any plausible speed).
@@ -223,10 +223,7 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
         assert!(scene.debug_select_by_hex(start_hex));
         scene.debug_set_cursor_hex(Some(target_hex));
         scene.debug_start_move();
-        assert!(
-            scene.is_moving(),
-            "{level}: body #{index} must start walking"
-        );
+        assert_started_moving(&scene, level, start_hex, target_hex);
         let tick = Duration::from_secs_f32(1.0 / 30.0);
         let mut ticks = 0usize;
         while scene.is_moving() && ticks < 100_000 {
@@ -299,7 +296,7 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
-    assert!(scene.is_moving());
+    assert_started_moving(&scene, level, start_hex, target_hex);
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut ticks = 0usize;
     while scene.is_moving() && ticks < 100_000 {
@@ -631,10 +628,7 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: body #{index} must start walking"
-    );
+    assert_started_moving(&scene, level, start_hex, target_hex);
 
     // Every DISTINCT value the balance took while the body was still moving, in order. The read
     // happens strictly before `is_moving()` can go false for this tick's sample, so nothing here
@@ -735,10 +729,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
     let start_mp = scene.population_placements()[index].current_mp.unwrap();
 
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: body #{index} must start walking"
-    );
+    assert_started_moving(&scene, level, start_hex, target_hex);
 
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut ticks = 0usize;
@@ -840,10 +831,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: body #{index} must start walking"
-    );
+    assert_started_moving(&scene, level, start_hex, target_hex);
     assert_eq!(
         scene.debug_active_route_price(),
         Some(walking_price),
@@ -911,10 +899,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
     let next_target = hex_at_distance(&scene, landed_on, 3).expect("another reachable hex");
     scene.debug_set_cursor_hex(Some(next_target));
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: the body must still have MP for another route"
-    );
+    assert_started_moving(&scene, level, landed_on, next_target);
     assert_eq!(
         scene.debug_active_route_price(),
         Some(running_price),
@@ -1004,37 +989,184 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
 /// answer) -- a route of a KNOWN, affordable length, unlike `pick_a_long_route`'s deliberately
 /// unaffordable farthest hex.
 fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
-    let grid = scene.debug_grid()?.clone();
-    let sealed = SealedGrid::seal(grid.clone());
-    let field = PassField::compute(&sealed, from, |_| None);
-    (0..grid.hexes.len()).find(|&hex| field.distance(hex) == Some(hops))
+    let sealed = scene.debug_sealed_grid()?;
+    let field = PassField::compute(sealed, from, |_| None);
+    (0..sealed.hexes.len()).find(|&hex| field.distance(hex) == Some(hops))
 }
 
-/// Shared setup for the MP tests above: the first body with both a movement snapshot and a walk
-/// speed, plus the farthest hex its own `PassField` reaches and how many hops that is.
-fn pick_a_long_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
-    let grid = scene.debug_grid()?.clone();
-    let sealed = SealedGrid::seal(grid.clone());
-    let (index, start_hex) = scene
+/// The body matching `predicate` whose own `PassField` reaches FARTHEST, plus that farthest hex and
+/// the hop count -- `(index, start_hex, target_hex, hops)`. Ties break on the lower body index, so
+/// the answer is deterministic.
+///
+/// **Deliberately not "the first matching body".** It used to be, and that was safe only while the
+/// port left the level's doors standing open. Since `c8a016e` wires `Doors::seal_all` (`sub_436100`'s
+/// tail) the shipped maps really are partitioned by shut doors, and `h_house`'s first eligible body
+/// -- `loris`, hex `2567` -- is inside a room with exactly one door, from which it reaches 46 of the
+/// map's 4389 hexes and no hex farther than 10 hops. Every test here that wants "a long route",
+/// "a route this body cannot afford" or "running widens the range" needs a body with somewhere to
+/// GO, and picking by index no longer delivers one. Scan for it instead of assuming.
+fn body_with_the_longest_route(
+    scene: &GameScene,
+    predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
+) -> Option<(usize, usize, usize, u32)> {
+    let sealed = scene.debug_sealed_grid()?;
+    scene
         .population_placements()
         .iter()
         .enumerate()
-        .find(|(_, placement)| {
-            placement.section == Section::People
-                && placement.movement.is_some()
-                && placement.walk_speed.is_some()
+        .filter(|(_, placement)| placement.section == Section::People && predicate(placement))
+        .filter_map(|(index, placement)| {
+            let start_hex = placement.hex;
+            let field = PassField::compute(sealed, start_hex, |_| None);
+            let (hops, target_hex) = (0..sealed.hexes.len())
+                .filter(|&hex| hex != start_hex)
+                .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+                .max_by_key(|&(distance, hex)| (distance, hex))?;
+            Some((hops, index, start_hex, target_hex))
         })
-        .map(|(index, placement)| (index, placement.hex))?;
-    let field = PassField::compute(&sealed, start_hex, |_| None);
-    let target_hex = (0..grid.hexes.len())
-        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
-        .max_by_key(|&(distance, hex)| (distance, hex))
-        .map(|(_, hex)| hex)?;
-    if target_hex == start_hex {
-        return None;
+        .max_by_key(|&(hops, index, _, _)| (hops, std::cmp::Reverse(index)))
+        .map(|(hops, index, start_hex, target_hex)| (index, start_hex, target_hex, hops))
+}
+
+/// Shared setup for the MP tests above: a body with both a movement snapshot and a walk speed that
+/// has the longest route on the map, plus the farthest hex its own `PassField` reaches and how many
+/// hops that is.
+fn pick_a_long_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
+    body_with_the_longest_route(scene, |placement| {
+        placement.movement.is_some() && placement.walk_speed.is_some()
+    })
+}
+
+/// `debug_start_move` declining to move is the most misleading failure this file can produce: a bare
+/// `assert!(scene.is_moving())` reports "the body did not walk" and leaves the reader to guess
+/// between a broken mover, a body that may not walk, and a route that has no path at all. All 11 of
+/// this file's `c8a016e` failures were the third case, and none of them said so.
+///
+/// So: on failure, ask the scene's OWN grid whether the target is even reachable, and say which
+/// passage-blocking object (`logic::doors`) is sitting on the route's far end if it is not.
+fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, target_hex: usize) {
+    if scene.is_moving() {
+        return;
     }
-    let hops = field.distance(target_hex)?;
-    Some((index, start_hex, target_hex, hops))
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("a scene that got this far has a grid");
+    let field = PassField::compute(sealed, start_hex, |_| None);
+    assert!(
+        field.distance(target_hex).is_some(),
+        "{level}: hex {target_hex} is UNREACHABLE from hex {start_hex} in the scene's own sealed \
+         grid, so `debug_start_move` was right to refuse -- the test picked an impossible target. \
+         Only {} of {} hexes are reachable from there at all; {} objects seal {} cells after load \
+         (`Doors::seal_all`). Pick the target from `GameScene::debug_sealed_grid`, never from a \
+         fresh `SealedGrid::seal(debug_grid())`.",
+        (0..sealed.hexes.len())
+            .filter(|&hex| field.distance(hex).is_some())
+            .count(),
+        sealed.hexes.len(),
+        Doors::from_grid(sealed).len(),
+        Doors::from_grid(sealed)
+            .cells()
+            .names()
+            .map(|name| Doors::from_grid(sealed).cells().cells(name).len())
+            .sum::<usize>(),
+    );
+    panic!(
+        "{level}: hex {target_hex} IS reachable from hex {start_hex} in the scene's own grid, yet \
+         the body refused to start -- this is a mover defect, not a blocked route"
+    );
+}
+
+/// The regression sentinel for `c8a016e`, and the reason no test in this file may re-derive a
+/// [`SealedGrid`] from [`GameScene::debug_grid`].
+///
+/// The load path is parse -> `SealedGrid::seal` -> `Doors::seal_all` (`sub_436100`'s tail, which
+/// shuts every registered object's cells). `SealedGrid::seal(debug_grid().clone())` reproduces the
+/// first two steps and stops, so it is a grid with every door in the level standing open. Between
+/// `59039fa` and `c8a016e` that made no difference, because the third step did not exist yet; the
+/// moment it landed, this file's helpers started picking targets on the far side of shut doors and
+/// eleven tests failed on a bare `assert!(scene.is_moving())`.
+///
+/// The measurement below is the whole story, and it is why the old target hex `2062` cannot come
+/// back: body #0 stands on hex `2567`, INSIDE a room whose only exit is the single hex `door05`
+/// occupies. `2062` is not itself sealed -- it is ordinary floor 69 hops away, on the far side of
+/// that one doorway. Nothing about it is reachable while the door is shut, and the port shutting it
+/// is correct (`0x43623B`-`0x43626F` calls `sub_437170` with flag `0`, and `0x437242`-`0x43724B`
+/// makes flag `0` mean cost `100`).
+///
+/// This test fails if `seal_all` is ever dropped from the load path again, and it fails loudly
+/// rather than as a movement test that mysteriously stopped moving.
+#[test]
+fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    let raw = scene.debug_grid().expect("h_house has a grid").clone();
+    let scene_grid = scene.debug_sealed_grid().expect("h_house has a grid");
+    // What a test would get by re-sealing the raw file itself: the level with every door open.
+    let doors_open = SealedGrid::seal(raw.clone());
+
+    const START: usize = 2567;
+    const OLD_TARGET: usize = 2062;
+    assert_eq!(
+        scene.population_placements()[0].hex,
+        START,
+        "body #0 still stands where this measurement was taken"
+    );
+
+    let count = |grid: &SealedGrid| {
+        let field = PassField::compute(grid, START, |_| None);
+        (
+            (0..grid.hexes.len())
+                .filter(|&hex| field.distance(hex).is_some())
+                .count(),
+            field.distance(OLD_TARGET),
+        )
+    };
+    assert_eq!(
+        count(&doors_open),
+        (2168, Some(69)),
+        "with the doors open (the re-seal a test must NOT use) the old target is 69 hops away"
+    );
+    assert_eq!(
+        count(scene_grid),
+        (46, None),
+        "the scene's own grid has the doors shut, and the old target is on the other side of one"
+    );
+
+    // The cut is ONE doorway, not the furniture and not a ring of overlapping footprints: sealing
+    // `door05` alone costs 2084 of the 2122 lost hexes, and the other 68 registered objects
+    // together cost the remaining 38.
+    let doors = Doors::from_grid(scene_grid);
+    let mut only_door05 = SealedGrid::seal(raw.clone());
+    write_edges(
+        only_door05.door_edges_mut(),
+        doors.cells().cells("door05"),
+        false,
+    );
+    assert_eq!(doors.cells().cells("door05").len(), 1, "one hex of doorway");
+    assert_eq!(count(&only_door05), (84, None));
+
+    // ...and the old target is not a sealed cell itself. It is plain floor behind a shut door, so
+    // "unreachable" here is the engine's answer, not a footprint the port invented.
+    let sealed_cells: BTreeSet<usize> = doors
+        .cells()
+        .names()
+        .flat_map(|name| doors.cells().cells(name).to_vec())
+        .filter_map(|(x, y)| raw.index(x, y))
+        .collect();
+    assert_eq!(
+        (doors.len(), sealed_cells.len()),
+        (69, 223),
+        "no cell is claimed by two objects, so no footprints stack into a wall"
+    );
+    assert!(!sealed_cells.contains(&OLD_TARGET));
+    assert!(!sealed_cells.contains(&START));
 }
 
 /// M5.5c corpus measurement: over several real shipped maps, how many `Section::People` placements
@@ -1112,8 +1244,10 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
         eprintln!("skip: {level} failed to load");
         return;
     };
-    let grid = scene.debug_grid().expect("h_house has a grid").clone();
-    let sealed = SealedGrid::seal(grid.clone());
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("h_house has a grid")
+        .clone();
     let Some((start_index, start_hex)) = scene
         .population_placements()
         .iter()
@@ -1129,7 +1263,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
         return;
     };
     let field = PassField::compute(&sealed, start_hex, |_| None);
-    let Some(target_hex) = (0..grid.hexes.len())
+    let Some(target_hex) = (0..sealed.hexes.len())
         .filter_map(|index| field.distance(index).map(|distance| (distance, index)))
         .max_by_key(|&(distance, index)| (distance, index))
         .map(|(_, index)| index)
@@ -1146,10 +1280,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
-    assert!(
-        scene.is_moving(),
-        "{level}: body must actually start walking"
-    );
+    assert_started_moving(&scene, level, start_hex, target_hex);
 
     // While under way, the walker's own action must resolve to Walk (Turning is also legal for the
     // very first tick or two, before the body finishes orienting toward its first step -- so this
@@ -1540,9 +1671,14 @@ fn the_move_range_widens_the_moment_a_body_starts_running() {
         return;
     };
     scene.debug_pin_combat_mode(Some(true));
-    let grid = scene.debug_grid().expect("h_house has a grid").clone();
-    let sealed = SealedGrid::seal(grid.clone());
-    let Some((index, start_hex)) = first_body(&scene, |placement| {
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("h_house has a grid")
+        .clone();
+    // The body with the most room to run, not merely the first one that MAY run: with the level's
+    // doors shut (`Doors::seal_all`) `h_house`'s first runner is boxed into a 46-hex room that both
+    // gaits' budgets already cover whole, so widening the budget would widen nothing measurable.
+    let Some((index, start_hex, _, _)) = body_with_the_longest_route(&scene, |placement| {
         placement.can_run && placement.movement.is_some()
     }) else {
         eprintln!("skip: {level} has no body that may run");
@@ -1553,7 +1689,7 @@ fn the_move_range_widens_the_moment_a_body_starts_running() {
 
     let field = PassField::compute(&sealed, start_hex, |_| None);
     let reachable_within = |budget: u32| {
-        (0..grid.hexes.len())
+        (0..sealed.hexes.len())
             .filter(|&hex| field.distance(hex).is_some_and(|hops| hops <= budget))
             .count()
     };

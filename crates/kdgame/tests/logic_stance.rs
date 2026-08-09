@@ -87,6 +87,41 @@ fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
         .map(|(index, placement)| (index, placement.hex))
 }
 
+/// [`first_crouchable`], but the candidate with the most hexes actually REACHABLE from where it
+/// stands rather than the lowest-indexed one -- for the tests that need a move range wide enough to
+/// observe changing, not merely a body that can crouch.
+///
+/// The distinction only started to matter with `c8a016e`, which wired `Doors::seal_all`
+/// (`sub_436100`'s tail) and so shut the shipped levels' doors for the first time. `h_house`'s first
+/// crouchable body is `loris` on hex `2567`, inside a room whose single door is now closed: it
+/// reaches 46 of the map's 4389 hexes, and BOTH its standing (26 hexes) and crouched (13 hexes)
+/// budgets already cover that room whole, so the drawn border is identical in both stances and a
+/// shrink test has nothing to measure. That is the level being read correctly, not the overlay being
+/// broken -- so the test needs a roomier body, not a weaker assertion.
+fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
+    let sealed = scene.debug_sealed_grid()?;
+    scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| {
+            placement.section == Section::People
+                && placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && placement.crouch_walk_speed.is_some()
+                && placement.can_crouch()
+        })
+        .map(|(index, placement)| {
+            let field = PassField::compute(sealed, placement.hex, |_| None);
+            let reachable = (0..sealed.hexes.len())
+                .filter(|&hex| field.distance(hex).is_some())
+                .count();
+            (reachable, std::cmp::Reverse(index), placement.hex)
+        })
+        .max()
+        .map(|(_, index, hex)| (index.0, hex))
+}
+
 /// The EXACT complement of [`first_crouchable`]: the first placed `Section::People` body this port
 /// resolved a standing walk speed for but NO crouched one, i.e. a body whose own
 /// `Sit`/`<weapon class>`/`Walk` cell is blank in the shipped data. `first_crouchable` skips these
@@ -492,10 +527,16 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
             eprintln!("skip: {level} has no crouchable body");
             return;
         };
-        let grid = scene.debug_grid().expect("h_house has a grid").clone();
-        let sealed = SealedGrid::seal(grid.clone());
+        // `debug_sealed_grid`, never `SealedGrid::seal(debug_grid())`: only the former carries the
+        // post-load door pass this scene actually routes on (`GameScene::debug_sealed_grid`'s doc,
+        // and `logic_movement.rs`'s
+        // `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal`).
+        let sealed = scene
+            .debug_sealed_grid()
+            .expect("h_house has a grid")
+            .clone();
         let field = PassField::compute(&sealed, start_hex, |_| None);
-        let Some(target_hex) = (0..grid.hexes.len())
+        let Some(target_hex) = (0..sealed.hexes.len())
             .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
             .max_by_key(|&(distance, hex)| (distance, hex))
             .map(|(_, hex)| hex)
@@ -580,10 +621,13 @@ fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
         "the whole point of this body is that its own Sit/Walk cell resolved no clip"
     );
 
-    let grid = scene.debug_grid().expect("redhot has a grid").clone();
-    let sealed = SealedGrid::seal(grid.clone());
+    // The scene's OWN grid -- see the sibling test above for why a re-seal is a different grid.
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("redhot has a grid")
+        .clone();
     let field = PassField::compute(&sealed, start_hex, |_| None);
-    let Some(target_hex) = (0..grid.hexes.len())
+    let Some(target_hex) = (0..sealed.hexes.len())
         .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
         .filter(|&(distance, _)| distance > 0)
         .min_by_key(|&(distance, hex)| (distance, hex))
@@ -1045,7 +1089,10 @@ fn crouching_shrinks_the_highlighted_move_range() {
         eprintln!("skip: {level} failed to load");
         return;
     };
-    let Some((index, start_hex)) = first_crouchable(&scene) else {
+    // Not `first_crouchable`: that one is boxed into a 46-hex room by the level's own shut doors,
+    // and a range that already covers the whole room cannot be seen to shrink -- see
+    // `crouchable_with_room_to_move`.
+    let Some((index, start_hex)) = crouchable_with_room_to_move(&scene) else {
         eprintln!("skip: {level} has no crouchable body");
         return;
     };
