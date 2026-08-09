@@ -41,6 +41,7 @@ fn shipped() -> UnitInv {
         grenade_accuracy_factor: 90.0,
         grenade_distance_factor: 3.3,
         explosion_damage_base: 70.0,
+        damage_fall_off_factor: 10.0,
     }
 }
 

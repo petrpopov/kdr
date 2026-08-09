@@ -6212,6 +6212,20 @@ impl GameScene {
     /// guard holding its post, a patrol drifting off it and a vehicle closing in -- everything
     /// above is shared by all four classes in the engine too. Picked by
     /// [`crate::logic::ai_turn::AiSide::comparator_for`].
+    ///
+    /// # M12 (P1-17): the WALKING classes centre the disc somewhere else, and size it themselves
+    ///
+    /// Steps 2-5 are shared by all four classes; step 1 is not, and getting that wrong is what kept
+    /// `Patrol`/`WalkingTech` unwired for a milestone. Two shapes, both the engine's:
+    ///
+    /// | class | centre | radius |
+    /// |---|---|---|
+    /// | `fixed` (`sub_59CEB0`/`sub_59D950`) | the POST, [`PopulationPlacement::spawn_hex`] | [`crate::logic::ai_node::POST_CANDIDATE_RADIUS`] = `10`, a real immediate |
+    /// | `patrol`/`patroltech` (`sub_59FD00`, `sub_5A9000` &co) | the cell the body is standing on, `sub_5B5370` | [`Self::ai_walk_radius`] -- what is LEFT of the move points |
+    ///
+    /// A walking body whose radius comes out non-positive chooses no cell at all this turn, which is
+    /// `sub_59FD00`'s own `0x59FE0D je 0x5A00A9`, reproduced here as an empty candidate list rather
+    /// than as a special case.
     #[must_use]
     fn ai_reposition_route(
         &self,
@@ -6222,14 +6236,23 @@ impl GameScene {
         let sealed = self.sealed_grid.as_ref()?;
         let mover = self.population_placements.get(body)?;
         let victim = self.population_placements.get(target)?;
-        let (post_x, post_y) = sealed.coords(mover.spawn_hex)?;
+        let walking = matches!(
+            kind,
+            ai_node::HexComparatorKind::Patrol | ai_node::HexComparatorKind::WalkingTech
+        );
+        let (centre, radius) = if walking {
+            (mover.hex, self.ai_walk_radius(body))
+        } else {
+            (mover.spawn_hex, ai_node::POST_CANDIDATE_RADIUS)
+        };
+        let (post_x, post_y) = sealed.coords(centre)?;
         #[expect(
             clippy::cast_possible_wrap,
             reason = "grid coordinates are file-bounded (57x77 on the largest shipped map)"
         )]
         let raw = ai_node::candidate_disc(
             (post_x as i32, post_y as i32),
-            ai_node::POST_CANDIDATE_RADIUS,
+            radius,
             sealed.width,
             sealed.height,
         );
@@ -6255,6 +6278,13 @@ impl GameScene {
             [mover.position[0], mover.position[1]],
             [victim.position[0], victim.position[1]],
             Self::ai_weapon_range(mover, &self.item_tables),
+        )
+        .with_armament(
+            Self::ai_assault_armament(mover, &self.item_tables, self.unit_inv.as_ref()),
+            self.unit_inv.map_or(
+                crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
+                |inv| inv.damage_fall_off_factor,
+            ),
         );
         let point = |hex: usize| {
             let centre = sealed.hexes[hex].center;
@@ -6293,6 +6323,129 @@ impl GameScene {
             return weapon.range;
         }
         ai_node::HexComparator::person_range(weapon.range, ammo.map(|ammo| ammo.range))
+    }
+
+    /// M12 (P1-17): how wide a disc a WALKING combat class may choose its firing cell from --
+    /// `sub_59FD00`'s `sub_5B5280`/`sub_527720`/`sub_5B55B0`/`sub_5B56C0` chain, assembled out of
+    /// this port's own numbers.
+    ///
+    /// The arithmetic itself is [`crate::logic::ai_node::walk_candidate_radius`], whose doc carries
+    /// the disassembly. What this seam does is decide WHERE each of its five inputs comes from:
+    ///
+    /// | engine | here |
+    /// |---|---|
+    /// | `sub_5B5280` -- the body's move points | [`PopulationPlacement::current_mp`] |
+    /// | `sub_527720(2*pi)` -- a full sweep, priced | [`crate::logic::ai_node::angle_mp`] with [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`] (`8` MP on shipped data) |
+    /// | `dword_703EA4` | [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] (`7`) |
+    /// | `sub_5B55B0(id, mode)` -- one shot, in three fire modes | [`shot::mp_cost`] |
+    /// | `sub_516510` -- the price of one hex | the body's own `mp_per_hex` snapshot, the same one a walked hex debits |
+    ///
+    /// ⚠️ **One deliberate deviation from [`shot::mp_cost`], and it is in the ORIGINAL's favour.**
+    /// `sub_537EF0` (`0x537EF0`-`0x537F34`, read whole) divides `mp_to_shot` by
+    /// `autoshot_mps_factor` for mode `2` with **no `qty_in_auto_shot > 1` gate**; `shot::mp_cost`
+    /// adds that gate because the weapon TOOLTIP has it, and answers `None`. A `None` here would
+    /// silently skip the middle rung of the ladder, so the division is redone directly for that one
+    /// case, with `shot::AUTOSHOT_MP_FACTOR` -- the same constant, no new number.
+    ///
+    /// Without a `unit_inv.txt` (a test scene, a level loaded without assets) there is no reserve to
+    /// compute and this answers `0`, which is the engine's own "choose no cell this turn".
+    #[must_use]
+    fn ai_walk_radius(&self, body: usize) -> i32 {
+        let Some(placement) = self.population_placements.get(body) else {
+            return 0;
+        };
+        let (Some(unit_inv), Some(movement)) = (self.unit_inv, placement.movement.as_ref()) else {
+            return 0;
+        };
+        let full_turn_mp =
+            ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians());
+        // `sub_5B55B0` on a body with nothing usable in its hands reserves nothing.
+        let shot_mp =
+            Self::body_weapon(placement, &self.item_tables).map_or([0; 3], |(weapon, _)| {
+                let priced = |mode| {
+                    shot::mp_cost(weapon, mode).unwrap_or_else(|| {
+                        #[expect(
+                            clippy::cast_precision_loss,
+                            reason = "the engine's own `cvtdq2ps` on `mp_to_shot`"
+                        )]
+                        let aimed = weapon.mp_to_shot as f32;
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "the engine's own `cvttss2si` at 0x537F2F"
+                        )]
+                        let cost = (aimed / shot::AUTOSHOT_MP_FACTOR).trunc() as i32;
+                        cost
+                    })
+                };
+                // The ladder's own order: mode 0, then 2, then 1 (`0x59FD3E`/`0x59FD45`).
+                [
+                    priced(accuracy::FireMode::Aimed),
+                    priced(accuracy::FireMode::Autoshot),
+                    priced(accuracy::FireMode::Snapshot),
+                ]
+            });
+        ai_node::walk_candidate_radius(
+            placement.current_mp.unwrap_or(0),
+            full_turn_mp,
+            unit_inv.mps_for_pose_change,
+            shot_mp,
+            movement.mp_per_hex,
+        )
+        .radius
+    }
+
+    /// M12 (P1-17): what `AssaultHexComparator` finds in this body's hands --
+    /// [`crate::logic::ai_node::AssaultArmament`], whose doc carries the disassembly for every field.
+    ///
+    /// Three sources, all of them already read by this port for other reasons:
+    ///
+    /// * a firearm with a cartridge -> `basic_damage` of both rows summed, and the CARTRIDGE's
+    ///   `damage_falloff`. `sub_538050`/`sub_516A10(.., 5)` is [`Self::body_weapon`]'s own hand slot.
+    /// * a grenade in the hands -> `strength / grenade_distance_factor` (`sub_527CC0`).
+    ///   [`PopulationPlacement::strength`] carries the base column only -- the original's
+    ///   `sub_516760` adds a live modifier this port does not model, which that field's own doc
+    ///   already records -- so the throw comes out slightly short for an implanted body.
+    /// * anything else, including **every vehicle**, -> `None` and the `5.0` tail. The engine's own
+    ///   vehicle branch dereferences a null `this` twice and takes an access violation; not
+    ///   reproduced, recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    fn ai_assault_armament(
+        placement: &PopulationPlacement,
+        tables: &ItemTables,
+        unit_inv: Option<&crate::logic::unit_inv::UnitInv>,
+    ) -> ai_node::AssaultArmament {
+        if placement.is_vehicle {
+            return ai_node::AssaultArmament::None;
+        }
+        if let Some((weapon, Some(ammo))) = Self::body_weapon(placement, tables) {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the column is an f32 in the original; this port parses it as an int"
+            )]
+            let falloff = ammo.damage_falloff as f32;
+            return ai_node::AssaultArmament::Firearm {
+                damage: weapon.basic_damage + ammo.basic_damage,
+                falloff,
+            };
+        }
+        // `sub_4FB390` type `4`. The hand group is the same one `carried::armed_slot` scans.
+        let held = placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .find_map(|(_slot, item)| item.grenade(tables));
+        match (held, placement.strength, unit_inv) {
+            (Some(_), Some(strength), Some(inv)) if inv.grenade_distance_factor != 0.0 => {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "the engine's own `cvtdq2ps` at 0x527CDE"
+                )]
+                let strength = strength as f32;
+                ai_node::AssaultArmament::Grenade {
+                    throw_distance: strength / inv.grenade_distance_factor,
+                }
+            }
+            _ => ai_node::AssaultArmament::None,
+        }
     }
 
     /// M9: draw this body's NEXT patrol point -- `thinkPatrol`'s "дошел до заданной точки -
@@ -9442,10 +9595,42 @@ impl AiWorld for GameScene {
         false
     }
 
+    /// `sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.
+    ///
+    /// ⚠️ **Narrowed at P1-17, and the narrowing is what makes the reload branch reachable.** While
+    /// this answered the wider "is there a weapon in the hands at all"
+    /// ([`Self::civilian_has_weapon`]'s question) it was never `true` and `false` at the same time
+    /// as its sibling, so `CivilianNode`'s "I have a gun but it is empty -> reload" arm could not be
+    /// entered by any body. The pair now asks the two different questions the node asks:
+    /// [`carried::armed_slot`] reports the rounds, and an empty magazine reads as unloaded.
     fn civilian_loaded_weapon(&self, body: usize) -> bool {
         self.population_placements
             .get(body)
+            .and_then(|placement| carried::armed_slot(&placement.inventory, &self.item_tables))
+            .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
+    }
+
+    /// `sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.
+    fn civilian_has_weapon(&self, body: usize) -> bool {
+        self.population_placements
+            .get(body)
             .is_some_and(|placement| Self::body_weapon(placement, &self.item_tables).is_some())
+    }
+
+    /// `sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key
+    /// reaches, so a civilian is priced (`mp2reload`) and refused (`sub_566AD0`) exactly as a
+    /// player body is.
+    fn civilian_reload(&mut self, body: usize) -> bool {
+        self.reload_body(body).is_some()
+    }
+
+    /// `sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running
+    /// when the fright wears off.
+    ///
+    /// The same [`Self::set_gait`] the posture buttons call, so the gait change reprices
+    /// `mp_per_hex` and drops the move-range overlay exactly as a player's does.
+    fn civilian_set_gait(&mut self, body: usize, gait: movepoints::Gait) {
+        GameScene::set_gait(self, body, gait);
     }
 
     fn civilian_hostile(&self, body: usize, factions: u32) -> Option<usize> {
@@ -12345,6 +12530,186 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             after < before,
             "the enemy side must have shot the player: {before} -> {after}"
+        );
+    }
+
+    /// ⭐ M12 (P1-17): the `specops` regression, on the real level that produced it.
+    ///
+    /// `AiSide::comparator_for` used to answer `None` for `patrol`/`patroltech` because the first
+    /// attempt to wire them handed the patrol predicate the naive `MP / mp_per_hex` disc, and
+    /// `h_house`'s `specops` walked twenty hexes out of the fight. This asserts the two halves of
+    /// what closed it, on the shipped data rather than on a fixture:
+    ///
+    /// 1. the reserve really bites -- the walking radius is a small fraction of the move-range
+    ///    budget the same body's overlay would draw;
+    /// 2. the route the patrol comparator picks is inside that radius, so no body can walk out of
+    ///    the fight through this path however the predicate rates the cells.
+    ///
+    /// [`Self::an_enemy_turn_shoots_the_player`](fn@an_enemy_turn_shoots_the_player) is the other
+    /// half of the same oracle: it fails the moment a patrol body repositions instead of firing.
+    #[test]
+    fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let patrols: Vec<usize> = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                matches!(
+                    placement.behaviour,
+                    ai_table::Behaviour::Patrol | ai_table::Behaviour::PatrolTech
+                ) && placement.movement.is_some()
+            })
+            .map(|(index, _)| index)
+            .collect();
+        assert!(
+            !patrols.is_empty(),
+            "h_house places `patrol` rows -- this test is pointless without them"
+        );
+        let target = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .expect("h_house places a player body");
+
+        let mut routed = 0;
+        for body in patrols {
+            let radius = scene.ai_walk_radius(body);
+            let budget = i32::try_from(scene.body_budget_hexes(body)).unwrap_or(i32::MAX);
+            let placement = &scene.population_placements[body];
+            let mp = placement.current_mp.unwrap_or(0);
+            let per_hex = placement
+                .movement
+                .as_ref()
+                .expect("filtered on `movement.is_some()`")
+                .mp_per_hex;
+            let unit_inv = scene.unit_inv.expect("a real level loads unit_inv.txt");
+            // The FIXED half of the reserve, which no fire-mode rung can hand back: a full sweep
+            // plus a pose change. `8 + 7` on the shipped file, computed rather than spelled so the
+            // assertion still means the same thing under a data overlay.
+            let fixed = ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians())
+                + unit_inv.mps_for_pose_change;
+            assert_eq!(fixed, 15, "the shipped unit_inv.txt reserves 8 + 7");
+            assert!(
+                radius >= 0 && radius <= (mp - fixed) / per_hex,
+                "body #{body}: radius {radius} did not pay the fixed reserve \
+                 (mp {mp}, per hex {per_hex}, reserve {fixed})"
+            );
+            assert!(
+                radius < budget,
+                "body #{body}: radius {radius} against a move-range budget of {budget}"
+            );
+
+            if let Some(path) =
+                scene.ai_reposition_route(body, target, ai_node::HexComparatorKind::Patrol)
+            {
+                routed += 1;
+                // A hex path may wind, but it cannot leave the disc the candidates came from: the
+                // winner is a cell of `candidate_disc(current, radius)`, so its Chebyshev offset
+                // from the start is bounded by the radius.
+                let sealed = scene.sealed_grid.as_ref().expect("h_house has a grid");
+                let start = sealed
+                    .coords(scene.population_placements[body].hex)
+                    .expect("the body stands on a real cell");
+                let end = sealed
+                    .coords(*path.last().expect("a non-empty route"))
+                    .expect("the winner is a real cell");
+                let dx = i64::try_from(end.0).unwrap_or(0) - i64::try_from(start.0).unwrap_or(0);
+                let dy = i64::try_from(end.1).unwrap_or(0) - i64::try_from(start.1).unwrap_or(0);
+                assert!(
+                    dx.abs() <= i64::from(radius) && dy.abs() <= i64::from(radius),
+                    "body #{body} left its own disc: ({dx}, {dy}) against radius {radius}"
+                );
+            }
+        }
+        assert!(
+            routed > 0,
+            "no patrol body chose a cell at all -- the wiring would be untested"
+        );
+    }
+
+    /// ⭐ M12 (P1-17), part C: the three `CivilianNode` seams `8708e88` left on their defaults.
+    ///
+    /// `AiWorld::civilian_set_gait`, `civilian_has_weapon` and `civilian_reload` were defined,
+    /// called by the node every frame and NOT overridden here, so in a running level a shot
+    /// civilian neither ran nor reloaded. The fourth change is what makes the third reachable:
+    /// `civilian_loaded_weapon` used to answer the same question as `civilian_has_weapon`, so the
+    /// node's "armed but empty -> reload" arm could not be entered by any body at all.
+    ///
+    /// Asserted through the trait, not through the inherent methods, because the defect was that
+    /// the TRAIT impl was missing while the inherent methods were all there.
+    #[test]
+    fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let armed = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                !placement.is_vehicle
+                    && carried::armed_slot(&placement.inventory, &scene.item_tables)
+                        .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
+            })
+            .expect("h_house places bodies with loaded weapons");
+
+        assert!(AiWorld::civilian_has_weapon(&scene, armed));
+        assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
+
+        // Empty the magazine: the two questions must now DIFFER, which is the whole point.
+        let slot = carried::armed_slot(
+            &scene.population_placements[armed].inventory,
+            &scene.item_tables,
+        )
+        .expect("just checked")
+        .0;
+        // ⚠️ **Доказано данными: NO shipped `h_house` body carries a spare box of its own
+        // caliber**, so the reload half has to be given one -- otherwise `sub_566AD0` refuses and
+        // the seam would be exercised only through its "no". Measured, not assumed: the search
+        // above was first written to require one and found nothing on the whole level.
+        let ammo_name = match scene.population_placements[armed].inventory.slot(slot) {
+            Some(carried::Carried::Weapon {
+                ammo: Some(name), ..
+            }) => name.clone(),
+            _ => panic!("an armed body's hand slot holds a loaded weapon"),
+        };
+        scene.population_placements[armed]
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Ammo {
+                    ammo: ammo_name,
+                    count: Some(30),
+                },
+            )
+            .expect("the backpack grows rather than filling up");
+        assert!(carried::set_rounds(
+            &mut scene.population_placements[armed].inventory,
+            slot,
+            0
+        ));
+        assert!(AiWorld::civilian_has_weapon(&scene, armed));
+        assert!(
+            !AiWorld::civilian_loaded_weapon(&scene, armed),
+            "an empty magazine must read as UNLOADED, or the reload arm is unreachable"
+        );
+
+        // ...and the reload seam really reloads, through `GameScene::reload_body`.
+        assert!(AiWorld::civilian_reload(&mut scene, armed));
+        assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
+
+        // The gait seam is `GameScene::set_gait`, so it writes the field the mover reads.
+        AiWorld::civilian_set_gait(&mut scene, armed, movepoints::Gait::Run);
+        assert_eq!(
+            scene.population_placements[armed].gait,
+            if scene.population_placements[armed].can_run {
+                movepoints::Gait::Run
+            } else {
+                movepoints::Gait::Walk
+            },
+            "the seam must go through `set_gait`, veto and all -- not write the field raw"
         );
     }
 

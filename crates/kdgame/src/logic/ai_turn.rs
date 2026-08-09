@@ -1553,9 +1553,9 @@ impl AiSide {
     /// |---|---|---|---|
     /// | `FixedEnemyNode` `0x695BA0` | `fixed` | **two, one per site** -- see below | the cached post disc, `sub_59C760` |
     /// | `FixedTechEnemyNode` `0x696E78` | `fixedtech` | **none at all** | — |
-    /// | `PatrolEnemyNode` `0x6960B8` | `patrol` | [`HexComparatorKind::Patrol`] | `sub_59FD00`, **radius unread** |
-    /// | `PatrolTechEnemyNode` `0x69709C` | `patroltech` | [`HexComparatorKind::WalkingTech`] | `sub_5A9000` &co, **unread** |
-    /// | `AssaultTechEnemyNode` `0x6974AC` | `assaulttech` | [`HexComparatorKind::WalkingTech`] | **unread** |
+    /// | `PatrolEnemyNode` `0x6960B8` | `patrol` | [`HexComparatorKind::Patrol`] | `sub_59FD00`: a disc on the CURRENT cell, radius [`crate::logic::ai_node::walk_candidate_radius`] |
+    /// | `PatrolTechEnemyNode` `0x69709C` | `patroltech` | [`HexComparatorKind::WalkingTech`] | `sub_5A9000` &co, the same disc |
+    /// | `AssaultTechEnemyNode` `0x6974AC` | `assaulttech` | [`HexComparatorKind::WalkingTech`] | `sub_5A5730`, whose prologue repeats `sub_59FD00`'s byte for byte |
     ///
     /// **`FixedTechEnemyNode` is a measured negative, not an omission**: it is the one enemy class
     /// with NO caller of the reducer `sub_5B48A0` anywhere in it. Stationary armour does not choose
@@ -1578,38 +1578,66 @@ impl AiSide {
     /// [`Sensed::target_in_weapon_range`] here, whose own doc records how much less it asks than
     /// the engine does.
     ///
-    /// # ⚠️ Why `Patrol` and `WalkingTech` answer `None`, and what would change that
+    /// # P1-17: `Patrol` and `WalkingTech` are wired, and `fixedtech` still is not
     ///
-    /// Their PREDICATES are ported and disassembler-proved
-    /// ([`HexComparator::patrol_prefers`], [`HexComparator::walking_tech_prefers`]). Their
-    /// CANDIDATE SETS are not, and the two cannot be mixed:
+    /// Their PREDICATES were ported and disassembler-proved at P1-11
+    /// ([`HexComparator::patrol_prefers`], [`HexComparator::walking_tech_prefers`]) and then sat
+    /// unreachable, because their CANDIDATE SET was believed undecodable. It is not:
+    /// `docs/audit/recon-patrol-radius.md` read `sub_59FD00`'s prologue and `sub_5B56C0` in
+    /// instructions and found **no angular arithmetic and no radius constant at all** -- the disc is
+    /// [`crate::logic::ai_node::candidate_disc`] around the body's CURRENT cell, and its radius is
+    /// the walking budget left after a fixed reserve
+    /// ([`crate::logic::ai_node::walk_candidate_radius`]).
     ///
-    /// * `sub_59FD00` (the shared "take this target" of `PatrolEnemyNode`, reached from four of its
-    ///   states) builds its disc around the body's **current** cell with a radius computed by
-    ///   `sub_5B5280`/`sub_5B55B0`/`sub_527720`/`sub_5B56C0` -- angular arithmetic that two recon
-    ///   passes failed to decode (`docs/audit/recon-hex-comparators.md` §14) -- and **the whole
-    ///   block is gated on that radius being non-zero**, so a patrolling body often chooses no cell
-    ///   at all;
-    /// * the `fixed` leaf's set is the opposite in both respects: a fixed disc of radius `10`
-    ///   around the POST, built once in the constructor and proved twice
-    ///   ([`crate::logic::ai_node::POST_CANDIDATE_RADIUS`]).
+    /// **That reserve is the whole of the regression this used to carry.** With the naive
+    /// `MP / mp_per_hex`, `h_house`'s `specops` (a `patrol` row that shoots the player from 18.4
+    /// units) walked twenty hexes AWAY, because out of weapon range the patrol predicate prefers the
+    /// cell FARTHEST from the target. The engine subtracts a full sweep (`8` MP on shipped data), a
+    /// pose change (`7`) and one shot BEFORE dividing, which is what keeps a patrolling body in the
+    /// fight. Pinned by `level::scene`'s own regression test, not by inspection.
     ///
-    /// Handing the patrol predicate the fixed leaf's set is therefore not "the same pipeline with a
-    /// different predicate", which is the finding this whole task rests on -- it is a different
-    /// pipeline. **And it was MEASURED, not feared**: with it wired that way, `h_house`'s `specops`
-    /// (a `patrol` row that used to shoot the player from 18.4 units) walked twenty hexes away
-    /// instead, because out of weapon range the patrol predicate prefers the cell FARTHEST from the
-    /// target. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; closing it needs
-    /// `sub_5B56C0`, not another look at the comparator.
+    /// `fixedtech` (`!patrols && tech`) stays `None`, and that is a MEASURED negative rather than a
+    /// gap: `FixedTechEnemyNode` is the one enemy class with no caller of the reducer `sub_5B48A0`
+    /// anywhere in it. Stationary armour does not drive.
     ///
     /// The `saw_enemy_himself` argument is `true` whenever this port has a target at all, because
     /// the only targeting it has is the body's own vision -- see [`LeafNode::comparator_kind`]'s own
     /// warning about the branch that is therefore unreachable.
     #[must_use]
     fn comparator_for(sensed: &Sensed, from_base: bool) -> Option<HexComparatorKind> {
-        if sensed.patrols || sensed.tech {
-            // `patrol`, `patroltech` and `fixedtech`. The first two have a comparator and no
-            // candidate set this port can build; the third has neither. See the doc above.
+        // P1-17. The two walking classes come first because they are decided by the BODY, not by
+        // which of the stationary leaf's two sites is asking.
+        if sensed.patrols {
+            if sensed.target_in_weapon_range {
+                // ⚠️ **A PORT DECISION, and it is the one judgement call of P1-17.** The gate is
+                // `sub_5B6130`, and `tools/recon_query.py callers sub_5B6130` answers with exactly
+                // ONE caller: `sub_59D950`, the STATIONARY leaf's `thinkBase`. `PatrolEnemyNode`
+                // does not ask it, so the engine's patrolling body really does re-pick a cell on a
+                // turn it could have fired from where it stood.
+                //
+                // It is applied here anyway because this port runs ONE leaf machine and that
+                // machine is `FixedEnemyNode`'s: `PatrolEnemyNode`'s own five states, and which of
+                // them reaches `sub_59FD00` with a live target, are unread. Letting the patrol
+                // predicate drive the stationary machine WITHOUT its gate is the "different
+                // pipeline" mistake P1-11 recorded, and it was MEASURED again here: on `h_house`
+                // body #4 (`specops`, a `patrol` row that shoots the player from 18.4 units)
+                // repositioned six hexes, lost line of sight from the new cell, spent the rest of
+                // its turn on a patrol draw and never fired --
+                // `level::scene::tests::an_enemy_turn_shoots_the_player`, which is the oracle for
+                // this line. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; lifting it
+                // needs `PatrolEnemyNode`'s state machine, not another look at the comparator.
+                return None;
+            }
+            // `patrol` -> `sub_5B31A0`; `patroltech` -> `sub_5B31C0`. Both centre their disc on the
+            // body's current cell (`sub_59FD00` for the first, `sub_5A9000` &co for the second).
+            return Some(if sensed.tech {
+                HexComparatorKind::WalkingTech
+            } else {
+                HexComparatorKind::Patrol
+            });
+        }
+        if sensed.tech {
+            // `fixedtech` -- no reducer call site anywhere in the class.
             return None;
         }
         if !from_base {
@@ -2757,17 +2785,19 @@ mod tests {
         assert_ne!(tick.acted, Some(Act::Reposition { body: 1, target: 5 }));
     }
 
-    /// P1-11: the classes must ask for different things, and three of the five must not be asked
-    /// at all. If the wiring ever collapses to one answer, every formula test still passes and this
-    /// is the only thing that fails.
+    /// P1-11/P1-17: the classes must ask for different things, and one of the four must not be
+    /// asked at all. If the wiring ever collapses to one answer, every formula test still passes
+    /// and this is the only thing that fails.
     #[test]
     fn each_leaf_class_asks_for_its_own_comparator() {
         let cases = [
             // (patrols, tech, expected)
             (false, false, Some(HexComparatorKind::Assault)),
-            // `patrol`/`patroltech`: predicate ported, candidate set unread -- `comparator_for`.
-            (true, false, None),
-            (true, true, None),
+            // P1-17: `patrol` -> `sub_5B31A0`, `patroltech` -> `sub_5B31C0`. Both were `None`
+            // while the candidate set was believed undecodable; it is `sub_5B47D0` on the CURRENT
+            // cell with the radius of `ai_node::walk_candidate_radius`.
+            (true, false, Some(HexComparatorKind::Patrol)),
+            (true, true, Some(HexComparatorKind::WalkingTech)),
             // `fixedtech` -- the one enemy class with no caller of `sub_5B48A0` anywhere in it.
             (false, true, None),
         ];
@@ -2817,12 +2847,14 @@ mod tests {
                 break;
             }
         }
+        // P1-17: the patrol IS asked now, and with its own predicate. Before, it was not asked at
+        // all -- which made this test pass for the wrong reason.
+        assert_eq!(world.reposition_calls, vec![(1, 5), (2, 5)]);
         assert_eq!(
-            world.reposition_calls,
-            vec![(1, 5)],
-            "the guard chose a cell; the patrol was not even asked"
+            world.reposition_kinds,
+            vec![HexComparatorKind::Assault, HexComparatorKind::Patrol],
+            "the guard rates cells like an assault one; the patrol like a patrol"
         );
-        assert_eq!(world.reposition_kinds, vec![HexComparatorKind::Assault]);
     }
 
     /// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live

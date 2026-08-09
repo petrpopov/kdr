@@ -3565,28 +3565,13 @@ CANDIDATE SET is also proved.
 
 **Deliberately absent / knowingly different:**
 
-- **`AssaultHexComparator`'s three lexicographic keys are NOT reproduced — only its tail is.**
-  `K1` "can I throw from there", `K2` "effective range after spread" (`sub_527130`, `ai[+416]`) and
-  `K3` "hit chance ≥ `ai[+420]`" (`sub_527930`) run BEFORE the distance rule and decide most real
-  comparisons. `sub_527930` is `__usercall` and Hex-Rays feeds it the previous call's result in
-  `edi` (recon §12/§14), so its numbers cannot be carried without a disassembly pass nobody has
-  made, and the recon note says in as many words not to port the middle. The port therefore behaves
-  as an engine whose three keys always tie. **This is the entry here that changes what a player
-  sees**: a guard who spots you personally and cannot reach you walks to the `5.0` ring, where the
-  engine would have stopped at the first cell with an acceptable hit chance.
-- **`Patrol` and `WalkingTech` are ported, proved, unit-tested and NOT CALLED by the game.** Their
-  predicates are right; their candidate sets are unread, and the two cannot be mixed. `sub_59FD00`
-  (`PatrolEnemyNode`'s shared "take this target", reached from four of its states) centres its disc
-  on the body's **current** cell with a radius out of `sub_5B5280`/`sub_5B55B0`/`sub_527720`/
-  `sub_5B56C0` — angular arithmetic two recon passes failed to decode — and **the whole block is
-  gated on that radius being non-zero**, so a patrolling body frequently chooses no cell at all.
-  The `fixed` leaf's set is the opposite in both respects (a disc of radius `10` around the POST,
-  built once in the constructor). **Measured, not feared:** wired onto the fixed leaf's disc,
-  `h_house`'s `specops` — a `patrol` row that shoots the player from 18.4 units — walked twenty
-  hexes AWAY instead, because out of weapon range the patrol predicate prefers the cell farthest
-  from the target. `AiSide::comparator_for` answers `None` for these classes and says why; closing
-  it needs `sub_5B56C0`, not another look at the comparator. They show in
-  `portmap.generated.json` as `no-callers`, which is where this project tracks exactly this.
+- ~~**`AssaultHexComparator`'s three lexicographic keys are NOT reproduced — only its tail is.**~~
+  **CLOSED at P1-17** — see the section below. K1 and K2 are ported; K3 turned out to be
+  unreachable **in the original**; the `__usercall` warning about `sub_527930` was false.
+- ~~**`Patrol` and `WalkingTech` are ported, proved, unit-tested and NOT CALLED by the game.**~~
+  **CLOSED at P1-17** — see the section below. The "angular arithmetic two recon passes failed to
+  decode" was a misreading: there is no angle in the candidate set and no radius constant in the
+  image.
 - **`sub_5B6130` is answered with less than the engine asks.** The engine's gate is: weapon loaded,
   effective range after the spread penalty covers the distance (`sub_527130` vs `ai[+416]`), hit
   chance reaches `ai[+420]` (`sub_527930`) — the same unread machinery as the assault keys above.
@@ -3713,14 +3698,19 @@ corrected in `logic::ai_node::CivilianNode`.
   an accessor whose meaning is UNRESOLVED (the reply pump uses indices `6` and `9` of the same one,
   and `FixedNPCNode` uses `9`). With no value there is no honest deadline, so the gate is left open
   and the wait costs the one tick the transition itself costs — the engine's floor, never more.
-- **Three world seams are still answered by their defaults in the live game.**
-  `AiWorld::civilian_set_gait`, `civilian_has_weapon` and `civilian_reload` are defined and called
-  from the node every frame, but `level::scene::GameScene` does not override them yet, so in a
-  running level a shot civilian does not change gait and an empty weapon is never reloaded. The
-  three overrides are one line each (`self.set_gait(body, gait)`, `Self::body_weapon(..).is_some()`
-  and `self.reload_body(body).is_some()`), and `civilian_loaded_weapon` has to move at the same
-  time from "a weapon in the hands" to "a weapon with rounds" (`carried::armed_slot`), because
-  while it answers the wider question the reload branch is unreachable. **Дата: 2026-08-09.**
+- ~~**Three world seams are still answered by their defaults in the live game.**~~ **CLOSED at
+  P1-17, same day.** `GameScene` now overrides `civilian_set_gait` (`self.set_gait`),
+  `civilian_has_weapon` (`Self::body_weapon(..).is_some()`) and `civilian_reload`
+  (`self.reload_body(body).is_some()`), and `civilian_loaded_weapon` was narrowed from "a weapon in
+  the hands" to "a weapon **with rounds**" (`carried::armed_slot`) in the same commit — without
+  that narrowing the two seams answered the same question and the reload arm was unreachable by
+  any body. Pinned by
+  `level::scene::tests::a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run`, which
+  asserts through the TRAIT rather than through the inherent methods, because a present inherent
+  method with a missing trait impl was exactly the defect.
+  **[ДОКАЗАНО ДАННЫМИ] no shipped `h_house` body carries a spare box of its own caliber** — the
+  test had to plant one. So on that level the reload arm still cannot fire for want of ammunition,
+  which is the data's answer, not the port's.
 
 ## M12 (P1-14) — the bots, the bus and the alarmist (`logic::{ai_bot, ai_bus, ai_civil}`, `logic::panic`)
 
@@ -3958,3 +3948,107 @@ Four things reproduced literally, each with its evidence:
   actually takes the points from a shot is not traced.
 - **Only ONE body can shoot at a time**, the same single-slot limitation
   `GameScene::active_movement`/`active_rotation` already carry.
+
+## M12 (P1-17) — the walking classes' candidate set, and `AssaultHexComparator`'s middle
+
+Recon: `docs/audit/recon-patrol-radius.md`, `docs/audit/recon-assault-comparator-mid.md`.
+Port: `logic::ai_node::{angle_mp, mp_radius_hexes, walk_candidate_radius, WalkRadius,
+AssaultArmament, AI_MIN_DAMAGE_DEFAULT, HexComparator::{with_armament, assault_prefers}}`,
+`logic::unit_inv::{UnitInv::damage_fall_off_factor, DAMAGE_FALL_OFF_FACTOR_DEFAULT}`,
+`logic::ai_turn::AiSide::comparator_for`,
+`level::scene::GameScene::{ai_walk_radius, ai_assault_armament, ai_reposition_route}`.
+
+Three P1-11 entries above are struck out by this pass, and one earlier claim of the port is
+retracted outright.
+
+### Closed
+
+- **`Patrol` and `WalkingTech` are called by the running game.** Their candidate set is
+  `candidate_disc` around the body's CURRENT cell, radius `walk_candidate_radius`. There is **no
+  angular arithmetic and no radius constant**: `sub_5B56C0` (read whole, `0x5B56C0`–`0x5B5734`) has
+  not one immediate in its body, and the only float in `sub_59FD00` is the `2*pi` handed to
+  `sub_527720` to price a full sweep. The reserve — a full sweep, a pose change and one shot,
+  subtracted BEFORE the divide — is what keeps a patrolling body in the fight, and it is what the
+  first attempt at this wiring was missing.
+- **`AssaultHexComparator`'s K1 and K2 are ported.** K1 is a grenadier's reach
+  (`max(strength/grenade_distance_factor - 1, 1)`); K2 is **damage left at that distance**
+  (`R - d*W/damage_fall_off_factor` against `ai_min_damage * R`), not the effective-range test
+  `docs/audit/recon-hex-comparators.md` §12–§13 called it.
+- **Three `people.txt`/table columns stopped being anonymous**, all four by the same
+  literal → index-pair → store-offset walk that pinned `range` at P1-11:
+  `+100` = `basic_damage` (weapons AND ammunition — was `[ВЫВ]`, now `[ДИЗ]`);
+  cartridge `+136` = `damage_falloff`, stored through `operator>>(float&)` at `[0x681844]`;
+  `ai[+416]` = `people.txt`'s `ai_min_damage / 100`, `ai[+420]` = `ai_min_accuracy`.
+
+### Retracted — an earlier claim of this project that was wrong
+
+- **`sub_527930` is a plain `__cdecl`, not the `__usercall` with an `edi` mix-up the P1-11 note
+  recorded.** Prologue `55 8bec 83ec2c`, it reads only `[ebp+8]`/`[ebp+0xc]`/`[ebp+0x10]`, its
+  exits are bare `ret`, and the call site cleans 24 bytes for two calls. The registers in the
+  Hex-Rays signature are fiction. Nothing had to be carried from it anyway (below).
+- **`candidate_disc` admitted one ring too few.** `sub_5B47D0` truncates the root into an integer
+  BEFORE comparing (`0x5B481F cvttss2si`), so `trunc(sqrt(d2)) <= r`, not `sqrt(d2) <= r`. Every
+  cell whose true distance falls in `(r, r+1)` was being dropped — on the `fixed` leaf's disc too,
+  since P1-11. Corrected, and pinned in both directions.
+
+### K3 is not reproduced, and that is NOT a divergence — it is unreachable in the ORIGINAL
+
+K3 ("hit chance ≥ `ai[+420]`", `sub_527930`) is **computed** only when the two K2 flags DISAGREE
+(`0x5B3470 cmp byte ptr [ebp-1], cl` / `0x5B3473 je 0x5B34C4`) and is **compared** only when they
+AGREE (`0x5B3544 cmp bl, cl` / `0x5B3546 je 0x5B3635`), and `bl`/`cl` are reloaded from those very
+slots at `0x5B3532`/`0x5B3535`. The two sets are disjoint: on every path reaching `cmp bh, [ebp-6]`
+both K3 flags are still the prologue's zero. `sub_527930` runs twice per cell comparison and its
+answer is discarded every time — almost certainly a 1.64 bug (the guard reads as if it meant `==`).
+**Written here so the next pass does not re-derive it.** Do not "add K3".
+
+### Deliberately absent / knowingly different
+
+- **A `patrol` body that can already hit from where it stands does not re-pick a cell here, and the
+  engine's does.** The gate is `sub_5B6130`, and it has exactly ONE caller in the image
+  (`tools/recon_query.py callers sub_5B6130` → `sub_59D950`, the STATIONARY leaf's `thinkBase`).
+  It is applied to the walking classes anyway because this port runs ONE leaf machine and that
+  machine is `FixedEnemyNode`'s — `PatrolEnemyNode`'s own five states, and which of them reaches
+  `sub_59FD00` with a live target, are unread. **Measured, not feared:** without the gate,
+  `h_house` body #4 (`specops`, the `patrol` row that shoots the player from 18.4 units)
+  repositioned six hexes, lost line of sight from the new cell, spent the rest of its turn on a
+  patrol draw and never fired. `level::scene::tests::an_enemy_turn_shoots_the_player` is the oracle
+  for that one line. Lifting it needs `PatrolEnemyNode`'s state machine.
+- **`sub_527160`, the ladder's early exit, is not reproduced.** `sub_59FD00`'s ladder loop breaks
+  out when it answers non-zero (`0x59FDAC`); it is a distance-vs-`damage_falloff` predicate of the
+  `sub_527130` family (it loads the cartridge's `+136` at `0x5271FE`) that was not read to its end.
+  The consequence is bounded and one-directional: without it the ladder always runs to exhaustion,
+  so the reserve can only come out CHEAPER than the engine's — never dearer — and the gap is at
+  most the price of one shot.
+- **`shot::mp_cost`'s `qty_in_auto_shot > 1` gate is bypassed for the ladder.** `sub_537EF0`
+  (`0x537EF0`–`0x537F34`, read whole) divides by `autoshot_mps_factor` with no such gate; the gate
+  comes from the weapon TOOLTIP and belongs there. `GameScene::ai_walk_radius` redoes the division
+  directly for that one case, with the same `shot::AUTOSHOT_MP_FACTOR` constant.
+- **`AssaultHexComparator`'s VEHICLE branch is not reproduced, because it crashes 1.64.**
+  `0x5B3557` runs the same shape off `tech.txt`'s `+132`/`+172` and then calls `sub_5B23E0` twice
+  with `ecx` explicitly zeroed (`33c9` at `0x5B35F2` and at `0x5B3611`), dereferencing
+  `*(int*)0x0C`. So an `AssaultTechEnemyNode` that reaches a reposition takes an access violation
+  in the original. **A lead for "the original crashes under wine without obvious cause", NOT a
+  diagnosis** — it has not been observed live. `GameScene::ai_assault_armament` answers `None` for
+  every vehicle and the `5.0` tail decides.
+- **A grenadier's reach is short by the strength modifier.** `sub_527CC0` divides
+  `sub_516760 = pool[+11] + pool[+21]`, a base plus a live modifier;
+  `PopulationPlacement::strength` carries the base column only, as its own doc already records.
+
+### What the shipped data does to all of this — read this before calling K2 "dead code"
+
+- **[ДОКАЗАНО ДАННЫМИ] 58 of the 61 `ammunition.txt` rows have `damage_falloff 0`.** Only
+  `standart_shot` (14), `heavy_shot` (21) and `fiery_shot` (21) — the shotgun shells — are
+  non-zero, and `W == 0.0` forces both K2 flags to `1`, i.e. a tie. So **key K2 moves the chosen
+  cell for shotgunners and for nobody else** on the shipped corpus.
+- **[ДОКАЗАНО ДАННЫМИ] `people.txt` ships NO `ai_*` column at all** (24 columns), so
+  `dword_703144` stays zero, `sub_5193A0`'s file branch never runs and every body in the game uses
+  the image default: `0x42480000` = `50.0f`, scaled by `[0x6822EC]` = `f32(0.01)` → exactly `0.5`.
+  Modelling `ai_min_damage` as a column would model a value no shipped row can supply.
+- **[ДОКАЗАНО ДАННЫМИ] `unit_inv.txt` ships no `damage_fall_off_factor` row**, so the image's
+  `10.0` (`00 00 20 41` at `0x703F0C`) stands. `UnitInv` recognizes the key — an overlay can set
+  it — but defaults instead of erroring, which is the only key of that struct that does.
+- **The `8` MP full sweep is a property of the DATA, not of the engine.** `turn_angle_for_1mp 90`
+  × `pi/360` = `pi/4`, and `2*pi / (pi/4)` is exactly `8.0` in `f32`. The image's own built-in
+  threshold `0x3FC90FDA` is one ULP below `pi/2` and would give `ceil 5`. Nothing is hardcoded;
+  `ai_node::tests::a_full_sweep_costs_eight_mp_on_shipped_data_and_five_on_the_images_own_default`
+  pins all three numbers.

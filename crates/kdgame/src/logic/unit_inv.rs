@@ -81,6 +81,15 @@ use crate::shell::Assets;
 /// the module doc).
 pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";
 
+/// The built-in value of [`UnitInv::damage_fall_off_factor`], which the shipped file never
+/// overrides because it ships no such row.
+///
+/// PROVED BY DATA, read as bytes out of the image: VA `0x703F0C` holds `00 00 20 41` = `10.0f`.
+/// (The neighbouring `0x703F3C`, `grenade_distance_factor`, holds `00 00 00 40` = `2.0f` in the
+/// image and IS overridden by the shipped file's `3.3` — which is why a default is not a licence to
+/// stop reading the file.)
+pub const DAMAGE_FALL_OFF_FACTOR_DEFAULT: f32 = 10.0;
+
 /// 32 of `Scripts/pol/unit_inv.txt`'s 39 rows — see the module doc for why this is 32 (not 39), and
 /// for the unknown/missing-key rules. Every field name matches the shipped `name` column verbatim
 /// (`hex_cost_factor1`, not a Rust-cased rename), so a reader cross-checking this struct against the
@@ -129,6 +138,18 @@ pub struct UnitInv {
     pub accuracy_fall_factor: f32,
     pub accuracy_min_scatter: f32,
     pub accuracy_max_scatter: f32,
+    /// `damage = basic_damage - dist * damage_falloff / damage_fall_off_factor` — the divisor
+    /// `sub_527130` applies (`0x00527142 divss xmm1, dword ptr [0x703F0C]`), read by
+    /// `logic::ai_node::HexComparator::assault_prefers`.
+    ///
+    /// **The ONE key of this struct the shipped file does not carry**, and therefore the one with a
+    /// recovered default instead of a [`UnitInvError::MissingKey`]. The name is
+    /// `sub_531020`'s own literal for `dword_703F0C`; the shipped 39 rows have no
+    /// `damage_fall_off_factor` line, so the image's built-in stands — and it IS recovered here,
+    /// which is exactly the condition the module doc sets for defaulting rather than erroring:
+    /// the four bytes at VA `0x703F0C` are `00 00 20 41` = `10.0f`
+    /// ([`DAMAGE_FALL_OFF_FACTOR_DEFAULT`]), read out of the image, not out of Hex-Rays.
+    pub damage_fall_off_factor: f32,
 
     // -- Grenade throwing constants (M6.6) -- `grenade_throw_factor1..4` feed the shipped comment's
     // own formula (row 28): `r = (GTF1 - GTF2*(dexterity-GTF3))*dist/GTF4`. Like the accuracy group,
@@ -313,6 +334,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut grenade_accuracy_factor = None;
     let mut grenade_distance_factor = None;
     let mut explosion_damage_base = None;
+    let mut damage_fall_off_factor = None;
     let mut unrecognized = Vec::new();
 
     for (name, value) in rows {
@@ -407,6 +429,12 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "explosion_damage_base" => {
                 explosion_damage_base = Some(number("explosion_damage_base", value)?);
             }
+            // Recognized so a data overlay CAN override it; absent from the shipped file, which is
+            // why it is the one key that falls back to a recovered image default rather than to
+            // `MissingKey`.
+            "damage_fall_off_factor" => {
+                damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
+            }
             _ => unrecognized.push(name.clone()),
         }
     }
@@ -450,6 +478,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
         grenade_accuracy_factor: require(grenade_accuracy_factor, "grenade_accuracy_factor")?,
         grenade_distance_factor: require(grenade_distance_factor, "grenade_distance_factor")?,
         explosion_damage_base: require(explosion_damage_base, "explosion_damage_base")?,
+        damage_fall_off_factor: damage_fall_off_factor.unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
     };
     Ok(UnitInvLoad { inv, unrecognized })
 }
@@ -572,6 +601,22 @@ all_visible_when_moves_unlimited\t1\r\n\
         assert_eq!(load.inv.grenade_accuracy_factor, 90.0);
         assert_eq!(load.inv.grenade_distance_factor, 3.3);
         assert_eq!(load.inv.explosion_damage_base, 70.0);
+    }
+
+    /// The one key with a recovered image default: absent from the shipped 39 rows, so a load of
+    /// the real file must still produce `10.0` and must NOT fail.
+    #[test]
+    fn damage_fall_off_factor_defaults_to_the_images_own_ten() {
+        let load = fixture_load();
+        assert_eq!(load.inv.damage_fall_off_factor, 10.0);
+        assert_eq!(
+            load.inv.damage_fall_off_factor,
+            DAMAGE_FALL_OFF_FACTOR_DEFAULT
+        );
+        // ...and a data overlay that DOES ship the row wins over the default.
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        rows.push(("damage_fall_off_factor".to_owned(), "4.5".to_owned()));
+        assert_eq!(build(&rows).expect("build").inv.damage_fall_off_factor, 4.5);
     }
 
     #[test]
