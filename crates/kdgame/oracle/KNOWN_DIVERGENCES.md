@@ -3662,3 +3662,101 @@ so nobody has to rediscover it from the code.
 action per turn. The node reports its turn spent only through its own case `1` (`*a2 = 1`), the
 same as the two combat classes, so a civilian with budget left keeps walking — which is what the
 engine does and what the port's earlier one-walk-per-turn stand-in did not.
+
+## M12 (P1-14) — the bots, the bus and the alarmist (`logic::{ai_bot, ai_bus, ai_civil}`, `logic::panic`)
+
+Five node classes came out of `level::scene::sense` as `CivilianBehaviour::Still` — a stand-in that
+said so — covering **43 placements** of the shipped data (`r_bot` 12, `bus` 15, `a_bot` 6,
+`alarmist` 6, `t_bot` 4). All five now have their own machines, wired through
+`ai_turn::AiSide::act`. Recon: `docs/audit/recon-bots-and-buses.md`.
+
+### What this CLOSED, and it is the biggest item
+
+**`sub_5AD060` is the assignment site of `PanicPlayerDetails::PanicPlayerImp`**, which
+`logic/panic.rs` had carried as an open question since M7.3 ("no code assigning a body to it was
+found"). It is not an obscure corner: it is the gate **every peaceful node opens its turn with**,
+eleven callers. `logic::panic::PanicPlayer` is that gate, and it is wired into `AiSide` for every
+civilian body.
+
+**And byte `+36` — which `docs/audit/recon-bots-and-buses.md` records as an unresolved write with
+no reader — is `panic.txt`'s own forced-shock flag.** `AlarmistNode::tick` writes it into
+`entity->slot5()`; `sub_5834E0` (the panic selector's slot 3) reads exactly that object's `a2[36]`
+and answers `shock` without touching the generator. So an `alarmist` is a body that forces itself
+into shock on every turn of the game, for ever — the class name is literal, and the mechanism is
+`panic.txt`'s and not a private one. The port had the flag with no writer and the writer with no
+meaning; the two are the same thing.
+
+### Not reproduced, with the reason
+
+- **`sub_5B4CB0`'s mask `256` is dropped.** All three bots pass it and nothing in the corpus says
+  which relation the bit encodes (recon negative result 8). `GameScene::bot_visible_targets`
+  answers this port's own vision with **no relation filter at all**, so an `a_bot`/`t_bot` follows
+  the first body it can see rather than whatever class the bit selects. The ZONE half of
+  `sub_5B4E00` **is** reproduced.
+- **The repair bot's shot never happens.** The engine queues a `ShootActivity` at the POINT
+  `(x+1, y+1, z+1)` off the bot's own position (`sub_5B71F0`; the constant is `1.0f` exactly, bytes
+  `00 00 80 3f` at `0x68210C`, checked in the instruction stream). Every shot path in this port
+  needs a target BODY, because the damage chain is written against one. `bot_repair_shot` therefore
+  answers `false`, which is the engine's own «выстрел не пошел» branch (`0x695B10`) — an existing
+  branch, so the machine stays on rails and an `r_bot` still spends the right number of turns
+  standing over its work. **It just does not fire.**
+- **The bus has no route, so it does not move.** `SimpleBusRoute` is not ported and the name
+  `train01` does not resolve to coordinates: the lookup is lazy through `sub_403F60()` → slot 32 →
+  slot 100(name), and neither recon pass identified that manager. The six-state machine IS ported
+  and runs correctly over an empty route — classify, mark, hand the turn back, find no leg next
+  turn. Closing it is a separate task (`sub_522EB0`, `sub_522730`, `sub_522C60` + the resolution).
+  All 15 bus placements therefore still stand still, now for a stated reason instead of a stand-in.
+- **`sub_598770`'s `CasusImprovisus` is softened.** A bus at a stop with no free cell for a
+  passenger drops the game in the original (string `0x6954D0`); `bus_drop_passengers` returns
+  `false` instead. Deliberate: crashing a level because a passenger has nowhere to stand is a
+  fidelity nobody asked for.
+- **`sub_55CC20`/`sub_55CAA0` are answered with the target's OWN cell.** The engine asks a
+  `PassFieldCalcer` which cell it would approach a target on; this port has no such object, so a
+  bot walks at its target rather than to the cell beside it the calcer would have chosen.
+- **The two pass-field MODES are collapsed.** `thinkSearching` floods in mode `4`
+  (`0x59c116 push 4`) and `thinkAttack` in mode `5` (`0x59b03b push 5`); this port has one flood
+  (`PassField`, bounded by move points) and cannot tell them apart.
+- **Event `7` («кончились мувпоинты») is read off `Sensed::can_act`.** This port has no activity
+  observer, so `AiSide::tick` delivers the event when the body has no move points left. The node
+  then ends its own turn from inside the machine, which is the part that matters — the caller does
+  not end it over the node's head. **The bus has no such observer in the engine either**, so a bus
+  out of move points is declared played out by the caller: that one IS this port's own answer.
+- **`sub_5AD010`'s "is the reaction still playing?" is always `false`.** The three behaviour
+  objects (`sub_5B8B80` shock timer, `sub_5B8C20` flee, `sub_5B8A40` berserk) have no playable
+  ACTIVITY here; `ai_turn::Mood` resolves the same three states into one act apiece in the same
+  frame. So the panic gate is faithfully reproduced and never holds a turn open. The visible
+  consequence is nil today and would not be the moment a reaction subsystem lands.
+- **`PanicPlayer` is one per `AiSide`, not one per game.** No behavioural weight while the seam
+  above answers `false` (assign and release happen inside one frame, so two sides cannot contend),
+  and it would have weight the moment a reaction can span frames.
+- **None of the three classes has a "switch this node off" slot** (`sub_5A4B90`'s equivalent).
+  `Node::stop` is a no-op for them, which is a measured absence, not an omission: a bot, bus or
+  alarmist that leaves the side is simply not ticked again.
+- **`ACTIVITY_BOT` (`0x47`) and `ACTIVITY_BUS` (`0x42`) have no consumer** and show as
+  `no-callers` in `portmap.generated.json`. Both are disassembler-measured, both are genuinely
+  different from each other and from the civilian `0x27` and the enemy `0x3A7`, and this port's
+  mover reads no move mask at all — the same standing as `activity::MASK_MOVE_REMEMBERED`.
+
+### `FeralCarNode` — NOT ported, and that is the finding
+
+`[ДОКАЗАНО ДАННЫМИ]` `Scripts/Spawn/ai.txt` contains **not one** `car(...)` row across all 31
+placement files (805 lines). The civilian factory `sub_5526E0` knows the key; no `label` uses it,
+so no placement can ever create the class. Its four-state machine is fully disassembled in the
+recon report and is deliberately **not** in the port — writing it would be 200 lines the game can
+never reach, which is the exact defect `docs/06-spec-driven-porting.md` exists to stop.
+
+Its one unresolved number is recorded here so a later pass does not have to re-derive it: the only
+threshold in `sub_598CB0` is `sub_5164F0(data) >= 3`, where `sub_5164F0` returns dword `+64` of the
+data object. "Movement points of a vehicle, from `tech.txt`" is plausible from context and is
+**not proved** by disassembler or by data.
+
+### Corrections this made to the port's own notes
+
+- `logic/panic.rs`'s closing paragraph ("no code assigning a body to `PanicPlayerImp` was found")
+  was out of date and is replaced.
+- `ai_turn::CivilianBehaviour`'s note ("`AlarmistNode` and the three bot nodes are not modelled at
+  all") was true and is no longer.
+- The recon report's own claim that the three bot dispatchers and the bus share one convention is
+  wrong in one respect that matters: **a handler returning `0` re-dispatches in `BusNode` and ends
+  the pass in the bot classes.** Read from `sub_59A660`'s `if (sub_598F90(a1) == 0) continue;`
+  against `sub_59A520`'s `if (v7 == 0) { ...return... }`.

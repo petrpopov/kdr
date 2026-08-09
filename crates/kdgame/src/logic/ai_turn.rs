@@ -41,11 +41,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::activity::Interrupt;
+use super::ai_bot::{BotAct, BotKind, BotNode, BotState, BotWorld, BotZone};
+use super::ai_bus::{BusAct, BusNode, BusState, BusWorld, RouteCell};
+use super::ai_civil::{AlarmistNode, AlarmistWorld};
 use super::ai_node::{
     AssaultNode, AssaultState, CivilianAct, CivilianAttacker, CivilianNode, CivilianState,
     CivilianWorld, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
 };
 use super::checkpoints::CheckPoint;
+use super::panic::{PanicPlayer, PanicState};
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
 ///
@@ -190,8 +194,17 @@ pub struct Sensed {
 /// * `indifferent` -> `IndifferentNode` (`0x6954AC`, tick `sub_59AA50`) and `fixednpc` ->
 ///   `FixedNPCNode` (`0x695400`, tick `sub_59A9B0`) -- [`CivilianBehaviour::Still`].
 ///
-/// ⚠️ `AlarmistNode` and the three bot nodes are not modelled at all and currently come through as
-/// [`CivilianBehaviour::Still`], which is a stand-in, not a finding.
+/// # M12 (P1-14): the bots, the bus and the alarmist are modelled too
+///
+/// An earlier revision of this doc said "`AlarmistNode` and the three bot nodes are not modelled at
+/// all and currently come through as [`CivilianBehaviour::Still`], which is a stand-in, not a
+/// finding". They now have their own machines -- [`super::ai_bot`], [`super::ai_bus`],
+/// [`super::ai_civil`] -- and `Still` means what it says again: `IndifferentNode` and `FixedNPCNode`
+/// and nothing else. That is 43 placements of the shipped data taken off a stand-in.
+///
+/// One class of the civilian factory is deliberately still missing: **`FeralCarNode` is not
+/// ported**, because `Scripts/Spawn/ai.txt` contains no `car(...)` row at all and no placement can
+/// therefore ever ask for one. See `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
 ///
 /// # M12 (P1-12): the eleven states are ported -- see [`CivilianNode`]
 ///
@@ -215,8 +228,16 @@ pub enum CivilianBehaviour {
     /// Walks to points drawn in a square of `+-spread` around where it was placed --
     /// [`crate::logic::checkpoints::CirclePoints`].
     Wanders { spread: i32 },
-    /// Hands the turn straight back without moving.
+    /// Hands the turn straight back without moving. `indifferent` and `fixednpc`, and nothing else.
     Still,
+    /// M12 (P1-14): `a_bot` / `t_bot` / `r_bot` -- [`super::ai_bot::BotNode`]. 22 placements.
+    Bot { kind: BotKind },
+    /// M12 (P1-14): `bus(<name>)` -- [`super::ai_bus::BusNode`]. 15 placements, and see that
+    /// module's caveat: the route behind the name does not resolve yet.
+    Bus,
+    /// M12 (P1-14): `alarmist` -- [`super::ai_civil::AlarmistNode`]. 6 placements. Not a state
+    /// machine: it forces itself into `shock` every turn and lets `panic.txt` do the rest.
+    Alarmist,
 }
 
 /// What the side actually did to the world this frame.
@@ -281,6 +302,16 @@ pub enum Act {
     Pursue {
         body: usize,
         cell: usize,
+    },
+    /// M12 (P1-14): a `r_bot` "repairing" -- `sub_5B71F0` at the point `(x + 1, y + 1, z + 1)` off
+    /// its own position. Its own act because it is not a shot AT anybody, and reporting it as
+    /// [`Act::Fire`] would need a target that does not exist.
+    Repair {
+        body: usize,
+    },
+    /// M12 (P1-14): a bus at a stop putting its passengers down -- `sub_598770`.
+    DropPassengers {
+        body: usize,
     },
     /// The body had a state to act in but the world refused every action it could take, so it was
     /// declared played out -- this module's own doc on why that exists.
@@ -441,6 +472,101 @@ pub trait AiWorld {
         None
     }
 
+    // -- M12 (P1-14): the seams the BOT classes need ---------------------------------------------
+    //
+    // Defaulted for the same reason the civilian ones are: a world that drives no bots at all
+    // (`turn_ring`'s test double) keeps compiling, and with every default in place a bot sees
+    // nobody and can reach nowhere, which ends its turn where it stands.
+
+    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)` -- see
+    /// [`super::ai_bot::BotWorld::visible_targets`], including why the mask is not reproduced.
+    fn bot_visible_targets(&mut self, _body: usize, _zone: Option<BotZone>) -> Vec<usize> {
+        Vec::new()
+    }
+    /// `sub_55C270(entity, 0, &out, 4)`, intersected with the zone when there is one.
+    fn bot_reachable_cells(&mut self, _body: usize, _zone: Option<BotZone>) -> Vec<usize> {
+        Vec::new()
+    }
+    /// `sub_5B5CF0(me, target)`.
+    fn bot_can_see(&self, _body: usize, _target: usize) -> bool {
+        false
+    }
+    /// `sub_5B5C70(target, zone)`.
+    fn bot_target_in_zone(&self, _body: usize, _target: usize, _zone: BotZone) -> bool {
+        false
+    }
+    /// `sub_55CC20(target)` + `sub_55CAA0(target)`.
+    fn bot_approach_cell(&mut self, _body: usize, _target: usize) -> Option<usize> {
+        None
+    }
+    /// `sub_5B71F0(myId, &(mine + (1, 1, 1)), ...)` -- the repair bot's shot into the air.
+    fn bot_repair_shot(&mut self, _body: usize) -> bool {
+        false
+    }
+    /// The `t_bot`'s home cell -- `sub_598390`'s `this + 32`, the centre of its zone.
+    ///
+    /// Read from the world rather than kept on the node because the engine reads it out of the
+    /// SAVE STREAM, and this port has no such stream: the placement's own cell at the moment the
+    /// node is built is the same information.
+    fn bot_home_cell(&self, _body: usize) -> Option<usize> {
+        None
+    }
+
+    // -- M12 (P1-14): the seams the BUS needs -----------------------------------------------------
+    //
+    // All three route slots default to "no route", which is what this port actually has -- see
+    // `super::ai_bus`'s own caveat.
+
+    /// Route slot 3.
+    fn bus_cell_kind(&self, _body: usize, _cell: usize) -> RouteCell {
+        RouteCell::Plain
+    }
+    /// Route slot 4.
+    fn bus_entry_cell(&mut self, _body: usize) -> Option<usize> {
+        None
+    }
+    /// Route slot 5.
+    fn bus_next_leg(&mut self, _body: usize, _from: usize) -> Option<Vec<usize>> {
+        None
+    }
+    /// `sub_5977D0`.
+    fn bus_lane_clear(&mut self, _body: usize) -> bool {
+        false
+    }
+    /// `sub_515A60(data, 1)`.
+    fn bus_mark(&mut self, _body: usize) {}
+    /// `sub_597C10`.
+    fn bus_take_off_map(&mut self, _body: usize) {}
+    /// `sub_598770` in full.
+    fn bus_drop_passengers(&mut self, _body: usize) -> bool {
+        false
+    }
+    /// `sub_547930` + `sub_554FE0`/`sub_555150` + `sub_55CD10`.
+    fn bus_put_on_map(&mut self, _body: usize, _cell: usize) -> bool {
+        false
+    }
+    /// `sub_5AD870(bus, &path, 0x42)`.
+    fn bus_drive(&mut self, _body: usize, _path: &[usize]) -> bool {
+        false
+    }
+
+    // -- M12 (P1-14): the one seam the ALARMIST needs ---------------------------------------------
+
+    /// `*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock` without
+    /// rolling. See [`super::ai_civil`]: this is `panic.txt`'s first branch, and the alarmist node
+    /// is its writer.
+    fn force_shock(&mut self, _body: usize) {}
+
+    /// `sub_5AD010`'s own question: is the panic reaction of the body the singleton drives still
+    /// playing?
+    ///
+    /// Answered `false` by every world in this port -- see [`super::panic::PanicPlayer`] for why
+    /// (there is no panic reaction ACTIVITY here; `Mood` resolves the same three states in one
+    /// frame). Kept as a seam so a future reaction subsystem has one place to answer from.
+    fn panic_reaction_playing(&self, _body: usize) -> bool {
+        false
+    }
+
     /// M9: `thinkPatrol`'s "идем в заданную точку" -- route to the stored point and queue the walk.
     ///
     /// `false` is the original's empty-route case, on which it resets the stored point to where the
@@ -550,6 +676,12 @@ pub enum Node {
     /// M12 (P1-12): `CivilianNode` (`sub_59A760`) -- eleven states, its own observer, and no
     /// relation to either combat class. See [`CivilianNode`].
     Civilian(CivilianNode),
+    /// M12 (P1-14): one of the three bot classes -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.
+    Bot(BotNode),
+    /// M12 (P1-14): `BusNode` (`sub_59A660`).
+    Bus(BusNode),
+    /// M12 (P1-14): `AlarmistNode` (`sub_59C6C0`).
+    Alarmist(AlarmistNode),
 }
 
 impl Node {
@@ -560,6 +692,9 @@ impl Node {
             Self::Fixed(node) => NodeState::Fixed(node.state()),
             Self::Assault(node) => NodeState::Assault(node.state()),
             Self::Civilian(node) => NodeState::Civilian(node.state()),
+            Self::Bot(node) => NodeState::Bot(node.state()),
+            Self::Bus(node) => NodeState::Bus(node.state()),
+            Self::Alarmist(_) => NodeState::Alarmist,
         }
     }
 
@@ -574,6 +709,12 @@ impl Node {
             // ...and `CivilianNode`'s own slot 8 (`sub_59ADE0`) writes `11`, a value its own
             // dispatcher has no case for. See [`CivilianState::Finished`].
             Self::Civilian(node) => node.stop(),
+            // ⚠️ **None of the three new classes has a slot 8 at all** -- their vtables carry the
+            // base `AINode` entry, and nothing in `sub_59A520`/`sub_59A660`/`sub_59C6C0` reads an
+            // "off" value. So a bot, a bus or an alarmist that leaves the side is simply not ticked
+            // again (`side_bodies` no longer lists it); there is no state to write and inventing
+            // one would give them a stop the engine does not give them.
+            Self::Bot(_) | Self::Bus(_) | Self::Alarmist(_) => {}
         }
     }
 
@@ -584,6 +725,8 @@ impl Node {
             Self::Fixed(node) => node.is_stopped(action_busy),
             Self::Assault(node) => node.is_stopped(action_busy),
             Self::Civilian(node) => node.is_stopped(action_busy),
+            // See `stop`: no such slot on these three, so they are never "switched off".
+            Self::Bot(_) | Self::Bus(_) | Self::Alarmist(_) => false,
         }
     }
 }
@@ -595,6 +738,12 @@ pub enum NodeState {
     Assault(AssaultState),
     /// M12 (P1-12): see [`CivilianState`].
     Civilian(CivilianState),
+    /// M12 (P1-14): see [`BotState`].
+    Bot(BotState),
+    /// M12 (P1-14): see [`BusState`].
+    Bus(BusState),
+    /// M12 (P1-14): `AlarmistNode` has no state field at all -- see [`super::ai_civil`].
+    Alarmist,
 }
 
 /// One computer side's turn: a leaf per body, plus who has already played out.
@@ -613,6 +762,14 @@ pub struct AiSide {
     /// reachable in this port (`inputs_from`'s own note), so "once per turn" is exact here rather
     /// than an approximation -- and stops being exact the moment a reaction subsystem lands.
     repositioned: BTreeSet<usize>,
+    /// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the gate every peaceful node opens its
+    /// turn with (`sub_5AD060` / `sub_5AD010`).
+    ///
+    /// One object in the original, for the whole game. One per side here, which is a difference
+    /// with no behavioural weight while [`AiWorld::panic_reaction_playing`] answers `false`: the
+    /// singleton is assigned and released inside a single frame, so two sides can never contend for
+    /// it. Said out loud because it WOULD matter the moment a reaction can span frames.
+    panic_player: PanicPlayer,
 }
 
 impl AiSide {
@@ -624,6 +781,7 @@ impl AiSide {
             spent: BTreeSet::new(),
             frames: 0,
             repositioned: BTreeSet::new(),
+            panic_player: PanicPlayer::new(),
         }
     }
 
@@ -687,6 +845,15 @@ impl AiSide {
         // The engine's phase field is `1` at the top of a turn, which is what re-opens the
         // choose-a-firing-cell block -- see `AiSide::repositioned`.
         self.repositioned.clear();
+        // M12 (P1-14): the bot dispatchers' own `a2 == nullptr` call, which is the ONLY writer of
+        // phase `0` and therefore the only thing that re-opens their panic gate -- see
+        // `super::ai_bot::BotNode::begin_turn`. Without it `sub_5AD060` would run once in a bot's
+        // whole life, because the dispatcher's tail writes `1` and not `0`.
+        for node in self.nodes.values_mut() {
+            if let Node::Bot(bot) = node {
+                bot.begin_turn();
+            }
+        }
     }
 
     /// One frame of this side -- see the module doc for the shape.
@@ -772,7 +939,16 @@ impl AiSide {
             // M7.3: a panicking body does NOT think. In the original panic replaces whoever drives
             // the body (`PanicPlayerImp`) instead of feeding its tree, so the leaf is left exactly
             // as it was and the mood decides the frame.
-            if sensed.mood == Mood::Frozen {
+            //
+            // ⚠️ M12 (P1-14): **an `alarmist` is exempt, and that is not a convenience.**
+            // `sub_59C6C0` writes the forced-shock byte at the TOP of its body, before its own
+            // panic gate, and it is the only writer of that byte in the engine. A caller that
+            // stopped ticking the node once the body was shocked would freeze the flag in place
+            // and turn a class that panics for ever into one that panicked once. See
+            // [`super::ai_civil`].
+            if sensed.mood == Mood::Frozen
+                && !matches!(sensed.civilian, Some(CivilianBehaviour::Alarmist))
+            {
                 // Shock: the rest of the turn is lost where it stands.
                 self.spent.insert(body);
                 fraction_total += 1.0;
@@ -843,6 +1019,66 @@ impl AiSide {
                             }
                         } else {
                             self.spent.insert(body);
+                        }
+                        continue;
+                    }
+                    // M12 (P1-14): the three bot classes. Same shape as the civilian arm and for
+                    // the same reason -- their states build routes and queue walks, and this port
+                    // moves one body per frame.
+                    CivilianBehaviour::Bot { kind } => {
+                        // `sub_5AD6D0(this + 5, 7)` subscribed the node to "кончились мувпоинты",
+                        // and this delivers it. It is NOT a shortcut for ending the turn: every
+                        // one of the six handlers tests `+24 == 7` itself, clears the field and
+                        // ends the turn from inside the machine, which is what stops a bot walking
+                        // one hex per frame for ever. The port reads the same fact off
+                        // `Sensed::can_act`, because it has no activity observer to deliver it.
+                        if !sensed.can_act {
+                            if let Node::Bot(node) = self
+                                .nodes
+                                .entry(body)
+                                .or_insert_with(|| Node::Bot(BotNode::new(kind)))
+                            {
+                                node.on_event(super::ai_bot::EVENT_OUT_OF_POINTS);
+                            }
+                        }
+                        fraction_total += 1.0;
+                        if actor.is_none() && !sensed.previous_action_busy {
+                            let state = self
+                                .nodes
+                                .get(&body)
+                                .map_or(NodeState::Bot(BotState::Searching), |node| node.state());
+                            actor = Some((body, state, sensed, false));
+                        }
+                        continue;
+                    }
+                    // The bus has no such observer -- `sub_59A660` subscribes to nothing and no
+                    // handler of it reads an event field. A bus out of move points is therefore
+                    // declared played out by the caller, which is this port's own answer and is
+                    // recorded in `oracle/KNOWN_DIVERGENCES.md`.
+                    CivilianBehaviour::Bus => {
+                        fraction_total += 1.0;
+                        if sensed.can_act {
+                            if actor.is_none() && !sensed.previous_action_busy {
+                                let state = self
+                                    .nodes
+                                    .get(&body)
+                                    .map_or(NodeState::Bus(BusState::Classify), |node| {
+                                        node.state()
+                                    });
+                                actor = Some((body, state, sensed, false));
+                            }
+                        } else {
+                            self.spent.insert(body);
+                        }
+                        continue;
+                    }
+                    // M12 (P1-14): the alarmist, which is NOT gated on move points -- it never
+                    // walks, and a body with an empty budget still forces its own panic byte and
+                    // still burns its turn on the reaction.
+                    CivilianBehaviour::Alarmist => {
+                        fraction_total += 1.0;
+                        if actor.is_none() && !sensed.previous_action_busy {
+                            actor = Some((body, NodeState::Alarmist, sensed, false));
                         }
                         continue;
                     }
@@ -919,11 +1155,13 @@ impl AiSide {
                 // and nothing else ever puts a `Node::Civilian` in the map. Reported as "played
                 // out" rather than silently ticked on the wrong machine, so a future caller that
                 // does reach here loses a turn instead of gaining an enemy leaf's behaviour.
-                Node::Civilian(_) => super::ai_node::Ticked {
-                    fraction: 1.0,
-                    turn_spent: true,
-                    steps: 0,
-                },
+                Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => {
+                    super::ai_node::Ticked {
+                        fraction: 1.0,
+                        turn_spent: true,
+                        steps: 0,
+                    }
+                }
             };
             if drop_shot_at {
                 world.forget_being_shot_at(body);
@@ -1039,7 +1277,11 @@ impl AiSide {
             .or_insert_with(|| Node::Fixed(LeafNode::new()))
         {
             Node::Fixed(node) => node.patrol_target(),
-            Node::Assault(_) | Node::Civilian(_) => None,
+            Node::Assault(_)
+            | Node::Civilian(_)
+            | Node::Bot(_)
+            | Node::Bus(_)
+            | Node::Alarmist(_) => None,
         };
         let here = world.body_hex(body);
 
@@ -1087,7 +1329,9 @@ impl AiSide {
             Node::Civilian(node) => node,
             // The body already carries a combat leaf -- it was classified as an enemy earlier this
             // turn and `sense` has changed its mind. Left alone rather than silently re-classed.
-            Node::Fixed(_) | Node::Assault(_) => return None,
+            Node::Fixed(_) | Node::Assault(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => {
+                return None
+            }
         };
         let mut bound = CivilianBody { world, body };
         // The activity slot: `AiSide::tick` only ever picks a body whose previous action has
@@ -1102,6 +1346,146 @@ impl AiSide {
             CivilianAct::Turn => Act::CivilianTurn { body },
             CivilianAct::Shoot(target) => Act::Fire { body, target },
         })
+    }
+
+    /// M12 (P1-14): the panic gate every peaceful node opens its turn with -- `sub_5AD060`
+    /// followed by `sub_5AD010`.
+    ///
+    /// Returns whether the gate HOLDS: `true` and the node must not think this frame, because the
+    /// body's panic reaction owns the turn. For a body in `normal` it is free, which is the case
+    /// that runs in this port today -- see [`PanicPlayer`] for the seam that would change that.
+    ///
+    /// `assign` says whether this frame is the turn's first one; the engine only calls
+    /// `sub_5AD060` then, and calls `sub_5AD010` on every frame of the wait.
+    fn panic_gate(&mut self, body: usize, mood: Mood, assign: bool, world: &dyn AiWorld) -> bool {
+        if assign {
+            self.panic_player.assign(body, Self::panic_state_of(mood));
+        }
+        self.panic_player.busy(world.panic_reaction_playing(body))
+    }
+
+    /// [`Mood`] back into the state [`super::panic::PanicSelector`] chose, so the singleton can
+    /// index its behaviour table with the engine's own value.
+    ///
+    /// The two types are the same four states seen from two sides -- `level::scene::sense` builds
+    /// the `Mood` out of exactly this enum -- so this is a round trip and not a mapping decision.
+    const fn panic_state_of(mood: Mood) -> PanicState {
+        match mood {
+            Mood::Normal => PanicState::Normal,
+            Mood::Frozen => PanicState::Shock,
+            Mood::Fleeing => PanicState::Panic,
+            Mood::Berserk => PanicState::Berserk,
+        }
+    }
+
+    /// M12 (P1-14): one frame of a bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.
+    ///
+    /// The mood comes from the caller's snapshot rather than a fresh `sense`: nothing between the
+    /// snapshot and here can change it, and `sense` runs a vision trace per body.
+    fn bot_step(
+        &mut self,
+        body: usize,
+        kind: BotKind,
+        mood: Mood,
+        world: &mut dyn AiWorld,
+    ) -> Option<Act> {
+        let in_combat = world.in_combat();
+        // `sub_598390`: a `t_bot` learns where it lives the moment its node is built, and the zone
+        // is a disc around that cell for the rest of the level.
+        let home = world.bot_home_cell(body);
+        let node = match self
+            .nodes
+            .entry(body)
+            .or_insert_with(|| Node::Bot(BotNode::new(kind)))
+        {
+            Node::Bot(node) => node,
+            // Already carrying another class: `sense` has changed its mind about this body. Left
+            // alone rather than silently re-classed, exactly as `civilian_step` does.
+            _ => return None,
+        };
+        if let Some(home) = home {
+            node.set_home(home);
+        }
+        let fresh = node.phase() == super::ai_bot::BotPhase::Fresh;
+        let holds = self.panic_gate(body, mood, fresh, world);
+        let Some(Node::Bot(node)) = self.nodes.get_mut(&body) else {
+            return None;
+        };
+        let mut bound = BotBody { world, body };
+        let ticked = node.tick(&mut bound, false, in_combat, holds);
+        let acted = node.last_act();
+        if ticked.turn_spent {
+            self.spent.insert(body);
+        }
+        acted.map(|act| match act {
+            // The same `MoveActivity` report a patrol leg and a civilian walk make; the classes are
+            // told apart by the node, not by the act.
+            BotAct::Walk => Act::Patrol { body },
+            BotAct::Repair => Act::Repair { body },
+        })
+    }
+
+    /// M12 (P1-14): one frame of a `BusNode` -- `sub_59A660`.
+    fn bus_step(&mut self, body: usize, world: &mut dyn AiWorld) -> Option<Act> {
+        let in_combat = world.in_combat();
+        let node = match self
+            .nodes
+            .entry(body)
+            .or_insert_with(|| Node::Bus(BusNode::new()))
+        {
+            Node::Bus(node) => node,
+            _ => return None,
+        };
+        // No panic gate: `BusNode` is one of the two classes that never calls `sub_5AD060`.
+        let mut bound = BusBody { world, body };
+        let ticked = node.tick(&mut bound, false, in_combat);
+        let acted = node.last_act();
+        if ticked.turn_spent {
+            self.spent.insert(body);
+        }
+        acted.map(|act| match act {
+            BusAct::Drive | BusAct::Enter => Act::Patrol { body },
+            BusAct::DropPassengers => Act::DropPassengers { body },
+        })
+    }
+
+    /// M12 (P1-14): one frame of an `AlarmistNode` -- `sub_59C6C0`.
+    ///
+    /// The node has no act of its own; what it produces is a forced `shock` on its own body, and
+    /// the visible consequence is [`Act::Frozen`] -- which is what a shocked body does here, and
+    /// what `ShockBehaviour` does in the engine.
+    fn alarmist_step(&mut self, body: usize, world: &mut dyn AiWorld) -> Option<Act> {
+        let in_combat = world.in_combat();
+        let node = match self
+            .nodes
+            .entry(body)
+            .or_insert_with(|| Node::Alarmist(AlarmistNode::new()))
+        {
+            Node::Alarmist(node) => node,
+            _ => return None,
+        };
+        // The hand-over is reported OUT of the node, because the singleton it writes to belongs to
+        // the side; the mood is read after the tick, since the tick is what forces it.
+        let (ticked, assign) = {
+            let mut bound = AlarmistBody {
+                world: &mut *world,
+                body,
+            };
+            node.tick(&mut bound, in_combat, false)
+        };
+        // ...and here the mood MUST be re-read rather than taken from the caller's snapshot: the
+        // tick above is what wrote it. `sub_5AD060` runs after the forced-shock byte, on purpose.
+        let mood = world.sense(body).mood;
+        let holds = self.panic_gate(body, mood, assign, world);
+        if holds {
+            // `sub_5AD010` answered "still playing": the node's own gate would have returned 0.0
+            // and held the turn. Nothing in this port can produce that answer today.
+            return None;
+        }
+        if ticked.turn_spent {
+            self.spent.insert(body);
+        }
+        Some(Act::Frozen { body })
     }
 
     /// M11: `thinkPursuit`'s "идем в заданную точку" -- one leg of a chase.
@@ -1279,6 +1663,15 @@ impl AiSide {
         sensed: &Sensed,
         from_base: bool,
     ) -> Option<Act> {
+        // M12 (P1-14): ...except for an ALARMIST, whose node runs before the mood is consulted --
+        // because its node is what SETS the mood. `sub_59C6C0` writes the forced-shock byte at the
+        // top of its body, ahead of its own panic gate; letting the mood arm below answer first
+        // would make the class panic exactly once and then never think again. See
+        // [`super::ai_civil`] and `tick`'s matching exemption.
+        if let Some(CivilianBehaviour::Alarmist) = sensed.civilian {
+            return self.alarmist_step(body, world);
+        }
+
         // M7.3: the mood comes first, because in the original it is a different driver entirely.
         match sensed.mood {
             Mood::Frozen => return Some(Act::Frozen { body }),
@@ -1299,8 +1692,17 @@ impl AiSide {
 
         // M9: a civilian never reaches either combat state machine -- see the `civilian` arm in
         // `tick`. M12 (P1-12): it reaches its OWN, which is where its whole turn happens.
-        if let Some(CivilianBehaviour::Wanders { .. }) = sensed.civilian {
-            return self.civilian_step(body, world);
+        match sensed.civilian {
+            Some(CivilianBehaviour::Wanders { .. }) => return self.civilian_step(body, world),
+            // M12 (P1-14): each of the three new classes runs its whole turn here, for the same
+            // reason the civilian one does.
+            Some(CivilianBehaviour::Bot { kind }) => {
+                return self.bot_step(body, kind, sensed.mood, world);
+            }
+            Some(CivilianBehaviour::Bus) => return self.bus_step(body, world),
+            // Handled above, ahead of the mood dispatch.
+            Some(CivilianBehaviour::Alarmist) => return self.alarmist_step(body, world),
+            Some(CivilianBehaviour::Still) | None => {}
         }
 
         // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
@@ -1322,7 +1724,8 @@ impl AiSide {
                 Some(Node::Assault(node)) => node.look_step(),
                 // No civilian node has a look-round state at all -- the guard above cannot select
                 // one, and a `CivilianNode` that somehow got here has no sweep counter to read.
-                Some(Node::Civilian(_)) | None => 0,
+                Some(Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_))
+                | None => 0,
             };
             if world.sweep_turn(body, leg) {
                 return Some(Act::Sweep { body, leg });
@@ -1387,7 +1790,14 @@ impl AiSide {
             },
             // M12 (P1-12): handled above, before the mood and the sweep -- a civilian's whole turn
             // is `CivilianNode::tick` and it never reaches the class dispatch.
-            NodeState::Civilian(_) => None,
+            //
+            // M12 (P1-14): and the same for the three new classes, whose whole turns are
+            // `bot_step`, `bus_step` and `alarmist_step`. Reachable only when `sense` has changed
+            // its mind about a body between the frame that built the node and this one.
+            NodeState::Civilian(_)
+            | NodeState::Bot(_)
+            | NodeState::Bus(_)
+            | NodeState::Alarmist => None,
         };
         match acted {
             Some(act) => Some(act),
@@ -1463,6 +1873,103 @@ impl CivilianWorld for CivilianBody<'_> {
     }
     fn interest_cell(&mut self) -> Option<usize> {
         self.world.civilian_interest_cell(self.body)
+    }
+}
+
+/// M12 (P1-14): one body's view of the world, as [`BotNode`] wants it.
+///
+/// The zone is NOT a field: it is a property of the NODE (`+40..+48` in the engine, rebuilt from
+/// the home cell here), so the node hands it to each seam that needs it and the two cannot drift
+/// apart.
+struct BotBody<'a> {
+    world: &'a mut dyn AiWorld,
+    body: usize,
+}
+
+impl BotWorld for BotBody<'_> {
+    fn roll_int(&mut self, n: u32) -> u32 {
+        self.world.roll_int(n)
+    }
+    fn here(&self) -> Option<usize> {
+        self.world.body_hex(self.body)
+    }
+    fn visible_targets(&mut self, zone: Option<BotZone>) -> Vec<usize> {
+        self.world.bot_visible_targets(self.body, zone)
+    }
+    fn reachable_cells(&mut self, zone: Option<BotZone>) -> Vec<usize> {
+        self.world.bot_reachable_cells(self.body, zone)
+    }
+    fn walk_to(&mut self, cell: usize) -> bool {
+        // `sub_55C2E0` + `sub_5AD870(..., 0x47)`. The route half is the same one every other class
+        // builds, so it goes through the same seam; only the activity type differs, and this port's
+        // mover reads no type at all -- see `super::ai_bot::ACTIVITY_BOT`.
+        self.world.patrol_walk(self.body, cell)
+    }
+    fn can_see(&self, target: usize) -> bool {
+        self.world.bot_can_see(self.body, target)
+    }
+    fn target_in_zone(&self, target: usize, zone: BotZone) -> bool {
+        self.world.bot_target_in_zone(self.body, target, zone)
+    }
+    fn approach_cell(&mut self, target: usize) -> Option<usize> {
+        self.world.bot_approach_cell(self.body, target)
+    }
+    fn shoot_above_self(&mut self) -> bool {
+        self.world.bot_repair_shot(self.body)
+    }
+}
+
+/// M12 (P1-14): one bus's view of the world, as [`BusNode`] wants it.
+struct BusBody<'a> {
+    world: &'a mut dyn AiWorld,
+    body: usize,
+}
+
+impl BusWorld for BusBody<'_> {
+    fn roll_int(&mut self, n: u32) -> u32 {
+        self.world.roll_int(n)
+    }
+    fn here(&self) -> Option<usize> {
+        self.world.body_hex(self.body)
+    }
+    fn cell_kind(&self, cell: usize) -> RouteCell {
+        self.world.bus_cell_kind(self.body, cell)
+    }
+    fn entry_cell(&mut self) -> Option<usize> {
+        self.world.bus_entry_cell(self.body)
+    }
+    fn next_leg(&mut self, from: usize) -> Option<Vec<usize>> {
+        self.world.bus_next_leg(self.body, from)
+    }
+    fn lane_clear(&mut self) -> bool {
+        self.world.bus_lane_clear(self.body)
+    }
+    fn mark(&mut self) {
+        self.world.bus_mark(self.body);
+    }
+    fn take_off_map(&mut self) {
+        self.world.bus_take_off_map(self.body);
+    }
+    fn drop_passengers(&mut self) -> bool {
+        self.world.bus_drop_passengers(self.body)
+    }
+    fn put_on_map(&mut self, cell: usize) -> bool {
+        self.world.bus_put_on_map(self.body, cell)
+    }
+    fn drive(&mut self, path: &[usize]) -> bool {
+        self.world.bus_drive(self.body, path)
+    }
+}
+
+/// M12 (P1-14): one alarmist's view of the world -- one seam, and it is a write.
+struct AlarmistBody<'a> {
+    world: &'a mut dyn AiWorld,
+    body: usize,
+}
+
+impl AlarmistWorld for AlarmistBody<'_> {
+    fn force_shock(&mut self) {
+        self.world.force_shock(self.body);
     }
 }
 
@@ -1600,6 +2107,19 @@ mod tests {
         alerted: Vec<(usize, usize)>,
         /// M11: bodies whose shot-at flag was dropped by the state gate.
         forgotten: Vec<usize>,
+        /// M12 (P1-14): what `sub_5B4CB0` hands a bot.
+        bot_visible: Vec<usize>,
+        /// ...and what `sub_55C270(..., 4)` does.
+        bot_reachable: Vec<usize>,
+        /// Every zone argument the bot seams were called with -- the check that a `t_bot` never
+        /// asks an unzoned question and an `a_bot` never asks a zoned one.
+        bot_zones_asked: Vec<Option<BotZone>>,
+        /// Bodies that asked for the repair bot's shot into the air.
+        repair_shots: Vec<usize>,
+        /// Whether that shot is taken. `false` by default, which is what `GameScene` answers.
+        repair_shot_ok: bool,
+        /// M12 (P1-14): bodies an `AlarmistNode` forced into `shock`.
+        forced_shocks: Vec<usize>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -1802,6 +2322,36 @@ mod tests {
 
         fn forget_being_shot_at(&mut self, body: usize) {
             self.forgotten.push(body);
+        }
+
+        // -- M12 (P1-14) --------------------------------------------------------------------
+
+        fn bot_visible_targets(&mut self, _body: usize, zone: Option<BotZone>) -> Vec<usize> {
+            self.bot_zones_asked.push(zone);
+            self.bot_visible.clone()
+        }
+        fn bot_reachable_cells(&mut self, _body: usize, zone: Option<BotZone>) -> Vec<usize> {
+            self.bot_zones_asked.push(zone);
+            self.bot_reachable.clone()
+        }
+        fn bot_can_see(&self, _body: usize, _target: usize) -> bool {
+            true
+        }
+        fn bot_target_in_zone(&self, _body: usize, _target: usize, _zone: BotZone) -> bool {
+            true
+        }
+        fn bot_approach_cell(&mut self, _body: usize, _target: usize) -> Option<usize> {
+            Some(TARGET_HEX)
+        }
+        fn bot_repair_shot(&mut self, body: usize) -> bool {
+            self.repair_shots.push(body);
+            self.repair_shot_ok
+        }
+        fn bot_home_cell(&self, _body: usize) -> Option<usize> {
+            Some(HOME_HEX)
+        }
+        fn force_shock(&mut self, body: usize) {
+            self.forced_shocks.push(body);
         }
     }
 
@@ -3029,5 +3579,250 @@ mod tests {
             side.still_holding().iter().all(|(body, _)| *body != 2),
             "a stopped node does not hold the side's turn"
         );
+    }
+
+    // -- M12 (P1-14): the bots, the bus and the alarmist reach the turn ------------------------
+    //
+    // These are WIRING tests, not formula tests. Each machine's own arithmetic is covered in its
+    // own module (`ai_bot`, `ai_bus`, `ai_civil`); what is checked here is the one thing a unit
+    // test of the machine cannot see -- that a placement of that behaviour actually gets that
+    // machine, and that the side's turn still ends.
+
+    fn civilian_world(bodies: &[usize], behaviour: CivilianBehaviour) -> FakeWorld {
+        let mut world = FakeWorld::armed_and_aimed(bodies, 9);
+        for &body in bodies {
+            world.sensed.entry(body).and_modify(|s| {
+                s.civilian = Some(behaviour);
+                s.target = None;
+                s.aimed_at_target = false;
+                s.route_to_target = false;
+            });
+            world.stands_on.insert(body, HOME_HEX);
+        }
+        world
+    }
+
+    /// The whole point of P1-14: a placement whose `ai.txt` row is `a_bot` must NOT come out as a
+    /// body that stands still. Before this it did, through `CivilianBehaviour::Still`.
+    #[test]
+    fn an_advertising_bot_gets_a_bot_node_and_walks() {
+        let mut world = civilian_world(
+            &[1],
+            CivilianBehaviour::Bot {
+                kind: BotKind::Advertising,
+            },
+        );
+        world.bot_reachable = vec![55];
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        assert!(
+            matches!(side.node_of(1), Some(Node::Bot(_))),
+            "the class, not a stand-in"
+        );
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(world.walked_to, vec![(1, 55)]);
+    }
+
+    /// A `t_bot` must ask its zoned questions and an `a_bot` its unzoned ones -- the one difference
+    /// between the two classes that a formula test cannot see, because both live in one machine.
+    #[test]
+    fn only_a_trading_bot_carries_a_zone_into_the_world() {
+        for (kind, zoned) in [
+            (BotKind::Advertising, false),
+            (BotKind::Trading, true),
+            (BotKind::Repair, false),
+        ] {
+            let mut world = civilian_world(&[1], CivilianBehaviour::Bot { kind });
+            world.bot_reachable = vec![55];
+            let mut side = AiSide::new(8);
+            side.tick(&mut world);
+            assert!(!world.bot_zones_asked.is_empty(), "{kind:?} asked nothing");
+            assert!(
+                world.bot_zones_asked.iter().all(|z| z.is_some() == zoned),
+                "{kind:?}: {:?}",
+                world.bot_zones_asked
+            );
+        }
+    }
+
+    /// The repair bot reaches its shot through the seam, and the seam's refusal -- which is what
+    /// `GameScene` answers -- must not strand it.
+    #[test]
+    fn a_repair_bot_reaches_the_shot_seam_and_survives_its_refusal() {
+        let mut world = civilian_world(
+            &[1],
+            CivilianBehaviour::Bot {
+                kind: BotKind::Repair,
+            },
+        );
+        world.bot_reachable = vec![55];
+        let mut side = AiSide::new(8);
+        // Turn one: it draws a cell and goes straight into its repair turns.
+        assert!(side.tick(&mut world).done);
+        assert!(world.repair_shots.is_empty(), "no shot on the drawing turn");
+        for turn in 0..3 {
+            side.begin_turn();
+            assert!(side.tick(&mut world).done, "turn {turn} must end");
+        }
+        assert_eq!(world.repair_shots, vec![1, 1, 1], "three refused shots");
+        assert!(!world.repair_shot_ok, "and `GameScene` refuses them too");
+    }
+
+    /// A bus with no route -- which is every bus this port can build -- must still end its turn.
+    /// The alternative is a civilian side that never plays out, which is exactly the failure the
+    /// unarmed-body trap produced on a live run.
+    #[test]
+    fn a_bus_with_no_route_still_ends_the_side_turn() {
+        let mut world = civilian_world(&[1], CivilianBehaviour::Bus);
+        let mut side = AiSide::new(8);
+        for turn in 0..5 {
+            side.begin_turn();
+            let tick = side.tick(&mut world);
+            assert!(tick.done, "turn {turn}");
+            assert!(!tick.exhausted, "and not by the frame budget");
+        }
+        assert!(matches!(side.node_of(1), Some(Node::Bus(_))));
+        assert!(world.walked_to.is_empty(), "it has nowhere to drive");
+    }
+
+    /// The alarmist forces `shock` on ITSELF, every turn, and keeps doing it once shocked.
+    ///
+    /// The second half is the trap: a shocked body is normally taken out of the machine before its
+    /// node is reached, and an alarmist handled that way would panic exactly once.
+    #[test]
+    fn an_alarmist_forces_shock_on_itself_every_turn_including_while_shocked() {
+        let mut world = civilian_world(&[1], CivilianBehaviour::Alarmist);
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        assert_eq!(world.forced_shocks, vec![1]);
+        assert_eq!(tick.acted, Some(Act::Frozen { body: 1 }));
+        assert!(tick.done);
+
+        // The world now reports what that write produced.
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Frozen);
+        for turn in 1..4 {
+            side.begin_turn();
+            let tick = side.tick(&mut world);
+            assert!(tick.done, "turn {turn}");
+            assert_eq!(
+                world.forced_shocks.len(),
+                turn + 1,
+                "turn {turn}: the write must keep happening"
+            );
+        }
+    }
+
+    /// ...and no OTHER civilian class keeps ticking while shocked -- the exemption is the
+    /// alarmist's alone, so it cannot quietly become a rule.
+    #[test]
+    fn a_shocked_wanderer_is_still_taken_out_of_its_machine() {
+        let mut world = civilian_world(&[1], CivilianBehaviour::Wanders { spread: 4 });
+        world.sensed.entry(1).and_modify(|s| s.mood = Mood::Frozen);
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Frozen { body: 1 }));
+        assert!(world.civilian_draws.is_empty(), "the node never thought");
+    }
+
+    /// The panic gate is opened for every peaceful body, and for a `normal` one it costs nothing --
+    /// which is the case that runs in this port. A bot whose gate held would never walk.
+    #[test]
+    fn the_panic_gate_is_free_for_a_calm_bot() {
+        let mut world = civilian_world(
+            &[1],
+            CivilianBehaviour::Bot {
+                kind: BotKind::Advertising,
+            },
+        );
+        world.bot_reachable = vec![55];
+        let mut side = AiSide::new(8);
+        let tick = side.tick(&mut world);
+        assert_eq!(
+            tick.acted,
+            Some(Act::Patrol { body: 1 }),
+            "a calm body's gate must not hold it"
+        );
+        assert!(
+            !tick.done,
+            "...and a queued walk holds the turn, as it should"
+        );
+    }
+
+    /// "кончились мувпоинты" -- event `7` -- is what ends a bot's turn, and it must reach the NODE
+    /// rather than the caller ending the turn over the node's head. Without it a bot queues a walk
+    /// every frame for ever and the frame budget cuts the side off.
+    #[test]
+    fn a_bot_out_of_move_points_ends_its_own_turn_through_event_seven() {
+        let mut world = civilian_world(
+            &[1],
+            CivilianBehaviour::Bot {
+                kind: BotKind::Advertising,
+            },
+        );
+        world.bot_reachable = vec![55];
+        let mut side = AiSide::new(8);
+        assert!(!side.tick(&mut world).done, "it walked");
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let tick = side.tick(&mut world);
+        assert!(tick.done);
+        assert!(!tick.exhausted, "and not by the frame budget");
+        assert_eq!(world.walked_to.len(), 1, "one walk, not one a frame");
+    }
+
+    /// `begin_turn` must reset a bot's phase, or `sub_5AD060` runs once in the node's whole life
+    /// and the bot's counters never advance past their first turn.
+    #[test]
+    fn begin_turn_reopens_a_bot_phase() {
+        let mut world = civilian_world(
+            &[1],
+            CivilianBehaviour::Bot {
+                kind: BotKind::Advertising,
+            },
+        );
+        world.bot_visible = vec![9];
+        let mut side = AiSide::new(8);
+        side.tick(&mut world);
+        let Some(Node::Bot(node)) = side.node_of(1) else {
+            panic!("no bot node");
+        };
+        assert_ne!(node.phase(), super::super::ai_bot::BotPhase::Fresh);
+        side.begin_turn();
+        let Some(Node::Bot(node)) = side.node_of(1) else {
+            panic!("no bot node");
+        };
+        assert_eq!(node.phase(), super::super::ai_bot::BotPhase::Fresh);
+    }
+
+    /// Every one of the five new behaviours must end the side's turn on its own. This is the check
+    /// that would have caught the `thinkWeaponSearch` trap, and it is cheap.
+    #[test]
+    fn every_new_civilian_class_plays_its_turn_out() {
+        let behaviours = [
+            CivilianBehaviour::Bot {
+                kind: BotKind::Advertising,
+            },
+            CivilianBehaviour::Bot {
+                kind: BotKind::Trading,
+            },
+            CivilianBehaviour::Bot {
+                kind: BotKind::Repair,
+            },
+            CivilianBehaviour::Bus,
+            CivilianBehaviour::Alarmist,
+        ];
+        for behaviour in behaviours {
+            let mut world = civilian_world(&[1, 2], behaviour);
+            let mut side = AiSide::new(8);
+            let mut done = false;
+            for _ in 0..16 {
+                let tick = side.tick(&mut world);
+                assert!(!tick.exhausted, "{behaviour:?} hit the frame budget");
+                if tick.done {
+                    done = true;
+                    break;
+                }
+            }
+            assert!(done, "{behaviour:?} never played out");
+        }
     }
 }

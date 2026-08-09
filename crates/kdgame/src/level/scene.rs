@@ -23,6 +23,7 @@ use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
 use crate::logic::activity;
+use crate::logic::ai_bot;
 use crate::logic::ai_node;
 use crate::logic::ai_table;
 use crate::logic::ai_turn::{self, AiWorld};
@@ -5914,6 +5915,29 @@ impl GameScene {
         Some(candidates[self.rng.next_below(candidates.len() as u32) as usize])
     }
 
+    /// M12 (P1-14): the cells of a trading bot's zone -- `sub_5B47D0(this + 32, 10, this + 40)`.
+    ///
+    /// `sub_598390` expands this ONCE, when the node is read, and the bot never leaves the result
+    /// for the rest of the level. [`crate::logic::ai_node::candidate_disc`] is that function --
+    /// already ported for the `fixed` leaf's post disc, half-open scan, real `sqrt` and all -- so
+    /// this is a call and not a second implementation.
+    #[must_use]
+    fn bot_zone_cells(&self, zone: ai_bot::BotZone) -> Vec<usize> {
+        let Some(grid) = self.grid.as_ref() else {
+            return Vec::new();
+        };
+        let Some((cx, cy)) = grid.coords(zone.home) else {
+            return Vec::new();
+        };
+        let (Ok(cx), Ok(cy)) = (i32::try_from(cx), i32::try_from(cy)) else {
+            return Vec::new();
+        };
+        ai_node::candidate_disc((cx, cy), zone.radius, grid.width, grid.height)
+            .into_iter()
+            .filter_map(|(x, y)| grid.index(x, y))
+            .collect()
+    }
+
     /// M12 (P1-12): `sub_598AB0` -- event `5` of `CivilianNode`'s observer, "somebody hit ME".
     ///
     /// **This is the only sense a civilian has in the whole engine.** `sub_59AD60` decodes two
@@ -8843,14 +8867,21 @@ impl AiWorld for GameScene {
                     Some(ai_turn::CivilianBehaviour::Wanders { spread: *spread })
                 }
                 ai_table::Behaviour::Indifferent => Some(ai_turn::CivilianBehaviour::Still),
-                // ⚠️ Stand-ins, not findings: `AlarmistNode` and the three bot nodes have real
-                // behaviour this port has not read. Standing still is at least their own class's
-                // shape rather than an enemy leaf's, and it is visibly what they do today.
-                ai_table::Behaviour::Alarmist
-                | ai_table::Behaviour::TradingBot
-                | ai_table::Behaviour::RepairBot
-                | ai_table::Behaviour::AdvertisingBot
-                | ai_table::Behaviour::Bus(_) => Some(ai_turn::CivilianBehaviour::Still),
+                // M12 (P1-14): the five classes that used to come through as `Still`, which was a
+                // stand-in and said so. They have their own machines now
+                // (`crate::logic::ai_bot`, `ai_bus`, `ai_civil`) -- 43 placements of the shipped
+                // data between them.
+                ai_table::Behaviour::AdvertisingBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Advertising,
+                }),
+                ai_table::Behaviour::TradingBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Trading,
+                }),
+                ai_table::Behaviour::RepairBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Repair,
+                }),
+                ai_table::Behaviour::Bus(_) => Some(ai_turn::CivilianBehaviour::Bus),
+                ai_table::Behaviour::Alarmist => Some(ai_turn::CivilianBehaviour::Alarmist),
                 _ => None,
             },
             mood: match placement.panic.state() {
@@ -8993,6 +9024,145 @@ impl AiWorld for GameScene {
             return false;
         };
         self.start_ai_move(body, &path)
+    }
+
+    // -- M12 (P1-14): the BOT seams ------------------------------------------------------------
+
+    /// `sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.
+    ///
+    /// ⚠️ **A port DECISION, recorded in `oracle/KNOWN_DIVERGENCES.md`.** The bit `256` is one of
+    /// `sub_516AC0`'s relation flags and `docs/audit/recon-bots-and-buses.md` records, as a
+    /// negative result, that nothing in the corpus says which relation it encodes. What is
+    /// answered here is this port's own vision -- every OTHER living body this one can see -- with
+    /// no relation filter at all. The consequence is that an `a_bot` follows the first thing it
+    /// sees rather than whatever class the bit selects.
+    ///
+    /// The ZONE half of `sub_5B4E00` IS reproduced: a trading bot's candidate must additionally
+    /// stand on one of its own cells (`sub_5B5C70`).
+    fn bot_visible_targets(&mut self, body: usize, zone: Option<ai_bot::BotZone>) -> Vec<usize> {
+        let cells = zone.map(|zone| self.bot_zone_cells(zone));
+        self.visible_bodies_matching(body, |other| {
+            if self.is_dead(other) {
+                return false;
+            }
+            match (&cells, self.body_hex(other)) {
+                (None, _) => true,
+                (Some(cells), Some(hex)) => cells.contains(&hex),
+                (Some(_), None) => false,
+            }
+        })
+        .unwrap_or_default()
+    }
+
+    /// `sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.
+    ///
+    /// The flood is [`Self::ai_patrol_draw`]'s own -- `PassField` bounded by the body's move
+    /// points, which is what `MPLimitDrv` makes of the engine's mode `4`. The intersection is
+    /// [`crate::logic::ai_node::keep_reachable`] (`sub_5B54F0`) run the other way round: the
+    /// engine filters the zone by the flood, this filters the flood by the zone, and the set is
+    /// the same one.
+    fn bot_reachable_cells(&mut self, body: usize, zone: Option<ai_bot::BotZone>) -> Vec<usize> {
+        let Some(here) = self.body_hex(body) else {
+            return Vec::new();
+        };
+        let budget = self.body_budget_hexes(body);
+        if budget == 0 {
+            return Vec::new();
+        }
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return Vec::new();
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, here, occupant_lookup(&occupancy));
+        let reachable: Vec<usize> = field.reachable(budget).filter(|&hex| hex != here).collect();
+        let Some(zone) = zone else {
+            return reachable;
+        };
+        let cells = self.bot_zone_cells(zone);
+        reachable
+            .into_iter()
+            .filter(|hex| cells.contains(hex))
+            .collect()
+    }
+
+    fn bot_can_see(&self, body: usize, target: usize) -> bool {
+        !self.is_dead(target) && self.sees_any_matching(body, |other| other == target)
+    }
+
+    fn bot_target_in_zone(&self, body: usize, target: usize, zone: ai_bot::BotZone) -> bool {
+        let _ = body;
+        self.body_hex(target)
+            .is_some_and(|hex| self.bot_zone_cells(zone).contains(&hex))
+    }
+
+    /// `sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.
+    ///
+    /// The engine asks a `PassFieldCalcer` for the cell it would approach the target on; this port
+    /// has no such object, so it answers the target's OWN cell, which is what
+    /// [`Self::ai_patrol_path`] then routes toward. A port decision, in
+    /// `oracle/KNOWN_DIVERGENCES.md`: the bot walks at its target rather than to the cell the
+    /// engine's calcer would have chosen beside it.
+    fn bot_approach_cell(&mut self, body: usize, target: usize) -> Option<usize> {
+        let _ = body;
+        if self.is_dead(target) {
+            return None;
+        }
+        self.body_hex(target)
+    }
+
+    /// `sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's "repair".
+    ///
+    /// ⚠️ **Always `false`, and that is a missing subsystem rather than a reading.** The engine
+    /// queues a `ShootActivity` at a POINT; every shot path in this port
+    /// ([`Self::fire_between`]) needs a target BODY, because the whole damage chain is written
+    /// against one. So the node takes the engine's own "выстрел не пошел" branch (`0x695B10`) --
+    /// a branch that exists in the original, so the state machine stays on rails and a repair bot
+    /// still spends the right number of turns standing over its work. Recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    fn bot_repair_shot(&mut self, _body: usize) -> bool {
+        false
+    }
+
+    /// `sub_598390`'s home cell: where the trading bot was placed.
+    ///
+    /// The engine reads it out of the save stream; this port has none, so the placement's own hex
+    /// is used. They are the same cell on a level that has just been loaded, which is every level
+    /// this port can produce.
+    fn bot_home_cell(&self, body: usize) -> Option<usize> {
+        self.population_placements
+            .get(body)
+            .map(|placement| placement.hex)
+    }
+
+    // -- M12 (P1-14): the ALARMIST seam ---------------------------------------------------------
+
+    /// `*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.
+    ///
+    /// The write and the read are two halves of one mechanism that this port had separately and
+    /// could not connect: [`crate::logic::panic::PanicSelector::evaluate`] has taken a
+    /// `forced_shock` flag since M7.3 with the note "a body field this port has no equivalent
+    /// for", and `sub_59C6C0` is its only writer in the whole engine. See
+    /// [`crate::logic::ai_civil`].
+    ///
+    /// Applied by evaluating the selector immediately, because that is what the engine's own
+    /// branch does -- `sub_5834E0` answers `shock` from the flag WITHOUT touching the generator,
+    /// so there is no roll to defer.
+    fn force_shock(&mut self, body: usize) {
+        let table = std::mem::take(&mut self.panic_table);
+        if let Some(placement) = self.population_placements.get_mut(body) {
+            let morale = placement.morale.unwrap_or(0);
+            let before = placement.panic.state();
+            let after = placement
+                .panic
+                .evaluate(&table, morale, true, false, &mut self.rng);
+            if before != after {
+                eprintln!(
+                    "kdr level {}: alarmist body {body}: {before:?} -> {after:?} (forced)",
+                    self.level_name
+                );
+            }
+        }
+        self.panic_table = table;
     }
 
     fn turn_toward(&mut self, body: usize, target: usize) -> bool {
@@ -12980,6 +13150,230 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "h_house has no assault row -- a `sense` that said otherwise would be inventing"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // M12 (P1-14): the bots, the bus and the alarmist, against shipped data
+    // -----------------------------------------------------------------------
+
+    /// The shipped level the BOT and BUS half of P1-14 is checked on. `china_town` carries three
+    /// `a_bot` rows, two `t_bot` and six `bus(...)`; `h_house` -- this file's usual corpus level --
+    /// carries none of the five.
+    const CIVIL_LEVEL: &str = "china_town";
+
+    /// ...and the level the ALARMIST half is checked on: `cityhall` carries three `alarm` rows and
+    /// `china_town` none.
+    const ALARMIST_LEVEL: &str = "cityhall";
+
+    /// A shipped `a_bot`/`t_bot`/`r_bot`/`bus`/`alarmist` row must reach the AI as ITS OWN class.
+    ///
+    /// This is the check the whole task turns on: before P1-14 every one of these came through as
+    /// `CivilianBehaviour::Still`, and no unit test of any machine could see it. Held against the
+    /// bodies on the SAME level that are none of the five, so a `sense` that answered the same
+    /// thing for everybody would fail here.
+    #[test]
+    fn shipped_bot_bus_and_alarmist_rows_reach_the_ai_as_their_own_classes() {
+        let Some(scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let mut seen = std::collections::BTreeMap::<&'static str, usize>::new();
+        for body in 0..scene.population_placements.len() {
+            let row = &scene.population_placements[body].behaviour;
+            let expected = match row {
+                ai_table::Behaviour::AdvertisingBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Advertising,
+                }),
+                ai_table::Behaviour::TradingBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Trading,
+                }),
+                ai_table::Behaviour::RepairBot => Some(ai_turn::CivilianBehaviour::Bot {
+                    kind: ai_bot::BotKind::Repair,
+                }),
+                ai_table::Behaviour::Bus(_) => Some(ai_turn::CivilianBehaviour::Bus),
+                ai_table::Behaviour::Alarmist => Some(ai_turn::CivilianBehaviour::Alarmist),
+                _ => None,
+            };
+            let got = AiWorld::sense(&scene, body).civilian;
+            if let Some(expected) = expected {
+                assert_eq!(got, Some(expected), "body {body} ({row:?})");
+                let name = match expected {
+                    ai_turn::CivilianBehaviour::Bot { kind } => kind.log_prefix(),
+                    ai_turn::CivilianBehaviour::Bus => "bus",
+                    _ => "alarmist",
+                };
+                *seen.entry(name).or_default() += 1;
+            } else {
+                assert_ne!(
+                    got,
+                    Some(ai_turn::CivilianBehaviour::Alarmist),
+                    "body {body} ({row:?}) is not an alarmist row"
+                );
+                assert!(
+                    !matches!(got, Some(ai_turn::CivilianBehaviour::Bot { .. })),
+                    "body {body} ({row:?}) is not a bot row"
+                );
+            }
+        }
+        assert!(
+            seen.get("|ABOT|").copied().unwrap_or(0) > 0
+                && seen.get("|TBOT|").copied().unwrap_or(0) > 0
+                && seen.get("bus").copied().unwrap_or(0) > 0,
+            "{CIVIL_LEVEL} must carry these rows, or this test measures nothing: {seen:?}"
+        );
+    }
+
+    /// `sub_59C6C0`'s only act, on a real body: the forced-shock byte, and what `panic.txt` makes
+    /// of it. An alarmist that reached `PanicState::Normal` would mean the write never landed.
+    #[test]
+    fn a_shipped_alarmist_forces_itself_into_shock() {
+        let Some(mut scene) = real_level(ALARMIST_LEVEL) else {
+            return;
+        };
+        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+            matches!(
+                scene.population_placements[body].behaviour,
+                ai_table::Behaviour::Alarmist
+            )
+        }) else {
+            panic!("{ALARMIST_LEVEL} must carry an alarmist row");
+        };
+        assert_eq!(
+            scene.population_placements[body].panic.state(),
+            panic::PanicState::Normal,
+            "nothing has forced it yet"
+        );
+        AiWorld::force_shock(&mut scene, body);
+        assert_eq!(
+            scene.population_placements[body].panic.state(),
+            panic::PanicState::Shock,
+            "`sub_5834E0`'s first branch: the flag answers shock without a roll"
+        );
+        assert_eq!(
+            AiWorld::sense(&scene, body).mood,
+            ai_turn::Mood::Frozen,
+            "...and the turn sees it"
+        );
+    }
+
+    /// A trading bot's zone is the disc `sub_5B47D0(home, 10)` on a real grid -- non-empty, centred
+    /// on where the body stands, and NOT the whole map.
+    #[test]
+    fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
+        let Some(scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+            matches!(
+                scene.population_placements[body].behaviour,
+                ai_table::Behaviour::TradingBot
+            )
+        }) else {
+            panic!("{CIVIL_LEVEL} must carry a t_bot row");
+        };
+        let home = AiWorld::bot_home_cell(&scene, body).expect("a placed body has a cell");
+        assert_eq!(home, scene.population_placements[body].hex);
+        let zone = ai_bot::BotZone {
+            home,
+            radius: ai_bot::TRADING_ZONE_RADIUS,
+        };
+        let cells = scene.bot_zone_cells(zone);
+        assert!(!cells.is_empty(), "the disc must land on the grid");
+        assert!(
+            cells.contains(&home),
+            "and must contain the cell it is centred on"
+        );
+        let total = scene.grid.as_ref().map_or(0, |g| g.width * g.height);
+        assert!(
+            cells.len() < total,
+            "a radius-10 disc is not the whole map ({} of {total})",
+            cells.len()
+        );
+        assert!(
+            AiWorld::bot_target_in_zone(&scene, body, body, zone),
+            "the bot itself stands inside its own zone"
+        );
+    }
+
+    /// The closest thing to running the game by eye that a test can be: `china_town` -- three
+    /// `a_bot`, two `t_bot` and six `bus(...)` placements -- given a whole civilian turn on the
+    /// real scene, with the walks actually played out frame by frame.
+    ///
+    /// It asserts the two things the unit tests structurally cannot:
+    ///
+    /// * **the five new machines do not hang the game.** Every failure mode this task could have
+    ///   had (a bot that queues a walk every frame for ever, a bus that never ends its turn, an
+    ///   alarmist that holds the side open) shows up here as a side that never plays out;
+    /// * **a bot actually moves.** Standing still is exactly what `CivilianBehaviour::Still`
+    ///   produced before this task, so a green "did not hang" on its own would not tell the old
+    ///   behaviour from the new one.
+    ///
+    /// ⚠️ `combat_mode` is forced on EVERY iteration, and that is not a cheat: `china_town` ships
+    /// no player squad at all, so [`Self::recompute_combat_mode`] -- which runs again after every
+    /// finished walk -- can only ever answer `false` there. Every AI class in this port is behind
+    /// that gate (`sub_5C3800`, whose meaning is UNRESOLVED and whose polarity the port has
+    /// committed to), so without the force this test would measure nothing at all. That it has to
+    /// be forced is itself worth knowing.
+    #[test]
+    fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let frame = std::time::Duration::from_millis(16);
+
+        // Where every bot stands before the turn, so its walk can be seen afterwards.
+        let bots: Vec<(usize, usize)> = (0..scene.population_placements.len())
+            .filter(|&body| {
+                matches!(
+                    scene.population_placements[body].behaviour,
+                    ai_table::Behaviour::AdvertisingBot
+                        | ai_table::Behaviour::TradingBot
+                        | ai_table::Behaviour::RepairBot
+                )
+            })
+            .map(|body| (body, scene.population_placements[body].hex))
+            .collect();
+        assert!(
+            !bots.is_empty(),
+            "{CIVIL_LEVEL} must carry bot rows, or this test measures nothing"
+        );
+
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"),
+        );
+        side.begin_turn();
+        let mut frames = 0;
+        loop {
+            scene.combat_mode = true;
+            let ticked = AiWorld::in_combat(&scene).then(|| side.tick(&mut scene));
+            let ticked = ticked.expect("the gate was just forced open");
+            // Let whatever was queued actually play, exactly as the driver does.
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            assert!(
+                !ticked.exhausted,
+                "the civilian side stalled after {frames} frames, still holding {:?}",
+                side.still_holding()
+            );
+            if ticked.done {
+                break;
+            }
+            assert!(frames < 24000, "the side never played out");
+        }
+
+        let moved = bots
+            .iter()
+            .filter(|(body, hex)| scene.population_placements[*body].hex != *hex)
+            .count();
+        assert!(
+            moved > 0,
+            "no bot of {CIVIL_LEVEL} moved in a whole turn: {bots:?}"
+        );
     }
 
     /// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and

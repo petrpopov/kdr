@@ -40,15 +40,130 @@
 //!   act (`sub_5B8A40`).
 //! * `normal` -- no behaviour object exists for it at all.
 //!
-//! Not reproduced, and not guessed: how a panicking body leaves the player's control.
-//! `PanicPlayerDetails::PanicPlayerImp` is a single global singleton (`sub_5AD200`), which fits the
-//! seven-slot turn ring, but no code assigning a body to it was found. Until it is, this module
-//! decides a STATE and nothing more.
+//! # M12 (P1-14): the assignment site IS found -- `sub_5AD060`
+//!
+//! An earlier revision of this doc ended with "no code assigning a body to
+//! `PanicPlayerDetails::PanicPlayerImp` was found; until it is, this module decides a STATE and
+//! nothing more." That is out of date. The code is `sub_5AD060`, and it is not a corner of the
+//! engine but **the gate every peaceful AI node opens its turn with** -- eleven callers, among them
+//! the ticks of all three bot classes, `IndifferentNode` and `AlarmistNode`. See [`PanicPlayer`].
+//!
+//! The find also confirms this module from the outside: `sub_5AD080` selects the behaviour object
+//! with `this[state + 2]`, and `this[2]` -- the slot state `normal` indexes -- is initialised to
+//! **zero** by the singleton's own constructor (`sub_5AD200`). "No behaviour object exists for
+//! `normal`" was read here off the four vtables; the byte that proves it is in a different
+//! function entirely.
 
 use std::fmt;
 
 use super::rng::Lehmer;
 use super::table::{Table, TableError};
+
+/// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the ONE object that drives a panicking body.
+///
+/// PROVED BY DISASSEMBLER + PSEUDOCODE (`sub_5AD200`, `sub_5AD060`, `sub_5AD080`, `sub_5AD010`).
+/// It is a lazy global singleton -- six dwords at `0x7111B8`, of which `[0]` is the vtable, `[1]`
+/// the body currently assigned, `[2] = 0`, and `[3]`/`[4]`/`[5]` the three behaviour objects built
+/// by `sub_5B89A0`/`sub_5B8970`/`sub_5B8930`. There is exactly one of it for the whole game, which
+/// is why it is a type here and not a field of a node.
+///
+/// # The gate, as its eleven callers use it
+///
+/// ```text
+/// if the turn has just started:
+///     sub_5AD060(my entity)        -- assign, and start the behaviour my state selects
+/// while waiting:
+///     if not in combat: give the turn back
+///     if sub_5AD010(): return "still busy"   -- the reaction is playing, the node does NOT think
+///     waiting = false
+/// ...the node's own state machine...
+/// ```
+///
+/// For a body in `normal` the gate costs nothing: `sub_5AD080` reads `this[0 + 2]`, finds the zero
+/// the constructor wrote, starts no behaviour, and `sub_5AD010` answers `0` on the next line. For a
+/// panicking body it swallows the whole turn.
+///
+/// # ⚠️ `reaction_playing` is answered `false` by this port, and that is a missing subsystem
+///
+/// `sub_5AD010` asks the selected behaviour object its own slot 2 -- "is my reaction still
+/// running?" -- and the three answers are the `ShockBehaviour` one-second timer (`sub_5B8B80`), the
+/// flee activity (`sub_5B8C20`) and the berserk attack (`sub_5B8A40`). None of the three exists as
+/// a playable ACTIVITY in this port; what the port has is
+/// [`crate::logic::ai_turn::Mood`], which resolves the same three states into one act apiece in the
+/// same frame. So the gate is faithfully reproduced and the seam is honestly `false`: it never
+/// holds a turn open here, and the outcome for the body is decided by `Mood` exactly as before.
+/// Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PanicPlayer {
+    /// `[1]` -- the body handed over, or none.
+    assigned: Option<usize>,
+    /// Which of `[3]`/`[4]`/`[5]` `sub_5AD080` picked. `None` covers both "nothing assigned" and
+    /// "assigned a `normal` body", which is the engine's own conflation: it stores no behaviour
+    /// pointer at all in either case.
+    behaviour: Option<PanicState>,
+}
+
+impl PanicPlayer {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `[1]` -- the body this singleton currently drives.
+    #[must_use]
+    pub fn assigned(&self) -> Option<usize> {
+        self.assigned
+    }
+
+    /// Which behaviour object `sub_5AD080` selected, if any.
+    #[must_use]
+    pub fn behaviour(&self) -> Option<PanicState> {
+        self.behaviour
+    }
+
+    /// Does a body in this state have a behaviour object at all?
+    ///
+    /// PROVED BY DISASSEMBLER: `sub_5AD080` indexes `this[sub_51F980(data) + 2]`, and `sub_5AD200`
+    /// writes `dword_7111C0 = 0` -- the slot index `0` lands in. The other three are the results of
+    /// `sub_5B89A0`, `sub_5B8970` and `sub_5B8930`, all non-null.
+    #[must_use]
+    pub const fn has_behaviour(state: PanicState) -> bool {
+        !matches!(state, PanicState::Normal)
+    }
+
+    /// `sub_5AD060(entity)` = `sub_5AD080(sub_5AD200(), entity)` -- hand a body over and start the
+    /// behaviour its own panic state selects.
+    ///
+    /// The engine's steps, in order: take the body's data object through entity slot 5; store it;
+    /// subscribe to it (`sub_514900(body, this, 6)`); pick `this[state + 2]`; call that object's
+    /// slot 1 (start); then `sub_5AD0F0`. Returns whether a behaviour was actually started, which
+    /// is the caller's "does this gate cost me the turn".
+    pub fn assign(&mut self, body: usize, state: PanicState) -> bool {
+        self.assigned = Some(body);
+        self.behaviour = Self::has_behaviour(state).then_some(state);
+        self.behaviour.is_some()
+    }
+
+    /// `sub_5AD010()` -- "is the assigned body's reaction still playing?", and it DETACHES on `false`.
+    ///
+    /// The detach is not a tidy-up: `sub_515A20(this)` unsubscribes and `this[1] = 0` releases the
+    /// body, so the next turn's `sub_5AD060` starts from a clean singleton. A caller that only read
+    /// the boolean and skipped this would leave the last panicking body of the level attached
+    /// forever.
+    ///
+    /// See the type doc for why `reaction_playing` is `false` everywhere in this port today.
+    pub fn busy(&mut self, reaction_playing: bool) -> bool {
+        if self.assigned.is_none() {
+            return false;
+        }
+        if self.behaviour.is_some() && reaction_playing {
+            return true;
+        }
+        self.assigned = None;
+        self.behaviour = None;
+        false
+    }
+}
 
 /// What can go wrong reading `panic.txt`.
 ///
@@ -558,6 +673,58 @@ mod tests {
         let exact = "morale\tnormal\tshock\tpanic\tberserk\n0\t100\t0\t0\t0\n";
         let result = PanicTable::parse(&encode_cp1251(exact));
         assert!(result.is_ok(), "exactly 100% must be accepted");
+    }
+
+    // A11 -- M12 (P1-14): the panic player singleton
+
+    #[test]
+    fn a_normal_body_gets_no_behaviour_object_at_all() {
+        let mut player = PanicPlayer::new();
+        assert!(!player.assign(3, PanicState::Normal), "slot [2] is zero");
+        assert_eq!(player.assigned(), Some(3), "the body is still stored");
+        assert_eq!(player.behaviour(), None);
+        assert!(!PanicPlayer::has_behaviour(PanicState::Normal));
+    }
+
+    #[test]
+    fn the_other_three_states_each_select_a_behaviour() {
+        for state in [PanicState::Shock, PanicState::Panic, PanicState::Berserk] {
+            let mut player = PanicPlayer::new();
+            assert!(player.assign(1, state), "{state:?} must select a behaviour");
+            assert_eq!(player.behaviour(), Some(state));
+            assert!(PanicPlayer::has_behaviour(state));
+        }
+    }
+
+    #[test]
+    fn busy_detaches_the_body_the_moment_the_reaction_stops() {
+        let mut player = PanicPlayer::new();
+        player.assign(7, PanicState::Shock);
+        assert!(player.busy(true), "the reaction is still playing");
+        assert_eq!(player.assigned(), Some(7));
+        assert!(!player.busy(false));
+        assert_eq!(player.assigned(), None, "`sub_515A20` + `this[1] = 0`");
+        assert_eq!(player.behaviour(), None);
+    }
+
+    #[test]
+    fn a_normal_body_is_released_on_the_very_next_question() {
+        // The gate this port actually runs, every peaceful turn: assign costs nothing and `busy`
+        // answers `0` on the next line.
+        let mut player = PanicPlayer::new();
+        assert!(!player.assign(2, PanicState::Normal));
+        assert!(
+            !player.busy(true),
+            "no behaviour, so nothing can be playing"
+        );
+        assert_eq!(player.assigned(), None);
+    }
+
+    #[test]
+    fn busy_on_an_empty_singleton_is_false_and_harmless() {
+        let mut player = PanicPlayer::new();
+        assert!(!player.busy(true));
+        assert_eq!(player.assigned(), None);
     }
 
     // A10 -- row_for returning None does not touch the generator
