@@ -79,6 +79,7 @@
 //! neither is disassembler-grade the way `hit_zone` or `attack::hits` are.
 
 use super::activity::{Interrupt, TurnPhase};
+use super::movepoints::Gait;
 
 /// The interrupt value the original checks its own interrupt field against.
 pub const INTERRUPT_VALUE: i32 = 7;
@@ -2003,10 +2004,10 @@ impl HexComparator {
 ///
 /// * **`0` is not walking.** It is the per-tick decision handler; the walking lives in `3`, `4`
 ///   and `8`. The port's earlier note had this backwards.
-/// * **Case `10` is not represented here**, and that is a consequence, not an omission: its only
-///   entry is the ammo-pickup half of `sub_599EA0`, which this port does not reproduce (no dropped
-///   item subsystem exists). A variant nothing can reach would be dead code. See
-///   [`CivilianNode::tick_ammo`].
+/// * **Case `10` IS represented, since M12 wave 2.** An earlier revision of this doc left it out
+///   on the reading that its only entry was a pickup off the ground; it is not. The branch that
+///   writes `10` iterates the body's OWN container (`sub_520630(sub_538050(body), .., 8, 2)`),
+///   which is a RELOAD, and this port has one. See [`CivilianNode::tick_ammo`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianState {
     /// `0` `sub_598EB0` -- the root decision. Alarm -> `6`/`4`, pending pause -> `2`, an idle
@@ -2032,6 +2033,13 @@ pub enum CivilianState {
     GoToInterest,
     /// `9` `sub_599EA0` -- weapon and ammunition.
     Ammo,
+    /// `10` -- inline in the dispatcher: the cooldown gate `9` leaves behind after a reload.
+    ///
+    /// PROVED BY DISASSEMBLER (`0x0059a85b movss xmm0, [0x70D960] / comiss xmm0, [esi+0x18] /
+    /// jbe`): while the clock has not passed the node's `+24`, the tick ends here (and, uniquely
+    /// among the eleven arms, `*a2` is not written at all); once it has, the state goes back to
+    /// `9` and the switch is re-entered in the SAME tick.
+    ReloadCooldown,
     /// `11` -- `sub_59ADE0` wrote it: the node is switched off. NOT a case of the switch; see the
     /// type doc's trap.
     Finished,
@@ -2093,6 +2101,48 @@ pub trait CivilianWorld {
     /// `sub_516A10(character, 1) != 0 && sub_538050(it) != 0` -- a category-`1` item with a
     /// non-empty stack, i.e. a loaded weapon in hand.
     fn loaded_weapon(&self) -> bool;
+    /// `sub_516A10(character, 1) != 0` alone -- a weapon in the hands, EMPTY OR NOT.
+    ///
+    /// The two questions are one `if`/`else` in `sub_599EA0` and they select different branches:
+    /// a weapon with rounds sends the node home (`0`), a weapon without them makes it reload, and
+    /// no weapon at all sends it hunting. Answering this with [`Self::loaded_weapon`] collapses
+    /// the middle branch out of existence, which is what the port did before M12 wave 2.
+    fn has_weapon(&self) -> bool;
+    /// `sub_599EA0`'s middle branch -- **reload the weapon in the hands from the body's own
+    /// stacks**, and the state `10` cooldown afterwards is what makes it cost a turn.
+    ///
+    /// This is NOT a pickup off the ground, which is the reading that kept it unported: the
+    /// iterator is `sub_520630(sub_538050(body), .., 8, 2)`, opened on the body's OWN container,
+    /// and the item it accepts is the one whose type matches the weapon's ammunition type
+    /// (`sub_537860(weapon) == sub_537850(item)`). Either the whole stack goes in
+    /// (`sub_538050(item) <= sub_537F70(weapon)`, i.e. it does not overfill the magazine) or a
+    /// magazine's worth is split off it. `false` when nothing matched, which drops the node into
+    /// the same tail the "no weapon at all" branch ends on.
+    fn reload(&mut self) -> bool;
+    /// `sub_545F70(entity->graphHuman(), 1 | 2)` -- **the frightened civilian RUNS**.
+    ///
+    /// PROVED BY DISASSEMBLER, and it corrects a reading this file carried until M12 wave 2. The
+    /// call was recorded as "a pose whose argument has not been shown to mean anything this port
+    /// models"; it is [`super::movepoints::set_gait`], which the port has had since M5.8:
+    ///
+    /// ```asm
+    /// 0x00598ae7  push 1                 ; sub_598AB0, "somebody hit me"
+    /// 0x00598aeb  call dword ptr [edx + 0x10]
+    /// 0x00598af0  call 0x545f70          ;   -> gait = 1 = RUN
+    /// 0x00598f39  push 2                 ; sub_598EB0, +40 has counted down to zero
+    /// 0x00598f3d  call dword ptr [edx + 0x10]
+    /// 0x00598f42  call 0x545f70          ;   -> gait = 2 = WALK
+    /// ```
+    ///
+    /// (The `push` belongs to `sub_545F70`, which is `ret 4`; the vtable call between them takes
+    /// no argument and only fetches the `GraphHuman`. Hex-Rays agrees -- `sub_545F70(v7, 1)`.)
+    /// The same `sub_545F70` is what the engine's three posture buttons (`sub_5731D0`,
+    /// `sub_573240`, `sub_5732F0`) call, and `1` is running there too.
+    ///
+    /// ⇒ being shot does not put a civilian into a special animation. It makes it **run for ten
+    /// ticks and then go back to walking**, at the port's own [`super::movepoints::mp_per_hex`]
+    /// price for a run.
+    fn set_gait(&mut self, gait: Gait);
     /// The body scan of `sub_598550`: the first entity whose faction byte (`sub_516670`) intersects
     /// `factions` and which `sub_528330` says can be shot at from here.
     fn hostile_in_sight(&self, factions: u32) -> Option<usize>;
@@ -2139,18 +2189,44 @@ pub const CIVILIAN_INTEREST_CHANCE: f32 = f32::from_bits(0x3ECC_CCCD);
 ///
 /// # What this port leaves out, and why -- all of it recorded rather than invented
 ///
-/// * **The reply fields `+12`/`+16`/`+20` and the epilogue `sub_59A0E0` that pumps them.** They
-///   drive nothing but SPEECH (`sub_544D00`), which this port has no subsystem for; carrying a
-///   counter that nothing can hear would be dead weight. This also removes state `7`'s body
-///   (`sub_599CB0`) and the whole noise event, both of which do nothing else.
-/// * **The frightened POSE.** `sub_545F70(entity, 1)` on a hit and `(entity, 2)` when `+40` runs
-///   out. The counter is kept because it is real node state; the pose call is not made, because
-///   this port's stance model and the engine's pose argument have not been shown to be the same
-///   thing.
-/// * **Case `10` and the ammunition-pickup half of case `9`.** No dropped item can be picked up in
-///   this port, so the engine's own "found nothing" outcome (state `8`) is the only one reachable.
-///   The report also flags the "stay in `9`" branch as a possible in-tick loop that must be
-///   checked on live data before it is copied, which this port therefore does not copy.
+/// * **The reply fields `+12`/`+16`/`+20`/`+24` and the epilogue `sub_59A0E0` that pumps them.**
+///   Re-checked in M12 wave 2 by reading every access to those four offsets across all sixteen
+///   functions of the class: `+12`, `+16` and `+20` are written by states `0`, `1`, `2` and `5`,
+///   by `sub_598AB0` (`+12 = 1`, `+20 = 3`) and by `sub_599750` (the same pair), and they are read
+///   by **`sub_59A0E0` and nothing else**. `sub_59A0E0` in turn does one thing: count `+20` down
+///   and re-arm `+24` from `(*(vtbl + 24))(bodyData->+16, 6 | 9)`. So the whole subsystem exists
+///   to time SPEECH (`sub_544D00`), and two separate things are missing before it could be ported
+///   -- an utterance sink, and the meaning of that accessor, which is **UNRESOLVED** (it returns
+///   an absolute time; `FixedNPCNode`'s `sub_59A9B0` uses index `9` of it the same way). Porting
+///   the counters without either would add node state nothing reads, which is the exact defect
+///   `docs/06-spec-driven-porting.md` exists to stop.
+/// * **State `7`'s body, `sub_599CB0`** -- for the same reason, plus a second one: it needs the
+///   set of level objects within `1.0` of the body, and this port has no index of the engine's
+///   typed objects at all (the same gap that makes [`CivilianWorld::interest_cell`] answer `None`
+///   in the live game). The transition it performs (back to `0`) IS ported.
+/// * **The noise event, `sub_599750`** -- observer id `6`. Its radius was re-measured this wave
+///   and is now proved rather than paraphrased: `0x005997cc movss xmm0, [0x682ac4] / comiss xmm0,
+///   xmm2 / jbe`, and the four bytes at `0x682AC4` are `00 00 c8 42` = `100.0`. That is compared
+///   against a SQUARED distance, so the radius is **10.0 world units**. It is not ported because
+///   the handler's entire body is `+20 = 3; +12 = 1` -- the reply fields above. A civilian that
+///   hears a shot next to it does not flee, does not change state and does not even look round;
+///   it starts talking. With no utterance sink the handler would be a no-op with a caller.
+/// * **The "no weapon at all" branch of state `9`** (`sub_516A10(character, 2047)` and the
+///   type-8/mode-1 scan `sub_527F80` accepts). That one IS a hunt for something lying about, and
+///   this port has no ground-item subsystem; the engine's own "found nothing" outcome (state `8`)
+///   is what runs. The recon report also flags its "stay in `9`" tail as a possible in-tick loop
+///   that must be checked on live data before it is copied, which this port therefore does not
+///   copy.
+/// * **The length of the state `10` cooldown.** The gate itself is ported; the value it waits for
+///   comes from the same unidentified accessor, index `8`. See [`CivilianNode::tick_reload_wait`].
+///
+/// # What M12 wave 2 ADDED, having disproved the reason it was missing
+///
+/// * **The frightened gait** -- `sub_545F70(.., 1)` on a hit and `(.., 2)` ten ticks later. This
+///   was recorded as an unmodelled "pose"; it is [`super::movepoints::set_gait`], which the port
+///   has had since M5.8. See [`CivilianWorld::set_gait`] for the instruction stream.
+/// * **The reload half of state `9` and the state `10` that follows it** -- recorded as a pickup
+///   off the ground, which is the OTHER branch. See [`CivilianWorld::reload`].
 ///
 /// # ⚠️ There is no authorial safety net on this class
 ///
@@ -2260,9 +2336,15 @@ impl CivilianNode {
     /// The engine's first act is to check that the victim is this body (`sub_59C750(a3)` against
     /// `+60`) and return otherwise; here the caller has already resolved the node, so the check is
     /// its job.
-    pub fn on_hit(&mut self, attacker: Option<CivilianAttacker>) {
+    pub fn on_hit(&mut self, world: &mut dyn CivilianWorld, attacker: Option<CivilianAttacker>) {
         self.scared_ticks = CIVILIAN_SCARED_TICKS;
-        // `sub_545F70(entity, 1)` and the reply fields `+12 = 1` / `+20 = 3` -- see the type doc.
+        // `0x00598ad9 mov [edi+0x28], 0xA` and then `sub_545F70(graphHuman, 1)` -- and note the
+        // order the engine writes them in: the counter is armed and the gait is set BEFORE the
+        // attacker is even looked at, so a hit from nobody (`a2 == nullptr`, an explosion with no
+        // owner) still makes the body run.
+        world.set_gait(Gait::Run);
+        // The reply fields `+12 = 1` / `+20 = 3` are the only other writes here -- see the type
+        // doc for why they are not carried.
         let Some(attacker) = attacker else {
             return;
         };
@@ -2294,9 +2376,13 @@ impl CivilianNode {
             self.state = CivilianState::Wait;
             return true;
         }
+        // `0x00598f24 test ecx, ecx / je` -- the counter is only touched when it is non-zero, and
+        // the walk is restored on the tick it REACHES zero, not on every tick after it.
         if self.scared_ticks != 0 {
             self.scared_ticks -= 1;
-            // At zero the engine calls `sub_545F70(entity, 2)` to drop the pose. Not ported.
+            if self.scared_ticks <= 0 {
+                world.set_gait(Gait::Walk);
+            }
         }
         if world.wander_budget() > CIVILIAN_IDLE_MIN_BUDGET {
             // `2 * (*(this+56) == 0) + 6`: nobody to be angry at means go for a walk.
@@ -2480,21 +2566,60 @@ impl CivilianNode {
         true
     }
 
-    /// `case 9` -- `sub_599EA0`, **partially**: the two ends of it, without the pickup between.
+    /// `case 9` -- `sub_599EA0`: the weapon check, **the reload**, and the tail.
     ///
-    /// The engine has three outcomes. A loaded weapon sends the node back to `0`; a weapon with an
-    /// empty stack makes it hunt for matching ammunition, take it, and go to `10` for a cooldown;
-    /// no weapon at all makes it hunt for any reachable item and stay in `9`. **Only the first and
-    /// the "found nothing" tail are reproduced**, because nothing in this port can pick an item up
-    /// off the ground, and because the "stay in `9`" branch returns `1` -- it re-enters itself in
-    /// the same tick, and whether the mark it leaves (`sub_516F50`) changes the next pass has not
-    /// been established. Copying that unchecked would risk the hang this class already has one of.
+    /// The engine's three outcomes, in its own order:
+    ///
+    /// ```text
+    /// weapon = sub_516A10(character, 1)            -- category 1, i.e. "in the hands"
+    /// if weapon and sub_538050(weapon) != 0:   state = 0,  return 1   -- loaded, nothing to do
+    /// if weapon:                                                     -- present but EMPTY
+    ///     for item in container(character, type 8, mode 2):          -- MY OWN stacks
+    ///         if sub_537860(weapon) == sub_537850(item):
+    ///             load it whole, or split a magazine's worth off it
+    ///             state = 10, +24 = cooldown,  return 0              -- the turn ends here
+    /// else:                                                          -- no weapon at all
+    ///     ... hunt for something on the ground ...   (NOT ported, see the type doc)
+    /// state = 8,  return 1
+    /// ```
+    ///
+    /// **The middle branch is a RELOAD**, which is why it is here now and was not before: the
+    /// iterator is opened on `sub_538050(body)` -- the body's own container -- not on the level,
+    /// and this port has had [`super::carried::reload`] since M11. The branch that really does
+    /// search the ground is the `else`, and that one stays unported.
+    ///
+    /// Note that the reload branch returns `0`: it does NOT re-dispatch, so a civilian that
+    /// reloads spends the rest of its frame doing nothing, exactly as one that queued a walk does.
     fn tick_ammo(&mut self, world: &mut dyn CivilianWorld) -> bool {
-        self.state = if world.loaded_weapon() {
-            CivilianState::Root
-        } else {
-            CivilianState::GoToInterest
-        };
+        if world.loaded_weapon() {
+            self.state = CivilianState::Root;
+            return true;
+        }
+        if world.has_weapon() && world.reload() {
+            self.state = CivilianState::ReloadCooldown;
+            return false;
+        }
+        self.state = CivilianState::GoToInterest;
+        true
+    }
+
+    /// `case 10` -- inline in `sub_59A760`: the cooldown a reload leaves behind.
+    ///
+    /// ```asm
+    /// 0x0059a85b  movss  xmm0, dword ptr [0x70d960]   ; the game clock
+    /// 0x0059a862  comiss xmm0, dword ptr [esi + 0x18] ; the node's +24
+    /// 0x0059a866  jbe    <epilogue>                   ; not yet -- end the tick
+    ///             mov    dword ptr [esi + 8], 9       ; expired -- back to 9, same tick
+    /// ```
+    ///
+    /// ⚠️ **This port does not wait, and that is a divergence, not a reading.** `+24` is written
+    /// only from `(*(vtbl + 24))(bodyData->+16, 8)`, an accessor whose meaning is UNRESOLVED (see
+    /// the type doc); with no value for it there is no honest deadline to compare a clock against,
+    /// so the gate is left permanently open and the wait costs the single tick the transition
+    /// itself costs. That is the engine's own FLOOR -- `sub_599EA0` ends its tick before this
+    /// state is ever entered -- and never more. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    fn tick_reload_wait(&mut self) -> bool {
+        self.state = CivilianState::Ammo;
         true
     }
 
@@ -2556,6 +2681,7 @@ impl CivilianNode {
                 }
                 CivilianState::GoToInterest => self.tick_go_to_interest(world),
                 CivilianState::Ammo => self.tick_ammo(world),
+                CivilianState::ReloadCooldown => self.tick_reload_wait(),
                 // The engine's `default` arm spins here forever. See [`CivilianState`].
                 CivilianState::Finished => break,
             };
@@ -4673,6 +4799,13 @@ mod civilian_tests {
         flee_cell: Option<usize>,
         offset_cell: Option<usize>,
         interest: Option<usize>,
+        /// `sub_516A10(character, 1) != 0` -- a weapon in the hands, loaded or not.
+        has_weapon: bool,
+        /// Whether `sub_599EA0`'s own-container scan finds matching ammunition.
+        reloadable: bool,
+        /// Every `sub_545F70` this tick made, in order.
+        gaits: Vec<Gait>,
+        reloads: u32,
     }
 
     impl Default for FakeWorld {
@@ -4703,6 +4836,10 @@ mod civilian_tests {
                 flee_cell: Some(77),
                 offset_cell: Some(88),
                 interest: None,
+                has_weapon: false,
+                reloadable: false,
+                gaits: Vec::new(),
+                reloads: 0,
             }
         }
     }
@@ -4749,6 +4886,16 @@ mod civilian_tests {
         }
         fn loaded_weapon(&self) -> bool {
             self.loaded_weapon
+        }
+        fn has_weapon(&self) -> bool {
+            self.has_weapon || self.loaded_weapon
+        }
+        fn reload(&mut self) -> bool {
+            self.reloads += 1;
+            self.reloadable
+        }
+        fn set_gait(&mut self, gait: Gait) {
+            self.gaits.push(gait);
         }
         fn hostile_in_sight(&self, factions: u32) -> Option<usize> {
             (factions != 0).then_some(self.hostile).flatten()
@@ -4827,10 +4974,15 @@ mod civilian_tests {
     fn being_shot_makes_a_civilian_run_along_the_stored_vector() {
         let mut node = CivilianNode::new();
         let mut world = FakeWorld::default();
-        node.on_hit(Some(shot_by_player()));
+        node.on_hit(&mut world, Some(shot_by_player()));
 
         assert_eq!(node.hostile_factions(), 4, "the shooter's faction is kept");
         assert_eq!(node.scared_ticks(), CIVILIAN_SCARED_TICKS);
+        assert_eq!(
+            world.gaits,
+            vec![Gait::Run],
+            "`sub_545F70(.., 1)` -- being shot makes the body RUN"
+        );
 
         node.tick(&mut world, false, true);
         assert_eq!(
@@ -4852,10 +5004,13 @@ mod civilian_tests {
             hostile: Some(9),
             ..FakeWorld::default()
         };
-        node.on_hit(Some(CivilianAttacker {
-            weapon_nearby: true,
-            ..shot_by_player()
-        }));
+        node.on_hit(
+            &mut world,
+            Some(CivilianAttacker {
+                weapon_nearby: true,
+                ..shot_by_player()
+            }),
+        );
 
         node.tick(&mut world, false, true);
         assert_eq!(world.shots, vec![9], "state 6 queues the attack");
@@ -4873,13 +5028,113 @@ mod civilian_tests {
         let mut node = CivilianNode::new();
         let mut world = FakeWorld::default();
         // A grudge without an alarm: the root's second decision, `2 * (mask == 0) + 6`.
-        node.on_hit(Some(CivilianAttacker {
-            weapon_nearby: true,
-            ..shot_by_player()
-        }));
+        node.on_hit(
+            &mut world,
+            Some(CivilianAttacker {
+                weapon_nearby: true,
+                ..shot_by_player()
+            }),
+        );
         node.tick(&mut world, false, true);
 
         assert_eq!(world.walks, vec![42], "it walked its route point after all");
+        assert_eq!(node.state(), CivilianState::Arrived);
+    }
+
+    /// `+40` counts ten ticks of running down and the tenth puts the body back on a walk --
+    /// `0x00598ad9 mov [edi+0x28], 0xA` against `0x00598f28 dec ecx / jg`.
+    ///
+    /// The hit is delivered with no attacker on purpose: that is the branch where the engine
+    /// writes the counter and the gait and then returns, so the alarm is never raised and the root
+    /// reaches its counter every tick instead of diverting into state `4`.
+    #[test]
+    fn a_civilian_stops_running_exactly_ten_ticks_after_it_was_shot() {
+        let mut node = CivilianNode::new();
+        let mut world = FakeWorld {
+            // At the threshold, so every tick ends in case `1` and the root is re-entered.
+            wander_budget: CIVILIAN_IDLE_MIN_BUDGET,
+            ..FakeWorld::default()
+        };
+        node.on_hit(&mut world, None);
+        assert_eq!(world.gaits, vec![Gait::Run]);
+        assert_eq!(node.scared_ticks(), CIVILIAN_SCARED_TICKS);
+
+        // Two frames per decrement: the root ends in case `1`, and case `1` is a frame of its own.
+        for _ in 0..(2 * (CIVILIAN_SCARED_TICKS - 1)) {
+            node.tick(&mut world, false, true);
+        }
+        assert_eq!(node.scared_ticks(), 1);
+        assert_eq!(world.gaits, vec![Gait::Run], "still running on the ninth");
+
+        node.tick(&mut world, false, true);
+        assert_eq!(node.scared_ticks(), 0);
+        assert_eq!(
+            world.gaits,
+            vec![Gait::Run, Gait::Walk],
+            "`sub_545F70(.., 2)` on the tick the counter reaches zero"
+        );
+
+        node.tick(&mut world, false, true);
+        node.tick(&mut world, false, true);
+        assert_eq!(
+            world.gaits,
+            vec![Gait::Run, Gait::Walk],
+            "and never again -- the engine's `test ecx, ecx / je` skips a zero counter"
+        );
+    }
+
+    /// State `9`'s middle branch: an EMPTY weapon in the hands is reloaded out of the body's own
+    /// stacks, and the node parks in `10` without re-dispatching.
+    #[test]
+    fn a_civilian_with_an_empty_weapon_reloads_and_ends_its_frame() {
+        let mut node = CivilianNode::new();
+        node.set_state(CivilianState::Ammo);
+        let mut world = FakeWorld {
+            has_weapon: true,
+            loaded_weapon: false,
+            reloadable: true,
+            ..FakeWorld::default()
+        };
+
+        let first = node.tick(&mut world, false, true);
+        assert_eq!(world.reloads, 1);
+        assert_eq!(node.state(), CivilianState::ReloadCooldown);
+        assert!(
+            !first.turn_spent,
+            "`sub_599EA0`'s reload branch returns 0 -- the frame ends without case 1"
+        );
+        assert!(world.walks.is_empty(), "reloading queues no activity");
+
+        // The magazine is full now, so `10 -> 9 -> 0` runs through in one frame and the root gets
+        // on with the body's day.
+        world.loaded_weapon = true;
+        node.tick(&mut world, false, true);
+        assert_eq!(
+            world.reloads, 1,
+            "the cooldown does not reload a second time"
+        );
+        assert_eq!(node.state(), CivilianState::Arrived);
+    }
+
+    /// The same state with nothing to load falls out on the engine's own tail, state `8` -- the
+    /// branch that hunts the ground for a weapon is NOT ported, so this is the only way out.
+    #[test]
+    fn a_civilian_with_nothing_to_load_falls_out_of_the_ammo_state() {
+        let mut node = CivilianNode::new();
+        node.set_state(CivilianState::Ammo);
+        let mut world = FakeWorld {
+            has_weapon: true,
+            reloadable: false,
+            ..FakeWorld::default()
+        };
+
+        node.tick(&mut world, false, true);
+        assert_eq!(world.reloads, 1);
+        assert_eq!(
+            world.walks,
+            vec![42],
+            "8 loses its roll, 3 walks the route point"
+        );
         assert_eq!(node.state(), CivilianState::Arrived);
     }
 
@@ -4887,11 +5142,15 @@ mod civilian_tests {
     #[test]
     fn grudges_accumulate_rather_than_replace() {
         let mut node = CivilianNode::new();
-        node.on_hit(Some(shot_by_player()));
-        node.on_hit(Some(CivilianAttacker {
-            faction: 2,
-            ..shot_by_player()
-        }));
+        let mut world = FakeWorld::default();
+        node.on_hit(&mut world, Some(shot_by_player()));
+        node.on_hit(
+            &mut world,
+            Some(CivilianAttacker {
+                faction: 2,
+                ..shot_by_player()
+            }),
+        );
         assert_eq!(node.hostile_factions(), 4 | 2);
     }
 
@@ -4985,7 +5244,7 @@ mod civilian_tests {
             flee_cell: None,
             ..FakeWorld::default()
         };
-        node.on_hit(Some(shot_by_player()));
+        node.on_hit(&mut world, Some(shot_by_player()));
 
         node.tick(&mut world, false, true);
         assert_eq!(world.walks, vec![88], "the offset cell, not the projection");

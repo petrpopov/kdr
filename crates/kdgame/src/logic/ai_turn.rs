@@ -49,6 +49,7 @@ use super::ai_node::{
     CivilianWorld, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
 };
 use super::checkpoints::CheckPoint;
+use super::movepoints::Gait;
 use super::panic::{PanicPlayer, PanicState};
 
 /// The port's own bound on how many frames one computer side may hold the turn WITHOUT PROGRESS.
@@ -442,6 +443,20 @@ pub trait AiWorld {
     fn civilian_loaded_weapon(&self, _body: usize) -> bool {
         false
     }
+    /// `sub_516A10(character, 1)` alone -- see [`CivilianWorld::has_weapon`].
+    fn civilian_has_weapon(&self, _body: usize) -> bool {
+        false
+    }
+    /// `sub_599EA0`'s own-container reload -- see [`CivilianWorld::reload`].
+    fn civilian_reload(&mut self, _body: usize) -> bool {
+        false
+    }
+    /// `sub_545F70(entity->graphHuman(), 1 | 2)` -- see [`CivilianWorld::set_gait`].
+    ///
+    /// The world's own `set_gait` seam, and NOT a new mechanism: a level implements it with the
+    /// same call its posture buttons make, so a frightened civilian is priced and animated exactly
+    /// like a player body that was told to run.
+    fn civilian_set_gait(&mut self, _body: usize, _gait: Gait) {}
     /// The body scan of `sub_598550`.
     fn civilian_hostile(&self, _body: usize, _factions: u32) -> Option<usize> {
         None
@@ -1004,7 +1019,11 @@ impl AiSide {
                                 .entry(body)
                                 .or_insert_with(|| Node::Civilian(CivilianNode::new()))
                             {
-                                node.on_hit(Some(hit));
+                                // M12 wave 2: the handler needs the world now -- `sub_598AB0`
+                                // does not only write fields, it calls `sub_545F70(.., 1)` and
+                                // puts the body into a RUN. See [`CivilianWorld::set_gait`].
+                                let mut bound = CivilianBody { world, body };
+                                node.on_hit(&mut bound, Some(hit));
                             }
                         }
                         fraction_total += 1.0;
@@ -1856,6 +1875,15 @@ impl CivilianWorld for CivilianBody<'_> {
     fn loaded_weapon(&self) -> bool {
         self.world.civilian_loaded_weapon(self.body)
     }
+    fn has_weapon(&self) -> bool {
+        self.world.civilian_has_weapon(self.body)
+    }
+    fn reload(&mut self) -> bool {
+        self.world.civilian_reload(self.body)
+    }
+    fn set_gait(&mut self, gait: Gait) {
+        self.world.civilian_set_gait(self.body, gait);
+    }
     fn hostile_in_sight(&self, factions: u32) -> Option<usize> {
         self.world.civilian_hostile(self.body, factions)
     }
@@ -2120,6 +2148,8 @@ mod tests {
         repair_shot_ok: bool,
         /// M12 (P1-14): bodies an `AlarmistNode` forced into `shock`.
         forced_shocks: Vec<usize>,
+        /// M12 wave 2: every `sub_545F70` a civilian node made, in order.
+        gaits: Vec<(usize, Gait)>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -2271,6 +2301,12 @@ mod tests {
         }
         fn civilian_loaded_weapon(&self, body: usize) -> bool {
             self.sense(body).has_usable_weapon
+        }
+        fn civilian_has_weapon(&self, body: usize) -> bool {
+            self.sense(body).has_usable_weapon
+        }
+        fn civilian_set_gait(&mut self, body: usize, gait: Gait) {
+            self.gaits.push((body, gait));
         }
         fn civilian_hostile(&self, body: usize, factions: u32) -> Option<usize> {
             (factions != 0).then(|| self.sense(body).target).flatten()
@@ -3122,6 +3158,13 @@ mod tests {
             world.walked_to,
             vec![(1, 70)],
             "it ran to the projected cell, not to its route point 55"
+        );
+        // M12 wave 2: and "ran" is literal -- `sub_598AB0` calls `sub_545F70(.., 1)` on delivery,
+        // which is this port's own `set_gait`. The seam is asked BEFORE the machine ticks.
+        assert_eq!(
+            world.gaits,
+            vec![(1, Gait::Run)],
+            "the hit put the body into a run through the world's gait seam"
         );
         // `sub_5993A0` left the node in state `1` and returned `0`, so the body still holds its
         // turn; the frame after is the one that plays it out. (In a live scene that frame comes

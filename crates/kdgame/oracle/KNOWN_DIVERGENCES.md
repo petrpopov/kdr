@@ -3633,15 +3633,21 @@ so nobody has to rediscover it from the code.
   radius `10.0` from `0x682AC4`) exist for `sub_544D00` and nothing else. A civilian that hears a
   shot within ten units starts TALKING and changes no state, so with no voice there is nothing to
   reproduce. State `7`'s transition (back to `0`) is kept because state `8` reaches it.
-- **The frightened pose.** `sub_545F70(entity, 1)` on a hit and `(entity, 2)` when the ten-tick
-  counter (`+40`) runs out. The counter is kept — it is real node state — the pose call is not
-  made: this port's stance model and the engine's pose argument have not been shown to be the same
-  thing, and guessing would put civilians into a crouch nobody asked for.
-- **Case `10` and the ammunition-pickup half of case `9`.** Nothing in this port can pick an item
-  up off the ground, so the engine's own "found nothing" outcome (state `8`) is the only reachable
-  one and `10` — whose sole entry is the pickup — is not represented at all. The recon report also
-  flags the "stay in `9`" branch as a possible in-tick loop (it returns `1`, re-entering itself)
-  that must be checked on live data before it is copied; it is not copied.
+  Re-checked in wave 2 by reading every access to `+12`/`+16`/`+20`/`+24` across all sixteen
+  functions of the class: nothing outside `sub_59A0E0` and the case-`10` gate reads them, and the
+  threshold is now proved rather than paraphrased — `0x005997cc movss xmm0, [0x682ac4] / comiss
+  xmm0, xmm2 / jbe`, and the four bytes at `0x682AC4` are `00 00 c8 42` = `100.0`, compared against
+  a SQUARED distance, hence a radius of 10.0. A second blocker was found besides the missing voice:
+  the pump re-arms `+24` from `(*(vtbl+24))(bodyData->+16, 6 | 9)`, an accessor nobody has
+  identified, so even with a voice the cadence would have to be invented.
+- **The ground-hunting branch of case `9`** — `sub_516A10(character, 2047)` plus the type-8/mode-1
+  scan `sub_527F80` accepts. Nothing in this port can pick an item up off the ground, so the
+  engine's own "found nothing" outcome (state `8`) is what runs. The recon report also flags its
+  "stay in `9`" tail as a possible in-tick loop (it returns `1`, re-entering itself) that must be
+  checked on live data before it is copied; it is not copied.
+
+**Two of the three items above used to have a fourth companion, and M12 wave 2 removed it by
+disproving its premise — see the next section.**
 
 **Answered with less than the engine asks:**
 
@@ -3681,6 +3687,40 @@ so nobody has to rediscover it from the code.
 action per turn. The node reports its turn spent only through its own case `1` (`*a2 = 1`), the
 same as the two combat classes, so a civilian with budget left keeps walking — which is what the
 engine does and what the port's earlier one-walk-per-turn stand-in did not.
+
+## M12 (P1-12, wave 2) — two omissions were readings, not missing subsystems
+
+The list above claimed two things this port could not do. Both claims were wrong, and both are
+corrected in `logic::ai_node::CivilianNode`.
+
+- **"The frightened POSE, whose argument has not been shown to mean anything this port models."**
+  It is the GAIT. `0x00598ae7 push 1` / `0x00598aeb call [edx+0x10]` / `0x00598af0 call 0x545f70`
+  and `0x00598f39 push 2` / … / `0x00598f42 call 0x545f70`: the vtable call between the push and
+  `sub_545F70` takes no argument (it fetches the `GraphHuman`), `sub_545F70` is `ret 4` and takes
+  the pushed one, and Hex-Rays reads it the same way (`sub_545F70(v7, 1)`). `sub_545F70` is
+  `movepoints::set_gait`, which this port has had since M5.8, and `1`/`2` are `Run`/`Walk` there
+  as they are for the engine's three posture buttons (`sub_5731D0`/`sub_573240`/`sub_5732F0`, the
+  other callers of the same function). **A civilian that is shot runs for ten ticks and then goes
+  back to walking**, at the port's own `mp_per_hex` price.
+- **"Case `10` exists only for a pickup off the ground."** The branch that writes `10` opens its
+  iterator on `sub_520630(sub_538050(body), .., 8, 2)` — the body's OWN container — and accepts the
+  item whose type matches the weapon's ammunition type. **It is a reload**, and it is
+  `carried::reload`. Case `10` is the cooldown it leaves behind and is now a real state.
+
+**What is still short, and by how much:**
+
+- **The state `10` wait is zero.** Its deadline `+24` comes from `(*(vtbl+24))(bodyData->+16, 8)`,
+  an accessor whose meaning is UNRESOLVED (the reply pump uses indices `6` and `9` of the same one,
+  and `FixedNPCNode` uses `9`). With no value there is no honest deadline, so the gate is left open
+  and the wait costs the one tick the transition itself costs — the engine's floor, never more.
+- **Three world seams are still answered by their defaults in the live game.**
+  `AiWorld::civilian_set_gait`, `civilian_has_weapon` and `civilian_reload` are defined and called
+  from the node every frame, but `level::scene::GameScene` does not override them yet, so in a
+  running level a shot civilian does not change gait and an empty weapon is never reloaded. The
+  three overrides are one line each (`self.set_gait(body, gait)`, `Self::body_weapon(..).is_some()`
+  and `self.reload_body(body).is_some()`), and `civilian_loaded_weapon` has to move at the same
+  time from "a weapon in the hands" to "a weapon with rounds" (`carried::armed_slot`), because
+  while it answers the wider question the reload branch is unreachable. **Дата: 2026-08-09.**
 
 ## M12 (P1-14) — the bots, the bus and the alarmist (`logic::{ai_bot, ai_bus, ai_civil}`, `logic::panic`)
 
