@@ -22,7 +22,7 @@ use super::skybox;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
-use crate::logic::activity;
+use crate::logic::activity::{self, Activity};
 use crate::logic::ai_bot;
 use crate::logic::ai_node;
 use crate::logic::ai_table;
@@ -56,6 +56,7 @@ use crate::logic::path::PassField;
 use crate::logic::people::{PeopleTables, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::rng::Lehmer;
+use crate::logic::shoot_activity::{self, ShootOrder};
 use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
@@ -417,6 +418,23 @@ pub struct GameScene {
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
     active_rotation: Option<ActiveRotation>,
+    /// M13 (P1-16): the one body currently SHOOTING, if any -- the port's `ShootActivity`
+    /// (`sub_5BBA80`, vtable `0x697ED4`, tick `sub_5BBE30`), built by
+    /// [`Self::fire_between`] the way `sub_5AE2E0` builds it.
+    ///
+    /// It sits beside [`Self::active_movement`]/[`Self::active_rotation`] because in the original
+    /// all three are the same thing: an object in the node's slot `+0x10`, ticked once per frame,
+    /// which answers for itself whether the frame is spent. Before M13 a whole trigger pull was
+    /// resolved inside one call and there was no object at all -- so nothing ever asked a body to
+    /// play its `Shoot`/`Shoot Recoil` clips, and the player could not see who had fired.
+    active_shot: Option<ActiveShot>,
+    /// M13 (P1-16): the `(placement index, action)` the shooting activity asked for since
+    /// [`Self::render`] last consumed it -- the port's side of `GraphEntity` slot 6.
+    ///
+    /// A one-shot push exactly like [`Self::just_stopped_movement`]'s, and for the same reason:
+    /// `crate::level::skin_pass::Instance::request_action` is an EVENT, not a state, and the scene
+    /// cannot reach the renderer from inside its own tick.
+    pending_shot_action: Option<(usize, Action)>,
     /// M8.6: how many turns have begun this session -- the number in the turn banner
     /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
     turn_counter: u32,
@@ -676,6 +694,44 @@ impl ActiveRotation {
         }
         spent
     }
+}
+
+/// M13 (P1-16): a body playing out a trigger pull -- the port's `ShootActivity`, plus the handful
+/// of scene-side facts one pull was priced against.
+///
+/// The state machine itself lives in [`crate::logic::shoot_activity`] and knows nothing about
+/// inventories or item tables; everything the scene has to remember BETWEEN frames of one pull is
+/// here, and it is deliberately a snapshot: the original prices the pull once (the accuracy goes
+/// into the manager's `+0x58` and every bullet compares against that same word) and then spends it.
+struct ActiveShot {
+    /// The machine. `shooter`/`target` live on it, so nothing here can drift out of step with them.
+    activity: shoot_activity::ShootActivity,
+    /// Which inventory slot the magazine to debit is in, `None` for a vehicle whose gun is a
+    /// `tech.txt` row rather than a held item (`carried::armed_slot`'s own contract). One round per
+    /// bullet -- `ShootManagerDetails::AmmoDec`, which fires from inside `sub_5BA800`.
+    weapon_slot: Option<usize>,
+    /// The mode the pull was started in ([`PopulationPlacement::fire_mode`]).
+    fire_mode: accuracy::FireMode,
+    /// The shooter's move-point balance AT THE MOMENT the pull was priced, before the debit.
+    ///
+    /// Every per-bullet [`attack::resolve_pull`] call is handed this rather than the live balance,
+    /// because the price is a property of the PULL: the original charges once and never re-asks, and
+    /// a per-bullet re-check against the already-debited balance would refuse the second round of
+    /// every burst that cost a body its whole budget.
+    mp_at_pull: i32,
+    /// `sub_546900(shooter, ...)`: the cell the shot was fired from, remembered at the factory and
+    /// walked back to in state `1`. Stored as a world position, since that is what
+    /// `sub_546BE0` compares (squared planar distance against `RETURN_TOLERANCE`).
+    home: [f32; 2],
+    /// `ammunition.txt`'s (or the vehicle row's) `hit_effect`, resolved once at the factory --
+    /// `items::hit_effect_at_impact`.
+    hit_effect: String,
+    /// `weapons.txt`'s `shot_sound`/`autoshot_sound`, picked by [`Self::fire_mode`] at the factory.
+    shot_sound: String,
+    /// `CameramanImp` slot 7's answer for this activity -- see [`ActiveMovement::camera_follows`].
+    /// The original only points the camera at a shot once bit `4` of the activity's flags is up,
+    /// i.e. once a bullet has actually left the barrel.
+    camera_follows: bool,
 }
 
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
@@ -1814,6 +1870,8 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
             active_rotation: None,
+            active_shot: None,
+            pending_shot_action: None,
             sweep_origin: BTreeMap::new(),
             turn_counter: 0,
             autoturn: false,
@@ -4655,8 +4713,21 @@ impl GameScene {
         self.fire_between(shooter_index, id as usize)
     }
 
-    /// M7.2: one body ATTACKS another -- the whole `attack::resolve_pull` chain on live bodies,
-    /// with the move points, the magazine and the target's HP pool written back.
+    /// M7.2 / M13 (P1-16): one body ATTACKS another -- **the factory**, `sub_5AE2E0`.
+    ///
+    /// ⚠️ **This function no longer resolves a shot; it starts one.** Until M13 the whole trigger
+    /// pull happened inside this call -- accuracy, every bullet's roll, the damage, the death -- in
+    /// a single frame. That is not what the original does, and it is why the 2026-08-09 run had a
+    /// body shot dead by nobody visible: with no object left alive across frames, nothing ever asked
+    /// the shooter to play its `Shoot`/`Shoot Recoil` clips.
+    ///
+    /// `sub_5AE2E0` builds a `ShootManager` (loaded with `sub_537FF0`'s round count --
+    /// [`shot::rounds_per_pull`]) and a `ShootActivity` (`sub_5BBA80`) and hands the activity over.
+    /// Everything after that happens in [`Self::advance_active_shot`], one frame at a time. So this
+    /// function keeps exactly the refusals `sub_5B7360` has (`"bad entity"`, `"no weapon or ammo"`,
+    /// `"not safe shoot"`), prices the pull once, charges the move points once, and returns.
+    ///
+    /// The return value is unchanged and so are its callers: `true` means **a shot was started**.
     ///
     /// Split out of [`Self::fire_at_cursor`] so the AI attacks through EXACTLY the same path the
     /// player's own key does ([`crate::logic::ai_turn::AiWorld::fire`]); a second copy of this
@@ -4665,10 +4736,6 @@ impl GameScene {
     /// M11-fix wave 3: "attacks", not "fires" -- a body holding a GRENADE throws it here instead
     /// ([`Self::throw_between`]), which is the switch `sub_5B6E20` makes on the hands item and the
     /// only way the AI reaches a throw at all.
-    ///
-    /// M11-fix wave 3: the whole PULL, not one bullet of it -- a burst now resolves
-    /// `shot::rounds_per_pull` shots, each with its own accuracy roll and its own damage block,
-    /// which is the same number the magazine is debited by.
     fn fire_between(&mut self, shooter_index: usize, target_index: usize) -> bool {
         if target_index == shooter_index {
             eprintln!(
@@ -4719,6 +4786,10 @@ impl GameScene {
             };
             return self.throw_between(shooter_index, aim);
         }
+        // `CameramanImp` slot 7 (`sub_5AE2E0` takes the focus from a DIFFERENT slot than the move
+        // path's `sub_5AD870` does). Asked here, before any field borrow, because it reads `&self`
+        // as a whole.
+        let camera_follows = self.shows_move_of(shooter_index);
         let (Some(shooter_body), Some(target_body)) = (
             self.population_placements.get(shooter_index),
             self.population_placements.get(target_index),
@@ -4763,26 +4834,23 @@ impl GameScene {
         // M11-fix (audit F4): the mode this body is on, not the literal `Aimed` two call sites used
         // to pass -- `PopulationPlacement::fire_mode`'s own doc.
         let fire_mode = shooter_body.fire_mode;
+        // `sub_537FF0(weapon, mode)` -- `mgr+68`, the ONLY thing that decides how many bullets this
+        // pull sends, and therefore how many passes of state 13 the activity makes.
         let rounds_spent = shot::rounds_per_pull(weapon, fire_mode, loaded);
         // M11-fix: resolved HERE, off the shipped tables, and owned -- `items::hit_effect_at_impact`
-        // for which of the two sources answers. Taken before the shot rather than after it because
-        // the borrow of `self.item_tables` that `ammo` carries also pins `self.population_placements`
-        // (`Self::body_weapon` unifies both lifetimes), and the write-back below needs that free.
-        //
-        // ⚠️ This value is resolved and LOGGED, not played. The particle system is not driven from
-        // here yet: the original attaches the effect to one of four body-point slots (`RealEntity`
-        // slot 24, `sub_449A90`) and this port has no such attachment. What this line closes is the
-        // audit's actual finding -- the name reaching the moment of impact at all.
+        // for which of the two sources answers.
         let hit_effect =
             crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
                 .to_owned();
-        // Taken under the same borrow and for the same reason as `hit_effect` above: playing it
-        // needs `&mut self`, which the `weapon` borrow forbids. `autoshot_sound` is a separate
-        // shipped column, not the same file under another name -- see the emit site below.
+        // `autoshot_sound` is a separate shipped column, not the same file under another name.
         let shot_sound = match fire_mode {
             accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
             accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
         };
+        // `sub_546900(shooter, this+4)`: the cell the shot is fired FROM, remembered now and walked
+        // back to in state `1`.
+        let home = [shooter_body.position[0], shooter_body.position[1]];
+        let mp_at_pull = shooter_body.current_mp.unwrap_or(0);
         // Muzzle and aim both sit at eye height, the same point vision already traces between --
         // this port has no barrel bone wired up, and `shot_bone` is an open recon debt.
         let muzzle = Vec3::new(
@@ -4807,15 +4875,13 @@ impl GameScene {
             ammo,
             unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
-            current_mp: shooter_body.current_mp.unwrap_or(0),
+            current_mp: mp_at_pull,
         };
         let armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
             .find_map(|(_, item)| item.armor(&self.item_tables));
-        // M11-fix: computed, not hardcoded -- `Self::shot_from_rear`. Bound to a local first so
-        // that `Self::last_shot_from_rear` records exactly the value the resolver is handed, with
-        // no second call that could drift from it.
+        // M11-fix: computed, not hardcoded -- `Self::shot_from_rear`.
         let from_rear = Self::shot_from_rear(target_body.facing_degrees, muzzle, aim);
         let target = attack::Target {
             aim,
@@ -4836,16 +4902,17 @@ impl GameScene {
                 base: placement.position,
             })
             .collect();
-        let resolved = attack::resolve_pull(
+        // ⭐ **ZERO rounds on purpose.** `attack::resolve_pull` runs every gate a pull has (the
+        // mode's price, the move points, the line of fire) and the accuracy formula BEFORE its
+        // per-bullet loop, and with a count of zero that loop does not execute -- so the factory
+        // refuses exactly where `sub_5B7360` refuses and, crucially, **draws nothing from the
+        // PRNG**. The bullets are drawn one at a time, later, in state 13.
+        let priced = attack::resolve_pull(
             &inv,
             &shooter,
             &target,
             fire_mode,
-            // M11-fix wave 3 (audit F4's leftover): the WHOLE burst, not one bullet of it --
-            // `attack::resolve_pull`'s own doc. `rounds_spent` is the same number the magazine is
-            // debited by three lines below, so a burst can no longer charge five rounds and deal
-            // one round's damage.
-            rounds_spent,
+            0,
             // Both falloff terms are unresolved in recon (`accuracy::ShotInputs::falloff` and
             // `damage::after_falloff`), so the neutral values are passed deliberately rather than
             // a guessed column being wired in silently.
@@ -4856,192 +4923,515 @@ impl GameScene {
             &bystanders,
             &mut self.rng,
         );
-        match resolved {
+        let pull = match priced {
             Err(rejected) => {
                 eprintln!(
                     "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
                     self.level_name
                 );
-                false
+                return false;
             }
-            Ok(shot) => {
-                // The gun's own shot sound, named by `weapons.txt` and played AT the muzzle in the
-                // 3-D one-shot group (`sub_558870`'s `onetime`). Which of the two columns applies
-                // is the fire mode, and it is the shipped data that distinguishes them: `mag31`
-                // spells `Mag31_s` for a single shot and `Mag31_as` for a burst, while `amc4`
-                // spells the same file in both.
-                //
-                // ⚠️ The GROUP is a вывод. The file name is data (`shot_sound`/`autoshot_sound`)
-                // and the variant rule is `sub_558650` verbatim, but the event code that routes a
-                // shot into `SndPlayerImp` was not traced (`ShootSndPlayer::sub_583AE0` hands out
-                // an `int`), so "3-D one-shot" is read off the only positional per-entity group
-                // the class has rather than off the call.
-                if !shot_sound.is_empty() {
-                    let variant = sound::variant_path(&shot_sound);
-                    self.sound
-                        .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
-                }
-                // M11-fix: what the resolver was told, kept for the test/capture seam --
-                // `Self::last_shot_from_rear`'s own doc.
-                self.last_shot_from_rear = Some(from_rear);
-                if let Some(body) = self.population_placements.get_mut(shooter_index) {
-                    body.current_mp = body.current_mp.map(|mp| mp - shot.mp_spent);
-                    // M11-fix (audit F4): `ShootManagerDetails::AmmoDec`, once per bullet the pull
-                    // sends -- `crate::logic::shot::rounds_per_pull`'s own doc for the chain and for
-                    // why the debit does not care whether the shot connected.
-                    //
-                    // The rounds debited and the bullets RESOLVED are now the same number
-                    // (`attack::resolve_pull` above took `rounds_spent`); wave 2 left them
-                    // deliberately out of step and recorded it, and this closes that.
-                    if let Some(slot) = weapon_slot {
-                        if let Some(left) =
-                            carried::spend_rounds(&mut body.inventory, slot, rounds_spent)
-                        {
-                            eprintln!(
-                                "kdr level {}: body {shooter_index} spent {rounds_spent} round(s) \
-                                 on {fire_mode:?}, {left} left",
-                                self.level_name
-                            );
+            Ok(pull) => pull,
+        };
+        // M11-fix: what the resolver was told, kept for the test/capture seam --
+        // `Self::last_shot_from_rear`'s own doc. Written at the PULL, because that is where the
+        // original computes it once for the whole burst.
+        self.last_shot_from_rear = Some(from_rear);
+        // The price, once for the pull. `shot::mp_cost` prices the MODE, not the round.
+        if let Some(body) = self.population_placements.get_mut(shooter_index) {
+            body.current_mp = body.current_mp.map(|mp| mp - pull.mp_spent);
+        }
+        let (shooter_name, target_name) = (
+            self.population_placements
+                .get(shooter_index)
+                .map_or(String::new(), |body| {
+                    format!("{}/{}", body.sys_name, body.subteam)
+                }),
+            self.population_placements
+                .get(target_index)
+                .map_or(String::new(), |body| {
+                    format!("{}/{}", body.sys_name, body.subteam)
+                }),
+        );
+        eprintln!(
+            "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
+             ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}%, \
+             {} MP (camera={})",
+            self.level_name,
+            pull.distance,
+            pull.accuracy_percent,
+            pull.mp_spent,
+            if camera_follows { "follows" } else { "hidden" },
+        );
+        // `sub_5BBA80`: state 5, deadline 0, the manager loaded. Replacing whatever was in the slot
+        // is what the state bodies do (`crate::logic::activity::ActivitySlot::queue`).
+        self.active_shot = Some(ActiveShot {
+            activity: shoot_activity::ShootActivity::new(shooter_index, target_index, rounds_spent),
+            weapon_slot,
+            fire_mode,
+            mp_at_pull,
+            home,
+            hit_effect,
+            shot_sound,
+            camera_follows,
+        });
+        // A smaller budget means a smaller reachable area.
+        self.invalidate_move_range();
+        true
+    }
+
+    /// M13 (P1-16): one frame of [`Self::active_shot`] -- `sub_5BBE30`, slot 1 of vtable `0x697ED4`.
+    ///
+    /// The machine itself is [`crate::logic::shoot_activity::ShootActivity`]; this is the half that
+    /// needs a level. It answers the three questions the original's visitor asks the entity, ticks,
+    /// and then carries out whatever the tick ordered:
+    ///
+    /// * [`ShootOrder::Turn`] -- `sub_547870`, the swing onto the target, on the same
+    ///   [`crate::logic::movement::step_turn`] a walk's turn-in-place leg uses;
+    /// * [`ShootOrder::Play`] -- `GraphEntity` slot 6, i.e. **the animation**. The anim code becomes
+    ///   a `species/*.txt` row through
+    ///   [`crate::logic::shoot_activity::anim_action`] and is pushed at the renderer; the clip's own
+    ///   length becomes the activity's next deadline, which is what spreads the shot over frames;
+    /// * [`ShootOrder::FireOne`] -- `sub_5BA800`, one bullet resolved and put in the air;
+    /// * [`ShootOrder::GoHome`] -- `sub_5475E0`, which this port has nothing to do about (see below).
+    ///
+    /// Then every bullet whose arrival time the clock has passed is applied
+    /// ([`Self::apply_bullet_arrival`]) -- `sub_5BA6B0` -> `sub_5BA080`.
+    ///
+    /// ⚠️ **`GoHome` is a no-op here and that is a divergence, recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`.** In the original the shot can leave the body off its firing
+    /// cell and state `1` walks it back; nothing in this port moves a body during a shot, so it is
+    /// already home and state `1` lasts exactly one frame -- which is also what the original does
+    /// when the body never left.
+    fn advance_active_shot(&mut self, dt: f32) {
+        let Some((shooter, target)) = self
+            .active_shot
+            .as_ref()
+            .map(|shot| (shot.activity.shooter, shot.activity.target))
+        else {
+            return;
+        };
+        // `sub_547630` / `sub_546BE0`, answered off this port's own bodies.
+        let heading_to_target = self.facing_from_body_to(shooter, target);
+        let turned_onto_target = self.is_aimed_at(shooter, target);
+        let home = self
+            .active_shot
+            .as_ref()
+            .map_or([0.0, 0.0], |shot| shot.home);
+        let at_home = self
+            .population_placements
+            .get(shooter)
+            .is_none_or(|placement| {
+                let dx = placement.position[0] - home[0];
+                let dy = placement.position[1] - home[1];
+                dx * dx + dy * dy
+                    < shoot_activity::RETURN_TOLERANCE * shoot_activity::RETURN_TOLERANCE
+            });
+        let clock = self.clock_seconds;
+        let Some(mut shot) = self.active_shot.take() else {
+            return;
+        };
+        shot.activity.set_frame(shoot_activity::ShootFrame {
+            clock,
+            dt,
+            heading_to_target,
+            turned_onto_target,
+            at_home,
+        });
+        let busy = shot.activity.tick();
+        for order in shot.activity.take_orders() {
+            match order {
+                ShootOrder::Turn { facing } => {
+                    if let Some(placement) = self.population_placements.get(shooter) {
+                        let current = placement.facing_degrees.to_radians();
+                        let (next, _) = movement::step_turn(current, facing, dt, DEFAULT_ANISPEED);
+                        if let Some(placement) = self.population_placements.get_mut(shooter) {
+                            placement.facing_degrees = next.to_degrees();
                         }
                     }
                 }
-                if let Some(body) = self.population_placements.get_mut(target_index) {
-                    // M11-fix (audit F3): the stat penalty moves with EVERY health change, which is
-                    // what `sub_526B50` is for -- `treatment::StatPenalties::after_health_change`
-                    // flips the sign the way `sub_52E540` does. Computed off the pool this scene
-                    // actually held, so a miss (`health_after == health`) is a zero delta and moves
-                    // nothing.
-                    let delta = shot.health_after.current - health.current;
-                    body.stat_penalties
-                        .after_health_change(delta, shot.health_after);
-                    body.health = Some(shot.health_after);
-                }
-                // The three damage slots, spelled out PER BULLET: the whole point of the block is
-                // that they are applied separately, so a log that folded them into one number would
-                // hide exactly the thing worth watching -- and a burst that resolves five of them
-                // separately would hide four.
-                let landed = shot.bullets.iter().filter(|bullet| bullet.hit).count();
-                let damage_note = {
-                    let per_bullet: Vec<String> = shot
-                        .bullets
-                        .iter()
-                        .filter_map(|bullet| bullet.damage.as_ref())
-                        .map(|block| {
-                            let slots: Vec<String> = block
-                                .slots
-                                .iter()
-                                .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
-                                .collect();
-                            format!("[{} -> hp -{}]", slots.join(" + "), block.health_lost)
-                        })
-                        .collect();
-                    if per_bullet.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", dmg {}", per_bullet.join(" "))
-                    }
-                };
-                let (shooter_name, target_name) = (
-                    self.population_placements
-                        .get(shooter_index)
-                        .map_or(String::new(), |body| {
-                            format!("{}/{}", body.sys_name, body.subteam)
-                        }),
-                    self.population_placements
-                        .get(target_index)
-                        .map_or(String::new(), |body| {
-                            format!("{}/{}", body.sys_name, body.subteam)
-                        }),
-                );
-                // M11-fix: the `hit_effect` this shot would play, spelled out on a HIT only -- a
-                // miss lands nowhere and the original plays nothing.
-                let effect_note = if landed > 0 && !hit_effect.is_empty() {
-                    format!(", effect {hit_effect}")
-                } else {
-                    String::new()
-                };
-                let rolls: Vec<String> = shot
-                    .bullets
-                    .iter()
-                    .map(|bullet| match bullet.roll {
-                        Some(roll) => format!("{roll:.3}"),
-                        None => "certain".to_owned(),
-                    })
-                    .collect();
-                let zones: Vec<String> = shot
-                    .bullets
-                    .iter()
-                    .filter_map(|bullet| bullet.zone)
-                    .map(|zone| format!("{zone:?}"))
-                    .collect();
-                eprintln!(
-                    "kdr level {}: shot {shooter_index} ({shooter_name}) -> \
-                     {target_index} ({target_name}): {landed}/{} hit at {:.1} units, \
-                     acc {}%, rolls [{}], zones [{}]{}{}, hp {} -> {}{}",
-                    self.level_name,
-                    shot.bullets.len(),
-                    shot.distance,
-                    shot.accuracy_percent,
-                    rolls.join(" "),
-                    zones.join(" "),
-                    damage_note,
-                    effect_note,
-                    health.current,
-                    shot.health_after.current,
-                    if shot.died { ", DEAD" } else { "" },
-                );
-                // M7.3: being shot is what makes a body panic here.
-                if landed > 0 && !shot.died {
-                    self.roll_panic(target_index);
-                }
-                // M11: ...and it is also what raises "в меня стреляли" on the target and on
-                // everyone within `NEAR_MISS_RADIUS` of it -- `sub_5A44A0`, reached through the
-                // node's damage listener, which is why it fires on a DAMAGE event and so needs at
-                // least one bullet to have landed. A killing shot still alerts the neighbours, so
-                // this is not gated on `!shot.died` the way the panic roll is.
-                if landed > 0 {
-                    if let Some(impact) = self
-                        .population_placements
-                        .get(target_index)
-                        .map(|placement| placement.position)
-                    {
-                        // The impact effect's own sound, at the point it lands. Both halves are
-                        // data: the SYSTEM is `ammunition.txt`'s `hit_effect` (already resolved
-                        // into `hit_effect` above), the FILE is that system's `Sound File` cell in
-                        // `3DEffects.txt`. Most hit systems name none and stay silent -- that is
-                        // the shipped table's answer, not a gap in the wiring.
-                        self.play_effect_sound(&hit_effect, impact);
-                        self.note_shot_landed(shooter_index, impact, Some(target_index));
-                        // M12 (P1-12): ...and event `5` of `CivilianNode`'s observer, which is a
-                        // DIFFERENT event with a different reach: `sub_5A44A0` alerts everyone
-                        // within five units, `sub_598AB0` only ever fires for the body that was
-                        // actually hit (`sub_59C750(a3)` against the node's own `+60`).
-                        self.note_civilian_hit(shooter_index, target_index);
+                ShootOrder::Play {
+                    code,
+                    sets_deadline,
+                } => {
+                    // A code with no row (`sub_545CF0`'s `fldz` default) plays nothing and, in the
+                    // original, hands back `0.0` -- which as a deadline means "act again at once".
+                    let Some(action) = shoot_activity::anim_action(code) else {
+                        if sets_deadline {
+                            shot.activity.set_deadline(0.0);
+                        }
+                        continue;
+                    };
+                    self.pending_shot_action = Some((shooter, action));
+                    if sets_deadline {
+                        shot.activity
+                            .set_deadline(clock + self.anim_seconds(shooter, action));
                     }
                 }
-                if shot.died {
-                    // M11-fix (audit F7): the entity bit `sub_584D60` sets when ONE event takes
-                    // `explosion_damage_base` points or more -- `damage::tears_the_body_apart`. It
-                    // is the only input `death::corpse_fate` has, and until now nothing computed it
-                    // at all.
-                    //
-                    // Per BULLET, and ANY bullet: the original's bit is set by one damage EVENT
-                    // clearing the threshold, so a burst of five 20-point hits does not tear a body
-                    // apart the way one 100-point hit does.
-                    let torn_apart = shot.bullets.iter().any(|bullet| {
-                        bullet
-                            .damage
-                            .as_ref()
-                            .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv))
-                    });
-                    self.retire_dead_body(target_index, torn_apart);
-                }
-                // The move-range overlay was priced against the pre-shot budget.
-                self.anchored_overlay = None;
-                self.grid_overlay_dirty = true;
-                true
+                ShootOrder::FireOne => self.fire_one_bullet(&mut shot, clock),
+                // `sub_5475E0(entity, remembered cell)` -- see this method's own doc.
+                ShootOrder::GoHome => {}
             }
         }
+        let hit_effect = shot.hit_effect.clone();
+        for hit in shot.activity.take_arrivals() {
+            self.apply_bullet_arrival(shooter, hit, &hit_effect);
+        }
+        if busy {
+            self.active_shot = Some(shot);
+            return;
+        }
+        eprintln!(
+            "kdr level {}: SHOT DONE {shooter} -> {target} (camera={}, {} fired)",
+            self.level_name,
+            if shot.camera_follows {
+                "follows"
+            } else {
+                "hidden"
+            },
+            if shot.activity.has_fired() {
+                "something was"
+            } else {
+                "nothing"
+            },
+        );
+        // The move-range overlay was priced against the pre-shot budget.
+        self.invalidate_move_range();
+    }
+
+    /// M13 (P1-16): `sub_5BA800` -- ONE bullet leaves the barrel.
+    ///
+    /// Everything the outcome depends on is decided HERE, at the pull of the trigger: the trace, the
+    /// accuracy roll, the zone roll and the damage block, all through
+    /// [`attack::resolve_pull`] with a count of exactly one. Only the APPLICATION waits
+    /// ([`Self::apply_bullet_arrival`]).
+    ///
+    /// The move-point budget handed to the resolver is [`ActiveShot::mp_at_pull`], the balance the
+    /// pull was priced against -- see that field's own doc for why the live (already debited)
+    /// balance would refuse the second round of a burst.
+    ///
+    /// ⚠️ **The arrival time is the clock itself, and that is a recorded divergence.** The original
+    /// asks `EffectPlayer` slot 3 for it (`rec[19] = slot3(from, to)`); which effect player and what
+    /// speed is UNRESOLVED. Rather than invent a bullet velocity this takes the original's OWN other
+    /// branch -- `if (sub_4037C0() == 0) *((_DWORD *)rec + 19) = dword_70D960;`, the one it uses when
+    /// effects are off -- so the bullet lands on the frame after it is fired.
+    fn fire_one_bullet(&mut self, shot: &mut ActiveShot, clock: f32) {
+        let shooter_index = shot.activity.shooter;
+        let target_index = shot.activity.target;
+        let Some(inv) = self.unit_inv else {
+            return;
+        };
+        let (Some(shooter_body), Some(target_body)) = (
+            self.population_placements.get(shooter_index),
+            self.population_placements.get(target_index),
+        ) else {
+            return;
+        };
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+            return;
+        };
+        let Some(health) = target_body.health else {
+            return;
+        };
+        let muzzle = Vec3::new(
+            shooter_body.position[0],
+            shooter_body.position[1],
+            vision::eye_height(
+                shooter_body.position[2],
+                shooter_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let aim = Vec3::new(
+            target_body.position[0],
+            target_body.position[1],
+            vision::eye_height(
+                target_body.position[2],
+                target_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let shooter = attack::Shooter {
+            muzzle,
+            weapon,
+            ammo,
+            unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
+            sitting: shooter_body.stance == movepoints::Stance::Crouch,
+            current_mp: shot.mp_at_pull,
+        };
+        let armor = target_body
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .find_map(|(_, item)| item.armor(&self.item_tables));
+        let from_rear = Self::shot_from_rear(target_body.facing_degrees, muzzle, aim);
+        let target = attack::Target {
+            aim,
+            armor,
+            from_rear,
+            resistances: target_body.resistances,
+            health,
+        };
+        let bystanders: Vec<BodyCandidate> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != shooter_index && index != target_index)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect();
+        let resolved = attack::resolve_pull(
+            &inv,
+            &shooter,
+            &target,
+            shot.fire_mode,
+            1,
+            1.0,
+            0.0,
+            SHOT_CONE_ANGLE_DEGREES,
+            Some(&self.world_trace),
+            &bystanders,
+            &mut self.rng,
+        );
+        let bullet = match resolved {
+            Err(rejected) => {
+                eprintln!(
+                    "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
+                     {rejected:?}",
+                    self.level_name
+                );
+                return;
+            }
+            Ok(pull) => match pull.bullets.first().copied() {
+                Some(bullet) => bullet,
+                None => return,
+            },
+        };
+        // The gun's own shot sound, played AT the muzzle in the 3-D one-shot group -- `sub_5BA440`,
+        // the `EffectPlayer` slot 2 call `sub_5BA230` makes on the FIRST pass. One per bullet, which
+        // is where the original puts it.
+        if !shot.shot_sound.is_empty() {
+            let variant = sound::variant_path(&shot.shot_sound);
+            self.sound
+                .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
+        }
+        // `ShootManagerDetails::AmmoDec`, once per `sub_5BA800` -- so a burst debits exactly as many
+        // rounds as it resolves bullets, by construction rather than by two numbers agreeing.
+        if let Some(slot) = shot.weapon_slot {
+            if let Some(body) = self.population_placements.get_mut(shooter_index) {
+                carried::spend_rounds(&mut body.inventory, slot, 1);
+            }
+        }
+        shot.activity.push_bullet(shoot_activity::PendingHit {
+            arrive_at: clock,
+            target: target_index,
+            outcome: bullet,
+        });
+    }
+
+    /// M13 (P1-16): `sub_5BA080` -- one bullet's already-decided outcome finally lands.
+    ///
+    /// This is the second half of what used to be [`Self::fire_between`]'s tail, per bullet and one
+    /// frame (at least) later: the HP pool, the stat penalty, the panic roll, the impact effect and
+    /// its sound, the "в меня стреляли" alert, and the retirement of a body that died.
+    ///
+    /// A target that is ALREADY dead when the bullet lands is skipped: `sub_5BA6B0` re-traces a
+    /// record whose target has left the registry, and the closest this port has to "left the
+    /// registry" is [`Self::retire_dead_body`] having run.
+    fn apply_bullet_arrival(
+        &mut self,
+        shooter: usize,
+        hit: shoot_activity::PendingHit,
+        effect: &str,
+    ) {
+        let target_index = hit.target;
+        let Some(inv) = self.unit_inv else {
+            return;
+        };
+        if self.is_dead(target_index) {
+            return;
+        }
+        let Some(health) = self
+            .population_placements
+            .get(target_index)
+            .and_then(|body| body.health)
+        else {
+            return;
+        };
+        let bullet = hit.outcome;
+        let lost = bullet.damage.map_or(0, |block| block.health_lost);
+        let mut after = health;
+        after.apply_delta(-lost);
+        let died = after.is_dead();
+        if let Some(body) = self.population_placements.get_mut(target_index) {
+            // M11-fix (audit F3): the stat penalty moves with EVERY health change -- `sub_526B50`.
+            body.stat_penalties
+                .after_health_change(after.current - health.current, after);
+            body.health = Some(after);
+        }
+        let damage_note = bullet.damage.map_or(String::new(), |block| {
+            let slots: Vec<String> = block
+                .slots
+                .iter()
+                .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
+                .collect();
+            format!(", dmg [{} -> hp -{}]", slots.join(" + "), block.health_lost)
+        });
+        eprintln!(
+            "kdr level {}: HIT {shooter} -> {target_index}: {}{damage_note}, zone {:?}, \
+             hp {} -> {}{}",
+            self.level_name,
+            if bullet.hit { "landed" } else { "missed" },
+            bullet.zone,
+            health.current,
+            after.current,
+            if died { ", DEAD" } else { "" },
+        );
+        if bullet.hit {
+            // M7.3: being shot is what makes a body panic here.
+            if !died {
+                self.roll_panic(target_index);
+            }
+            if let Some(impact) = self
+                .population_placements
+                .get(target_index)
+                .map(|placement| placement.position)
+            {
+                self.play_effect_sound(effect, impact);
+                // M11: "в меня стреляли" -- `sub_5A44A0`, which fires on a DAMAGE event and so
+                // needs the bullet to have landed. A killing shot still alerts the neighbours.
+                self.note_shot_landed(shooter, impact, Some(target_index));
+                // M12 (P1-12): ...and event `5` of `CivilianNode`'s observer, a DIFFERENT event
+                // with a different reach (`sub_598AB0` only ever fires for the body that was hit).
+                self.note_civilian_hit(shooter, target_index);
+            }
+        }
+        if died {
+            // M11-fix (audit F7): the entity bit `sub_584D60` sets when ONE event takes
+            // `explosion_damage_base` points or more -- per BULLET, because the original's bit is
+            // set by one damage EVENT clearing the threshold.
+            let torn_apart = bullet
+                .damage
+                .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv));
+            self.retire_dead_body(target_index, torn_apart);
+        }
+    }
+
+    /// M13 (P1-16): how long the clip a body would play for `action` runs, in the CLOCK's own
+    /// seconds -- the number `GraphEntity` slot 6 hands back as an absolute deadline.
+    ///
+    /// ⚠️ **The port measures the FIRST clip of the cell; the renderer picks a random one.** That is
+    /// the same "any clip in the pool is an equally valid sample" rule
+    /// [`PopulationPlacement::walk_speed`] already runs on, and it is recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`: the original returns the length of the clip it actually
+    /// started, because in it the animation and the timer are one call.
+    ///
+    /// The `/ DEFAULT_ANISPEED` converts the clip's own (already anispeed-scaled) duration back into
+    /// the unscaled seconds the level clock counts -- exactly the inverse of
+    /// `crate::level::skin_pass::Instance::update`'s `raw_time` computation.
+    ///
+    /// `0.0` for a body with no resolved pools at all, which as a deadline means "act again on the
+    /// next frame" -- the original's own answer when nothing plays (`sub_545CF0`'s `fldz`).
+    fn anim_seconds(&self, body: usize, action: Action) -> f32 {
+        let Some(Some(pools)) = self.stance_pools.get(body) else {
+            return 0.0;
+        };
+        let crouching = self
+            .population_placements
+            .get(body)
+            .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
+        let block = if crouching {
+            &pools.crouch
+        } else {
+            &pools.stand
+        };
+        let pool = match action {
+            Action::Shoot => &block.shoot,
+            Action::ShootRecoil => &block.shoot_recoil,
+            Action::Walk => &block.walk,
+            Action::Run => &block.run,
+            Action::Turn => &block.turn,
+            Action::Lazy => &block.lazy,
+            // Every other row falls back to `Stay`, which is exactly what
+            // `crate::level::skin_pass::Instance::pool_for` will do with it.
+            _ => &block.stay,
+        };
+        let pool = if pool.is_empty() { &block.stay } else { pool };
+        pool.first()
+            .map_or(0.0, |clip| clip.duration() / DEFAULT_ANISPEED)
+    }
+
+    /// M13 (P1-16): consumes [`Self::pending_shot_action`] -- `Some((index, action))` for exactly
+    /// one frame each time the shooting activity asked for a clip, `None` otherwise.
+    ///
+    /// The same one-shot push [`Self::take_stopped_movement_action`] is, feeding the same
+    /// `crate::level::gpu::GpuLevel::set_character_action_override`. **This is the line the user's
+    /// symptom hangs on:** without it a firing body plays its idle pool and the player cannot tell
+    /// who shot.
+    pub fn take_shot_action(&mut self) -> Option<(usize, Action)> {
+        self.pending_shot_action.take()
+    }
+
+    /// M13 (P1-16) test/capture seam: run [`Self::active_shot`] to completion right now, jumping the
+    /// level clock forward to each animation deadline instead of waiting for real frames.
+    ///
+    /// A headless test has no frame loop, and the whole point of this milestone is that a shot no
+    /// longer finishes inside [`Self::fire_between`]. Bounded rather than `while`, so a machine that
+    /// somehow cannot finish fails the test instead of hanging it.
+    ///
+    /// Returns **every clip request the shot made**, in order -- the same
+    /// `(index, action)` pairs [`Self::take_shot_action`] hands the renderer frame by frame. That is
+    /// the only way a test without a window can see the thing this whole milestone exists for.
+    pub fn debug_finish_shot(&mut self) -> Vec<(usize, Action)> {
+        let dt = 1.0 / 30.0;
+        let mut played = Vec::new();
+        for _ in 0..4096 {
+            let Some(shot) = self.active_shot.as_ref() else {
+                break;
+            };
+            let deadline = shot.activity.deadline();
+            self.clock_seconds = self.clock_seconds.max(deadline) + dt;
+            self.advance_active_shot(dt);
+            if let Some(request) = self.take_shot_action() {
+                played.push(request);
+            }
+        }
+        played
+    }
+
+    /// M13 (P1-16) test seam: how many clips the `(stance, class, action)` cell of `body` resolved.
+    ///
+    /// Exists so a test can tell "the port never asked for the shot animation" from "the shipped
+    /// data has no shot animation for this body", which is the one distinction
+    /// `docs/06-spec-driven-porting.md` insists on not guessing at.
+    #[must_use]
+    pub fn debug_action_clip_count(&self, body: usize, action: Action) -> usize {
+        let Some(Some(pools)) = self.stance_pools.get(body) else {
+            return 0;
+        };
+        let crouching = self
+            .population_placements
+            .get(body)
+            .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
+        let block = if crouching {
+            &pools.crouch
+        } else {
+            &pools.stand
+        };
+        match action {
+            Action::Shoot => block.shoot.len(),
+            Action::ShootRecoil => block.shoot_recoil.len(),
+            Action::Walk => block.walk.len(),
+            Action::Run => block.run.len(),
+            Action::Turn => block.turn.len(),
+            Action::Lazy => block.lazy.len(),
+            _ => block.stay.len(),
+        }
+    }
+
+    /// M13 (P1-16) test/capture seam: is a shot playing out right now?
+    #[must_use]
+    pub fn debug_shot_playing(&self) -> bool {
+        self.active_shot.is_some()
     }
 
     /// M7.8 test/capture hook: fires exactly the way the key does.
@@ -8175,6 +8565,8 @@ fn load_population(
             walk_clip_pool: idle_pools.stand.walk,
             run_clip_pool: idle_pools.stand.run,
             turn_clip_pool: idle_pools.stand.turn,
+            shoot_clip_pool: idle_pools.stand.shoot,
+            shoot_recoil_clip_pool: idle_pools.stand.shoot_recoil,
             position: placed.position,
             facing_degrees: placed.facing_degrees,
             rng_seed,
@@ -8322,6 +8714,8 @@ fn resolve_vehicle_body(
         walk_clip_pool: idle_pools.walk,
         run_clip_pool: idle_pools.run,
         turn_clip_pool: idle_pools.turn,
+        shoot_clip_pool: idle_pools.shoot,
+        shoot_recoil_clip_pool: idle_pools.shoot_recoil,
         position: placed.position,
         facing_degrees: placed.facing_degrees,
         rng_seed,
@@ -8624,6 +9018,12 @@ fn resolve_stance_pools(
         walk: pool(Action::Walk, caches, diagnostics),
         run: pool(Action::Run, caches, diagnostics),
         turn: pool(Action::Turn, caches, diagnostics),
+        // M13 (P1-16): the two rows `ShootActivity` plays. Resolved exactly like the other five and
+        // allowed to be empty -- a `Shoot Recoil` cell reading `-` is the shipped data's own answer
+        // (`army.txt`'s `Special` column is one), and an empty pool falls back to `Stay` rather than
+        // being invented.
+        shoot: pool(Action::Shoot, caches, diagnostics),
+        shoot_recoil: pool(Action::ShootRecoil, caches, diagnostics),
     }
 }
 
@@ -8728,12 +9128,25 @@ fn resolve_vehicle_idle_pools(
     let turn = pool(Action::Turn, &vehicle.turn, caches, diagnostics);
     // A `vehicle.txt` row has no `Run` column at all -- there is no such cell to resolve.
     let run: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    // M13 (P1-16): a `vehicle.txt` row DOES carry its own `Shoot`/`Shoot Recoil` columns
+    // (`crate::model::species::VehicleAnim`), and `sub_5BBFA0` -- the vehicle half of the shoot
+    // visitor -- plays exactly those two rows. Same "may be blank, falls back to Stay" contract as
+    // everything else here.
+    let shoot = pool(Action::Shoot, &vehicle.shoot, caches, diagnostics);
+    let shoot_recoil = pool(
+        Action::ShootRecoil,
+        &vehicle.shoot_recoil,
+        caches,
+        diagnostics,
+    );
     Some(StancePools {
         stay,
         lazy,
         walk,
         run,
         turn,
+        shoot,
+        shoot_recoil,
     })
 }
 
@@ -8838,7 +9251,12 @@ impl AiWorld for GameScene {
             // (`ActiveMovement`'s own doc), and the original shows AI moves one at a time anyway.
             // M8.3: a turn on the spot holds the side exactly as a walk does -- both are
             // activities, and `sub_5B8750` does not care which class is in the slot.
-            previous_action_busy: self.active_movement.is_some() || self.active_rotation.is_some(),
+            // M13 (P1-16): a SHOT holds the side exactly as a walk or a turn does -- it is the
+            // third activity, and `sub_5B8750` does not care which class is in the slot. Without
+            // this the node would re-decide every frame while its own burst was still playing.
+            previous_action_busy: self.active_movement.is_some()
+                || self.active_rotation.is_some()
+                || self.active_shot.is_some(),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
@@ -9362,6 +9780,10 @@ impl GpuScene for GameScene {
         self.advance_active_movement(dt.as_secs_f32());
         // M8.3: and the one body turning on the spot, on the same clock -- `RotateActivity`.
         self.advance_active_rotation(dt.as_secs_f32());
+        // M13 (P1-16): ...and the one body SHOOTING -- `ShootActivity`, ticked here for the same
+        // reason the other two are: in the original all three sit in the node's slot `+0x10` and
+        // `sub_5B8750` ticks whatever is there, once per frame, without caring which class it is.
+        self.advance_active_shot(dt.as_secs_f32());
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
         self.pump_turn_ring();
@@ -9801,6 +10223,9 @@ impl GpuScene for GameScene {
         let active_movement_transform = self.active_movement_transform();
         let active_movement_action = self.active_movement_action();
         let stopped_movement_action = self.take_stopped_movement_action();
+        // M13 (P1-16): and the shooting activity's own clip request, taken here for the same borrow
+        // reason -- `GraphEntity` slot 6, i.e. the frame a body raises its weapon or recoils.
+        let shot_action = self.take_shot_action();
         // M5.9: whatever `Self::set_stance` queued since the last frame -- taken here, alongside
         // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
         // mutable borrow of `self` for the rest of this block).
@@ -9838,6 +10263,14 @@ impl GpuScene for GameScene {
                 gpu.set_character_action_override(index, action);
             }
             if let Some((index, action)) = stopped_movement_action {
+                gpu.set_character_action_override(index, action);
+            }
+            // M13 (P1-16): **the shot itself becoming visible.** `Action::Shoot` as the weapon
+            // comes up, `Action::ShootRecoil` once per bullet -- the two rows `sub_5BC260` plays
+            // through anim codes `12` and `13`. Pushed last of the three so a body that fires wins
+            // over a stale walk request in the same frame; a body cannot be walking and shooting at
+            // once in this port anyway (one activity at a time).
+            if let Some((index, action)) = shot_action {
                 gpu.set_character_action_override(index, action);
             }
             // M5.9: `sub_449800` -- the body's whole clip-matrix row changes when it crouches or
@@ -12905,6 +13338,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.population_placements[shooter].current_mp = Some(500);
         let full = scene.population_placements[target].health;
         assert!(scene.fire_between(shooter, target));
+        // M13 (P1-16): `fire_between` now only STARTS the pull -- the rounds leave the magazine one
+        // per bullet, inside `ShootActivity`'s state 13, so the pull has to be played out.
+        scene.debug_finish_shot();
         scene.population_placements[target].health = full;
         assert_eq!(
             carried::armed_slot(
@@ -12933,6 +13369,132 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let full = scene.population_placements[target].health;
         assert!(scene.fire_between(shooter, target));
         scene.population_placements[target].health = full;
+    }
+
+    /// ⭐ **M13 (P1-16): the acceptance criterion of this whole milestone.**
+    ///
+    /// The user's report, 2026-08-09: *«хакера на каком-то ходу застрелили, но непонятно кто, потому
+    /// что анимации стрельбы нету»*. This test is the one that would have failed then and passes
+    /// now: a body that fires must ASK for the `Shoot` row as its weapon comes up and for the
+    /// `Shoot Recoil` row **once per bullet**, on a shipped level with shipped data.
+    ///
+    /// Three separate things are pinned, because three different bugs could produce a still body:
+    ///
+    /// 1. the pull OUTLIVES the call that started it (`fire_between` is a factory now, not a
+    ///    resolver) -- a port that still resolved everything in one frame fails here;
+    /// 2. the exact clip sequence `sub_5BC260` plays: anim `12` (`Shoot`), then anim `13`
+    ///    (`ShootRecoil`) once per round of `shot::rounds_per_pull`, then anim `1` (`Walk`) and
+    ///    anim `2` (`Stay`) -- the codes read off the disassembled `sub_545CF0` table;
+    /// 3. that those two rows RESOLVE CLIPS in the shipped `species/*.txt` for this body. Without
+    ///    that last check a green result here would only prove the port asks for something the data
+    ///    might not have, which `docs/06-spec-driven-porting.md` counts as no proof at all.
+    #[test]
+    fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        // Any pair whose shot the factory accepts, from a body with a real inventory weapon (so the
+        // magazine, and therefore the round count, is under this test's control).
+        let mut pair = None;
+        'search: for shooter in 0..count {
+            if carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables,
+            )
+            .is_none()
+            {
+                continue;
+            }
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                let full = scene.population_placements[target].health;
+                scene.population_placements[shooter].current_mp = Some(500);
+                let fired = scene.fire_between(shooter, target);
+                scene.debug_finish_shot();
+                scene.population_placements[target].health = full;
+                if fired {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house must offer one shot from a body holding a real weapon");
+        let (slot, _) = carried::armed_slot(
+            &scene.population_placements[shooter].inventory,
+            &scene.item_tables,
+        )
+        .expect("the search only accepted a body with an inventory weapon");
+        assert!(carried::set_rounds(
+            &mut scene.population_placements[shooter].inventory,
+            slot,
+            100
+        ));
+        let (weapon, _ammo) =
+            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
+                .expect("the same body resolves a weapon record");
+        let mode = scene.population_placements[shooter].fire_mode;
+        let rounds = shot::rounds_per_pull(weapon, mode, Some(100));
+        assert!(
+            rounds > 0,
+            "a pull that sends no bullet proves nothing here"
+        );
+
+        scene.population_placements[shooter].current_mp = Some(500);
+        let full = scene.population_placements[target].health;
+        assert!(scene.fire_between(shooter, target));
+        // (1) The pull is an OBJECT now. Before M13 this call had already resolved everything.
+        assert!(
+            scene.debug_shot_playing(),
+            "the shot must outlive the call that started it -- that is the whole milestone"
+        );
+        let played = scene.debug_finish_shot();
+        scene.population_placements[target].health = full;
+        assert!(!scene.debug_shot_playing(), "and it must finish");
+
+        // (2) Every request goes to the SHOOTER, and the sequence is the engine's own.
+        assert!(
+            played.iter().all(|&(index, _)| index == shooter),
+            "a shot animates the shooter, nobody else: {played:?}"
+        );
+        let actions: Vec<Action> = played.iter().map(|&(_, action)| action).collect();
+        assert_eq!(
+            actions.first(),
+            Some(&Action::Shoot),
+            "anim code 12 first -- the weapon comes up: {actions:?}"
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|&&action| action == Action::ShootRecoil)
+                .count(),
+            rounds as usize,
+            "anim code 13 once per bullet of `rounds_per_pull`: {actions:?}"
+        );
+        assert_eq!(
+            actions.last(),
+            Some(&Action::Stay),
+            "anim code 2 closes the activity out: {actions:?}"
+        );
+        assert!(
+            actions.contains(&Action::Walk),
+            "anim code 1 -- back onto the firing cell -- sits between the last recoil and the \
+             settle: {actions:?}"
+        );
+
+        // (3) ...and the shipped data really has those clips for this body, so what was asked for
+        // can actually be drawn.
+        assert!(
+            scene.debug_action_clip_count(shooter, Action::Shoot) > 0,
+            "the species matrix must resolve a Shoot clip for the body this test picked"
+        );
+        assert!(
+            scene.debug_action_clip_count(shooter, Action::ShootRecoil) > 0,
+            "...and a Shoot Recoil clip -- if this ever fails, MEASURE the cell, do not invent one"
+        );
     }
 
     /// F4, the mode: the key cycles all three, skips a burst the weapon does not have, and the
@@ -13062,6 +13624,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     .expect("checked above")
                     .current;
                 if scene.fire_between(shooter, target) {
+                    // M13 (P1-16): the damage lands when the BULLET does, not when the trigger is
+                    // pulled -- play the pull out before reading the pool.
+                    scene.debug_finish_shot();
                     let after = scene.population_placements[target]
                         .health
                         .expect("checked above")

@@ -176,6 +176,18 @@ pub const fn requested_blend_seconds(action: Action) -> f32 {
     match action {
         Action::Lazy | Action::Stay => 0.9,
         Action::Walk | Action::Turn | Action::Run => 0.5,
+        // M13 (P1-16): the RECOIL rows are a near-instant cut, not a blend.
+        //
+        // PROVED BY DISASSEMBLER, `sub_448B40` at `0x448BE7..0x448C30`: the action mask is tested
+        // `cmp ebx, 0x40; je 0x448c0e` (`ShootRecoil`, bit 6) and `cmp ebx, 0x4000; je 0x448c0e`
+        // (`AimShootRecoil`, bit 14), and `0x448C0E` is `movss xmm0, [0x6822ec]`. The bytes at
+        // `0x6822EC` are `0a d7 23 3c` = `0.009999999776`. Everything else really is the `1.5` of
+        // `[0x6849EC]`.
+        //
+        // It matters visually: a recoil clip is a fraction of a second, so requesting a `1.5 s`
+        // blend into it (capped by the clip's own length, `crate::model::pose::Clip::blend_duration`)
+        // turned the whole shot into a cross-fade from the previous pose and swallowed it.
+        Action::ShootRecoil | Action::AimShootRecoil => LOOP_REROLL_BLEND_SECONDS,
         _ => 1.5,
     }
 }
@@ -389,7 +401,15 @@ mod tests {
         assert_eq!(requested_blend_seconds(Action::Hurt), 1.5);
         assert_eq!(requested_blend_seconds(Action::Shoot), 1.5);
         assert_eq!(requested_blend_seconds(Action::Death), 1.5);
-        assert_eq!(requested_blend_seconds(Action::AimShootRecoil), 1.5);
+        // M13 (P1-16): the two RECOIL rows are `[0x6822EC]` = `0.01`, not the `1.5` fallthrough --
+        // read off `sub_448B40`'s own `cmp ebx, 0x40` / `cmp ebx, 0x4000` arms. Both sides are
+        // pinned so a "simplification" back into the fallthrough fails here.
+        assert_eq!(requested_blend_seconds(Action::ShootRecoil), 0.01);
+        assert_eq!(requested_blend_seconds(Action::AimShootRecoil), 0.01);
+        assert_eq!(
+            requested_blend_seconds(Action::ShootRecoil).to_bits(),
+            0x3C23_D70A
+        );
     }
 
     /// The throttle interval is the measured `0.33333299`, not a rounder `1.0 / 3.0` -- mutation

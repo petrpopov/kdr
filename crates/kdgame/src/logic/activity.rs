@@ -112,6 +112,24 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
+/// M13 (P1-16): the flag word the AI passes to `sub_5AE2E0` for "shoot at ENTITY id".
+///
+/// `sub_5B7360` -- the one command `sub_5A80B0`/`sub_5A9000`/`sub_5AB170` issue to attack a body --
+/// builds it as `0x17087`, and unlike the move masks this one is `sub_5AE2E0`'s own switch board,
+/// not `sub_5AD870`'s: `0x1 | 0x2 | 0x80` are three `Drv` decorators, `0x1000` flips the manager's
+/// flag `25` to `59`, `0x2000`/`0x4000` attach the target watcher and the shot notifier, and
+/// `0x10000` sets the manager's bit `4`.
+pub const MASK_SHOOT_AI: u32 = 0x1_7087;
+
+/// The same word on the PLAYER's path -- `GameFormDetail::EntityShootManager` (`sub_567BC0`) passes
+/// `0x1F083`.
+///
+/// The two differ in exactly two bits (`0x17087 ^ 0x1F083 == 0x8004`): the player's word carries
+/// `0x8000` and the AI's carries `0x4`. Neither bit appears in `sub_5AE2E0`'s recovered switch, so
+/// what they decorate is UNRESOLVED; both words are recorded verbatim rather than flattened into
+/// one, so the difference survives until somebody reads that switch to the end.
+pub const MASK_SHOOT_PLAYER: u32 = 0x1_F083;
+
 /// M12 (P1-12): a CIVILIAN turning onto the heading of the route point it just reached --
 /// `sub_598A00`'s `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.
 ///
@@ -302,9 +320,10 @@ impl Kind {
         match self {
             Self::Move => MASK_MOVE,
             Self::Rotate => MASK_ROTATE_SWEEP,
-            // ShootActivity does not go through `sub_5AD870`'s move-chain builder at all; it is
-            // queued by `sub_5B71A0`. Reported as `0` rather than inventing a mask.
-            Self::Shoot => 0,
+            // M13 (P1-16): NOT `0` any more. `ShootActivity` does not go through `sub_5AD870`'s
+            // move-chain builder -- it is built by `sub_5AE2E0`, whose own switch board this word
+            // drives -- but it has a mask all the same, and `sub_5B7360`'s is the one the AI uses.
+            Self::Shoot => MASK_SHOOT_AI,
         }
     }
 }
@@ -608,7 +627,11 @@ mod tests {
 
         assert_eq!(Kind::Move.default_mask(), MASK_MOVE);
         assert_eq!(Kind::Rotate.default_mask(), MASK_ROTATE_SWEEP);
-        // Not a mask at all -- `ShootActivity` is not built by `sub_5AD870`.
-        assert_eq!(Kind::Shoot.default_mask(), 0);
+        // M13 (P1-16): the AI's own shot word, `sub_5B7360`'s `0x17087`.
+        assert_eq!(Kind::Shoot.default_mask(), MASK_SHOOT_AI);
+        assert_eq!(MASK_SHOOT_AI, 0x1_7087);
+        assert_eq!(MASK_SHOOT_PLAYER, 0x1_F083);
+        // The two shot paths differ in exactly two bits -- see `MASK_SHOOT_PLAYER`'s own doc.
+        assert_eq!(MASK_SHOOT_AI ^ MASK_SHOOT_PLAYER, 0x8004);
     }
 }

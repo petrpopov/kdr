@@ -3897,3 +3897,64 @@ refutation. Nothing about `sub_44E1C0` needs revisiting.
 subobject: `sub_5BB5D0` writes `PoL::MovementController::vftable` at `this + 20`, and `this + 20` is
 exactly what `sub_5BB8B0` passes as the third argument of the slot-7/8 call. That is the per-hex
 deduct-then-ask chain `logic::movement::MovingBody::advance` already runs inline.
+
+## M13 (P1-16) — `ShootActivity`: the shot spread over frames
+
+The user's 2026-08-09 run: *«хакера на каком-то ходу застрелили, но непонятно кто, потому что
+анимации стрельбы нету»*. The animation was never lost; nothing ever asked for it. `fire_between`
+resolved a whole trigger pull in one call, so no object survived the frame to drive the shooter's
+clips. `crates/kdgame/src/logic/shoot_activity.rs` is the port of `sub_5BBE30`/`sub_5BC260` and
+`level/scene.rs` now drives it once per frame beside the walk and the turn.
+
+Four things reproduced literally, each with its evidence:
+
+- **The anim-code table is disassembled, not decompiled.** `sub_545CF0` (`GraphEntity` slot 6) is a
+  16-arm jump table at `0x545EB8`; every arm pushes a one-bit mask to `RealEntity` slot 4, and the
+  bit number is the `species/*.txt` ROW index. `12 -> 0x20` = `Shoot`, `13 -> 0x40` = `Shoot Recoil`,
+  `1 -> 0x8` = `Walk`, `2 -> 0x2` = `Stay`. Codes `6` and `9` name bits past the fifteen shipped rows
+  and `10`/`11` land on the `fldz` default; all four answer `None` rather than being guessed at.
+- **The deadline is an absolute time the ANIMATION returns.** Hex-Rays showed it as an argument
+  (`double a2`); `0x5BC45A` is `fstp dword ptr [esi+0x58]`, a value popped off the FPU stack, and
+  every exit is `ret 4`. This is the third float-shaped lie the decompiler has told this project.
+- **The blend for the two RECOIL rows is `0.01`, not `1.5`** (`sub_448B40`'s `cmp ebx, 0x40` /
+  `cmp ebx, 0x4000` arms load `[0x6822EC]` = `0a d7 23 3c`). `logic::idle::requested_blend_seconds`
+  had them on the `_ => 1.5` fallthrough, which would have turned each shot into a cross-fade longer
+  than the clip itself.
+- **The damage is applied when the BULLET lands, not when the trigger is pulled.** `sub_5BA800`
+  fills a record and pushes it on `mgr+96`; `sub_5BA6B0`, pumped from the activity's tick, calls the
+  damage only once the clock has passed `rec+76`. The outcome is fixed at the pull and only its
+  application is delayed.
+
+### Divergences this milestone knowingly carries
+
+- **Bullet flight time is zero.** `rec+76` comes from `EffectPlayer` slot 3, and WHICH effect player
+  and what speed is UNRESOLVED. Rather than invent a muzzle velocity, the port takes the original's
+  OWN other branch — `if (sub_4037C0() == 0) *((_DWORD *)rec + 19) = dword_70D960;`, the one it uses
+  with effects off — so a bullet lands on the frame after it is fired. `sub_5BA6B0`'s
+  `clock <= arrive_at` test still makes it a genuinely later frame, so the "resolve now, apply
+  later" shape is exercised rather than papered over.
+- **The animation length is measured off the FIRST clip of the cell; the renderer picks a random
+  one** (`GameScene::anim_seconds`). In the original the animation and the timer are one call, so
+  the deadline is the length of the clip that actually started. This is the same "any clip in the
+  pool is an equally valid sample" rule `PopulationPlacement::walk_speed` already runs on, and it
+  only shifts the frame a burst's next round leaves on.
+- **State `1`'s walk home is a no-op.** `sub_5475E0(entity, remembered cell)` walks a shooter that
+  was pushed off its firing cell back onto it; nothing in this port moves a body during a shot, so
+  it is always already home and state `1` lasts one frame — which is what the original does too when
+  the body never left. The remembered cell and the `0.2` tolerance (`0x5BC41A`, `0x3E4CCCCD`) are
+  reproduced, only the walk is missing.
+- **`sub_547630`'s aim test is answered with `AIM_EPSILON`.** The original asks `RealEntity` slot 23
+  (`sub_446EC0`), which compares `cos(threshold)` against the dot product of two normalized
+  headings; the field that threshold is read from is UNRESOLVED. The port answers with
+  `activity::is_turned_onto`, the 6-degree test (`0x7088D0`) the AI's own aim gate already uses.
+- **`sub_5AE2E0`'s mask bits are recorded, not acted on.** `activity::MASK_SHOOT_AI` (`0x17087`,
+  `sub_5B7360`) and `MASK_SHOOT_PLAYER` (`0x1F083`, `sub_567BC0`) are both carried verbatim; the two
+  bits they differ in (`0x8004`) are not in the recovered switch, so what they decorate is unknown.
+  The port builds no `Drv` chain and no shot notifier.
+- **The move-point price is charged once, at the factory**, and each per-bullet
+  `attack::resolve_pull` is handed the balance the pull was PRICED against (`ActiveShot::mp_at_pull`)
+  rather than the live one. Otherwise the resolver's own move-point gate would refuse the second
+  round of any burst that cost a body its whole budget. Where the original's `UpdateMPDrv` link
+  actually takes the points from a shot is not traced.
+- **Only ONE body can shoot at a time**, the same single-slot limitation
+  `GameScene::active_movement`/`active_rotation` already carry.

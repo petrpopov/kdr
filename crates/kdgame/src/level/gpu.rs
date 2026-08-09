@@ -527,6 +527,14 @@ pub struct PlacedCharacterInstance {
     /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
     /// contract as [`Self::walk_clip_pool`].
     pub turn_clip_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): this body's `(SimpleStand, class, Shoot)` cell -- the row `ShootActivity` plays
+    /// as the weapon comes up (anim code `12`). Same fallback-to-`Stay` contract as
+    /// [`Self::walk_clip_pool`].
+    pub shoot_clip_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): this body's `(SimpleStand, class, Shoot Recoil)` cell -- **the shot**, anim code
+    /// `13`, once per bullet. Nothing in the port asked for it before M13, which is exactly why a
+    /// firing body did not move on screen.
+    pub shoot_recoil_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
@@ -2945,6 +2953,8 @@ impl GpuLevel {
                     walk_pool: Arc::clone(&character.walk_clip_pool),
                     run_pool: Arc::clone(&character.run_clip_pool),
                     turn_pool: Arc::clone(&character.turn_clip_pool),
+                    shoot_pool: Arc::clone(&character.shoot_clip_pool),
+                    shoot_recoil_pool: Arc::clone(&character.shoot_recoil_clip_pool),
                     held_kind: character.held_kind,
                 })
                 .collect();
@@ -4820,6 +4830,8 @@ mod tests {
             walk_clip_pool: Arc::from(Vec::new()),
             run_clip_pool: Arc::from(Vec::new()),
             turn_clip_pool: Arc::from(Vec::new()),
+            shoot_clip_pool: Arc::from(Vec::new()),
+            shoot_recoil_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,

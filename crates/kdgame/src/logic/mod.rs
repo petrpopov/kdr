@@ -53,6 +53,7 @@ pub mod path;
 pub mod people;
 pub mod pick;
 pub mod rng;
+pub mod shoot_activity;
 pub mod shot;
 pub mod sound;
 pub mod spawn;

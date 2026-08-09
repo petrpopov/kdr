@@ -236,6 +236,17 @@ pub struct IdleInstanceSetup {
     /// an empty `Turn` cell (never observed on the shipped corpus, but not structurally impossible)
     /// is a real, exercised fallback path, not a defensive one.
     pub turn_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the body's `(SimpleStand, class, Shoot)` cell -- the row `ShootActivity` plays
+    /// as it brings the weapon up (anim code `12`,
+    /// `crate::logic::shoot_activity::anim_action`'s own disassembled table). May be empty; a body
+    /// whose cell is blank falls back to `Stay` like every other pool here.
+    pub shoot_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the `(SimpleStand, class, Shoot Recoil)` cell -- **the shot itself**, anim code
+    /// `13`, played once per bullet of the burst.
+    ///
+    /// This is the pool whose absence was the user-visible bug: nothing in the port ever asked for
+    /// it, so a body that fired stood perfectly still and the player could not tell who had shot.
+    pub shoot_recoil_pool: Arc<[Arc<Clip>]>,
     /// Index into the SAME `kinds` slice [`SkinInstanceSetup::kind`] indexes, naming the prop this
     /// body holds in its right hand (M4 phase B, module doc's "Held item" section). `None` for
     /// empty hands, for an unresolvable item, and for every `tech.txt` body.
@@ -269,6 +280,10 @@ pub struct StancePools {
     pub walk: Arc<[Arc<Clip>]>,
     pub run: Arc<[Arc<Clip>]>,
     pub turn: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the `Shoot` row -- see [`IdleInstanceSetup::shoot_pool`].
+    pub shoot: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the `Shoot Recoil` row -- see [`IdleInstanceSetup::shoot_recoil_pool`].
+    pub shoot_recoil: Arc<[Arc<Clip>]>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -344,6 +359,10 @@ struct Instance {
     /// The body's `Action::Turn` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::turn_pool`]'s
     /// own doc).
     turn_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the body's `Action::Shoot` pool -- may be empty.
+    shoot_pool: Arc<[Arc<Clip>]>,
+    /// M13 (P1-16): the body's `Action::ShootRecoil` pool -- may be empty.
+    shoot_recoil_pool: Arc<[Arc<Clip>]>,
     rng: Lehmer,
     /// Which action's pool [`Self::current_clip`] indexes into -- always `Action::Stay` for a body
     /// built through plain [`SkinPass::create`] (module doc: those never see a non-empty
@@ -437,6 +456,8 @@ impl SkinPass {
                 walk_pool: Arc::clone(&empty_lazy_pool),
                 run_pool: Arc::clone(&empty_lazy_pool),
                 turn_pool: Arc::clone(&empty_lazy_pool),
+                shoot_pool: Arc::clone(&empty_lazy_pool),
+                shoot_recoil_pool: Arc::clone(&empty_lazy_pool),
                 held_kind: None,
             })
             .collect();
@@ -1032,6 +1053,8 @@ impl Instance {
             Action::Walk if !self.walk_pool.is_empty() => &self.walk_pool,
             Action::Run if !self.run_pool.is_empty() => &self.run_pool,
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
+            Action::Shoot if !self.shoot_pool.is_empty() => &self.shoot_pool,
+            Action::ShootRecoil if !self.shoot_recoil_pool.is_empty() => &self.shoot_recoil_pool,
             _ => &self.stay_pool,
         }
     }
@@ -1048,6 +1071,8 @@ impl Instance {
             Action::Walk => self.walk_pool.is_empty(),
             Action::Run => self.run_pool.is_empty(),
             Action::Turn => self.turn_pool.is_empty(),
+            Action::Shoot => self.shoot_pool.is_empty(),
+            Action::ShootRecoil => self.shoot_recoil_pool.is_empty(),
             _ => false,
         };
         if empty {
@@ -1146,12 +1171,16 @@ impl Instance {
             walk,
             run,
             turn,
+            shoot,
+            shoot_recoil,
         } = pools;
         self.stay_pool = stay;
         self.lazy_pool = lazy;
         self.walk_pool = walk;
         self.run_pool = run;
         self.turn_pool = turn;
+        self.shoot_pool = shoot;
+        self.shoot_recoil_pool = shoot_recoil;
 
         self.current_action = self.resolved_next_action(self.current_action);
         let next_pool = Arc::clone(self.pool_for(self.current_action));
@@ -1181,6 +1210,8 @@ impl Instance {
             walk_pool,
             run_pool,
             turn_pool,
+            shoot_pool,
+            shoot_recoil_pool,
             held_kind: _,
         } = setup;
         let mut rng = Lehmer::new(base.rng_seed);
@@ -1212,6 +1243,8 @@ impl Instance {
             walk_pool,
             run_pool,
             turn_pool,
+            shoot_pool,
+            shoot_recoil_pool,
             rng,
             current_action: Action::Stay,
             current_clip,
@@ -1670,6 +1703,8 @@ mod tests {
             walk_pool: Arc::from(Vec::new()),
             run_pool: Arc::from(Vec::new()),
             turn_pool: Arc::from(Vec::new()),
+            shoot_pool: Arc::from(Vec::new()),
+            shoot_recoil_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -1737,6 +1772,8 @@ mod tests {
             walk_pool: Arc::from(walk_pool),
             run_pool: Arc::from(run_pool),
             turn_pool: Arc::from(turn_pool),
+            shoot_pool: Arc::from(Vec::new()),
+            shoot_recoil_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -2384,6 +2421,71 @@ mod tests {
         );
     }
 
+    /// M13 (P1-16): the LAST link of the chain the user's symptom hangs on -- `Action::Shoot` and
+    /// `Action::ShootRecoil` must actually play their OWN pools, not silently fall back to `Stay`.
+    ///
+    /// `crate::level::scene::GameScene::advance_active_shot` pushes these two actions (anim codes
+    /// `12` and `13` of the disassembled `sub_545CF0` table); everything upstream of this test only
+    /// proves they were ASKED for. This is the one that proves a different pose comes out.
+    ///
+    /// The pools are swapped in through `sub_449800`'s own seam ([`SkinPass::set_character_stance_pools`])
+    /// rather than through a wider constructor, so no existing fixture changes shape.
+    #[test]
+    fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
+        let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+            stay_pool.clone(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            [0.0, 0.0, 0.0],
+            0.0,
+            1,
+        ) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_stance_pools(
+            0,
+            StancePools {
+                stay: Arc::from(stay_pool),
+                lazy: Arc::from(Vec::new()),
+                walk: Arc::from(Vec::new()),
+                run: Arc::from(Vec::new()),
+                turn: Arc::from(Vec::new()),
+                shoot: Arc::from(vec![Arc::new(constant_position_clip(300.0))]),
+                shoot_recoil: Arc::from(vec![Arc::new(constant_position_clip(700.0))]),
+            },
+            0.0,
+        );
+        // Anim code 12: the weapon comes up.
+        pass.set_character_action(0, Action::Shoot, 0.0);
+        pass.update(&queue, 0.6);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 301.0).abs() < 1e-2,
+            "Action::Shoot must play the Shoot pool (bone x=300, +1 bind offset), not Stay's 1: \
+             got {vertex:?}"
+        );
+        // Anim code 13: the shot. A DIFFERENT pool again, and it is retriggerable
+        // (`idle::RETRIGGERABLE_MASK`), which is what lets every bullet of a burst replay it.
+        pass.set_character_action(0, Action::ShootRecoil, 0.6);
+        pass.update(&queue, 1.2);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!(
+            (vertex.x - 701.0).abs() < 1e-2,
+            "Action::ShootRecoil must play the Shoot Recoil pool (bone x=700, +1 bind offset): \
+             got {vertex:?}"
+        );
+    }
+
     /// The move from `Action::Walk` back to `Action::Stay` (a real walker's own "arrived" moment,
     /// `crate::level::scene::GameScene::take_stopped_movement_action`) must also actually restart
     /// the Stay clip -- `Action::Stay` is in `idle::RETRIGGERABLE_MASK`, so this is the OTHER half
@@ -2573,6 +2675,8 @@ mod tests {
             walk_pool: Arc::from(Vec::new()),
             run_pool: Arc::from(Vec::new()),
             turn_pool: Arc::from(Vec::new()),
+            shoot_pool: Arc::from(Vec::new()),
+            shoot_recoil_pool: Arc::from(Vec::new()),
             held_kind: Some(1),
         }];
         let pass = SkinPass::create_with_idle_pools(
