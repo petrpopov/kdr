@@ -405,6 +405,19 @@ impl<T> Inventory<T> {
             .filter_map(|slot| self.slots[slot].as_ref().map(|item| (slot, item)))
     }
 
+    /// Walk EVERY occupied slot in index order, ignoring group boundaries -- `sub_520630` with
+    /// `a3 == 8`, the arm that starts at slot `1` and runs to `(this[16] - this[15]) >> 2` instead
+    /// of at a group's own bounds. That is the arm `sub_566F50` uses to hunt for a door key.
+    ///
+    /// Its type mask (`a4`) is NOT applied here: this port has no per-item category word, and its
+    /// one caller wants the `key(...)` items, which it recognises by variant.
+    pub fn iter_items(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, item)| item.as_ref().map(|item| (slot, item)))
+    }
+
     /// Empty a group, in the same order [`Inventory::iter_group`] walks it.
     pub fn drain_group(&mut self, group: Group) -> Vec<T> {
         let slots: Vec<usize> = group

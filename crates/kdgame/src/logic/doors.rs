@@ -47,11 +47,13 @@
 //! What is deliberately NOT here, because recon did not resolve it (see
 //! [`crate::logic::doors::LIMITS`] for the list the port has to answer for):
 //!
-//! * `usekey`/`usewisdom` — the strings are parsed by `DynObjectOldData::ReadVars` and nothing
-//!   was found that reads them back. The best remaining candidate is `sub_566F50` (1515 bytes),
-//!   the one gate between the click and `Toggle` (`sub_567E20`: gate returns 0 → the target name
-//!   is erased and the use does nothing), and it is UNRESOLVED. This port therefore skips the gate
-//!   entirely and opens everything it can reach — recorded in `oracle/KNOWN_DIVERGENCES.md`;
+//! * ~~`usekey`/`usewisdom`~~ — **no longer unresolved (B0.2).** `sub_566F50` was read end to end
+//!   and IS the consumer of both; it is reproduced by [`use_permission`], and the reader rule that
+//!   makes it bite is [`crate::logic::objects::KEY_ONLY_WISDOM`]. What is still missing is the
+//!   original's per-use SIDE EFFECTS, which need subsystems this port does not have: the
+//!   `gf_key_used`/`open_success`/`gf_need_key`/`gf_no_wisdom`/`open_fail` lines go to the log
+//!   instead of to a HUD (there is no HUD until M8), and sound events `0x30`/`0x31` plus the key
+//!   item's own use sound are not played;
 //! * the guard on the OPEN path of `sub_437170` (`sub_43A950(cell) == 0 && cell.room != neighbour
 //!   .room` skips the write). The port's parsed `.grid` carries no room id at all, so the guard
 //!   has nothing to test. The SHUT path has no such guard and is exact.
@@ -66,7 +68,7 @@
 
 use super::grid::{Grid, EDGES};
 use super::hex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Edge cost that `sub_437170` writes for an OPEN edge.
 pub const OPEN_COST: i32 = 0;
@@ -78,8 +80,10 @@ pub const SHUT_COST: i32 = 100;
 /// The unresolved parts of the door mechanism, spelled out so a reader of this module does not
 /// have to infer them from what is missing. Referenced by the module doc.
 pub const LIMITS: &[&str] = &[
-    "usekey / usewisdom: parsed, never read back; the one gate that could read them (sub_566F50) \
-     is unresolved, so this port skips it and opens everything",
+    "the gate's messages and sounds: use_permission decides exactly as sub_566F50 does, but its \
+     five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
+    "when the 'already used' set is written: the original's writer is sub_56FE80 and its caller is \
+     unknown, so Doors::mark_used fires on a successful gate pass -- see its own doc",
     "how long a door takes to open: Entity::Toggle returns the animation deadline (max blend over \
      the joints, sub_426B50) and UseActivity waits for it; this port has no use activity to wait",
     "Entity::SetOpen (slot 4) is deliberately absent -- its only caller is the save/load loop \
@@ -255,6 +259,9 @@ pub struct Door {
 pub struct Doors {
     cells: DoorCells,
     doors: BTreeMap<String, Door>,
+    /// B0.2 ≙ the global `std::set<string>` behind `sub_57A760` (`dword_710EE8`) — the names of
+    /// the objects that have already been opened once. See [`Doors::was_used`].
+    used: BTreeSet<String>,
 }
 
 impl Doors {
@@ -274,7 +281,11 @@ impl Doors {
                 )
             })
             .collect();
-        Doors { cells, doors }
+        Doors {
+            cells,
+            doors,
+            used: BTreeSet::new(),
+        }
     }
 
     /// Shuts every door's own cells right after the level is built — the tail of the entity
@@ -417,6 +428,29 @@ impl Doors {
             && use_label.is_some_and(|label| !label.trim().is_empty())
     }
 
+    /// B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?
+    ///
+    /// The original keeps a process-global `std::set<string>` (`dword_710EE8`, built lazily by
+    /// `sub_57A5D0`) and `sub_566F50` answers "yes, you may" the moment the name is in it, before
+    /// it looks at any key or at any stat. That is what lets a door you unlocked be shut and
+    /// re-opened after its key has been destroyed.
+    #[must_use]
+    pub fn was_used(&self, name: &str) -> bool {
+        self.used.contains(&name.to_ascii_lowercase())
+    }
+
+    /// B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.
+    ///
+    /// ⚠️ **When the original inserts is UNRESOLVED.** The writer is `sub_56FE80`, a sibling slot
+    /// of `sub_567E20` on the same class (same `+92` target name, same `+120` actor), and nothing
+    /// in the corpus says which frame calls it. This port marks on a successful gate pass, because
+    /// that is the only reading under which the mechanism is self-consistent: the key is destroyed
+    /// on use (`sub_566F50`'s tail), so without the memo the second `U` on the same door — the one
+    /// that shuts it — would answer `NeedKey` for a door the body just unlocked.
+    pub fn mark_used(&mut self, name: &str) {
+        self.used.insert(name.to_ascii_lowercase());
+    }
+
     /// Which registered object governs the hex at `(x, y)`, if any — the port's stand-in for
     /// `sub_42D340`'s "find the entity this click landed on".
     ///
@@ -429,6 +463,141 @@ impl Doors {
         self.cells
             .names()
             .find(|name| self.cells.cells(name).contains(&(x, y)))
+    }
+}
+
+/// What [`use_permission`] answered, in the original's own order of decision.
+///
+/// The four failing variants differ only by which `str_res` line `sub_566F50` prints, but they are
+/// kept apart rather than collapsed to a bool because the messages are the only thing a player
+/// ever sees of this gate, and because a test that asserts "refused" without asserting WHY would
+/// pass on the wrong branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseVerdict {
+    /// The name is already in the used set — `sub_566F50` returns `1` before reading anything.
+    AlreadyUsed,
+    /// A `key(...)` matching `usekey` was found in this inventory slot. **The caller must destroy
+    /// it**: `0x567220  mov eax,[ebx]; push 1; call [eax]` is the item's own deleting destructor,
+    /// run right after `sub_51F650` unlinks it from the body. Messages `gf_key_used` and
+    /// `open_success`, sound event `0x31`, plus the item's own use sound
+    /// (`SndPlayer` slot 5 with the prototype's `+100`).
+    KeyUsed { slot: usize },
+    /// `wisdom > usewisdom` with a non-zero threshold: picked open. Sound `0x31`, message
+    /// `open_success`.
+    Hacked,
+    /// `usewisdom == 0`: opens with no sound and no message at all (`0x56725E  test esi,esi; je`
+    /// jumps straight past both). This is the ordinary unlocked door.
+    Unlocked,
+    /// `usekey` is set and the body carries no such key. Messages `gf_need_key`, then `open_fail`.
+    NeedKey,
+    /// No key is required and `wisdom <= usewisdom`. Messages `gf_no_wisdom`, then `open_fail`.
+    NoWisdom,
+    /// The object has no record at all (`sub_5232B0` returns `-1`, `0x567242  js`). Only
+    /// `open_fail`.
+    Refused,
+}
+
+impl UseVerdict {
+    /// Whether the gate let the use through — `sub_566F50`'s own return value.
+    #[must_use]
+    pub fn opens(self) -> bool {
+        matches!(
+            self,
+            UseVerdict::AlreadyUsed
+                | UseVerdict::KeyUsed { .. }
+                | UseVerdict::Hacked
+                | UseVerdict::Unlocked
+        )
+    }
+}
+
+/// B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**
+///
+/// The one gate between the click and [`Doors::toggle`]. Its answer does not merely allow or
+/// forbid — it changes the activity mask the caller builds. `sub_567E20`, its only caller,
+/// disassembled at `0x567E20`..`0x567EB2`:
+///
+/// ```text
+/// mov ebx, 0x28083                 ; the default mask
+/// ...
+/// call 0x566f50
+/// test al, al
+/// jne  keep                        ; gate passed -> mask stays 0x28083
+/// mov  ecx, edi                    ; else: CLEAR the target name
+/// mov  ebx, 0x8083
+/// call [0x681ad0]                  ; std::string::clear
+/// keep:
+/// push ebx / push edi / push [esi+0x78] / call 0x5ae860
+/// ```
+///
+/// The two masks differ in exactly one bit, `0x20000`, and `sub_5AE860` turns that bit into flag
+/// `2` of the `UseActivity` it starts — the flag whose branch reaches `Entity::Toggle`. Every
+/// other bit, including the whole walk-and-turn preamble, is identical. **So a refused use still
+/// walks the body to the object; it just does not open it.** This port has no `UseActivity` and no
+/// walk-to-object (both recorded in `oracle/KNOWN_DIVERGENCES.md`), so here the difference is
+/// simply whether [`Doors::toggle`] runs.
+///
+/// # Order of decision, and the one trap in it
+///
+/// 1. `already_used` → [`UseVerdict::AlreadyUsed`], before anything is read;
+/// 2. `use_key` non-empty → scan the body's keys for that exact name
+///    (`sub_520630(person, it, 8, 128)`: the iterator is filtered by item CATEGORY MASK `128`, the
+///    keys, and the comparison is against the item prototype's own name at `+8`);
+/// 3. **whether or not step 2 found a key**, fall through to the wisdom arm. Disassembled at
+///    `0x567235`:
+///    ```text
+///    call 0x5232b0          ; usewisdom, or -1 when the object has no record
+///    test esi, esi
+///    js   fail              ; < 0 -> refused
+///    call 0x516680 / 0x516c50
+///    cmp  eax, esi
+///    jle  fail              ; wisdom must be STRICTLY greater
+///    test esi, esi
+///    je   success_quiet     ; threshold 0 -> open, no sound, no message
+///    ```
+/// 4. failure names the key first: `gf_need_key` when `use_key` is set, else `gf_no_wisdom` when
+///    the threshold is `>= 0`, and `open_fail` in every case.
+///
+/// The trap is step 3. A locked door whose key you do NOT carry is still offered to the wisdom
+/// check, so a threshold of `0` would open every lock in the game for anybody — which is exactly
+/// why the reader forces `150` onto a keyed object that authored none
+/// ([`crate::logic::objects::KEY_ONLY_WISDOM`]). The two halves only make sense together.
+///
+/// `use_wisdom` here is `-1` for "this port found no `.mllev` record for the name", matching what
+/// `sub_5232B0` returns in that case.
+///
+/// `keys_carried` yields `(slot, key name)` for the body's `key(...)` items and nothing else — the
+/// caller does the category filtering the original's iterator mask does.
+#[must_use]
+pub fn use_permission<'a>(
+    already_used: bool,
+    use_key: Option<&str>,
+    use_wisdom: i32,
+    keys_carried: impl Iterator<Item = (usize, &'a str)>,
+    wisdom: i32,
+) -> UseVerdict {
+    if already_used {
+        return UseVerdict::AlreadyUsed;
+    }
+    let wanted = use_key.map(str::trim).filter(|key| !key.is_empty());
+    if let Some(wanted) = wanted {
+        if let Some((slot, _)) = keys_carried.into_iter().find(|(_, name)| *name == wanted) {
+            return UseVerdict::KeyUsed { slot };
+        }
+    }
+    if use_wisdom >= 0 && wisdom > use_wisdom {
+        return if use_wisdom == 0 {
+            UseVerdict::Unlocked
+        } else {
+            UseVerdict::Hacked
+        };
+    }
+    if wanted.is_some() {
+        UseVerdict::NeedKey
+    } else if use_wisdom >= 0 {
+        UseVerdict::NoWisdom
+    } else {
+        UseVerdict::Refused
     }
 }
 
@@ -818,5 +987,76 @@ mod tests {
         // ...and a blast still takes it back down.
         assert!(doors.force_open("door4", &mut grid));
         assert_eq!(blocked(&grid, &cells), 0, "a forced door blocks nothing");
+    }
+
+    /// B0.2 `sub_566F50`, arm by arm. Slot numbers are this port's own; the original's inventory
+    /// iterator walks the same list in index order.
+    #[test]
+    fn the_use_gate_answers_each_of_the_originals_six_arms() {
+        let none: [(usize, &str); 0] = [];
+        let keyring = [(3usize, "picklock"), (5, "old_key")];
+
+        // 1. The used set short-circuits everything, key or no key.
+        assert_eq!(
+            use_permission(true, Some("old_key"), 150, none.into_iter(), 0),
+            UseVerdict::AlreadyUsed
+        );
+        // 2. A matching key wins and names the slot the caller must empty.
+        assert_eq!(
+            use_permission(false, Some("old_key"), 150, keyring.into_iter(), 20),
+            UseVerdict::KeyUsed { slot: 5 }
+        );
+        // 3. Threshold 0 -- the ordinary unlocked object: opens, and quietly (`test esi,esi; je`).
+        assert_eq!(
+            use_permission(false, None, 0, none.into_iter(), 20),
+            UseVerdict::Unlocked
+        );
+        // 4. Picked open. STRICTLY greater: `cmp eax,esi; jle fail` at `0x567256`.
+        assert_eq!(
+            use_permission(false, None, 20, none.into_iter(), 21),
+            UseVerdict::Hacked
+        );
+        assert_eq!(
+            use_permission(false, None, 20, none.into_iter(), 20),
+            UseVerdict::NoWisdom,
+            "equal wisdom must NOT open it -- jle, not jl"
+        );
+        // 5. Wrong key: the wisdom arm still runs, and `gf_need_key` is what a failure prints when
+        //    a key was named -- even though the reason it failed was the threshold.
+        assert_eq!(
+            use_permission(false, Some("science_key"), 150, keyring.into_iter(), 90),
+            UseVerdict::NeedKey
+        );
+        // 6. No record at all -- `sub_5232B0` returns -1 and the `js` at `0x567242` takes it.
+        assert_eq!(
+            use_permission(false, None, -1, none.into_iter(), 90),
+            UseVerdict::Refused
+        );
+        assert!(!UseVerdict::Refused.opens());
+        assert!(UseVerdict::AlreadyUsed.opens());
+    }
+
+    /// The half of B0.2 that makes the other half bite: without the `150` rule
+    /// (`crate::logic::objects::KEY_ONLY_WISDOM`) a keyed object would carry threshold `0`, and
+    /// arm 3 above would open every lock in the game for anybody who walked up to it.
+    #[test]
+    fn a_keyed_object_with_no_authored_threshold_cannot_be_picked() {
+        let none: [(usize, &str); 0] = [];
+        assert_eq!(
+            use_permission(false, Some("old_key"), 0, none.into_iter(), 1),
+            UseVerdict::Unlocked,
+            "this is what the port did before the reader rule -- the bug being fixed"
+        );
+        assert_eq!(
+            use_permission(
+                false,
+                Some("old_key"),
+                crate::logic::objects::KEY_ONLY_WISDOM,
+                none.into_iter(),
+                100
+            ),
+            UseVerdict::NeedKey,
+            "150 is out of reach of any people.txt wisdom"
+        );
     }
 }

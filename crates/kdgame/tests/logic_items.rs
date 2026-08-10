@@ -404,3 +404,58 @@ fn every_weapon_has_ammunition_of_its_caliber() {
         "weapons with no ammunition: {orphans:?}"
     );
 }
+
+/// ⭐ B0.2 on the shipped corpus: the `usewisdom = 150` rule at the tail of both `ReadVars` twins
+/// (`0x42BDC7`..`0x42BDD0`) is what makes a key-locked object key-locked.
+///
+/// Without it every one of these would carry threshold `0`, and `sub_566F50`'s wisdom arm — which
+/// runs even when the key is MISSING — would open all of them for anybody. This asserts the split
+/// the shipped maps actually authored: some locks are meant to be pickable by a skilled character
+/// (`50`..`100`), the rest are key-only.
+#[test]
+fn a_shipped_lock_is_either_pickable_at_an_authored_skill_or_key_only() {
+    use kdgame::logic::objects::{LevelObject, LevelObjects, KEY_ONLY_WISDOM};
+
+    let Some(assets) = assets() else { return };
+    let keyed = |object: &LevelObject| {
+        object
+            .use_key
+            .as_deref()
+            .is_some_and(|key| !key.trim().is_empty())
+    };
+
+    let (mut key_only, mut pickable, mut zero) = (0usize, Vec::new(), Vec::new());
+    for (level, document) in documents(&assets) {
+        for object in LevelObjects::from_document(&document).iter() {
+            if !keyed(object) {
+                continue;
+            }
+            if object.use_wisdom == 0 {
+                zero.push(format!("{level}: {}", object.name));
+            } else if object.use_wisdom >= KEY_ONLY_WISDOM {
+                key_only += 1;
+            } else {
+                pickable.push(object.use_wisdom);
+            }
+        }
+    }
+
+    assert!(
+        zero.is_empty(),
+        "a keyed object at threshold 0 opens for everyone -- the reader rule is not firing: {zero:?}"
+    );
+    assert_eq!(key_only, KEY_ONLY, "keyed placements at 150 or above");
+    assert_eq!(pickable.len(), PICKABLE, "keyed placements below 150");
+    pickable.sort_unstable();
+    pickable.dedup();
+    assert_eq!(
+        pickable, PICKABLE_THRESHOLDS,
+        "the thresholds the maps authored beside a key"
+    );
+    // And the forced value really is the one the disassembler shows, not a rounder-looking guess.
+    assert_eq!(KEY_ONLY_WISDOM, 150);
+}
+
+const KEY_ONLY: usize = 31;
+const PICKABLE: usize = 15;
+const PICKABLE_THRESHOLDS: [i32; 6] = [50, 60, 62, 80, 90, 100];

@@ -816,6 +816,16 @@ pub struct PopulationPlacement {
     /// [`crate::logic::spawn_runtime::PlacedCharacter::record`] -- the 1-based spawn-table record
     /// number this body came from (several bodies from a `quantity > 1` entry share one).
     pub record: usize,
+    /// B0.2: `people.txt`'s `wisdom` column, snapshotted at load the way [`Self::walk_speed`] and
+    /// [`Self::tech_weapon`] are, because the tables are dropped once the population is built.
+    ///
+    /// This is what `sub_566F50` compares `usewisdom` against, through
+    /// `sub_516C50(sub_516680(person))` = `*(params + 32) + *(params + 72)`. **Only the first term
+    /// is here**: the second is the implant/equipment BONUS side of the same stat pair (the
+    /// strength accessor `sub_516760` has the identical `base + base + 40` shape), and this port
+    /// applies no stat bonuses to `wisdom` anywhere, so adding a term that is always zero would
+    /// only look like it had been reproduced. `0` for a vehicle, which has no `people.txt` row.
+    pub wisdom: i32,
     /// M5.5a: this body's movement-point facts (`logic::movepoints::character_movement`), computed
     /// ONCE at load time from its `people.txt` stats and carried items -- `None` for
     /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
@@ -6250,11 +6260,14 @@ impl GameScene {
     ///   the entity and then looks its cells up by name; this port picks a hex and then asks
     ///   [`crate::logic::doors::Doors::object_on_cell`] which name is registered on it. Same
     ///   registry, opposite direction — the port has no per-object pick geometry.
-    /// * **`sub_566F50` is skipped.** That 1515-byte gate sits between the click and the toggle
-    ///   (`sub_567E20`: gate returns 0 → the target name is erased and nothing happens) and is the
-    ///   best remaining candidate for the consumer of `usekey`/`usewisdom`, which four recon passes
-    ///   have failed to find. It is UNRESOLVED, so this port opens every registered usable object
-    ///   it can reach rather than inventing a lock. Recorded, not guessed.
+    /// * ~~`sub_566F50` is skipped~~ — **no longer true (B0.2).** That 1515-byte gate was read end
+    ///   to end and IS the consumer of `usekey`/`usewisdom`; it runs here, as
+    ///   [`crate::logic::doors::use_permission`], and a refusal returns `false` without toggling
+    ///   anything. What is still missing of it is only what needs subsystems this port has not
+    ///   built: the original walks the body to the object first (the refused mask `0x8083` keeps
+    ///   the whole walk-and-turn preamble and drops only the toggle bit), prints five `str_res`
+    ///   lines through a HUD that does not exist before M8, and plays sound events `0x30`/`0x31`
+    ///   plus the key item's own use sound. Those go to the log instead.
     ///
     /// Returns `false` when nothing happened: no grid, the cursor is not over a hex, no
     /// passage-blocking object is registered on that hex, or that object carries no `use` property
@@ -6281,11 +6294,21 @@ impl GameScene {
             sound,
             grid_overlay_dirty,
             level_name,
+            population_placements,
+            selected,
             ..
         } = self
         else {
             return false;
         };
+        // B0.2: `sub_566F50` reads the ACTOR (`[this+120]`, the body `ObjectUseManager` was armed
+        // with), not the level. No body selected, no actor -- the original's `sub_567E20` bails on
+        // exactly the same test (`mov eax,[esi+0x78]; test eax,eax; je`).
+        let Some(actor) = selected.and_then(|index| population_placements.get(index)) else {
+            eprintln!("kdr level {level_name}: nobody is selected to use anything");
+            return false;
+        };
+        let actor_wisdom = actor.wisdom;
         let grid = sealed.door_edges_mut();
         let Some((x, y)) = grid.coords(hex) else {
             return false;
@@ -6309,6 +6332,69 @@ impl GameScene {
             );
             return false;
         }
+        // ⭐ B0.2: the gate that four recon passes could not place -- `sub_566F50`, the only thing
+        // between the click and `Entity::Toggle`. Its inputs are the `.mllev` record's `usekey`
+        // (`+36` of `sub_4315D0`'s view) and `usewisdom` (`+60`), and the actor's keys and wisdom.
+        //
+        // Same "any placement of this name" rule the `use` caption above uses, and for the same
+        // reason: the original's record registry is keyed by name.
+        let use_key = level_objects
+            .by_name(&name)
+            .find_map(|object| object.use_key.as_deref())
+            .map(str::to_owned);
+        // `-1` is `sub_5232B0`'s "no record for this name at all", the `js` arm of the gate.
+        // FIRST, not max: `sub_4315D0` -> `sub_42D340` is a `lower_bound` on a name-keyed
+        // container, so the original reads the first record filed under the name. On shipped data
+        // the duplicates agree (`cybercenter`'s `door_1` twice, both `150`), so this is a
+        // tie-break rule rather than a behaviour change -- but it is the original's tie-break.
+        let use_wisdom = level_objects
+            .by_name(&name)
+            .map(|object| object.use_wisdom)
+            .next()
+            .unwrap_or(-1);
+        let verdict = doors::use_permission(
+            doors.was_used(&name),
+            use_key.as_deref(),
+            use_wisdom,
+            actor
+                .inventory
+                .iter_items()
+                .filter_map(|(slot, item)| match item {
+                    carried::Carried::Key(key) => Some((slot, key.as_str())),
+                    _ => None,
+                }),
+            actor_wisdom,
+        );
+        if !verdict.opens() {
+            // The original prints `gf_need_key` / `gf_no_wisdom` and then `open_fail` through
+            // `sub_56E350`. This port has no HUD until M8, so the same three lines go to the log.
+            eprintln!(
+                "kdr level {level_name}: {name:?} stays shut -- {} (usekey={:?} usewisdom={} \
+                 wisdom={actor_wisdom}, sub_566F50)",
+                match verdict {
+                    doors::UseVerdict::NeedKey => "gf_need_key / open_fail",
+                    doors::UseVerdict::NoWisdom => "gf_no_wisdom / open_fail",
+                    _ => "open_fail",
+                },
+                use_key.as_deref().unwrap_or(""),
+                use_wisdom,
+            );
+            return false;
+        }
+        // `0x567213 call 0x51F650` unlinks the key from the body and `0x567226 call [eax]` runs its
+        // deleting destructor: **the key is spent**, lockpick included (25 of the corpus's 46 locks
+        // want `picklock`). Nothing puts it back.
+        if let doors::UseVerdict::KeyUsed { slot } = verdict {
+            if let Some(actor) = selected.and_then(|index| population_placements.get_mut(index)) {
+                actor.inventory.take(slot);
+            }
+            eprintln!(
+                "kdr level {level_name}: {name:?} unlocked with {:?}, key spent \
+                 (gf_key_used / open_success)",
+                use_key.as_deref().unwrap_or("")
+            );
+        }
+        doors.mark_used(&name);
         let was_open = doors.get(&name).is_some_and(|door| door.open);
         let Some(open) = doors.toggle(&name, grid) else {
             return false;
@@ -8911,6 +8997,12 @@ fn load_population(
                 facing_degrees: body.facing_degrees,
                 sys_name: body.person.clone(),
                 record: body.record,
+                // B0.2: read here, from the tables this function still has open -- the use gate
+                // needs it long after they are dropped. See `PopulationPlacement::wisdom`.
+                wisdom: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0, |person| person.wisdom),
                 // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
                 // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
                 current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
@@ -11816,6 +11908,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         real_level("h_house")
     }
 
+    /// B0.2 helper: select the first body whose `people.txt` `wisdom` is above zero, and answer
+    /// what it is. Three shipped rows really do carry `wisdom 0` and, by `sub_566F50`'s
+    /// `cmp eax, esi; jle` (strictly greater), such a body cannot open even a threshold-`0` door —
+    /// so a use test must not draw one by accident.
+    fn select_a_body_with_wisdom(scene: &mut GameScene) -> i32 {
+        let Some((index, wisdom)) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .map(|(index, placement)| (index, placement.wisdom))
+            .find(|(_, wisdom)| *wisdom > 0)
+        else {
+            return 0;
+        };
+        scene.selected = Some(index);
+        wisdom
+    }
+
     /// **This file must apply NO facing conversion of its own.** A carried squad member has no
     /// spawn row, so `logic::squad::land` gives it the "no direction in the data" sentinel --
     /// `logic::facing`'s stored `0.0`, a body looking along `-Y`. If this file ever converts a
@@ -13500,9 +13610,36 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        // B0.2: `sub_566F50` reads the ACTOR's keys and wisdom, so a use command now needs a body
+        // behind it -- the original bails on the same test (`sub_567E20`: `mov eax,[esi+0x78];
+        // test eax,eax; je`). Any body will do; `-possess-any` is how this port picks one.
+        scene.set_possess_any(true);
+        let actor = select_a_body_with_wisdom(&mut scene);
+        assert!(
+            actor > 0,
+            "the chosen body must be able to open an unlocked door"
+        );
+
         let door = "door05";
         let cells = scene.doors.cells().cells(door).to_vec();
         assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        // `door05` names no `usekey` and no `usewisdom`, so its threshold is `0` and the gate's
+        // quiet arm (`0x56725E test esi,esi; je`) opens it for anyone with any wisdom at all.
+        assert_eq!(
+            scene
+                .level_objects
+                .by_name(door)
+                .find_map(|object| object.use_key.clone()),
+            None
+        );
+        assert_eq!(
+            scene
+                .level_objects
+                .by_name(door)
+                .map(|object| object.use_wisdom)
+                .next(),
+            Some(0)
+        );
         // ...and it carries the `use` property that makes it clickable at all (`sub_436BC0`'s
         // `+32 & 4`) -- the shipped value is `uo_wooddoor`, «Деревянная дверь».
         let label = scene
@@ -13577,6 +13714,93 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             !scene.debug_use_at_cursor(),
             "{scenery:?} blocks its hexes but has no `use` -- it is scenery, not a door"
         );
+    }
+
+    /// ⭐ B0.2 end to end on shipped data: `h_house`'s `door2` is `usekey=picklock usewisdom=60`,
+    /// and `sub_566F50` decides what happens to it.
+    ///
+    /// Three states of the same door, in the order the original checks them
+    /// ([`crate::logic::doors::use_permission`]):
+    ///
+    /// 1. no key, wisdom at or under the threshold → refused, and the routing table does not move;
+    /// 2. a `key(picklock)` in the pack → opens, **and the key is gone** (`0x567213` unlinks it,
+    ///    `0x567226` destroys it);
+    /// 3. shut it again → still opens, on the "already used" memo alone, with no key left to spend.
+    ///
+    /// Step 3 is the one that proves the memo has to exist: without it a body could open a door and
+    /// then be unable to close the door it just opened.
+    #[test]
+    fn a_locked_shipped_door_wants_its_key_and_spends_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.set_possess_any(true);
+        let door = "door2";
+        let cells = scene.doors.cells().cells(door).to_vec();
+        assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        assert_eq!(
+            scene
+                .level_objects
+                .by_name(door)
+                .find_map(|object| object.use_key.clone())
+                .as_deref(),
+            Some("picklock")
+        );
+        assert_eq!(
+            scene
+                .level_objects
+                .by_name(door)
+                .map(|object| object.use_wisdom)
+                .next(),
+            Some(60)
+        );
+
+        // A body the threshold really does exclude -- picked by its own stat, not by name, so the
+        // test cannot start passing because some other body was chosen.
+        let actor = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.wisdom > 0 && placement.wisdom <= 60)
+            .expect("h_house places a body of ordinary wisdom");
+        scene.selected = Some(actor);
+        let hex = scene
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+            .expect("the door hex exists");
+        scene.debug_set_cursor_hex(Some(hex));
+
+        assert!(
+            !scene.debug_use_at_cursor(),
+            "no key and wisdom <= 60: gf_need_key, and the door stays shut"
+        );
+        assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+
+        // Hand it a lockpick -- the item 25 of the corpus's 46 locks ask for.
+        let slot = scene.population_placements[actor]
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Key("picklock".to_owned()),
+            )
+            .expect("the backpack has room");
+        assert!(scene.debug_use_at_cursor(), "the key opens it");
+        assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
+        assert!(
+            scene.population_placements[actor]
+                .inventory
+                .slot(slot)
+                .is_none(),
+            "the key is spent -- sub_566F50 destroys it on use"
+        );
+
+        // And the memo carries the body past a lock it can no longer pick.
+        assert!(scene.doors.was_used(door));
+        assert!(
+            scene.debug_use_at_cursor(),
+            "an already-used object needs no key the second time"
+        );
+        assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
     }
 
     /// M11-fix wave 3: `fire_between` DISPATCHES on what is in the hands -- a body holding a

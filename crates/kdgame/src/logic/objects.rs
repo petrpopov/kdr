@@ -28,6 +28,11 @@ use vis::algebra::Matrix3;
 /// Sound slots a `sounds=` property carries.
 pub const SOUND_SLOTS: usize = 5;
 
+/// `0x42BDD0`: `mov dword ptr [ebx + 0xb0], 0x96` — the `usewisdom` both `ReadVars` twins force
+/// onto an object that names a `usekey` but no threshold of its own. Deliberately out of reach of
+/// every `people.txt` `wisdom`, which is what makes such an object key-only.
+pub const KEY_ONLY_WISDOM: i32 = 150;
+
 /// What an object is made of, for destruction effects and sounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrushType {
@@ -71,7 +76,8 @@ pub struct LevelObject {
     pub use_label: Option<String>,
     /// `usekey` — the key item that opens it.
     pub use_key: Option<String>,
-    /// `usewisdom` — the skill threshold for hacking it open; `0` when unset.
+    /// `usewisdom` — the skill threshold for hacking it open; `0` when unset **and the object
+    /// names no key**, `150` when it names one (see [`LevelObject::from_placement`]).
     pub use_wisdom: i32,
     /// `storage` — container contents and capacity.
     pub storage: Option<StorageSpec>,
@@ -97,6 +103,27 @@ pub struct LevelObject {
 
 impl LevelObject {
     /// Build from one placement's properties.
+    ///
+    /// # B0.2: `usewisdom` is not simply what the map authored
+    ///
+    /// The tail of both `ReadVars` twins (`sub_42B440` at `0x42BDC7`, `sub_429E20` at the same
+    /// place in its own body) raises the threshold for anything that names a key:
+    ///
+    /// ```text
+    /// cmp dword ptr [ebx + 0xb0], 0     ; +176 = usewisdom
+    /// jne skip
+    /// mov dword ptr [ebx + 0xb0], 0x96  ; = 150
+    /// ```
+    ///
+    /// — i.e. `if (!usekey.empty() && usewisdom == 0) usewisdom = 150;`, verified in bytes, not in
+    /// Hex-Rays. The field's own default is `0`, written by the record's constructor
+    /// (`sub_429750`: `*(this + 176) = 0`).
+    ///
+    /// It matters because `150` is above any character's `people.txt` `wisdom` (the shipped
+    /// maximum is well under `100`), so a key-locked object cannot be picked open — while a `0`
+    /// would let anyone through, since `sub_566F50`'s wisdom arm runs even when the key is missing
+    /// and `0` passes for every body. Reading the key without this rule is what would make the
+    /// gate in [`crate::logic::doors::use_permission`] a no-op on 40 of the corpus's 46 locks.
     #[must_use]
     pub fn from_placement(placement: &ObjectPlacement) -> Self {
         let property = |key: &str| placement.property(key).map(str::trim);
@@ -109,15 +136,26 @@ impl LevelObject {
             }
         }
 
+        let use_key = property("usekey").map(str::to_owned);
+        // `.parse().ok().unwrap_or(0)` reproduces the original's `istringstream >> int`: the one
+        // shipped `usewisdom no` (a `redhot` placement) leaves the field at its constructed `0`
+        // there, and at `0` here.
+        let authored_wisdom = property("usewisdom")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        let locked_by_key = use_key.as_deref().is_some_and(|key| !key.is_empty());
+
         LevelObject {
             name: property("Name").unwrap_or_default().to_ascii_lowercase(),
             mesh_name: property("name").unwrap_or_default().to_owned(),
             floor: property("floor").and_then(|value| value.parse().ok()),
             use_label: property("use").map(str::to_owned),
-            use_key: property("usekey").map(str::to_owned),
-            use_wisdom: property("usewisdom")
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0),
+            use_wisdom: if authored_wisdom == 0 && locked_by_key {
+                KEY_ONLY_WISDOM
+            } else {
+                authored_wisdom
+            },
+            use_key,
             storage: property("storage").map(StorageSpec::parse),
             database: property("database").map(DatabaseSpec::parse),
             hitpoints: property("hitpoints").and_then(|value| value.parse().ok()),

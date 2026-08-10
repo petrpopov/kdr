@@ -3400,9 +3400,10 @@ corpus has — `sub_430BD0` (explosion damage) → `sub_4368E0` (`Entity::ForceO
   the port; see "Doors — the player's own trigger" below. The three passes that reported "no direct
   callers at all" were reading a grep for `+ 392)` alone, and Hex-Rays prints that same field as
   `*(this + 98)` too;
-- `usekey` / `usewisdom`: parsed by `DynObjectOldData::ReadVars`, never read back anywhere. The one
-  remaining candidate is `sub_566F50` (1515 bytes), the gate `sub_567E20` runs between the click and
-  the toggle — still UNRESOLVED;
+- ~~`usekey` / `usewisdom`: parsed by `DynObjectOldData::ReadVars`, never read back anywhere.~~
+  **Withdrawn 2026-08-10 (B0.2)** — `sub_566F50` IS the reader, was read end to end, and is in the
+  port as `logic::doors::use_permission`. See "Doors — the use gate" below for what of it is still
+  missing;
 - the SECOND cell registry (`dword_70FC4C+56`), which `sub_4370A0` drives in antiphase with the
   first. Which cells go to which registry is decided at load by `sub_532750` and is unresolved, so
   the port drives one registry and a door only ever gains passability;
@@ -3445,10 +3446,8 @@ a_used_door_gives_h_house_its_map_back` pins all three numbers.
 
 **Deliberately absent — do not add these without recon:**
 
-- **`sub_566F50`, the use gate, is UNRESOLVED** (1515 bytes; `sub_567E20` erases the target name and
-  does nothing when it answers 0). It is the best remaining candidate for the consumer of
-  `usekey`/`usewisdom`, which four passes have now failed to find. **The port skips the gate**: it
-  opens every registered usable object it can reach, locked or not;
+- ~~**`sub_566F50`, the use gate, is UNRESOLVED**~~ — **closed 2026-08-10 (B0.2).** See the
+  section below;
 - **`U` is this port's own key.** The original uses a left click routed through `ObjectUseManager`
   slot 2 (`sub_567E20`); this port's click already belongs to `handle_tactical_click`'s manager
   chain and `logic::cursor_manager` models six of the original's thirteen managers, none of them a
@@ -4141,3 +4140,48 @@ answer is discarded every time — almost certainly a 1.64 bug (the guard reads 
   threshold `0x3FC90FDA` is one ULP below `pi/2` and would give `ceil 5`. Nothing is hardcoded;
   `ai_node::tests::a_full_sweep_costs_eight_mp_on_shipped_data_and_five_on_the_images_own_default`
   pins all three numbers.
+
+## Doors — the use gate `sub_566F50` (2026-08-10, B0.2)
+
+Recon note `0x566F50` (+ `0x42B440` for the reader rule). Port:
+`logic::doors::use_permission` / `Doors::was_used` / `Doors::mark_used`,
+`logic::objects::KEY_ONLY_WISDOM`, `PopulationPlacement::wisdom`, called from
+`GameScene::use_object_at_cursor`.
+
+**Implemented, settled by disassembly:**
+
+- the order of decision — already-used set → `usekey` against the body's `key(...)` items →
+  `usewisdom` **strictly** below the body's wisdom (`0x567256 cmp eax, esi; jle fail`) → refusal;
+- the trap that a missing key still falls through to the wisdom arm, and the reader rule that makes
+  that safe: `if (!usekey.empty() && usewisdom == 0) usewisdom = 150` (`0x42BDC7`..`0x42BDD0`,
+  read in bytes). 31 shipped placements are key-only because of it and 15 are pickable at an
+  authored `50`..`100` (`tests/logic_items.rs::a_shipped_lock_is_either_pickable_at_an_authored_skill_or_key_only`);
+- threshold `0` opens with no sound and no message (`0x56725E test esi,esi; je`);
+- **the key is spent** — `0x567213` unlinks it from the body, `0x567226` runs its deleting
+  destructor. `picklock`, which 25 of the 46 shipped locks want, is consumed like any other key.
+
+**Deliberately absent — do not add these without recon:**
+
+- **the five `str_res` lines go to the log, not to the screen.** `gf_key_used`, `open_success`,
+  `gf_need_key`, `gf_no_wisdom`, `open_fail` are printed by `sub_56E350` into the message pane;
+  this port has no HUD until M8. Sound events `0x30` (fail) and `0x31` (success), and the key
+  item's own use sound (`SndPlayer` slot 5 with the item prototype's `+100`), are not played;
+- **a refused use still walks the body over in the original.** The gate's answer changes the
+  activity mask (`0x28083` → `0x8083`), and the two differ in exactly one bit, `0x20000`, which
+  `sub_5AE860` turns into the `UseActivity` flag that reaches `Entity::Toggle`. Every preamble bit
+  is identical. This port has no `UseActivity` and no walk-to-object, so a refusal simply does
+  nothing;
+- **when the "already used" set is written is UNRESOLVED.** The writer is `sub_57A960` called from
+  `sub_56FE80`, a sibling slot of `sub_567E20` on the same class (same `+92` target name, same
+  `+120` actor), and nothing in the corpus says which frame calls it. `Doors::mark_used` fires on a
+  successful gate pass, because that is the only reading under which the mechanism is
+  self-consistent: the key is destroyed on use, so without the memo the second `U` — the one that
+  shuts the door again — would refuse a door the body had just unlocked;
+- **the wisdom BONUS term is not modelled.** `sub_516C50` is `*(params+32) + *(params+72)`, base
+  plus equipment/implant bonus (the strength accessor `sub_516760` has the identical shape).
+  `PopulationPlacement::wisdom` carries only `people.txt`'s column, because this port applies no
+  bonus to `wisdom` anywhere and a term that is always zero would only look reproduced;
+- **the container arm is not here.** `sub_567E20` takes a different branch entirely
+  (`sub_56CD00` → mask `0xC083`, `UseActivity` flag `4`) for an object with `storage=`, and that
+  branch does not run the gate at all — it has its own skill check with its own message,
+  `aui_no_wisdom` (`sub_52BD10` code 4). This port has no container UI.
