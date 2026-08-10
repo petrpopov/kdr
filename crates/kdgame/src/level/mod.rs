@@ -19,6 +19,7 @@ pub mod shader;
 pub mod shadow_pass;
 pub mod skin_pass;
 pub mod skybox;
+pub mod text_pass;
 pub mod trace;
 pub mod wave;
 pub mod winding;

@@ -51,6 +51,16 @@ impl Assets {
         self.scripts().join("interface").join(format!("{name}.txt"))
     }
 
+    /// M8.1: `fonts/<name>.mlf`, the path `FontMgr` builds.
+    ///
+    /// Both halves are literals in the manager's own constructor (`sub_4B89E0`, `0x4B89E0`, which
+    /// stores `"fonts/"` at `this+40` and `".mlf"` at `this+44`) and `sub_4B9130` concatenates
+    /// them around the caller's name. Resolved through the overlay index like every other asset,
+    /// so a mod that ships its own font wins the same way it wins for a texture.
+    pub fn font(&self, name: &str) -> PathBuf {
+        self.asset(&format!("fonts/{name}.mlf"))
+    }
+
     /// Resolves a menu asset through the same indexed overlays as level assets.
     /// The old base-relative fallback remains for callers that intentionally pass a
     /// not-yet-existing output path.

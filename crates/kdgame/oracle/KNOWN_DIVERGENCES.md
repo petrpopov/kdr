@@ -4185,3 +4185,44 @@ Recon note `0x566F50` (+ `0x42B440` for the reader rule). Port:
   (`sub_56CD00` → mask `0xC083`, `UseActivity` flag `4`) for an object with `storage=`, and that
   branch does not run the gate at all — it has its own skill check with its own message,
   `aui_no_wisdom` (`sub_52BD10` code 4). This port has no container UI.
+
+## Interface — text on screen (2026-08-10, M8.3)
+
+Recon: notes `0x4B9E40` (the `.mlf` reader), `0x4B9580` (the pen), `0x4B9B00` (the orientation
+correction). Port: `model::font`, `level::text_pass`, `logic::str_res`,
+`GameScene::post_message`/`message_overlay`, `GpuLevel::set_text_font`/`set_text`.
+
+**Implemented, settled by disassembly and by the shipped files:** the whole `.mlf` layout, the pen
+(`x + left`, advance `left + ink + right`), the line advance, the CP1251 byte index, the one-byte
+atlas, and `sub_5230E0`'s blank answer for an unknown key (`byte_6820FC` is a zero byte, read out
+of the image).
+
+**Deliberately absent — do not add these without recon:**
+
+- **the message pane is this port's own.** The original's is a widget defined in
+  `Scripts/interface/*.txt` and drawn by `sub_48DB70`, with its own position, height and fade.
+  Nothing of that has been read yet, so `MESSAGE_LINES = 8`, `MESSAGE_MARGIN = 8`, white, bottom
+  left, never expiring — all port numbers, all marked as such at their definition;
+- **word wrap and word spacing.** `sub_4B9F50` draws a paragraph that is ALREADY laid out (lines of
+  28 bytes, words of 12) and puts a `0x20` between words itself. Who builds that layout is the
+  widget engine, unread. `Font::layout_line` does one line and no wrapping;
+- **the blit flag `0x8000` is UNRESOLVED**, and it decides the glyph EDGES. The candidate is
+  `DDBLT_KEYSRC`: with a colour key, a pixel whose byte is non-zero draws opaque and only `0` is
+  transparent, so the original's glyphs would have hard edges. This port alpha-blends on the byte.
+  The two agree at `0` and `255` and differ on the antialiased fringe;
+- **`sub_56E350`'s second argument is not modelled.** `sub_566F50` passes `0` for the ordinary
+  lines and `1` for `open_fail`; whether that is a colour, a chime or a priority is unread, so the
+  port carries no distinction;
+- **the interface is drawn in a virtual 800x600 space stretched onto the window.** The original
+  runs at 800x600 and has no other mode, so it never faces the question; the stretch is
+  non-uniform, because a widget authored at `x = 799` has to stay at the right edge;
+- **`.mlff` (`FastFont`, `sub_4F41C0`) is not read at all.** One file ships, `debug.mlff`, and it
+  is the debug overlay's face.
+
+⚠️ **A registry defect found while checking this in:** `tools/portmap_gen.py` classifies
+`verified` by the symbol's LEAF name, so any symbol whose leaf appears anywhere inside a test
+function that calls `gold(...)` is marked `gold`. `model::font::Font::parse` is marked that way and
+should read `test` — it is proved by the shipped files, not by executed original bytes. It is not
+alone: `level::basis::parse` and `logic::sound::SoundSchemes::parse` already carried the same false
+class before this change. Left as found rather than patched, because re-classifying would move
+entries across the whole registry and needs its own verification pass.

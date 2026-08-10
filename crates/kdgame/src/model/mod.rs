@@ -6,6 +6,7 @@
 //! itself and converts before handing anything to the engine (`crates/vis_mesh/recon/SKN2-FORMAT.md`).
 
 pub mod attachment;
+pub mod font;
 pub mod pose;
 pub mod skel;
 pub mod skin_mesh;

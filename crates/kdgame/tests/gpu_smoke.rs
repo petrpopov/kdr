@@ -2184,3 +2184,117 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
         "wgpu validation error"
     );
 }
+
+/// ⭐ M8.3: the text overlay really reaches the framebuffer.
+///
+/// This is the first pixel this port has ever drawn OVER the level. The assertion is deliberately
+/// end-to-end rather than a unit test of `TextPass`: the whole point of the pass is that it
+/// survives `GpuLevel::render`'s present blit, which CLEARS its attachment — a text pass placed
+/// even one statement earlier would be wiped and every unit test would still pass.
+///
+/// The font is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
+/// gate for the real files is `tests/model_font.rs`.
+#[test]
+fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
+    use kdgame::level::text_pass::{TextLine, VIRTUAL_HEIGHT, VIRTUAL_WIDTH};
+    use kdgame::model::font::{Font, BLOCK_LEN, GLYPHS, MAGIC};
+
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    // A one-glyph font: every code points at the same solid 8x8 block, so any character draws.
+    let font = {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&24u32.to_le_bytes());
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.resize(24, 0);
+        bytes.extend_from_slice(&(BLOCK_LEN as u32).to_le_bytes());
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        for _ in 0..GLYPHS {
+            for value in [0i32, 0, 8, 8] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        for _ in 0..GLYPHS {
+            for value in [0i32, 8, 0] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        bytes.resize(24 + BLOCK_LEN + 64, 0xFF);
+        Font::parse("solid.mlf", &bytes).expect("synthetic font")
+    };
+
+    let prepared = fixture();
+    let camera = test_camera(&prepared.bounds);
+    let (width, height) = (64u32, 64u32);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut gpu = create_gpu(&device, &queue, &prepared, width, height, format);
+    gpu.set_text_font(&device, &queue, format, &font);
+
+    // The whole 800x600 virtual space maps onto the 64x64 target, so one 8x8 glyph at the origin
+    // covers well under a pixel -- ask for a run long enough to be unmissable instead.
+    let columns = (VIRTUAL_WIDTH / 8.0) as usize;
+    let rows = (VIRTUAL_HEIGHT / 8.0) as usize;
+    let lines: Vec<TextLine> = (0..rows)
+        .map(|row| TextLine {
+            text: "x".repeat(columns),
+            x: 0,
+            y: row as i32 * 8,
+            color: [1.0, 0.0, 0.0, 1.0],
+        })
+        .collect();
+
+    let before = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert_eq!(gpu.text_glyphs_drawn(), 0, "nothing was asked for yet");
+
+    gpu.set_text(lines);
+    let after = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert_eq!(
+        gpu.text_glyphs_drawn(),
+        columns * rows,
+        "every glyph of every line became geometry"
+    );
+    assert_ne!(before, after, "the overlay changed the frame");
+    // Red, and only from the overlay: the fixture's own quad is red/green/blue/yellow but it does
+    // not fill the frame, so a pass that drew nothing would leave `after == before`.
+    let reddened = before
+        .iter()
+        .zip(&after)
+        .filter(|(b, a)| a[0] > b[0].saturating_add(32))
+        .count();
+    assert!(
+        reddened > (width * height) as usize / 2,
+        "the text should have covered most of the frame, only {reddened} pixels changed"
+    );
+
+    // ...and taking it away puts the frame back exactly as it was.
+    gpu.set_text(Vec::new());
+    let cleared = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert_eq!(gpu.text_glyphs_drawn(), 0);
+    assert_eq!(cleared, before, "an empty overlay draws nothing at all");
+}

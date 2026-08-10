@@ -59,6 +59,7 @@ pub mod sound;
 pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
+pub mod str_res;
 pub mod table;
 pub mod tables;
 pub mod things;

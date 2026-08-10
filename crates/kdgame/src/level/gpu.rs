@@ -2543,6 +2543,14 @@ pub struct GpuLevel {
     /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
     /// carries.
     pending_grid_overlay: Option<GridOverlayLayers>,
+    /// M8.3: the screen-space text overlay, `None` until a caller hands over a font
+    /// ([`Self::set_text_font`]). Kept beside the level's passes rather than inside
+    /// [`PreparedLevel`] because a font is not level data -- `FontMgr` is a process-wide singleton
+    /// in the original (`dword_70E848`) and the same nine files serve every map.
+    text_pass: Option<super::text_pass::TextPass>,
+    /// What [`Self::set_text`] queued for the next [`Self::render`] -- same "caller sets, `render`
+    /// uploads" contract as [`Self::pending_grid_overlay`].
+    pending_text: Vec<super::text_pass::TextLine>,
     /// M5.5b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
     /// queued but [`Self::render`] has not yet applied -- same "caller sets, `render` applies using
     /// the real GPU handles it already has in scope" contract as [`Self::pending_grid_overlay`].
@@ -3057,6 +3065,8 @@ impl GpuLevel {
             grid_pass,
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             pending_grid_overlay: None,
+            text_pass: None,
+            pending_text: Vec::new(),
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
             pending_character_stance_pools: Vec::new(),
@@ -3443,7 +3453,75 @@ impl GpuLevel {
             pass.set_bind_group(0, &self.blit_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        // M8.3: text last, over the finished frame. A separate pass with `LoadOp::Load` rather
+        // than another draw inside the blit pass above: the blit CLEARS its attachment, so
+        // anything drawn before it would be wiped, and the text needs alpha blending against
+        // whatever the blit just wrote.
+        if let Some(text) = self.text_pass.as_mut() {
+            text.set_lines(frame.device, frame.queue, &self.pending_text);
+        }
+        if let Some(text) = self.text_pass.as_ref() {
+            if text.glyph_count() > 0 {
+                let mut pass = frame
+                    .encoder
+                    .begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("level text overlay"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: frame.color,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        occlusion_query_set: None,
+                        timestamp_writes: None,
+                    });
+                text.draw(frame.queue, &mut pass);
+            }
+        }
         Ok(())
+    }
+
+    /// M8.3: hands the renderer the font it draws text with, building the overlay pass on the
+    /// first call. Idempotent by design -- a caller may offer the same font every frame and only
+    /// the first one costs an upload.
+    ///
+    /// Separate from [`GpuLevel::create`] because a font is not part of a [`PreparedLevel`]: the
+    /// original's `FontMgr` (`sub_4B89E0`) is a process-wide singleton keyed by file name, and the
+    /// same nine `.mlf` files serve every map.
+    pub fn set_text_font(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        color_format: wgpu::TextureFormat,
+        font: &crate::model::font::Font,
+    ) {
+        if self.text_pass.is_none() {
+            self.text_pass = Some(super::text_pass::TextPass::create(
+                device,
+                queue,
+                color_format,
+                font.clone(),
+            ));
+        }
+    }
+
+    /// M8.3: what [`Self::render`] should draw over the finished frame on its NEXT call. Replaces
+    /// the previous set wholesale, the way [`Self::set_grid_overlay`] does -- the caller owns the
+    /// whole overlay, not a diff of it.
+    pub fn set_text(&mut self, lines: Vec<super::text_pass::TextLine>) {
+        self.pending_text = lines;
+    }
+
+    /// How many glyph quads the last [`Self::render`] drew. Diagnostic for a test that wants to
+    /// know text really reached the GPU rather than being dropped by a missing font.
+    #[must_use]
+    pub fn text_glyphs_drawn(&self) -> usize {
+        self.text_pass
+            .as_ref()
+            .map_or(0, super::text_pass::TextPass::glyph_count)
     }
 
     /// M5.3: records `layers` as the tactical hex overlay content [`Self::render`] should upload

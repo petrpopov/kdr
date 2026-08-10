@@ -71,6 +71,27 @@ pub fn decode_cp1251(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| CP1251[b as usize]).collect()
 }
 
+/// The inverse of [`decode_cp1251`], one character at a time: the CP1251 byte that would decode
+/// to `c`, or `None` for a codepoint the encoding cannot represent.
+///
+/// Needed because the engine's own indices are BYTES, not codepoints — a bitmap font's glyph
+/// table has exactly 256 entries and is addressed by the CP1251 byte
+/// (`crate::…`/`kdgame::model::font`). Decoding to `String` and never being able to get back is
+/// what would force a caller to keep raw bytes around instead.
+///
+/// Linear over 256 entries: the table has no useful ordering above `0x7F`, and every call site so
+/// far walks a handful of characters per frame at most.
+#[must_use]
+pub fn encode_cp1251(c: char) -> Option<u8> {
+    if (c as u32) < 0x80 {
+        return Some(c as u8);
+    }
+    CP1251
+        .iter()
+        .position(|&candidate| candidate == c)
+        .map(|index| index as u8)
+}
+
 // 0x00..0x7F identity; 0x80..0xFF Windows-1251.
 const CP1251: [char; 256] = build_cp1251();
 const fn build_cp1251() -> [char; 256] {

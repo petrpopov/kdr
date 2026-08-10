@@ -19,6 +19,7 @@ use super::shader::{
 };
 use super::skin_pass::StancePools;
 use super::skybox;
+use super::text_pass;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
@@ -64,6 +65,7 @@ use crate::logic::spawn_runtime::{
     populate_into_with_difficulty, Difficulty, Occupancy, PlacedCharacter, DEFAULT_GAME_TYPE,
 };
 use crate::logic::squad::{self, Squad};
+use crate::logic::str_res;
 use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
@@ -527,6 +529,25 @@ pub struct GameScene {
     /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
     /// the log ([`Self::pump_turn_ring`]).
     last_progress_logged: f32,
+    /// M8.3: the interface font, loaded once with the level. `None` when the file is missing --
+    /// the game still runs, it just has no text, which is exactly the state this port was in
+    /// before M8.
+    ///
+    /// `msg_s.mlf` by name, because that is what the shipped set calls the small message face and
+    /// the message pane is this pass's first consumer. Which screen uses which font is decided by
+    /// `Scripts/interface/*.txt` (`sub_48DB70` asks `FontMgr` for the widget's own font by name),
+    /// and reading those is a later step of M8.
+    interface_font: Option<crate::model::font::Font>,
+    /// M8.3: `Scripts/Logic/str_res.txt` — the text behind every key the engine carries around.
+    /// Empty when the table is unreadable, which makes every message resolve to the blank
+    /// `sub_5230E0` itself produces for an unknown key.
+    strings: crate::logic::str_res::StringTable,
+    /// M8.3: ≙ the original's message pane -- the lines `sub_56E350` posts, newest last.
+    ///
+    /// The original's pane fades entries out on a timer this port has not read; here they are kept
+    /// to the last [`MESSAGE_LINES`] and never expire, which is the smaller invention of the two
+    /// (a made-up timeout would be a made-up NUMBER; a fixed window is visibly a port decision).
+    messages: Vec<String>,
     /// M7.8: the scene's own generator. The original keeps two global states and draws from them
     /// for every combat decision; this port had none outside level generation at all, so a shot
     /// fired from the running game had nothing to roll against.
@@ -1291,6 +1312,21 @@ struct AnchoredOverlay {
 /// real number cannot be had -- not a measured value.
 const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
 
+/// M8.3: how many message lines the pane keeps. **This port's own number** -- the original's pane
+/// is a widget with its own height and its own fade, both of which live in
+/// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits above the bottom
+/// margin at `msg_s`'s 15-pixel line height without covering the play area.
+const MESSAGE_LINES: usize = 8;
+
+/// Inset of the pane from the left and bottom edges of the 800x600 interface space. Also this
+/// port's own, and for the same reason.
+const MESSAGE_MARGIN: i32 = 8;
+
+/// The pane's tint. The atlas byte is the glyph's coverage and nothing else
+/// ([`crate::model::font`]), so a colour has to come from somewhere; white is the one choice that
+/// adds no information the data does not have.
+const MESSAGE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
 /// M5.4: [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
 /// [`GameScene::occupancy_by_hex`]'s own output -- a free function returning a fresh closure
 /// rather than a bare closure expression at each of [`GameScene::grid_overlay_layers`]'s two call
@@ -1831,6 +1867,9 @@ impl GameScene {
             world_trace.triangle_count()
         );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
+        // M8.3: read before `assets` is moved into the scene below.
+        let interface_font = load_interface_font(&assets);
+        let strings = load_string_table(&assets);
         let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
@@ -1899,6 +1938,9 @@ impl GameScene {
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             hidden_movement_checkboxes: 0,
             last_progress_logged: -1.0,
+            interface_font,
+            strings,
+            messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
             // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
@@ -2977,6 +3019,46 @@ impl GameScene {
         self.active_movement.is_some()
             || self.active_rotation.is_some()
             || self.active_shot.is_some()
+    }
+
+    /// M8.3 ≙ `sub_56E350`: post a line to the message pane.
+    ///
+    /// The original's pane is a widget; this port's is [`Self::messages`] drawn by the text
+    /// overlay. Every line still goes to the log as well, because the log is what the headless
+    /// tests and the live-run transcripts read, and because a caller that loses its font must not
+    /// lose its diagnostics with it.
+    ///
+    /// ⚠️ What the original does with the second argument of `sub_56E350` (`0` for the ordinary
+    /// lines, `1` for `open_fail`) is UNRESOLVED -- a colour, a chime or a priority. The port
+    /// carries no distinction rather than inventing one.
+    pub fn post_message(&mut self, line: impl Into<String>) {
+        let line = line.into();
+        eprintln!("kdr level {}: {line}", self.level_name);
+        self.messages.push(line);
+        let excess = self.messages.len().saturating_sub(MESSAGE_LINES);
+        self.messages.drain(..excess);
+    }
+
+    /// M8.3: the message pane as the text overlay wants it -- newest at the bottom, stacked
+    /// upwards by the font's own line height (`sub_4B9F50`: `y += *(this + 3)`).
+    #[must_use]
+    fn message_overlay(&self) -> Vec<text_pass::TextLine> {
+        let Some(font) = self.interface_font.as_ref() else {
+            return Vec::new();
+        };
+        let line_height = font.line_height as i32;
+        let bottom = text_pass::VIRTUAL_HEIGHT as i32 - MESSAGE_MARGIN - line_height;
+        self.messages
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(row, text)| text_pass::TextLine {
+                text: text.clone(),
+                x: MESSAGE_MARGIN,
+                y: bottom - row as i32 * line_height,
+                color: MESSAGE_COLOR,
+            })
+            .collect()
     }
 
     /// B0.1: `a2 != nullptr` at `0x569F5D` -- is the player's seat the one the turn ring
@@ -6296,6 +6378,7 @@ impl GameScene {
             level_name,
             population_placements,
             selected,
+            strings,
             ..
         } = self
         else {
@@ -6365,20 +6448,30 @@ impl GameScene {
                 }),
             actor_wisdom,
         );
+        // M8.3: the gate's own `str_res` lines, now on the SCREEN. `sub_566F50` posts them
+        // through `sub_56E350` with the actor's name as the first `%s`; the port posts the same
+        // keys with the same argument. Collected here and posted after the borrow of `self` ends.
+        let actor_name = actor.sys_name.clone();
+        let mut posted: Vec<String> = Vec::new();
+        let mut say = |key: &str| {
+            posted.push(str_res::format1(strings.get(key), &actor_name));
+        };
         if !verdict.opens() {
-            // The original prints `gf_need_key` / `gf_no_wisdom` and then `open_fail` through
-            // `sub_56E350`. This port has no HUD until M8, so the same three lines go to the log.
+            match verdict {
+                doors::UseVerdict::NeedKey => say("gf_need_key"),
+                doors::UseVerdict::NoWisdom => say("gf_no_wisdom"),
+                _ => {}
+            }
+            say("open_fail");
             eprintln!(
-                "kdr level {level_name}: {name:?} stays shut -- {} (usekey={:?} usewisdom={} \
+                "kdr level {level_name}: {name:?} stays shut (usekey={:?} usewisdom={} \
                  wisdom={actor_wisdom}, sub_566F50)",
-                match verdict {
-                    doors::UseVerdict::NeedKey => "gf_need_key / open_fail",
-                    doors::UseVerdict::NoWisdom => "gf_no_wisdom / open_fail",
-                    _ => "open_fail",
-                },
                 use_key.as_deref().unwrap_or(""),
                 use_wisdom,
             );
+            for line in posted {
+                self.post_message(line);
+            }
             return false;
         }
         // `0x567213 call 0x51F650` unlinks the key from the body and `0x567226 call [eax]` runs its
@@ -6388,11 +6481,20 @@ impl GameScene {
             if let Some(actor) = selected.and_then(|index| population_placements.get_mut(index)) {
                 actor.inventory.take(slot);
             }
-            eprintln!(
-                "kdr level {level_name}: {name:?} unlocked with {:?}, key spent \
-                 (gf_key_used / open_success)",
-                use_key.as_deref().unwrap_or("")
-            );
+            // `gf_key_used` is `%s: использовали: %s` -- the actor, then the key. The original
+            // pushes the item's DISPLAY name (`prototype+40`); a key has no item-table record in
+            // this port (`ItemInstance::Key`'s own doc: "the name is everything there is"), so its
+            // own name is what there is to show.
+            posted.push(str_res::format2(
+                strings.get("gf_key_used"),
+                &actor_name,
+                use_key.as_deref().unwrap_or(""),
+            ));
+            posted.push(str_res::format1(strings.get("open_success"), &actor_name));
+        } else if matches!(verdict, doors::UseVerdict::Hacked) {
+            // `0x56725E test esi,esi; je` -- a threshold of 0 opens SILENTLY, only a real one
+            // announces itself.
+            posted.push(str_res::format1(strings.get("open_success"), &actor_name));
         }
         doors.mark_used(&name);
         let was_open = doors.get(&name).is_some_and(|door| door.open);
@@ -6423,7 +6525,17 @@ impl GameScene {
         // The move-range overlay was flooded against a world where that door was the other way
         // round -- the same invalidation the throw path does after a blast moves the walls.
         self.anchored_overlay = None;
+        // M8.3: the gate's success lines, posted now that the borrow above has ended.
+        for line in posted {
+            self.post_message(line);
+        }
         true
+    }
+
+    /// M8.3 test/capture seam: the message pane's current contents, oldest first.
+    #[must_use]
+    pub fn debug_messages(&self) -> &[String] {
+        &self.messages
     }
 
     /// Test/capture seam: uses the object under the cursor exactly the way the `U` key does.
@@ -7843,6 +7955,45 @@ fn basis_bounds(basis: &BasisGeometry) -> Obb3 {
 const BASIS_WORLD: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
+
+/// M8.3: `Scripts/Logic/str_res.txt`, the text every message key resolves through.
+///
+/// Unreadable is not fatal, for the same reason a missing font is not: the table only decides what
+/// the messages SAY, and `sub_5230E0` itself answers with a blank for anything it cannot find.
+fn load_string_table(assets: &Assets) -> crate::logic::str_res::StringTable {
+    match crate::logic::tables::load_logic_table(assets, "str_res") {
+        Ok(table) => crate::logic::str_res::StringTable::from_table(&table),
+        Err(error) => {
+            eprintln!("kdr: no str_res.txt, every message will be blank: {error}");
+            crate::logic::str_res::StringTable::default()
+        }
+    }
+}
+
+/// M8.3: the interface's message font, `fonts/msg_s.mlf`.
+///
+/// A missing or malformed font is NOT a load failure. The original would have no interface at all
+/// without it, but this port drew no text for eight milestones and every other subsystem still
+/// works; refusing to open a level because one bitmap is gone would turn a cosmetic gap into an
+/// unplayable one. The reason goes to the log and the scene runs mute.
+fn load_interface_font(assets: &Assets) -> Option<crate::model::font::Font> {
+    const FACE: &str = "msg_s";
+    let path = assets.font(FACE);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("kdr: no interface font ({}): {error}", path.display());
+            return None;
+        }
+    };
+    match crate::model::font::Font::parse(FACE, &bytes) {
+        Ok(font) => Some(font),
+        Err(error) => {
+            eprintln!("kdr: interface font unreadable: {error}");
+            None
+        }
+    }
+}
 
 fn load_level_shader_or_fallback(
     assets: &Assets,
@@ -11096,6 +11247,10 @@ impl GpuScene for GameScene {
         // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
         // mutable borrow of `self` for the rest of this block).
         let stance_pools: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
+        // M8.3: both read here for the same borrow reason as everything above -- `&mut self.gpu`
+        // below holds a mutable borrow of `self` for the rest of the block.
+        let message_overlay = self.message_overlay();
+        let interface_font = self.interface_font.clone();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -11146,6 +11301,13 @@ impl GpuScene for GameScene {
             for (index, pools) in stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
             }
+            // M8.3 ⭐ the first text this port has ever put on the screen. The font is uploaded
+            // once (`set_text_font` is idempotent) and the pane is re-sent every frame, the same
+            // "caller sets, render uploads" contract every mutable pass above follows.
+            if let Some(font) = interface_font.as_ref() {
+                gpu.set_text_font(frame.device, frame.queue, frame.format, font);
+            }
+            gpu.set_text(message_overlay);
             if let Err(error) = gpu.render(
                 frame,
                 &self.prepared,
@@ -13763,6 +13925,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .position(|placement| placement.wisdom > 0 && placement.wisdom <= 60)
             .expect("h_house places a body of ordinary wisdom");
         scene.selected = Some(actor);
+        let actor_name = scene.population_placements[actor].sys_name.clone();
         let hex = scene
             .sealed_grid
             .as_ref()
@@ -13775,6 +13938,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "no key and wisdom <= 60: gf_need_key, and the door stays shut"
         );
         assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+        // ⭐ M8.3: and the refusal is now VISIBLE -- the two `str_res` lines `sub_566F50` posts,
+        // resolved through the shipped table and filled with the actor's name. Asserted on the
+        // shipped Russian text, so a reader that lost the table or the `%s` shows up here.
+        assert_eq!(
+            scene.debug_messages(),
+            [
+                format!("{actor_name}: нужен ключ"),
+                format!("{actor_name}: не открывается!"),
+            ],
+            "the pane must carry gf_need_key then open_fail"
+        );
 
         // Hand it a lockpick -- the item 25 of the corpus's 46 locks ask for.
         let slot = scene.population_placements[actor]
@@ -13786,6 +13960,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("the backpack has room");
         assert!(scene.debug_use_at_cursor(), "the key opens it");
         assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
+        assert_eq!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(format!("{actor_name}: вскрыто!").as_str()),
+            "open_success closes the successful use"
+        );
+        assert!(
+            scene
+                .debug_messages()
+                .iter()
+                .any(|line| line.contains("picklock")),
+            "gf_key_used names the key that was spent: {:?}",
+            scene.debug_messages()
+        );
         assert!(
             scene.population_placements[actor]
                 .inventory
