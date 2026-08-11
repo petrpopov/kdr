@@ -102,19 +102,79 @@ impl GameScreenState {
     }
 }
 
-/// ≙ the singleton `sub_4816D0` drives (`dword_70D3F4` → its `"GameScreen"` child): which in-game
-/// screen is up right now.
+/// ≙ the three global flags the session's screen openers toggle AROUND a `sub_4816D0` call — the
+/// original's whole notion of "modality".
 ///
-/// ⚠️ **ONE current screen, no stack.** Recon left the modality question open and said so
-/// (`docs/audit/m8/recon-screens.md` §6, UNRESOLVED): the transport is event `0xE` posted through
-/// `sub_50F660`, and its receiver — `BaseForm` plus its five descendants `GameFormImp`,
-/// `InventoryFormImp3`, `ShopFormImp`, `HMForm`, `PanicForm` — was not read. `sub_4816D0` ITSELF
-/// keeps no stack: it activates one named child and nothing else, so a flat current-screen field
-/// is what the disassembled function supports. If the receiver turns out to keep a LIFO, this type
-/// is where it goes. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+/// Each field is one global of the original, and each was traced to its readers by a linear scan of
+/// the whole image for the literal address (not just the decompiled pseudocode), because a
+/// pseudocode grep cannot see a read the decompiler failed on:
+///
+/// | field | global | setter | who reads it |
+/// |---|---|---|---|
+/// | [`Gates::world_render`] | `byte_70BC94` | `sub_522560` → `sub_4037F0` | `sub_4034F0`, the frame the profiler scope `"game.render"` opens — 4 refs total |
+/// | [`Gates::camera_input`] | `byte_6F1001` | `sub_522510` | `sub_402CF0`, the camera-input tick — **exactly 2 refs in the image**, the write and this read |
+/// | [`Gates::sound_groups`] | — | `sub_522520` | `Muffle::ISound::instance()->vt[13](id, !on)` for ids `3`, `5`, `2` |
+///
+/// ⭐ **`sub_522510` is NOT a world pause.** `HANDOFF.md` recorded it as "the world under an open
+/// screen does not stop (`sub_522510(0)` not reproduced)"; the scan says its only reader is the
+/// camera-input tick, so what an open screen actually takes away is the CAMERA, and the world keeps
+/// ticking and drawing. The one thing that does stop the 3-D frame is
+/// [`Gates::world_render`], and only `HMForm::activate` (`sub_5502B0`) ever clears it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gates {
+    /// `byte_70BC94`: whether `sub_4034F0` draws the 3-D world at all.
+    pub world_render: bool,
+    /// `byte_6F1001`: whether `sub_402CF0` reads the camera keys, the wheel and the screen edge.
+    pub camera_input: bool,
+    /// Whether the three sound ids of [`CURTAIN_SOUND_GROUPS`] are audible.
+    pub sound_groups: bool,
+}
+
+impl Default for Gates {
+    /// Plain gameplay: everything on, which is what `sub_550490` (back to the game) sets.
+    fn default() -> Gates {
+        Gates {
+            world_render: true,
+            camera_input: true,
+            sound_groups: true,
+        }
+    }
+}
+
+/// The three sound ids `sub_522520` passes to `Muffle::ISound`'s slot 13, in the original's own
+/// order.
+///
+/// ⚠️ **What these three ids MEAN is unresolved.** The call is disassembled and certain — slot 13
+/// (`vt+52`), two arguments `(id, on == 0)`, so the second argument is "silence it" and the ids are
+/// literally `3`, `5`, `2`. Inside `muffle.dll` slot 13 (`0x10016F10`) resolves the id through a
+/// registry singleton (`0x1001B260` → `0x1001AEA0`) and calls slot 3 of whatever it finds; that
+/// registry was not read, so the id → category mapping (`effect`/`theme`/`ambient`/`speech`/
+/// `debug`/`menu`) is a guess and is deliberately NOT guessed here.
+pub const CURTAIN_SOUND_GROUPS: [u8; 3] = [3, 5, 2];
+
+/// ≙ the `Session` singleton (`dword_70FDE0`, `sub_54F5D0`) as far as screens are concerned: which
+/// in-game screen is up, and what the three [`Gates`] are while it is.
+///
+/// ⭐ **ONE current screen. There is no stack, and this is now settled rather than assumed.** The
+/// session keeps a cache of six form objects (`session+2` `HMForm`, `+3` `ShopFormImp`, `+4`
+/// `GameFormImp`, `+5` `PanicForm`, `+6` `InventoryFormImp3`, `+8` `JournalForm`) and **one**
+/// current-form pointer at `session+0`. Every opener has the same shape: build-or-reuse its form,
+/// store it in `session+0`, call the form's slot 1, flip the gates, and broadcast event `0xE`.
+/// Slot 1 is what reaches `sub_4816D0` (`GameFormImp` → `sub_56F9F0` → `sub_4816D0(0)`,
+/// `InventoryFormImp3` → `sub_58AB00` → `(1)`, `ShopFormImp` → `sub_588C30` → `(2)`, `JournalForm`
+/// → `sub_591A70` → `(3)`, `HMForm` → `sub_5502B0` → `(8)`, `PanicForm` → `sub_56FB10` → `(9)`),
+/// and `sub_4816D0` in turn activates exactly one named child of `GameScreen` and remembers it in a
+/// single field, `gameScreen+160`. Modality is done by DISABLING THE SIBLINGS
+/// (`sub_466FC0` walks every child and clears its input byte, sparing only the child named
+/// `"HeroInfoScreen"`), never by pushing.
+///
+/// Event `0xE` itself turned out not to be the mechanism at all: `sub_50F660` is a broadcast over a
+/// subscriber list, and its payload (`1` game, `2` trade, `3` hidden movement, `4` journal,
+/// `5` inventory) is the outer application state, not a `sub_4816D0` code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Screens {
     current: GameScreenState,
+    gates: Gates,
 }
 
 impl Screens {
@@ -123,14 +183,97 @@ impl Screens {
         Screens::default()
     }
 
-    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`).
+    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) ALONE — the screen swap with no gate change.
+    ///
+    /// Three of the original's openers really do call it bare: `sub_54FBC0` (the in-game menu,
+    /// code 7), `sub_54F7A0` and `sub_54F8F0` (the item description, code 10). None of the three
+    /// touches a gate, so the camera still answers the arrow keys under an open `OptionsScreen`.
+    /// That is the original's behaviour, not an omission — see [`Screens::open`].
     pub fn show(&mut self, state: GameScreenState) {
         self.current = state;
+    }
+
+    /// ≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener
+    /// flips. The gate column is per-OPENER and asymmetric, so it is spelled out rather than
+    /// derived:
+    ///
+    /// | opener | state | `world_render` | `camera_input` | `sound_groups` |
+    /// |---|---|---|---|---|
+    /// | `sub_550490` back to the game | [`GameScreenState::None`] | `1` | `1` | `1` |
+    /// | `sub_550850` | `Inventory` | — | `0` | — |
+    /// | `sub_550E90` | `Trade` | — | `0` | — |
+    /// | `sub_550960` | `Journal` | — | `0` | — |
+    /// | `sub_550550` + `sub_5502B0` | `HiddenMovement` | **`0`** | `0` | **`0`** |
+    /// | `sub_550B40` | `Panic` | `1` | `0` | `1` |
+    /// | `sub_54FBC0` / `sub_54F7A0` / `sub_54F8F0` | `Options`, `Description` | — | — | — |
+    ///
+    /// A dash is "this opener does not write that global", so the flag keeps whatever the previous
+    /// opener left — which is why only the back-to-the-game opener restores anything, and why the
+    /// port must not "tidy" the omissions into a symmetric enable/disable pair.
+    pub fn open(&mut self, state: GameScreenState) {
+        match state {
+            GameScreenState::None => {
+                self.set_world_render(true);
+                self.set_camera_input(true);
+                self.set_sound_groups(true);
+            }
+            GameScreenState::Inventory | GameScreenState::Trade | GameScreenState::Journal => {
+                self.set_camera_input(false);
+            }
+            GameScreenState::HiddenMovement => {
+                self.set_camera_input(false);
+                self.set_world_render(false);
+                self.set_sound_groups(false);
+            }
+            GameScreenState::Panic => {
+                self.set_world_render(true);
+                self.set_sound_groups(true);
+                self.set_camera_input(false);
+            }
+            // `sub_54FBC0` / `sub_54F7A0` / `sub_54F8F0` write no gate at all.
+            //
+            // `Dialog` (code 4) and `Helper` (code 6) are here because their openers were NOT
+            // found, not because they were read and found empty: `sub_4816D0` is the only caller
+            // of theirs this recon reached. Leaving the gates alone is the conservative reading —
+            // it is what the two openers that ARE known to be bare (`Options`, `Description`) do.
+            GameScreenState::HeroInfo
+            | GameScreenState::Helper
+            | GameScreenState::Options
+            | GameScreenState::Dialog
+            | GameScreenState::Description => {}
+        }
+        self.show(state);
     }
 
     #[must_use]
     pub fn current(self) -> GameScreenState {
         self.current
+    }
+
+    /// The three globals as they stand right now.
+    #[must_use]
+    pub fn gates(self) -> Gates {
+        self.gates
+    }
+
+    /// ≙ `sub_522560(on)` → `sub_4037F0` → `byte_70BC94 = on`.
+    ///
+    /// Public because the hidden-movement curtain writes it on its OWN clock as well as at the
+    /// screen change: `sub_54F490` flips all three every `HMForm::tick` period
+    /// ([`crate::logic::hidden_movement_screen::FormMgr`]). Both writers must land on one flag, the
+    /// way they land on one global in the original.
+    pub fn set_world_render(&mut self, on: bool) {
+        self.gates.world_render = on;
+    }
+
+    /// ≙ `sub_522510(on)` → `byte_6F1001 = on`: whether `sub_402CF0` reads the camera at all.
+    pub fn set_camera_input(&mut self, on: bool) {
+        self.gates.camera_input = on;
+    }
+
+    /// ≙ `sub_522520(on)`: `ISound::vt[13](id, on == 0)` over [`CURTAIN_SOUND_GROUPS`].
+    pub fn set_sound_groups(&mut self, on: bool) {
+        self.gates.sound_groups = on;
     }
 
     /// The `.txt` stem of whatever is up, or `None` when only the HUD is.
@@ -283,6 +426,118 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
         assert_eq!(screens.current_name(), Some("InventoryScreen"));
         screens.show(GameScreenState::None);
         assert_eq!(screens.current_name(), None);
+    }
+
+    /// The gate column of [`Screens::open`], opener by opener. Written as exact triples rather
+    /// than "the camera is off" properties, so a mutant that flips one flag of one row cannot
+    /// survive.
+    #[test]
+    fn every_opener_writes_exactly_the_gates_its_original_writes() {
+        // Plain gameplay is all three on.
+        let mut screens = Screens::new();
+        assert_eq!(
+            screens.gates(),
+            Gates {
+                world_render: true,
+                camera_input: true,
+                sound_groups: true
+            }
+        );
+
+        // `sub_550850` / `sub_550E90` / `sub_550960` take the CAMERA and nothing else. The world
+        // keeps drawing -- that is the point of the `sub_522510` refutation.
+        for state in [
+            GameScreenState::Inventory,
+            GameScreenState::Trade,
+            GameScreenState::Journal,
+        ] {
+            let mut screens = Screens::new();
+            screens.open(state);
+            assert_eq!(
+                screens.gates(),
+                Gates {
+                    world_render: true,
+                    camera_input: false,
+                    sound_groups: true
+                },
+                "{state:?}"
+            );
+            assert_ne!(
+                screens.gates().world_render,
+                false,
+                "{state:?} must NOT stop the world -- `sub_522510` is a camera gate"
+            );
+        }
+
+        // `sub_5502B0` is the only thing in the image that clears `byte_70BC94`.
+        let mut curtain = Screens::new();
+        curtain.open(GameScreenState::HiddenMovement);
+        assert_eq!(
+            curtain.gates(),
+            Gates {
+                world_render: false,
+                camera_input: false,
+                sound_groups: false
+            }
+        );
+
+        // `sub_550B40` turns the world and the sound back ON on its way into the panic screen,
+        // and only takes the camera.
+        let mut panic = Screens::new();
+        panic.open(GameScreenState::HiddenMovement);
+        panic.open(GameScreenState::Panic);
+        assert_eq!(
+            panic.gates(),
+            Gates {
+                world_render: true,
+                camera_input: false,
+                sound_groups: true
+            }
+        );
+
+        // The bare openers write no gate: whatever the previous screen left, stays.
+        for state in [
+            GameScreenState::Options,
+            GameScreenState::Description,
+            GameScreenState::HeroInfo,
+            GameScreenState::Helper,
+            GameScreenState::Dialog,
+        ] {
+            let mut screens = Screens::new();
+            screens.open(GameScreenState::Inventory);
+            let before = screens.gates();
+            screens.open(state);
+            assert_eq!(screens.gates(), before, "{state:?} writes no gate");
+            assert!(
+                !screens.gates().camera_input,
+                "{state:?} does not RESTORE the camera either"
+            );
+        }
+
+        // ...and only `sub_550490` restores anything.
+        let mut back = Screens::new();
+        back.open(GameScreenState::HiddenMovement);
+        back.open(GameScreenState::None);
+        assert_eq!(back.gates(), Gates::default());
+        assert_eq!(back.current(), GameScreenState::None);
+    }
+
+    /// `Screens::show` is the bare `sub_4816D0` and must not touch a gate, or the three openers
+    /// that call it bare would stop being distinguishable from the ones that do not.
+    #[test]
+    fn show_alone_never_touches_a_gate() {
+        let mut screens = Screens::new();
+        screens.open(GameScreenState::HiddenMovement);
+        let gates = screens.gates();
+        screens.show(GameScreenState::None);
+        assert_eq!(screens.current(), GameScreenState::None);
+        assert_eq!(screens.gates(), gates);
+        assert!(!screens.gates().world_render);
+    }
+
+    #[test]
+    fn the_three_curtain_sound_ids_are_the_originals_own_three() {
+        assert_eq!(CURTAIN_SOUND_GROUPS, [3, 5, 2]);
     }
 
     #[test]

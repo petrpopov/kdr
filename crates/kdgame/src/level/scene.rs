@@ -1537,6 +1537,13 @@ const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
 /// `DatabaseSheet.txt`, `NavigationSheet.txt`) and are loaded alongside it — the recon report is
 /// explicit that there are THREE tabs and four sheet files, `NewsSheet` having no tab button at
 /// all (`docs/audit/m8/recon-screens.md` §7.4, refutation 4).
+/// ⭐ `PanicScreen` is here because the claim that it is missing turned out to be false.
+/// `HANDOFF.md` had `FormMgr::enter_panic` blocked on "there is no `PanicScreen.txt` in the KDR
+/// packs — first find out what KDR replaces it with". There is one:
+/// `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt`, in the overlay
+/// [`crate::shell::assets`] already mounts under `kdr_scripts`. It is one line long — a single
+/// `content` textbox, `link=center`, font `biggest`, colour `16777215`, text `PANIC` — and
+/// `sub_550B40` overwrites that text with the panicking body's own before showing it.
 const IN_GAME_SCREENS: &[&str] = &[
     "InventoryScreen",
     "HeroInfoScreen",
@@ -1546,6 +1553,7 @@ const IN_GAME_SCREENS: &[&str] = &[
     "JournalSheet",
     "DatabaseSheet",
     "NavigationSheet",
+    "PanicScreen",
 ];
 
 /// The three tabs of `JournalScreen`, in the order their buttons sit on the sheet — the sheet each
@@ -3776,9 +3784,15 @@ impl GameScene {
     /// the HUD. `true` when it was consumed and must not reach the world.
     ///
     /// An open screen consumes EVERYTHING inside its own sheet, which after
-    /// [`crate::logic::screens::apply_anchors`] is the whole window: the original stops the world
-    /// under an open screen outright (`sub_522510(0)` before every `sub_4816D0`), so nothing behind
-    /// one is clickable there either.
+    /// [`crate::logic::screens::apply_anchors`] is the whole window.
+    ///
+    /// ⚠️ This used to say "the original stops the world under an open screen outright
+    /// (`sub_522510(0)`)". **That was wrong about `sub_522510`** — a scan of the whole image for
+    /// `byte_6F1001` finds exactly two references, the write and one read in the camera-input tick
+    /// `sub_402CF0`, so what it takes away is the camera and nothing else
+    /// ([`crate::logic::screens::Gates`]). Swallowing the click is still right, and for the reason
+    /// `sub_466FC0` gives: opening a screen clears the input byte of every sibling of the new
+    /// screen, so the HUD and the world under it stop answering the mouse.
     fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         if let Some(name) = self.screens.current_name() {
             let hit = self
@@ -3839,7 +3853,10 @@ impl GameScene {
             self.post_message(format!("экран {state:?} не загружен"));
             return;
         }
-        self.screens.show(state);
+        // ⭐ `open`, not `show`: the gates are the session opener's half of the job
+        // ([`crate::logic::screens::Screens::open`]), and they are what modality actually IS in
+        // this engine.
+        self.screens.open(state);
         self.screen_page = 0;
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
@@ -5575,7 +5592,7 @@ impl GameScene {
         if let Some(progress) = self.turn_ring.current_progress() {
             self.forms.set_progress(progress);
         }
-        self.forms.pump(self.clock_seconds);
+        self.forms.pump(self.clock_seconds, &mut self.screens);
         self.log_turn_progress();
     }
 
@@ -9186,6 +9203,12 @@ impl GameScene {
     /// would remove the only way to inspect geometry from an arbitrary angle.
     fn drive_camera_input(&mut self, dt_seconds: f32) {
         let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
+        // ⭐ `if (byte_6F1001 != 0 && ...)` at `0x402E5F` — the gate the session's screen openers
+        // clear with `sub_522510(0)`. The delta above is consumed either way, exactly as the
+        // original consumes the mouse state before the test.
+        if !self.screens.gates().camera_input {
+            return;
+        }
         if self.free_look_enabled {
             self.camera.update(self.pressed.input(), dt_seconds);
             return;

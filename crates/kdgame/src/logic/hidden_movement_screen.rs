@@ -375,14 +375,6 @@ pub struct FormMgr {
     current: Form,
     hm: HmForm,
     screen: Option<HiddenMovementScreen>,
-    /// `byte_70BC94` (`sub_522560`), which the curtain flips with itself. **What reads it is
-    /// UNRESOLVED** (recon report §5, UNRESOLVED-4), so it is carried and not acted on.
-    world_flag: bool,
-    /// `ISound::vt[13](channel, on)` over channels 2, 3 and 5 (`sub_522520`). The exact semantics
-    /// of that slot and the identity of the three channels are UNRESOLVED-3; this port has no
-    /// channel-group mixer at all, so the state is carried and not acted on
-    /// (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
-    sound_groups_curtained: bool,
     /// `byte_70D3CA` — the `hm` console command (`sub_46A8C0`). See the module doc.
     bar_only: bool,
 }
@@ -395,8 +387,6 @@ impl FormMgr {
             current: Form::None,
             hm: HmForm::default(),
             screen,
-            world_flag: true,
-            sound_groups_curtained: false,
             bar_only: false,
         }
     }
@@ -442,12 +432,14 @@ impl FormMgr {
     /// ≙ `HMForm::on_enter`, slot 1 (`sub_5502B0`, `0x5502B0`): sound down, curtain up, timer
     /// armed, `Screens::show(8)`.
     fn hm_on_enter(&mut self, screens: &mut Screens) {
-        self.curtain_sound(true);
+        self.curtain_sound(true, screens);
         if let Some(screen) = self.screen.as_mut() {
             screen.set_visible(true);
         }
         self.hm.next_time = 0.0;
-        screens.show(GameScreenState::HiddenMovement);
+        // `open`, not `show`: `sub_550550` also clears the camera gate (`sub_522510(0)`) on the way
+        // in, and only the return-to-the-game opener puts it back.
+        screens.open(GameScreenState::HiddenMovement);
     }
 
     /// ≙ `HMForm::on_event`, slot 4 (`sub_54FAE0`, `0x54FAE0`): the side code picks WHICH half of
@@ -475,7 +467,11 @@ impl FormMgr {
     /// function's caller list) with state `0`, the "take everything down" branch.
     pub fn enter_game(&mut self, screens: &mut Screens) {
         self.current = Form::Game;
-        self.curtain_sound(false);
+        self.curtain_sound(false, screens);
+        // `sub_550490` also restores the camera gate — it is the ONLY opener that restores
+        // anything, and a curtain that took the camera away must give it back even when the port's
+        // own guard below decides the screen state is already right.
+        screens.set_camera_input(true);
         if screens.current() == GameScreenState::HiddenMovement {
             screens.show(GameScreenState::None);
         }
@@ -495,11 +491,11 @@ impl FormMgr {
     /// ≙ `FormMgr::pump` (`sub_54F6E0`, `0x54F6E0`) as far as this block reaches it: tick the
     /// current form once per frame. The pending-form half of that function (tick as a readiness
     /// predicate, then `on_enter`) has no form in this port that waits, so it is not modelled.
-    pub fn pump(&mut self, now: f32) {
+    pub fn pump(&mut self, now: f32, screens: &mut Screens) {
         if self.current != Form::HiddenMovement {
             return;
         }
-        self.hm_tick(now);
+        self.hm_tick(now, screens);
     }
 
     /// ≙ `HMForm::tick`, slot 2 (`sub_54F740`, `0x54F740`), disassembled:
@@ -512,19 +508,19 @@ impl FormMgr {
     ///
     /// The comparison is `next_time > now → return`, so a zeroed timer fires on the first frame.
     /// The byte it pushes is the uninitialised one — see the module doc.
-    fn hm_tick(&mut self, now: f32) {
+    fn hm_tick(&mut self, now: f32, screens: &mut Screens) {
         if self.hm.next_time > now {
             return;
         }
         self.hm.next_time = now + self.hm.period;
         let flag = self.hm.flag;
-        self.set_curtain(flag);
+        self.set_curtain(flag, screens);
     }
 
     /// ≙ `sub_54F490` (`0x54F490`): the whole curtain in one call — the world flag, the three sound
     /// channels, and the screen's own visibility.
-    fn set_curtain(&mut self, visible: bool) {
-        self.curtain_sound(visible);
+    fn set_curtain(&mut self, visible: bool, screens: &mut Screens) {
+        self.curtain_sound(visible, screens);
         if let Some(screen) = self.screen.as_mut() {
             screen.set_visible(visible);
         }
@@ -532,24 +528,20 @@ impl FormMgr {
 
     /// The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.
     ///
-    /// `sub_522520(x)` forwards `vt[13](channel, x == 0)` for channels 3, 5 and 2, so a curtain
-    /// going UP passes `true` to all three; `sub_522560(x)` writes `byte_70BC94 = x`, i.e. the
-    /// INVERSE of the curtain.
-    fn curtain_sound(&mut self, curtained: bool) {
-        self.world_flag = !curtained;
-        self.sound_groups_curtained = curtained;
-    }
-
-    /// `byte_70BC94` as it stands. Diagnostic only — nothing in this port reads the original's.
-    #[must_use]
-    pub fn world_flag(&self) -> bool {
-        self.world_flag
-    }
-
-    /// Whether channels 2, 3 and 5 are in their curtain state.
-    #[must_use]
-    pub fn sound_groups_curtained(&self) -> bool {
-        self.sound_groups_curtained
+    /// `sub_522520(x)` forwards `vt[13](id, x == 0)` for the three ids of
+    /// [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], so a curtain going UP silences all three;
+    /// `sub_522560(x)` writes `byte_70BC94 = x`, i.e. the INVERSE of the curtain.
+    ///
+    /// ⭐ Both globals now live in [`Screens::gates`] rather than in a second copy here, because
+    /// the original writes ONE global from two places: this tick, and the session opener
+    /// `sub_5502B0`. Two copies would drift the first time the curtain blinked.
+    ///
+    /// `byte_70BC94` was recorded as "what reads it is UNRESOLVED"; it is resolved — the whole-image
+    /// scan for the literal finds four references, and the only consumer is the 3-D block of
+    /// `sub_4034F0`, the frame the profiler scope `"game.render"` opens.
+    fn curtain_sound(&mut self, curtained: bool, screens: &mut Screens) {
+        screens.set_world_render(!curtained);
+        screens.set_sound_groups(!curtained);
     }
 
     /// Is the curtain on the frame right now? Both halves of slot 15's own gate: the screens
@@ -802,9 +794,11 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         assert_eq!(screens.current_name(), Some("HiddenMovementScreen"));
         assert!(forms.curtain_up(screens));
         assert!(forms.clears_the_frame(screens));
-        // The curtain's own sound state: `byte_70BC94` goes to 0, the three channels to `true`.
-        assert!(!forms.world_flag());
-        assert!(forms.sound_groups_curtained());
+        // The curtain's own gate state: `byte_70BC94` goes to 0 and the three sound ids go quiet,
+        // and `sub_550550` takes the camera away on top of that.
+        assert!(!screens.gates().world_render);
+        assert!(!screens.gates().sound_groups);
+        assert!(!screens.gates().camera_input);
         // The enemy side draws from the UPPER half.
         let state = forms
             .screen()
@@ -842,8 +836,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         assert_eq!(forms.current(), Form::Game);
         assert_eq!(screens.current(), GameScreenState::None);
         assert!(!forms.curtain_up(screens));
-        assert!(forms.world_flag());
-        assert!(!forms.sound_groups_curtained());
+        // `sub_550490` is the only opener that restores anything, and it restores all three.
+        assert_eq!(screens.gates(), crate::logic::screens::Gates::default());
     }
 
     #[test]
@@ -874,20 +868,20 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         let (mut forms, mut screens, mut rng) = manager();
         forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
         // `next_time` was zeroed by `on_enter`, so the first pump fires.
-        forms.pump(0.0);
+        forms.pump(0.0, &mut screens);
         assert!(forms.curtain_up(screens));
         // A hostile poke at the screen between ticks is NOT undone before the period is out...
         forms.screen_mut().expect("screen").set_visible(false);
-        forms.pump(2.9);
+        forms.pump(2.9, &mut screens);
         assert!(!forms.curtain_up(screens));
         // ...and IS undone by the tick at three seconds, which is the whole point of the timer.
-        forms.pump(3.0);
+        forms.pump(3.0, &mut screens);
         assert!(forms.curtain_up(screens));
 
         // The game form is not pumped at all.
         forms.enter_game(&mut screens);
         forms.screen_mut().expect("screen").set_visible(false);
-        forms.pump(100.0);
+        forms.pump(100.0, &mut screens);
         assert!(!forms.screen().expect("screen").is_visible());
     }
 

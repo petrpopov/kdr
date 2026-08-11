@@ -46,9 +46,22 @@ impl Assets {
         self.base.join("Data_unpacked/kdr_scripts")
     }
 
-    /// `interface/<Name>.txt` screen definition.
+    /// `scripts/interface/<Name>.txt` screen definition — the path `sub_48A730` builds out of the
+    /// factory's own `"scripts/interface/"` prefix and `".txt"` suffix.
+    ///
+    /// ⭐ Resolved through the overlay index, not by joining `kdr_scripts` directly. Ten of the
+    /// engine's screens are shipped ONLY in the `datavz` overlay — `PanicScreen.txt` among them,
+    /// under a capital-`I` `Scripts/Interface/` at that — and a direct join could not see any of
+    /// them. `HANDOFF.md` had `FormMgr::enter_panic` blocked on "`PanicScreen.txt` is not in the
+    /// KDR packs"; it is, and this join was the reason it looked as though it was not.
     pub fn screen_file(&self, name: &str) -> PathBuf {
-        self.scripts().join("interface").join(format!("{name}.txt"))
+        self.index
+            .get(&normalize_logical(&format!("Scripts/interface/{name}.txt")))
+            .cloned()
+            // Not indexed (a not-yet-shipped name, or an `Assets` over a root that does not
+            // exist): name the file where the PRIMARY overlay would put it, which is what this
+            // function returned unconditionally before the index lookup was added.
+            .unwrap_or_else(|| self.scripts().join("interface").join(format!("{name}.txt")))
     }
 
     /// M8.1: `fonts/<name>.mlf`, the path `FontMgr` builds.

@@ -950,3 +950,44 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
         );
     }
 }
+
+/// ⭐ `Assets::screen_file` must reach BOTH interface directories, and this is the test that would
+/// have caught the reason `PanicScreen` looked missing.
+///
+/// The loader used to join `Data_unpacked/kdr_scripts/Scripts` unconditionally, so the 33 sheets
+/// that only exist in the `datavz` overlay were unreachable through it — including
+/// `PanicScreen.txt`, on which `HANDOFF.md` had `FormMgr::enter_panic` blocked with "there is no
+/// `PanicScreen.txt` in the KDR packs; first find out what KDR replaces it with". Nothing replaces
+/// it: `datavz/Scripts/Interface/PanicScreen.txt` is right there, under a capital `I`.
+#[test]
+fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones() {
+    let base = game_dir();
+    if !base.join("Data_unpacked").is_dir() {
+        eprintln!("interface_corpus: no game data, skipping");
+        return;
+    }
+    let assets = kdgame::shell::assets::Assets::new(base.clone());
+
+    // A `kdr_scripts` name still comes from `kdr_scripts` -- the primary overlay keeps winning.
+    assert_eq!(
+        assets.screen_file("GameScreen"),
+        base.join("Data_unpacked/kdr_scripts/Scripts/interface/GameScreen.txt")
+    );
+    // ...and a `datavz`-only name resolves, case-folded across the directory's own spelling.
+    let panic = assets.screen_file("PanicScreen");
+    assert_eq!(
+        panic,
+        base.join("Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt")
+    );
+    assert!(panic.is_file(), "{panic:?}");
+
+    // It really is a screen the widget engine can read, with the one text widget the engine's own
+    // `sub_550B40` overwrites before showing it.
+    let screen = Screen::parse("PanicScreen.txt", &std::fs::read(&panic).expect("readable"))
+        .expect("parses");
+    let content = screen.widget("content").expect("the `content` widget");
+    assert_eq!(content.kind, WidgetKind::Text);
+    assert_eq!(screen.sheet.bounds(), (0, 0, 640, 480));
+    // One widget, and it is that one -- so a panic screen is a bare message and nothing else.
+    assert_eq!(screen.widgets.len(), 1);
+}
