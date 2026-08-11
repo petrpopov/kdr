@@ -56,6 +56,18 @@ const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
+/// M8 block 9: the colour `HiddenMovementScreen`'s slot 15 clears the device with — `dwColor = 0`
+/// (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`'s module doc). Black is
+/// black in either encoding, so unlike [`CLEAR_COLOR`] this needs no gamma bookkeeping; the alpha
+/// is `1.0` because this port presents the level frame OPAQUE
+/// (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, the M2 opaque-window entry).
+const CURTAIN_COLOR: wgpu::Color = wgpu::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0,
+};
+
 /// The level's own fixed intermediate render-target format (design doc's blending-space decision):
 /// non-sRGB, gamma-encoded colour throughout, matching the original's 8-bit D3D7 fixed-function
 /// blending. Every main-pass pipeline targets this constant regardless of the caller's real surface
@@ -2543,14 +2555,18 @@ pub struct GpuLevel {
     /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
     /// carries.
     pending_grid_overlay: Option<GridOverlayLayers>,
-    /// M8.3: the screen-space text overlay, `None` until a caller hands over a font
-    /// ([`Self::set_text_font`]). Kept beside the level's passes rather than inside
-    /// [`PreparedLevel`] because a font is not level data -- `FontMgr` is a process-wide singleton
-    /// in the original (`dword_70E848`) and the same nine files serve every map.
-    text_pass: Option<super::text_pass::TextPass>,
-    /// What [`Self::set_text`] queued for the next [`Self::render`] -- same "caller sets, `render`
+    /// M8.4: the screen-space interface overlay -- widget pictures AND text, in one pass so their
+    /// z-order is the widget tree's. Built on the first [`Self::render`], since it needs nothing
+    /// but the frame's colour format. Kept beside the level's passes rather than inside
+    /// [`PreparedLevel`] because interface art is not level data -- `SurfaceMgr`/`FontMgr` are
+    /// process-wide singletons in the original (`dword_70EAA8`/`dword_70E848`) and the same files
+    /// serve every map.
+    ui_pass: Option<super::ui_pass::UiPass>,
+    /// What [`Self::set_ui`] queued for the next [`Self::render`] -- same "caller sets, `render`
     /// uploads" contract as [`Self::pending_grid_overlay`].
-    pending_text: Vec<super::text_pass::TextLine>,
+    pending_ui: super::ui::UiFrame,
+    /// M8 block 9: what [`Self::set_curtain`] queued -- the `Clear` of `sub_474CC0`.
+    pending_curtain: bool,
     /// M5.5b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
     /// queued but [`Self::render`] has not yet applied -- same "caller sets, `render` applies using
     /// the real GPU handles it already has in scope" contract as [`Self::pending_grid_overlay`].
@@ -3065,8 +3081,9 @@ impl GpuLevel {
             grid_pass,
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             pending_grid_overlay: None,
-            text_pass: None,
-            pending_text: Vec::new(),
+            ui_pass: None,
+            pending_ui: super::ui::UiFrame::default(),
+            pending_curtain: false,
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
             pending_character_stance_pools: Vec::new(),
@@ -3433,6 +3450,15 @@ impl GpuLevel {
             }
         }
         {
+            // M8 block 9 ⭐ `HiddenMovementScreen`'s slot 15 (`sub_474CC0`) opens with
+            // `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` -- colour ZERO, over the
+            // world the engine has just finished drawing. That is what `pending_curtain` is: the
+            // present blit still runs its clear, but with black instead of [`CLEAR_COLOR`] and
+            // WITHOUT the blit itself, so nothing of the level survives to the overlay pass below.
+            // Reproducing it here rather than as a black quad in the overlay is what makes the
+            // whole frame black at any window size -- the shipped backdrop is 640x480 and every
+            // pixel outside it is the `Clear`'s.
+            let curtain = self.pending_curtain;
             let mut pass = frame
                 .encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3441,7 +3467,11 @@ impl GpuLevel {
                         view: frame.color,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(CLEAR_COLOR),
+                            load: wgpu::LoadOp::Clear(if curtain {
+                                CURTAIN_COLOR
+                            } else {
+                                CLEAR_COLOR
+                            }),
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -3449,23 +3479,34 @@ impl GpuLevel {
                     occlusion_query_set: None,
                     timestamp_writes: None,
                 });
-            pass.set_pipeline(&self.blit_pipeline);
-            pass.set_bind_group(0, &self.blit_bind_group, &[]);
-            pass.draw(0..3, 0..1);
+            if !curtain {
+                pass.set_pipeline(&self.blit_pipeline);
+                pass.set_bind_group(0, &self.blit_bind_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
-        // M8.3: text last, over the finished frame. A separate pass with `LoadOp::Load` rather
-        // than another draw inside the blit pass above: the blit CLEARS its attachment, so
-        // anything drawn before it would be wiped, and the text needs alpha blending against
+        // M8.4: the interface last, over the finished frame. A separate pass with `LoadOp::Load`
+        // rather than another draw inside the blit pass above: the blit CLEARS its attachment, so
+        // anything drawn before it would be wiped, and the overlay needs alpha blending against
         // whatever the blit just wrote.
-        if let Some(text) = self.text_pass.as_mut() {
-            text.set_lines(frame.device, frame.queue, &self.pending_text);
+        {
+            let ui = self
+                .ui_pass
+                .get_or_insert_with(|| super::ui_pass::UiPass::create(frame.device, frame.format));
+            ui.set_frame(
+                frame.device,
+                frame.queue,
+                &self.pending_ui,
+                frame.width,
+                frame.height,
+            );
         }
-        if let Some(text) = self.text_pass.as_ref() {
-            if text.glyph_count() > 0 {
+        if let Some(ui) = self.ui_pass.as_ref() {
+            if ui.quads_drawn() > 0 {
                 let mut pass = frame
                     .encoder
                     .begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("level text overlay"),
+                        label: Some("level interface overlay"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                             view: frame.color,
                             resolve_target: None,
@@ -3478,50 +3519,72 @@ impl GpuLevel {
                         occlusion_query_set: None,
                         timestamp_writes: None,
                     });
-                text.draw(frame.queue, &mut pass);
+                ui.draw(&mut pass);
             }
         }
         Ok(())
     }
 
-    /// M8.3: hands the renderer the font it draws text with, building the overlay pass on the
-    /// first call. Idempotent by design -- a caller may offer the same font every frame and only
-    /// the first one costs an upload.
+    /// M8.4: what [`Self::render`] should draw over the finished frame on its NEXT call. Replaces
+    /// the previous frame wholesale, the way [`Self::set_grid_overlay`] does -- the caller owns the
+    /// whole overlay, not a diff of it.
     ///
-    /// Separate from [`GpuLevel::create`] because a font is not part of a [`PreparedLevel`]: the
-    /// original's `FontMgr` (`sub_4B89E0`) is a process-wide singleton keyed by file name, and the
-    /// same nine `.mlf` files serve every map.
-    pub fn set_text_font(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        color_format: wgpu::TextureFormat,
-        font: &crate::model::font::Font,
-    ) {
-        if self.text_pass.is_none() {
-            self.text_pass = Some(super::text_pass::TextPass::create(
-                device,
-                queue,
-                color_format,
-                font.clone(),
-            ));
-        }
+    /// Takes no `device`/`queue`: the pictures and glyph atlases it names are uploaded inside
+    /// [`Self::render`], where the real GPU handles are already in scope, and cached by key from
+    /// then on. Same "caller sets, `render` uploads" contract every other mutable pass in this
+    /// renderer follows.
+    pub fn set_ui(&mut self, frame: super::ui::UiFrame) {
+        self.pending_ui = frame;
     }
 
-    /// M8.3: what [`Self::render`] should draw over the finished frame on its NEXT call. Replaces
-    /// the previous set wholesale, the way [`Self::set_grid_overlay`] does -- the caller owns the
-    /// whole overlay, not a diff of it.
-    pub fn set_text(&mut self, lines: Vec<super::text_pass::TextLine>) {
-        self.pending_text = lines;
+    /// M8 block 9 ≙ the `Clear` that opens `HiddenMovementScreen`'s render slot (`sub_474CC0`,
+    /// `0x474CC0`): with the curtain up the finished world is thrown away and the frame is black
+    /// before the interface overlay is drawn over it.
+    ///
+    /// Same "caller sets, [`Self::render`] applies" contract as [`Self::set_ui`], and pushed from
+    /// the same place — see `GameScene::render`.
+    pub fn set_curtain(&mut self, curtain: bool) {
+        self.pending_curtain = curtain;
+    }
+
+    /// Whether the last [`Self::set_curtain`] asked for a blacked-out frame. Diagnostic, for a test
+    /// that wants to name the state without reading pixels.
+    #[must_use]
+    pub fn curtain(&self) -> bool {
+        self.pending_curtain
     }
 
     /// How many glyph quads the last [`Self::render`] drew. Diagnostic for a test that wants to
     /// know text really reached the GPU rather than being dropped by a missing font.
     #[must_use]
     pub fn text_glyphs_drawn(&self) -> usize {
-        self.text_pass
+        self.ui_pass
             .as_ref()
-            .map_or(0, super::text_pass::TextPass::glyph_count)
+            .map_or(0, super::ui_pass::UiPass::glyphs_drawn)
+    }
+
+    /// How many PICTURE quads it drew -- the widget half of the same counter.
+    #[must_use]
+    pub fn ui_pictures_drawn(&self) -> usize {
+        self.ui_pass
+            .as_ref()
+            .map_or(0, super::ui_pass::UiPass::pictures_drawn)
+    }
+
+    /// Both together.
+    #[must_use]
+    pub fn ui_quads_drawn(&self) -> usize {
+        self.ui_pass
+            .as_ref()
+            .map_or(0, super::ui_pass::UiPass::quads_drawn)
+    }
+
+    /// How many distinct interface textures the overlay's cache holds.
+    #[must_use]
+    pub fn ui_textures_cached(&self) -> usize {
+        self.ui_pass
+            .as_ref()
+            .map_or(0, super::ui_pass::UiPass::textures_cached)
     }
 
     /// M5.3: records `layers` as the tactical hex overlay content [`Self::render`] should upload

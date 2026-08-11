@@ -15,6 +15,7 @@
 //! * Names are `sys_name`s: the same namespace item scripts, spawn tables and container `storage`
 //!   properties all draw from.
 
+use super::locale2::Locale2;
 use super::table::{Row, Table, TableError};
 use super::tables::{load_logic_table, LogicError};
 use crate::shell::Assets;
@@ -91,7 +92,13 @@ impl DamageType {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemCommon {
     pub sys_name: String,
-    /// Display name; `-`/`---------` placeholders are kept verbatim, since the UI shows them.
+    /// Display name.
+    ///
+    /// ⚠️ After [`ItemTables::load`] this is the `Scripts/pol/locale2.txt` cell
+    /// `<table>.<sys_name>.name`, NOT the table's own `name` column — the column is dead in the
+    /// original (see [`crate::logic::locale2`]), and the two disagree on 101 of the 147 shipped
+    /// `weapons` display cells. [`ItemCommon::read`] still fills it from the column, so a caller
+    /// that parses a table by hand and skips [`ItemTables::localize`] gets the file's own text.
     pub name: String,
     pub basic_cost: i32,
     /// Inventory model/shader and the grid footprint the inventory screen reserves.
@@ -106,6 +113,13 @@ pub struct ItemCommon {
 // four tables that do carry them, so a reader cannot quietly invent a weight for a round.
 
 impl ItemCommon {
+    /// Replace the two display cells with `Scripts/pol/locale2.txt`'s, or with blanks when the
+    /// overlay has no key — see [`ItemTables::localize`] for why there is no fallback.
+    fn localize(&mut self, locale2: &Locale2, table: &str, sys_name: &str) {
+        self.name = locale2.field_owned(table, sys_name, "name");
+        self.description = locale2.field_owned(table, sys_name, "description");
+    }
+
     fn read(row: &Row<'_>) -> Result<Self, TableError> {
         Ok(ItemCommon {
             sys_name: text(row, "sys_name")?,
@@ -363,15 +377,48 @@ pub struct ItemTables {
 }
 
 impl ItemTables {
-    /// Read and type all five shipped tables.
+    /// Read and type all five shipped tables, then replace their display text with
+    /// `Scripts/pol/locale2.txt` — see [`Self::localize`], which is where the text the player
+    /// actually sees comes from.
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
-        Ok(ItemTables {
+        let mut tables = ItemTables {
             weapons: read(&load_logic_table(assets, "weapons")?, read_weapon)?,
             ammunition: read(&load_logic_table(assets, "ammunition")?, read_ammo)?,
             armors: read(&load_logic_table(assets, "armors")?, read_armor)?,
             equipment: read(&load_logic_table(assets, "equipment")?, read_equipment)?,
             grenades: read(&load_logic_table(assets, "grenades")?, read_grenade)?,
-        })
+        };
+        tables.localize(&Locale2::load_or_empty(assets));
+        Ok(tables)
+    }
+
+    /// Overwrite every `name`/`description` with the `Scripts/pol/locale2.txt` cell for that row.
+    ///
+    /// ≙ what the original's display sites do (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` are the
+    /// three read in full): they build `<table>.<sys_name>.<column>` and read the overlay, and
+    /// they never open the table's own column of that name. The two texts genuinely differ — 101
+    /// of the 147 shipped `weapons` display cells disagree between file and overlay — so this is
+    /// not a no-op dressed up as fidelity.
+    ///
+    /// **A missing key blanks the field.** There is no fallback to the table in the original, and
+    /// inventing one here would put text on the screen that the game never shows. All 182 item
+    /// rows do have both keys (measured), so no shipped item is blanked by this.
+    pub fn localize(&mut self, locale2: &Locale2) {
+        for (sys_name, row) in &mut self.weapons {
+            row.common.localize(locale2, "weapons", sys_name);
+        }
+        for (sys_name, row) in &mut self.ammunition {
+            row.common.localize(locale2, "ammunition", sys_name);
+        }
+        for (sys_name, row) in &mut self.armors {
+            row.common.localize(locale2, "armors", sys_name);
+        }
+        for (sys_name, row) in &mut self.equipment {
+            row.common.localize(locale2, "equipment", sys_name);
+        }
+        for (sys_name, row) in &mut self.grenades {
+            row.common.localize(locale2, "grenades", sys_name);
+        }
     }
 
     /// Which table holds this `sys_name`, if any.

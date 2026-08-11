@@ -2185,18 +2185,20 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     );
 }
 
-/// ⭐ M8.3: the text overlay really reaches the framebuffer.
+/// ⭐ M8.4: the interface overlay really reaches the framebuffer — pictures AND glyphs.
 ///
-/// This is the first pixel this port has ever drawn OVER the level. The assertion is deliberately
-/// end-to-end rather than a unit test of `TextPass`: the whole point of the pass is that it
-/// survives `GpuLevel::render`'s present blit, which CLEARS its attachment — a text pass placed
-/// even one statement earlier would be wiped and every unit test would still pass.
+/// This is the pass that puts the widget engine on the screen. The assertion is deliberately
+/// end-to-end rather than a unit test of `UiPass`: the whole point of the pass is that it survives
+/// `GpuLevel::render`'s present blit, which CLEARS its attachment — an overlay placed even one
+/// statement earlier would be wiped and every unit test would still pass.
 ///
-/// The font is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
-/// gate for the real files is `tests/model_font.rs`.
+/// The screen is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
+/// gates for the real tables and fonts are `tests/interface_corpus.rs` and `tests/model_font.rs`.
 #[test]
-fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
-    use kdgame::level::text_pass::{TextLine, VIRTUAL_HEIGHT, VIRTUAL_WIDTH};
+fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
+    use kdgame::level::ui::{UiBuilder, UiResources};
+    use kdgame::logic::interface::Screen;
+    use kdgame::logic::screens::apply_anchors;
     use kdgame::model::font::{Font, BLOCK_LEN, GLYPHS, MAGIC};
 
     let Some((device, queue)) = test_device() else {
@@ -2227,26 +2229,31 @@ fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
         bytes.resize(24 + BLOCK_LEN + 64, 0xFF);
         Font::parse("solid.mlf", &bytes).expect("synthetic font")
     };
+    // One `widget` row with a picture anchored to the bottom-left, exactly as 35 of
+    // `GameScreen.txt`'s rows are, and one `text` row.
+    const SHEET: &str = "name\ttype\tregion\tlink\timage\ttext_font\ttext_color\ttext_text\t\
+text_align\r\n\
+\t\t0,0,640,480\t\t\t\t\t\t\r\n\
+panel\twidget\t0,464,64,480\tleft_bottom\tpanel.tga\t\t\t\t\r\n\
+label\ttext\t0,0,64,8\t\t\tsolid\t16777215\txxxxxxxx\tleft|top\r\n";
+    let mut screen = Screen::parse("Synthetic.txt", SHEET.as_bytes()).expect("screen");
+    // A solid green 64x16 picture, and nothing in it is the cyan colour key.
+    let picture = kdgame::level::assets::DecodedTexture::new(
+        64,
+        16,
+        (0..64 * 16).flat_map(|_| [0u8, 255, 0, 255]).collect(),
+    )
+    .expect("picture");
+
+    let mut resources = UiResources::new();
+    resources.insert_picture("panel.tga", picture);
+    resources.insert_font("solid", font);
 
     let prepared = fixture();
     let camera = test_camera(&prepared.bounds);
     let (width, height) = (64u32, 64u32);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut gpu = create_gpu(&device, &queue, &prepared, width, height, format);
-    gpu.set_text_font(&device, &queue, format, &font);
-
-    // The whole 800x600 virtual space maps onto the 64x64 target, so one 8x8 glyph at the origin
-    // covers well under a pixel -- ask for a run long enough to be unmissable instead.
-    let columns = (VIRTUAL_WIDTH / 8.0) as usize;
-    let rows = (VIRTUAL_HEIGHT / 8.0) as usize;
-    let lines: Vec<TextLine> = (0..rows)
-        .map(|row| TextLine {
-            text: "x".repeat(columns),
-            x: 0,
-            y: row as i32 * 8,
-            color: [1.0, 0.0, 0.0, 1.0],
-        })
-        .collect();
 
     let before = render(
         &device,
@@ -2256,9 +2263,22 @@ fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
         (width, height, format),
         &mut gpu,
     );
-    assert_eq!(gpu.text_glyphs_drawn(), 0, "nothing was asked for yet");
+    assert_eq!(gpu.ui_quads_drawn(), 0, "nothing was asked for yet");
 
-    gpu.set_text(lines);
+    // The window is 64x64, the sheet 640x480: the anchor moves the panel by dy = -416, which is
+    // what puts it back on the bottom edge of the REAL frame.
+    apply_anchors(&mut screen, width as i32, height as i32);
+    assert_eq!(
+        screen.widget("panel").expect("panel").region.bounds(),
+        (0, 48, 64, 64)
+    );
+    let mut builder = UiBuilder::new(&resources);
+    builder.screen(&screen, [0, 0, width as i32, height as i32]);
+    assert!(builder.missing().is_empty(), "{:?}", builder.missing());
+    let frame = builder.finish();
+    assert_eq!(frame.counts(), (1, 8), "one panel and eight glyphs");
+
+    gpu.set_ui(frame);
     let after = render(
         &device,
         &queue,
@@ -2267,26 +2287,37 @@ fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
         (width, height, format),
         &mut gpu,
     );
-    assert_eq!(
-        gpu.text_glyphs_drawn(),
-        columns * rows,
-        "every glyph of every line became geometry"
-    );
+    assert_eq!(gpu.ui_pictures_drawn(), 1);
+    assert_eq!(gpu.text_glyphs_drawn(), 8);
+    assert_eq!(gpu.ui_quads_drawn(), 9);
+    assert_eq!(gpu.ui_textures_cached(), 2, "the picture and one atlas");
     assert_ne!(before, after, "the overlay changed the frame");
-    // Red, and only from the overlay: the fixture's own quad is red/green/blue/yellow but it does
-    // not fill the frame, so a pass that drew nothing would leave `after == before`.
-    let reddened = before
+    // Green, and only from the panel: the fixture's own quad does not fill the frame.
+    let greened = before
         .iter()
         .zip(&after)
-        .filter(|(b, a)| a[0] > b[0].saturating_add(32))
+        .filter(|(b, a)| a[1] > b[1].saturating_add(32) && a[0] < 32)
         .count();
     assert!(
-        reddened > (width * height) as usize / 2,
-        "the text should have covered most of the frame, only {reddened} pixels changed"
+        greened >= 64 * 16 / 2,
+        "the panel should have covered its own 64x16 strip, only {greened} pixels changed"
+    );
+    // ...and the glyph row is white where the panel is not.
+    let whitened = before
+        .iter()
+        .zip(&after)
+        .enumerate()
+        .filter(|(index, (b, a))| {
+            *index < (width * 8) as usize && a[0] > b[0].saturating_add(32) && a[2] > 200
+        })
+        .count();
+    assert!(
+        whitened > 32,
+        "the text row should be white, got {whitened}"
     );
 
     // ...and taking it away puts the frame back exactly as it was.
-    gpu.set_text(Vec::new());
+    gpu.set_ui(kdgame::level::ui::UiFrame::default());
     let cleared = render(
         &device,
         &queue,
@@ -2295,6 +2326,139 @@ fn the_text_overlay_lands_on_the_frame_after_the_present_blit() {
         (width, height, format),
         &mut gpu,
     );
-    assert_eq!(gpu.text_glyphs_drawn(), 0);
+    assert_eq!(gpu.ui_quads_drawn(), 0);
     assert_eq!(cleared, before, "an empty overlay draws nothing at all");
+}
+
+/// ⭐ M8 block 9: the hidden-movement curtain really BLACKS THE FRAME.
+///
+/// `HiddenMovementScreen`'s render slot opens with `device->Clear(0, 0, D3DCLEAR_TARGET,
+/// dwColor = 0, 1.0f, 0)` (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`),
+/// so during a computer side's turn the player sees the backdrop on black and NOT the world. The
+/// backdrop is 640x480 and every window is bigger, so this is not cosmetic: without the clear the
+/// level shows around the picture and the whole point of the screen is lost.
+///
+/// Measured in pixels rather than eyeballed — the assertion is "every channel is exactly zero",
+/// which no shade of the fixture's own dark-navy clear can pass.
+#[test]
+fn the_curtain_clears_the_whole_frame_to_black() {
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let prepared = fixture();
+    let camera = test_camera(&prepared.bounds);
+    let (width, height) = (64u32, 64u32);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut gpu = create_gpu(&device, &queue, &prepared, width, height, format);
+
+    let world = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert!(!gpu.curtain());
+    assert!(
+        world.iter().any(|pixel| pixel[..3] != [0, 0, 0]),
+        "the level frame is not black to begin with"
+    );
+
+    gpu.set_curtain(true);
+    let curtained = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert!(gpu.curtain());
+    assert!(
+        curtained
+            .iter()
+            .all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0),
+        "every pixel under the curtain must be the Clear's own zero, got {:?}",
+        curtained.iter().find(|pixel| pixel[..3] != [0, 0, 0])
+    );
+    // ...and the alpha is opaque, because this port presents the level frame opaque.
+    assert!(curtained.iter().all(|pixel| pixel[3] == 255));
+
+    // Lowering it puts the world back exactly as it was.
+    gpu.set_curtain(false);
+    let back = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert_eq!(back, world, "the curtain leaves nothing behind");
+}
+
+/// M8.4: the colour key really removes a picture's background.
+///
+/// `SurfaceMgr::Load` installs `DDCKEY_SRCBLT` with green|blue and no red — pure cyan
+/// (`sub_4BC680` @ `0x4BC80D`, disassembled in `level/ui.rs`), and 300 of the 774 shipped 24-bit
+/// interface TGAs are more than 15% exactly that colour. Without the key the HUD frame is a solid
+/// cyan slab over the whole bottom-left of the screen, which is precisely the failure this test
+/// exists to catch.
+#[test]
+fn a_cyan_texel_is_not_drawn_at_all() {
+    use kdgame::level::ui::{UiBlend, UiFrame, UiQuad, UiTexture};
+    use std::sync::Arc;
+
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let prepared = fixture();
+    let camera = test_camera(&prepared.bounds);
+    let (width, height) = (64u32, 64u32);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut gpu = create_gpu(&device, &queue, &prepared, width, height, format);
+
+    let solid_cyan = kdgame::level::assets::DecodedTexture::new(
+        8,
+        8,
+        (0..8 * 8).flat_map(|_| [0u8, 255, 255, 255]).collect(),
+    )
+    .expect("texture");
+    let before = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    gpu.set_ui(UiFrame {
+        textures: vec![UiTexture {
+            key: "cyan.tga".to_owned(),
+            image: Arc::new(solid_cyan),
+        }],
+        quads: vec![UiQuad {
+            texture: 0,
+            dst: [0, 0, 64, 64],
+            src: [0, 0, 8, 8],
+            color: [1.0, 1.0, 1.0, 1.0],
+            blend: UiBlend::Picture,
+        }],
+    });
+    let after = render(
+        &device,
+        &queue,
+        &prepared,
+        &camera,
+        (width, height, format),
+        &mut gpu,
+    );
+    assert_eq!(gpu.ui_pictures_drawn(), 1, "the quad really was submitted");
+    assert_eq!(
+        after, before,
+        "a wholly keyed picture must leave the frame untouched"
+    );
 }

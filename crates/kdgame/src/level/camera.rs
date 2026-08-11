@@ -27,12 +27,41 @@ pub struct CameraPose {
 }
 
 /// Bounds-framed free camera using the engine's right-handed `+Z`-up, `+Y`-forward world.
+///
+/// ⭐ M8 (camera block): the original's camera is an ORBIT camera, not a free one. Its object
+/// carries a pivot (`cam+260`) and a distance to that pivot (`cam+272`), and zooming is nothing but
+/// a change of that distance (`sub_4C63D0`). This port keeps its own `yaw`/`pitch` pose — the
+/// eye/basis representation the renderer already uses — and adds the orbit DISTANCE
+/// ([`Self::orbit_distance`]) as the missing piece of state, deriving the pivot from it
+/// ([`Self::pivot`]) rather than storing it: with a pivot that is always `eye + forward*distance`,
+/// [`Self::zoom`] and [`Self::focus_on`] reproduce the original's arithmetic exactly, and no second
+/// source of truth can drift out of sync with the pose.
 #[derive(Debug, Clone)]
 pub struct Camera {
     pose: CameraPose,
     initial_pose: CameraPose,
     bounds_radius: f32,
     speed: f32,
+    /// Distance from the eye to the orbit pivot — the original's `cam+272` (`sub_4C5A90`
+    /// recomputes it as `|eye − pivot|`, `sub_4C63D0` clamps it to `[7, 40]`).
+    orbit_distance: f32,
+    /// What [`Self::reset`] restores [`Self::orbit_distance`] to, alongside [`Self::initial_pose`].
+    initial_orbit_distance: f32,
+    /// The flight in progress, if any — see [`Self::fly_to`].
+    flight: Option<CameraFlight>,
+    /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
+    /// [`Self::camera_speed`].
+    camera_speed: f32,
+}
+
+/// A camera in transit between two poses — the original's `Cameraman` keyframe track
+/// (`sub_4C65B0`), reduced to the one segment `Cameraman::MoveTo` actually builds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CameraFlight {
+    from: CameraPose,
+    destination: CameraPose,
+    duration_seconds: f32,
+    elapsed_seconds: f32,
 }
 
 impl Camera {
@@ -48,7 +77,96 @@ impl Camera {
     /// Lower projection aspect bound. This is far outside realistic portrait displays while
     /// preventing `fov_scale / aspect` from overflowing for positive subnormal inputs.
     pub const MIN_ASPECT_RATIO: f32 = 1.0e-3;
+    /// The aspect the original's projection is hardwired to: `1 / 0.75` = 4:3. PROVED BY
+    /// DISASSEMBLER: `0x4B107D mov dword ptr [esi + 0x3c], 0x3f400000`, and `0x3F400000` is
+    /// `0.75f`. See [`Self::projection_matrix`] for why this port does not use it as-is.
+    pub const ORIGINAL_ASPECT_RATIO: f32 = 4.0 / 3.0;
     const PITCH_MARGIN: f32 = 0.001;
+
+    /// Closest the eye may come to the orbit pivot — `kdgame.exe:sub_4C63D0`'s own lower clamp.
+    /// PROVED BY DISASSEMBLER + PE: `0x4C6464 movss xmm0, dword ptr [0x684a08]` and the four bytes
+    /// at `0x684A08` are `00 00 e0 40` = `7.0f`.
+    pub const MIN_ORBIT_DISTANCE: f32 = 7.0;
+    /// Farthest the eye may sit from the orbit pivot — the same function's upper clamp.
+    /// PROVED BY DISASSEMBLER + PE: `0x4C6453 comiss xmm1, dword ptr [0x68a790]`, and the four
+    /// bytes at `0x68A790` are `00 00 20 42` = `40.0f`.
+    pub const MAX_ORBIT_DISTANCE: f32 = 40.0;
+    /// Where [`Self::focus_on`] parks the eye relative to its target: `kdgame.exe:sub_494300`
+    /// (`Cameraman::MoveTo`) builds `eye = point − dir * 11.0`. Inside `[7, 40]` by construction.
+    pub const FOCUS_DISTANCE: f32 = 11.0;
+    /// The tilt every focus arrives at, in THIS port's sign convention (negative looks DOWN):
+    /// **45° down**, always, whatever the camera was doing before.
+    ///
+    /// PROVED BY PE, and it is the whole of live-run defect A3: the eight bytes at `0x689A30` are
+    /// `00 00 00 40 fb 21 e9 3f` = `(double)(float)(π/4)`, and `sub_4939E0` hands that ONE address
+    /// to both `sinf` and `cosf` when it builds its candidate ray. Inside the orbit corridor
+    /// `[35°, 89.9°]`, so a focus never fights [`Self::clamp_pitch_to_orbit_corridor`].
+    pub const FOCUS_PITCH_RADIANS: f32 = -crate::logic::camera_focus::ELEVATION_RADIANS;
+    /// ⭐ How far in the PAST the flight's starting keyframe is placed, and therefore how much
+    /// LONGER every flight lasts than its nominal duration.
+    ///
+    /// PROVED BY DISASSEMBLER, and it is the fix for the 2026-08-12 live-run complaint «скорость
+    /// зума (Space) всё ещё слишком высока» — which was right even though `0.2` was transcribed
+    /// correctly:
+    ///
+    /// ```asm
+    /// 0x4C66C2  c70424cdccccbd        mov dword ptr [esp], 0xbdcccccd        ; key the CURRENT pose at t = -0.1
+    /// 0x4C6A29  c78704010000cdccccbd  mov dword ptr [edi+0x104], 0xbdcccccd  ; and START the clock at -0.1
+    /// 0x4C6CFC  f30f588704010000      addss xmm0, dword ptr [edi + 0x104]    ; clock += dt, every frame
+    /// 0x4C6D1A  0f2f45fc              comiss xmm0, dword ptr [ebp - 4]       ; fly while clock < last key
+    /// ```
+    ///
+    /// The `seconds` argument of `Cameraman::MoveTo` is the destination keyframe's TIME on the
+    /// track, not the length of the trip: the track runs from `-0.1` to `seconds`, so the trip is
+    /// `seconds + 0.1` long. A `LookAt(point, 0.2)` therefore flies for **0.3 s**, and this port
+    /// was flying exactly 50% too fast.
+    pub const FLIGHT_START_KEY_SECONDS: f32 = 0.1;
+    /// The keyframe TIME a plain `CameraDevice::LookAt` uses — the engine-wide `0x3E4CCCCD` = `0.2`,
+    /// confirmed at every one of its call sites (`sub_523EA0`, `sub_5500D0`, `sub_52A970`,
+    /// `sub_52E730`, `sub_5B8B80`, `sub_631EA0`). The flight it produces lasts
+    /// `0.2 + `[`Self::FLIGHT_START_KEY_SECONDS`] — pass it to [`Self::focus_on`], which adds the
+    /// lead itself.
+    pub const LOOK_AT_SECONDS: f32 = 0.2;
+    /// `PoL::CamFollowAct` (`sub_633E20`) — the camera keeping up with a moving body, `0x3F000000`.
+    /// Same rule: the trip lasts 0.6 s.
+    pub const FOLLOW_SECONDS: f32 = 0.5;
+    /// Leaving the view-from-a-soldier mode (`sub_4942B0`) — `0x3F800000`, a 1.1 s trip. Unused
+    /// until that mode exists in this port; the constant is here because the three were read
+    /// together and splitting them across sessions is how a proven number gets re-derived wrongly.
+    pub const PERSON_CAMERA_EXIT_SECONDS: f32 = 1.0;
+    /// Steepest orbit tilt, in THIS port's sign convention (negative pitch looks DOWN).
+    /// `kdgame.exe:sub_4C5E40` compares the orbit tilt against `dword_6F3B38`, whose four bytes
+    /// (`aa d6 c8 3f`) are `1.5690510` = 89.9°.
+    pub const MIN_ORBIT_PITCH_RADIANS: f32 = -1.569_051;
+    /// Shallowest orbit tilt: `sub_4C5E40`'s other bound, `dword_6F3B34` = `aa 61 1c 3f` =
+    /// `0.6108652` = exactly 35°. The original never lets the orbit look flatter than this.
+    pub const MAX_ORBIT_PITCH_RADIANS: f32 = -0.610_865_2;
+    /// How much one wheel notch changes [`Self::orbit_distance`].
+    ///
+    /// ⚠️ **A port number, not the original's.** `sub_402CF0` zooms by
+    /// `wheel * 0.2 * camera_speed * dt` with `wheel` being the RAW `WM_MOUSEWHEEL` delta (120 per
+    /// notch) and `dt` the frame time, i.e. 0.4 units per notch at 60 fps and 0.8 at 30 — a
+    /// frame-rate-DEPENDENT step that would need ~50 notches to cross the 33-unit corridor. Wheel
+    /// events reach this port with no `dt` in hand (they arrive in `GameScene::on_event`, not
+    /// `tick`) and a frame-rate-dependent zoom is a bug rather than a feature, so the port uses one
+    /// fixed step, sized so the whole `[7, 40]` corridor is ~16 notches. Recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    pub const ZOOM_PER_WHEEL_NOTCH: f32 = 2.0;
+    /// `game.camera_speed`'s default — PROVED BY PE: the four bytes at `0x6F1008` (`flt_6F1008`,
+    /// which `sub_402CF0` loads once behind the `byte_6F11BA` latch) are `1.0f`.
+    ///
+    /// ⚠️ Not read from a config file, because the shipped one does not carry the key: KDR's
+    /// `system.cfg` is 47 bytes holding `system.video.gamma` alone, and `game.camera_speed` goes
+    /// through a different accessor (`sub_48F3F0`) with no shipped value. The default is therefore
+    /// what the original itself runs with; [`Self::set_camera_speed`] exists for the day the
+    /// options screen's own slider (`Scripts/interface/System.txt:6`) is wired up.
+    pub const CAMERA_SPEED_DEFAULT: f32 = 1.0;
+    /// Bounds [`Self::set_camera_speed`] keeps its value inside. The original has no clamp here at
+    /// all — the value comes from a slider whose range the UI enforces — so these are this port's,
+    /// chosen only to keep a hand-edited config from producing a camera that cannot be steered.
+    pub const MIN_CAMERA_SPEED: f32 = 0.05;
+    /// The other end of [`Self::MIN_CAMERA_SPEED`].
+    pub const MAX_CAMERA_SPEED: f32 = 20.0;
 
     /// Frames `bounds` at startup. Empty, degenerate, or non-finite bounds produce a finite,
     /// conservative origin-centered camera instead of propagating invalid values to the renderer.
@@ -70,11 +188,21 @@ impl Camera {
             yaw_radians: 0.0,
             pitch_radians: Self::INITIAL_PITCH_RADIANS,
         };
+        // The level overview sits much farther out than the original's orbit ever goes, so the
+        // orbit distance starts SATURATED at its upper bound rather than at the framing distance.
+        // Nothing teleports because of it: `Self::zoom` moves the eye by the DIFFERENCE between the
+        // old and new distance, so a camera whose stored distance is clamped still zooms smoothly
+        // from wherever the framing put it.
+        let orbit_distance = distance.clamp(Self::MIN_ORBIT_DISTANCE, Self::MAX_ORBIT_DISTANCE);
         Self {
             pose: initial_pose,
             initial_pose,
             bounds_radius,
             speed: Self::INITIAL_SPEED,
+            orbit_distance,
+            initial_orbit_distance: orbit_distance,
+            flight: None,
+            camera_speed: Self::CAMERA_SPEED_DEFAULT,
         }
     }
 
@@ -174,6 +302,7 @@ impl Camera {
 
     /// Applies relative mouse-look deltas in radians. Non-finite deltas are ignored.
     pub fn look(&mut self, yaw_delta_radians: f32, pitch_delta_radians: f32) {
+        self.cancel_flight();
         if yaw_delta_radians.is_finite() {
             self.pose.yaw_radians =
                 (self.pose.yaw_radians + yaw_delta_radians).rem_euclid(core::f32::consts::TAU);
@@ -189,6 +318,9 @@ impl Camera {
     pub fn update(&mut self, input: CameraInput, dt_seconds: f32) {
         if !dt_seconds.is_finite() || dt_seconds <= 0.0 {
             return;
+        }
+        if input != CameraInput::default() {
+            self.cancel_flight();
         }
 
         let horizontal_forward =
@@ -220,7 +352,422 @@ impl Camera {
         }
     }
 
+    /// Distance from the eye to the orbit pivot ([`Self::pivot`]) — the original's `cam+272`,
+    /// always inside `[`[`Self::MIN_ORBIT_DISTANCE`]`, `[`Self::MAX_ORBIT_DISTANCE`]`]`.
+    #[must_use]
+    pub const fn orbit_distance(&self) -> f32 {
+        self.orbit_distance
+    }
+
+    /// The point the orbit turns around and the zoom moves toward — the original's `cam+260`.
+    ///
+    /// The original stores it and recomputes it in `sub_4C56C0` (which intersects the view ray with
+    /// the level's ground); this port DERIVES it as `eye + forward * distance`, the same point that
+    /// intersection would land on for a camera aimed at the ground, and the one the recon note
+    /// (`docs/audit/m8/recon-camera.md` §6.3) proposes precisely so the zoom/orbit arithmetic can be
+    /// reproduced without `sub_4C56C0` being fully read.
+    #[must_use]
+    pub fn pivot(&self) -> Vec3 {
+        self.pose.position + self.forward() * self.orbit_distance
+    }
+
+    /// `kdgame.exe:sub_4C63D0` — the original's zoom, and the ONLY thing its mouse wheel does.
+    ///
+    /// ```text
+    /// dist = clamp(dist − Δ, 7.0, 40.0)          ; [0x684A08] = 7.0, [0x68A790] = 40.0
+    /// eye  = pivot − normalize(forward) * dist
+    /// ```
+    ///
+    /// Substituting this port's derived pivot (`eye + forward*dist_old`) into that second line
+    /// gives `eye += forward * (dist_old − dist_new)`, which is what this computes — identical
+    /// arithmetic, one fewer stored vector. A positive `delta` therefore moves the eye TOWARD the
+    /// pivot (zooms in), exactly as the original's `dist −= Δ` does. Non-finite input is ignored.
+    pub fn zoom(&mut self, delta: f32) {
+        if !delta.is_finite() {
+            return;
+        }
+        self.cancel_flight();
+        let previous = self.orbit_distance;
+        let distance = (previous - delta).clamp(Self::MIN_ORBIT_DISTANCE, Self::MAX_ORBIT_DISTANCE);
+        let position = self.pose.position + self.forward() * (previous - distance);
+        if position.is_finite() {
+            self.pose.position = position;
+            self.orbit_distance = distance;
+        }
+    }
+
+    /// One mouse-wheel notch of [`Self::zoom`] — `sub_402CF0`'s `dword_70DA50` path, with this
+    /// port's own fixed step ([`Self::ZOOM_PER_WHEEL_NOTCH`], and see its doc for why).
+    pub fn zoom_from_wheel(&mut self, wheel_units: f32) {
+        self.zoom(wheel_units * Self::ZOOM_PER_WHEEL_NOTCH);
+    }
+
+    /// `kdgame.exe:sub_494300` (`Cameraman::MoveTo`) — flies the camera so that `target` sits in the
+    /// middle of the view, [`Self::FOCUS_DISTANCE`] away, looking along `view_direction`, arriving
+    /// after `seconds`:
+    ///
+    /// ```text
+    /// eye_target = point − dir * 11.0            ; dir chosen by sub_4939E0, always 45° down
+    /// ```
+    ///
+    /// `view_direction` is what the original searches for in `sub_4939E0` — see
+    /// [`crate::logic::camera_focus::choose_focus_direction`], which owns that search, and
+    /// [`Self::FOCUS_PITCH_RADIANS`] for the tilt it always comes back with. Passing the direction in
+    /// rather than deriving it here is what keeps the search's ray-casting out of the renderer's
+    /// camera.
+    ///
+    /// ⭐ M8 (camera block, second pass). This replaced two live-run defects at once:
+    /// * A3 «это какой-то тупой зум, он угол не изменил» — the first pass kept the camera's existing
+    ///   `yaw`/`pitch`, so a focus never changed the angle. The original picks one.
+    /// * A2 «слишком быстро — в ориге это плавно» — the first pass teleported. The original flies
+    ///   ([`Self::advance_flight`]).
+    ///
+    /// `seconds <= 0` (or non-finite) arrives immediately, which is what a deterministic capture
+    /// harness wants and what [`Self::focus_on_now`] is for.
+    pub fn focus_on(&mut self, target: Vec3, view_direction: Vec3, seconds: f32) {
+        if !target.is_finite() {
+            return;
+        }
+        if !view_direction.is_finite() || view_direction.length_squared() <= 0.0 {
+            return;
+        }
+        let direction = view_direction.normalize();
+        let position = target - direction * Self::FOCUS_DISTANCE;
+        if !position.is_finite() {
+            return;
+        }
+        let destination = CameraPose {
+            position,
+            yaw_radians: direction
+                .x
+                .atan2(direction.y)
+                .rem_euclid(core::f32::consts::TAU),
+            pitch_radians: direction.z.clamp(-1.0, 1.0).asin(),
+        };
+        self.orbit_distance = Self::FOCUS_DISTANCE;
+        self.fly_to(destination, seconds);
+    }
+
+    /// [`Self::focus_on`] with no flight — for tests and offscreen captures, which have no frame
+    /// loop to advance one. Named so a report cannot quietly claim it exercised the game's path
+    /// (`HANDOFF.md`'s own lesson from the first M8 camera pass: a helper that prepares state must be
+    /// named in the report).
+    pub fn focus_on_now(&mut self, target: Vec3, view_direction: Vec3) {
+        self.focus_on(target, view_direction, 0.0);
+    }
+
+    /// Starts a flight to `destination` lasting `seconds`, replacing any flight already running —
+    /// the original's `sub_523EA0` clears the cameraman's queue before every `MoveTo`, so a second
+    /// focus does not queue behind the first.
+    ///
+    /// `seconds <= 0` or non-finite lands immediately.
+    pub fn fly_to(&mut self, destination: CameraPose, seconds: f32) {
+        if !destination.position.is_finite()
+            || !destination.yaw_radians.is_finite()
+            || !destination.pitch_radians.is_finite()
+        {
+            return;
+        }
+        if !seconds.is_finite() || seconds <= 0.0 {
+            self.flight = None;
+            self.pose = destination;
+            return;
+        }
+        self.flight = Some(CameraFlight {
+            from: self.pose,
+            destination,
+            // The original's own track spans `[-0.1, seconds]` and its clock starts at the former,
+            // so the trip is longer than its nominal duration -- see `FLIGHT_START_KEY_SECONDS`.
+            duration_seconds: seconds + Self::FLIGHT_START_KEY_SECONDS,
+            elapsed_seconds: 0.0,
+        });
+    }
+
+    /// Advances a flight started by [`Self::fly_to`] by `dt_seconds`, writing the interpolated pose.
+    /// `true` while a flight is still in the air, so a caller can keep whatever it invalidates on a
+    /// pose change ([`crate::level::scene::GameScene::cursor_pick_dirty`]) invalidated.
+    ///
+    /// ⚠️ **The CURVE is this port's, the DURATION is the original's.** `sub_4C65B0` puts the
+    /// camera's current pose into a keyframe track at `t = -0.1`
+    /// (`0xBDCCCCCD`) and appends a holding key at `last + 1.0`, which is how a SPLINE's end
+    /// segments get padded — so the original is very likely easing, not interpolating linearly. Its
+    /// evaluator is not read (`recon` note on `0x4C65B0`, status `partial`), and inventing an easing
+    /// curve would be inventing behaviour, so this interpolates linearly over the proven durations
+    /// ([`Self::LOOK_AT_SECONDS`] and friends). Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    pub fn advance_flight(&mut self, dt_seconds: f32) -> bool {
+        let Some(flight) = self.flight.as_mut() else {
+            return false;
+        };
+        if dt_seconds.is_finite() && dt_seconds > 0.0 {
+            flight.elapsed_seconds += dt_seconds;
+        }
+        if flight.elapsed_seconds >= flight.duration_seconds {
+            self.pose = flight.destination;
+            self.flight = None;
+            return false;
+        }
+        let t = flight.elapsed_seconds / flight.duration_seconds;
+        let from = flight.from;
+        let to = flight.destination;
+        // Yaw takes the SHORT way round: the two poses are angles modulo tau, and a plain lerp
+        // between 0.05 and 6.2 rad would spin the camera almost all the way around the level.
+        let mut yaw_delta = to.yaw_radians - from.yaw_radians;
+        if yaw_delta > core::f32::consts::PI {
+            yaw_delta -= core::f32::consts::TAU;
+        } else if yaw_delta < -core::f32::consts::PI {
+            yaw_delta += core::f32::consts::TAU;
+        }
+        self.pose = CameraPose {
+            position: from.position + (to.position - from.position) * t,
+            yaw_radians: (from.yaw_radians + yaw_delta * t).rem_euclid(core::f32::consts::TAU),
+            pitch_radians: from.pitch_radians + (to.pitch_radians - from.pitch_radians) * t,
+        };
+        true
+    }
+
+    /// Whether a [`Self::fly_to`] is still in the air.
+    #[must_use]
+    pub const fn is_flying(&self) -> bool {
+        self.flight.is_some()
+    }
+
+    /// Drops any flight, leaving the camera wherever it currently is — what every MANUAL camera
+    /// control does, because a player who grabs the camera mid-flight must not have it yanked back
+    /// on the next frame.
+    pub fn cancel_flight(&mut self) {
+        self.flight = None;
+    }
+
+    /// Pulls [`CameraPose::pitch_radians`] into `sub_4C5E40`'s orbit corridor —
+    /// `[`[`Self::MIN_ORBIT_PITCH_RADIANS`]`, `[`Self::MAX_ORBIT_PITCH_RADIANS`]`]`, i.e. between
+    /// 35° and 89.9° of DOWNWARD tilt. The original applies it to every orbital pitch step; this
+    /// port applies it where it is certain to be orbiting ([`Self::focus_on`]) and deliberately
+    /// leaves the `-freelook` debug fly-around ([`Self::look`]) unclamped, because a mode the
+    /// original does not have at all gains nothing from the original's limits and loses the ability
+    /// to inspect geometry at eye level.
+    pub fn clamp_pitch_to_orbit_corridor(&mut self) {
+        self.pose.pitch_radians = self
+            .pose
+            .pitch_radians
+            .clamp(Self::MIN_ORBIT_PITCH_RADIANS, Self::MAX_ORBIT_PITCH_RADIANS);
+    }
+
+    /// `kdgame.exe:sub_4C5A90` — the original's PAN: slides the eye across the ground by
+    /// `right * right_units + forward * forward_units`, with BOTH basis vectors flattened onto the
+    /// ground first, and treats `zoom_units` as a [`Self::zoom`].
+    ///
+    /// ```text
+    /// r = normalize(right.x,   right.y,   0)      ; the Z of both is forced to zero
+    /// f = normalize(forward.x, forward.y, 0)
+    /// eye += r * v[0] + f * v[1]
+    /// if v[0] != 0 || v[1] != 0:  recompute pivot (sub_4C56C0), distance = |eye − pivot|
+    /// zoom(v[2])                                  ; sub_4C63D0
+    /// ```
+    ///
+    /// Flattening is why the original's panning never changes height however steeply it is tilted.
+    /// The pivot recomputation is this port's [`crate::level::scene::GameScene::settle_camera`],
+    /// which runs after input for the same reason the original runs it here.
+    pub fn pan(&mut self, right_units: f32, forward_units: f32, zoom_units: f32) {
+        if !right_units.is_finite() || !forward_units.is_finite() {
+            return;
+        }
+        if right_units != 0.0 || forward_units != 0.0 {
+            self.cancel_flight();
+            let flat_right = flatten_to_ground(self.right());
+            let flat_forward = flatten_to_ground(self.forward());
+            let position =
+                self.pose.position + flat_right * right_units + flat_forward * forward_units;
+            if position.is_finite() {
+                self.pose.position = position;
+            }
+        }
+        if zoom_units != 0.0 {
+            self.zoom(zoom_units);
+        }
+    }
+
+    /// `kdgame.exe:sub_4C6180` — ORBIT yaw: turns about the world `Z` through [`Self::pivot`], so
+    /// the point the camera is looking at stays put and the eye swings around it.
+    ///
+    /// The original rotates the whole basis by a quaternion about `+Z` and then rebuilds the eye as
+    /// `pivot + forward_new * dot(eye − pivot, forward_old)` — that dot product is the negated orbit
+    /// distance, so the whole thing is "keep the distance, turn, re-place". This port turns
+    /// [`CameraPose::yaw_radians`] and re-places the eye, which is the same operation on the same
+    /// two numbers.
+    pub fn orbit_yaw(&mut self, delta_radians: f32) {
+        if !delta_radians.is_finite() || delta_radians == 0.0 {
+            return;
+        }
+        let pivot = self.pivot();
+        self.cancel_flight();
+        self.pose.yaw_radians =
+            (self.pose.yaw_radians + delta_radians).rem_euclid(core::f32::consts::TAU);
+        self.replace_eye_around(pivot);
+    }
+
+    /// `kdgame.exe:sub_4C5E40` — ORBIT pitch: tilts about the camera's own right axis through
+    /// [`Self::pivot`], clamped to the corridor the original enforces INSIDE this very function.
+    ///
+    /// ```text
+    /// a3 = -a3                                      ; the input's sign is flipped up front
+    /// if (tilt − a3) > 1.5690510:  a3 = tilt − 1.5690510   ; [0x6F3B38] = 89.9°
+    /// if (tilt − a3) < 0.6108652:  a3 = tilt − 0.6108652   ; [0x6F3B34] = 35°
+    /// ```
+    ///
+    /// The clamp is applied to the RESULT, not to the delta, so pushing against either end simply
+    /// stops rather than accumulating a debt that unwinds when the key is released. A positive
+    /// `delta_radians` tilts the view DOWN, toward the 89.9° end — the original's own sign.
+    pub fn orbit_pitch(&mut self, delta_radians: f32) {
+        if !delta_radians.is_finite() || delta_radians == 0.0 {
+            return;
+        }
+        let pivot = self.pivot();
+        self.cancel_flight();
+        self.pose.pitch_radians = (self.pose.pitch_radians - delta_radians)
+            .clamp(Self::MIN_ORBIT_PITCH_RADIANS, Self::MAX_ORBIT_PITCH_RADIANS);
+        self.replace_eye_around(pivot);
+    }
+
+    /// `kdgame.exe:sub_4C62D0` — yaw ON THE SPOT (about the world `Z` through the EYE), the
+    /// `Shift`-modified variant. The original reaches it through `sub_494A50`'s basis code `16`
+    /// instead of `32`; the eye does not move, only the basis turns, and the pivot is recomputed
+    /// afterwards.
+    pub fn yaw_in_place(&mut self, delta_radians: f32) {
+        if !delta_radians.is_finite() || delta_radians == 0.0 {
+            return;
+        }
+        self.cancel_flight();
+        self.pose.yaw_radians =
+            (self.pose.yaw_radians + delta_radians).rem_euclid(core::f32::consts::TAU);
+    }
+
+    /// `kdgame.exe:sub_4C6000` — pitch ON THE SPOT, the other half of the `Shift` modifier.
+    ///
+    /// ⚠️ Unlike [`Self::orbit_pitch`], the original does NOT clamp here (`sub_4C6000` has no
+    /// comparison against `dword_6F3B34`/`38` at all), so neither does this. The corridor belongs to
+    /// the orbit, not to the camera.
+    pub fn pitch_in_place(&mut self, delta_radians: f32) {
+        if !delta_radians.is_finite() || delta_radians == 0.0 {
+            return;
+        }
+        self.cancel_flight();
+        let max_pitch = core::f32::consts::FRAC_PI_2 - Self::PITCH_MARGIN;
+        self.pose.pitch_radians =
+            (self.pose.pitch_radians - delta_radians).clamp(-max_pitch, max_pitch);
+    }
+
+    /// Puts the eye back [`Self::orbit_distance`] behind `pivot` along the CURRENT heading — the
+    /// shared tail of [`Self::orbit_yaw`] and [`Self::orbit_pitch`], and the original's own
+    /// `eye = pivot + forward * dot(eye − pivot, forward)`.
+    fn replace_eye_around(&mut self, pivot: Vec3) {
+        let position = pivot - self.forward() * self.orbit_distance;
+        if position.is_finite() {
+            self.pose.position = position;
+        }
+    }
+
+    /// Re-aims the orbit at a pivot `distance` units ahead along the view — the original's
+    /// `sub_4C56C0`, which recomputes `cam+260`/`cam+272` by intersecting the view ray with the
+    /// level rather than trusting whatever the last zoom left behind.
+    ///
+    /// This is live-run defect A5 «зумом одним к бойцу не подойти»: with the distance left wherever
+    /// [`Self::from_bounds`] saturated it, [`Self::pivot`] hangs in mid-air and zooming crawls toward
+    /// a point that is not on anything. Feeding the measured distance to the ground back in makes
+    /// the pivot land on what is in the middle of the screen, which is what the wheel then walks
+    /// toward.
+    ///
+    /// The eye does NOT move: only which point the orbit considers its centre changes. Clamped to
+    /// `[`[`Self::MIN_ORBIT_DISTANCE`]`, `[`Self::MAX_ORBIT_DISTANCE`]`]`, non-finite ignored.
+    ///
+    /// ⚠️ `sub_4C56C0` (974 bytes) is read only as far as its header; the intersection it performs
+    /// is inferred from the fields it writes. The caller supplies the measurement
+    /// (`crate::level::scene::GameScene` traces it), so what is unproven here is the ray/ground
+    /// question, not the arithmetic.
+    pub fn aim_orbit_at(&mut self, distance: f32) {
+        if !distance.is_finite() {
+            return;
+        }
+        self.orbit_distance = distance.clamp(Self::MIN_ORBIT_DISTANCE, Self::MAX_ORBIT_DISTANCE);
+    }
+
+    /// How far ahead of the eye the point the original keeps inside the level actually sits —
+    /// `sub_4C5C40` clamps `eye + forward * 15.0`, NOT the eye. The difference is the whole point:
+    /// clamping the eye would let the VIEW leave the map while the camera itself stayed legal, which
+    /// is live-run defect A4 («на зуме хакера не видно из-за чёрной пустоты кадра»).
+    pub const LEVEL_CLAMP_PROBE_DISTANCE: f32 = 15.0;
+
+    /// `kdgame.exe:sub_4C5C40` — keeps the point [`Self::LEVEL_CLAMP_PROBE_DISTANCE`] ahead of the
+    /// eye inside the level's horizontal extent, shifting the eye by however much that point had to
+    /// move. `true` when the camera was actually pushed.
+    ///
+    /// Only `x`/`y` are bounded: the original's box comes from the level object's grid dimensions
+    /// (`dword_70FC4C`, fields `+4`/`+8` read as INTEGER sizes), which have no vertical extent at
+    /// all. The caller passes the grid's own world extent, so what counts as "the level" is one
+    /// question answered in one place (`crate::level::scene::GameScene::clamp_camera_to_level`).
+    ///
+    /// ⚠️ Two things about the original's box are NOT reproduced, both recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`: it multiplies the Y size by a `sin(...)` whose argument
+    /// Hex-Rays lost (the hex grid's own 0.866 shear is the obvious candidate and is NOT proven),
+    /// and it pushes the camera back through `sub_4C5A90` rather than assigning a clamped position.
+    /// The port clamps directly, which cannot overshoot.
+    pub fn clamp_to_level(&mut self, min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> bool {
+        if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite())
+            || min_x > max_x
+            || min_y > max_y
+        {
+            return false;
+        }
+        let probe = self.pose.position + self.forward() * Self::LEVEL_CLAMP_PROBE_DISTANCE;
+        let correction = Vec3::new(
+            probe.x.clamp(min_x, max_x) - probe.x,
+            probe.y.clamp(min_y, max_y) - probe.y,
+            0.0,
+        );
+        if correction == Vec3::ZERO {
+            return false;
+        }
+        let position = self.pose.position + correction;
+        if !position.is_finite() {
+            return false;
+        }
+        self.pose.position = position;
+        // A flight whose destination is outside the level would fight this clamp every frame and
+        // win on the last one, so the clamp ends the flight instead of tugging against it.
+        self.flight = None;
+        true
+    }
+
+    /// `game.camera_speed` (`flt_6F1008`): what every coefficient in
+    /// [`crate::logic::camera_input`] is multiplied by.
+    ///
+    /// Distinct from [`Self::speed`], which is this port's own `-freelook` fly rate in units per
+    /// second and has no original behind it.
+    #[must_use]
+    pub const fn camera_speed(&self) -> f32 {
+        self.camera_speed
+    }
+
+    /// Sets [`Self::camera_speed`], clamping finite values to
+    /// `[`[`Self::MIN_CAMERA_SPEED`]`, `[`Self::MAX_CAMERA_SPEED`]`]`.
+    pub fn set_camera_speed(&mut self, speed: f32) {
+        if speed.is_finite() {
+            self.camera_speed = speed.clamp(Self::MIN_CAMERA_SPEED, Self::MAX_CAMERA_SPEED);
+        }
+    }
+
+    /// Scales [`Self::camera_speed`] in powers of two per wheel unit — this port's `Shift`+wheel,
+    /// standing in for the original's own settings slider.
+    pub fn adjust_camera_speed_from_wheel(&mut self, wheel_units: f32) {
+        if wheel_units.is_finite() {
+            self.set_camera_speed(self.camera_speed * 2.0_f32.powf(wheel_units));
+        }
+    }
+
     /// Changes speed in powers of two per wheel unit, with finite explicit bounds.
+    ///
+    /// ⚠️ This is a PORT-ONLY control and is no longer on the wheel: the original's wheel is the
+    /// zoom ([`Self::zoom_from_wheel`], `sub_402CF0`), and `game.camera_speed` is a settings slider
+    /// there, not a mouse gesture. `GameScene` keeps it on `Shift`+wheel.
     pub fn adjust_speed_from_wheel(&mut self, wheel_units: f32) {
         if !wheel_units.is_finite() {
             return;
@@ -229,12 +776,35 @@ impl Camera {
             (self.speed * 2.0_f32.powf(wheel_units)).clamp(Self::MIN_SPEED, Self::MAX_SPEED);
     }
 
-    /// Restores precisely the bounds-framed startup position and orientation; speed is preserved.
+    /// Restores precisely the bounds-framed startup position and orientation, along with the orbit
+    /// distance that framing implied; speed is preserved.
     pub fn reset(&mut self) {
+        self.flight = None;
         self.pose = self.initial_pose;
+        self.orbit_distance = self.initial_orbit_distance;
     }
 
     /// Right-handed, zero-to-one-depth perspective projection for wgpu.
+    ///
+    /// ⭐ The original does NOT compute this from the frame it renders into. `sub_4B0FD0` stores a
+    /// fixed aspect factor and `sub_4B1690` multiplies the horizontal scale by it:
+    ///
+    /// ```text
+    /// 0x4B107D  c7463c0000403f   mov dword ptr [esi + 0x3c], 0x3f400000  ; = 0.75 = 1/(4:3)
+    /// 0x4B171C  mulss xmm1, [edi + 0x3c]                                 ; m00 = cot(fov/2) * 0.75
+    /// ```
+    ///
+    /// On a 4:3 mode — the only kind the 2002 engine enumerated — `0.75` IS the correct value, so
+    /// the constant carries no information beyond "this game is 4:3". Reproducing it literally on a
+    /// modern frame would stretch the picture horizontally, which is why this port derives the
+    /// factor from the frame instead and keeps [`Self::VERTICAL_FOV_RADIANS`] fixed: a wider frame
+    /// shows MORE at the sides and nothing is squashed. Deliberate, and the only way widescreen can
+    /// work at all — `oracle/KNOWN_DIVERGENCES.md` carries the reasoning.
+    ///
+    /// The one thing that divergence must not do is show LESS than the original. Below
+    /// [`Self::ORIGINAL_ASPECT_RATIO`] a frame-derived vertical-FOV-preserving projection starts
+    /// cropping the sides, so under that ratio the HORIZONTAL field is held at the original's own
+    /// value and the vertical one grows instead.
     #[must_use]
     pub fn projection_matrix(&self, aspect_ratio: f32) -> Mat4 {
         let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
@@ -243,11 +813,29 @@ impl Camera {
             1.0
         };
         Mat4::perspective_rh(
-            Self::VERTICAL_FOV_RADIANS,
+            Self::vertical_fov_for_aspect(aspect_ratio),
             aspect_ratio,
             Self::NEAR_PLANE,
             self.far_plane(),
         )
+    }
+
+    /// The vertical field this port uses on a frame of `aspect_ratio` — [`Self::projection_matrix`]'s
+    /// own rule, exposed because [`Self::cursor_ray`] has to unproject through the SAME field or a
+    /// click lands somewhere the pixel it was on does not.
+    ///
+    /// At or above [`Self::ORIGINAL_ASPECT_RATIO`] this is exactly the original's
+    /// [`Self::VERTICAL_FOV_RADIANS`]. Below it, the vertical field opens up by however much the
+    /// frame narrowed, which holds the horizontal field at the original's `2*atan(tan(30°)*4/3)`
+    /// = 75.2°.
+    #[must_use]
+    pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
+        if !aspect_ratio.is_finite() || aspect_ratio >= Self::ORIGINAL_ASPECT_RATIO {
+            return Self::VERTICAL_FOV_RADIANS;
+        }
+        let half_horizontal_tangent =
+            (Self::VERTICAL_FOV_RADIANS * 0.5).tan() * Self::ORIGINAL_ASPECT_RATIO;
+        2.0 * (half_horizontal_tangent / aspect_ratio.max(Self::MIN_ASPECT_RATIO)).atan()
     }
 
     #[must_use]
@@ -280,7 +868,10 @@ impl Camera {
             self.forward(),
             self.right(),
             self.up(),
-            Self::VERTICAL_FOV_RADIANS,
+            // The SAME field `Self::projection_matrix` used for this frame, not the bare constant:
+            // on a frame narrower than 4:3 those two differ, and a cursor unprojected through the
+            // wrong one picks a hex the pixel under it is not on.
+            Self::vertical_fov_for_aspect(width / height),
             width / height,
             screen_x,
             screen_y,
@@ -288,6 +879,14 @@ impl Camera {
             height,
         )
     }
+}
+
+/// A vector flattened onto the ground and renormalized — the original's own first step in
+/// `sub_4C5A90`, which forces the `Z` of both the right and forward vectors to zero before using
+/// them (`v5 = (1.0 / len) * 0.0`, three times over). A vector pointing straight up flattens to
+/// nothing and pans nowhere, which is what the original's `if (v6 != 0.0)` guard also does.
+fn flatten_to_ground(vector: Vec3) -> Vec3 {
+    Vec3::new(vector.x, vector.y, 0.0).normalize_or_zero()
 }
 
 /// The pure per-pixel unproject math behind [`Camera::cursor_ray`] — kept as a free function,

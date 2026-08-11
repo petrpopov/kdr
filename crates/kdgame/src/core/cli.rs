@@ -84,6 +84,15 @@ pub struct LaunchOptions {
     /// visible result is that AI bodies now walk and turn on screen at normal speed, and there was
     /// no way to watch that without holding `N` by hand.
     pub autoturn: bool,
+    /// `-freelook` -- let the mouse grab and spin the camera (the scene's M2 inspection mode), and
+    /// make `T` toggle it.
+    ///
+    /// **Off by default, and that default is the fix for a live defect** (user report,
+    /// 2026-08-11): the scene used to start in free-look, so the first left click span the view
+    /// instead of selecting a soldier, and nothing said `T` was the way out. The original engine
+    /// has no free-look at all -- its camera cannot be aimed with the mouse -- so this is purely a
+    /// debug seam for inspecting geometry, on the same standing as `-possess-any`.
+    pub free_look: bool,
 }
 
 impl LaunchOptions {
@@ -116,6 +125,7 @@ impl LaunchOptions {
                 "-give" => o.give = take_value(&mut i),
                 "-sandbox" => o.sandbox = true,
                 "-autoturn" => o.autoturn = true,
+                "-freelook" => o.free_look = true,
                 _ => {}
             }
             i += 1;

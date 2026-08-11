@@ -65,14 +65,14 @@ fn f32_from_hex(text: &str) -> f32 {
 }
 
 /// Шипнутый `Scripts/Logic/panic.txt`, дословно (проверен против файла на диске).
-const SHIPPED_PANIC_TXT: &str = "morale\tnormal\tshock\tpanic\tberserk\n\
-    60\t100\t0\t0\t0\n\
-    50\t90\t0\t10\t0\n\
-    40\t70\t10\t20\t0\n\
-    30\t40\t20\t30\t10\n\
-    20\t30\t20\t30\t20\n\
-    10\t10\t30\t40\t20\n\
-    0\t0\t25\t50\t25\n";
+const SHIPPED_PANIC_TXT: &str = "morale\tnormal\tshock\tpanic\tberserk\r\n\
+    60\t100\t0\t0\t0\r\n\
+    50\t90\t0\t10\t0\r\n\
+    40\t70\t10\t20\t0\r\n\
+    30\t40\t20\t30\t10\r\n\
+    20\t30\t20\t30\t20\r\n\
+    10\t10\t30\t40\t20\r\n\
+    0\t0\t25\t50\t25\r\n";
 
 fn state_index(state: PanicState) -> i32 {
     match state {
@@ -108,7 +108,7 @@ fn the_cumulative_bounds_match_the_original_bit_for_bit() {
         }
 
         let text = format!(
-            "morale\tnormal\tshock\tpanic\tberserk\n0\t{}\t{}\t{}\t{}\n",
+            "morale\tnormal\tshock\tpanic\tberserk\r\n0\t{}\t{}\t{}\t{}\r\n",
             percents[0], percents[1], percents[2], percents[3]
         );
         let parsed = PanicTable::parse(text.as_bytes());

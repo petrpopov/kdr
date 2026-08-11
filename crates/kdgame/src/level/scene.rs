@@ -19,7 +19,6 @@ use super::shader::{
 };
 use super::skin_pass::StancePools;
 use super::skybox;
-use super::text_pass;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
@@ -31,15 +30,17 @@ use crate::logic::ai_turn::{self, AiWorld};
 use crate::logic::alignment;
 use crate::logic::attack;
 use crate::logic::blast;
+use crate::logic::camera_focus;
+use crate::logic::camera_input::{self, CameraCommand, RotationKind};
 use crate::logic::carried;
-use crate::logic::cursor_manager::{
-    choose_cursor_manager, CursorManager, CursorTarget, TargetSide,
-};
+use crate::logic::cursor_manager;
+use crate::logic::cursor_manager::{CursorManager, CursorTarget, EntityTarget, TargetSide};
 use crate::logic::damage;
 use crate::logic::doors;
 use crate::logic::explosion;
 use crate::logic::facing;
 use crate::logic::grid::Grid;
+use crate::logic::hack;
 use crate::logic::health;
 use crate::logic::hex::{self, SealedGrid};
 use crate::logic::hidden_movement;
@@ -169,6 +170,21 @@ struct PressedKeys {
 }
 
 impl PressedKeys {
+    /// ⭐ The same six keys, read the way `sub_402CF0` reads them — as PAN and TILT rather than as
+    /// a free-fly axis set. M8 block 4 already moved the camera onto the original's keys
+    /// ([`Self::set`]); this is the other half, the meaning of those keys.
+    fn camera_keys(&self) -> camera_input::CameraKeys {
+        camera_input::CameraKeys {
+            up: self.forward,
+            down: self.backward,
+            left: self.left,
+            right: self.right,
+            page_up: self.up,
+            page_down: self.down,
+            shift: self.shift,
+        }
+    }
+
     fn input(&self) -> CameraInput {
         CameraInput {
             forward: self.forward,
@@ -180,14 +196,23 @@ impl PressedKeys {
         }
     }
 
+    /// ⭐ M8 block 4 moved the camera off `WASDQE` and onto the keys the ORIGINAL drives it with.
+    ///
+    /// `sub_56A420` reads the four arrows plus `PageUp`/`PageDown` as HELD keys and feeds them to
+    /// `sub_402CF0` (`docs/audit/m8/recon-screens.md` §5.3), with `Shift` as the speed modifier —
+    /// so this is a recovered binding, not a port choice. It had to move: `W` is the original's
+    /// "stand up", `S` its "crouch" and `E` its "reload", and three of the six camera letters were
+    /// sitting on them.
+    ///
+    /// `A`, `D` and `Q` are bound to nothing in the original at all and are simply gone.
     fn set(&mut self, code: KeyCode, pressed: bool) {
         match code {
-            KeyCode::KeyW => self.forward = pressed,
-            KeyCode::KeyS => self.backward = pressed,
-            KeyCode::KeyA => self.left = pressed,
-            KeyCode::KeyD => self.right = pressed,
-            KeyCode::KeyE => self.up = pressed,
-            KeyCode::KeyQ => self.down = pressed,
+            KeyCode::ArrowUp => self.forward = pressed,
+            KeyCode::ArrowDown => self.backward = pressed,
+            KeyCode::ArrowLeft => self.left = pressed,
+            KeyCode::ArrowRight => self.right = pressed,
+            KeyCode::PageUp => self.up = pressed,
+            KeyCode::PageDown => self.down = pressed,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift = pressed,
             _ => {}
         }
@@ -211,6 +236,28 @@ fn digit_exit_slot(code: KeyCode) -> Option<u8> {
         KeyCode::Digit6 => Some(6),
         KeyCode::Digit7 => Some(7),
         KeyCode::Digit8 => Some(8),
+        _ => None,
+    }
+}
+
+/// ⭐ M8 block 4, part C ≙ `sub_569D80` (`0x569D80`): the number row picks a squad member.
+///
+/// The proof that this is the original's own binding and not a guess is byte-level: `sub_569D80`
+/// reads `byte_70DB8A` … `byte_70DB93`, which is `byte_70DB88 + 0x02` … `+ 0x0B` — exactly
+/// `DIK_1` … `DIK_0`. Ten keys, `0` last, and the slot it hands out is 1-based like
+/// [`GameScene::squad_member_index`]'s own.
+fn digit_hero_slot(code: KeyCode) -> Option<u8> {
+    match code {
+        KeyCode::Digit1 => Some(1),
+        KeyCode::Digit2 => Some(2),
+        KeyCode::Digit3 => Some(3),
+        KeyCode::Digit4 => Some(4),
+        KeyCode::Digit5 => Some(5),
+        KeyCode::Digit6 => Some(6),
+        KeyCode::Digit7 => Some(7),
+        KeyCode::Digit8 => Some(8),
+        KeyCode::Digit9 => Some(9),
+        KeyCode::Digit0 => Some(10),
         _ => None,
     }
 }
@@ -339,13 +386,25 @@ pub struct GameScene {
     /// was cheap once those two were already in place.
     pick_body_scratch: Vec<BodyCandidate>,
     /// M5.4: `KeyT` toggle for the tactical mouse cursor (picking/selection with a free, visible
-    /// pointer) vs. this scene's original M2 inspection mode (click-drag free-look camera, mouse
-    /// captured). `T` was picked over the more obvious `C`/`Tab` because every other short,
-    /// mnemonic letter near it was already a camera binding (`WASDQE`) or, for `Tab`, wanted for
-    /// [`Self::cycle_squad_selection`] instead (see that method's own doc for why `Tab` fit the
-    /// task brief's "next slot" wording better than a fresh letter would have). Starts `false`:
-    /// a fresh load behaves exactly as M2-M5.3 always did until a session opts in.
+    /// pointer) vs. this scene's M2 inspection mode (click-drag free-look camera, mouse captured).
+    ///
+    /// ⭐ **Starts `true` since 2026-08-11, and the previous default was a real defect.** It used
+    /// to start `false` so "a fresh load behaves exactly as M2-M5.3 always did" -- but M2-M5.3 was
+    /// a renderer with no game in it. Once the game had a squad, a HUD and a cursor chain, the
+    /// old default meant the FIRST left click grabbed the mouse and span the camera instead of
+    /// selecting a soldier, and nothing on screen said `T` was the way out. A live run found it in
+    /// under a minute (user report, 2026-08-11: «если кликнуть мышью щас вращается камера во все
+    /// стороны»).
+    ///
+    /// Free-look is now opt-in: it needs [`crate::core::cli::LaunchOptions::free_look`] (`-freelook`),
+    /// and without that flag `T` does nothing at all. The original has no free-look mode whatsoever
+    /// -- its camera cannot be aimed with the mouse -- so this is a debug seam, and a debug seam
+    /// must not be what a player lands in by default.
     tactical_cursor: bool,
+    /// `-freelook` -- may the mouse ever grab the camera at all. Off by default; the original has
+    /// no such mode, and with it off a stray click can never steal the camera out from under the
+    /// tactical cursor.
+    free_look_enabled: bool,
     /// M5.4 debug flag (`-possess-any` / live `KeyP`) — see [`crate::logic::squad::can_select`]'s
     /// own doc for exactly what this bypasses. Starts at
     /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
@@ -393,6 +452,37 @@ pub struct GameScene {
     /// cost of a full [`crate::logic::pick::pick_ray`] trace every frame regardless of whether
     /// anything actually moved; this flag keeps that cost paid only when something did.
     cursor_pick_dirty: bool,
+    /// ⭐ M8 (camera block, A4): the level's own horizontal extent, `[min_x, min_y, max_x, max_y]`,
+    /// derived once from [`Self::grid`]'s hex centres and handed to
+    /// [`crate::level::camera::Camera::clamp_to_level`] every frame. The original takes it from the
+    /// level object's INTEGER grid dimensions (`sub_4C5C40` reading `dword_70FC4C+4`/`+8`), so the
+    /// grid is the right source here too; caching it keeps a per-frame clamp from re-scanning
+    /// several thousand hexes. `None` until first asked, and for a level with no grid at all.
+    grid_world_extent: Option<[f32; 4]>,
+    /// ⭐ M8 (camera block, `sub_402CF0`): which mouse buttons are held, for the camera's own
+    /// gestures — `(left, right, middle)`.
+    ///
+    /// ⚠️ WHICH original global is which button is UNRESOLVED (recon §7.3 names `dword_70DA68`,
+    /// `dword_70DA5C` and `dword_70DA74` without identifying them). What IS known is the shape:
+    /// one button orbits, that button TOGETHER with a second drags the zoom, and a third drags the
+    /// scene. This port maps orbit to the right button, the zoom drag to left+right, and the scene
+    /// drag to the middle — the only assignment compatible with the left button already being the
+    /// tactical click. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    held_mouse_buttons: (bool, bool, bool),
+    /// How far the cursor moved since the last tick, in physical pixels, accumulated from
+    /// `UiEvent::CursorPosition` — the original's `dword_70DA48`/`dword_70DA4C`, which it divides
+    /// by the screen size before use.
+    cursor_delta: (f32, f32),
+    /// ⭐ M8 (camera block, A6): whether the level's opening camera move has already been made.
+    ///
+    /// UNRESOLVED in the original, and deliberately marked as such. Ruled out by recon
+    /// (`docs/audit/m8/recon-camera.md` §7.1): `left`/`top` in `levels.txt` (zero on all 39 levels),
+    /// `Scripts/camera.txt` (clip planes only), `sub_4B0FD0` (FOV/clips, never a position) and
+    /// `sub_4C5540` (`SetCamera`, called only by the spline camera). The recon's own most-likely
+    /// hypothesis is that the original has no start POSE at all, only a `LookAt(squad, 0.2)` right
+    /// after the squad is placed — which is what this port does, and what this flag makes happen
+    /// exactly once. Listed in `oracle/KNOWN_DIVERGENCES.md` as a hypothesis, not a finding.
+    squad_introduced: bool,
     /// M5.4: whether [`Self::select`] prints its diagnostic line at all -- `true` by default (the
     /// 2026-08-01 overlapping-characters investigation's own closing checklist explicitly wants
     /// this output), `false` for a capture/test that selects many bodies in a loop and does not
@@ -469,7 +559,7 @@ pub struct GameScene {
     ///
     /// Slots `0`/`1`/`2` hold [`turn::Side::Player`]/`Enemy`/`Civilian` in
     /// [`turn::REGISTERED_SIDES`]' own order; `3..7` stay empty, as they do in every shipped level.
-    /// Slot 0 is a `turn_ring::HumanPlayer` (finishes only when `KeyN` asks -- [`Self::on_event`]),
+    /// Slot 0 is a `turn_ring::HumanPlayer` (finishes only when `Enter` asks -- [`Self::on_event`]),
     /// the other two are `turn_ring::ComputerPlayer` stubs that finish in one frame, which is what
     /// the original's own leaf nodes do with no combat to think about (that type's own doc).
     turn_ring: TurnRing,
@@ -529,15 +619,46 @@ pub struct GameScene {
     /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
     /// the log ([`Self::pump_turn_ring`]).
     last_progress_logged: f32,
-    /// M8.3: the interface font, loaded once with the level. `None` when the file is missing --
-    /// the game still runs, it just has no text, which is exactly the state this port was in
-    /// before M8.
+    /// M8.4 ≙ `FontMgr` (`sub_4B89E0`, singleton `dword_70E848`): every `.mlf` face the interface
+    /// has asked for, loaded at most once. Empty when the font directory is missing -- the game
+    /// still runs, it just has no text, which is exactly the state this port was in before M8.
     ///
-    /// `msg_s.mlf` by name, because that is what the shipped set calls the small message face and
-    /// the message pane is this pass's first consumer. Which screen uses which font is decided by
-    /// `Scripts/interface/*.txt` (`sub_48DB70` asks `FontMgr` for the widget's own font by name),
-    /// and reading those is a later step of M8.
-    interface_font: Option<crate::model::font::Font>,
+    /// Which screen uses which face is decided BY NAME in `Scripts/interface/*.txt`
+    /// (`sub_48DB70` asks the manager for the widget's own `text_font`), so a single hard-coded
+    /// face is not enough: `GameScreen.txt` alone names two (`oskar`, `mila_s`).
+    fonts: crate::model::font_mgr::FontMgr,
+    /// M8 block 4 ≙ `GameScreen` (`sub_461C70`): the HUD, its six person monitors and its message
+    /// window, all four sheets loaded and wired ([`crate::level::hud::Hud`]). `None` when
+    /// `Scripts/interface/GameScreen.txt` is missing or is not a screen.
+    hud: Option<crate::level::hud::Hud>,
+    /// M8 block 4: the decoded pictures and glyph atlases [`Self::hud`] and the in-game screens
+    /// draw from, loaded once beside the level and topped up when a weapon icon is first needed.
+    ui_resources: crate::level::ui::UiResources,
+    /// M8 block 4 ≙ `sub_4816D0`'s singleton: which in-game screen is over the HUD.
+    screens: crate::logic::screens::Screens,
+    /// ⭐ M8 block 9 ≙ `FormMgr` (`sub_54F5D0`, singleton `dword_70FDE0`) and the curtain it owns:
+    /// the hidden-movement screen that covers the world while a computer side takes its turn.
+    ///
+    /// Raised from [`Self::pump_turn_ring`] on the [`TurnEvent::Started`] of a non-player side
+    /// (≙ `ComputerPlayer`'s vtable-2 slot 1, `sub_5574D0` → `FormMgr::enter_hm`), lowered on the
+    /// player's own (≙ `sub_556CA0`/`sub_557090` → `FormMgr::enter_game`).
+    forms: crate::logic::hidden_movement_screen::FormMgr,
+    /// M8 block 4: the five other screens of the milestone, each parsed from its own
+    /// `Scripts/interface/*.txt` and keyed by the stem
+    /// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name)
+    /// returns. A screen whose file would not load is simply absent, and
+    /// [`Self::interface_overlay`] then draws the HUD as if nothing were open.
+    ///
+    /// ⚠️ **These are FRAMES, not working screens.** Each is built, anchored, hit-tested and drawn;
+    /// what fills the slots of `InventoryScreen`/`TradeScreen`, what the journal's three tabs show
+    /// and what `HeroInfoScreen`'s biography says are separate blocks of M8 and belong to other
+    /// hands ([`crate::logic::slots`](crate::logic), [`crate::logic::trade`]).
+    in_game_screens: BTreeMap<String, crate::logic::interface::Screen>,
+    /// M8 block 4: which of [`Self::in_game_screens`] the player last had up, so `Esc` can close
+    /// it. Mirrors [`Self::screens`] and exists only because
+    /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
+    /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
+    screen_page: usize,
     /// M8.3: `Scripts/Logic/str_res.txt` — the text behind every key the engine carries around.
     /// Empty when the table is unreadable, which makes every message resolve to the blank
     /// `sub_5230E0` itself produces for an unknown key.
@@ -603,6 +724,23 @@ pub struct GameScene {
     /// the original's own "pick it up" seam; this port has no inventory screen and no ground-item
     /// model, so what a drop produces today is a registry entry and a log line.
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
+    /// M8 block 8: the sticky HACK mode -- `GameForm+40` bit 2, toggled by `sub_56B700`
+    /// (`*(this+10) ^= 4`) off the `H` key and cleared again by `HackCursorMgr::onClick`
+    /// (`sub_568FB0`), so one press arms exactly one attempt.
+    ///
+    /// While it is up, [`crate::logic::cursor_manager::adviser`] reports `hack` whatever the cursor
+    /// is over -- the bit is tested BEFORE `sub_56ED30`'s chain, not inside it.
+    hack_mode: bool,
+    /// M8 block 5: which of the five modifier keys are physically down this frame -- the
+    /// `byte_70DC88[DIK]` half of every `UsualCursorAdviser` predicate (`sub_56DCE0`,
+    /// `sub_56DA30`, `sub_56D9D0`, `sub_56DCB0`, `sub_56DCD0`).
+    ///
+    /// The original reads a DirectInput array that is simply THERE whenever a predicate asks; a
+    /// winit port only learns about a key from an event, so the state has to be latched. This
+    /// field is that latch, and it is the reason the port can reach `Use`, `Attack`, `Treatment`,
+    /// `Rotate` and `Swap` at all -- every one of them is modifier-driven, and a port that
+    /// classified the target first could never produce them.
+    held_keys: cursor_manager::HeldKeys,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -755,6 +893,24 @@ struct ActiveShot {
     camera_follows: bool,
 }
 
+/// M8 блок 3: чем кончилась попытка подобрать предмет с земли
+/// ([`GameScene::pick_up_from_ground`]).
+///
+/// [`PickUp::Refused`] несёт КОД оригинала и его ключ `str_res` — то, что `sub_5B27D0` показал
+/// бы игроку строкой; без этого «не подобралось» было бы неотличимо от «нечего подбирать».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickUp {
+    /// Под ногами ничего нет, ход не тот, или предмет некуда положить.
+    Nothing,
+    /// `sub_527F80` отказал.
+    Refused {
+        refusal: crate::logic::slots::Refusal,
+        key: &'static str,
+    },
+    /// Предмет перешёл в рюкзак за `cost` очков хода.
+    Taken { slot: usize, cost: i32 },
+}
+
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
 /// selection feature (M5.4) needs to look it up by hex or filter it by team/section -- see
 /// [`GameScene::population_placements`]'s own doc for why this exists as its own slim type instead
@@ -846,7 +1002,40 @@ pub struct PopulationPlacement {
     /// strength accessor `sub_516760` has the identical `base + base + 40` shape), and this port
     /// applies no stat bonuses to `wisdom` anywhere, so adding a term that is always zero would
     /// only look like it had been reproduced. `0` for a vehicle, which has no `people.txt` row.
+    ///
+    /// ⚠️ **M8 block 8 made the second term real** -- see [`Self::wisdom_bonus`] and
+    /// [`crate::logic::hack::wisdom_eff`], which is that same `sub_516C50`, disassembled
+    /// (`mov eax, [ecx+0x48]; add eax, [ecx+0x20]`) and covered by a golden table. The DOOR path
+    /// above deliberately still reads the base alone: changing what `sub_566F50` compares is a
+    /// behaviour change to a shipped, tested mechanic and belongs to a task that measures it, not
+    /// to this one. Flagged here so the inconsistency is a known debt rather than a discovery.
     pub wisdom: i32,
+    /// M8 block 8: the SECOND term of `sub_516C50` -- what this body's worn equipment adds to its
+    /// wisdom ([`crate::logic::implants::Bonuses::wisdom`], the `basic_effect_type = wisdom` rows
+    /// of `equipment.txt`). Snapshotted beside [`Self::wisdom`] at load, from the same `worn`
+    /// bonuses [`Self::resistances`] is already built from. `0` for a vehicle or a trader.
+    pub wisdom_bonus: i32,
+    /// M8 block 8: `sub_517300` for this body -- its `tech.txt` `type` column reads `robot`, so it
+    /// can be HACKED (gate 2 of [`crate::logic::hack::test`]). `false` for every person and for
+    /// the 37 `type = tech` rows (cars, buses, gates), which the original refuses outright.
+    pub is_robot: bool,
+    /// M8 block 8: `tech.txt::intelligence` (`sub_516C60` = `[data+0x44]`) -- how hard this robot
+    /// is to hack. `0` for a person, which is also what the shipped `type = tech` rows carry.
+    pub intelligence: i32,
+    /// M8 block 8: `tech.txt::expirience_for_hack` (`sub_537FB0`) -- what the hacker is paid for
+    /// taking this robot. The original's own column spelling carries the typo and so does this
+    /// port; it is not "fixed" anywhere.
+    pub experience_for_hack: i32,
+    /// M8 block 8: this body's LIVE experience pool -- the `int` `sub_514190` adds to
+    /// (`stats[+0x14]`), initialised from `people.txt::experience`.
+    ///
+    /// ⚠️ **The level-up half of `sub_514190` is NOT reproduced**: the original recomputes the
+    /// level (`sub_52B570`), raises event `0x32` and calls `sub_558BF0(25, ...)` when it rises,
+    /// and this port models no character level at all. What exists here is the accumulator, so
+    /// that a hack's reward is a number in a running game instead of a formula only its own unit
+    /// test ever called. `None` for a vehicle or a trader, matching every other `people.txt`
+    /// snapshot on this struct.
+    pub experience: Option<i32>,
     /// M5.5a: this body's movement-point facts (`logic::movepoints::character_movement`), computed
     /// ONCE at load time from its `people.txt` stats and carried items -- `None` for
     /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
@@ -1314,18 +1503,58 @@ const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
 
 /// M8.3: how many message lines the pane keeps. **This port's own number** -- the original's pane
 /// is a widget with its own height and its own fade, both of which live in
-/// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits above the bottom
-/// margin at `msg_s`'s 15-pixel line height without covering the play area.
+/// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits inside
+/// `MessageWindow.txt`'s own `message_box` (`270,240,595,470`) at `smallest`'s line height.
 const MESSAGE_LINES: usize = 8;
 
-/// Inset of the pane from the left and bottom edges of the 800x600 interface space. Also this
-/// port's own, and for the same reason.
-const MESSAGE_MARGIN: i32 = 8;
+/// The face the message pane draws in — the shipped set's small message font, and the one 51 of
+/// the corpus's 74 `text_font` cells name.
+const MESSAGE_FACE: &str = "msg_s";
 
-/// The pane's tint. The atlas byte is the glyph's coverage and nothing else
-/// ([`crate::model::font`]), so a colour has to come from somewhere; white is the one choice that
-/// adds no information the data does not have.
-const MESSAGE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// The HUD's own table, `Scripts/interface/GameScreen.txt`.
+const HUD_SCREEN: &str = "GameScreen";
+
+/// M8 block 4: the person monitor `sub_461C70` news six of (`this+88 .. this+135`).
+const MONITOR_SCREEN: &str = "PersonMonitor";
+
+/// M8 block 4 ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): the real message pane, a
+/// nested `Dialog` of its own with a `textbox` and two scroll arrows.
+///
+/// ⭐ This REPLACES M8.3's stand-in, which drew the lines as bare text in the TOP-LEFT corner
+/// because the bottom-left is `GameScreen/metal`'s. The original's window is bottom-RIGHT
+/// (`230,215,630,480`, `link=right_bottom`) and that is where it is now.
+const MESSAGE_SCREEN: &str = "MessageWindow";
+
+/// M8 block 9 ≙ the curtain's own table, `Scripts/interface/HiddenMovementScreen.txt` — the sheet
+/// `sub_473E10` reads. Deliberately NOT in [`IN_GAME_SCREENS`]: it is not a frame the player opens,
+/// and its two widgets are re-parented by the constructor rather than drawn as authored.
+const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
+
+/// M8 block 4, part B: the five in-game screens this milestone builds as frames, by the stem
+/// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name) hands out.
+///
+/// `JournalScreen`'s three tabs are separate sheets of their own (`JournalSheet.txt`,
+/// `DatabaseSheet.txt`, `NavigationSheet.txt`) and are loaded alongside it — the recon report is
+/// explicit that there are THREE tabs and four sheet files, `NewsSheet` having no tab button at
+/// all (`docs/audit/m8/recon-screens.md` §7.4, refutation 4).
+const IN_GAME_SCREENS: &[&str] = &[
+    "InventoryScreen",
+    "HeroInfoScreen",
+    "DescriptionScreen",
+    "JournalScreen",
+    "TradeScreen",
+    "JournalSheet",
+    "DatabaseSheet",
+    "NavigationSheet",
+];
+
+/// The three tabs of `JournalScreen`, in the order their buttons sit on the sheet — the sheet each
+/// one shows, and the `static` whose lit state marks it as current.
+const JOURNAL_TABS: [(&str, &str); 3] = [
+    ("database", "DatabaseSheet"),
+    ("journal", "JournalSheet"),
+    ("navigation", "NavigationSheet"),
+];
 
 /// M5.4: [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
 /// [`GameScene::occupancy_by_hex`]'s own output -- a free function returning a fresh closure
@@ -1404,6 +1633,9 @@ pub struct DebugOptions {
     /// so a run with nobody at the keyboard shows the AI sides playing theirs. See
     /// [`crate::core::cli::LaunchOptions::autoturn`].
     pub autoturn: bool,
+    /// `-freelook` -- see [`crate::core::cli::LaunchOptions::free_look`]. Off means the mouse can
+    /// never grab the camera and `T` is inert.
+    pub free_look: bool,
 }
 
 impl DebugOptions {
@@ -1422,6 +1654,7 @@ impl DebugOptions {
             give: options.give.clone(),
             sandbox: options.sandbox,
             autoturn: options.autoturn,
+            free_look: options.free_look,
         }
     }
 }
@@ -1867,9 +2100,9 @@ impl GameScene {
             world_trace.triangle_count()
         );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
-        // M8.3: read before `assets` is moved into the scene below.
-        let interface_font = load_interface_font(&assets);
+        // M8.3/M8.4: read before `assets` is moved into the scene below.
         let strings = load_string_table(&assets);
+        let (hud, in_game_screens, ui_resources, fonts, forms) = load_interface(&assets, &strings);
         let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
@@ -1898,7 +2131,10 @@ impl GameScene {
             grid_overlay_dirty: true,
             anchored_overlay: None,
             pick_body_scratch: Vec::new(),
-            tactical_cursor: false,
+            // See the field's own doc: the tactical cursor is what a tactical game starts in, and
+            // free-look is the mode that has to be asked for.
+            tactical_cursor: true,
+            free_look_enabled: false,
             // Starts `false` regardless of what a caller eventually wants: threading
             // `-possess-any` through this constructor would mean adding a parameter to all SEVEN
             // loader entry points between here and `Self::load`/`Self::load_debug` (none of which
@@ -1915,6 +2151,10 @@ impl GameScene {
             cursor_screen: None,
             cursor_pick: None,
             cursor_pick_dirty: true,
+            grid_world_extent: None,
+            held_mouse_buttons: (false, false, false),
+            cursor_delta: (0.0, 0.0),
+            squad_introduced: false,
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
             active_movement: None,
@@ -1938,7 +2178,13 @@ impl GameScene {
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             hidden_movement_checkboxes: 0,
             last_progress_logged: -1.0,
-            interface_font,
+            fonts,
+            hud,
+            ui_resources,
+            screens: crate::logic::screens::Screens::new(),
+            forms,
+            in_game_screens,
+            screen_page: 0,
             strings,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -1949,6 +2195,12 @@ impl GameScene {
             combat_mode_override: None,
             last_shot_from_rear: None,
             world_drops: crate::logic::death::WorldDrops::new(),
+            // M8 block 8: the mode bit starts DOWN -- `GameForm`'s own `+40` is zeroed by its
+            // constructor and only the key raises it.
+            hack_mode: false,
+            // M8 block 5: nothing is held before the first key event, which is also what
+            // `byte_70DC88` holds after DirectInput's own zeroing.
+            held_keys: cursor_manager::HeldKeys::default(),
         };
         // M7.1: the driver's own sentinel frame -- `current == 7` starts slot 0's turn and ticks
         // nobody (`crate::logic::turn_ring`'s module doc). In the original this is simply the first
@@ -2082,6 +2334,68 @@ impl GameScene {
             return false;
         };
         self.debug_select(index)
+    }
+
+    /// ⭐ M8 (camera block) test/capture hook: the `Space` key's own camera focus
+    /// ([`Self::center_camera_on`] -> [`Camera::focus_on`], the original's `sub_494300`) on
+    /// whatever [`Self::selected`] currently is, without driving a key event through
+    /// [`Self::on_event`]. `false` when nothing is selected, or the selection has no placement.
+    pub fn debug_focus_camera_on_selected(&mut self) -> bool {
+        let Some(position) = self
+            .selected
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| placement.position)
+        else {
+            return false;
+        };
+        // 0 seconds: a capture renders the very next statement, so a 0.2 s flight would photograph
+        // the camera where it STARTED. Named in any report that uses it, per this file's own lesson.
+        self.center_camera_on_over(position, 0.0);
+        self.settle_camera();
+        true
+    }
+
+    /// ⭐ M8 (camera block) test/capture hook: what the focus search actually MEASURED — the sixteen
+    /// `(azimuth°, clearance)` pairs [`Self::focus_direction_for`] scored for `position`, `None`
+    /// clearance meaning nothing blocked that candidate.
+    ///
+    /// This exists because the search is the one part of the camera whose output cannot be read off
+    /// a screenshot: a frame with a wall in it proves nothing on its own, since it is equally
+    /// consistent with "the search picked a blocked side" and with "every side is blocked". The
+    /// numbers separate those two.
+    #[must_use]
+    pub fn debug_focus_clearances(&self, position: [f32; 3]) -> Vec<(f32, Option<f32>)> {
+        let target = glam::Vec3::from_array(position);
+        let base = camera_focus::base_azimuth_radians(self.camera.position(), target);
+        (0..camera_focus::CANDIDATE_COUNT)
+            .map(|k| {
+                let candidate = camera_focus::candidate_direction(base, k);
+                let clearance = self
+                    .world_trace
+                    .cast(
+                        target.to_array(),
+                        candidate.to_array(),
+                        camera_focus::UNOBSTRUCTED_DISTANCE,
+                    )
+                    .map(|hit| hit.distance);
+                (candidate.y.atan2(candidate.x).to_degrees(), clearance)
+            })
+            .collect()
+    }
+
+    /// Test/capture hook for the `Home` key's own roof cycle ([`Self::toggle_roofs`],
+    /// `sub_570080`) -- a capture taken from inside a building is looking through the roof
+    /// otherwise, this port having deliberately not reproduced the original's automatic roof hiding
+    /// (`oracle/KNOWN_DIVERGENCES.md`, M2.4).
+    pub fn debug_toggle_roofs(&mut self) {
+        self.toggle_roofs();
+    }
+
+    /// ⭐ M8 (camera block) test/capture hook: `wheel_units` notches of the mouse wheel's zoom
+    /// ([`Camera::zoom_from_wheel`], the original's `sub_4C63D0`), positive zooming IN.
+    pub fn debug_zoom_camera(&mut self, wheel_units: f32) {
+        self.camera.zoom_from_wheel(wheel_units);
+        self.cursor_pick_dirty = true;
     }
 
     /// M5.5b test/capture hook: this level's own parsed `.grid` (`Self::grid`), read-only -- for a
@@ -2280,6 +2594,16 @@ impl GameScene {
             options.give.as_deref(),
         )?;
         scene.set_possess_any(options.possess_any);
+        // `-freelook`: the only place free-look can ever be switched on. Without it the scene
+        // stays on its tactical cursor for the whole session and the mouse never grabs the camera.
+        scene.free_look_enabled = options.free_look;
+        if options.free_look {
+            scene.tactical_cursor = false;
+            eprintln!(
+                "kdr level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
+                 the tactical cursor"
+            );
+        }
         if options.sandbox {
             // Pin, do not merely set: `refresh_combat_mode` re-asks vision at the start of every
             // turn and at the end of every walk, so anything short of the override would flip back
@@ -2380,6 +2704,29 @@ impl GameScene {
                 placement.team == squad::PLAYER_TEAM && placement.section == Section::People
             })
             .map(|placement| placement.hex)
+    }
+
+    /// ⭐ M8 (camera block, A1): what the camera focuses on when the player asks it to — the
+    /// selection's position, or the squad's own anchor body when nothing is selected.
+    ///
+    /// The fallback is the whole of live-run defect A1: on entering a level this port selects
+    /// nobody, so `Space` aimed at `Self::selected == None` and did **nothing at all**, which is
+    /// how the first M8 camera pass could measure a perfect focus and still ship a dead key — the
+    /// capture harness selected a body first and the game never did (`HANDOFF.md`'s own trap).
+    ///
+    /// ⚠️ Whether the ORIGINAL enters a level with the squad already selected is UNRESOLVED, so this
+    /// deliberately does not invent a selection: it leaves `Self::selected` alone and only answers
+    /// the camera's question. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    fn focus_subject_position(&self) -> Option<[f32; 3]> {
+        self.selected
+            .and_then(|index| self.population_placements.get(index))
+            .or_else(|| {
+                self.population_placements.iter().find(|placement| {
+                    placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+                })
+            })
+            .map(|placement| placement.position)
     }
 
     /// M5.4: the hex [`Self::grid_overlay_layers`]'s `front`/`path` layers anchor from --
@@ -2900,7 +3247,7 @@ impl GameScene {
     }
 
     /// M5.4: [`Self::cursor_pick`] turned into the [`CursorTarget`]
-    /// [`choose_cursor_manager`]'s chain branches on. Team -> [`TargetSide`] resolution itself now
+    /// [`crate::logic::cursor_manager::choose_cursor_manager`]'s chain branches on. Team -> [`TargetSide`] resolution itself now
     /// lives in [`squad::side_of`], not here -- `crate::logic::cursor_manager`'s own module doc
     /// promises "a future session has to change ONE call site" to teach this port a real side
     /// table; that promise is now true by WHERE the code lives (beside
@@ -2917,7 +3264,17 @@ impl GameScene {
                     .get(index)
                     .map(|placement| squad::side_of(&placement.team))
                     .unwrap_or(TargetSide::Other);
-                CursorTarget::Entity { is_selected, side }
+                CursorTarget::Entity(EntityTarget {
+                    is_selected,
+                    side,
+                    // `sub_5767A0(sub_576080(sel, e))` is a RELATION between the selected unit and
+                    // this one; this port has no such table and approximates it by the target's
+                    // own side, exactly as `EntityTarget::hostile`'s own doc says it does.
+                    hostile: side == TargetSide::Enemy,
+                    // `e->vtable[7]` -- who is riding the entity under the cursor. This port's
+                    // pick carries no rider, so the branch is unreachable rather than guessed.
+                    carrier: None,
+                })
             }
             Some(Pick::Hex { .. }) => CursorTarget::Hex,
             Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
@@ -3039,26 +3396,74 @@ impl GameScene {
         self.messages.drain(..excess);
     }
 
-    /// M8.3: the message pane as the text overlay wants it -- newest at the bottom, stacked
-    /// upwards by the font's own line height (`sub_4B9F50`: `y += *(this + 3)`).
+    /// ⭐ M8.4: the whole interface overlay for one frame — the HUD, then the message pane on top.
+    ///
+    /// Everything is in ABSOLUTE device pixels, because that is the only coordinate system the
+    /// original has (`crate::logic::screens`' module doc: zero occurrences of `/ 800.0`,
+    /// `/ 600.0`, `/ 640.0` or `/ 480.0` across all 10041 decompiled functions). The HUD is
+    /// authored for 640x480 and reaches the real window through the `link` anchor and nothing
+    /// else, which is what [`crate::logic::screens::apply_anchors`] applies just below — from
+    /// `&mut self`, because the applier is INCREMENTAL and stores the size it last saw.
+    ///
+    /// Anchoring here rather than in a resize handler is deliberate: the applier's own first
+    /// instruction is "if the delta is zero, return", so calling it every frame is free and can
+    /// never be missed by a resize path that forgot to fire.
     #[must_use]
-    fn message_overlay(&self) -> Vec<text_pass::TextLine> {
-        let Some(font) = self.interface_font.as_ref() else {
-            return Vec::new();
-        };
-        let line_height = font.line_height as i32;
-        let bottom = text_pass::VIRTUAL_HEIGHT as i32 - MESSAGE_MARGIN - line_height;
-        self.messages
-            .iter()
-            .rev()
-            .enumerate()
-            .map(|(row, text)| text_pass::TextLine {
-                text: text.clone(),
-                x: MESSAGE_MARGIN,
-                y: bottom - row as i32 * line_height,
-                color: MESSAGE_COLOR,
-            })
-            .collect()
+    fn interface_overlay(&mut self, width: u32, height: u32) -> crate::level::ui::UiFrame {
+        use crate::level::ui;
+        if width == 0 || height == 0 {
+            return ui::UiFrame::default();
+        }
+        let (width_px, height_px) = (width as i32, height as i32);
+        let clip = [0, 0, width_px, height_px];
+        // ⭐ The live data, every frame: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0`
+        // + `sub_4669B0`, gathered by `Self::hud_state` and applied by `Hud::sync`. Before this the
+        // HUD was pictures only -- every button on its authored state 0, every number blank.
+        let state = self.hud_state();
+        self.load_hud_icons(&state);
+        if let Some(hud) = self.hud.as_mut() {
+            hud.layout(width_px, height_px);
+            hud.sync(&state);
+        }
+        for screen in self.in_game_screens.values_mut() {
+            crate::logic::screens::apply_anchors(screen, width_px, height_px);
+        }
+        self.forms.layout(width_px, height_px);
+        let mut builder = ui::UiBuilder::new(&self.ui_resources);
+        // ⭐ M8 block 9: the curtain takes the whole frame — no HUD, no in-game screen. This is
+        // `Screens::show(8)` having made `HiddenMovementScreen` the active child of `GameScreen`:
+        // the original draws exactly one of them.
+        if self.forms.curtain_up(self.screens) {
+            self.forms.draw(self.screens, &mut builder, clip);
+            return builder.finish();
+        }
+        // ≙ `sub_4816D0`: the HUD is what shows while no in-game screen is up, and an open screen
+        // takes the frame over completely -- the original stops the world under it as well
+        // (`sub_522510(0)`, `recon-screens.md` §6), which this port does not yet do.
+        match self
+            .screens
+            .current_name()
+            .and_then(|name| self.in_game_screens.get(name).map(|screen| (name, screen)))
+        {
+            Some((name, screen)) => {
+                builder.screen(screen, clip);
+                // `JournalScreen` shows one of its three sheets inside itself.
+                if name == "JournalScreen" {
+                    if let Some(sheet) = JOURNAL_TABS
+                        .get(self.screen_page)
+                        .and_then(|(_, sheet)| self.in_game_screens.get(*sheet))
+                    {
+                        builder.screen(sheet, clip);
+                    }
+                }
+            }
+            None => {
+                if let Some(hud) = self.hud.as_ref() {
+                    hud.draw(&mut builder, clip);
+                }
+            }
+        }
+        builder.finish()
     }
 
     /// B0.1: `a2 != nullptr` at `0x569F5D` -- is the player's seat the one the turn ring
@@ -3072,7 +3477,7 @@ impl GameScene {
     }
 
     /// M5.4: the tactical cursor's own click (`Self::on_event`'s `MouseButton` handler) --
-    /// resolves [`choose_cursor_manager`] over [`Self::cursor_target`] and [`Self::selected`], the
+    /// resolves [`crate::logic::cursor_manager::choose_cursor_manager`] over [`Self::cursor_target`] and [`Self::selected`], the
     /// same chain the original's `sub_56ED30` uses to pick a manager, then dispatches on it.
     /// [`CursorManager::Select`]/[`CursorManager::Use`] select the hovered body through
     /// [`Self::try_select`]; [`CursorManager::Move`] starts a walk (M5.5b,
@@ -3086,38 +3491,473 @@ impl GameScene {
     /// P1-17: the WHOLE method is the original's `sub_570DA0`, and `sub_570DA0` is reached only
     /// from `UsualInputManager::slot1` -- so an activity in flight skips it entirely, selection
     /// click and all ([`Self::player_input_locked`]).
-    fn handle_tactical_click(&mut self) {
+    /// M8 block 5: the three questions `sub_573360` asks about the SELECTED unit before it looks
+    /// at the cursor -- `sub_538050`/`sub_515EE0` for the seat and `sub_516A10(info, 32)` for the
+    /// item in hand.
+    ///
+    /// `None` IS `GameForm+0x30 == nullptr` (`0x56ED60`): with nobody selected the original cannot
+    /// ask any of the three, and answers [`CursorManager::Select`] outright.
+    #[must_use]
+    fn cursor_selection(&self) -> Option<cursor_manager::Selection> {
+        let index = self.selected?;
+        let placement = self.population_placements.get(index)?;
+        Some(cursor_manager::Selection {
+            // Every placement this port puts on a map is a person; the vehicle visitor
+            // (`sub_573620`) is reachable only once a vehicle can be the SELECTED unit, which
+            // needs the boarding branch this port has not ported.
+            is_human: true,
+            // `sub_515EE0` -- no body in this port is ever seated in a vehicle yet, so this is a
+            // literal rather than a recovered fact, and it is flagged as such here.
+            in_vehicle: false,
+            // `sub_516A10(info, 32)` -- class 32 is the medikit, and this port already answers
+            // exactly that question for the `K` key.
+            holds_treatment_item: carried::medikit_slot(&placement.inventory).is_some(),
+        })
+    }
+
+    /// M8 block 5: the sticky half of the adviser predicates -- `GameForm+0x28`, the bit field the
+    /// HUD's own mode buttons toggle.
+    ///
+    /// Only bit 2 (`STICKY_HACK`) can be up in this port today: the `H` key is wired
+    /// ([`Self::toggle_hack_mode`]) and the other two buttons live on a HUD that does not exist
+    /// yet. `selected_can_act` is the original's `GameForm+0x30 != nullptr && sel->vtable[5]()`.
+    #[must_use]
+    fn sticky_modes(&self) -> cursor_manager::StickyModes {
+        cursor_manager::StickyModes {
+            bits: if self.hack_mode {
+                cursor_manager::STICKY_HACK
+            } else {
+                0
+            },
+            selected_can_act: self.selected.is_some(),
+        }
+    }
+
+    /// ⭐ M8 block 4: one frame of live game state in the shape
+    /// [`crate::level::hud::Hud::sync`] reads — the inputs of `sub_571B50`, `sub_571D00`,
+    /// `sub_466B30`, `sub_4668F0` and `sub_4669B0` gathered in one place.
+    ///
+    /// This is the wiring the milestone is about: before it, `GameScreen.txt` was drawn as
+    /// pictures on their authored state and nothing in the running game touched a single widget.
+    ///
+    /// ⚠️ **The status mask is always zero.** `sub_516DF0(person, {2,4,6})` reads three effect
+    /// timers whose damage types are `shock`, `electric` and `flame`, and this port routes exactly
+    /// those two of the three into [`crate::logic::damage::DamageOutcome::UnmodelledPool`] — it
+    /// keeps no such pool at all. So `electric`/`shock`/`flame` stay dark, which is honest: the
+    /// lamps are wired to the right question and this port has no answer yet.
+    #[must_use]
+    fn hud_state(&self) -> crate::level::hud::HudState {
+        use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};
+
+        let monitors: Vec<MonitorRow> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            .take(MONITORS)
+            .map(|(index, placement)| MonitorRow {
+                body: index,
+                // `sub_4666F0` writes `itoa` of the live pool; `maxhealth` is its `max`.
+                health: placement.health.map_or(0, |health| health.current),
+                max_health: placement.health.map_or(0, |health| health.max),
+                // `sub_466820`, the same for the MP balance the whole port already spends from.
+                movepoints: placement.current_mp.unwrap_or(0),
+                max_movepoints: placement
+                    .movement
+                    .as_ref()
+                    .map_or(0, |movement| movement.turn_start_mp),
+                selected: self.selected == Some(index),
+            })
+            .collect();
+
+        let selected = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            let armed = carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables);
+            let shot_costs = [
+                accuracy::FireMode::Aimed,
+                accuracy::FireMode::Snapshot,
+                accuracy::FireMode::Autoshot,
+            ]
+            .map(|mode| armed.and_then(|(weapon, _)| shot::mp_cost(weapon, mode)));
+            // `sub_515D60(person, zone)` is `*(person + 23 + zone)` and the zone codes run
+            // `1 head, 2 body, 3 hands, 4 legs` -- exactly slots 1..4 of the same five-dword block
+            // `StatPenalties` already models (`pool+23..+27`).
+            let slots = placement.stat_penalties.slots();
+            Some(SelectedBody {
+                wounds: [slots[1], slots[2], slots[3], slots[4]],
+                effects: 0,
+                running: placement.gait == movepoints::Gait::Run,
+                crouching: placement.stance.is_crouching(),
+                can_run: placement.can_run,
+                can_crouch: movepoints::can_crouch(placement.wears_scuba),
+                sticky_use: self.sticky_modes().bits & cursor_manager::STICKY_USE != 0,
+                sticky_hack: self.sticky_modes().bits & cursor_manager::STICKY_HACK != 0,
+                // `sub_516C40`, the backpack flag -- nothing in this port sets it.
+                backpack_open: false,
+                weapon_icon: armed
+                    .map(|(weapon, _)| weapon.common.item_model.clone())
+                    .filter(|stem| !stem.is_empty()),
+                ammo_text: armed
+                    .and_then(|(_, ammo)| ammo)
+                    .map_or(String::new(), |ammo| ammo.common.name.clone()),
+                shot_costs,
+                fire_mode: placement.fire_mode as usize,
+                current_mp: placement.current_mp.unwrap_or(0),
+                can_reload: carried::can_reload(&placement.inventory, &self.item_tables),
+            })
+        });
+
+        HudState {
+            selected,
+            monitors,
+            in_combat: self.combat_mode,
+            roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
+            visibility_shown: self.grid_overlay_visible,
+            messages: self.messages.clone(),
+        }
+    }
+
+    /// The weapon icon `sub_466B30` builds a path for is chosen at RUN TIME, so it cannot be in the
+    /// load-time census: this pulls one in the first time a body holds that weapon.
+    fn load_hud_icons(&mut self, state: &crate::level::hud::HudState) {
+        let Some(stem) = state
+            .selected
+            .as_ref()
+            .and_then(|body| body.weapon_icon.as_deref())
+        else {
+            return;
+        };
+        let logical = format!("{}{stem}.tga", crate::level::hud::ICON_PREFIX);
+        if self.ui_resources.picture(&logical).is_some() {
+            return;
+        }
+        match self.assets.texture_rgba(&logical) {
+            Ok(image) => self.ui_resources.insert_picture(&logical, image),
+            Err(error) => {
+                // Insert nothing and say so once: the widget then draws nothing, which is what an
+                // unloaded `WidgetImage` does in the original too (`sub_460320` answers 0).
+                eprintln!("kdr interface: no weapon icon {logical}: {error}");
+                // A one-pixel transparent stand-in stops the miss being retried every frame.
+                if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
+                    self.ui_resources.insert_picture(&logical, blank);
+                }
+            }
+        }
+    }
+
+    /// ⭐ M8 block 4: a left click that landed on the interface, dispatched the original's way —
+    /// `Widget::HitTest` (slot 8) names the widget, `GameScreen::onStaticEvent` (`sub_4657B0`)
+    /// decides what it means, and `GameScreenController::onButton` (`sub_56DEE0`) is the table
+    /// below.
+    ///
+    /// Returns whether the click was CONSUMED, which is the answer
+    /// [`Self::handle_tactical_click`]'s `over_ui` argument has been waiting for since M5.
+    fn handle_hud_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+        use crate::level::hud::{HudAction, HudHit, WidgetEvent};
+
+        // The anchors have to be current before a point can be tested against them; `render` does
+        // this every frame, but a click can arrive before the first one ever ran.
+        if let Some(hud) = self.hud.as_mut() {
+            hud.layout(width.max(1), height.max(1));
+        }
+        let Some(hud) = self.hud.as_ref() else {
+            return false;
+        };
+        let Some(hit) = hud.hit_test(x, y) else {
+            return false;
+        };
+        let action = match hit {
+            HudHit::MessageWindow => None,
+            HudHit::Monitor(index) => self
+                .hud_state()
+                .monitors
+                .get(index)
+                .map(|row| HudAction::SelectSquadMember(row.body)),
+            HudHit::Widget(name) => {
+                // The original raises a PRESS and then a CLICK; the fourteen pairs act on the
+                // press (`case 2`), the three repeatables on the release (`case 3`). Both are
+                // delivered here because a winit left-button-down is the whole gesture as far as
+                // this scene is concerned.
+                let hud = self.hud.as_mut().expect("checked above");
+                hud.act(&name, WidgetEvent::Press)
+                    .or_else(|| hud.act(&name, WidgetEvent::Click))
+            }
+        };
+        let Some(action) = action else {
+            // Still consumed: the click landed on the frame, and a body must not walk to a hex
+            // hidden behind it.
+            return true;
+        };
+        self.run_hud_action(action);
+        true
+    }
+
+    /// ≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): what
+    /// each of the HUD's own actions runs in THIS port.
+    ///
+    /// Every arm either calls a method the port already had — which is the point: the buttons are
+    /// wired to the mechanics, not to new copies of them — or says in one line what it is waiting
+    /// for.
+    fn run_hud_action(&mut self, action: crate::level::hud::HudAction) {
+        use crate::level::hud::HudAction;
+        use crate::logic::screens::GameScreenState;
+
+        match action {
+            HudAction::ToggleRun => {
+                if !self.player_input_locked() {
+                    self.toggle_selected_gait();
+                }
+            }
+            HudAction::ToggleCrouch => {
+                if !self.player_input_locked() {
+                    self.toggle_selected_stance();
+                }
+            }
+            // `sub_56B700` / `sub_56B7B0`: both are XORs of one bit of `GameForm+0x28`, and the
+            // hack bit is the one this port already keeps ([`Self::hack_mode`]).
+            HudAction::ToggleHack => self.toggle_hack_mode(),
+            HudAction::ToggleUse => {
+                // The port has no sticky USE bit -- `cursor_manager::adviser` reads the held Alt
+                // key for it and nothing latches it. Using the object under the cursor outright is
+                // the same end result for one click.
+                self.use_object_at_cursor();
+            }
+            HudAction::ToggleEyes => {
+                self.post_message("вид из глаз ещё не подключён");
+            }
+            // `sub_570080`, the same code the `Home` key runs.
+            HudAction::ToggleRoof => self.toggle_roofs(),
+            HudAction::ToggleVisibility => {
+                self.grid_overlay_visible = !self.grid_overlay_visible;
+                self.grid_overlay_dirty = true;
+            }
+            HudAction::EndTurn => {
+                if !self.player_input_locked() {
+                    self.turn_ring.end_turn_current();
+                }
+            }
+            HudAction::SelectAimshot => self.set_selected_fire_mode(accuracy::FireMode::Aimed),
+            HudAction::SelectSnapshot => self.set_selected_fire_mode(accuracy::FireMode::Snapshot),
+            HudAction::SelectAutoshot => self.set_selected_fire_mode(accuracy::FireMode::Autoshot),
+            HudAction::Reload => {
+                if let (Some(index), false) = (self.selected, self.player_input_locked()) {
+                    self.reload_body(index);
+                }
+            }
+            HudAction::OpenJournal => self.open_screen(GameScreenState::Journal),
+            HudAction::OpenBackpack | HudAction::DescribeWeapon => {
+                // `sub_56B780` opens the ground/backpack panel of `InventoryScreen`, `sub_56E1A0`
+                // the description of the item in hand. Both are the same frame in this port until
+                // the slots engine lands.
+                self.open_screen(if matches!(action, HudAction::OpenBackpack) {
+                    GameScreenState::Inventory
+                } else {
+                    GameScreenState::Description
+                });
+            }
+            HudAction::OpenMenu => self.open_screen(GameScreenState::Options),
+            HudAction::PreviousItem | HudAction::NextItem => {
+                // `sub_56EFF0(hero, 0/1)` cycles the item in hand through the body's own slots,
+                // which needs the slots engine -- another agent's block of M8.
+                self.post_message("смена предмета в руках ещё не подключена");
+            }
+            HudAction::ScrollMessagesUp | HudAction::ScrollMessagesDown => {
+                // `sub_464BA0`/`sub_4647A0` scroll a `textbox` this port draws in one piece; there
+                // is nothing off-screen to scroll to yet.
+            }
+            HudAction::SelectSquadMember(body) => {
+                // `sub_56E140(idx, 1)` -- the monitor's own "select this soldier".
+                self.try_select(body);
+            }
+        }
+    }
+
+    /// ⭐ M8 block 4: a left click offered to the interface — the open in-game screen first, then
+    /// the HUD. `true` when it was consumed and must not reach the world.
+    ///
+    /// An open screen consumes EVERYTHING inside its own sheet, which after
+    /// [`crate::logic::screens::apply_anchors`] is the whole window: the original stops the world
+    /// under an open screen outright (`sub_522510(0)` before every `sub_4816D0`), so nothing behind
+    /// one is clickable there either.
+    fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+        if let Some(name) = self.screens.current_name() {
+            let hit = self
+                .in_game_screens
+                .get(name)
+                .and_then(|screen| screen.hit_test(x, y))
+                .map(|widget| widget.name.clone());
+            if let Some(widget) = hit {
+                self.handle_screen_widget(name, &widget);
+            }
+            return true;
+        }
+        self.handle_hud_click(x, y, width, height)
+    }
+
+    /// The three things a FRAME can honestly do: close itself, and — on `JournalScreen` — change
+    /// which of its three sheets is up.
+    ///
+    /// Everything else on these five screens is data another block of M8 owns, so this deliberately
+    /// stops here instead of guessing.
+    fn handle_screen_widget(&mut self, screen: &str, widget: &str) {
+        use crate::logic::screens::GameScreenState;
+        // `is_tip_back` = «Закрыть (Esc)», and every one of the five sheets carries the same widget
+        // name for it (`back` on the inventory and the trade screen, `ok` on the hero info,
+        // `power` on the journal).
+        if matches!(widget, "back" | "ok" | "cancel" | "power") {
+            self.open_screen(GameScreenState::None);
+            return;
+        }
+        if screen == "JournalScreen" {
+            if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
+                self.screen_page = page;
+                for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
+                    if let Some(button) = self
+                        .in_game_screens
+                        .get_mut(screen)
+                        .and_then(|sheet| sheet.widget_mut(tab))
+                    {
+                        crate::logic::screens::set_static_state(button, usize::from(index == page));
+                    }
+                }
+            }
+        }
+    }
+
+    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) as the game calls it: put an in-game screen
+    /// over the HUD, or take it down again with [`GameScreenState::None`].
+    ///
+    /// Refuses a state whose sheet did not load, so a missing `.txt` cannot leave the player facing
+    /// a blank window with no way back.
+    fn open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
+        use crate::logic::screens::GameScreenState;
+        if state != GameScreenState::None
+            && !state
+                .screen_name()
+                .is_some_and(|name| self.in_game_screens.contains_key(name))
+        {
+            self.post_message(format!("экран {state:?} не загружен"));
+            return;
+        }
+        self.screens.show(state);
+        self.screen_page = 0;
+        if let Some(name) = state.screen_name() {
+            eprintln!("kdr level {}: screen {name} shown", self.level_name);
+        }
+    }
+
+    /// M2.4's floor cycle under the name the HUD's own button gives it — `sub_570080`, the code
+    /// both the `roof` widget and the `Home` key run.
+    fn toggle_roofs(&mut self) {
+        self.floor_visibility = match self.floor_visibility {
+            FloorVisibility::All => FloorVisibility::GroundOnly,
+            FloorVisibility::GroundOnly => FloorVisibility::All,
+        };
+    }
+
+    /// `sub_56B3F0`/`sub_56B530`/`sub_56B440`: the three fire-mode buttons SET a mode, where this
+    /// port's own key only cycled through them.
+    fn set_selected_fire_mode(&mut self, mode: accuracy::FireMode) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return;
+        };
+        placement.fire_mode = mode;
+    }
+
+    /// ⭐ M8 block 4 CLOSED THE LITERAL. `over_ui` used to be a hardcoded `false` with a note
+    /// saying "the moment a HUD exists, whatever tells `on_event` a click landed on it must feed
+    /// this argument instead of the literal". The HUD exists, and
+    /// [`Self::handle_hud_click`]'s answer is what arrives here — a click the interface swallowed
+    /// resolves [`CursorManager::Menu`], which does nothing, instead of walking the body to a hex
+    /// hidden behind the panel.
+    fn handle_tactical_click(&mut self, over_ui: bool) {
         if self.player_input_locked() {
             return;
         }
         self.refresh_cursor_pick_if_dirty();
         let target = self.cursor_target();
-        // `over_ui` is hardcoded `false`: this scene has no HUD/menu overlay a tactical click
-        // could land on yet, so [`choose_cursor_manager`]'s `over_ui -> Menu` branch is dead code
-        // on THIS call site today, not a recovered fact about the original. The moment a HUD
-        // exists, whatever tells `on_event` a click landed on it must feed this argument instead
-        // of the literal -- flagged here so that connection is not the thing a future session has
-        // to rediscover from scratch.
-        let manager = choose_cursor_manager(false, self.selected.is_some(), target);
+        // M8 block 5: the modifiers are resolved FIRST and handed to the chain, because that is
+        // the order `sub_573360` uses -- every adviser predicate is tested before the target is
+        // classified at all. An earlier revision of this port classified first, and that is
+        // precisely why it could reach only six of the thirteen managers.
+        let manager = cursor_manager::select_manager(
+            over_ui,
+            self.cursor_selection(),
+            cursor_manager::adviser(self.held_keys, self.sticky_modes()),
+            target,
+        );
         match manager {
             CursorManager::Menu | CursorManager::Null => {}
-            CursorManager::Select | CursorManager::Use => {
+            CursorManager::Hack => {
+                self.hack_at_cursor();
+            }
+            CursorManager::Select => {
+                // `sub_5692D0` -> `sub_56B0E0(target, 1)`. No body under the cursor at all (a bare
+                // hex, empty space, or nothing): `Select` also covers "nothing selected yet,
+                // cursor over nothing" (module doc), which has nothing for a click to act on.
                 if let Some(Pick::Body { id, .. }) = self.cursor_pick {
                     self.try_select(id as usize);
                 }
-                // No body under the cursor at all (a bare hex, empty space, or nothing): the
-                // `Select` manager also covers "nothing selected yet, cursor over nothing" (module
-                // doc), which has nothing for a click to act on.
+            }
+            CursorManager::Use => {
+                // M8 block 5: `sub_569380` fills the `EntityUseManager` singleton, and this port
+                // already owns that whole chain (`sub_567E20` -> `UseActivity` -> `sub_5242D0` ->
+                // `Entity::Toggle`) behind [`Self::use_object_at_cursor`]. Until now it was
+                // reachable only through this port's own `U` key; holding Alt is the ORIGINAL's
+                // way in, and this is that way.
+                self.use_object_at_cursor();
             }
             CursorManager::Attack => {
-                eprintln!(
-                    "kdr level {}: Attack cursor clicked -- combat is out of scope through M5.4 \
-                     (TODO)",
-                    self.level_name
-                );
+                // `sub_568EB0`. The shot itself is M6's and already wired to the `X` key --
+                // Ctrl-click is the original's own trigger for the same activity.
+                self.fire_at_cursor();
+            }
+            CursorManager::Treatment => {
+                // `sub_569350`. The original treats the body UNDER THE CURSOR; this port's
+                // `Self::use_medikit` treats the body BY INDEX, so the cursor's body is the
+                // argument -- which is also what makes Ctrl-click on an ally different from the
+                // `K` key's "treat myself".
+                if let Some(Pick::Body { id, .. }) = self.cursor_pick {
+                    let index = id as usize;
+                    match self.use_medikit(index) {
+                        Some(treatment) => {
+                            self.post_message(format!("лечение: +{} ОЗ", treatment.restored))
+                        }
+                        None => self.post_message("лечить нечем"),
+                    }
+                }
             }
             CursorManager::Move => {
                 self.start_move_to_cursor();
+            }
+            // The remaining five resolve correctly and have nothing to run yet. Each is a named
+            // gap rather than a silent one, and each names what it waits for:
+            CursorManager::Rotate => {
+                // `sub_5691D0`. Turning in place is M5.9's `RotateActivity`, but the original
+                // aims it at the CURSOR's hex, and this port has no "turn to face that hex"
+                // entry point -- only "turn to face the shot" inside the shoot chain.
+                self.post_message("поворот курсором ещё не подключён");
+            }
+            CursorManager::Swap => {
+                // `sub_569320`. Two bodies exchange hexes. Needs a two-body move this port's
+                // single `ActiveMovement` cannot express.
+                self.post_message("обмен местами ещё не подключён");
+            }
+            CursorManager::Landing | CursorManager::Shipment => {
+                // `sub_569020` / `sub_5692F0`. Both are vehicle seats, and no body in this port is
+                // ever seated in one ([`Self::cursor_selection`]'s `in_vehicle`).
+                self.post_message("посадка и погрузка ещё не подключены");
+            }
+            CursorManager::Debug => {
+                // `sub_561A90`'s manager. `sub_56ED30` never returns this index at all (module
+                // doc), so reaching it would be a defect in the chain, not in the click.
+                eprintln!(
+                    "kdr level {}: DebugCursorMgr resolved -- the selector cannot produce it",
+                    self.level_name
+                );
             }
         }
     }
@@ -3338,6 +4178,12 @@ impl GameScene {
             body,
             camera_follows,
         });
+        if camera_follows {
+            // `sub_5B8B80`'s single `LookAt`, at the moment the shown activity begins. Issued HERE
+            // rather than beside the `shows_move_of` call above only because the `sealed_grid`
+            // borrow is still live up there.
+            self.look_at_shown_activity(index);
+        }
         true
     }
 
@@ -3859,6 +4705,20 @@ impl GameScene {
         })
     }
 
+    /// ⭐ M8 block 4, part C: `W` (DIK `0x11`, `byte_70DB99`) — stand up UNCONDITIONALLY.
+    ///
+    /// `sub_56A420` reads it as a key of its own, beside the two toggles: `S` flips crouch and `R`
+    /// flips run, but `W` only ever calls `Switch2Stand`. This port had no such entry point at all
+    /// — both of its posture keys were toggles.
+    pub fn stand_selected_up(&mut self) -> Option<()> {
+        if self.player_input_locked() {
+            return None;
+        }
+        let index = self.selected?;
+        self.switch_to_stand(index);
+        Some(())
+    }
+
     /// M5.8/M5.9: the `game.button.run` toggle on the SELECTED body -- what the `KeyB` binding runs
     /// (see [`GpuScene::on_event`]). A walking body is put into [`Self::switch_to_run`] (gait `1`,
     /// stance `2`), a running one back into [`Self::switch_to_stand`] (gait `2`, stance `2`), which
@@ -4061,6 +4921,129 @@ impl GameScene {
     /// M11-fix wave 4 test/capture seam: `KeyL` on a chosen body ([`Self::reload_body`]).
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
+    }
+
+    /// ⭐ M8 блок 3: **подобрать предмет с земли** — `sub_527F80` (предикат приёма) и
+    /// `sub_5275C0` (цена в очках хода), через [`crate::logic::slots::can_take`] и
+    /// [`crate::logic::slots::mp_cost`].
+    ///
+    /// До этого [`Self::world_drops`] был односторонним: `sub_582180` клал в него всё, что нёс
+    /// убитый, и достать оттуда не мог никто. Предметы уходили из игры навсегда.
+    ///
+    /// Три шага — те же, что у оригинала, и в его порядке:
+    ///
+    /// 1. **Что под ногами.** Оригинал показывает слот `S_GROUND` инвентаря, а тот заполняется из
+    ///    реестра `sub_53DD60` по позиции; здесь это самый близкий предмет, лежащий на ТОМ ЖЕ
+    ///    гексе, что и боец ([`crate::logic::hex::world_to_hex_coords`] от обеих позиций).
+    /// 2. **Предикат.** [`crate::logic::slots::can_take`] с [`slots::Source::Ground`] и группой
+    ///    [`Group::Backpack`] — ровно та ветка `sub_527F80`, которую drag&drop проходит при
+    ///    перетаскивании с земли в рюкзак, `extra = 0` (и `sub_5B0720`, и `sub_5B06C0` передают
+    ///    литеральный ноль). Отказ печатается СВОИМ кодом и СВОИМ ключом `str_res`
+    ///    ([`crate::logic::slots::refusal_message`]), как его показал бы `sub_5B27D0`.
+    /// 3. **Цена и перенос.** [`crate::logic::slots::mp_cost`] на той же паре (источник, группа),
+    ///    списание БЕЗУСЛОВНОЕ (вне боя гейт шага 2 не срабатывает, а списание всё равно идёт —
+    ///    то же решение, что в [`Self::reload_body`]), затем `sub_516F50`
+    ///    ([`crate::logic::death::Inventory::insert`]) и освобождение записи реестра.
+    ///
+    /// ⚠️ **Клавиша `Z` — добавка порта**, как `KeyK`/`KeyV`/`KeyL`: в оригинале подъём делается
+    /// перетаскиванием в экране инвентаря, а экранов у порта пока нет. Записано в
+    /// `oracle/KNOWN_DIVERGENCES.md` рядом с ними.
+    ///
+    /// ⚠️ **`sub_514BA0` (`people.txt::can_use_scuba`) здесь недоступен**: он не снят на
+    /// [`PopulationPlacement`], и добавлять поле ради ветки, до которой этот путь не доходит,
+    /// нечестно. Отказ [`crate::logic::slots::Refusal::Scuba`] читает его ТОЛЬКО при `group == 2`
+    /// (надеть броню), а сюда предметы кладутся в группу 7; поэтому передаётся `false`, и
+    /// значение не участвует ни в одном исходе. Снимается вместе с экраном инвентаря, где
+    /// появится настоящее перетаскивание в слот брони.
+    fn pick_up_from_ground(&mut self, index: usize) -> PickUp {
+        // P1-17: игрок не действует посреди чужой активности -- тот же гейт, что у медикита.
+        if self.player_input_locked() {
+            return PickUp::Nothing;
+        }
+        let Some(placement) = self.population_placements.get(index) else {
+            return PickUp::Nothing;
+        };
+        let standing =
+            crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
+        let Some((entry, item)) = self
+            .world_drops
+            .iter()
+            .filter(|(_, ground)| {
+                crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1])
+                    == standing
+            })
+            .map(|(entry, ground)| (entry, ground.item.clone()))
+            .next()
+        else {
+            return PickUp::Nothing;
+        };
+        let Some(facts) = crate::logic::slots::facts_for(&item, &self.item_tables) else {
+            eprintln!(
+                "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
+                self.level_name
+            );
+            return PickUp::Nothing;
+        };
+        let taker = crate::logic::slots::Taker {
+            move_points: placement.current_mp.unwrap_or(0),
+            wisdom: placement.wisdom + placement.wisdom_bonus,
+            strength: placement.strength.unwrap_or(0),
+            // См. doc-комментарий: группа 7 этого поля не читает.
+            can_use_scuba: false,
+        };
+        let group = crate::logic::death::Group::Backpack;
+        let refusal = crate::logic::slots::can_take(
+            crate::logic::slots::Source::Ground,
+            &taker,
+            &facts,
+            group.code(),
+            false,
+            self.combat_mode,
+        );
+        if !refusal.allowed() {
+            let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
+            eprintln!(
+                "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
+                self.level_name
+            );
+            return PickUp::Refused { refusal, key };
+        }
+        let cost = crate::logic::slots::mp_cost(
+            crate::logic::slots::Source::Ground,
+            group.code(),
+            facts.kind,
+            facts.weight,
+            facts.equip,
+            false,
+        );
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return PickUp::Nothing;
+        };
+        // Безусловно, ровно как `sub_518DF0(unit, -cost)`: вне боя гейт выше не кусается, а
+        // списание всё равно происходит.
+        placement.current_mp = placement.current_mp.map(|mp| mp - cost);
+        let slot = match placement.inventory.insert(group, item.clone()) {
+            Ok(slot) => slot,
+            Err(full) => {
+                eprintln!(
+                    "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
+                    self.level_name
+                );
+                return PickUp::Nothing;
+            }
+        };
+        self.world_drops.take(entry);
+        eprintln!(
+            "kdr level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
+             (weight {:.2} kg) -- sub_5275C0",
+            self.level_name, facts.weight
+        );
+        PickUp::Taken { slot, cost }
+    }
+
+    /// M8 блок 3 test/capture seam: `KeyZ` на выбранном бойце ([`Self::pick_up_from_ground`]).
+    pub fn debug_pick_up_from_ground(&mut self, index: usize) -> PickUp {
+        self.pick_up_from_ground(index)
     }
 
     /// M11-fix test/capture seam: `KeyH` on the selected body ([`Self::use_medikit`]).
@@ -4480,7 +5463,7 @@ impl GameScene {
 
     /// M7.1: seats the three sides every shipped level registers, in `sub_557150`'s own order --
     /// [`turn::REGISTERED_SIDES`]. The player's own side gets a `turn_ring::HumanPlayer` (it holds
-    /// the turn until `KeyN` asks), the other two get `turn_ring::ComputerPlayer` stubs.
+    /// the turn until `Enter` asks), the other two get `turn_ring::ComputerPlayer` stubs.
     fn seat_registered_sides() -> TurnRing {
         let mut ring = TurnRing::new();
         for (slot, side) in turn::REGISTERED_SIDES.into_iter().enumerate() {
@@ -4547,6 +5530,18 @@ impl GameScene {
                                 self.hidden_movement_checkboxes,
                             )
                         };
+                        // ⭐ M8 block 9: the SAME event the original hangs the curtain off.
+                        // `ComputerPlayer`/`EnemyPlayer`/`CivilianPlayer` receive `{side, 0}` on
+                        // their second vtable's slot 1 (`sub_5574D0`) and, when the side is their
+                        // own, call `FormMgr::enter_hm` (`sub_550550`); the turn coming back to the
+                        // player is `sub_556CA0`/`sub_557090` calling `FormMgr::enter_game`
+                        // (`sub_550490`). This port has one listener instead of one per seat, and
+                        // dispatches on the side code the ring reports -- the same two cases.
+                        if started == turn::Side::Player {
+                            self.forms.enter_game(&mut self.screens);
+                        } else {
+                            self.forms.enter_hm(side, &mut self.screens, &mut self.rng);
+                        }
                         self.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
                     }
@@ -4570,6 +5565,17 @@ impl GameScene {
                 }
             }
         }
+        // ⭐ M8 block 9, the other half of the wiring: the bar and the three-second re-assert.
+        //
+        // `FormMgr::set_progress` (`sub_5511D0`) is called by `ComputerPlayer::tick` (`sub_557040`)
+        // with `done / total` off the behaviour tree -- which is exactly what
+        // [`crate::logic::turn_ring::SidePlayer::progress`] already returns, and the ring has just
+        // ticked the current side. `FormMgr::pump` (`sub_54F6E0`) is the once-a-frame form tick;
+        // in the original it hangs off the application update, here off the same per-frame call.
+        if let Some(progress) = self.turn_ring.current_progress() {
+            self.forms.set_progress(progress);
+        }
+        self.forms.pump(self.clock_seconds);
         self.log_turn_progress();
     }
 
@@ -4711,6 +5717,9 @@ impl GameScene {
             None => (0, 0.0),
         };
         let camera_follows = self.shows_move_of(body);
+        if camera_follows {
+            self.look_at_shown_activity(body);
+        }
         self.active_rotation = Some(ActiveRotation {
             index: body,
             target_facing,
@@ -5059,6 +6068,9 @@ impl GameScene {
         // path's `sub_5AD870` does). Asked here, before any field borrow, because it reads `&self`
         // as a whole.
         let camera_follows = self.shows_move_of(shooter_index);
+        if camera_follows {
+            self.look_at_shown_activity(shooter_index);
+        }
         let (Some(shooter_body), Some(target_body)) = (
             self.population_placements.get(shooter_index),
             self.population_placements.get(target_index),
@@ -5282,6 +6294,9 @@ impl GameScene {
         }
         // `CameramanImp` slot 7, asked before any field borrow -- as in `Self::fire_between`.
         let camera_follows = self.shows_move_of(shooter_index);
+        if camera_follows {
+            self.look_at_shown_activity(shooter_index);
+        }
         let Some(shooter_body) = self.population_placements.get(shooter_index) else {
             // `"bad entity"` (`0x697B94`).
             return false;
@@ -6538,9 +7553,351 @@ impl GameScene {
         &self.messages
     }
 
+    /// ≙ the `FontMgr` singleton (`dword_70E848`, `sub_4B9130`): every `.mlf` face the interface
+    /// asked for, loaded at most once.
+    ///
+    /// Public because the manager IS the port's model of that singleton and a caller outside the
+    /// scene — a capture, a test, the tooltip layer — has the same question the widget engine has:
+    /// "give me the face this row names".
+    #[must_use]
+    pub fn fonts(&self) -> &crate::model::font_mgr::FontMgr {
+        &self.fonts
+    }
+
+    /// M8 block 4: the HUD, once it has been built — for a test that wants to ask which picture a
+    /// widget is showing without going through a GPU frame.
+    #[must_use]
+    pub fn hud(&self) -> Option<&crate::level::hud::Hud> {
+        self.hud.as_ref()
+    }
+
+    /// M8 block 4: which in-game screen is over the HUD — [`crate::logic::screens::Screens`]'s own
+    /// answer, for the same reason.
+    #[must_use]
+    pub fn current_screen(&self) -> Option<&'static str> {
+        self.screens.current_name()
+    }
+
+    /// M8 block 4 test/capture seam: [`Self::open_screen`] without a click or a key — the same
+    /// `Screens::show` (`sub_4816D0`) path, so a capture proves the real one.
+    pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
+        self.open_screen(state);
+    }
+
+    /// M8 block 9 ≙ `FormMgr` (`sub_54F5D0`), for a test or a capture that wants to see the curtain
+    /// without waiting out an AI turn.
+    #[must_use]
+    pub fn forms(&self) -> &crate::logic::hidden_movement_screen::FormMgr {
+        &self.forms
+    }
+
+    /// M8 block 9: is the curtain on the frame this instant — both halves of slot 15's own gate
+    /// (`Screens::show(8)` is up AND the screen's `+20` byte is set).
+    #[must_use]
+    pub fn hidden_movement_curtain_up(&self) -> bool {
+        self.forms.curtain_up(self.screens)
+    }
+
+    /// M8 block 9 test/capture seam: raise the curtain for `side` through the REAL
+    /// `FormMgr::enter_hm` (`sub_550550`), the same call [`Self::pump_turn_ring`] makes when a
+    /// computer side's turn begins. `2` is the enemy, `8` the civilians.
+    pub fn debug_enter_hidden_movement(&mut self, side: i32) {
+        self.forms.enter_hm(side, &mut self.screens, &mut self.rng);
+    }
+
+    /// M8 block 9 test/capture seam: `FormMgr::set_progress` (`sub_5511D0`) with a fraction of the
+    /// caller's choosing, instead of the one the behaviour tree happens to be at.
+    pub fn debug_set_hidden_movement_progress(&mut self, fraction: f32) {
+        self.forms.set_progress(fraction);
+    }
+
+    /// M8 block 9 test/capture seam ≙ the console command `hm 0` (`sub_46A8C0`, `byte_70D3CA`):
+    /// leave the world visible under the bar. This port has no console for the original's own
+    /// caller to live in.
+    pub fn debug_set_hidden_movement_bar_only(&mut self, bar_only: bool) {
+        self.forms.set_bar_only(bar_only);
+    }
+
+    /// M8 block 4 test/capture seam: a left click at an absolute device point, offered to the
+    /// interface exactly as [`GpuScene::on_event`] offers it. Returns whether it was consumed —
+    /// the `over_ui` answer itself.
+    pub fn debug_interface_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+        self.screen_click(x, y, width, height)
+    }
+
     /// Test/capture seam: uses the object under the cursor exactly the way the `U` key does.
     pub fn debug_use_at_cursor(&mut self) -> bool {
         self.use_object_at_cursor()
+    }
+
+    /// M8 block 8: `sub_56B700` -- toggle the sticky hack mode (`GameForm+40` bit 2), the `H` key.
+    ///
+    /// The bit is the ONLY way `HackCursorMgr` is ever chosen: `sub_56ED30`'s selection chain
+    /// cannot produce it ([`crate::logic::cursor_manager`]'s own module doc).
+    pub fn toggle_hack_mode(&mut self) {
+        self.hack_mode = hack::toggle_hack_mode(self.hack_mode);
+        eprintln!(
+            "kdr level {}: hack mode {} (GameForm+40 bit 2, sub_56B700)",
+            self.level_name,
+            if self.hack_mode { "ARMED" } else { "off" }
+        );
+    }
+
+    /// M8 block 8: whether the sticky hack mode is armed — for the live HUD/log and for tests.
+    #[must_use]
+    pub fn debug_hack_mode(&self) -> bool {
+        self.hack_mode
+    }
+
+    /// M8 block 8: `HackCursorMgr::onClick` (`sub_568FB0`) — the left click while the hack mode is
+    /// armed.
+    ///
+    /// ```text
+    /// if (selected && (gf+40 & 4) && ...) sub_56B700(gf);   // the mode bit goes DOWN first
+    /// mgr = sub_569820();                                   // the EntityHackManager SINGLETON
+    /// sub_56BA40(mgr, actor, target, chance);               // the chance computed at HOVER time
+    /// sub_56AE20(sub_569820());                             // GameForm::runManager
+    /// ```
+    ///
+    /// This port has no manager object to fill and no activity queue to hand it to, so the chain
+    /// collapses into one call: the gates and the chance ([`Self::hack_body`]) run at the click
+    /// instead of at the hover. **The number the roll is made against is the same either way** —
+    /// nothing between hover and click can change it — but the player does not see the chance
+    /// before committing, which is recorded in `oracle/KNOWN_DIVERGENCES.md` rather than papered
+    /// over: the cursor hint (`sub_562040`'s tip type 6, "name / chance% / cost / —") needs the
+    /// widget engine.
+    fn hack_at_cursor(&mut self) -> bool {
+        // P1-17: `HackCursorMgr` is reached only through the input branch `sub_569F30` skips while
+        // an activity plays -- [`Self::player_input_locked`].
+        if self.player_input_locked() {
+            return false;
+        }
+        self.refresh_cursor_pick_if_dirty();
+        // `sub_568FB0` lowers the mode bit at the click, before anything else and regardless of
+        // what the click found: one press, one attempt.
+        self.hack_mode = false;
+        let target = match self.cursor_pick {
+            Some(Pick::Body { id, .. }) => Some(id as usize),
+            _ => None,
+        };
+        self.hack_body(target)
+    }
+
+    /// M8 block 8: `HackCursorMgr::test` (`sub_562040`) followed by `EntityHackManager` slot 6
+    /// (`sub_56FBF0`) — the whole mechanic, against an explicit target.
+    ///
+    /// Split from [`Self::hack_at_cursor`] so a test can name a robot without driving a camera and
+    /// a picking ray, the same way [`Self::start_move_along`] is split out of the click that
+    /// builds its route.
+    ///
+    /// `false` when nothing happened: one of the six gates refused (its `str_res` line is posted),
+    /// or the robot is one this port cannot walk to first (see below).
+    ///
+    /// # The one piece of `EntityHackManager` this port does not run
+    ///
+    /// Slot 4 (`sub_56DA70`, [`crate::logic::hack::needs_approach`]) says whether the actor must
+    /// walk to the robot before the roll, and slot 1 (`sub_5683A0`) builds that walk as an ordinary
+    /// `MoveActivity`. This port has no way to chain "walk, then act" — nothing here queues an
+    /// order behind a movement — so a hack that would need an approach is REFUSED with a log line
+    /// instead of silently rolling from across the map. Measured on the shipped `tech.txt`, that
+    /// is 4 robot rows of 22 (`cyber_spider`, `guardian`, `gorn_4`, `gorn_5` — every `small` and
+    /// `large` one); the other 18 are one cell and are hacked from wherever the actor stands, which
+    /// is what the original does too.
+    fn hack_body(&mut self, target: Option<usize>) -> bool {
+        let actor_index = self.selected;
+        let target_index = target;
+        let attempt = self.hack_attempt(actor_index, target_index);
+        let chance = match hack::test(&attempt) {
+            Ok(chance) => chance,
+            Err(refusal) => {
+                eprintln!(
+                    "kdr level {}: hack refused ({refusal:?}, {}) -- actor {actor_index:?} \
+                     target {target_index:?} wisdom_eff={} intelligence={} mp={:?}",
+                    self.level_name,
+                    refusal.str_res_key(),
+                    attempt.wisdom_eff,
+                    attempt.intelligence,
+                    attempt.current_mp,
+                );
+                self.post_str_res(refusal.str_res_key());
+                return false;
+            }
+        };
+        // Both indices are `Some` past `hack::test`: gate 1 refuses a missing actor and gate 2 a
+        // missing target.
+        let (Some(actor_index), Some(target_index)) = (actor_index, target_index) else {
+            return false;
+        };
+        let (actor_hex, actor_name, mp_before) = {
+            let actor = &self.population_placements[actor_index];
+            (actor.hex, actor.sys_name.clone(), actor.current_mp)
+        };
+        let (target_hex, target_name, target_cells, experience_for_hack) = {
+            let target = &self.population_placements[target_index];
+            (
+                target.hex,
+                target.sys_name.clone(),
+                hack::footprint_cells(target.footprint_rings),
+                target.experience_for_hack,
+            )
+        };
+        if hack::needs_approach(actor_hex, target_hex, target_cells) {
+            eprintln!(
+                "kdr level {}: body #{actor_index} {actor_name:?} must walk to \
+                 #{target_index} {target_name:?} first ({target_cells} cells, sub_56DA70) -- \
+                 this port cannot chain a MoveActivity behind an order, so the hack is refused \
+                 (walk there and press H again)",
+                self.level_name
+            );
+            return false;
+        }
+        // `sub_510BE0`, the same generator every other roll in this port draws from.
+        let roll = self.rng.next_f32();
+        let outcome = hack::resolve(chance, roll, experience_for_hack);
+        // `sub_567AD0`: the tail BOTH branches fall into -- event, ten move points, one line.
+        let combat_mode = self.combat_mode;
+        if let Some(actor) = self.population_placements.get_mut(actor_index) {
+            if let Some(current_mp) = actor.current_mp.as_mut() {
+                *current_mp = movepoints::spend_mp(*current_mp, outcome.mp_cost, combat_mode);
+            }
+        }
+        if let Some(side) = outcome.joins {
+            // `sub_5287F0(target, 4)`. This port encodes a side as the spawn table's own `team`
+            // string ([`crate::logic::turn::side_of_team`] is the mapping), so joining side 4 is
+            // written as joining `squad::PLAYER_TEAM` -- which is what makes the robot selectable,
+            // countable in the squad slots, and skipped by the enemy turn, all at once.
+            debug_assert_eq!(side, turn::Side::Player);
+            if let Some(robot) = self.population_placements.get_mut(target_index) {
+                robot.team = squad::PLAYER_TEAM.to_owned();
+            }
+            // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp`. The level-up half is not
+            // reproduced -- `PopulationPlacement::experience`'s own doc.
+            if let Some(actor) = self.population_placements.get_mut(actor_index) {
+                if let Some(experience) = actor.experience.as_mut() {
+                    *experience = experience.saturating_add(outcome.experience);
+                }
+            }
+        }
+        let line = str_res::format2(
+            self.strings.get(outcome.message_key),
+            &actor_name,
+            &target_name,
+        );
+        eprintln!(
+            "kdr level {}: HACK body #{actor_index} {actor_name:?} -> #{target_index} \
+             {target_name:?}: chance={chance:.4} roll={roll:.4} => {} (event {:#04x}, \
+             -{} MP: {:?} -> {:?}, xp +{})",
+            self.level_name,
+            if outcome.success {
+                "SUCCESS, the robot is the player's forever"
+            } else {
+                "FAILED"
+            },
+            outcome.event,
+            outcome.mp_cost,
+            mp_before,
+            self.population_placements[actor_index].current_mp,
+            outcome.experience,
+        );
+        self.post_message(line);
+        if outcome.select_target {
+            // `sub_56B0E0(GameForm(), target, 0)` -- the hacked robot becomes the selected unit.
+            self.select(target_index);
+        }
+        outcome.success
+    }
+
+    /// M8 block 8: the six inputs `HackCursorMgr::test` (`sub_562040`) branches on, gathered from
+    /// this scene -- see [`crate::logic::hack::HackAttempt`] for what each one is in the original.
+    #[must_use]
+    fn hack_attempt(&self, actor: Option<usize>, target: Option<usize>) -> hack::HackAttempt {
+        let actor_body = actor.and_then(|index| self.population_placements.get(index));
+        let target_body = target.and_then(|index| self.population_placements.get(index));
+        // Gate 1 also refuses a corpse: a dead body is not an actor anywhere else in this scene
+        // either ([`Self::try_select`]'s own gate).
+        let has_actor = actor_body.is_some() && !actor.is_some_and(|index| self.is_dead(index));
+        hack::HackAttempt {
+            has_actor,
+            // Gate 2 is `sub_517300(target->data)` -- `tech.txt::type == robot`. A dead robot is
+            // refused here for the same reason a dead actor is refused above.
+            target_is_robot: target_body.is_some_and(|body| body.is_robot)
+                && !target.is_some_and(|index| self.is_dead(index)),
+            // Gate 3 is `force(target) != force(actor)`: the same faction code
+            // (`crate::logic::turn::Side::code`) on both sides means "already hacked".
+            same_force: match (actor_body, target_body) {
+                (Some(actor), Some(target)) => {
+                    turn::side_of_team(&actor.team) == turn::side_of_team(&target.team)
+                }
+                _ => false,
+            },
+            reachable: self.hack_reachable(actor, target),
+            current_mp: actor_body.and_then(|body| body.current_mp),
+            mp_accounting: self.combat_mode,
+            wisdom_eff: actor_body
+                .map_or(0, |body| hack::wisdom_eff(body.wisdom, body.wisdom_bonus)),
+            intelligence: target_body.map_or(0, |body| body.intelligence),
+        }
+    }
+
+    /// M8 block 8: gate 4 of `sub_562040` -- `sub_52CBC0`
+    /// (`AIUtilsDetail::AccessibilityCalcer`), which this port already carries as
+    /// [`PassField::accessible`] (`sub_530530`).
+    ///
+    /// ⚠️ The ORIGINAL's exact rule is UNRESOLVED (recon §8.3: `sub_52CBC0` builds a visitor on the
+    /// stack and the rule lives inside it, unread). What runs here is this port's own already-ported
+    /// accessibility: flood the tactical field from the actor's hex, and ask whether the wave met
+    /// the robot within the actor's remaining move budget -- out of combat, `global` short-circuits
+    /// the budget entirely, exactly as `sub_530530` does. That is the same class of answer, from
+    /// the same subsystem, and it is stated here rather than presented as recovered.
+    ///
+    /// Before this call site existed, [`PassField::accessible`] was reachable from its own unit
+    /// tests and from nowhere else (`portmap.generated.json`: `no-callers`).
+    #[must_use]
+    fn hack_reachable(&self, actor: Option<usize>, target: Option<usize>) -> bool {
+        let (Some(actor_index), Some(target_index)) = (actor, target) else {
+            return false;
+        };
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return false;
+        };
+        let Some(actor_body) = self.population_placements.get(actor_index) else {
+            return false;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, actor_body.hex, occupant_lookup(&occupancy));
+        let budget = actor_body.movement.as_ref().map_or(0, |movement| {
+            movepoints::hex_budget(
+                actor_body.current_mp.unwrap_or(0),
+                movement.mp_per_hex,
+                movement.overloaded,
+            )
+        });
+        field.accessible(target_index as u32, budget, !self.combat_mode)
+    }
+
+    /// M8.3: post one `str_res.txt` line that takes no arguments -- the six refusals of
+    /// `sub_562040` are all bare captions.
+    ///
+    /// The SCREEN gets [`str_res::StringTable::get`]'s own answer (an unknown key prints nothing,
+    /// which is `sub_5230E0`'s own behaviour); the LOG gets the diagnostic form, so a key that
+    /// went missing is visible instead of silent.
+    fn post_str_res(&mut self, key: &str) {
+        let text = self.strings.get(key).to_owned();
+        if text.is_empty() {
+            eprintln!(
+                "kdr level {}: str_res key {key:?} resolves to nothing -- {}",
+                self.level_name,
+                self.strings.resolve(key)
+            );
+            return;
+        }
+        self.post_message(text);
+    }
+
+    /// M8 block 8 test/capture seam: hacks `target` exactly the way a left click in hack mode
+    /// does, without a camera or a picking ray.
+    pub fn debug_hack(&mut self, target: usize) -> bool {
+        self.hack_body(Some(target))
     }
 
     /// Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the
@@ -7574,7 +8931,7 @@ impl GameScene {
         Some((best, path))
     }
 
-    /// M7.1 test/capture hook: ends the current side's turn the same way `KeyN` would -- the request
+    /// M7.1 test/capture hook: ends the current side's turn the same way `Enter` would -- the request
     /// goes to the seated player, and ONE frame of the driver is pumped, which is exactly what the
     /// next [`GpuScene::tick`] would have done. Mirrors [`Self::debug_start_move`]'s existing "drive
     /// the real path, not a re-implementation of it" convention.
@@ -7699,15 +9056,209 @@ impl GameScene {
         self.select(next);
     }
 
-    /// Reframes [`Self::camera`] on a single world point, the same
-    /// [`Camera::from_bounds`]-around-a-degenerate-OBB technique [`Self::aim_camera_at_entry`]
-    /// already uses for a crossing point's own centers -- `Self::select_squad_slot`'s "press the
-    /// same slot twice" behaviour.
+    /// Puts a single world point in the middle of the view -- `Space` and
+    /// `Self::select_squad_slot`'s "press the same slot twice" behaviour, and the original's
+    /// `Cameraman::MoveTo` (`sub_494300`) through [`Camera::focus_on`].
+    ///
+    /// ⭐ M8 (camera block) FIX. This used to be
+    /// `self.camera = Camera::from_bounds(&obb_from_points(&[Point3(position)]))` -- a whole camera
+    /// rebuilt from a DEGENERATE one-point OBB, whose `bounds_radius` floors at `1.0` and therefore
+    /// framed the point from `2.2` units away, i.e. INSIDE the soldier, with `yaw` reset to `0` and
+    /// `pitch` to -30°. That is the "не могу нормально приблизить камеру и сфокусироваться на
+    /// хакере" of the 2026-08-11 live run. [`Camera::focus_on`] instead parks the eye
+    /// [`Camera::FOCUS_DISTANCE`] (the original's own `11.0`) away along the CURRENT heading.
     fn center_camera_on(&mut self, position: [f32; 3]) {
-        self.camera = Camera::from_bounds(&obb_from_points(&[Point3(position)]));
+        self.center_camera_on_over(position, Camera::LOOK_AT_SECONDS);
+    }
+
+    /// [`Self::center_camera_on`] with the flight duration spelled out — `seconds == 0.0` arriving
+    /// at once, for the capture hooks that have no frame loop to advance a flight with.
+    fn center_camera_on_over(&mut self, position: [f32; 3], seconds: f32) {
+        let target = glam::Vec3::from_array(position);
+        let direction = self.focus_direction_for(target);
+        self.camera.focus_on(target, direction, seconds);
         // M5.4 CRITICAL FIX: a pose change outside `Self::tick`'s own before/after compare --
         // see `Self::cursor_pick_dirty`'s own doc for the full list of invalidation sites.
         self.cursor_pick_dirty = true;
+    }
+
+    /// ⭐ M8 (camera block, A3): which way the camera should look at `target` — this scene's wiring
+    /// of [`crate::logic::camera_focus::choose_focus_direction`], the original's `sub_4939E0`.
+    ///
+    /// The search itself is pure and lives in `logic/`; what this supplies is the one thing it
+    /// cannot know, the clearance measurement. The original casts from the target toward each
+    /// candidate camera position in two collision worlds; this port casts in the one it has
+    /// ([`Self::world_trace`], the same real-triangle trace the cursor picker uses), capping the cast
+    /// at [`crate::logic::camera_focus::UNOBSTRUCTED_DISTANCE`] because anything past it already
+    /// scores as unobstructed.
+    ///
+    /// With no world trace loaded there is nothing to be blocked BY, so every candidate ties and the
+    /// search keeps the side the camera is already on — the same answer the old
+    /// keep-the-current-heading code gave, and the reason a trace-less test level does not suddenly
+    /// swing its camera.
+    fn focus_direction_for(&self, target: glam::Vec3) -> glam::Vec3 {
+        let eye = self.camera.position();
+        let trace = &self.world_trace;
+        camera_focus::choose_focus_direction(eye, target, |candidate| {
+            trace
+                .cast(
+                    target.to_array(),
+                    candidate.to_array(),
+                    camera_focus::UNOBSTRUCTED_DISTANCE,
+                )
+                .map(|hit| hit.distance)
+        })
+    }
+
+    /// The level's horizontal extent for [`Camera::clamp_to_level`], computed from
+    /// [`Self::grid`]'s hex centres on first use and cached in [`Self::grid_world_extent`].
+    ///
+    /// Hex CENTRES, not a padded box: the original bounds the point 15 units ahead of the eye by the
+    /// grid's own integer dimensions, and a centre-derived box is the closest thing this port's
+    /// parsed grid offers to those. Half a hex of slack either way is far below the 15-unit probe
+    /// distance that dominates the clamp.
+    fn level_world_extent(&mut self) -> Option<[f32; 4]> {
+        if let Some(extent) = self.grid_world_extent {
+            return Some(extent);
+        }
+        let grid = self.grid.as_ref()?;
+        let mut extent = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for hex in &grid.hexes {
+            let [x, y, _] = hex.center;
+            if !x.is_finite() || !y.is_finite() {
+                continue;
+            }
+            extent[0] = extent[0].min(x);
+            extent[1] = extent[1].min(y);
+            extent[2] = extent[2].max(x);
+            extent[3] = extent[3].max(y);
+        }
+        if extent[0] > extent[2] || extent[1] > extent[3] {
+            return None;
+        }
+        self.grid_world_extent = Some(extent);
+        Some(extent)
+    }
+
+    /// ⭐ M8 (camera block): the ONE `LookAt` the original issues when an activity the player is
+    /// meant to WATCH begins — `kdgame.exe:sub_5B8B80`:
+    ///
+    /// ```text
+    /// if (this[8] && this[9]) {                 ; shown, and not aimed at yet
+    ///     pos = entity position (sub_546990)
+    ///     sub_523EA0(pos, 0x3E4CCCCD)           ; LookAt(pos, 0.2)
+    ///     this[9] = 0                           ; ...exactly once
+    /// }
+    /// return (now - this[4]) <= 1.0             ; then hold for a second
+    /// ```
+    ///
+    /// 🔴 **This corrects a recon claim.** `docs/audit/m8/recon-camera.md` §7.6 read the camera's
+    /// tracking as `PoL::CamFollowAct` (`sub_633E20`) repeating `MoveTo(body, 0.5)` along the walk.
+    /// It is not: `sub_633E20` is a `.act` SCRIPT command (its target may be an entity, a named
+    /// point or a body, and it stamps its own completion time), and this port has no script runtime
+    /// to drive it. The tactical camera does not track a moving body at all — it turns to look at it
+    /// once, when the activity starts, and then stays put.
+    ///
+    /// `shows_move_of` (`sub_52AB50`) is `this[8]`: a move the player cannot see is not looked at.
+    fn look_at_shown_activity(&mut self, index: usize) {
+        let Some(position) = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.position)
+        else {
+            return;
+        };
+        self.center_camera_on(position);
+    }
+
+    /// ⭐ M8 (camera block): one frame of `kdgame.exe:sub_402CF0`, the original's ENTIRE camera
+    /// input — arrows pan, `PageUp`/`PageDown` tilt, `Shift` swaps both for rotation and zoom, the
+    /// cursor scrolls at the screen edge, the middle button drags the scene and the right button
+    /// orbits.
+    ///
+    /// The table lives in [`crate::logic::camera_input`]; this is the half that needs a camera and
+    /// a frame size. Commands are applied in the order the original issues them, each one seeing the
+    /// camera the previous one left — that is why the original does not sum two held arrows into a
+    /// single vector, and neither does this.
+    ///
+    /// ⚠️ `-freelook` keeps this port's own fly-around ([`Camera::update`]) instead: it is a debug
+    /// mode the original has no equivalent of, and giving it the original's ground-locked panning
+    /// would remove the only way to inspect geometry from an arbitrary angle.
+    fn drive_camera_input(&mut self, dt_seconds: f32) {
+        let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
+        if self.free_look_enabled {
+            self.camera.update(self.pressed.input(), dt_seconds);
+            return;
+        }
+        let (width, height) = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let mouse = camera_input::CameraMouse {
+            dx_fraction: cursor_delta.0 / width,
+            dy_fraction: cursor_delta.1 / height,
+            cursor: self.cursor_screen.unwrap_or((width * 0.5, height * 0.5)),
+            middle_down: self.held_mouse_buttons.2,
+            orbit_down: self.held_mouse_buttons.1,
+            zoom_drag_down: self.held_mouse_buttons.0,
+        };
+        let commands = camera_input::camera_commands(
+            self.pressed.camera_keys(),
+            mouse,
+            (width, height),
+            dt_seconds,
+            self.camera.camera_speed(),
+        );
+        for command in commands {
+            match command {
+                CameraCommand::Pan {
+                    right,
+                    forward,
+                    zoom,
+                } => self.camera.pan(right, forward, zoom),
+                CameraCommand::Rotate { delta, kind } => match kind {
+                    RotationKind::OrbitPitch => self.camera.orbit_pitch(delta),
+                    RotationKind::OrbitYaw => self.camera.orbit_yaw(delta),
+                    RotationKind::PitchInPlace => self.camera.pitch_in_place(delta),
+                    RotationKind::YawInPlace => self.camera.yaw_in_place(delta),
+                },
+            }
+        }
+    }
+
+    /// ⭐ M8 (camera block, A4/A5): one frame of the two things the original does to the camera after
+    /// the player is finished moving it — re-aim the orbit at whatever the view is pointing at
+    /// (`sub_4C56C0`, through [`Camera::aim_orbit_at`]) and pull the view back inside the level
+    /// (`sub_4C5C40`, through [`Camera::clamp_to_level`]).
+    ///
+    /// `true` when the camera ended up somewhere else than it started, so the caller can invalidate
+    /// the cursor pick.
+    ///
+    /// Order matters and matches the original's: the clamp runs at the END of the camera's own input
+    /// function, after everything that could have moved it.
+    fn settle_camera(&mut self) -> bool {
+        let before = self.camera.pose();
+        if let Some(distance) = self.distance_to_view_target() {
+            self.camera.aim_orbit_at(distance);
+        }
+        if let Some([min_x, min_y, max_x, max_y]) = self.level_world_extent() {
+            self.camera.clamp_to_level(min_x, min_y, max_x, max_y);
+        }
+        self.camera.pose() != before
+    }
+
+    /// How far ahead the thing the camera is looking AT actually is — the measurement
+    /// [`Camera::aim_orbit_at`] wants, traced along the view with the same world trace the cursor
+    /// picker uses. `None` when the view hits nothing at all (looking at the sky), which leaves the
+    /// orbit distance alone rather than inventing a pivot.
+    fn distance_to_view_target(&self) -> Option<f32> {
+        self.world_trace
+            .cast(
+                self.camera.position().to_array(),
+                self.camera.forward().to_array(),
+                Camera::MAX_ORBIT_DISTANCE,
+            )
+            .map(|hit| hit.distance)
     }
 
     /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
@@ -7970,29 +9521,158 @@ fn load_string_table(assets: &Assets) -> crate::logic::str_res::StringTable {
     }
 }
 
-/// M8.3: the interface's message font, `fonts/msg_s.mlf`.
+/// M8.4 ≙ `WidgetFactory::Load("GameScreen")` (`sub_48B4D0`) plus the picture and font loads the
+/// eight widget constructors do: the HUD, its art, and every face it names.
 ///
-/// A missing or malformed font is NOT a load failure. The original would have no interface at all
-/// without it, but this port drew no text for eight milestones and every other subsystem still
-/// works; refusing to open a level because one bitmap is gone would turn a cosmetic gap into an
-/// unplayable one. The reason goes to the log and the scene runs mute.
-fn load_interface_font(assets: &Assets) -> Option<crate::model::font::Font> {
-    const FACE: &str = "msg_s";
-    let path = assets.font(FACE);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("kdr: no interface font ({}): {error}", path.display());
-            return None;
+/// A missing table, picture or font is NOT a load failure. The original would have no interface at
+/// all without them, but this port drew nothing over the frame for eight milestones and every
+/// other subsystem still works; refusing to open a level because one `.tga` is gone would turn a
+/// cosmetic gap into an unplayable one. Every reason goes to the log and the scene runs bare.
+///
+/// [`MESSAGE_FACE`] is loaded whether or not the HUD names it, because the message pane is this
+/// port's own overlay and has no widget to ask for its font.
+fn load_interface(
+    assets: &Assets,
+    strings: &crate::logic::str_res::StringTable,
+) -> (
+    Option<crate::level::hud::Hud>,
+    BTreeMap<String, crate::logic::interface::Screen>,
+    crate::level::ui::UiResources,
+    crate::model::font_mgr::FontMgr,
+    crate::logic::hidden_movement_screen::FormMgr,
+) {
+    use crate::level::ui;
+    use crate::logic::interface::Screen;
+    use crate::model::font::Font;
+    use crate::model::font_mgr::FontMgr;
+
+    let mut resources = ui::UiResources::new();
+    let mut fonts = FontMgr::new();
+    let load_face = |name: &str, fonts: &mut FontMgr, resources: &mut ui::UiResources| {
+        if fonts.is_resolved(name) {
+            return;
+        }
+        // `FontMgr::Get` builds `fonts/<name>.mlf` itself (`sub_4B9130`); resolving it through the
+        // overlay index is what lets a mod ship its own face.
+        let path = assets.asset(&FontMgr::path(name));
+        let font = match std::fs::read(&path) {
+            Ok(bytes) => match Font::parse(name, &bytes) {
+                Ok(font) => Some(font),
+                Err(error) => {
+                    eprintln!("kdr: interface font unreadable: {error}");
+                    None
+                }
+            },
+            Err(error) => {
+                eprintln!("kdr: no interface font ({}): {error}", path.display());
+                None
+            }
+        };
+        if let Some(font) = font.clone() {
+            resources.insert_font(name, font);
+        }
+        fonts.insert(name, font);
+    };
+    load_face(MESSAGE_FACE, &mut fonts, &mut resources);
+
+    let sheet = |stem: &str| -> Option<Screen> {
+        let path = assets.screen_file(stem);
+        match std::fs::read(&path) {
+            Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
+                Ok(mut screen) => {
+                    // `sub_48C2B0`: every `tip` cell is a string-resource KEY, resolved at load.
+                    screen.resolve_tips(strings);
+                    Some(screen)
+                }
+                Err(error) => {
+                    eprintln!("kdr interface: {stem} unreadable: {error}");
+                    None
+                }
+            },
+            Err(error) => {
+                eprintln!("kdr interface: no {} ({error})", path.display());
+                None
+            }
         }
     };
-    match crate::model::font::Font::parse(FACE, &bytes) {
-        Ok(font) => Some(font),
-        Err(error) => {
-            eprintln!("kdr: interface font unreadable: {error}");
+
+    // ≙ `sub_461C70`: the HUD is FOUR sheets, not one -- `GameScreen.txt` plus the three nested
+    // `Dialog`s its constructor news (`MessageWindow`, six `PersonIconMgr::Monitor`, and the
+    // vehicle monitor this port has no seated body to fill).
+    let hud = match (
+        sheet(HUD_SCREEN),
+        sheet(MONITOR_SCREEN),
+        sheet(MESSAGE_SCREEN),
+    ) {
+        (Some(screen), Some(monitor), Some(message)) => {
+            Some(crate::level::hud::Hud::new(screen, &monitor, message))
+        }
+        (screen, monitor, message) => {
+            eprintln!(
+                "kdr interface: no HUD (GameScreen={} PersonMonitor={} MessageWindow={})",
+                screen.is_some(),
+                monitor.is_some(),
+                message.is_some(),
+            );
             None
         }
+    };
+
+    // M8 block 4, part B: the five other in-game screens, as frames.
+    let mut in_game_screens: BTreeMap<String, Screen> = BTreeMap::new();
+    for stem in IN_GAME_SCREENS {
+        if let Some(screen) = sheet(stem) {
+            in_game_screens.insert((*stem).to_owned(), screen);
+        }
     }
+
+    // ⭐ M8 block 9 ≙ `sub_461C70`'s call to `sub_473E10`: the level's screen factory builds the
+    // hidden-movement curtain alongside every other in-game screen. It is NOT one of
+    // `IN_GAME_SCREENS` because it is not a frame the player opens -- it is assembled
+    // (`HiddenMovementScreen::new` pulls the bar out of the child list) and driven by the form
+    // machine, not by `Screens::show` alone.
+    let forms = crate::logic::hidden_movement_screen::FormMgr::new(
+        sheet(HIDDEN_MOVEMENT_SCREEN)
+            .map(crate::logic::hidden_movement_screen::HiddenMovementScreen::new),
+    );
+
+    let mut census = ui::ScreenAssets::default();
+    if let Some(hud) = hud.as_ref() {
+        census = hud.assets();
+    }
+    for screen in in_game_screens.values() {
+        let more = ui::screen_assets(screen);
+        census.pictures.extend(more.pictures);
+        census.fonts.extend(more.fonts);
+    }
+    if let Some(curtain) = forms.screen() {
+        let more = curtain.assets();
+        census.pictures.extend(more.pictures);
+        census.fonts.extend(more.fonts);
+    }
+    for face in &census.fonts {
+        load_face(face, &mut fonts, &mut resources);
+    }
+    let mut missing = 0usize;
+    for logical in &census.pictures {
+        match assets.texture_rgba(logical) {
+            Ok(image) => resources.insert_picture(logical, image),
+            Err(_) => missing += 1,
+        }
+    }
+    eprintln!(
+        "kdr interface: hud={} screens={} curtain={} pictures={}/{} fonts={}",
+        hud.is_some(),
+        in_game_screens.len(),
+        forms.screen().is_some(),
+        resources.picture_count(),
+        census.pictures.len(),
+        resources.font_count(),
+    );
+    if missing > 0 {
+        eprintln!("kdr interface: {missing} interface picture(s) did not load");
+    }
+    (hud, in_game_screens, resources, fonts, forms)
 }
 
 fn load_level_shader_or_fallback(
@@ -9154,6 +10834,33 @@ fn load_population(
                     .people
                     .get(&body.person)
                     .map_or(0, |person| person.wisdom),
+                // M8 block 8: the second summand of `sub_516C50`, off the same `worn` bonuses the
+                // resistances below are built from -- `PopulationPlacement::wisdom_bonus`.
+                wisdom_bonus: worn.wisdom,
+                // M8 block 8: the three `tech.txt` columns the hack reads. A person is not in
+                // `people.tech` at all and keeps `false`/`0`/`0`, which is what the original's own
+                // getters would find for one.
+                is_robot: people
+                    .tech
+                    .get(&body.person)
+                    .is_some_and(|tech| hack::is_robot(tech.kind)),
+                intelligence: people
+                    .tech
+                    .get(&body.person)
+                    .map_or(0, |tech| tech.intelligence),
+                experience_for_hack: people
+                    .tech
+                    .get(&body.person)
+                    .map_or(0, |tech| tech.experience_for_hack),
+                // M8 block 8: the live pool starts at the `people.txt` column, the way
+                // `current_mp` starts at a fresh turn's worth.
+                experience: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| person.experience),
+                    Section::Vehicles | Section::Traders => None,
+                },
                 // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
                 // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
                 current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
@@ -10743,7 +12450,22 @@ impl GpuScene for GameScene {
             ));
         }
         let pose_before = self.camera.pose();
-        self.camera.update(self.pressed.input(), dt.as_secs_f32());
+        self.drive_camera_input(dt.as_secs_f32());
+        // ⭐ M8 (camera block, A2): one frame of the focus flight -- `Cameraman::MoveTo`'s own
+        // 0.2 s, the live-run complaint «слишком быстро -- в ориге это плавно». Runs AFTER
+        // `Camera::update` because a player touching `WASDQE` this frame has already cancelled the
+        // flight by then, and a cancelled flight must not get one last frame of travel.
+        self.camera.advance_flight(dt.as_secs_f32());
+        // ⭐ A6: the level's opening camera move, made once, on the first frame that has a squad to
+        // move to. See `Self::squad_introduced` for why this is a hypothesis and what it replaced.
+        if !self.squad_introduced {
+            if let Some(position) = self.focus_subject_position() {
+                self.center_camera_on(position);
+                self.squad_introduced = true;
+            }
+        }
+        // ...and A4/A5: re-aim the orbit at what the view is on, then keep the view inside the map.
+        self.settle_camera();
         if self.camera.pose() != pose_before {
             // M5.4 CRITICAL FIX: `WASDQE` moving the camera invalidates `Self::cursor_pick` just
             // as much as the cursor itself moving does -- see `Self::cursor_pick_dirty`'s own doc
@@ -10776,6 +12498,20 @@ impl GpuScene for GameScene {
     }
 
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ M8 (camera block): every button edge is latched for `sub_402CF0`'s own gestures BEFORE
+        // the match below decides what else the click means -- the camera's gestures and the
+        // tactical click are two readings of the same event, not competing ones. Same reasoning
+        // `PressedKeys::shift` records: one place to get right, and one place
+        // (`UiEvent::Focused(false)`) to clear.
+        if let UiEvent::MouseButton { state, button } = &event {
+            let pressed = *state == UiElementState::Pressed;
+            match button {
+                UiMouseButton::Left => self.held_mouse_buttons.0 = pressed,
+                UiMouseButton::Right => self.held_mouse_buttons.1 = pressed,
+                UiMouseButton::Middle => self.held_mouse_buttons.2 = pressed,
+                _ => {}
+            }
+        }
         match event {
             UiEvent::Key {
                 code,
@@ -10784,305 +12520,64 @@ impl GpuScene for GameScene {
             } => {
                 let pressed = state == UiElementState::Pressed;
                 self.pressed.set(code, pressed);
-                if pressed && code == KeyCode::KeyR {
-                    self.camera.reset();
-                    // M5.4 CRITICAL FIX: a camera reset is a pose change `Self::tick`'s own
-                    // before/after compare never sees (this runs in `on_event`, not `tick`) --
-                    // see `Self::cursor_pick_dirty`'s own doc for the full list of invalidation
-                    // sites this belongs to.
-                    self.cursor_pick_dirty = true;
+                // ⭐ M8 block 4, part C ≙ `GameFormDetail::UsualInputManager::update`
+                // (`sub_56A420`, `0x56A420`) -- the ORIGINAL's keyboard, replacing the temporary
+                // letters this port had invented for eight milestones.
+                //
+                // The binding table is recovered twice over, and the two readings agree:
+                // `sub_56A420` indexes `byte_70DB88[256]` (pressed this frame) and
+                // `byte_70DC88[256]` (held) by DIK scan code, and `Scripts/Logic/str_res.txt`
+                // prints the same keys on the panel buttons in Russian
+                // (`gs_tip_run` «Бежать (R)», `gs_tip_sit` «Сидеть (S)», `gs_tip_reload`
+                // «Перезарядить (E)», `gs_tip_roof` «Крыши (Home)», `gs_tip_backpack` «Рюкзак (B)»,
+                // `gs_tip_end_turn` «Передать ход (Enter)», `gs_tip_journal` «Журнал (J)»,
+                // `gs_tip_visibility` «Зоны видимости (Заж. L)», `gs_tip_use` «Использовать
+                // (заж. Alt)», `gs_tip_weapon` «Оружие в руках (заж. Ctrl)»). Full table:
+                // `docs/audit/m8/recon-screens.md` §5.3.
+                //
+                // `alternate-sit-key` (`sub_55D7B0`, `scripts/version.txt`) would swap `S`↔`C` and
+                // `/`↔`,`; the shipped data has no such file, so the default column is what runs
+                // and the flag is not modelled.
+
+                // M8 block 5: latch the five modifier keys on every edge, press AND release --
+                // the original reads `byte_70DC88[DIK]`, an array DirectInput keeps current for
+                // it, and a winit port has to rebuild that array from events. `repeat` is
+                // deliberately ignored: "is the key down" has no notion of auto-repeat.
+                match code {
+                    KeyCode::AltLeft | KeyCode::AltRight => self.held_keys.alt = pressed,
+                    KeyCode::ControlLeft | KeyCode::ControlRight => self.held_keys.ctrl = pressed,
+                    KeyCode::ShiftLeft | KeyCode::ShiftRight => self.held_keys.shift = pressed,
+                    KeyCode::KeyH => self.held_keys.hack = pressed,
+                    KeyCode::KeyG => self.held_keys.swap = pressed,
+                    _ => {}
                 }
-                if pressed && code == KeyCode::KeyF {
-                    // M2.4: cycles the original's "roof" toggle. Unlike the original, this is not
-                    // gated by camera zoom -- the port shows or hides the upper floor at any
-                    // distance (product decision in the M2.4 plan).
-                    self.floor_visibility = match self.floor_visibility {
-                        FloorVisibility::All => FloorVisibility::GroundOnly,
-                        FloorVisibility::GroundOnly => FloorVisibility::All,
-                    };
-                }
-                if pressed && code == KeyCode::KeyG {
-                    // M5.3: toggles the debug tactical hex overlay (`level/grid_pass.rs`). The
-                    // actual layer content is computed lazily, in `render`, the first time the
-                    // current `GridOverlayKey` is not already cached -- see `Self::grid_overlay`'s
-                    // own doc. Visibility alone (with the cache unchanged) still needs a push to
-                    // the GPU -- toggling off must actually clear what is drawn -- so this marks
-                    // the overlay dirty either way.
-                    self.grid_overlay_visible = !self.grid_overlay_visible;
+                // `L` HELD is the visibility overlay -- `sub_547CC0(0, on)`, and the tip says
+                // «Заж. L» rather than a press. The port's own hex overlay is the nearest thing it
+                // has to the original's zones, so that is what it shows.
+                if code == KeyCode::KeyL && !repeat {
+                    self.grid_overlay_visible = pressed;
                     self.grid_overlay_dirty = true;
                 }
-                if pressed && !repeat && code == KeyCode::KeyT {
-                    // M5.4: swaps between M2's free-look inspection mode (mouse captured, click
-                    // anywhere to grab it) and the tactical cursor (mouse stays free, click picks
-                    // a body/hex instead) -- see `Self::tactical_cursor`'s own doc for why `T` was
-                    // picked. `!repeat` (M5.4 review fix): without it, an OS key-repeat while `T`
-                    // is held flips the mode back and forth on every repeat event instead of once.
-                    self.tactical_cursor = !self.tactical_cursor;
-                    if self.tactical_cursor {
-                        // M5.4 CRITICAL FIX: turning tactical mode ON must actually release a
-                        // mouse the free-look mode had captured -- an earlier revision toggled
-                        // `Self::tactical_cursor` without touching `Self::captured` at all, so a
-                        // click-then-`T` sequence left `cursor_mode()` reporting `Captured` (cursor
-                        // still hidden) while `Self::update_cursor_pick`'s own `!self.captured`
-                        // guard silently refused to ever run -- the only way out was `Escape`. Also
-                        // refreshes the pick immediately (through the same dirty-flag path
-                        // `Self::render` uses) rather than waiting for the next physical mouse
-                        // move, matching what a player expects from a mode that claims to make the
-                        // cursor immediately live.
-                        self.captured = false;
-                        self.pressed.clear();
-                        self.cursor_pick_dirty = true;
-                        self.refresh_cursor_pick_if_dirty();
-                    } else {
-                        self.cursor_pick = None;
-                        self.cursor_pick_dirty = false;
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyP {
-                    // M5.4 debug flag, live-toggleable in addition to `-possess-any` at launch --
-                    // see `Self::possess_any`'s own doc. `!repeat` (M5.4 review fix): a held `P`
-                    // must not flip this dozens of times a second under OS key-repeat.
-                    self.possess_any = !self.possess_any;
-                    eprintln!(
-                        "kdr level {}: possess_any = {} ({})",
-                        self.level_name,
-                        self.possess_any,
-                        if self.possess_any {
-                            "any body can now be selected"
-                        } else {
-                            "only team == player can be selected again"
-                        }
-                    );
-                }
-                if pressed && !repeat && code == KeyCode::Tab {
-                    // M5.4: cycles `Self::selected` through the six squad slots -- see
-                    // `Self::cycle_squad_selection`'s own doc. `!repeat` (M5.4 review fix): a held
-                    // `Tab` must advance one slot per PRESS, not several times a second under OS
-                    // key-repeat.
-                    //
-                    // P1-17: the original's hero scroller (`byte_70DBB9` ->
-                    // `GameFormHeroScroller` -> `sub_56B0E0`) also lives inside the skipped
-                    // `sub_56A420` block, so selection does not change mid-activity either --
-                    // [`Self::player_input_locked`].
-                    if !self.player_input_locked() {
-                        self.cycle_squad_selection();
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyX {
-                    // M7.8: fire the selected body's weapon at the body under the cursor --
-                    // `Self::fire_at_cursor`'s own doc says why the key is this port's own and
-                    // records it as a divergence. `X` is unbound; `F` is the floor cycle since M2.
-                    self.fire_at_cursor();
-                }
-                if pressed && !repeat && code == KeyCode::KeyV {
-                    // M11-fix wave 3 (audit F2): throw the selected body's grenade at whatever the
-                    // cursor is over -- `Self::throw_at_cursor`'s own doc says why the key is this
-                    // port's own (the original starts a throw from the bottom panel, which puts the
-                    // cursor into `GrenadeThrowManager`'s aiming mode) and records it as a
-                    // divergence. `V` is unbound; `X` has been the shot since M7.8.
-                    self.throw_at_cursor();
-                }
-                if pressed && !repeat && code == KeyCode::KeyN {
-                    // M5.6: "end turn" -- `WASDQE`/`R`/`F`/`G`/`T`/`P`/`Tab`/`Escape`/`1..8`/
-                    // `Shift+1..8` are all already bound (see this scene's own struct doc for the
-                    // full list, and `digit_exit_slot`'s own doc for why the number row is taken).
-                    // `N` is free and mnemonic ("next turn") -- see `Self::begin_next_turn`'s own
-                    // doc for what actually happens. `!repeat`: a held `N` must pass exactly one
-                    // turn per PRESS, not several times a second under OS key-repeat, matching every
-                    // other single-shot binding in this handler.
-                    //
-                    // M7.1: the key no longer PASSES the turn -- it hands the interface's own "end
-                    // turn" command to the seated player, and the driver picks it up on the next
-                    // frame (`Self::pump_turn_ring`). That is the original's own shape: a side
-                    // reports from inside its tick that it is finished, nothing takes the turn from
-                    // it.
-                    //
-                    // P1-17: the original's own `endturn_hot` test is the FIRST block of
-                    // `sub_56A420`, so it is skipped whole while an activity plays, and
-                    // `sub_569F30` additionally leaves `*done` at 0 down that branch -- the turn
-                    // cannot end mid-walk by either route ([`Self::player_input_locked`]).
-                    if !self.player_input_locked() {
-                        self.turn_ring.end_turn_current();
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyB {
-                    // M5.8/M5.9: the `game.button.run` toggle for the SELECTED body --
-                    // `Switch2Run`/`Switch2Stand`, BOTH of their field writes since M5.9
-                    // (`Self::toggle_selected_gait`'s own doc).
-                    //
-                    // **The original has NO hotkey for this at all** (recon note `0x545F70`:
-                    // nothing in `Scripts/Interface/*.txt` binds one; it is a two-state button in
-                    // the bottom panel), so the key is this port's own addition and is recorded as a
-                    // divergence in `oracle/KNOWN_DIVERGENCES.md`. `KeyR` -- the obvious mnemonic --
-                    // has been the camera reset since M2, and rebinding a tested key to free a
-                    // letter is a worse trade than picking a free one; `KeyB` is unbound and is the
-                    // initial of the label the original's own button carries in Russian («бег»).
-                    // `!repeat`, like every other single-shot binding here: a held key
-                    // must flip the gait once per PRESS, not dozens of times a second.
-                    let selected = self.selected;
-                    if let (Some(index), Some(change)) = (selected, self.toggle_selected_gait()) {
-                        if change.vetoed {
-                            eprintln!(
-                                "kdr level {}: body #{index} cannot run (scuba suit, an \
-                                 autocannon/rocket in hand, or no Run clip for its species, weapon \
-                                 class and current stance) -- staying on {:?}",
-                                self.level_name, change.gait
-                            );
-                        } else {
-                            eprintln!(
-                                "kdr level {}: body #{index} gait = {:?}{}",
-                                self.level_name,
-                                change.gait,
-                                if change.changed { "" } else { " (unchanged)" }
-                            );
-                        }
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyC {
-                    // M5.9: the `game.button.sit` toggle for the SELECTED body --
-                    // `Switch2Sit`/`Switch2Stand` (`Self::toggle_selected_stance`'s own doc), which
-                    // costs `mps_for_pose_change` = 7 MP per real flip.
-                    //
-                    // Same standing as `KeyB` above: the original binds NO key to this either, so
-                    // `KeyC` is this port's own addition (recorded in
-                    // `oracle/KNOWN_DIVERGENCES.md`). It was left deliberately unbound by M5.8 for
-                    // exactly this milestone. `!repeat`: a held `C` must not drain 7 MP a frame.
-                    let selected = self.selected;
-                    if let (Some(index), Some((stance, _))) =
-                        (selected, self.toggle_selected_stance())
-                    {
-                        match stance {
-                            None => eprintln!(
-                                "kdr level {}: body #{index} has no stance to change -- this level \
-                                 loaded no Scripts/pol/unit_inv.txt",
-                                self.level_name
-                            ),
-                            Some(change) => match change.refused {
-                                Some(movepoints::StanceRefusal::NotEnoughMovePoints) => eprintln!(
-                                    "kdr level {}: body #{index} cannot afford a pose change \
-                                     (needs {} MP, has {}) -- reason code {}",
-                                    self.level_name,
-                                    self.unit_inv.map_or(0, |inv| inv.mps_for_pose_change),
-                                    self.population_placements
-                                        .get(index)
-                                        .and_then(|placement| placement.current_mp)
-                                        .unwrap_or(0),
-                                    movepoints::StanceRefusal::REASON_NOT_ENOUGH_MP,
-                                ),
-                                Some(movepoints::StanceRefusal::SuitForbidsCrouching) => eprintln!(
-                                    "kdr level {}: body #{index} is in a scuba suit and cannot \
-                                     crouch (sub_514AF0)",
-                                    self.level_name
-                                ),
-                                None => eprintln!(
-                                    "kdr level {}: body #{index} stance = {:?} (cost {} MP{})",
-                                    self.level_name,
-                                    change.stance,
-                                    change.cost,
-                                    if change.changed { "" } else { ", unchanged" }
-                                ),
-                            },
-                        }
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyM {
-                    // M11-fix (audit F4): cycles the SELECTED body's fire mode --
-                    // `Self::toggle_selected_fire_mode`'s own doc says why the key is this port's
-                    // own addition (the original has three interface BUTTONS,
-                    // `GameFormDetail::WeaponSelector`, and this port has no interface), on the same
-                    // standing as `KeyB`/`KeyC` above. `KeyM` is unbound and is the initial of the
-                    // word this cycles. `!repeat`, like every other single-shot binding here.
-                    if let Some((index, mode)) = self.toggle_selected_fire_mode() {
-                        let price = self
-                            .population_placements
-                            .get(index)
-                            .and_then(|body| Self::body_weapon(body, &self.item_tables))
-                            .and_then(|(weapon, _ammo)| shot::mp_cost(weapon, mode));
-                        eprintln!(
-                            "kdr level {}: body #{index} fire mode = {mode:?} ({})",
-                            self.level_name,
-                            match price {
-                                Some(mp) => format!("{mp} MP a shot"),
-                                None => "this weapon has no such mode".to_owned(),
-                            }
-                        );
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyL {
-                    // M11-fix wave 4: the selected body reloads its weapon --
-                    // `Self::reload_body`'s own doc for the three steps and for why the key is this
-                    // port's own addition (the original has a bottom-panel button,
-                    // `GameFormDetail::ReloadButtonSelector`, and this port has no interface), on
-                    // exactly the standing `KeyB`/`KeyC`/`KeyM`/`KeyH` already have. `KeyL` is
-                    // unbound; `R` -- the obvious mnemonic -- has been the camera reset since M2,
-                    // so the initial of "load" is taken instead. `!repeat`, like every other
-                    // single-shot binding here: a held `L` must not drain the pack a frame at a
-                    // time.
-                    //
-                    // P1-17: gated HERE and not inside `Self::reload_body`, because that method is
-                    // shared with the AI (`Self::civilian_reload`, `sub_599EA0`) -- only the
-                    // PLAYER's key belongs behind `Self::player_input_locked`.
-                    if let Some(index) = self.selected {
-                        if !self.player_input_locked() {
-                            self.reload_body(index);
-                        }
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyH {
-                    // M11-fix (audit F3): the selected body treats ITSELF with the first medikit it
-                    // carries -- `Self::use_medikit`'s own doc for what the original does that this
-                    // deliberately does not. The original has no hotkey for this either (it is an
-                    // inventory-screen action), so `KeyH` is this port's own addition on the same
-                    // standing as `KeyB`/`KeyC`/`KeyM`; `H` is unbound and is the initial of "heal".
-                    if let Some(index) = self.selected {
-                        match self.use_medikit(index) {
-                            Some(done) => eprintln!(
-                                "kdr level {}: body #{index} treated: spent {}, restored {}, \
-                                 {} charge left, hp now {:?}, stat penalty {:?}",
-                                self.level_name,
-                                done.spent,
-                                done.restored,
-                                done.remaining_charge,
-                                self.population_placements
-                                    .get(index)
-                                    .and_then(|body| body.health),
-                                self.population_placements
-                                    .get(index)
-                                    .map(|body| *body.stat_penalties.slots()),
-                            ),
-                            None => eprintln!(
-                                "kdr level {}: body #{index} has no usable medikit (none carried, \
-                                 charge spent, or already whole)",
-                                self.level_name
-                            ),
-                        }
-                    }
-                }
-                if pressed && !repeat && code == KeyCode::KeyU {
-                    // The player uses the object under the cursor -- in practice, opens or shuts a
-                    // door. `Self::use_object_at_cursor`'s own doc carries the whole disassembled
-                    // click chain (`sub_567E20` -> `UseActivity` -> `sub_5242D0` ->
-                    // `Entity::Toggle`) and says why the key is this port's own rather than the
-                    // original's left click, on the same standing as `KeyB`/`KeyC`/`KeyM`/`KeyH`/
-                    // `KeyL`/`KeyX`/`KeyV`. `U` is unbound and is the initial of "use".
-                    // `!repeat`: a held `U` must flip the door once per PRESS, not open and shut it
-                    // dozens of times a second.
-                    self.use_object_at_cursor();
-                }
+
+                // `Esc`: an open screen closes first, then a selection is dropped, then the mouse
+                // is released, and only a fourth press leaves the level. `is_tip_back` is
+                // «Закрыть (Esc)», so the screen is the original's own first step.
                 if pressed && code == KeyCode::Escape {
-                    // M5.4: a selection is cleared FIRST, before the mouse is ever released -- the
-                    // task brief's own ordering ("сначала гасит залипшие режимы, и только потом
-                    // снимает выделение"). This port models no OTHER sticky cursor mode
-                    // (`crate::logic::cursor_manager`'s own doc: only six of the original's
-                    // thirteen managers exist here, and none of them is a toggled "sticky" one), so
-                    // clearing the selection IS this step, not a step before it.
+                    // M8 block 9: the hidden-movement curtain is NOT one of them. Nothing in the
+                    // original can close it -- only `FormMgr::enter_game`/`enter_panic` change the
+                    // form, and neither is reachable from a key. Letting `Esc` do it here would
+                    // leave the player watching a turn the engine says it is hiding.
+                    if self.forms.curtain_up(self.screens) {
+                        return SceneCmd::Continue;
+                    }
+                    if self.screens.current().screen_name().is_some() {
+                        self.open_screen(crate::logic::screens::GameScreenState::None);
+                        return SceneCmd::Redraw;
+                    }
                     if self.selected.is_some() {
                         self.deselect();
                         return SceneCmd::Redraw;
                     }
-                    // Escape then releases the mouse first and only leaves the level once it is
-                    // already free. Going straight to the menu made the pointer feel trapped: the
-                    // one key that frees it also threw away the level you were inspecting.
                     let was_captured = self.captured;
                     self.captured = false;
                     self.pressed.clear();
@@ -11094,26 +12589,195 @@ impl GpuScene for GameScene {
                         "MainMenu",
                     ))));
                 }
-                if pressed {
-                    if self.pressed.shift {
-                        // M5.4: `Shift+1..8` selects squad slot N (the task brief's own suggested
-                        // resolution for the digit-row collision with `exit_N`, since bare `1..8`
-                        // was already the original's own binding for this AND this port's for
-                        // level exits -- see `PressedKeys::shift`'s own doc).
-                        // P1-17: the original's `sub_56B8F0`/`sub_56B990` digit selection sits in
-                        // the same skipped `sub_56A420` block as the scroller above --
-                        // [`Self::player_input_locked`].
-                        if let Some(slot) = digit_exit_slot(code) {
-                            if !self.player_input_locked() {
-                                self.select_squad_slot(slot as usize);
-                            }
-                            return SceneCmd::Redraw;
+
+                if !pressed {
+                    return SceneCmd::Redraw;
+                }
+
+                // While a screen is up, the world's keys are dead -- the original swaps the whole
+                // input manager (`EmptyInputManager`, vtable `0x693D30`) rather than testing each
+                // key, and `sub_522510(0)` stops the world under it.
+                if self.screens.current().screen_name().is_some() {
+                    return SceneCmd::Redraw;
+                }
+
+                match code {
+                    // -------- the original's own bindings --------
+                    // `Enter` / `NumpadEnter` (DIK 0x1C / 0x9C, `byte_70DBA4` + `byte_70DC24`):
+                    // end the turn, gated on `endturn_hot` being visible.
+                    KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
+                        if !self.player_input_locked() {
+                            self.turn_ring.end_turn_current();
                         }
-                    } else if let Some(slot) = digit_exit_slot(code) {
-                        // M3: the number row leaves through the level's own `exit_N` slots. Free of
-                        // any other binding (WASDQE moves, R/F/Escape above are all letters), unlike
-                        // those this can switch away from the current `GameScene` entirely.
-                        return self.go_through_exit(slot);
+                    }
+                    // `R` (0x13): run ⇄ stand -- `Switch2Run`/`Switch2Stand`, the HUD's own k = 0.
+                    KeyCode::KeyR if !repeat => {
+                        if !self.player_input_locked() {
+                            self.run_hud_action(crate::level::hud::HudAction::ToggleRun);
+                        }
+                    }
+                    // `S` (0x1F): crouch ⇄ stand, the HUD's k = 1.
+                    KeyCode::KeyS if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::ToggleCrouch);
+                    }
+                    // `W` (0x11): stand up UNCONDITIONALLY -- a separate key in `sub_56A420`, not
+                    // the same toggle.
+                    KeyCode::KeyW if !repeat => {
+                        if !self.player_input_locked() {
+                            self.stand_selected_up();
+                        }
+                    }
+                    // `E` (0x12): reload -- `sub_566AD0` -> `sub_568A90`.
+                    KeyCode::KeyE if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::Reload);
+                    }
+                    // `/` (0x35), `.` (0x34), `,` (0x33): the three fire modes, which are BUTTONS
+                    // in the panel and single keys here, exactly as the original has them.
+                    KeyCode::Slash if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::SelectAimshot);
+                    }
+                    KeyCode::Period if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::SelectSnapshot);
+                    }
+                    KeyCode::Comma if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::SelectAutoshot);
+                    }
+                    // `Home` (0xC7): roofs -- `sub_570080`, the very code the `roof` widget runs.
+                    KeyCode::Home if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::ToggleRoof);
+                    }
+                    // `N` (0x31): the next soldier -- `GameFormHeroScroller` -> `sub_56B0E0`.
+                    KeyCode::KeyN if !repeat => {
+                        if !self.player_input_locked() {
+                            self.cycle_squad_selection();
+                        }
+                    }
+                    // `J` (0x24) journal, `M` (0x32) menu, `I` (0x17) inventory, `B` (0x30)
+                    // backpack -- four screens, and this port has frames for three of them.
+                    KeyCode::KeyJ if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::OpenJournal);
+                    }
+                    KeyCode::KeyM if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::OpenMenu);
+                    }
+                    KeyCode::KeyI | KeyCode::KeyB if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::OpenBackpack);
+                    }
+                    // `[` (0x1A) / `]` (0x1B): the item in hand -- the same `sub_56EFF0` the two
+                    // HUD arrows call.
+                    KeyCode::BracketLeft if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::PreviousItem);
+                    }
+                    KeyCode::BracketRight if !repeat => {
+                        self.run_hud_action(crate::level::hud::HudAction::NextItem);
+                    }
+                    // `Space` (0x39): the camera to the selected soldier over the original's own
+                    // 0.2 s (`0x3E4CCCCD`), landing `Camera::FOCUS_DISTANCE` = 11 units away at
+                    // 45° (`sub_494300` + `sub_4939E0`). Falls back to the squad when nothing is
+                    // selected -- see `Self::focus_subject_position`, which is live-run defect A1.
+                    KeyCode::Space if !repeat => {
+                        if let Some(position) = self.focus_subject_position() {
+                            self.center_camera_on(position);
+                        }
+                    }
+
+                    // -------- kept, and each one is an addition of this port --------
+                    // `F`: the camera reset M2 put on `R`, moved because `R` is the original's run
+                    // toggle. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+                    KeyCode::KeyF => {
+                        self.camera.reset();
+                        // M5.4 CRITICAL FIX: a camera reset is a pose change `Self::tick`'s own
+                        // before/after compare never sees (this runs in `on_event`, not `tick`).
+                        self.cursor_pick_dirty = true;
+                    }
+                    // `G`: the debug hex overlay. Doubles as the `swap` cursor modifier while held,
+                    // latched above.
+                    KeyCode::KeyG => {
+                        self.grid_overlay_visible = !self.grid_overlay_visible;
+                        self.grid_overlay_dirty = true;
+                    }
+                    // `T`: free-look ⇄ tactical cursor. The original has no free-look mode at all,
+                    // so the toggle only exists when `-freelook` asked for one; otherwise the
+                    // tactical cursor is the only mode there is and `T` is inert.
+                    KeyCode::KeyT if !repeat && self.free_look_enabled => {
+                        self.tactical_cursor = !self.tactical_cursor;
+                        if self.tactical_cursor {
+                            self.captured = false;
+                            self.pressed.clear();
+                            self.cursor_pick_dirty = true;
+                            self.refresh_cursor_pick_if_dirty();
+                        } else {
+                            self.cursor_pick = None;
+                            self.cursor_pick_dirty = false;
+                        }
+                    }
+                    // `P`: the `-possess-any` debug flag.
+                    KeyCode::KeyP if !repeat => {
+                        self.possess_any = !self.possess_any;
+                        eprintln!(
+                            "kdr level {}: possess_any = {}",
+                            self.level_name, self.possess_any
+                        );
+                    }
+                    // `H`: the sticky hack mode. This one IS the original's
+                    // (`gs_tip_special` «Взломать (Заж. H)»), kept from M8 block 8.
+                    KeyCode::KeyH if !repeat => self.toggle_hack_mode(),
+                    // `K`: the medikit. The original has no hotkey (it is an inventory action).
+                    KeyCode::KeyK if !repeat => {
+                        if let Some(index) = self.selected {
+                            match self.use_medikit(index) {
+                                Some(done) => eprintln!(
+                                    "kdr level {}: body #{index} treated: +{}",
+                                    self.level_name, done.restored
+                                ),
+                                None => eprintln!(
+                                    "kdr level {}: body #{index} has no usable medikit",
+                                    self.level_name
+                                ),
+                            }
+                        }
+                    }
+                    // `V`: the grenade. Kept DESPITE being an addition, and this is the one
+                    // deliberate exception to "replace, do not add": the original throws from the
+                    // panel through `GrenadeThrowManager`'s aiming cursor, which this port does not
+                    // have, so removing the key would make grenades unreachable rather than
+                    // faithful. `X` (the shot) had no such excuse and is GONE -- Ctrl-click is the
+                    // original's own trigger and this port already resolves it
+                    // (`CursorManager::Attack`).
+                    KeyCode::KeyV if !repeat => {
+                        self.throw_at_cursor();
+                    }
+                    // ⭐ M8 блок 3, `Z`: подобрать предмет с земли под ногами выбранного бойца.
+                    // В оригинале это перетаскивание из слота `S_GROUND` экрана инвентаря, и
+                    // экрана у порта пока нет -- клавиша стоит на том же основании, что `K`/`V`.
+                    // Без неё `sub_527F80` и `sub_5275C0` не исполнялись бы в игре ни разу, а
+                    // всё, что упало с убитого, оставалось бы на земле навсегда.
+                    //
+                    // Буква произвольна: все мнемоничные заняты, а `U` НЕЛЬЗЯ -- она снята
+                    // намеренно, потому что Alt-клик уже разрешает `CursorManager::Use`
+                    // (`KNOWN_DIVERGENCES.md`, раздел про горячие клавиши).
+                    KeyCode::KeyZ if !repeat => {
+                        if let Some(index) = self.selected {
+                            self.pick_up_from_ground(index);
+                        }
+                    }
+                    _ => {}
+                }
+
+                // The number row. `1`..`9`, `0` select squad members in the original
+                // (`sub_569D80` reads `byte_70DB8A..93`, i.e. `DIK_1..DIK_0`); this port's own
+                // `exit_N` level change, which used to own them, moves to `Shift` + the digit and
+                // is recorded as an addition.
+                //
+                // P1-17: the original's `sub_56B8F0` digit selection sits inside the skipped
+                // `sub_56A420` block, so it does not act mid-activity either.
+                if let Some(slot) = digit_hero_slot(code) {
+                    if self.pressed.shift {
+                        if let Some(exit) = digit_exit_slot(code) {
+                            return self.go_through_exit(exit);
+                        }
+                    } else if !self.player_input_locked() {
+                        self.select_squad_slot(slot as usize);
                     }
                 }
                 SceneCmd::Redraw
@@ -11124,7 +12788,17 @@ impl GpuScene for GameScene {
             } if self.tactical_cursor => {
                 // M5.4: the tactical cursor's own click -- pick/select, never grabs the mouse (the
                 // whole point of the mode, `Self::tactical_cursor`'s own doc).
-                self.handle_tactical_click();
+                //
+                // ⭐ M8 block 4: the INTERFACE gets the click first, exactly as the original's
+                // `Widget::OnMouseButton` (slot 28) bubbles it through the widget tree before
+                // `GameForm` ever hears of it -- and whether it was swallowed is what feeds
+                // `over_ui`.
+                let (x, y) = self
+                    .cursor_screen
+                    .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
+                let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+                let over_ui = self.screen_click(x, y, width, height);
+                self.handle_tactical_click(over_ui);
                 SceneCmd::Redraw
             }
             UiEvent::MouseButton {
@@ -11139,9 +12813,18 @@ impl GpuScene for GameScene {
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 ..
-            } => {
+            } if self.free_look_enabled => {
                 self.captured = true;
                 SceneCmd::Redraw
+            }
+            UiEvent::MouseButton {
+                state: UiElementState::Pressed,
+                ..
+            } => {
+                // Free-look is off (the default): the mouse never grabs the camera. Without this
+                // arm the click fell through to the capture above, span the view, and left the
+                // player with no way back that the game had told them about.
+                SceneCmd::Continue
             }
             UiEvent::RelativeMouseMotion { delta } if self.captured => {
                 let (x, y) = delta;
@@ -11163,7 +12846,15 @@ impl GpuScene for GameScene {
                 // camera moves under a stationary cursor. `Self::render` (or, for a click arriving
                 // before the next `render`, `Self::handle_tactical_click`) is what actually
                 // refreshes it now.
-                self.cursor_screen = Some((physical.0 as f32, physical.1 as f32));
+                let position = (physical.0 as f32, physical.1 as f32);
+                // ⭐ M8 (camera block): the per-frame motion `sub_402CF0` needs (`dword_70DA48`/
+                // `dword_70DA4C`). Accumulated here and consumed once per tick, so a frame that saw
+                // three cursor events drags exactly as far as one that saw a single big jump.
+                if let Some((previous_x, previous_y)) = self.cursor_screen {
+                    self.cursor_delta.0 += position.0 - previous_x;
+                    self.cursor_delta.1 += position.1 - previous_y;
+                }
+                self.cursor_screen = Some(position);
                 self.cursor_pick_dirty = true;
                 SceneCmd::Redraw
             }
@@ -11172,10 +12863,36 @@ impl GpuScene for GameScene {
                     UiWheelDelta::Lines(_, y) => y,
                     UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
                 };
-                self.camera.adjust_speed_from_wheel(units);
+                // ⭐ M8 (camera block): the wheel is the ZOOM, as it is in the original --
+                // `sub_402CF0`'s `dword_70DA50` path feeds `sub_4C63D0`, which moves the eye along
+                // the view ray and clamps the distance to the pivot into `[7, 40]`. Changing the
+                // FLY SPEED with it was this port's own invention and is what made "приблизить
+                // камеру" impossible: no amount of scrolling brought the camera any closer.
+                //
+                // Speed keeps a control, on `Shift`+wheel, because the arrow keys still need one
+                // (the original's is a settings slider, `Scripts/interface/System.txt:6`).
+                if self.pressed.shift {
+                    // `Shift`+wheel stands in for the original's settings slider. In `-freelook` it
+                    // scales that mode's own fly rate, otherwise `game.camera_speed`, which is what
+                    // every line of `sub_402CF0` is multiplied by.
+                    if self.free_look_enabled {
+                        self.camera.adjust_speed_from_wheel(units);
+                    } else {
+                        self.camera.adjust_camera_speed_from_wheel(units);
+                    }
+                } else {
+                    self.camera.zoom_from_wheel(units);
+                }
+                // A zoom moves the eye, so the hex under a stationary cursor changes -- the same
+                // invalidation `Self::tick` does after `Camera::update`.
+                self.cursor_pick_dirty = true;
                 SceneCmd::Redraw
             }
             UiEvent::Focused(false) => {
+                // An Alt-Tab away with a button physically held must not leave the camera orbiting
+                // forever -- the exact failure `PressedKeys::shift`'s own doc records for keys.
+                self.held_mouse_buttons = (false, false, false);
+                self.cursor_delta = (0.0, 0.0);
                 self.captured = false;
                 self.pressed.clear();
                 SceneCmd::Redraw
@@ -11247,10 +12964,12 @@ impl GpuScene for GameScene {
         // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
         // mutable borrow of `self` for the rest of this block).
         let stance_pools: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
-        // M8.3: both read here for the same borrow reason as everything above -- `&mut self.gpu`
-        // below holds a mutable borrow of `self` for the rest of the block.
-        let message_overlay = self.message_overlay();
-        let interface_font = self.interface_font.clone();
+        // M8.4: built here for the same borrow reason as everything above -- `&mut self.gpu`
+        // below holds a mutable borrow of `self` for the rest of the block. `&mut self` because
+        // `apply_anchors` is incremental and records the size it was last applied at.
+        let interface_overlay = self.interface_overlay(frame.width, frame.height);
+        // M8 block 9: read alongside the overlay, for the same borrow reason.
+        let curtain = self.forms.clears_the_frame(self.screens);
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -11301,13 +13020,14 @@ impl GpuScene for GameScene {
             for (index, pools) in stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
             }
-            // M8.3 ⭐ the first text this port has ever put on the screen. The font is uploaded
-            // once (`set_text_font` is idempotent) and the pane is re-sent every frame, the same
-            // "caller sets, render uploads" contract every mutable pass above follows.
-            if let Some(font) = interface_font.as_ref() {
-                gpu.set_text_font(frame.device, frame.queue, frame.format, font);
-            }
-            gpu.set_text(message_overlay);
+            // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
+            // glyph atlases are uploaded on first sight and cached by key; the quad list is
+            // re-sent every frame, the same "caller sets, render uploads" contract every mutable
+            // pass above follows.
+            gpu.set_ui(interface_overlay);
+            // M8 block 9 ⭐ `sub_474CC0`'s own `Clear(dwColor = 0)`: with the curtain up the world
+            // this frame just drew is thrown away and the backdrop lands on black.
+            gpu.set_curtain(curtain);
             if let Err(error) = gpu.render(
                 frame,
                 &self.prepared,
@@ -12506,6 +14226,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// M8 block 4, part C: the exit slots now live behind `Shift`, because the bare number row is
+    /// the original's own squad selection.
     #[test]
     fn the_digit_keys_reach_go_through_exit_through_on_event() {
         let Some(mut scene) = real_h_house() else {
@@ -12517,6 +14239,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             sound: &sound,
             text: &text,
         };
+        scene.on_event(
+            UiEvent::Key {
+                code: KeyCode::ShiftLeft,
+                state: UiElementState::Pressed,
+                repeat: false,
+            },
+            &mut ctx,
+        );
         let cmd = scene.on_event(
             UiEvent::Key {
                 code: KeyCode::Digit1,
@@ -12527,7 +14257,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(
             matches!(cmd, SceneCmd::Switch(SceneNode::Gpu(_))),
-            "pressing `1` on h_house must leave through exit 1"
+            "pressing `Shift+1` on h_house must leave through exit 1"
         );
     }
 
@@ -12638,11 +14368,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// M5.4 review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the
     /// mouse is captured must release it immediately, not leave `cursor_mode()` reporting
     /// `Captured` until the player finds `Escape`.
+    ///
+    /// ⚠️ Rewritten 2026-08-11: free-look is no longer the default, so this test has to ASK for
+    /// it before it can test the way back out of it. What it guards is unchanged.
     #[test]
     fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        // `-freelook`: without it the mouse cannot be captured at all and there is nothing to
+        // release. See `GameScene::free_look_enabled`.
+        scene.free_look_enabled = true;
+        scene.tactical_cursor = false;
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = SceneCtx {
@@ -12666,6 +14403,48 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.tactical_cursor);
     }
 
+    /// ⭐ 2026-08-11, the live defect this default change fixes: with `-freelook` NOT given, a
+    /// left click must never grab the camera. The old default did, and a player's first click
+    /// span the view instead of selecting a soldier.
+    #[test]
+    fn without_freelook_a_click_never_grabs_the_camera() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        assert!(
+            scene.tactical_cursor,
+            "a fresh scene starts on the tactical cursor"
+        );
+        assert!(!scene.free_look_enabled);
+        for button in [UiMouseButton::Left, UiMouseButton::Right] {
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button,
+                    state: UiElementState::Pressed,
+                },
+                &mut ctx,
+            );
+            assert_eq!(
+                scene.cursor_mode(),
+                CursorMode::Released,
+                "{button:?} must not capture the mouse without -freelook"
+            );
+        }
+        // And `T` is inert, rather than silently handing the player a mode the original has not
+        // got and this build did not ask for.
+        scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
+        assert!(
+            scene.tactical_cursor,
+            "T must not leave the tactical cursor"
+        );
+    }
+
     /// M5.4 review fix #3 (`!repeat` guards): an OS key-repeat event for `KeyT`/`KeyP`/`Tab` must
     /// NOT re-toggle/re-cycle -- only the first (non-repeat) press does.
     #[test]
@@ -12679,6 +14458,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             sound: &sound,
             text: &text,
         };
+        // `T` only toggles when free-look was asked for; start from the free-look side so the
+        // repeat guard is testable at all (2026-08-11 default change).
+        scene.free_look_enabled = true;
+        scene.tactical_cursor = false;
         let repeat_t = UiEvent::Key {
             code: KeyCode::KeyT,
             state: UiElementState::Pressed,
@@ -12699,9 +14482,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// M5.4 review fix #3 (`Shift+1..8` vs bare `1..8`): the digit-row collision this port resolves
-    /// with a modifier -- `Shift+1` must select squad slot 1 without leaving the level, and a bare
-    /// `1` (Shift released) must still leave through `exit_N`, exactly as it always has.
+    /// ⭐ M8 block 4, part C SWAPPED THE TWO HALVES OF THIS. The bare number row is the
+    /// ORIGINAL's squad selection (`sub_569D80` reads `byte_70DB8A..93` = `DIK_1..DIK_0`), so it
+    /// takes the digits back; this port's own `exit_N` level change, which held them since M3,
+    /// moves onto `Shift` + the digit and is recorded as an addition in
+    /// `oracle/KNOWN_DIVERGENCES.md`.
     #[test]
     fn shift_digit_selects_a_squad_slot_instead_of_leaving_the_level() {
         let Some(mut scene) = real_h_house() else {
@@ -12713,23 +14498,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             sound: &sound,
             text: &text,
         };
-        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
-        let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
         assert!(
-            matches!(shifted, SceneCmd::Redraw),
-            "Shift+1 must not leave the level"
+            matches!(bare, SceneCmd::Redraw),
+            "a bare `1` is the original's squad selection and must not leave the level"
         );
         assert_eq!(scene.level_name, "h_house");
         assert!(
             scene.selected().is_some(),
-            "Shift+1 must select squad slot 1"
+            "a bare `1` selects squad slot 1"
         );
 
-        scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
-        let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
         assert!(
-            matches!(bare, SceneCmd::Switch(SceneNode::Gpu(_))),
-            "a bare `1` (Shift released) must still leave through exit 1"
+            matches!(shifted, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "Shift+1 is this port's own level exit and must still leave through exit 1"
         );
     }
 
@@ -13162,10 +14946,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// M5.4 review fix #4: `Tab` selects the first squad member from nothing, and a single-member
     /// squad's cycle wraps straight back to itself (h_house's own squad is exactly one body,
-    /// `tests/logic_squad.rs`'s own corpus fact) -- [`multi_member_squads_tab_cycle_wraps_after_the_last_one`]
+    /// `tests/logic_squad.rs`'s own corpus fact) -- [`multi_member_squads_key_n_cycle_wraps_after_the_last_one`]
     /// below repeats this on a level with more than one member.
     #[test]
-    fn tab_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
+    fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -13176,13 +14960,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             text: &text,
         };
         assert_eq!(scene.selected(), None);
-        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
         let first = scene.selected();
         assert!(
             first.is_some(),
-            "Tab with nothing selected must select the first squad slot"
+            "`N` with nothing selected must select the first squad slot"
         );
-        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
         assert_eq!(
             scene.selected(),
             first,
@@ -13190,7 +14974,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// [`tab_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]'s own doc:
+    /// [`key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]'s own doc:
     /// the multi-member case. `crate::logic::squad`'s own module doc names TWO levels shipping
     /// three `team == "player"` spawn-table rows each -- `prison` (whose three are documented,
     /// measured zone-contention losers: only ONE of them actually places, so its OWN squad ends up
@@ -13198,7 +14982,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// (measured here: `squad=3`), which is why this uses THAT level, not the one the module doc
     /// leads with.
     #[test]
-    fn multi_member_squads_tab_cycle_wraps_after_the_last_one() {
+    fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
         let Some(mut scene) = real_level("cybercenter") else {
             return;
         };
@@ -13215,15 +14999,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let mut seen = Vec::new();
         for _ in 0..member_count {
-            scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
-            seen.push(scene.selected().expect("Tab must always land on a body"));
+            scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+            seen.push(scene.selected().expect("`N` must always land on a body"));
         }
         assert_eq!(
             seen.len(),
             seen.iter().collect::<BTreeSet<_>>().len(),
             "one full cycle must visit {member_count} DISTINCT members, not repeat one: {seen:?}"
         );
-        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
         assert_eq!(
             scene.selected(),
             Some(seen[0]),
@@ -13276,13 +15060,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// M7.1: `KeyN` no longer PASSES the turn -- it hands the interface's own "end turn" command to
+    /// M7.1: the end-turn key no longer PASSES the turn -- it hands the interface's own "end turn" command to
     /// the seated player, and `sub_557150`'s driver picks it up on the next frame
     /// ([`GameScene::pump_turn_ring`]). Both halves are asserted here, because the gap between them
     /// IS the change: the side must still be the player's immediately after the key, and only the
     /// frame may move it.
     #[test]
-    fn key_n_asks_and_the_next_frame_passes_the_turn() {
+    fn enter_asks_and_the_next_frame_passes_the_turn() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -13295,7 +15079,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let frame = std::time::Duration::from_millis(16);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
 
-        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        // M8 block 4, part C: `Enter`, not `N` -- `gs_tip_end_turn` reads «Передать ход (Enter)»
+        // and `sub_56A420` tests `byte_70DBA4` (`DIK_RETURN`) beside `byte_70DC24`
+        // (`DIK_NUMPADENTER`). `N` is the hero scroller now, which is what it is in the original.
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
         assert_eq!(
             scene.current_turn_side(),
             Some(turn::Side::Player),
@@ -13374,7 +15161,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
         // M8.1 raised this from 4000 for the same reason as
-        // `key_n_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
+        // `enter_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
         // normal speed now, so its turn costs real frames. See that test's own note for the
         // measurement.
         let mut frames = 0;
@@ -13990,6 +15777,218 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
     }
 
+    /// M8 block 8 helper: the player's own body and a shipped ROBOT on the same map, or `None`
+    /// when this level places no robot at all (8 of the 32 shipped maps do not).
+    fn a_hacker_and_a_robot(scene: &GameScene) -> Option<(usize, usize)> {
+        let hacker = scene.population_placements.iter().position(|placement| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                && placement.movement.is_some()
+        })?;
+        let robot = scene.population_placements.iter().position(|placement| {
+            placement.is_robot
+                && turn::side_of_team(&placement.team) != Some(turn::Side::Player)
+                // Only the one-cell robots can be hacked without walking there first
+                // (`hack::needs_approach`), which is what this port refuses to chain.
+                && placement.footprint_rings == 0
+        })?;
+        Some((hacker, robot))
+    }
+
+    /// M8 block 8, wired end to end on a shipped map: the `H` key arms the mode, the next click
+    /// runs `sub_562040`'s gates and `sub_56FBF0`'s roll, and a taken robot is the player's
+    /// **forever**.
+    ///
+    /// `h_house` ships three robots (two `patrol_drone`, one `cyber_spider`) against the player's
+    /// own `wisdom 70` body, so the whole chain runs against real `tech.txt`/`people.txt` numbers
+    /// rather than a fixture. The actor's wisdom is raised for the roll alone: at the shipped
+    /// `70 vs 60` the chance is exactly `0.5` and the outcome would be a coin flip on the level's
+    /// seed, which would make this test say nothing on half the runs.
+    #[test]
+    fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
+        };
+        // Out of combat `sub_5C3800` skips gate 5 AND makes `AccessibilityCalcer` ignore the move
+        // budget, which is the state a player hacks in before the shooting starts.
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+
+        // The `H` key is the ORIGINAL's binding (`locale.txt`), and the bit is sticky.
+        assert!(!scene.debug_hack_mode());
+        scene.toggle_hack_mode();
+        assert!(scene.debug_hack_mode(), "sub_56B700 raised the bit");
+
+        // The cursor manager the click will resolve is `3 Hack`, over the whole chain -- with a
+        // selection, without one, over a body or over nothing.
+        assert_eq!(
+            cursor_manager::select_manager(
+                false,
+                scene.cursor_selection(),
+                cursor_manager::adviser(cursor_manager::HeldKeys::default(), scene.sticky_modes()),
+                scene.cursor_target(),
+            ),
+            CursorManager::Hack,
+            "the sticky bit alone reaches Hack, with no key held"
+        );
+
+        let intelligence = scene.population_placements[robot].intelligence;
+        assert!(
+            intelligence > 0,
+            "a shipped robot row carries a real `intelligence`"
+        );
+        let reward = scene.population_placements[robot].experience_for_hack;
+        assert!(reward > 0, "a shipped robot row pays for being hacked");
+        // A certain success: `(500 - intelligence) * 2 + 30` is far past 100, so `sub_527440`
+        // takes its `1.0f` branch and only a `1.0` draw could still fail.
+        scene.population_placements[hacker].wisdom = 500;
+        let experience_before = scene.population_placements[hacker]
+            .experience
+            .expect("a person carries an experience pool");
+        let messages_before = scene.debug_messages().len();
+
+        assert!(scene.debug_hack(robot), "the hack must land");
+
+        assert_eq!(
+            scene.population_placements[robot].team,
+            squad::PLAYER_TEAM,
+            "sub_5287F0(target, 4): the robot joins side 4"
+        );
+        assert_eq!(
+            turn::side_of_team(&scene.population_placements[robot].team),
+            Some(turn::Side::Player)
+        );
+        assert_eq!(
+            scene.population_placements[hacker].experience,
+            Some(experience_before + reward),
+            "the hacker is paid tech.txt::expirience_for_hack"
+        );
+        assert_eq!(
+            scene.selected,
+            Some(robot),
+            "sub_56B0E0 makes the hacked robot the selected unit"
+        );
+        assert!(
+            scene.debug_messages().len() > messages_before,
+            "`gf_hack_succeed` must reach the message pane, not just the log"
+        );
+
+        // Irreversible, and visible as such: the robot is now on the actor's own side, so gate 3
+        // (`gf_can_not_hack_teammate`, «Уже взломан.») refuses a second attempt.
+        scene.select(hacker);
+        assert!(!scene.debug_hack(robot), "a teammate cannot be hacked");
+        assert_eq!(
+            scene.population_placements[robot].team,
+            squad::PLAYER_TEAM,
+            "and nothing took it back"
+        );
+        assert_eq!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(scene.strings.get("gf_can_not_hack_teammate")),
+        );
+    }
+
+    /// M8 block 8: `sub_567AD0` deducts its ten movement points on the COMMON tail of both
+    /// outcomes -- a failed hack is paid for exactly like a successful one.
+    ///
+    /// In combat, because that is the only state `sub_518DF0` deducts anything in at all
+    /// (`crate::logic::movepoints::spend_mp`'s own doc).
+    #[test]
+    fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(true));
+        scene.select(hacker);
+        // Enough to buy the whole map, so gate 4's budget test cannot be what refuses.
+        scene.population_placements[hacker].current_mp = Some(1_000);
+        // The lowest chance the gate can leave: equal wisdom -> exactly 30 %. Whichever way the
+        // level's own seed sends this roll, the price is the same.
+        let intelligence = scene.population_placements[robot].intelligence;
+        scene.population_placements[hacker].wisdom = intelligence;
+        scene.population_placements[hacker].wisdom_bonus = 0;
+
+        let outcome = scene.debug_hack(robot);
+        assert_eq!(
+            scene.population_placements[hacker].current_mp,
+            Some(1_000 - hack::MP_COST),
+            "ten points, {} (sub_518DF0(stats, -10))",
+            if outcome { "won" } else { "lost" }
+        );
+        // ...and the loss really is a loss: nothing changed sides and nothing was paid.
+        if !outcome {
+            assert_ne!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+        }
+    }
+
+    /// M8 block 8: gate 6 (`0x562769`, `jge`) refuses a robot brighter than the hacker, and says
+    /// so on the screen rather than in the log alone.
+    #[test]
+    fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        let intelligence = scene.population_placements[robot].intelligence;
+        scene.population_placements[hacker].wisdom = intelligence - 1;
+        scene.population_placements[hacker].wisdom_bonus = 0;
+        assert!(!scene.debug_hack(robot));
+        assert_eq!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(scene.strings.get("gf_no_wisdom_4_hack")),
+        );
+        assert_ne!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+
+        // ...and ONE point of implant bonus is enough to pass it, because the gate is `jge` and
+        // `sub_516C50` adds the worn bonus in. Both halves of one line.
+        scene.population_placements[hacker].wisdom_bonus = 1;
+        // The roll itself is the level seed's business; what is asserted is that the GATE no
+        // longer refuses.
+        let _rolled = scene.debug_hack(robot);
+        assert_ne!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(scene.strings.get("gf_no_wisdom_4_hack")),
+            "the refusal must be gone"
+        );
+    }
+
+    /// M8 block 8: a `type = tech` body (a car, a gate) is not hackable at all -- `sub_517300`.
+    #[test]
+    fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let hacker = scene
+            .population_placements
+            .iter()
+            .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .expect("h_house places the player");
+        let Some(vehicle) = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.is_vehicle && !placement.is_robot)
+        else {
+            return;
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.population_placements[hacker].wisdom = 500;
+        assert!(!scene.debug_hack(vehicle));
+        assert_eq!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(scene.strings.get("gf_no_ent_4_hack")),
+        );
+    }
+
     /// M11-fix wave 3: `fire_between` DISPATCHES on what is in the hands -- a body holding a
     /// grenade throws it instead of shooting, which is the branch `sub_5B6E20` makes on
     /// `sub_4FB390(item)` and the only way the AI reaches a throw at all.
@@ -14163,7 +16162,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// M5.6 review convention (`!repeat`, matching every other single-shot binding in
     /// `Self::on_event`): an OS key-repeat event must not pass several turns for one held key.
     #[test]
-    fn a_repeat_key_n_event_does_not_advance_the_turn() {
+    fn a_repeat_enter_event_does_not_advance_the_turn() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -14176,7 +16175,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let before = scene.current_turn_side();
         scene.on_event(
             UiEvent::Key {
-                code: KeyCode::KeyN,
+                code: KeyCode::Enter,
                 state: UiElementState::Pressed,
                 repeat: true,
             },
@@ -14190,7 +16189,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     #[test]
-    fn debug_end_turn_matches_key_n() {
+    fn debug_end_turn_matches_the_enter_key() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -14732,6 +16731,146 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             !scene.debug_world_drops().is_empty(),
             "the drop pass runs BEFORE the fate branch, so a torn-apart body still leaves its \
              belongings behind"
+        );
+    }
+
+    /// ⭐ M8 блок 3, ПРОВОДКА: то, что упало с убитого, можно поднять обратно — и это стоит
+    /// очков хода ровно столько, сколько насчитал `sub_5275C0`.
+    ///
+    /// До этой задачи [`GameScene::world_drops`] был односторонним, и весь блок «предикат приёма
+    /// плюс цена подъёма» не исполнялся в игре ни разу. Тест ведёт живую сцену через настоящую
+    /// смерть, ставит второе тело на тот же гекс и подбирает — то есть проверяет ИМЕННО шов, а не
+    /// формулу (её держит `tests/oracle_m8_slots.rs`).
+    #[test]
+    fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let victim = scene
+            .population_placements
+            .iter()
+            .position(|body| {
+                body.inventory
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .count()
+                    > 0
+            })
+            .expect("h_house must place at least one body carrying something");
+        let taker = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .position(|(index, body)| {
+                index != victim
+                    && !body.is_vehicle
+                    && body.current_mp.is_some()
+                    && body.health.is_some()
+            })
+            .expect("h_house must place a SECOND person with a move-point balance");
+        assert_ne!(victim, taker, "подбирает ДРУГОЕ тело, а не труп");
+
+        scene.retire_dead_body(victim, false);
+        let on_the_ground = scene.debug_world_drops().iter().count();
+        assert!(on_the_ground > 0, "смерть обязана что-то уронить");
+
+        // Ставим подбирающего на тот же гекс: слот `S_GROUND` оригинала показывает ровно то, что
+        // лежит под ногами.
+        let where_it_fell = scene.population_placements[victim].position;
+        scene.population_placements[taker].position = where_it_fell;
+        scene.debug_set_current_mp(taker, 200);
+        let carried_before = scene.population_placements[taker]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .count();
+
+        let outcome = scene.debug_pick_up_from_ground(taker);
+        let PickUp::Taken { cost, .. } = outcome else {
+            panic!("предмет под ногами обязан подняться, а не дать {outcome:?}");
+        };
+        assert!(cost >= 1, "минимальная цена подъёма -- одно очко хода");
+        assert_eq!(
+            scene.population_placements[taker].current_mp,
+            Some(200 - cost),
+            "цена списана ровно та, что вернул sub_5275C0"
+        );
+        assert_eq!(
+            scene.population_placements[taker]
+                .inventory
+                .iter_group(crate::logic::death::Group::Everything)
+                .count(),
+            carried_before + 1,
+            "предмет перешёл В РЮКЗАК (sub_516F50), а не растворился"
+        );
+        assert_eq!(
+            scene.debug_world_drops().iter().count(),
+            on_the_ground - 1,
+            "с земли исчезла ровно одна запись"
+        );
+
+        // Тело, стоящее не на том гексе, не поднимает ничего -- и это не «отказ», а «нечего».
+        let far = scene
+            .population_placements
+            .iter()
+            .position(|body| {
+                crate::logic::hex::world_to_hex_coords(body.position[0], body.position[1])
+                    != crate::logic::hex::world_to_hex_coords(where_it_fell[0], where_it_fell[1])
+            })
+            .expect("на карте есть тело в стороне");
+        assert_eq!(scene.debug_pick_up_from_ground(far), PickUp::Nothing);
+    }
+
+    /// ⭐ M8 блок 3: отказ приходит СВОИМ кодом и СВОИМ ключом `str_res`, а не «просто не
+    /// получилось» — то, ради чего `sub_527F80` вообще возвращает восемь разных чисел.
+    ///
+    /// Гейт очков хода бьёт **только в бою** (`sub_5C3800`), поэтому боевой режим взводится явно:
+    /// иначе тест доказывал бы обратное тому, что написано в `can_take`.
+    #[test]
+    fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let victim = scene
+            .population_placements
+            .iter()
+            .position(|body| {
+                body.inventory
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .count()
+                    > 0
+            })
+            .expect("h_house must place at least one body carrying something");
+        let taker = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .position(|(index, body)| {
+                index != victim
+                    && !body.is_vehicle
+                    && body.current_mp.is_some()
+                    && body.health.is_some()
+            })
+            .expect("h_house must place a SECOND person with a move-point balance");
+        scene.retire_dead_body(victim, false);
+        let where_it_fell = scene.population_placements[victim].position;
+        scene.population_placements[taker].position = where_it_fell;
+        scene.debug_set_current_mp(taker, 0);
+
+        scene.combat_mode = false;
+        assert!(
+            matches!(scene.debug_pick_up_from_ground(taker), PickUp::Taken { .. }),
+            "вне боя баланс не смотрят вовсе -- это ветка sub_5C3800, а не поблажка порта"
+        );
+
+        scene.debug_set_current_mp(taker, 0);
+        scene.combat_mode = true;
+        let outcome = scene.debug_pick_up_from_ground(taker);
+        assert_eq!(
+            outcome,
+            PickUp::Refused {
+                refusal: crate::logic::slots::Refusal::NoMovePoints,
+                key: "aui_no_movepnts",
+            },
+            "в бою -- отказ кодом 6 и ключом оригинала"
         );
     }
 

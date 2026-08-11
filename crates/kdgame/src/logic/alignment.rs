@@ -200,7 +200,7 @@ mod tests {
     }
 
     fn sample_table() -> Alignment {
-        let bytes = b"subteam\tenemies\tfriends\tname\tdescription\nplayer\tpolice mercenaries army s_service crusader\tnone\t\xc8\xb3\xf2\xee\xea\t...\npolice\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_security rich_guard bar_guard\t\xcf\xee\xeb\xee\xf6\xe8\xff\t...\nsyndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\nbar_guard\tpub_security\tsyndicate police\t\xce\xf5\xf0\xe0\xed\xe0 \xe1\xe0\xf0\xe0\t...\n";
+        let bytes = b"subteam\tenemies\tfriends\tname\tdescription\r\nplayer\tpolice mercenaries army s_service crusader\tnone\t\xc8\xb3\xf2\xee\xea\t...\r\npolice\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_security rich_guard bar_guard\t\xcf\xee\xeb\xee\xf6\xe8\xff\t...\r\nsyndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\r\nbar_guard\tpub_security\tsyndicate police\t\xce\xf5\xf0\xe0\xed\xe0 \xe1\xe0\xf0\xe0\t...\r\n";
         Alignment::parse(bytes).expect("parse")
     }
 
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn enemies_beat_friends() {
-        let raw = b"subteam\tenemies\tfriends\tname\tdescription\nx\ty\ty\tX\t...\n";
+        let raw = b"subteam\tenemies\tfriends\tname\tdescription\r\nx\ty\ty\tX\t...\r\n";
         let a = Alignment::parse(raw).expect("parse");
         assert_eq!(a.relation("x", "y"), Relation::Enemy);
         assert_ne!(a.relation("x", "y"), Relation::Friend);

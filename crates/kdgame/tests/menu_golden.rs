@@ -13,8 +13,12 @@ fn load(name: &str) -> Option<Screen> {
     let path = game_dir()
         .join("Data_unpacked/kdr_scripts/Scripts/interface")
         .join(format!("{name}.txt"));
-    let text = std::fs::read_to_string(path).ok()?;
-    Some(Screen::parse(&text).expect("shipped interface table must parse"))
+    // Bytes, not `read_to_string`: the tables are CP1251 and half of them are not valid UTF-8.
+    let bytes = std::fs::read(path).ok()?;
+    Some(
+        Screen::parse_bytes(&format!("{name}.txt"), &bytes)
+            .expect("shipped interface table must parse"),
+    )
 }
 
 #[test]
@@ -79,7 +83,7 @@ fn all_milestone_screens_parse() {
 
 #[test]
 fn sabotage_region_does_not_match_the_real_screen() {
-    let screen = Screen::parse("name\ttype\tregion\n\t\t9,9,9,9\n").unwrap();
+    let screen = Screen::parse("name\ttype\tregion\r\n\t\t9,9,9,9\r\n").unwrap();
     assert_ne!(
         screen.region,
         Region {

@@ -24,9 +24,18 @@
 //! # Formatting
 //!
 //! `sub_492000` is `vsprintf` into a `std::string` — plain C formatting, and the arguments are
-//! pushed by whichever site is posting the message. Only `%s` occurs in the shipped lines this
-//! port has resolved so far, so [`format1`]/[`format2`] substitute positionally rather than
-//! pulling in a printf implementation; anything else in the template is left alone.
+//! pushed by whichever site is posting the message. A scan of EVERY shipped file under
+//! `kdr_scripts/Scripts/` and `datavz/Scripts/` (regex `%[-+ #0-9.]*[a-zA-Z]|\{\d+\}|\$\w+|<\w+>`)
+//! found placeholders in exactly one file, this one, and in exactly two spellings: **`%s` ×55 and
+//! `%i` ×5**, never more than two per line. `locale.txt`, `locale2.txt`, `Tips.txt`, `Flags.txt`,
+//! `HotLine.txt`, `credits.txt` and `traits_desc.txt` carry none at all.
+//!
+//! So [`format1`]/[`format2`] substitute the first *conversion* positionally rather than pulling
+//! in a printf implementation. Until 2026-08-10 they replaced the literal text `"%s"`, which left
+//! the five `%i` lines (`aiu_got_health`, `aiu_got_exp`, `team_got_exp`, `gqs_got_money`,
+//! `gqs_got_experience`) printing a bare `%i` on the screen. Both flavours print as text here —
+//! the caller has already turned its integer into a string — so one substitution serves both, and
+//! the conclusion "a real printf is not needed" still holds.
 
 use super::table::{Table, TableError};
 use std::collections::BTreeMap;
@@ -101,20 +110,45 @@ impl StringTable {
     }
 }
 
-/// ≙ `sub_492000` with one argument: substitute the first `%s` of a `str_res` template.
+/// ≙ `sub_492000` with one argument: substitute the first conversion of a `str_res` template.
 ///
-/// Not a printf: the shipped templates this port resolves carry `%s` and nothing else, and a real
-/// formatter would be a subsystem with no second caller. A template with no `%s` comes back
-/// unchanged, exactly as `vsprintf` would leave it.
+/// Not a printf: the shipped templates carry `%s` and `%i` and nothing else (module doc), both of
+/// which this port prints as text, and a real formatter would be a subsystem with no second
+/// caller. A template with no conversion comes back unchanged, exactly as `vsprintf` would leave
+/// it.
 #[must_use]
 pub fn format1(template: &str, first: &str) -> String {
-    template.replacen("%s", first, 1)
+    match first_conversion(template) {
+        Some((at, end)) => {
+            let mut out = String::with_capacity(template.len() + first.len());
+            out.push_str(&template[..at]);
+            out.push_str(first);
+            out.push_str(&template[end..]);
+            out
+        }
+        None => template.to_owned(),
+    }
 }
 
-/// ≙ `sub_492000` with two arguments — `gf_key_used` is `%s: использовали: %s`.
+/// ≙ `sub_492000` with two arguments — `gf_key_used` is `%s: использовали: %s`, `aiu_got_exp` is
+/// `%s получил(а) %i опыта`.
 #[must_use]
 pub fn format2(template: &str, first: &str, second: &str) -> String {
     format1(&format1(template, first), second)
+}
+
+/// Byte range of the leftmost `%<letter>` conversion, or `None` when there is none.
+///
+/// Deliberately narrow: `%` followed by one ASCII letter, which is every spelling the shipped
+/// corpus uses. A `%` followed by anything else (including another `%`) is left as data — the
+/// shipped lines contain no `%%`, so widening this would be guesswork with nothing to check it
+/// against.
+fn first_conversion(template: &str) -> Option<(usize, usize)> {
+    let bytes = template.as_bytes();
+    bytes.iter().enumerate().find_map(|(at, byte)| {
+        (*byte == b'%' && bytes.get(at + 1).is_some_and(u8::is_ascii_alphabetic))
+            .then_some((at, at + 2))
+    })
 }
 
 #[cfg(test)]
@@ -150,5 +184,28 @@ mod tests {
         assert_eq!(format1("plain", "Loris"), "plain");
         // One slot, two arguments: the second has nowhere to go, and nothing is appended.
         assert_eq!(format2("%s only", "a", "b"), "a only");
+    }
+
+    #[test]
+    fn percent_i_is_filled_too_the_way_vsprintf_fills_it() {
+        // The five shipped `%i` lines, spelled as `str_res.txt` spells them.
+        assert_eq!(
+            format2("%s получил(а) %i опыта", "Лорис", "120"),
+            "Лорис получил(а) 120 опыта"
+        );
+        assert_eq!(
+            format2("%s: здоровье увеличено на %i.", "Лорис", "7"),
+            "Лорис: здоровье увеличено на 7."
+        );
+        assert_eq!(
+            format1("Получено %i кредитов", "500"),
+            "Получено 500 кредитов"
+        );
+        // Leftmost conversion wins regardless of which flavour it is.
+        assert_eq!(format1("%i then %s", "1"), "1 then %s");
+        assert_eq!(format1("%s then %i", "a"), "a then %i");
+        // A `%` that is not a conversion stays data.
+        assert_eq!(format1("100% done", "x"), "100% done");
+        assert_eq!(format1("50%% off", "x"), "50%% off");
     }
 }

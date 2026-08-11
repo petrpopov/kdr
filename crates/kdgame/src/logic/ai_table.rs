@@ -212,7 +212,7 @@ mod tests {
 
     // Helper: build a minimal ai.txt byte literal.
     fn ai_bytes(body: &[u8]) -> Vec<u8> {
-        let mut buf = b"label\ttype\tsubteam\n".to_vec();
+        let mut buf = b"label\ttype\tsubteam\r\n".to_vec();
         buf.extend_from_slice(body);
         buf
     }
@@ -378,12 +378,12 @@ mod tests {
     #[test]
     fn parse_table_and_lookup() {
         let input = ai_bytes(
-            b"some_label\tnone\tnone\n\
-              p_f\tfixed\tpolice\n\
-              p_p\tpatrol\tpolice\n\
-              pt_a\tassaulttech\tpolice\n\
-              china_train1\tbus(train01)\tnone\n\
-              china_train2\tbus(train02)\tnone\n",
+            b"some_label\tnone\tnone\r\n\
+              p_f\tfixed\tpolice\r\n\
+              p_p\tpatrol\tpolice\r\n\
+              pt_a\tassaulttech\tpolice\r\n\
+              china_train1\tbus(train01)\tnone\r\n\
+              china_train2\tbus(train02)\tnone\r\n",
         );
         let table = AiTable::parse(&input).expect("parse");
         assert_eq!(table.len(), 6);
@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn subteam_none_is_verbatim_string() {
-        let input = ai_bytes(b"some_label\tnone\tnone\n");
+        let input = ai_bytes(b"some_label\tnone\tnone\r\n");
         let table = AiTable::parse(&input).expect("parse");
         let row = table.get("some_label").expect("exists");
         assert_eq!(row.subteam, "none");
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn unknown_label_returns_none() {
-        let input = ai_bytes(b"some_label\tnone\tnone\n");
+        let input = ai_bytes(b"some_label\tnone\tnone\r\n");
         let table = AiTable::parse(&input).expect("parse");
         assert!(table.get("no such label").is_none());
     }
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn duplicate_label_first_wins() {
-        let input = ai_bytes(b"x\tfixed\tpolice\nx\tpatrol\tarmy\n");
+        let input = ai_bytes(b"x\tfixed\tpolice\r\nx\tpatrol\tarmy\r\n");
         let table = AiTable::parse(&input).expect("parse");
         assert_eq!(table.len(), 2);
 

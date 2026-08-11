@@ -65,7 +65,13 @@
 //! * `shot_bone` (a comma list — [`PersonInfo::shot_bones`]/[`TechInfo::shot_bones`]) and
 //!   `view_bone` name bones that must appear among that character's OWN skin's bone names
 //!   (`Skin::bone_names`) — the entire reason the three readers in this crate exist together.
-//! * `description` (both) names a key in `str_res.txt`.
+//! * `description` (both) was believed to name a key in `str_res.txt`. **That reading did not
+//!   survive the 2026-08-10 localization recon** (`docs/audit/m8/recon-localization.md`): the text
+//!   a description screen shows comes from `people.<sys_name>.description` in
+//!   `Scripts/pol/locale2.txt`, and the consumers read out of the image never open the table's own
+//!   column at all. The column is `-` on all 225 shipped rows either way, so nothing measured here
+//!   changes; the cross-check against `str_res.txt` in `tests/logic_people.rs` stays as a check
+//!   that the cell is unauthored, not as evidence of what the cell means.
 //!
 //! All four checks compare names **case-insensitively**: the original ships on a case-insensitive
 //! filesystem and this port's own asset layer matches that convention
@@ -130,8 +136,10 @@
 
 use super::items::DamageType;
 use super::items::{ItemCommon, WeaponInfo};
+use super::locale2::Locale2;
 use super::table::{Row, Table, TableError, TableErrorKind};
 use super::tables::{load_logic_table, LogicError};
+use super::trade::TraderTable;
 use crate::model::species::VehicleAnim;
 use crate::shell::Assets;
 use std::collections::BTreeMap;
@@ -184,6 +192,8 @@ impl PersonRole {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonInfo {
     pub sys_name: String,
+    /// Display name. ⚠️ After [`PeopleTables::load`] this is `people.<sys_name>.name` from
+    /// `Scripts/pol/locale2.txt`, not the table's own column — see [`PeopleTables::localize`].
     pub name: String,
     pub role: PersonRole,
     pub health: i32,
@@ -365,6 +375,8 @@ impl TechDamage {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TechInfo {
     pub sys_name: String,
+    /// Display name. ⚠️ After [`PeopleTables::load`] this is `tech.<sys_name>.name` from
+    /// `Scripts/pol/locale2.txt`, not the table's own column — see [`PeopleTables::localize`].
     pub name: String,
     pub size: TechSize,
     pub kind: TechKind,
@@ -383,6 +395,9 @@ pub struct TechInfo {
     pub shells_effect: String,
     pub fall_off: i32,
     pub weapon_icon: String,
+    /// Ammunition caption shown beside the vehicle's weapon. ⚠️ After [`PeopleTables::load`] this
+    /// is `tech.<sys_name>.ammo_info` from `Scripts/pol/locale2.txt` (55 shipped keys), not the
+    /// table's own column — see [`PeopleTables::localize`].
     pub ammo_info: String,
     pub skin: String,
     pub flash_effect: String,
@@ -525,17 +540,54 @@ pub struct PeopleTables {
     /// `sub_4B7560` string lookup. `crate::model::species::VehicleAnim::name` holds the same
     /// text.
     pub vehicles: BTreeMap<String, VehicleAnim>,
+    /// `Scripts/Logic/traders.txt`'s 15 columns — the THIRD catalogue a `Scripts/Spawn/<level>.txt`
+    /// row can name a body out of ([`crate::logic::spawn::Section::Traders`]), sitting here for the
+    /// same reason [`Self::vehicles`] does: the body cannot be seated without it.
+    ///
+    /// The original reads it from the trader spawner (`TraderXlsSpawner`, `sub_54D270`, which calls
+    /// `TraderThingFactory` on the column), so this is not a port-side rearrangement of the data —
+    /// it is where a placed trader's own definition lives.
+    pub traders: TraderTable,
 }
 
 impl PeopleTables {
-    /// Reads and types every shipped row of `people.txt`, `tech.txt` and the two vehicle
-    /// `Scripts/species/` files ([`VEHICLE_SPECIES_FILES`]).
+    /// Reads and types every shipped row of `people.txt`, `tech.txt`, `traders.txt` and the two
+    /// vehicle `Scripts/species/` files ([`VEHICLE_SPECIES_FILES`]).
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
-        Ok(PeopleTables {
+        let mut tables = PeopleTables {
             people: read(&load_logic_table(assets, "people")?, read_person)?,
             tech: read(&load_logic_table(assets, "tech")?, read_tech)?,
             vehicles: read_vehicles(assets)?,
-        })
+            traders: TraderTable::load(assets)?,
+        };
+        tables.localize(&Locale2::load_or_empty(assets));
+        Ok(tables)
+    }
+
+    /// Replace every displayed name with its `Scripts/pol/locale2.txt` cell.
+    ///
+    /// Same finding as [`super::items::ItemTables::localize`]: the original's display sites read
+    /// `people.<sys_name>.name` / `tech.<sys_name>.name` out of the overlay and never touch the
+    /// `name` column of the table, and the two disagree on 210 of the 316 shipped `people` cells.
+    ///
+    /// **A missing key blanks the name**, because the original has no fallback. Four shipped rows
+    /// land there — `people.speaker`, `people.tom_1` and two `tech.txt` rows — and the original
+    /// really does show them blank; `speaker`'s own column reads `Оралка----------`, which is
+    /// placeholder text nobody was ever meant to see.
+    ///
+    /// `description` is deliberately NOT touched: on this port it is an `Option<String>` holding
+    /// the table's raw cell (`-` on all 166 + 59 shipped rows) and is typed as a key, not as
+    /// display text. The overlay's `people.<x>.description` is the text a description SCREEN would
+    /// show, and the port has no such screen — [`Locale2::field`] serves it directly when one
+    /// arrives, rather than this reader changing what the field means.
+    pub fn localize(&mut self, locale2: &Locale2) {
+        for (sys_name, person) in &mut self.people {
+            person.name = locale2.field_owned("people", sys_name, "name");
+        }
+        for (sys_name, tech) in &mut self.tech {
+            tech.name = locale2.field_owned("tech", sys_name, "name");
+            tech.ammo_info = locale2.field_owned("tech", sys_name, "ammo_info");
+        }
     }
 
     /// The `species/vehicle.txt` row that supplies `tech`'s real `.SKIN` name and its seven action

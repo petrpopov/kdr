@@ -2,6 +2,7 @@
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::GameScene;
+use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
@@ -110,6 +111,9 @@ impl Scene for FilmScene {
 /// winit driver remains unaware of kdgame's menu graph.
 pub struct MenuScene {
     assets: Rc<Assets>,
+    /// `str_res.txt`, loaded once: the original resolves a widget's `tip` KEY into text at LOAD
+    /// time (`sub_48C2B0` -> `sub_5230E0`), not when the tip is shown, so the menu does too.
+    strings: StringTable,
     stack: Vec<String>,
     background: Canvas,
     static_images: Vec<(Canvas, i32, i32)>,
@@ -120,8 +124,13 @@ pub struct MenuScene {
 
 impl MenuScene {
     pub fn open(assets: Rc<Assets>, screen: &str) -> Self {
+        let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
+            .ok()
+            .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
+            .unwrap_or_default();
         let mut scene = Self {
             assets,
+            strings,
             stack: vec![screen.to_owned()],
             background: Canvas::new(800, 600),
             static_images: Vec::new(),
@@ -139,14 +148,29 @@ impl MenuScene {
             .last()
             .expect("menu stack is never empty")
             .clone();
-        let screen = std::fs::read_to_string(self.assets.screen_file(&name))
+        // The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying
+        // Cyrillic, which used to leave the whole screen silently empty.
+        let mut screen = std::fs::read(self.assets.screen_file(&name))
             .ok()
-            .and_then(|text| Screen::parse(&text).ok())
-            .unwrap_or(Screen {
-                region: Default::default(),
-                background: None,
-                widgets: Vec::new(),
+            .and_then(|bytes| Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok())
+            .unwrap_or_else(|| {
+                Screen::project(
+                    crate::logic::interface::Screen {
+                        name: name.clone(),
+                        sheet: Default::default(),
+                        image: None,
+                        widgets: Vec::new(),
+                        anchors: Vec::new(),
+                        applied_size: (
+                            crate::logic::interface::BASE_WIDTH,
+                            crate::logic::interface::BASE_HEIGHT,
+                        ),
+                    },
+                    None,
+                )
             });
+        // ...and the tips become text right here, exactly where the loader resolves them.
+        screen.model.resolve_tips(&self.strings);
 
         self.background = Canvas::new(800, 600);
         if let Some(background) = screen

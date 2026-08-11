@@ -397,14 +397,14 @@ impl PanicSelector {
 mod tests {
     use super::*;
 
-    const PANIC_TXT: &str = "morale\tnormal\tshock\tpanic\tberserk\n\
-        60\t100\t0\t0\t0\n\
-        50\t90\t0\t10\t0\n\
-        40\t70\t10\t20\t0\n\
-        30\t40\t20\t30\t10\n\
-        20\t30\t20\t30\t20\n\
-        10\t10\t30\t40\t20\n\
-        0\t0\t25\t50\t25\n";
+    const PANIC_TXT: &str = "morale\tnormal\tshock\tpanic\tberserk\r\n\
+        60\t100\t0\t0\t0\r\n\
+        50\t90\t0\t10\t0\r\n\
+        40\t70\t10\t20\t0\r\n\
+        30\t40\t20\t30\t10\r\n\
+        20\t30\t20\t30\t20\r\n\
+        10\t10\t30\t40\t20\r\n\
+        0\t0\t25\t50\t25\r\n";
 
     fn encode_cp1251(text: &str) -> Vec<u8> {
         text.chars()
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn panic_is_sticky_for_four_rounds() {
         // Artificial table: 100% Panic, so the roll cannot pick anything else.
-        let txt = "morale\tnormal\tshock\tpanic\tberserk\n0\t0\t0\t100\t0\n";
+        let txt = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t0\t0\t100\t0\r\n";
         let table = PanicTable::parse(&encode_cp1251(txt)).expect("parse");
         let mut rng = Lehmer::new(42);
         let mut sel = PanicSelector::new();
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn normal_resets_endurance() {
-        let txt = "morale\tnormal\tshock\tpanic\tberserk\n0\t100\t0\t0\t0\n";
+        let txt = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t100\t0\t0\t0\r\n";
         let table = PanicTable::parse(&encode_cp1251(txt)).expect("parse");
         let mut rng = Lehmer::new(99);
         let mut sel = PanicSelector::new();
@@ -599,7 +599,7 @@ mod tests {
     fn forced_flags_do_not_advance_rng() {
         let mut rng = Lehmer::new(77);
         let mut sel = PanicSelector::new();
-        let txt = "morale\tnormal\tshock\tpanic\tberserk\n0\t100\t0\t0\t0\n";
+        let txt = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t100\t0\t0\t0\r\n";
         let table = PanicTable::parse(&encode_cp1251(txt)).expect("parse");
 
         // forced_shock
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn row_exceeding_cumulative_ceiling_is_error() {
-        let bad = "morale\tnormal\tshock\tpanic\tberserk\n0\t60\t60\t0\t0\n";
+        let bad = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t60\t60\t0\t0\r\n";
         let result = PanicTable::parse(&encode_cp1251(bad));
         // Named exactly: this failure is the original's own `CasusImprovisus`, not a parse slip,
         // and reporting it as one would hide a recovered failure mode.
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn row_at_exactly_100_is_ok() {
-        let exact = "morale\tnormal\tshock\tpanic\tberserk\n0\t100\t0\t0\t0\n";
+        let exact = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t100\t0\t0\t0\r\n";
         let result = PanicTable::parse(&encode_cp1251(exact));
         assert!(result.is_ok(), "exactly 100% must be accepted");
     }

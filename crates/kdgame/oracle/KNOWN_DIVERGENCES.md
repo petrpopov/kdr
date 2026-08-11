@@ -4189,8 +4189,10 @@ Recon note `0x566F50` (+ `0x42B440` for the reader rule). Port:
 ## Interface — text on screen (2026-08-10, M8.3)
 
 Recon: notes `0x4B9E40` (the `.mlf` reader), `0x4B9580` (the pen), `0x4B9B00` (the orientation
-correction). Port: `model::font`, `level::text_pass`, `logic::str_res`,
-`GameScene::post_message`/`message_overlay`, `GpuLevel::set_text_font`/`set_text`.
+correction). Port: `model::font`, `logic::str_res`, `GameScene::post_message`.
+⚠️ `level::text_pass` and `GpuLevel::set_text_font`/`set_text` were **removed by M8.4** — see the
+section below; the glyph transport is now `level::ui_pass`, in device pixels rather than in the
+virtual 800x600 this section's third bullet still describes.
 
 **Implemented, settled by disassembly and by the shipped files:** the whole `.mlf` layout, the pen
 (`x + left`, advance `left + ink + right`), the line advance, the CP1251 byte index, the one-byte
@@ -4226,3 +4228,391 @@ should read `test` — it is proved by the shipped files, not by executed origin
 alone: `level::basis::parse` and `logic::sound::SoundSchemes::parse` already carried the same false
 class before this change. Left as found rather than patched, because re-classifying would move
 entries across the whole registry and needs its own verification pass.
+
+## Hacking robots (2026-08-10, M8 block 8)
+
+Recon: `docs/audit/m8/recon-hack.md`. Port: `logic::hack`,
+`logic::cursor_manager::choose_cursor_manager_in_mode`, `GameScene::toggle_hack_mode` /
+`hack_at_cursor` / `hack_body` / `hack_attempt` / `hack_reachable`.
+
+**Implemented and held by executed original bytes** (`oracle/gold/hack_chance.tsv`,
+`hack_wisdom_eff.tsv`): the chance formula `sub_527440` with its truncation, its `> 100` branch and
+its `* 0.01f`; the effective-wisdom sum `sub_516C50`. **Implemented and held by the disassembler:**
+the six gates of `sub_562040` in their own order and with their own `str_res` keys, the NON-strict
+wisdom gate (`0x56276B jge`), the strict success test (`chance <= roll` is `sub_56FBF0`'s failure
+branch), the flat 10 MP charged on both outcomes (`sub_567AD0` → `sub_518DF0(stats, -10)`), the
+irreversible move to side `4`, the `expirience_for_hack` payment, and the hacked robot becoming the
+selected unit.
+
+**Deliberately absent — do not add these without recon:**
+
+- **the cursor HINT is not shown.** `sub_562040` builds a tip of type 6 («имя / шанс % / цена / —»)
+  under the cursor, including the shown price `(cells - 1) * mp_per_hex + 10` (`0x5625DD`). This
+  port has no widget engine yet, so the chance is computed AT THE CLICK instead of at the hover.
+  The number is the same — nothing between hover and click can change it — but the player does not
+  see it before committing;
+- **a hack that needs an approach is refused instead of walking there.** `EntityHackManager` slot 4
+  (`sub_56DA70`) says "walk first" when the two are in different cells AND the target's cell count
+  is not `1`, and slot 1 (`sub_5683A0`) builds that walk as an ordinary `MoveActivity`. This port
+  cannot chain an order behind a movement, so those attempts log and refuse. Measured: 4 of the 22
+  shipped robot rows (`cyber_spider`, `guardian`, `gorn_4`, `gorn_5`); the other 18 are one cell
+  and behave exactly as the original does;
+- **`dword_70FFD0[3 * id]` is UNRESOLVED** and is fed this port's own footprint cell count
+  (`1 / 7 / 19`) on the M10 hypothesis. It affects only the predicate above and the price the
+  cursor would have shown — never what is actually deducted, which is always ten;
+- **gate 4 is this port's own `AccessibilityCalcer`, not `sub_52CBC0`.** That function builds a
+  visitor on the stack and its rule was never read; `PassField::accessible` (`sub_530530`) is the
+  same subsystem answering the same question, and it is what runs;
+- **the level-up half of `sub_514190` is not reproduced.** The experience is added to a live pool
+  (`PopulationPlacement::experience`); the level recompute (`sub_52B570`), event `0x32` and
+  `sub_558BF0(25, …)` need a character level this port does not model;
+- **entity events `0x30`/`0x31` are logged, not played.** Which sound or animation they name is
+  unread (recon §8.5). ⚠️ `0x31` is also the door mechanic's "the lock opened" cue — the collision
+  is real, both go through the same dispatcher;
+- **the `HackVehicleMgr` panel is not built.** Measured: 3080 of its 3320 bytes are a generic
+  39-slot widget. It is the "my hacked bots" row of the HUD and belongs to the widget engine.
+
+**Two port-side notes that are not the original's fault:**
+
+- **`H` was the medikit and is now the hack mode.** The medikit key was this port's own invention
+  (M11-fix), while `H` is the ORIGINAL's own binding (`pol/locale.txt`, `str_res.txt::gs_tip_special`
+  «Взломать (Заж. H)»); a port-authored key does not keep a letter the original had already spent.
+  The medikit moved to `K`;
+- **the door gate still compares the BASE wisdom only.** `sub_566F50` and `sub_562040` read the same
+  `sub_516C50`, and this task made its second term (the implant bonus) real for the hack path.
+  Changing what `logic::doors` compares is a behaviour change to a shipped, tested mechanic and was
+  left to a task that can measure it.
+
+## Interface — the drawing half of the widget engine (2026-08-11, M8.4)
+
+Recon: `docs/audit/m8/recon-widget-engine.md` (both passes), `docs/audit/m8/recon-screens.md`,
+`docs/audit/m8/recon-hidden-movement-screen.md` §3.1. Port: `level::ui`, `level::ui_pass`,
+`logic::screens`, `model::font_mgr`, `GameScene::interface_overlay`, `GpuLevel::set_ui`.
+
+**Implemented, settled by disassembly or by the shipped files:**
+
+- **the anchor `link` in full** (`Dialog::ApplyAnchors` slot 40, `sub_45CC10`): the delta against
+  the last applied size (seeded 640x480 by `sub_45C8F0` @ `0x45C9AD`), the early return on a zero
+  delta, the EMPTY `left_top` branch (`add eax,-2; cmp eax,3; ja default`), `SetPos` relative vs
+  `MoveTo` absolute, the signed `/2` that truncates toward zero (`cdq; sub; sar 1`, **not** `>>1`),
+  and the screen's own region stretched to `(0, 0, W, H)`;
+- **absolute device pixels, no virtual canvas anywhere.** The 800x600 `text_pass.rs` used to
+  assume never existed — see the refutation below;
+- ⭐ **the colour key is CYAN**, disassembled at `0x4BC7EA..0x4BC82F` inside `SurfaceMgr::Load`
+  (`sub_4BC680`): `GetPixelFormat` on the primary surface, then
+  `dwBBitMask | dwGBitMask` (red left out) installed with `SetColorKey(DDCKEY_SRCBLT)`. Confirmed
+  independently by the art: 300 of the 774 shipped 24-bit interface `.tga` files are more than 15%
+  the byte triple `FF FF 00`, which is TGA's B,G,R order for R=0, G=255, B=255;
+- the eleven states of `Screens::show` (`sub_4816D0`) and the file each names;
+- `Static::SetState`'s bound check (`sub_4BC060`), the clip intersection of `sub_4BAE00`, the
+  paragraph walk of `sub_4B9F50` including both of its vertical guards, and the glyph blit of
+  `sub_4B9580` with its destination and source clipped by the same amounts.
+
+**Deliberately absent — do not add these without recon:**
+
+- **there is no screen STACK.** `sub_4816D0` itself keeps none: it activates one named child of
+  `GameScreen` and nothing else. Whether something above it does is UNRESOLVED and recon said so
+  (`recon-screens.md` §6): the transport is event `0xE` through `sub_50F660`, and its receiver —
+  `BaseForm` plus `GameFormImp`/`InventoryFormImp3`/`ShopFormImp`/`HMForm`/`PanicForm` — was never
+  read. `logic::screens::Screens` therefore holds ONE current state. If the receiver turns out to
+  be a LIFO, that type is where it goes;
+- **`Widget::SetVisible` moves the flag and nothing else.** The original also drops both focuses
+  through the screen (`parent->vt[31]`); this port has no `WidgetFocus` yet — input still runs
+  through `logic::cursor_manager` — so there is nothing to drop;
+- **the text colour is taken as OPAQUE.** `sub_48D3B0`/`sub_48D700` put `text_color` into the four
+  vertices' diffuse with an **alpha of zero**. Honouring that would make every string in the game
+  invisible, so the original's blend state plainly does not read it; the port writes alpha 1;
+- ✅ **the message pane, the live widgets and the HUD's input are DONE — see the M8 block 4 section
+  below.** The three bullets that used to stand here (a top-left pane of this port's own, no widget
+  driven by live data, no input reaching a widget) are closed and have been removed rather than
+  left to mislead;
+- **`slider`, the button STATES and the caret are not drawn.** `sub_48B910`/`sub_48B0E0` were never
+  disassembled, and no `GameScreen.txt` row is one; a `button` draws its `Normal` picture because
+  that is what its constructor selects;
+- **`.bik` states are skipped, not played.** `GameScreen.txt`'s `journal` widget genuinely lists
+  `binks-kdr/sign.bik` as state 2. `level::ui::screen_assets` filters it out rather than letting
+  the texture-extension fallback quietly substitute the unrelated `sign.tga` beside it;
+- **the tooltip is resolved and never shown.** `Screen::resolve_tips` runs at load (`sub_48C2B0`),
+  but who displays the string, after what delay and in what frame (`MenuMgr::ic_Tip`) is unread.
+
+**Refuted — a claim this port itself used to make:**
+
+- 🔴 **`level/text_pass.rs`'s "the interface is authored for 800x600" was WRONG**, and with it
+  `VIRTUAL_WIDTH`/`VIRTUAL_HEIGHT`. There is no virtual canvas in the image at all: a linear pass
+  over all 10041 decompiled functions for `/ 800.0`, `/ 600.0`, `/ 640.0` and `/ 480.0` finds
+  **zero** hits. The authored base is 640x480 and it is a `Dialog` field, not a resolution; a
+  bigger screen is served by the `link` anchor and by nothing else. The module has been deleted and
+  its work folded into `level::ui_pass`, which is in device pixels throughout.
+
+
+## M8 block 4 — the HUD shows the world, and the keyboard is the original's
+
+_Added 2026-08-11. `level::hud::Hud` is `GameScreen` (`sub_461C70`) with its three nested panels;
+`GameScene::hud_state` fills it every frame; `GameScene::handle_hud_click` dispatches clicks
+through `sub_4657B0`/`sub_56DEE0`._
+
+### What is faithful and measured
+
+* The four body silhouettes, the three status lamps, the fourteen toggles, the three enable/grey
+  states, the weapon icon, the ammunition caption, the three shot prices and their green/red rule,
+  and both person-monitor number pairs all move with the game — every one through the original's
+  own setter, and the thresholds/colours are disassembled (`hud.rs`'s module doc).
+* ⭐ **The interface pass no longer double-encodes gamma.** `level::ui_pass` uploaded every picture
+  as `Rgba8Unorm` while `GameScene::render` hands it the SURFACE format, which is sRGB — so
+  already-encoded bytes were declared linear and encoded again. Measured on
+  `GameScreen/metal.tga` under `weapon_icon`: source `(100,41,71)` used to reach the frame as
+  `(168,112,144)`, exactly `1.055·c^(1/2.4) − 0.055`. The textures are `Rgba8UnormSrgb` against an
+  sRGB target now and the round trip is byte-exact on every sample; the per-quad tint is
+  sRGB-decoded in `ui.wgsl` for the same reason (a glyph writes `text_color` straight out).
+  The colour key is unaffected — cyan is `0x00`/`0xFF` per channel and both are fixed points of the
+  transfer curve, verified by counting zero pure-cyan pixels in the capture.
+
+### Divergences this block ADDS or keeps
+
+* **The status mask is always zero.** `sub_516DF0(person, {2,4,6})` reads three effect timers
+  (shock, electric, flame) that this port models nowhere — `logic::damage` routes exactly those two
+  types into `DamageOutcome::UnmodelledPool`. The three lamps are wired to the right question and
+  have no answer yet.
+* **The four body parts move together**, because `sub_526B50` — the only writer this port has for
+  `pool+23..+27` — steps all five slots by the same amount. Whether the original has a per-zone
+  writer as well is UNRESOLVED.
+* **Nested `Dialog` placement is the port's reading.** `PersonMonitor`/`MessageWindow` are moved as
+  a UNIT by the corner rule their own rows carry, because WHEN the original calls slot 40 on a
+  nested dialog was never read (`recon-widget-engine.md` §B.6 finds only two callers, both
+  top-level screen constructors).
+* **`weapon_icon` keeps its authored region and the picture is centred at draw time**, where
+  `sub_466B30` shrinks the region itself. Same pixels; the region survives a resize.
+* **The portrait, the heartbeat and the four monitor overlays are hidden.** `icon` needs
+  `pictures/interface/portraits/`, and `heartbeat` is a five-state Bink video.
+* **A click is delivered as PRESS and then CLICK in one gesture**, because a winit
+  button-down is all `GameScene` sees; the original raises the two separately.
+* **The five in-game screens are FRAMES.** They are built, anchored, hit-tested, drawn, opened by
+  `Screens::show` (`sub_4816D0`) and closed by `Esc`/`back`/`ok`/`power`; nothing fills their slots
+  or their text. `JournalScreen`'s three tabs switch which sheet draws and nothing more.
+* **The world is NOT stopped under an open screen.** The original calls `sub_522510(0)` before
+  every `sub_4816D0`; this port keeps ticking and only refuses input.
+
+### Hotkeys: what moved, and what is still this port's own
+
+The bindings are `sub_56A420`'s, cross-checked against the Russian tips in `str_res.txt`
+(`docs/audit/m8/recon-screens.md` §5.3). The camera moved onto the ARROWS and `PageUp`/`PageDown`,
+which is also the original's — `WASDQE` had to go because `W`, `S` and `E` are the original's
+"stand up", "crouch" and "reload".
+
+Additions of this port that survive, each because the original's own route does not exist here:
+
+| key | what | why it is not the original's |
+|---|---|---|
+| `F` | camera reset | M2's, moved off `R` (the original's run toggle) |
+| `G` | debug hex overlay, and the `swap` cursor modifier while held | a debug view the original has no key for |
+| `T` | free-look ⇄ tactical cursor | the original has no free-look mode |
+| `P` | `-possess-any` | debug |
+| `K` | medikit on the selected body | an inventory-screen action in the original |
+| `V` | throw a grenade at the cursor | the original starts a throw from the panel through `GrenadeThrowManager`'s aiming cursor, which this port has no model of. **The one deliberate "add rather than replace"**, and it is recorded here rather than left silent |
+| `Shift`+`1`..`8` | leave through `exit_N` | M3's own level change, evicted from the bare number row by the original's squad selection |
+| `Z` | подобрать предмет с земли под ногами выбранного бойца (M8 блок 3, `GameScene::pick_up_from_ground`) | у оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, а экрана у порта нет. Буква произвольна: мнемоничные заняты, а `U` («use») снята НАМЕРЕННО — Alt-клик уже разрешает `CursorManager::Use`, и возвращать её значило бы отменять решение соседней строки этой же таблицы |
+
+Removed outright, because the original's own route now works: `X` (the shot — Ctrl-click resolves
+`CursorManager::Attack`), `U` (use — Alt-click resolves `CursorManager::Use`), and the bare
+`WASDQE`/`Tab` camera and scroller keys.
+
+Not reproduced at all: `F5`/`F9` (no save/load), `Num+`/`Num−` (nothing off-screen to scroll to),
+`Y` («Вид из глаз» — recon found NO keyboard array entry for it anywhere in the image, §11.3),
+`Tab` held (`sub_547CC0(1, …)`, a second overlay nobody identified), and the `alternate-sit-key`
+config flag (`scripts/version.txt` does not ship, so the default column is the only one that runs).
+
+## M8 block 9 — the hidden-movement curtain
+
+Recon: `docs/audit/m8/recon-hidden-movement-screen.md`. Code:
+`crates/kdgame/src/logic/hidden_movement_screen.rs`.
+
+What is reproduced exactly: the `Clear(dwColor = 0)` that opens slot 15 (`sub_474CC0`), so the
+frame really is black under the backdrop; the clipping wrapper's arithmetic
+(`x2 = (int)(full_width * f + x1)`, `sub_475000`); the backdrop draw
+(`rand() % half [+ half]`, `sub_474D10`) over the shipped twelve pictures with `half = 6`,
+including the padding defect that puts two ENEMY backdrops in the "civilian" half; the three-second
+re-assert of `HMForm::tick`; and the fact that `sub_550490` ignores its argument and always enters
+`GameForm`.
+
+Divergences:
+
+* **`HMForm`'s `+0xC` byte is `true` here and UNINITIALISED in the original.** All three inline
+  constructors (`0x54FDD0`, `0x5511D0`, `0x550B40`) write exactly vptr / `next_time = 0` /
+  `period = 3.0f` over an `operator new(0x10)`, and `sub_54F740` then reads `[ecx+0xC]` every three
+  seconds to decide whether the curtain stays up. Nothing writes it, ever. Reproducing heap garbage
+  would be reproducing a coin flip, so the port uses a `bool` seeded `true` — the value that makes
+  the curtain behave as the game plainly intends.
+* **No sound is muted.** `sub_54F490` calls `ISound::vt[13](channel, on)` for channels 3, 5 and 2
+  and writes `byte_70BC94`. The semantics of that slot and the identity of the three channels are
+  UNRESOLVED (recon §5, UNRESOLVED-3/4), and this port has no channel-group mixer at all, so
+  `FormMgr` carries both states (`world_flag`, `sound_groups_curtained`) and acts on neither.
+* **The curtain is raised by the TURN RING, not by a side player.** The original gives every
+  `ComputerPlayer`/`EnemyPlayer`/`CivilianPlayer` a second vtable whose slot 1 (`sub_5574D0`)
+  receives `{side, phase}` and calls `FormMgr::enter_hm` when the side is its own; this port has one
+  listener on `TurnEvent::Started` in `GameScene::pump_turn_ring` instead of one per seat. Same two
+  cases, one dispatch point.
+* **`FormMgr::enter_panic` (`sub_550B40`) is not ported.** It is the third way the curtain comes
+  down, and it needs `PanicScreen`, whose `.txt` does not ship with KDR at all (recon §5,
+  UNRESOLVED-5) — and this port's turn loop has no form-level panic to raise it from.
+* **The `hm` console command has no console.** `byte_70D3CA` is reproduced as
+  `FormMgr::set_bar_only` and reached through `GameScene::debug_set_hidden_movement_bar_only`.
+* **`Esc` cannot take the curtain down.** Nothing in the original can either — the guard is in
+  `GameScene::on_event` so this port's own screen-closing key does not undo the engine's decision
+  to hide the turn.
+* **Event `0xE` is not broadcast.** `enter_hm` posts payload `3` and `enter_game` payload `1`
+  through `sub_50F660`; this port has no event bus and no reader for them (the same gap
+  `crate::logic::screens`' module doc records for the screen stack).
+
+## M8 camera block, second pass (2026-08-12) — the focus, the flight, the pivot and the aspect
+
+Closes the five live-run defects of 2026-08-11 (`HANDOFF.md` section A). What follows is what the
+port does DIFFERENTLY, and why; what it reproduces faithfully is in `docs/history/`.
+
+### The aspect is derived from the frame, and that is the ONLY way widescreen can work
+
+The original hardwires its horizontal projection scale:
+
+```asm
+0x4B107D  c7463c0000403f   mov dword ptr [esi + 0x3c], 0x3f400000   ; 0.75 = 1/(4:3)
+0x4B171C  mulss xmm1, [edi + 0x3c]                                  ; m00 = cot(fov/2) * 0.75
+```
+
+That constant does not depend on the render target, because in 2002 the engine only ever enumerated
+4:3 modes — on such a mode `0.75` IS the geometrically correct value and carries no extra
+information. Reproducing it literally on a 16:9 frame would stretch the picture horizontally;
+reproducing it with black bars would throw away the frame the player asked for. So
+`Camera::projection_matrix` holds the original's vertical 60° (`[esi+0x38] = 0x3F860A92 = π/3`,
+faithful) and derives the horizontal field from the frame: a wide frame shows MORE at the sides,
+nothing is squashed, and modern resolutions work.
+
+⚠️ **It never shows LESS than the original, though.** Below 4:3 a vertical-FOV-preserving derivation
+would start cropping the sides the original showed, so under that ratio the HORIZONTAL field is
+pinned at the original's own 75.18° and the vertical one opens instead
+(`Camera::vertical_fov_for_aspect`, and `Camera::cursor_ray` unprojects through the same field so a
+click still lands on the pixel it was on).
+
+This entry supersedes the recon note's «это осознанное расхождение, но его надо записать» — it is
+recorded here as a consequence of supporting widescreen at all, not as debt.
+
+### The focus angle IS reproduced — this fixes «тупой зум», it does not diverge
+
+`sub_4939E0` is ported whole into `logic::camera_focus`: sixteen candidate camera positions on a
+45° cone above the target (`[0x689A30]`), 22.5° apart, each scored by clearance × alignment, the
+scores smoothed circularly and the best taken. Divergences inside it:
+
+* **One collision world, not two.** The original measures clearance with the level object's own
+  trace (vtable slot 52) AND a second walker `sub_433960` that advances `0.01` at a time until it
+  clears a `0.75` segment. This port measures with the one trace it has
+  (`logic::world_trace::WorldTrace`, the same one the cursor picker uses). Measured on `h_sandbox`
+  the port's own trace does discriminate — five of sixteen candidates unobstructed, the rest between
+  1.23 and 5.41 units — so the search chooses, it does not tie and fall through.
+* **A camera exactly above its target keeps azimuth zero.** The original rolls dice there
+  (`sub_494300`'s `|dir| < 1e-4` loop calls `sub_4FAB30`); a random camera is not something a port
+  that is deterministic everywhere else should acquire.
+* **The elevation constant is one ULP below `(float)(π/4)`** (`0x3F490FDA` against `0x3F490FDB`) and
+  is kept as the image's bits, matching the same one-ULP-low π/2 (`0x3FC90FDA`) the project already
+  found. Nothing "corrects" it to `FRAC_PI_4`.
+
+### The flight duration is the original's, the CURVE is not
+
+`Camera::fly_to`/`advance_flight` interpolate position linearly and yaw along the short arc, over
+the original's own proven durations (0.2 s `LookAt`, 0.5 s follow, 1.0 s person-camera exit).
+
+⚠️ The original almost certainly EASES instead: `sub_4C65B0` writes the camera's current pose into a
+keyframe track at `t = -0.1` (`0xBDCCCCCD`) and appends a holding key at `last + 1.0`, which is how
+a spline's end segments get padded. Its evaluator is not read (recon note on `0x4C65B0`, status
+`partial`), and inventing an easing curve would be inventing behaviour.
+
+Additionally: **manual camera control cancels a flight in progress.** The original clears the
+cameraman's queue on every new `LookAt` (`sub_523EA0`) but was not read on the manual path; a camera
+that snapped back a frame after `WASDQE` would be unusable, so `look`/`zoom`/`update` cancel.
+
+### The orbit pivot is measured, not read from `sub_4C56C0`
+
+`sub_4C56C0` (974 bytes) is read only as far as its header; that it intersects the view ray with the
+level is inferred from the fields it writes (`cam+260`, `cam+272`). This port measures the distance
+along the view with its own trace (`GameScene::distance_to_view_target`) and feeds it to
+`Camera::aim_orbit_at`, clamped to the proven `[7, 40]`. A view that hits nothing leaves the orbit
+distance alone rather than inventing a pivot.
+
+### The level clamp bounds the right point, from a different box
+
+`Camera::clamp_to_level` bounds `eye + forward * 15.0` — the point the original bounds
+(`sub_4C5C40`), not the eye. Two differences:
+
+* **The box comes from the parsed grid's hex centres**, not from the level object's integer grid
+  dimensions (`dword_70FC4C+4`/`+8`); half a hex of slack sits far below the 15-unit probe.
+* **The original multiplies the Y size by a `sin(...)` whose argument Hex-Rays lost.** The hex
+  grid's own 0.866 shear is the obvious candidate and is NOT proven, so it is not applied.
+* The original pushes the camera back through `sub_4C5A90`; the port clamps the position directly,
+  which cannot overshoot.
+
+### The opening camera move is a HYPOTHESIS, and the entry selection is not invented
+
+**Where the original puts the camera on entering a level is UNRESOLVED.** Ruled out by recon
+(`docs/audit/m8/recon-camera.md` §7.1): `left`/`top` in `levels.txt` (zero on all 39 levels),
+`Scripts/camera.txt`, `sub_4B0FD0`, `sub_4C5540`. The recon's own most-likely hypothesis — no start
+pose at all, just a `LookAt(squad, 0.2)` right after the squad is placed — is what this port does,
+once, on the first frame that has a squad (`GameScene::squad_introduced`).
+
+**Whether the original enters a level with the squad already SELECTED is also UNRESOLVED**, so the
+port does not invent a selection. `Space` instead falls back to the squad's anchor body when nothing
+is selected (`GameScene::focus_subject_position`), which fixes the dead key without claiming
+anything about the original's selection state.
+
+## M8 camera block, third pass (2026-08-12) — the rest of the layer
+
+Closes the four items the second pass listed as "not done": the flight was too fast, there was no
+orbit, the original's input was not ported, and there was no camera reaction to a shown activity.
+
+### Three recon findings that CORRECT this project's own notes
+
+1. **The flight interpolation is LINEAR, not a spline.** The second pass guessed a spline from the
+   `t = -0.1` key and the trailing hold key. Wrong: `sub_440100` (position, 16-byte records) is a
+   binary search plus `p0*(1-t) + p1*t`, and `sub_440010` (rotation, 20-byte records) hands the same
+   fraction to `sub_4B0B70`. That guess is retracted.
+2. ⭐ **`MoveTo`'s `seconds` is a KEYFRAME TIME, not a duration.** The track's clock starts at
+   `-0.1` (`0x4C6A29 mov dword ptr [edi+0x104], 0xbdcccccd`), the departure pose is keyed there
+   (`0x4C66C2`), and the tick advances by real `dt` until the last key (`0x4C6CFC addss xmm0,
+   [edi+0x104]`, `0x4C6D1A comiss`). So a `LookAt(point, 0.2)` flies for **0.3 s**, a follow for
+   0.6, a person-camera exit for 1.1. The port was 50% fast, which is what the user reported.
+3. **`PoL::CamFollowAct` is NOT the tactical camera following a walking body.** `sub_633E20` is a
+   `.act` SCRIPT command (its target may be an entity, a named point or a body; it stamps its own
+   completion time), and this port has no script runtime. What the tactical camera really does is
+   `sub_5B8B80`: **one** `LookAt(entity, 0.2)` when a shown activity begins, latched by `this[9]` so
+   it never repeats, then a 1-second hold. Recon §7.6 said otherwise and is corrected.
+
+### The camera keys were never unknown — they are arithmetic
+
+Recon §7.3 left the scan codes UNRESOLVED. They are offsets into the held-key array `byte_70DC88[256]`
+that `sub_56A420` indexes by DirectInput code: `byte_70DD50` is `+0xC8` = `DIK_UP`, and the rest
+follow (`0xC9` PageUp, `0xCB` Left, `0xCD` Right, `0xD0` Down, `0xD1` PageDown, `0x2A`/`0x36`
+LShift/RShift). Six consecutive globals landing on six consecutive arrow-block codes settles it.
+
+### Divergences this pass ADDS
+
+* **Which mouse button is which is a GUESS.** `dword_70DA68` (orbit), `dword_70DA5C` (its zoom-drag
+  partner) and `dword_70DA74` (scene drag) are not identified in the image. The SHAPE is known —
+  one orbits, that one plus a second drags the zoom, a third drags the scene — and this port maps
+  them to right, left+right and middle, the only assignment compatible with the left button already
+  being the tactical click.
+* **`game.camera_speed` is not read from a config.** Its default (`flt_6F1008` = `1.0` at
+  `0x6F1008`) is used, because the shipped `system.cfg` is 47 bytes holding `system.video.gamma`
+  alone and the key goes through a different accessor (`sub_48F3F0`) with no shipped value.
+  `Shift`+wheel scales it, standing in for the original's options slider
+  (`Scripts/interface/System.txt:6`), and is clamped to `[0.05, 20]` — a port-only guard.
+* **`-freelook` keeps this port's fly-around.** It is a debug mode the original has no equivalent
+  of; giving it the original's ground-locked panning would remove the only way to inspect geometry
+  from an arbitrary angle.
+* **The mouse's `1/30` normalizer is reproduced as-is.** `sub_402CF0` multiplies every mouse path by
+  `0.033333335` rather than by `dt`. That is correct for a per-frame delta and is kept; the WHEEL's
+  `dt` is not (see the second pass's entry).
+
+### Still not done, and why
+
+**The view from a soldier (`PersonBoneCameraStrategy`) is not ported.** Its trigger is known — it is
+the HUD's `eyes` button, `sub_56DEE0` case 4 -> `sub_56FF10`, a toggle that either returns the free
+camera over 1.0 s (`sub_4942B0`) or attaches the strategy to the first selected body
+(`sub_493980` -> `sub_4B7FE0`) — but WHICH BONE it rides and what it frames is recon §7.5's own
+UNRESOLVED, and this port's camera has no notion of being attached to anything. That is a mode, not
+a coefficient, and it needs its own pass.

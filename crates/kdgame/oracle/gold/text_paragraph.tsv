@@ -1,0 +1,194 @@
+# снято ИСПОЛНЕНИЕМ байтов kdgame.exe -- tools/gen_gold_m8_text.py
+text	halign	valign	width	height	total_height	y_offset	line	words	extra	x	line_width	eol
+one two three four five	0	0	60	100	52	0	0	one|two	0	0	56	0
+one two three four five	0	0	60	100	52	0	1	three	0	0	38	0
+one two three four five	0	0	60	100	52	0	2	four	0	0	27	0
+one two three four five	0	0	60	100	52	0	3	five	0	0	26	0
+one two three four five	0	1	60	100	52	48	0	one|two	0	0	56	0
+one two three four five	0	1	60	100	52	48	1	three	0	0	38	0
+one two three four five	0	1	60	100	52	48	2	four	0	0	27	0
+one two three four five	0	1	60	100	52	48	3	five	0	0	26	0
+one two three four five	0	2	60	100	52	24	0	one|two	0	0	56	0
+one two three four five	0	2	60	100	52	24	1	three	0	0	38	0
+one two three four five	0	2	60	100	52	24	2	four	0	0	27	0
+one two three four five	0	2	60	100	52	24	3	five	0	0	26	0
+one two three four five	1	0	60	100	52	0	0	one|two	0	4	56	0
+one two three four five	1	0	60	100	52	0	1	three	0	22	38	0
+one two three four five	1	0	60	100	52	0	2	four	0	33	27	0
+one two three four five	1	0	60	100	52	0	3	five	0	34	26	0
+one two three four five	1	1	60	100	52	48	0	one|two	0	4	56	0
+one two three four five	1	1	60	100	52	48	1	three	0	22	38	0
+one two three four five	1	1	60	100	52	48	2	four	0	33	27	0
+one two three four five	1	1	60	100	52	48	3	five	0	34	26	0
+one two three four five	1	2	60	100	52	24	0	one|two	0	4	56	0
+one two three four five	1	2	60	100	52	24	1	three	0	22	38	0
+one two three four five	1	2	60	100	52	24	2	four	0	33	27	0
+one two three four five	1	2	60	100	52	24	3	five	0	34	26	0
+one two three four five	2	0	60	100	52	0	0	one|two	0	2	56	0
+one two three four five	2	0	60	100	52	0	1	three	0	11	38	0
+one two three four five	2	0	60	100	52	0	2	four	0	16	27	0
+one two three four five	2	0	60	100	52	0	3	five	0	17	26	0
+one two three four five	2	1	60	100	52	48	0	one|two	0	2	56	0
+one two three four five	2	1	60	100	52	48	1	three	0	11	38	0
+one two three four five	2	1	60	100	52	48	2	four	0	16	27	0
+one two three four five	2	1	60	100	52	48	3	five	0	17	26	0
+one two three four five	2	2	60	100	52	24	0	one|two	0	2	56	0
+one two three four five	2	2	60	100	52	24	1	three	0	11	38	0
+one two three four five	2	2	60	100	52	24	2	four	0	16	27	0
+one two three four five	2	2	60	100	52	24	3	five	0	17	26	0
+one two three four five	3	0	60	100	52	0	0	one|two	4	0	56	0
+one two three four five	3	0	60	100	52	0	1	three	0	0	38	0
+one two three four five	3	0	60	100	52	0	2	four	0	0	27	0
+one two three four five	3	0	60	100	52	0	3	five	0	0	26	0
+one two three four five	3	1	60	100	52	48	0	one|two	4	0	56	0
+one two three four five	3	1	60	100	52	48	1	three	0	0	38	0
+one two three four five	3	1	60	100	52	48	2	four	0	0	27	0
+one two three four five	3	1	60	100	52	48	3	five	0	0	26	0
+one two three four five	3	2	60	100	52	24	0	one|two	4	0	56	0
+one two three four five	3	2	60	100	52	24	1	three	0	0	38	0
+one two three four five	3	2	60	100	52	24	2	four	0	0	27	0
+one two three four five	3	2	60	100	52	24	3	five	0	0	26	0
+one two three four five	0	0	400	100	13	0	0	one|two|three|four|five	0	0	171	0
+one two three four five	0	1	400	100	13	87	0	one|two|three|four|five	0	0	171	0
+one two three four five	0	2	400	100	13	43	0	one|two|three|four|five	0	0	171	0
+one two three four five	1	0	400	100	13	0	0	one|two|three|four|five	0	229	171	0
+one two three four five	1	1	400	100	13	87	0	one|two|three|four|five	0	229	171	0
+one two three four five	1	2	400	100	13	43	0	one|two|three|four|five	0	229	171	0
+one two three four five	2	0	400	100	13	0	0	one|two|three|four|five	0	114	171	0
+one two three four five	2	1	400	100	13	87	0	one|two|three|four|five	0	114	171	0
+one two three four five	2	2	400	100	13	43	0	one|two|three|four|five	0	114	171	0
+one two three four five	3	0	400	100	13	0	0	one|two|three|four|five	57	0	171	0
+one two three four five	3	1	400	100	13	87	0	one|two|three|four|five	57	0	171	0
+one two three four five	3	2	400	100	13	43	0	one|two|three|four|five	57	0	171	0
+aaaaaaaaaaaaaaaa bb	0	0	40	30	26	0	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	0	0	40	30	26	0	1	 bb	0	0	16	0
+aaaaaaaaaaaaaaaa bb	0	1	40	30	26	4	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	0	1	40	30	26	4	1	 bb	0	0	16	0
+aaaaaaaaaaaaaaaa bb	0	2	40	30	26	2	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	0	2	40	30	26	2	1	 bb	0	0	16	0
+aaaaaaaaaaaaaaaa bb	1	0	40	30	26	0	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	1	0	40	30	26	0	1	 bb	0	24	16	0
+aaaaaaaaaaaaaaaa bb	1	1	40	30	26	4	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	1	1	40	30	26	4	1	 bb	0	24	16	0
+aaaaaaaaaaaaaaaa bb	1	2	40	30	26	2	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	1	2	40	30	26	2	1	 bb	0	24	16	0
+aaaaaaaaaaaaaaaa bb	2	0	40	30	26	0	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	2	0	40	30	26	0	1	 bb	0	12	16	0
+aaaaaaaaaaaaaaaa bb	2	1	40	30	26	4	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	2	1	40	30	26	4	1	 bb	0	12	16	0
+aaaaaaaaaaaaaaaa bb	2	2	40	30	26	2	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	2	2	40	30	26	2	1	 bb	0	12	16	0
+aaaaaaaaaaaaaaaa bb	3	0	40	30	26	0	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	3	0	40	30	26	0	1	 bb	0	0	16	0
+aaaaaaaaaaaaaaaa bb	3	1	40	30	26	4	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	3	1	40	30	26	4	1	 bb	0	0	16	0
+aaaaaaaaaaaaaaaa bb	3	2	40	30	26	2	0	aaaaaaaaaaaaaaaa	0	0	40	0
+aaaaaaaaaaaaaaaa bb	3	2	40	30	26	2	1	 bb	0	0	16	0
+first\nsecond\nthird	0	0	400	100	39	0	0	first	0	0	28	1
+first\nsecond\nthird	0	0	400	100	39	0	1	second	0	0	42	1
+first\nsecond\nthird	0	0	400	100	39	0	2	third	0	0	30	0
+first\nsecond\nthird	0	1	400	100	39	61	0	first	0	0	28	1
+first\nsecond\nthird	0	1	400	100	39	61	1	second	0	0	42	1
+first\nsecond\nthird	0	1	400	100	39	61	2	third	0	0	30	0
+first\nsecond\nthird	0	2	400	100	39	30	0	first	0	0	28	1
+first\nsecond\nthird	0	2	400	100	39	30	1	second	0	0	42	1
+first\nsecond\nthird	0	2	400	100	39	30	2	third	0	0	30	0
+first\nsecond\nthird	1	0	400	100	39	0	0	first	0	372	28	1
+first\nsecond\nthird	1	0	400	100	39	0	1	second	0	358	42	1
+first\nsecond\nthird	1	0	400	100	39	0	2	third	0	370	30	0
+first\nsecond\nthird	1	1	400	100	39	61	0	first	0	372	28	1
+first\nsecond\nthird	1	1	400	100	39	61	1	second	0	358	42	1
+first\nsecond\nthird	1	1	400	100	39	61	2	third	0	370	30	0
+first\nsecond\nthird	1	2	400	100	39	30	0	first	0	372	28	1
+first\nsecond\nthird	1	2	400	100	39	30	1	second	0	358	42	1
+first\nsecond\nthird	1	2	400	100	39	30	2	third	0	370	30	0
+first\nsecond\nthird	2	0	400	100	39	0	0	first	0	186	28	1
+first\nsecond\nthird	2	0	400	100	39	0	1	second	0	179	42	1
+first\nsecond\nthird	2	0	400	100	39	0	2	third	0	185	30	0
+first\nsecond\nthird	2	1	400	100	39	61	0	first	0	186	28	1
+first\nsecond\nthird	2	1	400	100	39	61	1	second	0	179	42	1
+first\nsecond\nthird	2	1	400	100	39	61	2	third	0	185	30	0
+first\nsecond\nthird	2	2	400	100	39	30	0	first	0	186	28	1
+first\nsecond\nthird	2	2	400	100	39	30	1	second	0	179	42	1
+first\nsecond\nthird	2	2	400	100	39	30	2	third	0	185	30	0
+first\nsecond\nthird	3	0	400	100	39	0	0	first	0	0	28	1
+first\nsecond\nthird	3	0	400	100	39	0	1	second	0	0	42	1
+first\nsecond\nthird	3	0	400	100	39	0	2	third	0	0	30	0
+first\nsecond\nthird	3	1	400	100	39	61	0	first	0	0	28	1
+first\nsecond\nthird	3	1	400	100	39	61	1	second	0	0	42	1
+first\nsecond\nthird	3	1	400	100	39	61	2	third	0	0	30	0
+first\nsecond\nthird	3	2	400	100	39	30	0	first	0	0	28	1
+first\nsecond\nthird	3	2	400	100	39	30	1	second	0	0	42	1
+first\nsecond\nthird	3	2	400	100	39	30	2	third	0	0	30	0
+a  b	0	0	400	13	13	0	0	a| b	0	0	30	0
+a  b	0	1	400	13	13	0	0	a| b	0	0	30	0
+a  b	0	2	400	13	13	0	0	a| b	0	0	30	0
+a  b	1	0	400	13	13	0	0	a| b	0	370	30	0
+a  b	1	1	400	13	13	0	0	a| b	0	370	30	0
+a  b	1	2	400	13	13	0	0	a| b	0	370	30	0
+a  b	2	0	400	13	13	0	0	a| b	0	185	30	0
+a  b	2	1	400	13	13	0	0	a| b	0	185	30	0
+a  b	2	2	400	13	13	0	0	a| b	0	185	30	0
+a  b	3	0	400	13	13	0	0	a| b	370	0	30	0
+a  b	3	1	400	13	13	0	0	a| b	370	0	30	0
+a  b	3	2	400	13	13	0	0	a| b	370	0	30	0
+the quick brown fox jumps over the lazy dog	0	0	120	26	39	0	0	the|quick|brown	0	0	101	0
+the quick brown fox jumps over the lazy dog	0	0	120	26	39	0	1	fox|jumps|over	0	0	94	0
+the quick brown fox jumps over the lazy dog	0	0	120	26	39	0	2	the|lazy|dog	0	0	93	0
+the quick brown fox jumps over the lazy dog	0	1	120	26	39	0	0	the|quick|brown	0	0	101	0
+the quick brown fox jumps over the lazy dog	0	1	120	26	39	0	1	fox|jumps|over	0	0	94	0
+the quick brown fox jumps over the lazy dog	0	1	120	26	39	0	2	the|lazy|dog	0	0	93	0
+the quick brown fox jumps over the lazy dog	0	2	120	26	39	0	0	the|quick|brown	0	0	101	0
+the quick brown fox jumps over the lazy dog	0	2	120	26	39	0	1	fox|jumps|over	0	0	94	0
+the quick brown fox jumps over the lazy dog	0	2	120	26	39	0	2	the|lazy|dog	0	0	93	0
+the quick brown fox jumps over the lazy dog	1	0	120	26	39	0	0	the|quick|brown	0	19	101	0
+the quick brown fox jumps over the lazy dog	1	0	120	26	39	0	1	fox|jumps|over	0	26	94	0
+the quick brown fox jumps over the lazy dog	1	0	120	26	39	0	2	the|lazy|dog	0	27	93	0
+the quick brown fox jumps over the lazy dog	1	1	120	26	39	0	0	the|quick|brown	0	19	101	0
+the quick brown fox jumps over the lazy dog	1	1	120	26	39	0	1	fox|jumps|over	0	26	94	0
+the quick brown fox jumps over the lazy dog	1	1	120	26	39	0	2	the|lazy|dog	0	27	93	0
+the quick brown fox jumps over the lazy dog	1	2	120	26	39	0	0	the|quick|brown	0	19	101	0
+the quick brown fox jumps over the lazy dog	1	2	120	26	39	0	1	fox|jumps|over	0	26	94	0
+the quick brown fox jumps over the lazy dog	1	2	120	26	39	0	2	the|lazy|dog	0	27	93	0
+the quick brown fox jumps over the lazy dog	2	0	120	26	39	0	0	the|quick|brown	0	9	101	0
+the quick brown fox jumps over the lazy dog	2	0	120	26	39	0	1	fox|jumps|over	0	13	94	0
+the quick brown fox jumps over the lazy dog	2	0	120	26	39	0	2	the|lazy|dog	0	13	93	0
+the quick brown fox jumps over the lazy dog	2	1	120	26	39	0	0	the|quick|brown	0	9	101	0
+the quick brown fox jumps over the lazy dog	2	1	120	26	39	0	1	fox|jumps|over	0	13	94	0
+the quick brown fox jumps over the lazy dog	2	1	120	26	39	0	2	the|lazy|dog	0	13	93	0
+the quick brown fox jumps over the lazy dog	2	2	120	26	39	0	0	the|quick|brown	0	9	101	0
+the quick brown fox jumps over the lazy dog	2	2	120	26	39	0	1	fox|jumps|over	0	13	94	0
+the quick brown fox jumps over the lazy dog	2	2	120	26	39	0	2	the|lazy|dog	0	13	93	0
+the quick brown fox jumps over the lazy dog	3	0	120	26	39	0	0	the|quick|brown	9	0	101	0
+the quick brown fox jumps over the lazy dog	3	0	120	26	39	0	1	fox|jumps|over	13	0	94	0
+the quick brown fox jumps over the lazy dog	3	0	120	26	39	0	2	the|lazy|dog	13	0	93	0
+the quick brown fox jumps over the lazy dog	3	1	120	26	39	0	0	the|quick|brown	9	0	101	0
+the quick brown fox jumps over the lazy dog	3	1	120	26	39	0	1	fox|jumps|over	13	0	94	0
+the quick brown fox jumps over the lazy dog	3	1	120	26	39	0	2	the|lazy|dog	13	0	93	0
+the quick brown fox jumps over the lazy dog	3	2	120	26	39	0	0	the|quick|brown	9	0	101	0
+the quick brown fox jumps over the lazy dog	3	2	120	26	39	0	1	fox|jumps|over	13	0	94	0
+the quick brown fox jumps over the lazy dog	3	2	120	26	39	0	2	the|lazy|dog	13	0	93	0
+x	0	0	400	12	13	0	0	x	0	0	3	0
+x	0	1	400	12	13	0	0	x	0	0	3	0
+x	0	2	400	12	13	0	0	x	0	0	3	0
+x	1	0	400	12	13	0	0	x	0	397	3	0
+x	1	1	400	12	13	0	0	x	0	397	3	0
+x	1	2	400	12	13	0	0	x	0	397	3	0
+x	2	0	400	12	13	0	0	x	0	198	3	0
+x	2	1	400	12	13	0	0	x	0	198	3	0
+x	2	2	400	12	13	0	0	x	0	198	3	0
+x	3	0	400	12	13	0	0	x	0	0	3	0
+x	3	1	400	12	13	0	0	x	0	0	3	0
+x	3	2	400	12	13	0	0	x	0	0	3	0
+	0	0	400	100	0	0	-1		0	0	0	0
+	0	1	400	100	0	100	-1		0	0	0	0
+	0	2	400	100	0	50	-1		0	0	0	0
+	1	0	400	100	0	0	-1		0	0	0	0
+	1	1	400	100	0	100	-1		0	0	0	0
+	1	2	400	100	0	50	-1		0	0	0	0
+	2	0	400	100	0	0	-1		0	0	0	0
+	2	1	400	100	0	100	-1		0	0	0	0
+	2	2	400	100	0	50	-1		0	0	0	0
+	3	0	400	100	0	0	-1		0	0	0	0
+	3	1	400	100	0	100	-1		0	0	0	0
+	3	2	400	100	0	50	-1		0	0	0	0

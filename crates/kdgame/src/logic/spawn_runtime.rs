@@ -109,6 +109,8 @@ use super::hex;
 use super::people::PeopleTables;
 use super::rng::Lehmer;
 use super::spawn::{ItemCell, Section, SpawnEntry, SpawnTable};
+use super::trade::{self, DeadTraders, StockEntry};
+use std::collections::BTreeMap;
 
 /// One [`ITEM_SLOTS`] entry: a slot name paired with the accessor that reads it off a
 /// [`SpawnEntry`]. Factored out purely to keep [`ITEM_SLOTS`]'s own type simple.
@@ -206,6 +208,16 @@ impl std::fmt::Display for SpawnProblem {
 pub struct Population {
     pub placed: Vec<PlacedCharacter>,
     pub problems: Vec<SpawnProblem>,
+    /// M8 block 7: what each seated TRADER has for sale — [`crate::logic::trade::assortment`]'s
+    /// roll over that trader's own column of `traders.txt`, made as the body is seated
+    /// (`TraderXlsSpawner`, `sub_54D270`, calls `TraderThingFactory` from exactly there).
+    ///
+    /// Keyed by the body's index in [`Self::placed`]. It lives beside the bodies rather than on
+    /// [`PlacedCharacter`] because a `people.txt` or `tech.txt` body can never have one and a
+    /// field that is empty on 99 % of bodies invites a caller to forget which 1 % it is not.
+    /// A trader whose column `traders.txt` does not carry gets no entry at all — see
+    /// [`populate_into_with_difficulty`].
+    pub trader_stock: BTreeMap<usize, Vec<StockEntry>>,
 }
 
 /// Whether an entry's [`SpawnEntry::phase`] list accepts the current campaign `phase`
@@ -616,9 +628,19 @@ pub fn populate_into_with_difficulty(
     let regions = grid.regions();
     let mut placed = Vec::new();
     let mut problems = Vec::new();
+    let mut trader_stock = BTreeMap::new();
+    // `GameLogicDetail::DoNotSpawnKilledEntityRule` (`sub_50E6C0`) with the trader mask 1024: a
+    // trader killed earlier in this GAME does not come back when the map is re-entered. The set is
+    // EMPTY here for exactly the reason `killed` is 0 below -- the port has no level-state
+    // persistence, so there is nowhere for a name to survive a map change yet
+    // (`crate::logic::trade::DeadTraders`'s own doc). Wiring the source is a change of ARGUMENT.
+    let dead_traders = DeadTraders::new();
 
     for entry in &table.entries {
         if !phase_matches(&entry.phase, phase) {
+            continue;
+        }
+        if dead_traders.blocks(entry) {
             continue;
         }
         if !person_is_known(people, entry.section, &entry.people) {
@@ -662,6 +684,21 @@ pub fn populate_into_with_difficulty(
             }
             let facing_degrees = resolve_direction(&entry.direction, rng);
             let items = resolve_items(entry, rng);
+            // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
+            // seated: ten sections of the trader's own `traders.txt` column, each row rolled for
+            // presence and quantity off THIS stream. A `traders` row whose column the table does
+            // not carry throws `CasusImprovisus` in the original; this port records no stock and
+            // seats the body anyway, the same "keep going" discipline the rest of this loop uses.
+            let stock = match entry.section {
+                Section::Traders => people
+                    .traders
+                    .get(&entry.people)
+                    .map(|trader| trade::assortment(trader, rng)),
+                Section::People | Section::Vehicles => None,
+            };
+            if let Some(stock) = stock {
+                trader_stock.insert(placed.len(), stock);
+            }
             placed.push(PlacedCharacter {
                 person: entry.people.clone(),
                 section: entry.section,
@@ -685,7 +722,11 @@ pub fn populate_into_with_difficulty(
         }
     }
 
-    Population { placed, problems }
+    Population {
+        placed,
+        problems,
+        trader_stock,
+    }
 }
 
 #[cfg(test)]
@@ -801,6 +842,9 @@ mod tests {
             // Placement never reads the animation join -- `person_is_known` only checks
             // `people`/`tech` -- so these unit tests need no `vehicle.txt` rows.
             vehicles: BTreeMap::new(),
+            // A trader column only matters to the assortment roll; the tests that need one build
+            // their own (`a_seated_trader_gets_its_column_rolled_into_stock`).
+            traders: crate::logic::trade::TraderTable::default(),
         }
     }
 
@@ -1725,5 +1769,90 @@ mod tests {
         let mut rng = Lehmer::new(1);
         let population = populate(&table, &grid, &people_tables(), -1, &mut rng);
         assert_eq!(population.placed[0].position, grid.hexes[0].center);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // M8 block 7 -- the two trade facts that are wired into placement
+    // -----------------------------------------------------------------------------------------
+
+    /// A `PeopleTables` whose trader table carries one column with one certain-to-stock row.
+    fn people_tables_with_a_trader() -> PeopleTables {
+        let traders = crate::logic::trade::TraderTable::parse(
+            "traders.txt",
+            &crate::logic::table::encode_cp1251(concat!(
+                "sys_name\tdoshi\r\n",
+                "weapons\t\r\n",
+                "amc4\t2;0.6;1;2-3\r\n",
+            )),
+            &crate::logic::locale2::Locale2::default(),
+        )
+        .expect("trader table");
+        PeopleTables {
+            traders,
+            ..people_tables()
+        }
+    }
+
+    fn trader_entry() -> SpawnEntry {
+        entry(|entry| {
+            entry.section = Section::Traders;
+            entry.people = "doshi".to_owned();
+            entry.team = String::new();
+        })
+    }
+
+    /// `TraderXlsSpawner` (`sub_54D270`) rolls `TraderThingFactory` as the body is seated, so a
+    /// seated trader arrives WITH its stock and everyone else arrives without one.
+    #[test]
+    fn a_seated_trader_gets_its_column_rolled_into_stock() {
+        let grid = grid_with_zone_of(2);
+        let table = table_of(vec![entry(|_| {}), trader_entry()]);
+        let mut rng = Lehmer::new(1);
+        let population = populate(&table, &grid, &people_tables_with_a_trader(), -1, &mut rng);
+        assert_eq!(population.placed.len(), 2);
+        assert_eq!(population.placed[1].section, Section::Traders);
+        // Body 0 is a `people.txt` body: no stock entry at all, not an empty one.
+        assert!(!population.trader_stock.contains_key(&0));
+        let stock = population.trader_stock.get(&1).expect("the trader's stock");
+        assert_eq!(stock.len(), 1);
+        assert_eq!(stock[0].sys_name, "amc4");
+        // "2-3" can only ever be 2 -- the draw is [0, max-min-1].
+        assert_eq!(stock[0].count, 2);
+    }
+
+    /// A trader whose column `traders.txt` does not carry throws `CasusImprovisus` in the original
+    /// (`sub_54A260`); this port seats the body with no stock rather than dropping the level.
+    #[test]
+    fn an_unknown_trader_column_seats_the_body_without_stock() {
+        let grid = grid_with_zone_of(1);
+        let table = table_of(vec![entry(|entry| {
+            entry.section = Section::Traders;
+            entry.people = "nobody".to_owned();
+        })]);
+        let mut rng = Lehmer::new(1);
+        let population = populate(&table, &grid, &people_tables_with_a_trader(), -1, &mut rng);
+        assert_eq!(population.placed.len(), 1);
+        assert!(population.trader_stock.is_empty());
+    }
+
+    /// `DoNotSpawnKilledEntityRule` (`sub_50E6C0`): the veto is real and it is confined to the
+    /// `traders` section by the kind test. The call site passes an EMPTY list for now -- same
+    /// reason `difficulty_respawner_adjust` is passed `killed = 0` -- so this exercises the
+    /// predicate directly, which is exactly what the empty argument leaves untested.
+    #[test]
+    fn the_dead_list_vetoes_a_trader_record_and_nothing_else() {
+        let mut dead = DeadTraders::new();
+        dead.record_death("doshi");
+        assert!(dead.blocks(&trader_entry()));
+        // The same name in the `people` section is a different rule's business (mask 256).
+        assert!(!dead.blocks(&entry(|entry| {
+            entry.section = Section::People;
+            entry.people = "doshi".to_owned();
+        })));
+        // ...and an unknown trader is not blocked.
+        assert!(!dead.blocks(&entry(|entry| {
+            entry.section = Section::Traders;
+            entry.people = "toru".to_owned();
+        })));
     }
 }

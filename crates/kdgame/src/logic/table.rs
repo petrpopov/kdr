@@ -5,10 +5,25 @@
 //! rules below are not guesses: each one was measured across all 18 shipped `Scripts/Logic/*.txt`
 //! files before being written down.
 //!
-//! * **Records end at CRLF, not at a bare LF.** `helper.txt` holds 10 fields whose text contains
-//!   bare `\n` line breaks inside quotes; splitting on `\n` shreds them into 58 phantom records.
-//!   A bare LF outside quotes never occurs in the corpus, but is accepted as a record end anyway
-//!   so a hand-edited (unix-saved) table still reads.
+//! * **Records end at CRLF and ONLY at CRLF. A bare LF is a DATA character**, inside quotes and
+//!   outside them alike. This is the engine's own grammar, not a tolerance: `sub_405820` (the
+//!   unquoted-cell reader) accumulates bytes until it sees `9` (`\t`) or `13` (`\r`) and nothing
+//!   else, and `sub_4059F0` then demands a `10` right after that `13` (`"wrong format of txt: no
+//!   \n after \r"`) or throws `mll::utils::wrong_format`. Byte `10` is never tested for.
+//!
+//!   Until 2026-08-10 this reader ALSO ended a record at a bare LF, which was measured only over
+//!   `Scripts/Logic/` — where no bare LF exists outside quotes at all, so nothing showed. Over
+//!   `Scripts/pol/` it shredded real records: `locale.txt` came out as **1031** records instead of
+//!   **966** and `locale2.txt` as **1225** instead of **1220**. The damage is concentrated: only
+//!   **5** records of `locale.txt` and **1** of `locale2.txt` carry a bare LF OUTSIDE quotes (65
+//!   and 5 of them respectively), and they became 70 phantom records between them —
+//!   `bartolomiu_talk` alone split into five, the first of which said `"Э-э-э, "` and had lost its
+//!   `.wav`. Quoted multi-line cells (296 bare LFs in `locale2.txt`, 400 in `locale.txt`) were
+//!   already handled correctly, which is why the totals are 1031/1225 and not 1366/1516.
+//!
+//!   One deliberate divergence remains: a lone `\r` with no `\n` after it is accepted here as a
+//!   record end, where the original throws. No shipped file under `Scripts/` contains a lone `\r`
+//!   (measured across both overlays), so this only affects hand-edited data.
 //! * **A field is quoted only when the quote is its FIRST character**, and `""` inside a quoted
 //!   field is one literal quote — plain CSV escaping. 415 fields across the corpus carry quotes
 //!   (`weapons.txt` barrel/shell offsets `"0.127;0.017;0.066"`, weapon names like
@@ -17,8 +32,15 @@
 //! * **A record whose fields are ALL blank is a section separator, not a row.** `people.txt` has
 //!   4 and `tech.txt` 2 — rows of nothing but tabs, used to group the table visually.
 //! * **A record may be SHORTER than the header** (trailing columns simply absent — `item_sets.txt`,
-//!   `str_res.txt`, `helper.txt`); missing fields read as empty. No record in the corpus is LONGER
-//!   than its header, so that case is a hard error rather than a silent truncation.
+//!   `str_res.txt`, `helper.txt`); missing fields read as empty. No record under `Scripts/Logic/`
+//!   is LONGER than its header, so that case is a hard error rather than a silent truncation.
+//!
+//!   ⚠️ That measurement covers `Scripts/Logic/` only, and **one shipped file outside it breaks the
+//!   rule**: `Scripts/interface/MapEpisode2.txt` names 14 columns and writes up to 27 fields, so
+//!   [`Table::parse`] rejects it (found 2026-08-10, pinned in `tests/logic_localization.rs`). The
+//!   original does not care — `sub_5CC950` resolves a column by NAME and the reader indexes the
+//!   record, so trailing fields are simply never looked at. Nothing in the port reads that file
+//!   yet; the block that starts reading `Scripts/interface/` has to decide whether to relax this.
 //!
 //! `traders.txt` is transposed — property names run down the first column and each trader is a
 //! column — so it gets [`Table::parse_transposed`]. Its property names are NOT unique
@@ -270,8 +292,17 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Split CP1251 bytes into records of raw fields, applying the quoting rules in the module docs.
-fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, TableError> {
+/// Split CP1251 bytes into records of raw fields — the engine's whole TSV grammar.
+///
+/// ≙ `sub_406E40` (0x406E40, the record loop) over `sub_4059F0` (0x4059F0, one cell), which
+/// dispatches to `sub_4055D0` (0x4055D0, quoted) or `sub_405820` (0x405820, unquoted). Public
+/// because two shipped files have NO header record and so cannot go through [`Table::parse`]:
+/// `Scripts/interface/Tips.txt` (one tip per record) and `Scripts/credits.txt` (the whole credit
+/// roll as a single quoted cell).
+///
+/// # Errors
+/// [`TableErrorKind::UnterminatedQuote`] when a quoted cell never closes.
+pub fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, TableError> {
     let text = decode_cp1251(bytes);
     let mut records: Vec<Vec<String>> = Vec::new();
     let mut fields: Vec<String> = Vec::new();
@@ -300,8 +331,8 @@ fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, TableErro
                 fields.push(std::mem::take(&mut field));
                 at_field_start = true;
             }
-            '\r' | '\n' => {
-                if character == '\r' && characters.peek() == Some(&'\n') {
+            '\r' => {
+                if characters.peek() == Some(&'\n') {
                     characters.next();
                 }
                 fields.push(std::mem::take(&mut field));
@@ -330,25 +361,34 @@ fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, TableErro
     Ok(records)
 }
 
+/// Inverse of the decoder, for tests that want to feed Cyrillic through the real byte path.
+///
+/// Shared by every `Scripts/` reader's own tests: a table fixture typed as Rust source is UTF-8,
+/// and the readers take CP1251 bytes, so a test that skipped this would be testing a path the game
+/// never walks.
+#[cfg(test)]
+pub(crate) fn encode_cp1251(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|character| match character {
+            '\u{0}'..='\u{7F}' => character as u8,
+            'А'..='я' => (character as u32 - 0x0410 + 0xC0) as u8,
+            'Ё' => 0xA8,
+            'ё' => 0xB8,
+            '«' => 0xAB,
+            '»' => 0xBB,
+            '—' => 0x97,
+            '…' => 0x85,
+            other => panic!("no CP1251 byte for {other:?}"),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn table(text: &str) -> Table {
         Table::parse("test.txt", &encode_cp1251(text)).expect("parse")
-    }
-
-    /// Inverse of the decoder, for tests that want to feed Cyrillic through the real byte path.
-    fn encode_cp1251(text: &str) -> Vec<u8> {
-        text.chars()
-            .map(|character| match character {
-                '\u{0}'..='\u{7F}' => character as u8,
-                'А'..='я' => (character as u32 - 0x0410 + 0xC0) as u8,
-                'Ё' => 0xA8,
-                'ё' => 0xB8,
-                other => panic!("no CP1251 byte for {other:?}"),
-            })
-            .collect()
     }
 
     #[test]
@@ -371,6 +411,18 @@ mod tests {
             table.row(0).expect("row").get("message"),
             Some("first\nsecond")
         );
+    }
+
+    #[test]
+    fn a_bare_lf_outside_quotes_is_data_and_does_not_end_the_record() {
+        // `sub_405820` accumulates until 9 or 13; byte 10 is never tested for. This is the shape
+        // of `locale.txt`'s `bartolomiu_talk`, which used to shred into five phantom records and
+        // lose its `.wav`.
+        let table = table("sys_id\ttext\tsound\r\ntalk\tЭ-э-э, \nвот\tq/rm_04.wav\r\n");
+        assert_eq!(table.len(), 1);
+        let row = table.row(0).expect("row");
+        assert_eq!(row.get("text"), Some("Э-э-э, \nвот"));
+        assert_eq!(row.get("sound"), Some("q/rm_04.wav"));
     }
 
     #[test]

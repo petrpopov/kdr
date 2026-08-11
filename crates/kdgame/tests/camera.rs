@@ -1,5 +1,6 @@
 use glam::{Vec3, Vec4};
 use kdgame::level::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
+use kdgame::logic::camera_focus;
 use vis::algebra::Matrix3;
 use vis_mesh::geometry::Obb3;
 
@@ -14,6 +15,13 @@ fn assert_vec3_close(actual: Vec3, expected: Vec3) {
 
 fn bounds() -> Obb3 {
     Obb3::aabb([10.0, -5.0, 2.0], [3.0, 4.0, 5.0])
+}
+
+/// The direction `GameScene::focus_direction_for` would hand `Camera::focus_on` on a level with
+/// nothing to block the view -- `sub_4939E0`'s search with every candidate unobstructed. Spelled out
+/// here rather than hidden in `Camera`, because the search deliberately does not live in the camera.
+fn focus_direction(camera: &Camera, target: Vec3) -> Vec3 {
+    camera_focus::choose_focus_direction(camera.position(), target, |_| None)
 }
 
 #[test]
@@ -71,20 +79,58 @@ fn explicit_pose_camera_keeps_a_test_view_independent_of_startup_framing() {
     assert_eq!(camera.pose(), pose);
 }
 
+/// The vertical field is the original's 60° (`[esi+0x38] = 0x3F860A92 = pi/3`) on any frame at
+/// least as wide as 4:3, and widening the frame only ever shows MORE at the sides.
 #[test]
 fn projection_has_a_stable_60_degree_vertical_fov_and_zero_to_one_depth() {
     let camera = Camera::from_bounds(&bounds());
+    let four_three = camera.projection_matrix(Camera::ORIGINAL_ASPECT_RATIO);
     let wide = camera.projection_matrix(16.0 / 9.0);
-    let tall = camera.projection_matrix(9.0 / 16.0);
     let vertical_fov = 2.0 * (1.0 / wide.y_axis.y).atan();
     let near_clip = wide * Vec4::new(0.0, 0.0, -camera.near_plane(), 1.0);
     let far_clip = wide * Vec4::new(0.0, 0.0, -camera.far_plane(), 1.0);
 
     assert!((vertical_fov - 60.0_f32.to_radians()).abs() < EPSILON);
-    assert!((wide.y_axis.y - tall.y_axis.y).abs() < EPSILON);
-    assert_ne!(wide.x_axis.x, tall.x_axis.x);
+    assert!((wide.y_axis.y - four_three.y_axis.y).abs() < EPSILON);
+    assert!(
+        wide.x_axis.x < four_three.x_axis.x,
+        "a wider frame must show more at the sides, not squash what a 4:3 one showed"
+    );
     assert!((near_clip.z / near_clip.w).abs() < EPSILON);
     assert!((far_clip.z / far_clip.w - 1.0).abs() < EPSILON);
+}
+
+/// ⭐ The 4:3 floor. The original hardwires its horizontal scale to `cot(fov/2) * 0.75`
+/// (`0x4B107D mov dword ptr [esi + 0x3c], 0x3f400000`), i.e. it always shows a 4:3 field. This port
+/// derives the field from the frame so widescreen works at all -- but on a frame NARROWER than 4:3
+/// that derivation would start cropping the sides the original showed, so below 4:3 the horizontal
+/// field is held and the vertical one opens instead.
+#[test]
+fn a_frame_narrower_than_four_three_keeps_the_originals_horizontal_field() {
+    let camera = Camera::from_bounds(&bounds());
+    let four_three = camera.projection_matrix(Camera::ORIGINAL_ASPECT_RATIO);
+
+    for aspect in [1.0_f32, 3.0 / 4.0, 9.0 / 16.0] {
+        let narrow = camera.projection_matrix(aspect);
+        assert!(
+            (narrow.x_axis.x - four_three.x_axis.x).abs() < EPSILON,
+            "aspect {aspect} changed the horizontal field: {} vs {}",
+            narrow.x_axis.x,
+            four_three.x_axis.x
+        );
+        assert!(
+            narrow.y_axis.y < four_three.y_axis.y,
+            "aspect {aspect} should have opened the vertical field, not kept it"
+        );
+    }
+
+    // And the horizontal field it holds is the original's own: 2*atan(tan(30°) * 4/3) = 75.2°.
+    let horizontal_fov = 2.0 * (1.0 / four_three.x_axis.x).atan();
+    assert!(
+        (horizontal_fov.to_degrees() - 75.178_24).abs() < 1e-3,
+        "held {}° instead of the original's 75.18°",
+        horizontal_fov.to_degrees()
+    );
 }
 
 #[test]
@@ -136,6 +182,181 @@ fn wheel_adjusts_speed_logarithmically_and_obeys_explicit_limits() {
     assert_eq!(camera.speed(), Camera::MAX_SPEED);
     camera.adjust_speed_from_wheel(-20_000.0);
     assert_eq!(camera.speed(), Camera::MIN_SPEED);
+}
+
+/// ⭐ M8 (camera block): `sub_4C63D0`'s corridor, read out of the PE — `[0x684A08] = 7.0` and
+/// `[0x68A790] = 40.0`. Zooming past either end must SATURATE, never overshoot, and the eye must
+/// never travel farther than the corridor is wide.
+#[test]
+fn zoom_saturates_at_the_originals_seven_and_forty() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let start = camera.position();
+    let start_distance = camera.orbit_distance();
+
+    camera.zoom(1_000.0);
+    assert_eq!(camera.orbit_distance(), Camera::MIN_ORBIT_DISTANCE);
+    camera.zoom(1_000.0);
+    assert_eq!(camera.orbit_distance(), Camera::MIN_ORBIT_DISTANCE);
+    let closest = camera.position();
+    assert!(
+        (closest.distance(start) - (start_distance - Camera::MIN_ORBIT_DISTANCE)).abs() < 1e-3,
+        "the eye travelled {} closing a {start_distance}-unit gap to 7",
+        closest.distance(start)
+    );
+
+    camera.zoom(-1_000.0);
+    assert_eq!(camera.orbit_distance(), Camera::MAX_ORBIT_DISTANCE);
+    // Saturation is a clamp on the DISTANCE, so the eye's total travel is exactly the corridor's
+    // width -- a second `zoom` past the end must add nothing at all.
+    assert!(
+        (camera.position().distance(closest)
+            - (Camera::MAX_ORBIT_DISTANCE - Camera::MIN_ORBIT_DISTANCE))
+            .abs()
+            < 1e-3,
+        "the eye travelled {} for a 33-unit corridor",
+        camera.position().distance(closest)
+    );
+    assert_eq!(Camera::MIN_ORBIT_DISTANCE, 7.0);
+    assert_eq!(Camera::MAX_ORBIT_DISTANCE, 40.0);
+}
+
+/// The zoom moves the eye ALONG the view ray and changes nothing else: `sub_4C63D0` recomputes
+/// `eye = pivot − dir*dist` with `dir` untouched, so the pivot and the heading must both survive.
+#[test]
+fn zoom_moves_the_eye_along_the_view_ray_and_keeps_the_pivot() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let pose = camera.pose();
+    let pivot = camera.pivot();
+    let forward = camera.forward();
+    let before = camera.orbit_distance();
+
+    camera.zoom(5.0);
+
+    assert_eq!(camera.pose().yaw_radians, pose.yaw_radians);
+    assert_eq!(camera.pose().pitch_radians, pose.pitch_radians);
+    assert!(
+        camera.pivot().distance(pivot) < 1e-3,
+        "pivot must not drift"
+    );
+    assert_vec3_close(camera.position(), pose.position + forward * 5.0);
+    assert!((camera.orbit_distance() - (before - 5.0)).abs() < EPSILON);
+}
+
+/// The wheel is the zoom (`sub_402CF0`'s `dword_70DA50` path), and a positive notch zooms IN.
+#[test]
+fn wheel_notches_zoom_in_by_the_documented_step() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let before = camera.orbit_distance();
+
+    camera.zoom_from_wheel(1.0);
+
+    assert!((before - camera.orbit_distance() - Camera::ZOOM_PER_WHEEL_NOTCH).abs() < EPSILON);
+}
+
+/// ⭐ The 2026-08-11 live-run defect itself: focusing must leave the soldier ELEVEN units away
+/// (`sub_494300`'s `point − dir*11.0`) and centred in the view -- not 2.2 units away with `yaw`
+/// reset, which is what the old `Camera::from_bounds`-around-one-point did.
+#[test]
+fn focus_puts_the_target_eleven_units_ahead_and_dead_centre() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.look(1.1, 0.0);
+    let target = Vec3::new(-17.0, 42.0, 3.5);
+    let direction = focus_direction(&camera, target);
+
+    camera.focus_on_now(target, direction);
+
+    assert!((camera.position().distance(target) - 11.0).abs() < 1e-4);
+    assert!(
+        camera
+            .forward()
+            .dot((target - camera.position()).normalize())
+            > 0.9999,
+        "the target must sit dead centre"
+    );
+    assert!((camera.orbit_distance() - Camera::FOCUS_DISTANCE).abs() < EPSILON);
+    assert!(
+        (Camera::MIN_ORBIT_DISTANCE..=Camera::MAX_ORBIT_DISTANCE)
+            .contains(&camera.position().distance(target)),
+        "the focus distance must sit inside the zoom corridor"
+    );
+}
+
+/// ⭐ Live-run defect A3 «это какой-то тупой зум, он угол не изменил»: a focus lands at EXACTLY 45°
+/// of downward tilt, whatever the camera was doing beforehand. `sub_4939E0` builds its candidate ray
+/// from the single PE constant at `0x689A30` = `(double)(float)(pi/4)`, so the tilt is not a
+/// carried-over value and not a clamp -- it is that number.
+#[test]
+fn every_focus_lands_at_exactly_forty_five_degrees_down() {
+    let mut camera = Camera::from_bounds(&bounds());
+
+    for look_pitch in [1.0_f32, -3.0, 0.0, 0.4] {
+        camera.look(0.0, look_pitch);
+        let direction = focus_direction(&camera, Vec3::ZERO);
+        camera.focus_on_now(Vec3::ZERO, direction);
+        assert!(
+            (-camera.pitch_radians().to_degrees() - 45.0).abs() < 1e-3,
+            "after look({look_pitch}) the focus tilted {}°, not 45°",
+            -camera.pitch_radians().to_degrees()
+        );
+        assert!((camera.pitch_radians() - Camera::FOCUS_PITCH_RADIANS).abs() < EPSILON);
+    }
+}
+
+/// And 45° is inside `sub_4C5E40`'s orbit corridor, so the focus never fights the clamp: 35°
+/// (`[0x6F3B34] = 0.6108652`) to 89.9° (`[0x6F3B38] = 1.5690510`) of downward tilt.
+#[test]
+fn the_focus_tilt_sits_inside_the_orbit_corridor() {
+    let mut camera = Camera::from_bounds(&bounds());
+    // Measured off a focused camera rather than compared between two constants, so this stays a
+    // real assertion about behaviour instead of a compile-time tautology.
+    camera.look(0.0, 1.2);
+    let direction = focus_direction(&camera, Vec3::ZERO);
+    camera.focus_on_now(Vec3::ZERO, direction);
+    assert!(
+        (Camera::MIN_ORBIT_PITCH_RADIANS..=Camera::MAX_ORBIT_PITCH_RADIANS)
+            .contains(&camera.pitch_radians()),
+        "a focus tilted to {} rad, outside the orbit corridor",
+        camera.pitch_radians()
+    );
+
+    camera.look(0.0, 1.0); // well above the horizon
+    camera.clamp_pitch_to_orbit_corridor();
+    assert!((-camera.pitch_radians().to_degrees() - 35.0).abs() < 1e-3);
+
+    camera.look(0.0, -3.0); // straight down and beyond
+    camera.clamp_pitch_to_orbit_corridor();
+    assert!((-camera.pitch_radians().to_degrees() - 89.9).abs() < 0.05);
+
+    // ...and the free-look debug mode is NOT clamped: it is a mode the original has no equivalent
+    // of, so the original's limits do not apply to it.
+    camera.look(0.0, 1.5);
+    assert!(camera.pitch_radians() > Camera::MAX_ORBIT_PITCH_RADIANS);
+}
+
+#[test]
+fn zoom_and_focus_reject_nonfinite_input_without_moving() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let before = camera.pose();
+
+    camera.zoom(f32::NAN);
+    camera.zoom_from_wheel(f32::INFINITY);
+    camera.focus_on_now(Vec3::new(f32::NAN, 0.0, 0.0), Vec3::Y);
+    camera.focus_on_now(Vec3::ZERO, Vec3::new(f32::NAN, 0.0, 0.0));
+    camera.focus_on_now(Vec3::ZERO, Vec3::ZERO);
+
+    assert_eq!(camera.pose(), before);
+    assert!(camera.orbit_distance().is_finite());
+}
+
+#[test]
+fn reset_restores_the_zoom_along_with_the_pose() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let distance = camera.orbit_distance();
+
+    camera.zoom(9.0);
+    camera.reset();
+
+    assert_eq!(camera.orbit_distance(), distance);
 }
 
 #[test]
@@ -206,4 +427,357 @@ fn nonfinite_inputs_and_tiny_aspect_fall_back_to_finite_camera_state() {
     assert!(tiny_aspect.is_finite());
     assert_eq!(tiny_aspect, minimum_aspect);
     assert_eq!(camera.position(), start);
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ M8 camera block, second pass: the flight (A2), the level clamp (A4) and the orbit pivot (A5).
+// ---------------------------------------------------------------------------------------------
+
+/// A2 «слишком быстро -- в ориге это плавно». A focus with a duration must NOT arrive on the frame
+/// it was ordered: it flies.
+///
+/// ⭐ And it flies for `0.2 + 0.1` seconds, not `0.2`. The `seconds` argument is the destination
+/// KEYFRAME's time on the original's track, whose clock starts at `-0.1`
+/// (`0x4C6A29 mov dword ptr [edi+0x104], 0xbdcccccd`) with the departure pose keyed there too -- so
+/// the trip is a third longer than its nominal duration. This is the 2026-08-12 live-run complaint
+/// «скорость зума (Space) всё ещё слишком высока», and the port was flying 50% too fast.
+#[test]
+fn a_focus_with_a_duration_flies_instead_of_teleporting() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let start = camera.position();
+    let target = Vec3::new(-17.0, 42.0, 3.5);
+    let direction = focus_direction(&camera, target);
+
+    camera.focus_on(target, direction, Camera::LOOK_AT_SECONDS);
+    assert!(camera.is_flying());
+    assert_eq!(
+        camera.position(),
+        start,
+        "the focus must not have arrived yet"
+    );
+
+    let trip = Camera::LOOK_AT_SECONDS + Camera::FLIGHT_START_KEY_SECONDS;
+    assert!(
+        (trip - 0.3).abs() < 1e-6,
+        "a LookAt trip is 0.3 s, not {trip}"
+    );
+
+    camera.advance_flight(trip * 0.5);
+    let midway = camera.position();
+    assert!(camera.is_flying(), "half a flight is still a flight");
+    assert!(
+        midway.distance(start) > 0.01 && midway.distance(target) > 11.0,
+        "half way through, the camera should be between {start} and its destination, not at {midway}"
+    );
+
+    // Still flying at the NOMINAL duration -- the exact thing that was wrong before.
+    assert!(
+        camera.advance_flight(Camera::LOOK_AT_SECONDS - trip * 0.5),
+        "the flight ended at 0.2 s; it must run to 0.3"
+    );
+
+    assert!(!camera.advance_flight(Camera::FLIGHT_START_KEY_SECONDS + 1e-4));
+    assert!(!camera.is_flying());
+    assert!((camera.position().distance(target) - Camera::FOCUS_DISTANCE).abs() < 1e-3);
+    assert!((-camera.pitch_radians().to_degrees() - 45.0).abs() < 1e-3);
+}
+
+/// The three durations are the original's, read at their call sites and kept together.
+#[test]
+fn the_three_flight_durations_are_the_originals() {
+    assert_eq!(Camera::LOOK_AT_SECONDS, 0.2);
+    assert_eq!(Camera::FOLLOW_SECONDS, 0.5);
+    assert_eq!(Camera::PERSON_CAMERA_EXIT_SECONDS, 1.0);
+}
+
+/// A player who grabs the camera mid-flight keeps it. The original clears the cameraman's queue on
+/// every new `LookAt` (`sub_523EA0`); this port additionally treats manual control as a cancel,
+/// because a camera that snapped back a frame after `WASDQE` would be unusable.
+#[test]
+fn manual_control_cancels_a_flight_in_progress() {
+    let target = Vec3::new(-17.0, 42.0, 3.5);
+
+    for (name, grab) in [
+        (
+            "look",
+            &(|c: &mut Camera| c.look(0.3, 0.0)) as &dyn Fn(&mut Camera),
+        ),
+        ("zoom", &|c: &mut Camera| c.zoom(1.0)),
+        ("wasd", &|c: &mut Camera| {
+            c.update(
+                CameraInput {
+                    forward: true,
+                    ..CameraInput::default()
+                },
+                0.016,
+            )
+        }),
+    ] {
+        let mut camera = Camera::from_bounds(&bounds());
+        let direction = focus_direction(&camera, target);
+        camera.focus_on(target, direction, Camera::LOOK_AT_SECONDS);
+        assert!(camera.is_flying(), "{name}: nothing to cancel");
+
+        grab(&mut camera);
+        assert!(!camera.is_flying(), "{name} did not cancel the flight");
+
+        let held = camera.position();
+        camera.advance_flight(1.0);
+        assert_eq!(
+            camera.position(),
+            held,
+            "{name}: the flight moved the camera after cancelling"
+        );
+    }
+}
+
+/// A flight takes the SHORT way round: two headings a hair either side of zero must not spin the
+/// camera almost all the way around the level on the way between them.
+#[test]
+fn a_flight_turns_the_short_way_round() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.look(0.05, 0.0);
+    let destination = CameraPose {
+        position: camera.position(),
+        yaw_radians: std::f32::consts::TAU - 0.05,
+        pitch_radians: camera.pitch_radians(),
+    };
+
+    camera.fly_to(destination, 1.0);
+    camera.advance_flight(0.5);
+
+    let yaw = camera.pose().yaw_radians;
+    assert!(
+        !(0.01..=std::f32::consts::TAU - 0.01).contains(&yaw),
+        "half way from 0.05 to tau-0.05 the camera should be near zero, not at {yaw}"
+    );
+}
+
+/// A duration of zero (or a negative/NaN one) arrives at once -- what the capture harnesses use.
+#[test]
+fn a_zero_second_flight_arrives_immediately() {
+    let target = Vec3::new(-17.0, 42.0, 3.5);
+    for seconds in [0.0_f32, -1.0, f32::NAN] {
+        let mut camera = Camera::from_bounds(&bounds());
+        let direction = focus_direction(&camera, target);
+        camera.focus_on(target, direction, seconds);
+        assert!(
+            !camera.is_flying(),
+            "seconds={seconds} left a flight running"
+        );
+        assert!((camera.position().distance(target) - Camera::FOCUS_DISTANCE).abs() < 1e-3);
+    }
+}
+
+/// A4 «чёрная пустота»: the original bounds the point FIFTEEN units ahead of the eye, not the eye
+/// (`sub_4C5C40`). A camera inside the box but AIMED out of it must therefore still be pushed.
+#[test]
+fn the_level_clamp_bounds_the_point_ahead_of_the_eye_not_the_eye() {
+    let mut camera = Camera::from_bounds(&bounds());
+    // Face +Y, level, standing just inside the northern edge: the eye is legal, the view is not.
+    camera.fly_to(
+        CameraPose {
+            position: Vec3::new(0.0, 9.0, 5.0),
+            yaw_radians: 0.0,
+            pitch_radians: 0.0,
+        },
+        0.0,
+    );
+
+    assert!(
+        camera.clamp_to_level(-10.0, -10.0, 10.0, 10.0),
+        "an eye aimed off the map was not pushed"
+    );
+    let probe = camera.position() + camera.forward() * Camera::LEVEL_CLAMP_PROBE_DISTANCE;
+    assert!(
+        probe.y <= 10.0 + EPSILON,
+        "the probe stayed off the map at y={}",
+        probe.y
+    );
+    assert!(
+        camera.position().y < 9.0,
+        "the camera should have been pushed back, not forward"
+    );
+    assert_eq!(Camera::LEVEL_CLAMP_PROBE_DISTANCE, 15.0);
+}
+
+#[test]
+fn the_level_clamp_leaves_a_camera_looking_well_inside_the_map_alone() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.fly_to(
+        CameraPose {
+            position: Vec3::new(0.0, 0.0, 5.0),
+            yaw_radians: 0.0,
+            pitch_radians: -1.2,
+        },
+        0.0,
+    );
+    let before = camera.pose();
+
+    assert!(!camera.clamp_to_level(-500.0, -500.0, 500.0, 500.0));
+    assert_eq!(camera.pose(), before);
+    // A malformed box is ignored rather than teleporting the camera into a corner.
+    assert!(!camera.clamp_to_level(10.0, 10.0, -10.0, -10.0));
+    assert!(!camera.clamp_to_level(f32::NAN, 0.0, 1.0, 1.0));
+    assert_eq!(camera.pose(), before);
+}
+
+/// A5 «зумом одним к бойцу не подойти»: re-aiming the orbit moves the PIVOT, not the eye, and the
+/// zoom then walks toward whatever the view is actually on.
+#[test]
+fn re_aiming_the_orbit_moves_the_pivot_without_moving_the_eye() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let eye = camera.position();
+
+    camera.aim_orbit_at(12.5);
+
+    assert_eq!(camera.position(), eye, "re-aiming must not move the camera");
+    assert!((camera.orbit_distance() - 12.5).abs() < EPSILON);
+    assert!(
+        (camera.pivot().distance(eye) - 12.5).abs() < 1e-3,
+        "the pivot should now sit 12.5 ahead, at {}",
+        camera.pivot()
+    );
+
+    // Clamped to the original's own zoom corridor, and non-finite input is ignored.
+    camera.aim_orbit_at(1000.0);
+    assert_eq!(camera.orbit_distance(), Camera::MAX_ORBIT_DISTANCE);
+    camera.aim_orbit_at(0.0);
+    assert_eq!(camera.orbit_distance(), Camera::MIN_ORBIT_DISTANCE);
+    camera.aim_orbit_at(f32::NAN);
+    assert_eq!(camera.orbit_distance(), Camera::MIN_ORBIT_DISTANCE);
+}
+
+/// The two halves of A5 together: aim the orbit at the thing in the middle of the view, then zoom,
+/// and the eye ends up nearer to THAT point -- which is what "walk up to the soldier with the
+/// wheel alone" means.
+#[test]
+fn zooming_after_re_aiming_closes_on_the_pivot() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.aim_orbit_at(30.0);
+    let pivot = camera.pivot();
+    let before = camera.position().distance(pivot);
+
+    camera.zoom_from_wheel(4.0);
+
+    let after = camera.position().distance(pivot);
+    assert!(
+        after < before,
+        "the wheel moved the eye from {before} to {after}, not closer"
+    );
+    assert!((after - (before - 4.0 * Camera::ZOOM_PER_WHEEL_NOTCH)).abs() < 1e-3);
+}
+
+/// ⭐ `sub_4C5A90`: panning slides along the ground however steeply the camera is tilted, because
+/// the original forces the Z of both basis vectors to zero before using them.
+#[test]
+fn panning_never_changes_height_however_steep_the_tilt_is() {
+    for pitch in [-0.2_f32, -0.7, -1.5] {
+        let mut camera = Camera::from_bounds(&bounds());
+        camera.fly_to(
+            CameraPose {
+                position: Vec3::new(0.0, 0.0, 20.0),
+                yaw_radians: 0.9,
+                pitch_radians: pitch,
+            },
+            0.0,
+        );
+        camera.pan(3.0, 5.0, 0.0);
+        assert!(
+            (camera.position().z - 20.0).abs() < 1e-4,
+            "pitch {pitch} panned the camera to z={}",
+            camera.position().z
+        );
+    }
+}
+
+/// `sub_4C5A90`'s third component is not a pan at all -- it is handed to `sub_4C63D0`.
+#[test]
+fn a_pan_routes_its_third_component_to_the_zoom() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.aim_orbit_at(20.0);
+    let eye = camera.position();
+
+    camera.pan(0.0, 0.0, 5.0);
+
+    assert!((camera.orbit_distance() - 15.0).abs() < 1e-4);
+    assert!(
+        camera.position() != eye,
+        "a zoom moves the eye along the view ray"
+    );
+}
+
+/// ⭐ `sub_4C6180`: the orbit turns the camera AROUND the pivot, so what it is looking at stays put.
+#[test]
+fn the_orbit_keeps_its_pivot_and_its_distance() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.aim_orbit_at(15.0);
+    let pivot = camera.pivot();
+
+    camera.orbit_yaw(0.7);
+
+    assert!(
+        camera.pivot().distance(pivot) < 1e-3,
+        "the orbit moved its own pivot from {pivot} to {}",
+        camera.pivot()
+    );
+    assert!((camera.orbit_distance() - 15.0).abs() < 1e-4);
+    assert!(
+        camera.position().distance(pivot) > 14.9,
+        "the eye must still be a full orbit distance away"
+    );
+}
+
+/// `sub_4C5E40` clamps the RESULT, so pushing against an end stops rather than banking a debt that
+/// unwinds on the way back.
+#[test]
+fn the_orbit_tilt_stops_at_the_corridor_rather_than_banking_a_debt() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.orbit_pitch(10.0); // hard against the 89.9 degree end
+    assert!((camera.pitch_radians() - Camera::MIN_ORBIT_PITCH_RADIANS).abs() < 1e-5);
+
+    // One small step back must move immediately -- not spend itself paying off an overshoot.
+    camera.orbit_pitch(-0.1);
+    assert!(
+        (camera.pitch_radians() - (Camera::MIN_ORBIT_PITCH_RADIANS + 0.1)).abs() < 1e-4,
+        "got {}",
+        camera.pitch_radians()
+    );
+
+    camera.orbit_pitch(-10.0);
+    assert!((camera.pitch_radians() - Camera::MAX_ORBIT_PITCH_RADIANS).abs() < 1e-5);
+}
+
+/// `sub_4C6000`/`sub_4C62D0`: with `Shift` the camera turns ON THE SPOT -- the eye does not move.
+#[test]
+fn turning_on_the_spot_leaves_the_eye_where_it_is() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let eye = camera.position();
+
+    camera.yaw_in_place(0.5);
+    camera.pitch_in_place(0.2);
+
+    assert_eq!(camera.position(), eye);
+    assert!((camera.pose().yaw_radians - 0.5).abs() < 1e-5);
+}
+
+/// `game.camera_speed` is its own number (`flt_6F1008` = 1.0), not the `-freelook` fly rate.
+#[test]
+fn camera_speed_defaults_to_the_originals_one_and_is_not_the_fly_speed() {
+    let mut camera = Camera::from_bounds(&bounds());
+    assert_eq!(camera.camera_speed(), 1.0);
+    assert_eq!(camera.speed(), Camera::INITIAL_SPEED);
+
+    camera.adjust_camera_speed_from_wheel(1.0);
+    assert!((camera.camera_speed() - 2.0).abs() < EPSILON);
+    assert_eq!(
+        camera.speed(),
+        Camera::INITIAL_SPEED,
+        "the fly rate is a different control"
+    );
+
+    camera.set_camera_speed(1e9);
+    assert_eq!(camera.camera_speed(), Camera::MAX_CAMERA_SPEED);
+    camera.set_camera_speed(f32::NAN);
+    assert_eq!(camera.camera_speed(), Camera::MAX_CAMERA_SPEED);
 }

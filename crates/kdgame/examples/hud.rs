@@ -1,0 +1,251 @@
+//! M8.4: offscreen capture of the interface overlay over a real level, through the REAL
+//! `GpuScene::render` path — the same call the window driver makes every frame.
+//!
+//! This exists for step 6 of `docs/06-spec-driven-porting.md` ("run it and look"). Unlike
+//! `examples/walk.rs` and `examples/shoot.rs`, which build a `GpuLevel` by hand and bypass
+//! `GameScene`'s trait methods, this one goes through `GameScene::render` itself — because the
+//! HUD is assembled INSIDE that method (`GameScene::interface_overlay` → `GpuLevel::set_ui`), and
+//! a capture that skipped it would prove nothing about the wiring.
+//!
+//! Usage:
+//!   cargo run -p kdgame --example hud -- <level> <out.png> [width height] [message ...]
+//!
+//! Any trailing words are posted to the message pane, so the text tract can be seen too.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use kdgame::level::scene::GameScene;
+use kdgame::shell::Assets;
+use skin_ui::audio::SoundPlayer;
+use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+struct SilentPlayer;
+
+impl SoundPlayer for SilentPlayer {
+    fn play_oneshot(&self, _path: &std::path::Path) {}
+}
+
+fn device() -> (wgpu::Device, wgpu::Queue) {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .expect("device")
+    })
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let level = args.next().expect("level");
+    let out = PathBuf::from(args.next().expect("out.png"));
+    let width: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(1280);
+    let height: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(720);
+    let messages: Vec<String> = args.collect();
+
+    let base = PathBuf::from(
+        std::env::var("KDR_GAME_DIR")
+            .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
+    );
+    let maps = base.join("Data_unpacked/kdr_maps/Maps");
+    let assets = Rc::new(Assets::new(base));
+    let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
+    let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
+    // M8 block 4: the HUD only has anything to SAY about a selected body -- `sub_56BEC0` is the
+    // whole "nothing selected" path and it greys the panel out. Select the first body the ordinary
+    // gate accepts, exactly as a click would (`GameScene::debug_select` is `try_select`).
+    let bodies = scene.population_placements().len();
+    let selected = (0..bodies).find(|index| scene.debug_select(*index));
+    println!("selected body: {selected:?}");
+    // ⭐ M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
+    // (`GameScene::center_camera_on` -> `Camera::focus_on`, the original's `sub_494300`) and
+    // `KDR_HUD_ZOOM=<notches>` the mouse wheel's zoom (`sub_4C63D0`), so a capture can show what
+    // the player sees after each -- and print the numbers that go with the picture.
+    if std::env::var("KDR_HUD_FOCUS").as_deref() == Ok("1") {
+        // Printed BEFORE the focus, because the search scores candidates from where the camera is
+        // when it is asked -- reading them afterwards would answer a different question.
+        if let Some(index) = selected {
+            let position = scene.population_placements()[index].position;
+            let measured = scene.debug_focus_clearances(position);
+            let line: Vec<String> = measured
+                .iter()
+                .map(|(azimuth, clearance)| match clearance {
+                    Some(distance) => format!("{azimuth:>7.1}:{distance:6.2}"),
+                    None => format!("{azimuth:>7.1}:  free"),
+                })
+                .collect();
+            println!("focus clearances: {}", line.join(" "));
+        }
+        println!("focus: {}", scene.debug_focus_camera_on_selected());
+    }
+    // `KDR_HUD_ROOF=0` is the `Home` key: a camera focused on a body INSIDE a building looks
+    // through the roof otherwise (this port hides roofs only on demand, `KNOWN_DIVERGENCES.md`).
+    if std::env::var("KDR_HUD_ROOF").as_deref() == Ok("0") {
+        scene.debug_toggle_roofs();
+    }
+    if let Ok(notches) = std::env::var("KDR_HUD_ZOOM") {
+        if let Ok(notches) = notches.parse::<f32>() {
+            scene.debug_zoom_camera(notches);
+        }
+    }
+    if let Some(index) = selected {
+        let target = glam::Vec3::from_array(scene.population_placements()[index].position);
+        let camera = scene.camera();
+        // Where the selected body lands ON SCREEN: `(0.5, 0.5)` is dead centre, and that is what a
+        // focus has to produce -- a number the picture cannot argue with.
+        let clip = camera.view_projection_matrix(width as f32 / height as f32) * target.extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        println!(
+            "camera: eye={:?} yaw={:.2}deg pitch={:.2}deg orbit_distance={:.3} \
+             distance_to_selected={:.3} selected_on_screen=({:.3}, {:.3}) of 1.0",
+            camera.position(),
+            camera.pose().yaw_radians.to_degrees(),
+            camera.pose().pitch_radians.to_degrees(),
+            camera.orbit_distance(),
+            camera.position().distance(target),
+            (ndc.x + 1.0) / 2.0,
+            (1.0 - ndc.y) / 2.0,
+        );
+    }
+    for message in &messages {
+        scene.post_message(message.clone());
+    }
+    // `KDR_HUD_SCREEN=Inventory|Journal|HeroInfo|Description|Trade` opens one of the five frames of
+    // part B over the HUD, through the real `Screens::show` (`sub_4816D0`).
+    //
+    // M8 block 9: `KDR_HUD_SCREEN=HiddenMovement` is the odd one out. The curtain is not a frame
+    // the player opens -- it is raised by `FormMgr::enter_hm` (`sub_550550`) when a computer side's
+    // turn begins -- so it goes through that call instead. `KDR_HM_SIDE` picks which half of the
+    // backdrop set is drawn from (`2` enemy, `8` civilian), `KDR_HM_PROGRESS` sets the bar's
+    // fraction (`sub_5511D0`), and `KDR_HM_BAR_ONLY=1` is the console command `hm 0`.
+    if let Ok(name) = std::env::var("KDR_HUD_SCREEN") {
+        use kdgame::logic::screens::GameScreenState;
+        let state = GameScreenState::ALL
+            .into_iter()
+            .find(|state| format!("{state:?}").eq_ignore_ascii_case(&name));
+        match state {
+            Some(GameScreenState::HiddenMovement) => {
+                let side: i32 = std::env::var("KDR_HM_SIDE")
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(2);
+                scene.debug_set_hidden_movement_bar_only(
+                    std::env::var("KDR_HM_BAR_ONLY").as_deref() == Ok("1"),
+                );
+                scene.debug_enter_hidden_movement(side);
+                let fraction: f32 = std::env::var("KDR_HM_PROGRESS")
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0.5);
+                scene.debug_set_hidden_movement_progress(fraction);
+                let curtain = scene.forms().screen().expect("the curtain sheet loaded");
+                println!(
+                    "curtain: side={side} backdrop={:?} bar={:?} full_width={} progress={fraction}",
+                    curtain.backdrop_state(),
+                    curtain.bar_clip(),
+                    curtain.full_width(),
+                );
+            }
+            Some(state) => scene.debug_open_screen(state),
+            None => eprintln!("unknown screen {name}"),
+        }
+    }
+
+    let (device, queue) = device();
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hud-color"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    // Three frames for the same reason `examples/walk.rs` renders three: halos fade in over the
+    // first half second, so a single frame at t = 0 shows a level with none of them.
+    for _ in 0..3 {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        let mut frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width,
+            height,
+        };
+        scene.render(&mut ctx, &mut frame);
+    }
+
+    let padded = (width * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("hud-readback"),
+        size: u64::from(padded) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: &color,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &buffer,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let mapped = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        let start = (row * padded) as usize;
+        pixels.extend_from_slice(&mapped[start..start + (width * 4) as usize]);
+    }
+    drop(mapped);
+    buffer.unmap();
+
+    let file = std::fs::File::create(&out).expect("create png");
+    let mut png_encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    png_encoder.set_color(png::ColorType::Rgba);
+    png_encoder.set_depth(png::BitDepth::Eight);
+    png_encoder
+        .write_header()
+        .expect("png header")
+        .write_image_data(&pixels)
+        .expect("png data");
+    println!("wrote {} ({width}x{height})", out.display());
+}

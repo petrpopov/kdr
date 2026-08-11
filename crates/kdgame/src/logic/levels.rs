@@ -24,6 +24,7 @@
 //! exits, so this is a lead, not a fact — the acts also reference `exit_1`/`exit_2` as camera
 //! targets (`camfocus(exit_1)`), which the engine must resolve somehow.
 
+use super::locale2::Locale2;
 use super::table::{Table, TableError};
 use super::tables::LogicError;
 use crate::shell::Assets;
@@ -51,7 +52,9 @@ pub struct LevelEntry {
     pub top: i32,
     /// `step sounds`: `"walk:steps/x=100%; run:steps/y=100%"`, kept raw until M4 needs footsteps.
     pub step_sounds: String,
-    /// `LevelName`: the localized name shown to the player.
+    /// `LevelName`: the localized name shown to the player. ⚠️ After [`LevelTable::load`] this is
+    /// `levels.<level>.LevelName` from `Scripts/pol/locale2.txt`, not the table's own column — see
+    /// [`LevelTable::localize`].
     pub display_name: String,
 }
 
@@ -90,11 +93,30 @@ impl LevelTable {
         Ok(LevelTable { levels })
     }
 
-    /// Read `levels.txt` through the asset overlays.
+    /// Read `levels.txt` through the asset overlays, then replace every [`LevelEntry::display_name`]
+    /// with its `Scripts/pol/locale2.txt` cell — see [`Self::localize`].
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let path = assets.asset("Scripts/levels.txt");
         let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
-        Ok(Self::parse(&bytes)?)
+        let mut table = Self::parse(&bytes)?;
+        table.localize(&Locale2::load_or_empty(assets));
+        Ok(table)
+    }
+
+    /// Replace every [`LevelEntry::display_name`] with `levels.<level>.LevelName` from
+    /// `Scripts/pol/locale2.txt`.
+    ///
+    /// This row of the overlay is the one that PROVES the key is lower-cased on load: the shipped
+    /// key is spelled `levels.h_house.LevelName`, and the image's own literal is `.levelname`.
+    ///
+    /// The overlay has 31 `levelname` keys — exactly the 31 playable levels — while `levels.txt`
+    /// has 58 rows. The 27 rows without a key are the unshipped *Power of Law: Missions* campaign,
+    /// which [`Self::playable`] filters out anyway; their display name goes blank, which is what
+    /// the original would show for them too.
+    pub fn localize(&mut self, locale2: &Locale2) {
+        for level in &mut self.levels {
+            level.display_name = locale2.field_owned("levels", &level.name, "LevelName");
+        }
     }
 
     /// Row for a level name, compared case-insensitively (the shipped `.grid` files disagree with
