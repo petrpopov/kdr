@@ -1,0 +1,888 @@
+//! M8/B3-2: «клик ЛКМ взял предмет на курсор → клик ЛКМ положил» -- две из трёх операций
+//! [`super::slots::StrategyKind`] над МОДЕЛЬЮ, не над пикселями.
+//!
+//! ⛔ **Перетаскивания мышью в оригинале НЕТ.** Разведка `docs/audit/m8/recon-drag-begin.md` и
+//! `docs/audit/m8/recon-drop-tail.md` (обе доказаны дизассемблером) переписали то, что HANDOFF
+//! проекта до 2026-08-12 звал «drag&drop»:
+//!
+//! * взаимодействие -- клик ЛКМ **берёт** предмет на курсор, следующий клик ЛКМ **кладёт** его;
+//!   порога сдвига или задержки нет вообще (`0x4859D5..0x4859A0C`);
+//! * отпускание кнопки не читается нигде -- подъём и сброс идут по одному и тому же режиму 3
+//!   обработчика сетки и различаются только тем, пуст ли курсор;
+//! * цепочка: `Widget::OnMouseMove` -> `SESlotView` слот 33 `sub_485990` -> режим 3 при взведённом
+//!   флаге ЛКМ -> `sub_485680(x,y,3)` -> `SEController::slot2` `sub_5B26D0` -> `SlotStrategy::Take`
+//!   слот 5 `sub_5B0FB0` -> `sub_485130` (собственно «взять на курсор»); сброс -- тот же путь,
+//!   ветка «на курсоре что-то есть» -> `SEController::slot3` `sub_5B26F0` -> `SlotStrategy::Drop`
+//!   слот 7.
+//!
+//! [`super::slots`] уже даёт всё, что нужно этому модулю: предикат приёма ([`super::slots::can_take`],
+//! `sub_527F80`), цену в очках хода ([`super::slots::mp_cost`], `sub_5275C0`) и слипание стопок
+//! ([`super::slots::merge_stacks`], `sub_5B2F50`). [`super::slot_view`] даёт раскладку на экране
+//! ([`super::slot_view::SlotLayout`]) и её хит-тест. Этот модуль -- клей между ними и живым
+//! [`super::death::Inventory`]: сам он не читает ни `GameScene`, ни пиксели экрана напрямую.
+//!
+//! # Что здесь РЕШЕНО портом, а не прочитано дизассемблером
+//!
+//! * **`take`/`drop_into` работают только с группами, у которых есть настоящий
+//!   [`super::death::Inventory`]** (`StrategyDef::group == Some(...)`). Земля и прилавок --
+//!   `StrategyDef::group == None` -- хранятся у `GameScene` иначе ([`super::death::WorldDrops`], не
+//!   `Inventory`), и это её работа их подключить; [`drop_into`] сигналит об этом
+//!   [`DropOutcome::NoStorage`], ничего не воображая про то, как земля устроена.
+//! * **Порядок «слияние -> своп» при клике по занятой ячейке.** `docs/audit/m8/recon-drop-tail.md`
+//!   §4 дизассемблировала `sub_5B1CF0` (своп) целиком и не нашла в нём звонка `sub_5B2F50`
+//!   (слипание) вовсе -- чей вызов относительный порядок с гейтом остаётся НЕ разобран ни одной
+//!   из двух recon-записей этого блока. Здесь слипание пробуется первым, потому что это
+//!   единственный порядок, при котором тесты ниже не противоречат друг другу: слипание после
+//!   свопа бессмысленно (своп уже развёл бы предметы по разным слотам). **Своп, которому некуда
+//!   вытеснить предмет, ОТКАЗЫВАЕТ, а не ищет предмету другое место** -- это уже не гипотеза:
+//!   recon-drop-tail §5.5 явно называет `sub_5B1CF0` единственным гейтом занятой цели, без
+//!   запасного пути на `sub_516F50`.
+//! * **Пустая клетка обязана в точности вместить предмет.** Та же разведка (§5.2, `sub_484E00`)
+//!   показала, что `sub_5B1BE0` получает желаемую позицию НЕНУЛЕВОЙ всегда (её считает клик), а
+//!   `sub_484100` с ненулевой позицией прыгает прямиком в `sub_486600` -- сканирования по группе
+//!   там нет вовсе. Первая проходка этой спеки (`/tmp/kdr-spec-slot-drag.md`) этого не знала и
+//!   описывала пустую цель как «обычная вставка по группе, ячейка ни при чём»; тот текст был
+//!   неполон, а не неверен -- вставка по группе (`sub_516F50`) действительно решает, В КАКОЙ
+//!   именно слот лечь, но только ПОСЛЕ того, как геометрический гейт уже сказал «да».
+//! * **Грани свопа ([`Held::grab`]) откатываются в `(0, 0)`.** Вытесненный предмет садится на
+//!   курсор не по клику пользователя, а изнутри этой самой функции -- у разведки нет измерения,
+//!   какую точку `sub_5B1CF0` в этом случае берёт за «точку захвата». `(0, 0)` -- это то же самое,
+//!   что решение [`crate::level::scene::GameScene::pick_up_from_ground`] уже приняло для
+//!   `can_use_scuba`: явно назвать пробел, а не подставить похожее число.
+
+use super::carried::Carried;
+use super::death::Inventory;
+use super::items::ItemTables;
+use super::slot_view::{SlotHit, SlotLayout};
+use super::slots::{self, kind, CellRect, Merge, Refusal, Source, Taker};
+
+/// Предмет «на курсоре» -- то, что оригинал держит между `Take` и `Drop`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    pub item: Carried,
+    /// Откуда взят: индекс [`SlotLayout::groups`] и слот инвентаря/земли ([`super::slot_view::SlotItem::inventory_slot`]).
+    ///
+    /// Группа -- это индекс раскладки, ПОСТРОЕННОЙ ДЛЯ ТОГО ЖЕ ЭКРАНА, что и последующий
+    /// [`drop_into`]: пока перетаскивание идёт внутри одного `InventoryScreen` одного бойца,
+    /// список привязок ([`super::slots::INVENTORY_SLOT_BINDINGS`]) неизменен, и индекс группы не
+    /// плывёт между кадрами (`super::slot_view`'s own doc: "the position `SlotLayout::build` gave
+    /// that row IS the table row's own index whenever every bound row resolves").
+    pub from_group: usize,
+    pub from_slot: usize,
+    pub footprint: (i32, i32),
+    pub icon: String,
+    /// Смещение точки захвата от левого верха предмета, в ПИКСЕЛЯХ -- `0x485708..0x485740`:
+    /// цель сброса берётся по углу предмета, а не по позиции курсора. `target = cursor - grab`.
+    pub grab: (i32, i32),
+}
+
+/// Чем кончился клик ЛКМ по занятому попаданию курсора с ПУСТЫМ курсором -- `SlotStrategy::Take`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TakeOutcome {
+    Took(Held),
+    /// Деньги (`kind == 64`) на курсор не берутся -- `sub_52C360` уводит их в кошелёк напрямую.
+    /// Сумма; зачисление в [`super::trade::Purse`] делает вызывающий.
+    Money(i32),
+    /// Промах (`hit` не [`SlotHit::Item`]) или предмет из-под попадания уже пропал.
+    Nothing,
+}
+
+/// `SlotStrategy::Take` (слот 5, `sub_5B0FB0`) -- поднять предмет из-под `hit` на курсор.
+///
+/// **Взятие вынимает предмет из группы НЕМЕДЛЕННО** (`sub_51F670` + `sub_485D70` + `sub_485130`):
+/// он пропадает из `inventory` в момент этого вызова, а не когда-нибудь при сбросе. `sub_485130`
+/// сам не спрашивает ничьего разрешения -- взятие никогда не отказывает; предикат приёма
+/// ([`super::slots::can_take`]) целиком принадлежит [`drop_into`].
+///
+/// `hit` -- то, что [`SlotLayout::hit`] ответил для точки клика; годится только
+/// [`SlotHit::Item`], у которого `group` в `layout.groups` -- ГРУППА ИСТОЧНИКА (не обязательно
+/// та же раскладка, что у будущего [`drop_into`] -- это забота вызывающего). Всё остальное --
+/// [`TakeOutcome::Nothing`].
+#[must_use]
+pub fn take(
+    layout: &SlotLayout,
+    hit: SlotHit,
+    inventory: &mut Inventory<Carried>,
+    cursor: (i32, i32),
+) -> TakeOutcome {
+    let SlotHit::Item { group, item } = hit else {
+        return TakeOutcome::Nothing;
+    };
+    let Some(slot_item) = layout
+        .groups
+        .get(group)
+        .and_then(|view| view.items.get(item))
+    else {
+        return TakeOutcome::Nothing;
+    };
+    let inventory_slot = slot_item.inventory_slot;
+    let footprint = slot_item.footprint;
+    let icon = slot_item.icon.clone();
+    let rect = slot_item.rect;
+    let Some(carried) = inventory.take(inventory_slot) else {
+        return TakeOutcome::Nothing;
+    };
+    if let Carried::Money(amount) = carried {
+        return TakeOutcome::Money(amount.unwrap_or(0));
+    }
+    TakeOutcome::Took(Held {
+        item: carried,
+        from_group: group,
+        from_slot: inventory_slot,
+        footprint,
+        icon,
+        grab: (cursor.0 - rect[0], cursor.1 - rect[1]),
+    })
+}
+
+/// Чем кончился клик ЛКМ с НЕПУСТЫМ курсором -- `SlotStrategy::Drop` (слот 7, `sub_5B1530` +
+/// `sub_5B0650`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DropOutcome {
+    /// Лёг в свободный слот целевой группы -- `sub_516F50`.
+    Placed { slot: usize, mp_spent: i32 },
+    /// Слился со стопкой под целью -- `sub_5B2F50`. `merge.consumed == false` значит частичное
+    /// слияние: предмет остаётся на курсоре с новым счётчиком ([`Merge::source`]), ничего не
+    /// потеряно, но и не занято новое место.
+    Merged {
+        into_slot: usize,
+        merge: Merge,
+        mp_spent: i32,
+    },
+    /// Своп -- `sub_5B1CF0`: перетаскиваемое влезло ИМЕННО в ячейку вытесняемого (временно
+    /// освобождённую), обмен состоялся, вытесненный предмет садится на курсор.
+    Swapped { evicted: Held, mp_spent: i32 },
+    /// `CanAccept` отказал, либо вставка в переполненную группу
+    /// ([`Refusal::PackIsFull`] -- код, который сам `can_take` не выдаёт, см. его doc). Предмет
+    /// остаётся на курсоре -- `sub_5B1530` вернул 0, и никто его никуда не убирает.
+    Refused(Refusal),
+    /// Цель попала в группу без [`super::death::Inventory`] за ней -- землю или прилавок
+    /// (`StrategyDef::group == None`). Это структурно не работа этого модуля: у `GameScene` есть
+    /// собственное хранилище земли ([`super::death::WorldDrops`]), и она обязана обработать этот
+    /// случай сама, а не притвориться, что его не было.
+    NoStorage { group: usize },
+    /// Цель (`cursor - grab`) не попала ни в одну группу раскладки вовсе -- `SlotLayout::hit`
+    /// ответил `None`. Разведка не называет для этого случая отдельный код; порт трактует его как
+    /// «ничего не произошло», как и промах по сетке при обычном клике.
+    Missed,
+}
+
+/// Какой [`Source`] читают [`super::slots::can_take`]/[`super::slots::mp_cost`] при сбросе --
+/// `sub_527F80`'s own first argument, `from_not_ground = (курсор пуст || SlotId источника != 6)`.
+/// Курсор здесь никогда не пуст (иначе сбрасывать нечего), так что вся проверка сводится к
+/// сравнению `SlotId` группы, из которой предмет был ВЗЯТ, с `6` -- `SlotId` земли
+/// ([`super::slots::strategy_for_id`]`(6)`).
+fn source_of(layout: &SlotLayout, held: &Held) -> Source {
+    let origin_slot_id = layout
+        .groups
+        .get(held.from_group)
+        .map(|group| group.strategy.slot_id);
+    if origin_slot_id == Some(6) {
+        Source::Ground
+    } else {
+        Source::Held
+    }
+}
+
+/// `SlotStrategy::Drop` (слот 7): `sub_5B1530` (предикат приёма) + два гейта над ВИДЖЕТНОЙ
+/// сеткой (`sub_5B1CF0` своп, `sub_5B1BE0` «положить именно сюда») + `sub_5B0650` (перекладка
+/// модели). `docs/audit/m8/recon-drop-tail.md` §4 доказала дизассемблером то, чего не знала
+/// первая проходка этой спеки: **ни один из двух гейтов не откатывается к «вставить куда
+/// угодно в группе»** -- каждый либо кладёт РОВНО в ту клетку, которую назвал клик, либо
+/// отказывает целиком; `sub_516F50` (группа-инсерт) видит уже готовое решение "да, кладём", а не
+/// сама его принимает.
+///
+/// Цель ищется в `layout` по `cursor - held.grab.0` -- ПО УГЛУ ПРЕДМЕТА, не по позиции курсора
+/// (`0x485708..0x485740`). Дальше, в порядке:
+///
+/// 1. [`DropOutcome::Missed`] -- точка мимо всех групп.
+/// 2. [`DropOutcome::NoStorage`] -- группа найдена, но у неё нет [`Inventory`]
+///    (земля/прилавок) -- дальше эта функция не идёт.
+/// 3. `CanAccept` ([`slots::can_take`], пропускается целиком для земли/прилавка -- у них слота 9
+///    нет вовсе, [`slots::StrategyKind::checks_acceptance`]) через [`slots::strategy_accepts`]
+///    (это она глотает коды 7/8 для `BodySlotStrategy`, а не голый `Refusal::allowed`).
+/// 4. Если под целью лежал предмет: сперва слипание одинаковых стопок патронов
+///    ([`slots::merge_stacks`]), иначе своп -- влезет ли перетаскиваемое ИМЕННО в ячейку
+///    вытесняемого, временно освободив её (`sub_5B1CF0` -> `sub_484420`). Не влезло -- отказ
+///    ([`Refusal::PackIsFull`]), а не попытка найти предмету другое место: `sub_5B1CF0` -- ЕДИНСТВЕННЫЙ
+///    гейт для занятой цели, и его `0` отдаётся наверх без запасного пути (recon §5.5, шаг 2).
+/// 5. Если целью была свободная (или `always_busy`) клетка: она обязана в точности вместить
+///    футпринт (`sub_5B1BE0` c ненулевой желаемой позицией всегда прыгает в `sub_486600`,
+///    сканирования там нет вовсе, recon §5.2). Влезло -- обычная вставка по ГРУППЕ
+///    (`sub_516F50`, [`Inventory::insert`], который сам решает КОНКРЕТНЫЙ слот); не влезло --
+///    отказ.
+///
+/// Очки хода списываются ПОСЛЕДНИМИ у оригинала (`sub_526610` после `sub_516F50`,
+/// `0x5B0650–0x5B06B8`) -- здесь `mp_spent` лишь ВОЗВРАЩАЕТСЯ, реальное списание с живого баланса
+/// бойца делает вызывающий (`GameScene`), у которого этот баланс и есть.
+#[must_use]
+pub fn drop_into(
+    layout: &SlotLayout,
+    held: &Held,
+    cursor: (i32, i32),
+    inventory: &mut Inventory<Carried>,
+    tables: &ItemTables,
+    taker: &Taker,
+    in_combat: bool,
+) -> DropOutcome {
+    let target = (cursor.0 - held.grab.0, cursor.1 - held.grab.1);
+    let Some(hit) = layout.hit(target.0, target.1) else {
+        return DropOutcome::Missed;
+    };
+    let (group_index, occupant, empty_cell) = match hit {
+        SlotHit::Item { group, item } => (group, Some(item), None),
+        SlotHit::Cell { group, cell, open } => (group, None, Some((cell, open))),
+    };
+    let Some(view) = layout.groups.get(group_index) else {
+        return DropOutcome::Missed;
+    };
+    let strategy = view.strategy;
+    let Some(group) = strategy.group else {
+        return DropOutcome::NoStorage { group: group_index };
+    };
+    let Some(item_facts) = slots::facts_for(&held.item, tables) else {
+        return DropOutcome::Refused(Refusal::UnsuitablePack);
+    };
+    let source = source_of(layout, held);
+    let refusal = if strategy.kind.checks_acceptance() {
+        slots::can_take(source, taker, &item_facts, group.code(), false, in_combat)
+    } else {
+        Refusal::None
+    };
+    if !slots::strategy_accepts(strategy.kind, refusal) {
+        return DropOutcome::Refused(refusal);
+    }
+    let mp_spent = slots::mp_cost(
+        source,
+        group.code(),
+        item_facts.kind,
+        item_facts.weight,
+        item_facts.equip,
+        false,
+    );
+
+    if let Some(occupant_index) = occupant {
+        let Some(target_item) = view.items.get(occupant_index) else {
+            return DropOutcome::Missed;
+        };
+        let target_slot = target_item.inventory_slot;
+
+        // Слипание -- только патрон в патрон, только одноимённые (`slots::merge_stacks`'s own
+        // trap: частичное слияние возвращает "не слиплось", уже изменив оба предмета).
+        if let (
+            Carried::Ammo {
+                ammo: held_name,
+                count: held_count,
+            },
+            Some(Carried::Ammo {
+                ammo: dest_name,
+                count: dest_count,
+            }),
+        ) = (&held.item, inventory.slot(target_slot))
+        {
+            if held_name == dest_name {
+                if let Some(cap_info) = held.item.ammo(tables) {
+                    let merge = slots::merge_stacks(
+                        kind::AMMO,
+                        kind::AMMO,
+                        true,
+                        cap_info.stack_cap(),
+                        held_count.unwrap_or(0),
+                        dest_count.unwrap_or(0),
+                    );
+                    if merge.changed {
+                        if let Some(Carried::Ammo { count, .. }) = inventory.slot_mut(target_slot) {
+                            *count = Some(merge.dest);
+                        }
+                        return DropOutcome::Merged {
+                            into_slot: target_slot,
+                            merge,
+                            mp_spent,
+                        };
+                    }
+                }
+            }
+        }
+
+        // Своп (`sub_5B1CF0`): влезет ли перетаскиваемое ИМЕННО в ячейку вытесняемого, временно
+        // освободив её -- не первое свободное место группы, а именно эта ячейка.
+        let mut probe = view.grid.clone();
+        probe.fill_rect(
+            CellRect {
+                x0: target_item.cell.x,
+                y0: target_item.cell.y,
+                x1: target_item.cell.x + target_item.footprint.0,
+                y1: target_item.cell.y + target_item.footprint.1,
+            },
+            slots::CELL_FREE,
+        );
+        if probe.fits(
+            target_item.cell.x,
+            target_item.cell.y,
+            held.footprint.0,
+            held.footprint.1,
+        ) {
+            let footprint = target_item.footprint;
+            let icon = target_item.icon.clone();
+            let Some(evicted_item) = inventory.take(target_slot) else {
+                return DropOutcome::Missed;
+            };
+            return match inventory.insert(group, held.item.clone()) {
+                Ok(_slot) => DropOutcome::Swapped {
+                    evicted: Held {
+                        item: evicted_item,
+                        from_group: group_index,
+                        from_slot: target_slot,
+                        footprint,
+                        icon,
+                        // См. модульную доку: точка захвата свопа не измерена, откат в (0, 0).
+                        grab: (0, 0),
+                    },
+                    mp_spent,
+                },
+                Err(_full) => {
+                    // Слот только что освобождён внутри той же группы -- дойти сюда не должно
+                    // никогда; откат защищает от молчаливой потери предмета, если всё же дошло.
+                    inventory.place(target_slot, evicted_item);
+                    DropOutcome::Refused(Refusal::PackIsFull)
+                }
+            };
+        }
+        // Своп не состоялся -- `sub_5B1CF0` вернул 0, и это ЕДИНСТВЕННЫЙ гейт занятой цели:
+        // запасного пути «вставить куда-нибудь ещё в группе» у оригинала нет (recon §5.5, шаг 2).
+        return DropOutcome::Refused(Refusal::PackIsFull);
+    }
+
+    // Свободная (или `always_busy`) клетка -- `sub_5B1BE0`. Желаемая позиция здесь ВСЕГДА задана
+    // (клик её и посчитал), так что оригинал прыгает прямиком в `sub_486600`: сканирования нет,
+    // клетка обязана в точности вместить футпринт, иначе отказ (модульная дока, п. 5).
+    let Some((cell, open)) = empty_cell else {
+        return DropOutcome::Missed;
+    };
+    if !open
+        || !view
+            .grid
+            .fits(cell.0, cell.1, held.footprint.0, held.footprint.1)
+    {
+        return DropOutcome::Refused(Refusal::PackIsFull);
+    }
+    match inventory.insert(group, held.item.clone()) {
+        Ok(slot) => DropOutcome::Placed { slot, mp_spent },
+        Err(_) => DropOutcome::Refused(Refusal::PackIsFull),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::death::Group;
+    use crate::logic::items::{GrenadeInfo, ItemCommon};
+    use crate::logic::slots::SlotTable;
+
+    const SLOT_FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
+S_BAG\t0\t0\t3\t3\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
+S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
+
+    fn table() -> SlotTable {
+        SlotTable::parse("InventorySlots.txt", SLOT_FIXTURE).expect("fixture table")
+    }
+
+    fn common(w: i32, h: i32) -> ItemCommon {
+        ItemCommon {
+            item_width: w,
+            item_height: h,
+            ..ItemCommon::default()
+        }
+    }
+
+    fn grenade_1x1() -> GrenadeInfo {
+        GrenadeInfo {
+            common: common(1, 1),
+            weight: 0.0,
+            min_rank: 0,
+            strength: 0,
+            wisdom: 0,
+            mp_to_activate: 0,
+            range: 0,
+            basic_damage: 0,
+            additional_damage: 0,
+            basic_damage_type: crate::logic::items::DamageType::None,
+            additional_damage_type: crate::logic::items::DamageType::None,
+            hold_model: String::new(),
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        }
+    }
+
+    fn taker_ok() -> Taker {
+        Taker {
+            move_points: 100,
+            wisdom: 100,
+            strength: 100,
+            can_use_scuba: true,
+        }
+    }
+
+    /// Взятие вынимает предмет из группы НЕМЕДЛЕННО -- `iter_group` его уже не видит.
+    #[test]
+    fn take_removes_the_item_from_its_group_at_once() {
+        let table = table();
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("g".to_owned(), grenade_1x1());
+        inventory
+            .insert(Group::Backpack, Carried::Grenade("g".to_owned()))
+            .expect("inserted");
+
+        let layout = SlotLayout::build(&table, &[("S_BAG", 9, None)], &inventory, &[], &tables);
+        let item = &layout.groups[0].items[0];
+        let cursor = (item.rect[0] + 1, item.rect[1] + 1);
+        let hit = layout.hit(cursor.0, cursor.1).expect("hits the item");
+
+        let outcome = take(&layout, hit, &mut inventory, cursor);
+        assert!(matches!(outcome, TakeOutcome::Took(_)));
+        assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
+    }
+
+    /// Сброс в свободную ячейку списывает ровно `slots::mp_cost(...)`, сверенный отдельным
+    /// вызовом, а не константой.
+    #[test]
+    fn dropping_into_a_free_cell_spends_exactly_mp_cost() {
+        let table = table();
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let mut tables = ItemTables::default();
+        tables.equipment.insert(
+            "amp".to_owned(),
+            crate::logic::items::EquipmentInfo {
+                common: common(1, 1),
+                weight: 0.0,
+                min_rank: 0,
+                equipment_type: String::new(),
+                hold_type: String::new(),
+                wisdom: None,
+                status: String::new(),
+                mp_to_activate: Some(9),
+                basic_effect: None,
+                charge: None,
+                range: None,
+                basic_effect_type: String::new(),
+                hold_model: String::new(),
+                effects_visuals: String::new(),
+            },
+        );
+        let layout = SlotLayout::build(&table, &[("S_KNEE", 8, None)], &inventory, &[], &tables);
+        let held = Held {
+            item: Carried::Implant("amp".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let cursor = (105, 5);
+        let outcome = drop_into(
+            &layout,
+            &held,
+            cursor,
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        let expected = slots::mp_cost(
+            Source::Held,
+            Group::Implants.code(),
+            kind::IMPLANT,
+            0.0,
+            slots::EquipCosts {
+                implant: 9,
+                ..slots::EquipCosts::default()
+            },
+            false,
+        );
+        match outcome {
+            DropOutcome::Placed { slot, mp_spent } => {
+                assert_eq!(mp_spent, expected);
+                assert_eq!(
+                    inventory.slot(slot),
+                    Some(&Carried::Implant("amp".to_owned()))
+                );
+            }
+            other => panic!("ожидали Placed, получили {other:?}"),
+        }
+    }
+
+    /// Цена -- свойство группы НАЗНАЧЕНИЯ: один и тот же бронежилет стоит `0` в карман (группы 4/5/7
+    /// не проверяют пары) и `costs.wear_armor` в `S_BODY`.
+    #[test]
+    fn the_cost_reflects_the_destination_group_not_the_origin() {
+        let table = table();
+        let mut tables = ItemTables::default();
+        tables.armors.insert(
+            "vest".to_owned(),
+            crate::logic::items::ArmorInfo {
+                common: common(1, 1),
+                weight: 2.0,
+                min_rank: 0,
+                armor_type: "strike".to_owned(),
+                strength: 0,
+                slots: 0,
+                body: 1.0,
+                legs: 1.0,
+                hands: 1.0,
+                head: 1.0,
+                rear_amplify: 1.0,
+                mp_to_activate: 6,
+                suit: "norm".to_owned(),
+            },
+        );
+        let held = Held {
+            item: Carried::Armor("vest".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+
+        let mut knee_inventory: Inventory<Carried> = Inventory::new();
+        let knee_layout = SlotLayout::build(
+            &table,
+            &[("S_KNEE", 4, None)],
+            &knee_inventory,
+            &[],
+            &tables,
+        );
+        let knee_outcome = drop_into(
+            &knee_layout,
+            &held,
+            (105, 5),
+            &mut knee_inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        assert!(
+            matches!(knee_outcome, DropOutcome::Placed { mp_spent: 0, .. }),
+            "карман не проверяет пару (группа, тип) -- цена нулевая: {knee_outcome:?}"
+        );
+
+        let mut body_inventory: Inventory<Carried> = Inventory::new();
+        let body_layout = SlotLayout::build(
+            &table,
+            &[("S_KNEE", 2, None)], // та же геометрия, но id 2 = `S_BODY`'s own strategy.
+            &body_inventory,
+            &[],
+            &tables,
+        );
+        let body_outcome = drop_into(
+            &body_layout,
+            &held,
+            (105, 5),
+            &mut body_inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match body_outcome {
+            DropOutcome::Placed { mp_spent, .. } => assert_eq!(mp_spent, 6),
+            other => panic!("ожидали Placed, получили {other:?}"),
+        }
+    }
+
+    /// Деньги никогда не занимают курсор -- отвергнутую гипотезу закрепляем через `assert_ne!`
+    /// против явного гипотетического `Took`.
+    #[test]
+    fn taking_money_credits_nothing_onto_the_cursor() {
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let slot = inventory
+            .insert(Group::Backpack, Carried::Money(Some(75)))
+            .expect("inserted");
+        // `slots::footprint` не резолвит деньги (module doc: они не называют запись ни в одной
+        // таблице), поэтому раскладка собрана вручную -- ровно то, что `SlotLayout::build` дало бы,
+        // умей оно класть деньги в сетку.
+        let layout = SlotLayout {
+            groups: vec![crate::logic::slot_view::SlotGroupView {
+                def: table().slots[0].clone(),
+                strategy: slots::strategy_for_id(9).expect("id 9"),
+                grid: table().slots[0].grid(),
+                items: vec![crate::logic::slot_view::SlotItem {
+                    group: 0,
+                    inventory_slot: slot,
+                    cell: slots::Placed { x: 0, y: 0 },
+                    footprint: (2, 2),
+                    rect: [0, 0, 20, 20],
+                    icon: "money.tga".to_owned(),
+                }],
+                overflow: Vec::new(),
+            }],
+        };
+        let hit = layout.hit(5, 5).expect("hits the money");
+        let cursor = (5, 5);
+        let outcome = take(&layout, hit, &mut inventory, cursor);
+        assert_eq!(outcome, TakeOutcome::Money(75));
+        assert_ne!(
+            outcome,
+            TakeOutcome::Took(Held {
+                item: Carried::Money(Some(75)),
+                from_group: 0,
+                from_slot: slot,
+                footprint: (2, 2),
+                icon: "money.tga".to_owned(),
+                grab: (5, 5),
+            }),
+            "отвергнутая гипотеза: деньги на курсоре"
+        );
+        assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
+    }
+
+    /// Отказ (`can_take` вернул не `None`) оставляет предмет на курсоре -- вызывающий просто не
+    /// получает обратно `Held` от `drop_into` (он его и не отдавал), а исходная группа, опустевшая
+    /// при взятии, остаётся пустой.
+    #[test]
+    fn a_refusal_leaves_the_item_on_the_cursor_and_the_origin_empty() {
+        let table = table();
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("g".to_owned(), grenade_1x1());
+        let source_slot = inventory
+            .insert(Group::Backpack, Carried::Grenade("g".to_owned()))
+            .expect("inserted");
+
+        let layout = SlotLayout::build(&table, &[("S_BAG", 9, None)], &inventory, &[], &tables);
+        let item = &layout.groups[0].items[0];
+        let cursor = (item.rect[0] + 1, item.rect[1] + 1);
+        let hit = layout.hit(cursor.0, cursor.1).expect("hits the item");
+        let held = match take(&layout, hit, &mut inventory, cursor) {
+            TakeOutcome::Took(held) => held,
+            other => panic!("ожидали Took, получили {other:?}"),
+        };
+        assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
+
+        // Гранату (kind 4) в `S_HEAD` (принимает только шлем, kind 16) -- `UnsuitablePack`.
+        let head_layout =
+            SlotLayout::build(&table, &[("S_KNEE", 1, None)], &inventory, &[], &tables);
+        let outcome = drop_into(
+            &head_layout,
+            &held,
+            (105, 5),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            true,
+        );
+        assert_eq!(outcome, DropOutcome::Refused(Refusal::UnsuitablePack));
+        // Предмет остался у вызывающего (тут -- в локальной `held`), а его бывшая группа пуста.
+        assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
+        let _ = source_slot;
+    }
+
+    /// Своп: клик по занятой ячейке с непустым курсором меняет предметы местами, а не отказывает.
+    #[test]
+    fn dropping_onto_an_occupied_cell_that_fits_swaps_the_two_items() {
+        let table = table();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("a".to_owned(), grenade_1x1());
+        tables.grenades.insert("b".to_owned(), grenade_1x1());
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let occupant_slot = inventory
+            .insert(Group::KneeLeft, Carried::Grenade("b".to_owned()))
+            .expect("inserted");
+
+        let layout = SlotLayout::build(&table, &[("S_KNEE", 4, None)], &inventory, &[], &tables);
+        let held = Held {
+            item: Carried::Grenade("a".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (105, 5),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Swapped { evicted, .. } => {
+                assert_eq!(evicted.item, Carried::Grenade("b".to_owned()));
+                assert_eq!(evicted.from_slot, occupant_slot);
+            }
+            other => panic!("ожидали Swapped, получили {other:?}"),
+        }
+        assert_eq!(
+            inventory.slot(occupant_slot),
+            Some(&Carried::Grenade("a".to_owned())),
+            "перетаскиваемый занял ровно тот слот, который освободил вытесненный"
+        );
+    }
+
+    /// Частичное слияние стопок: оба предмета изменены, а возврат оригинала -- «не слиплось»
+    /// (`merge.consumed == false`), что видно по `DropOutcome::Merged`, а не по `Placed`.
+    #[test]
+    fn a_partial_merge_changes_both_stacks_and_reports_not_consumed() {
+        let table = table();
+        let mut tables = ItemTables::default();
+        tables.ammunition.insert(
+            "x".to_owned(),
+            crate::logic::items::AmmoInfo {
+                common: common(1, 1),
+                caliber: 0.0,
+                shells_effect: String::new(),
+                basic_damage: 0,
+                additional_damage: 0,
+                basic_damage_type: crate::logic::items::DamageType::None,
+                additional_damage_type: crate::logic::items::DamageType::None,
+                range: 0,
+                falloff_level: 0,
+                damage_falloff: 0,
+                basic_quality: 30,
+                damage_radius: 0.0,
+                trace_effect: String::new(),
+                hit_effect: String::new(),
+            },
+        );
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let dest_slot = inventory
+            .insert(
+                Group::KneeLeft,
+                Carried::Ammo {
+                    ammo: "x".to_owned(),
+                    count: Some(20),
+                },
+            )
+            .expect("inserted");
+
+        let layout = SlotLayout::build(&table, &[("S_KNEE", 4, None)], &inventory, &[], &tables);
+        let held = Held {
+            item: Carried::Ammo {
+                ammo: "x".to_owned(),
+                count: Some(25),
+            },
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (105, 5),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Merged {
+                into_slot, merge, ..
+            } => {
+                assert_eq!(into_slot, dest_slot);
+                assert!(
+                    !merge.consumed,
+                    "оригинал возвращает 0 при частичном слиянии"
+                );
+                assert!(merge.changed);
+                assert_eq!((merge.source, merge.dest), (15, 30));
+            }
+            other => panic!("ожидали Merged, получили {other:?}"),
+        }
+        assert_eq!(
+            inventory.slot(dest_slot),
+            Some(&Carried::Ammo {
+                ammo: "x".to_owned(),
+                count: Some(30)
+            }),
+            "приёмник дошёл до потолка стопки"
+        );
+    }
+
+    /// Цель считается от угла предмета, а не от курсора: один и тот же курсор с разным `grab`
+    /// попадает в РАЗНЫЕ группы -- и, значит, в разные слоты (`KneeLeft` начинается с `4`,
+    /// `KneeRight` -- с `8`, `super::death::Group::range`'s own numbers).
+    #[test]
+    fn the_target_is_the_items_corner_not_the_cursor() {
+        const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
+S_LEFT\t500\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
+S_RIGHT\t510\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
+        let table = SlotTable::parse("InventorySlots.txt", FIXTURE).expect("fixture");
+        let inventory: Inventory<Carried> = Inventory::new();
+        let tables = ItemTables::default();
+        let layout = SlotLayout::build(
+            &table,
+            &[("S_LEFT", 4, None), ("S_RIGHT", 5, None)],
+            &inventory,
+            &[],
+            &tables,
+        );
+        let held = Held {
+            item: Carried::Key("id_card".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let cursor = (512, 5);
+
+        let mut into_right = inventory.clone();
+        let right_grab = Held {
+            grab: (2, 0), // target = (510, 5) -- уже в `S_RIGHT`.
+            ..held.clone()
+        };
+        let right = drop_into(
+            &layout,
+            &right_grab,
+            cursor,
+            &mut into_right,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+
+        let mut into_left = inventory.clone();
+        let left_grab = Held {
+            grab: (12, 0), // target = (500, 5) -- ещё в `S_LEFT`.
+            ..held
+        };
+        let left = drop_into(
+            &layout,
+            &left_grab,
+            cursor,
+            &mut into_left,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+
+        match (left, right) {
+            (
+                DropOutcome::Placed {
+                    slot: left_slot, ..
+                },
+                DropOutcome::Placed {
+                    slot: right_slot, ..
+                },
+            ) => {
+                assert_eq!(
+                    left_slot,
+                    Group::KneeLeft.range(inventory.slot_count()).start
+                );
+                assert_eq!(
+                    right_slot,
+                    Group::KneeRight.range(inventory.slot_count()).start
+                );
+                assert_ne!(
+                    left_slot, right_slot,
+                    "тот же курсор, но разный grab -- разные ячейки"
+                );
+            }
+            other => panic!("ожидали два Placed, получили {other:?}"),
+        }
+    }
+}

@@ -67,6 +67,7 @@ pub mod rng;
 pub mod screens;
 pub mod shoot_activity;
 pub mod shot;
+pub mod slot_drag;
 pub mod slot_view;
 pub mod slots;
 pub mod sound;

@@ -673,10 +673,6 @@ pub struct GameScene {
     /// doc). `None` until [`Self::inventory_layout`] first needs it, and permanently `None` (with
     /// one [`Self::post_message`]) if the shipped table fails to load at all.
     inventory_slot_table: Option<crate::logic::slots::SlotTable>,
-    /// M8/B3-1: the item [`Self::screen_click`] last picked out of the open `InventoryScreen`'s
-    /// slot grid -- `(group index, item index)` into the [`crate::logic::slot_view::SlotLayout`]
-    /// [`Self::inventory_layout`] would build THIS frame. Selection only; nothing drags yet.
-    selected_item: Option<(usize, usize)>,
     /// M8.3: `Scripts/Logic/str_res.txt` — the text behind every key the engine carries around.
     /// Empty when the table is unreadable, which makes every message resolve to the blank
     /// `sub_5230E0` itself produces for an unknown key.
@@ -759,6 +755,18 @@ pub struct GameScene {
     /// `Rotate` and `Swap` at all -- every one of them is modifier-driven, and a port that
     /// classified the target first could never produce them.
     held_keys: cursor_manager::HeldKeys,
+    /// M8/B3-2: предмет «на курсоре» -- `DragDropManager`'s собственное состояние, а не
+    /// per-body поле: разведка (`docs/audit/m8/recon-drag-begin.md`) не знает отпускания кнопки
+    /// вовсе, только клик-взял/клик-положил, и оба хода идут через ОДИН общий курсор игрока, а не
+    /// через выделенное тело. Замена прежнему `selected_item` (M8/B3-1): раньше клик по слоту
+    /// просто ПОМЕЧАЛ предмет для карточки, которой ещё не было; теперь клик СНИМАЕТ предмет с
+    /// экрана либо кладёт снятый раньше -- отдельного «выделения» в оригинале не существует вовсе.
+    /// `None` — курсор пуст, как при заходе на уровень.
+    held_item: Option<crate::logic::slot_drag::Held>,
+    /// M8/B3-2: `dword_70FBAC`, кошелёк отряда -- [`crate::logic::trade::Purse`]. До этого блока
+    /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
+    /// путь, который их вообще куда-то зачисляет.
+    purse: crate::logic::trade::Purse,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -1482,12 +1490,20 @@ pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
 /// original's highlight picture is not the same size as the slot it decorates), then every
 /// placed item's icon.
 ///
+/// M8/B3-2: a THIRD layer, the item on the cursor — [`crate::logic::slot_drag::Held`], drawn
+/// LAST so it sits above every group's own icons (the cursor is always the topmost thing the
+/// original draws over an open inventory). Its box is [`crate::logic::slot_view::item_rect`]'s
+/// own formula, just anchored at `cursor - held.grab` instead of a placed cell's corner — the
+/// same reason [`Held::grab`] exists at all: the box follows the item's OWN top-left, not the
+/// raw pointer.
+///
 /// Icons go through [`crate::level::ui::UiBuilder::picture_centered`], not
 /// [`crate::level::ui::UiBuilder::picture`] — see that method's own doc for the one disassembled
 /// data point ([`crate::level::hud`]'s `weapon_icon`, `sub_466B30`) this reconstruction rests on.
 fn draw_inventory_slots(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     layout: &crate::logic::slot_view::SlotLayout,
+    held: Option<&crate::logic::slot_drag::Held>,
     cursor: Option<(i32, i32)>,
     clip: crate::level::ui::Rect,
 ) {
@@ -1512,6 +1528,15 @@ fn draw_inventory_slots(
         for item in &group.items {
             builder.picture_centered(&item.icon, item.rect, clip);
         }
+    }
+    if let (Some(held), Some((x, y))) = (held, cursor) {
+        let (left, top) = (x - held.grab.0, y - held.grab.1);
+        let rect = crate::logic::slot_view::item_rect(
+            (left, top),
+            crate::logic::slots::Placed { x: 0, y: 0 },
+            held.footprint,
+        );
+        builder.picture_centered(&held.icon, rect, clip);
     }
 }
 
@@ -2296,7 +2321,8 @@ impl GameScene {
             in_game_screens,
             screen_page: 0,
             inventory_slot_table: None,
-            selected_item: None,
+            held_item: None,
+            purse: crate::logic::trade::Purse::new(),
             strings,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -3620,6 +3646,16 @@ impl GameScene {
                 }
             }
         }
+
+        // --- InventoryScreen ---
+        // M8/B3-2: виджет `money` -- деньги ОТРЯДА, один глобальный счётчик на всех
+        // (`dword_70FBAC`, геттер `sub_52BCE0`), а не кошелёк бойца: оттого он и назван `money`,
+        // а не `<имя>_money`. Стартовое значение `dword_703F60` = 100. Стартовый текст `0` в
+        // таблице -- плейсхолдер до первого апдейта, а не локализация.
+        let money = self.purse.amount();
+        if let Some(screen) = self.in_game_screens.get_mut("InventoryScreen") {
+            set_widget_text(screen, "money", money.to_string());
+        }
     }
 
     /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
@@ -3643,7 +3679,7 @@ impl GameScene {
     ///
     /// `None` with nobody selected, or before [`Self::ensure_inventory_slot_table`] has ever run
     /// (call it first — this method does not, on purpose: it borrows `&self`, so a caller that
-    /// also wants [`Self::selected_item`] or another `&self` field alongside its result does not
+    /// also wants [`Self::held_item`] or another `&self` field alongside its result does not
     /// have to fight the borrow checker for a table load that only ever needs to happen once).
     #[must_use]
     fn inventory_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
@@ -3670,6 +3706,25 @@ impl GameScene {
     /// dropped-item registry stays in the tens of entries, not thousands).
     #[must_use]
     fn ground_under(&self, placement: &PopulationPlacement) -> Vec<carried::Carried> {
+        self.ground_entries_under(placement)
+            .into_iter()
+            .map(|(_, item)| item)
+            .collect()
+    }
+
+    /// M8/B3-2: [`Self::ground_under`]'s own filter, but keeping the
+    /// [`crate::logic::death::WorldDrops`] entry index alongside each item -- the index
+    /// `SlotLayout::build` cannot see (it only ever gets [`Self::ground_under`]'s plain `Vec`), and
+    /// the one thing [`Self::click_inventory_slot`] needs to actually LIFT a ground item out of the
+    /// registry rather than merely display it. The k-th entry here is, by construction, the same
+    /// item [`Self::ground_under`]'s k-th slot shows -- both walk `self.world_drops.iter()` in the
+    /// same order over the same filter, and nothing mutates the registry between the two calls a
+    /// single click makes (`Self::inventory_layout` then this).
+    #[must_use]
+    fn ground_entries_under(
+        &self,
+        placement: &PopulationPlacement,
+    ) -> Vec<(usize, carried::Carried)> {
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         self.world_drops
@@ -3678,7 +3733,7 @@ impl GameScene {
                 crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1])
                     == standing
             })
-            .map(|(_, ground)| ground.item.clone())
+            .map(|(entry, ground)| (entry, ground.item.clone()))
             .collect()
     }
 
@@ -3746,6 +3801,13 @@ impl GameScene {
                 self.ensure_picture(&picture);
             }
         }
+        // M8/B3-2: the item riding the cursor is drawn on top of the grid ([`draw_inventory_slots`]
+        // own doc) and needs the very same lazy-load treatment -- no widget of `InventoryScreen.txt`
+        // names it either.
+        if let Some(held) = &self.held_item {
+            let icon = held.icon.clone();
+            self.ensure_picture(&icon);
+        }
         let cursor_point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let mut builder = ui::UiBuilder::new(&self.ui_resources);
         // ⭐ M8 block 9: the curtain takes the whole frame — no HUD, no in-game screen. This is
@@ -3781,7 +3843,13 @@ impl GameScene {
                 // layer that puts live items on top of that backdrop.
                 if name == "InventoryScreen" {
                     if let Some(layout) = &inventory_layout {
-                        draw_inventory_slots(&mut builder, layout, cursor_point, clip);
+                        draw_inventory_slots(
+                            &mut builder,
+                            layout,
+                            self.held_item.as_ref(),
+                            cursor_point,
+                            clip,
+                        );
                     }
                 }
             }
@@ -4190,37 +4258,189 @@ impl GameScene {
         }
     }
 
-    /// M8/B3-1: a click over `InventoryScreen`'s slot grid that missed every real widget —
-    /// [`Self::inventory_layout`] plus [`crate::logic::slot_view::SlotLayout::hit`]. Selects the
-    /// item under the pixel, if any; a hit on an open or `always_busy` cell, or a miss on the grid
-    /// entirely, just clears the selection. Nothing here drags or drops — that is the next task's.
+    /// M8/B3-2: клик ЛКМ по слоту инвентаря — «клик взял, клик положил»
+    /// (`docs/audit/m8/recon-drag-begin.md`, доказано дизассемблером; отпускания кнопки в
+    /// оригинале нет вовсе). Пусто на курсоре -> [`crate::logic::slot_drag::take`]; непусто ->
+    /// [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток:
+    /// у неё нет собственного [`crate::logic::death::Inventory`] за собой, только
+    /// [`Self::world_drops`], пересобираемый в [`Self::ground_under`] заново каждый кадр —
+    /// [`crate::logic::slot_drag`] структурно не может этим владеть, и правильно, что не пытается
+    /// (см. `slot_drag`'s own module doc про [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
     ///
-    /// The only READ of [`Self::selected_item`] today is the [`Self::post_message`] line below —
-    /// filling a `DescriptionScreen`-style card from it needs re-deriving the item's display name
-    /// (weapon/ammo/armor/grenade/equipment each name theirs differently, exactly the dispatch
-    /// [`Self::sync_in_game_screens`]'s `weapon_card` already does for the ONE case it handles),
-    /// which is not cheap enough to bolt on here without guessing at a layout no widget on
-    /// `InventoryScreen.txt` is even named for. Left for the drag&drop task.
+    /// ⚠️ **`can_use_scuba` здесь недоступен** — тот же пробел, что уже задокументирован у
+    /// [`Self::pick_up_from_ground`]: `people.txt::can_use_scuba` не снят ни на одном поле
+    /// [`PopulationPlacement`]. Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (в отличие от
+    /// подъёма с земли, который никогда не бьёт по этой ветке): дропая скафандр в `S_BODY`,
+    /// [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен
+    /// его носить. Записано, а не спрятано за похожим значением.
     fn click_inventory_slot(&mut self, x: i32, y: i32) {
+        use crate::logic::slot_drag::{self, DropOutcome, TakeOutcome};
         use crate::logic::slot_view::SlotHit;
-        let Some(layout) = self.inventory_layout() else {
-            self.selected_item = None;
+        use crate::logic::slots::StrategyKind;
+
+        let Some(index) = self.selected else {
             return;
         };
-        self.selected_item = match layout.hit(x, y) {
-            Some(SlotHit::Item { group, item }) => Some((group, item)),
-            _ => None,
+        let Some(layout) = self.inventory_layout() else {
+            return;
         };
-        if let Some((group, item)) = self.selected_item {
-            let icon = layout
-                .groups
-                .get(group)
-                .and_then(|view| view.items.get(item))
-                .map(|slot_item| slot_item.icon.clone());
-            if let Some(icon) = icon {
-                self.post_message(format!("выделен предмет: {icon}"));
+
+        match self.held_item.take() {
+            None => {
+                // Take: `sub_5B0FB0`. Никакого предиката отказа -- оригинал спрашивает
+                // `CanAccept` только у `Drop`.
+                let Some(hit) = layout.hit(x, y) else {
+                    return;
+                };
+                let SlotHit::Item { group, item } = hit else {
+                    return;
+                };
+                let is_ground = layout
+                    .groups
+                    .get(group)
+                    .is_some_and(|view| view.strategy.group.is_none());
+                if is_ground {
+                    self.take_from_ground(&layout, index, group, item, (x, y));
+                    return;
+                }
+                let Some(placement) = self.population_placements.get_mut(index) else {
+                    return;
+                };
+                match slot_drag::take(&layout, hit, &mut placement.inventory, (x, y)) {
+                    TakeOutcome::Took(held) => {
+                        let icon = held.icon.clone();
+                        self.held_item = Some(held);
+                        self.post_message(format!("на курсоре: {icon}"));
+                    }
+                    TakeOutcome::Money(amount) => {
+                        // `sub_52C360`: деньги на курсор не уходят, они зачисляются в кошелёк.
+                        self.purse.set(self.purse.amount() + amount);
+                        self.post_message(format!("подобрано {amount} монет"));
+                    }
+                    TakeOutcome::Nothing => {}
+                }
+            }
+            Some(held) => {
+                // Drop: `sub_5B1530` + `sub_5B0650`.
+                let Some(placement) = self.population_placements.get_mut(index) else {
+                    self.held_item = Some(held);
+                    return;
+                };
+                let taker = crate::logic::slots::Taker {
+                    move_points: placement.current_mp.unwrap_or(0),
+                    wisdom: placement.wisdom + placement.wisdom_bonus,
+                    strength: placement.strength.unwrap_or(0),
+                    can_use_scuba: false, // см. doc-комментарий метода
+                };
+                let position = placement.position;
+                let outcome = slot_drag::drop_into(
+                    &layout,
+                    &held,
+                    (x, y),
+                    &mut placement.inventory,
+                    &self.item_tables,
+                    &taker,
+                    self.combat_mode,
+                );
+                match outcome {
+                    DropOutcome::Placed { slot, mp_spent } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
+                    }
+                    DropOutcome::Merged {
+                        merge, mp_spent, ..
+                    } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        if merge.consumed {
+                            self.post_message("стопка слилась целиком");
+                        } else {
+                            // `Merge::changed` без `consumed`: оба предмета уже изменены оригиналом
+                            // (`sub_5B2F50`'s own trap, `slots`' module doc), остаток остаётся на
+                            // курсоре с новым счётчиком.
+                            let mut remainder = held.clone();
+                            if let carried::Carried::Ammo { count, .. } = &mut remainder.item {
+                                *count = Some(merge.source);
+                            }
+                            self.held_item = Some(remainder);
+                            self.post_message("стопка приняла только часть -- остаток на курсоре");
+                        }
+                    }
+                    DropOutcome::Swapped { evicted, mp_spent } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        let icon = evicted.icon.clone();
+                        self.held_item = Some(evicted);
+                        self.post_message(format!("своп: на курсоре теперь {icon}"));
+                    }
+                    DropOutcome::Refused(refusal) => {
+                        // `sub_5B1530` вернул 0 -- предмет остаётся на курсоре как есть, оригинал
+                        // никуда его не убирает и не возвращает на старое место.
+                        let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
+                        self.held_item = Some(held);
+                        self.post_message(format!("не влезает: {key}"));
+                    }
+                    DropOutcome::Missed => {
+                        self.held_item = Some(held);
+                    }
+                    DropOutcome::NoStorage { group } => {
+                        let kind = layout.groups.get(group).map(|view| view.strategy.kind);
+                        if kind == Some(StrategyKind::Ground) {
+                            let icon = held.icon.clone();
+                            self.world_drops.add(held.item.clone(), position);
+                            self.post_message(format!("предмет брошен на землю: {icon}"));
+                        } else {
+                            // `S_TRADE` не привязан в `INVENTORY_SLOT_BINDINGS` и с этого экрана
+                            // недостижим; если это всё же когда-нибудь изменится, предмет остаётся
+                            // на курсоре, а не пропадает молча.
+                            self.held_item = Some(held);
+                        }
+                    }
+                }
             }
         }
+    }
+
+    /// M8/B3-2: земля — особый случай `Take`. У `S_GROUND` нет собственного
+    /// [`crate::logic::death::Inventory`] (эту группу [`Self::inventory_layout`] заново собирает
+    /// из [`Self::world_drops`] каждый кадр — [`Self::ground_under`]), так что
+    /// [`crate::logic::slot_drag::take`] тут неприменим буквально: он умеет вынимать только из
+    /// живого `Inventory`. Оригинал не проверяет ничего при взятии в любом случае (только `Drop`
+    /// зовёт `CanAccept`), так что здесь и не должно быть предиката отказа — только снятие с земли
+    /// на курсор.
+    fn take_from_ground(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        body_index: usize,
+        group: usize,
+        item: usize,
+        cursor: (i32, i32),
+    ) {
+        let Some(placement) = self.population_placements.get(body_index) else {
+            return;
+        };
+        let Some(slot_item) = layout
+            .groups
+            .get(group)
+            .and_then(|view| view.items.get(item))
+        else {
+            return;
+        };
+        let ground_index = slot_item.inventory_slot;
+        let entries = self.ground_entries_under(placement);
+        let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
+            return;
+        };
+        let held = crate::logic::slot_drag::Held {
+            item: ground_item,
+            from_group: group,
+            from_slot: ground_index,
+            footprint: slot_item.footprint,
+            icon: slot_item.icon.clone(),
+            grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
+        };
+        self.world_drops.take(entry);
+        let icon = held.icon.clone();
+        self.held_item = Some(held);
+        self.post_message(format!("поднято с земли: {icon}"));
     }
 
     /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) as the game calls it: put an in-game screen
@@ -4243,11 +4463,11 @@ impl GameScene {
         // this engine.
         self.screens.open(state);
         self.screen_page = 0;
-        // M8/B3-1: a selection made no sense on any OTHER screen even while `InventoryScreen` was
-        // still up behind it, and it makes even less once the player has left the screen outright.
-        if state.screen_name() != Some("InventoryScreen") {
-            self.selected_item = None;
-        }
+        // M8/B3-2: `self.held_item` deliberately survives closing `InventoryScreen` -- the
+        // original's `DragDropManager` cursor is a level-wide singleton, not a property of the
+        // screen that happens to be drawing it (module doc on the field itself). Only the DRAWING
+        // of a held item is gated on `InventoryScreen` being current; the item itself stays on the
+        // cursor exactly the way the player's own mouse pointer does across any other menu.
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
         }
