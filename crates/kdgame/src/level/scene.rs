@@ -405,6 +405,13 @@ pub struct GameScene {
     /// no such mode, and with it off a stray click can never steal the camera out from under the
     /// tactical cursor.
     free_look_enabled: bool,
+    /// ⭐ M8 (A): the free camera's pose from the instant the `eyes` mode was entered, so leaving
+    /// it flies back where the player was rather than to wherever the head happened to be pointing.
+    ///
+    /// The original keeps its pre-mode state inside the strategy object it destroys on the way out
+    /// (`sub_4942B0`); this port has no such object, so the pose lives here. `None` whenever the
+    /// camera is not riding a bone.
+    person_camera_return: Option<crate::level::camera::CameraPose>,
     /// M5.4 debug flag (`-possess-any` / live `KeyP`) — see [`crate::logic::squad::can_select`]'s
     /// own doc for exactly what this bypasses. Starts at
     /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
@@ -929,6 +936,13 @@ pub enum PickUp {
 pub struct PopulationPlacement {
     /// Index into the level's [`Grid::hexes`].
     pub hex: usize,
+    /// ⭐ M8 (A): this body's `view_bone` — the bone the view-from-a-soldier camera rides
+    /// ([`crate::logic::people::PersonInfo::view_bone`]).
+    ///
+    /// `Bip01 Head` on 164 of `people.txt`'s 166 rows, `Bip02 Head` on one, `Bone09` on one, blank
+    /// on four. Blank means the camera cannot attach at all, which is the original's own outcome:
+    /// `sub_4B7C10` drops the strategy when `sub_444E70(mesh, name)` does not find the bone.
+    pub view_bone: String,
     /// M9: this body is a `tech.txt` vehicle rather than a `people.txt` person.
     ///
     /// A vehicle has no inventory, so the ordinary "weapon in hands" test answers `false` for every
@@ -2145,6 +2159,7 @@ impl GameScene {
             // free-look is the mode that has to be asked for.
             tactical_cursor: true,
             free_look_enabled: false,
+            person_camera_return: None,
             // Starts `false` regardless of what a caller eventually wants: threading
             // `-possess-any` through this constructor would mean adding a parameter to all SEVEN
             // loader entry points between here and `Self::load`/`Self::load_debug` (none of which
@@ -2406,6 +2421,19 @@ impl GameScene {
     pub fn debug_zoom_camera(&mut self, wheel_units: f32) {
         self.camera.zoom_from_wheel(wheel_units);
         self.cursor_pick_dirty = true;
+    }
+
+    /// ⭐ M8 (A) test/capture hook: the `eyes` button ([`Self::toggle_person_camera`]), the exact
+    /// path the HUD's own widget runs. Named so a report cannot claim it exercised the button when
+    /// it only poked the camera.
+    pub fn debug_toggle_person_camera(&mut self) {
+        self.toggle_person_camera();
+    }
+
+    /// ⭐ M8 (A): which body the camera is riding — the port's `*(*(cam+76) - 4) == 2`.
+    #[must_use]
+    pub fn debug_person_camera_body(&self) -> Option<usize> {
+        self.camera.attached_body()
     }
 
     /// M5.5b test/capture hook: this level's own parsed `.grid` (`Self::grid`), read-only -- for a
@@ -3749,9 +3777,7 @@ impl GameScene {
                 // the same end result for one click.
                 self.use_object_at_cursor();
             }
-            HudAction::ToggleEyes => {
-                self.post_message("вид из глаз ещё не подключён");
-            }
+            HudAction::ToggleEyes => self.toggle_person_camera(),
             // `sub_570080`, the same code the `Home` key runs.
             HudAction::ToggleRoof => self.toggle_roofs(),
             HudAction::ToggleVisibility => {
@@ -3880,6 +3906,95 @@ impl GameScene {
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
         }
+    }
+
+    /// ⭐ M8 (A) ≙ the `eyes` button, `sub_56DEE0` case 4 → `sub_56FF10`: the view-from-a-soldier
+    /// toggle.
+    ///
+    /// The original's own two arms, in its own order:
+    ///
+    /// * already in mode `2` (`*(*(cam+76) - 4) == 2`) → `sub_4942B0(cam)`, which flies the free
+    ///   camera back over [`Camera::PERSON_CAMERA_EXIT_SECONDS`];
+    /// * otherwise → walk the entity registry for the FIRST selected body and hand it to
+    ///   `sub_493980(cam, id)` → `sub_4B7FE0`, which builds the strategy on that body's bone.
+    ///
+    /// This port has one selection rather than a registry walk, so "the first selected" is
+    /// [`Self::selected`]. Everything else is the original's: no selection, no mode change; no
+    /// `view_bone`, no mode change either — `sub_4B7C10`'s own gate.
+    ///
+    /// Where the free camera returns TO is this port's choice and is recorded as such: the original
+    /// keeps the pre-mode pose inside the strategy it destroys, which this port has no object to
+    /// hold, so it flies back to the pose the camera had when the mode was entered.
+    fn toggle_person_camera(&mut self) {
+        if self.camera.attached_body().is_some() {
+            let destination = self
+                .person_camera_return
+                .take()
+                .unwrap_or_else(|| self.camera.pose());
+            self.camera.detach_from_person(destination);
+            self.cursor_pick_dirty = true;
+            return;
+        }
+        let Some(index) = self.selected else {
+            self.post_message("вид из глаз: никто не выделен");
+            return;
+        };
+        let bone = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.view_bone.clone())
+            .unwrap_or_default();
+        if bone.is_empty() {
+            self.post_message("вид из глаз: у этого тела нет кости view_bone");
+            return;
+        }
+        self.person_camera_return = Some(self.camera.pose());
+        self.camera.attach_to_person(index);
+        self.cursor_pick_dirty = true;
+    }
+
+    /// ⭐ M8 (A) ≙ `sub_4B84E0`, the strategy's own per-frame slot: put the camera back on the bone
+    /// after the population has been posed for this frame.
+    ///
+    /// Returns `true` when it wrote a pose, so the caller can invalidate whatever a pose change
+    /// invalidates.
+    ///
+    /// ⚠️ **A missing bone matrix is NOT a reason to detach**, and an earlier revision that treated
+    /// it as one was visibly wrong: on the very first frame after the button, the population has
+    /// not been posed yet, `SkinPass::character_bone_world` therefore answers `None`, and the mode
+    /// dropped itself before it ever drew a frame ("вид из глаз: кость пропала" in the capture).
+    /// The original checks the bone ONCE, at attach (`sub_4B7C10`'s `sub_444E70` gate); its
+    /// per-frame slot `sub_4B84E0` simply uses what is there. Here the per-frame answer can also be
+    /// absent for a frame at a clip switch, so an absent matrix leaves the pose where it was and
+    /// the mode alone. The only thing that DOES end the mode by itself is the body leaving the
+    /// population — there is no head left to sit in.
+    fn drive_person_camera(&mut self) -> bool {
+        let Some(index) = self.camera.attached_body() else {
+            return false;
+        };
+        let Some(bone) = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.view_bone.clone())
+            .filter(|bone| !bone.is_empty())
+        else {
+            let destination = self
+                .person_camera_return
+                .take()
+                .unwrap_or_else(|| self.camera.pose());
+            self.camera.detach_from_person(destination);
+            self.post_message("вид из глаз: тела больше нет, камера свободна");
+            return true;
+        };
+        let Some(world) = self
+            .gpu
+            .as_ref()
+            .and_then(|gpu| gpu.character_bone_world(index, &bone))
+        else {
+            return false;
+        };
+        self.camera.set_person_pose(world);
+        true
     }
 
     /// M2.4's floor cycle under the name the HUD's own button gives it — `sub_570080`, the code
@@ -9222,6 +9337,13 @@ impl GameScene {
     /// would remove the only way to inspect geometry from an arbitrary angle.
     fn drive_camera_input(&mut self, dt_seconds: f32) {
         let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
+        // ⭐ M8 (A): in mode `2` the bone owns the pose. `sub_402CF0` does not fall through to the
+        // free camera there either -- at mode `2` it routes the mouse into `sub_4B8410`/`sub_4B8460`
+        // (tilt and turn AROUND the bone), which this port has not read, so the mode is currently
+        // look-only. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+        if self.camera.attached_body().is_some() {
+            return;
+        }
         // ⭐ `if (byte_6F1001 != 0 && ...)` at `0x402E5F` — the gate the session's screen openers
         // clear with `sub_522510(0)`. The delta above is consumed either way, exactly as the
         // original consumes the mouse state before the test.
@@ -9279,6 +9401,12 @@ impl GameScene {
     /// Order matters and matches the original's: the clamp runs at the END of the camera's own input
     /// function, after everything that could have moved it.
     fn settle_camera(&mut self) -> bool {
+        // M8 (A): neither of these two belongs to the bone camera. `sub_4C56C0` re-aims the ORBIT
+        // pivot and `sub_4C5C40` pulls the ORBIT back inside the level; mode `2` has no orbit at
+        // all -- its whole pose comes from `sub_4B84E0`.
+        if self.camera.attached_body().is_some() {
+            return false;
+        }
         let before = self.camera.pose();
         if let Some(distance) = self.distance_to_view_target() {
             self.camera.aim_orbit_at(distance);
@@ -10878,6 +11006,23 @@ fn load_population(
             );
             PopulationPlacement {
                 hex: body.hex,
+                // ⭐ M8 (A): `people.txt`'s own `view_bone` column, snapshotted here for the same
+                // reason `tech_weapon`/`tech_hit_effect` are -- `PeopleTables` does not outlive
+                // this function, and the view-from-a-soldier camera needs the name every frame.
+                // A `tech.txt` row's column may be blank (`TechInfo::view_bone` is an `Option`),
+                // and a blank name is exactly the original's "no bone, stay on the free camera":
+                // `sub_4B7C10` refuses to attach when `sub_444E70(mesh, name)` finds nothing.
+                view_bone: people
+                    .people
+                    .get(&body.person)
+                    .map(|person| person.view_bone.clone())
+                    .or_else(|| {
+                        people
+                            .tech
+                            .get(&body.person)
+                            .and_then(|tech| tech.view_bone.clone())
+                    })
+                    .unwrap_or_default(),
                 is_vehicle: people.tech.contains_key(&body.person),
                 tech_weapon: people
                     .tech
@@ -13016,6 +13161,17 @@ impl GpuScene for GameScene {
         // stale under camera movement. Must run BEFORE `GridOverlayKey` is built below, so this
         // frame's overlay reflects whatever the pick refresh just found, not last frame's.
         self.refresh_cursor_pick_if_dirty();
+        // ⭐ M8 (A) ≙ `sub_4B84E0`: while the camera rides a bone, its pose is rebuilt here, from
+        // the pose the population update left on that body.
+        //
+        // ⚠️ **One frame late, and deliberately so.** `SkinPass::update` runs inside
+        // `GpuLevel::render` below, so what this reads is the pose of the PREVIOUS frame. Sampling
+        // the clip a second time here to get today's would put the eye on a pose the body itself is
+        // not drawn in -- the same trap `Instance::update_held` documents for the held prop.
+        // Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+        if self.drive_person_camera() {
+            self.cursor_pick_dirty = true;
+        }
         // M5.3/M5.4: recomputed only when the CURRENT key (`Self::overlay_anchor_hex` +
         // `Self::cursor_target_hex`) disagrees with whatever `Self::grid_overlay` was last cached
         // under -- see `GridOverlayKey`'s own doc for why this is a named key rather than an

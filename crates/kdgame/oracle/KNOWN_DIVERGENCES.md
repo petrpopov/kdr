@@ -4618,11 +4618,33 @@ LShift/RShift). Six consecutive globals landing on six consecutive arrow-block c
   `0.033333335` rather than by `dt`. That is correct for a per-frame delta and is kept; the WHEEL's
   `dt` is not (see the second pass's entry).
 
-### Still not done, and why
+## M8 (A) — the view from a soldier (2026-08-12)
 
-**The view from a soldier (`PersonBoneCameraStrategy`) is not ported.** Its trigger is known — it is
-the HUD's `eyes` button, `sub_56DEE0` case 4 -> `sub_56FF10`, a toggle that either returns the free
-camera over 1.0 s (`sub_4942B0`) or attaches the strategy to the first selected body
-(`sub_493980` -> `sub_4B7FE0`) — but WHICH BONE it rides and what it frames is recon §7.5's own
-UNRESOLVED, and this port's camera has no notion of being attached to anything. That is a mode, not
-a coefficient, and it needs its own pass.
+Ported and wired: the HUD's `eyes` button toggles camera mode `2`, the eye rides the selected body's
+`view_bone`, and the body the camera is inside is not drawn (`sub_445B70`). What is NOT the
+original's:
+
+* **Which axis of the bone is "forward" is this port's reading.** `sub_4B84E0` builds a 3x3 out of
+  the bone basis, converts it to Euler angles (`sub_4B09C0`) and negates the first; which of its
+  rows becomes forward was not resolved. This port takes the bone's local `+Y`, the engine's own
+  world-forward convention. **Measured** on `h_sandbox` (`examples/hud`, `KDR_HUD_EYES=1`): the eye
+  lands `1.50` above the body's feet and the yaw is within `3.5°` of the body's stored facing — a
+  wrong axis would miss by 90° or 180°. Agreement is not proof that the original picks the same
+  row, so it stays here.
+* **The pose is ONE FRAME old.** `SkinPass::update` runs inside `GpuLevel::render`, and the camera is
+  rebuilt before it, so the eye sits on the previous frame's bone. Re-sampling the clip a second
+  time to get today's would put the eye on a pose the body is not drawn in.
+* **The mode is look-only.** `sub_402CF0` at mode `2` routes the mouse into `sub_4B8410` (tilt) and
+  `sub_4B8460` (turn) instead of the free camera's `sub_4C6000`/`sub_4C62D0`; neither has been read,
+  so the port takes no camera input at all in this mode rather than inventing one.
+* **Where the free camera returns to is this port's choice.** The original keeps its pre-mode state
+  inside the strategy object it destroys (`sub_4942B0`); this port has no such object, so it
+  remembers the pose the camera had when the mode was entered and flies back to it over the
+  original's own `1.0 + 0.1` seconds.
+* **The near clip does not change.** The strategy has its own `0.1` against the free camera's `1.0`;
+  this port's free camera already runs at `0.1`, so entering the mode changes nothing. That is a
+  pre-existing divergence of the free camera, not of this mode.
+* **The mode ends by itself only when the body leaves the population.** A missing bone matrix for a
+  frame leaves the pose alone: the original checks the bone ONCE, at attach (`sub_4B7C10`'s
+  `sub_444E70` gate), and an earlier revision of this port that detached on any missing matrix
+  dropped the mode before it drew its first frame.

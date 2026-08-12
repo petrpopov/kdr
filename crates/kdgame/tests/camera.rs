@@ -781,3 +781,121 @@ fn camera_speed_defaults_to_the_originals_one_and_is_not_the_fly_speed() {
     camera.set_camera_speed(f32::NAN);
     assert_eq!(camera.camera_speed(), Camera::MAX_CAMERA_SPEED);
 }
+
+/// ⭐ M8 (A): the view-from-a-soldier mode is a MODE — while it is on, the bone owns the pose and
+/// nothing else may write it.
+#[test]
+fn the_person_camera_is_a_mode_that_locks_out_every_other_pose_writer() {
+    let bounds = bounds();
+    let mut camera = Camera::from_bounds(&bounds);
+    let before = camera.pose();
+    assert_eq!(camera.attached_body(), None);
+
+    camera.attach_to_person(3);
+    assert_eq!(camera.attached_body(), Some(3));
+    // Nothing has handed it a bone yet, so the pose has not moved at all.
+    assert_eq!(camera.pose().position, before.position);
+
+    // `fly_to` is refused outright -- a focus started while inside a head would fight the bone.
+    camera.fly_to(
+        CameraPose {
+            position: Vec3::new(100.0, 100.0, 100.0),
+            yaw_radians: 1.0,
+            pitch_radians: 0.0,
+        },
+        0.2,
+    );
+    assert_eq!(camera.pose().position, before.position);
+    assert!(!camera.advance_flight(1.0), "no flight was ever started");
+
+    // A bone at (7, 8, 9) looking down engine +Y with no tilt puts the eye ON the bone.
+    let bone = glam::Mat4::from_translation(Vec3::new(7.0, 8.0, 9.0));
+    camera.set_person_pose(bone);
+    assert_vec3_close(camera.position(), Vec3::new(7.0, 8.0, 9.0));
+    assert!(
+        (camera.pose().yaw_radians - 0.0).abs() < EPSILON,
+        "identity basis faces +Y, which is yaw 0: {}",
+        camera.pose().yaw_radians
+    );
+    assert!(
+        camera.pose().pitch_radians.abs() < EPSILON,
+        "and is level: {}",
+        camera.pose().pitch_radians
+    );
+}
+
+/// The axis: the bone's local `+Y` is what the eye looks along, and the pitch comes off the same
+/// vector. Both sides of the sign, so a mutant flipping one cannot survive.
+#[test]
+fn the_eye_looks_along_the_bones_own_forward_axis() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.attach_to_person(0);
+
+    // A quarter turn about +Z takes local +Y to world −X, and `yaw = atan2(x, y)` calls that 270
+    // degrees — the pose's yaw runs CLOCKWISE seen from above, which is the convention
+    // `CameraPose` ("yaw zero faces engine +Y") already implies and `focus_on` already uses. It
+    // wraps into `[0, TAU)` rather than answering −90.
+    let quarter = glam::Mat4::from_rotation_z(core::f32::consts::FRAC_PI_2);
+    camera.set_person_pose(quarter);
+    assert!(
+        (camera.pose().yaw_radians - 3.0 * core::f32::consts::FRAC_PI_2).abs() < 1e-4,
+        "{}",
+        camera.pose().yaw_radians
+    );
+    assert!(camera.pose().pitch_radians.abs() < 1e-4);
+
+    // ...and the other way round: local +Y becomes world +X, yaw = +90 degrees.
+    let back = glam::Mat4::from_rotation_z(-core::f32::consts::FRAC_PI_2);
+    camera.set_person_pose(back);
+    assert!(
+        (camera.pose().yaw_radians - core::f32::consts::FRAC_PI_2).abs() < 1e-4,
+        "{}",
+        camera.pose().yaw_radians
+    );
+
+    // A POSITIVE rotation about +X takes local +Y toward +Z, so it is nose-UP and the pitch is
+    // positive -- the port's own sign convention (`Camera::INITIAL_PITCH_RADIANS` is negative and
+    // looks DOWN).
+    let up = glam::Mat4::from_rotation_x(core::f32::consts::FRAC_PI_6);
+    camera.set_person_pose(up);
+    assert!(
+        (camera.pose().pitch_radians - core::f32::consts::FRAC_PI_6).abs() < 1e-4,
+        "{}",
+        camera.pose().pitch_radians
+    );
+    // ...and the other side of the same boundary, which is the assertion a mutant negating the
+    // pitch dies on.
+    let down = glam::Mat4::from_rotation_x(-core::f32::consts::FRAC_PI_6);
+    camera.set_person_pose(down);
+    assert!(
+        (camera.pose().pitch_radians + core::f32::consts::FRAC_PI_6).abs() < 1e-4,
+        "{}",
+        camera.pose().pitch_radians
+    );
+}
+
+/// Leaving the mode flies the free camera back to where it was, over the original's own
+/// `sub_4942B0` duration.
+#[test]
+fn leaving_the_person_camera_flies_back_over_the_originals_own_second() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let home = camera.pose();
+    camera.attach_to_person(1);
+    camera.set_person_pose(glam::Mat4::from_translation(Vec3::new(50.0, 50.0, 2.0)));
+    assert_vec3_close(camera.position(), Vec3::new(50.0, 50.0, 2.0));
+
+    camera.detach_from_person(home);
+    assert_eq!(camera.attached_body(), None);
+    // The trip is `PERSON_CAMERA_EXIT_SECONDS + FLIGHT_START_KEY_SECONDS` = 1.1 s, so it is still
+    // in the air at 1.0 and landed at 1.1.
+    assert!(camera.advance_flight(1.0), "still flying at 1.0 s");
+    assert!(
+        !camera.advance_flight(0.1001),
+        "landed at 1.1 s, not before and not after"
+    );
+    assert_vec3_close(camera.position(), home.position);
+
+    // ...and once detached, a bone matrix is ignored: the mode is off.
+    camera.set_person_pose(glam::Mat4::from_translation(Vec3::new(-9.0, -9.0, -9.0)));
+    assert_vec3_close(camera.position(), home.position);
+}

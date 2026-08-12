@@ -49,6 +49,21 @@ pub struct Camera {
     initial_orbit_distance: f32,
     /// The flight in progress, if any — see [`Self::fly_to`].
     flight: Option<CameraFlight>,
+    /// ⭐ M8 (A) — the camera's MODE, not a coefficient: `Some(body)` is the original's mode `2`,
+    /// `PersonBoneCameraStrategy` riding that body's `view_bone`
+    /// ([`crate::logic::people::PersonInfo::view_bone`]).
+    ///
+    /// The original stores a strategy OBJECT on the camera (`cam+264`) and reads its kind back as
+    /// `*(*(cam+76) - 4) == 2` — the test both the `eyes` toggle (`sub_56FF10`) and the
+    /// hide-my-own-body check (`sub_445B70`) use. This port has no strategy object to store, so the
+    /// mode is the body index itself, which is what every one of those readers actually wants.
+    ///
+    /// While it is `Some`, [`Self::set_person_pose`] is the ONLY thing that may write
+    /// [`Self::pose`]: the ordinary input path and the flight path are both skipped, because the
+    /// original's `sub_402CF0` routes mode `2` into different functions entirely
+    /// (`sub_4B8410`/`sub_4B8460`) and its `sub_4B84E0` rebuilds the whole basis from the bone every
+    /// frame.
+    attached_body: Option<usize>,
     /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
     /// [`Self::camera_speed`].
     camera_speed: f32,
@@ -202,6 +217,7 @@ impl Camera {
             orbit_distance,
             initial_orbit_distance: orbit_distance,
             flight: None,
+            attached_body: None,
             camera_speed: Self::CAMERA_SPEED_DEFAULT,
         }
     }
@@ -448,6 +464,83 @@ impl Camera {
         self.fly_to(destination, seconds);
     }
 
+    /// ≙ `sub_493980(cam, entityId)` → `sub_4B7FE0`: enter mode `2`, the view from `body`'s
+    /// `view_bone`.
+    ///
+    /// Cancels any flight — the original replaces the whole strategy object, and a flight still
+    /// writing the pose would fight the bone for it. The pose itself does not move until the first
+    /// [`Self::set_person_pose`]; the caller has the bone, this type does not.
+    pub fn attach_to_person(&mut self, body: usize) {
+        self.flight = None;
+        self.attached_body = Some(body);
+    }
+
+    /// ≙ `sub_4942B0(cam)`: leave mode `2` and fly the free camera back over
+    /// [`Self::PERSON_CAMERA_EXIT_SECONDS`] + [`Self::FLIGHT_START_KEY_SECONDS`].
+    ///
+    /// `destination` is where the free camera should end up. Detaching FIRST is deliberate: the
+    /// flight has to be allowed to write the pose again, and [`Self::advance_flight`] refuses to
+    /// while the camera is still riding a bone.
+    pub fn detach_from_person(&mut self, destination: CameraPose) {
+        self.attached_body = None;
+        self.fly_to(destination, Self::PERSON_CAMERA_EXIT_SECONDS);
+    }
+
+    /// Which body the camera is riding, if any — the port's spelling of the original's
+    /// `*(*(cam+76) - 4) == 2` test.
+    #[must_use]
+    pub fn attached_body(&self) -> Option<usize> {
+        self.attached_body
+    }
+
+    /// ≙ `sub_4B84E0` (slot 1 of `PersonBoneCameraStrategy`): put the eye ON the bone and look
+    /// along it, once per frame.
+    ///
+    /// `bone_world` is `objectWorld ∘ boneMatrix`
+    /// ([`crate::level::skin_pass::SkinPass::character_bone_world`]).
+    ///
+    /// ⚠️ **The AXIS is this port's reading, the PLACEMENT is the original's.** The original builds
+    /// a 3x3 out of the bone basis, converts it to Euler angles (`sub_4B09C0`) and negates the
+    /// first before handing `(position, angles)` to `sub_441260`; which of its three rows ends up
+    /// as "forward" was not resolved. This port takes the bone's local `+Y`, which is the engine's
+    /// own world-forward convention (`yaw = 0` faces `+Y`, [`CameraPose`]), and reads the tilt off
+    /// the same vector.
+    ///
+    /// ⭐ **Measured, and the measurement is why `+Y` and not a guess.** `examples/hud` with
+    /// `KDR_HUD_EYES=1` on `h_sandbox`, the player's own `Bip01 Head`:
+    ///
+    /// ```text
+    /// eye=(20.997, 12.097, 1.651)  yaw=86.5deg  pitch=-17.9deg  body_facing=90deg  body_z=0.15
+    /// ```
+    ///
+    /// The eye lands **1.50 above the body's own feet** — a head, not a hip or a shoulder — and the
+    /// yaw is within 3.5° of the body's stored facing, the rest being the head's own turn in the
+    /// idle clip it is playing. A wrong axis would miss the facing by 90° or 180°, not by 3.5°.
+    /// Recorded in `oracle/KNOWN_DIVERGENCES.md` as a reading rather than a recovered fact all the
+    /// same: agreeing with the facing does not prove the original picks the same row.
+    ///
+    /// A non-finite or degenerate matrix is ignored rather than propagated to the renderer, exactly
+    /// as [`Self::focus_on`] ignores one.
+    pub fn set_person_pose(&mut self, bone_world: Mat4) {
+        if self.attached_body.is_none() {
+            return;
+        }
+        let position = bone_world.w_axis.truncate();
+        let forward = bone_world.y_axis.truncate();
+        if !position.is_finite() || !forward.is_finite() || forward.length_squared() <= 0.0 {
+            return;
+        }
+        let forward = forward.normalize();
+        self.pose = CameraPose {
+            position,
+            yaw_radians: forward
+                .x
+                .atan2(forward.y)
+                .rem_euclid(core::f32::consts::TAU),
+            pitch_radians: forward.z.clamp(-1.0, 1.0).asin(),
+        };
+    }
+
     /// [`Self::focus_on`] with no flight — for tests and offscreen captures, which have no frame
     /// loop to advance one. Named so a report cannot quietly claim it exercised the game's path
     /// (`HANDOFF.md`'s own lesson from the first M8 camera pass: a helper that prepares state must be
@@ -462,6 +555,11 @@ impl Camera {
     ///
     /// `seconds <= 0` or non-finite lands immediately.
     pub fn fly_to(&mut self, destination: CameraPose, seconds: f32) {
+        // M8 (A): while the camera rides a bone, the bone owns the pose. `detach_from_person`
+        // clears the mode BEFORE it calls this, so leaving the mode still flies.
+        if self.attached_body.is_some() {
+            return;
+        }
         if !destination.position.is_finite()
             || !destination.yaw_radians.is_finite()
             || !destination.pitch_radians.is_finite()

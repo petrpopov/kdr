@@ -410,6 +410,11 @@ struct Instance {
     pieces: Vec<InstancePiece>,
     /// What this body holds in its right hand, if anything (module doc's "Held item" section).
     held: Option<HeldProp>,
+    /// M8 (A): the pose the last [`Self::update`] actually deformed with — cross-fade already
+    /// applied. `None` before the first update. Read by [`SkinPass::character_bone_world`] for the
+    /// view-from-a-soldier camera; nothing else needs it, and nothing may re-sample the clip to get
+    /// its own copy (see the assignment site).
+    last_pose: Option<Pose>,
 }
 
 /// A body's clip switches at most this many times in one [`SkinPass::update`] call before giving up
@@ -689,6 +694,24 @@ impl SkinPass {
     /// # Panics
     /// If `index >= self.character_count()`. Every caller in this crate drives this with
     /// `0..character_count()`, so this is a programming-error guard, not a data-path condition.
+    /// ⭐ M8 (A): where one named bone of body `index` sits in the world THIS frame — the matrix
+    /// the view-from-a-soldier camera (`PersonBoneCameraStrategy`) rides.
+    ///
+    /// `objectWorld ∘ boneMatrix`, out of the same blended pose [`Self::update`] deformed the body
+    /// with, which is the arrangement `sub_444CB0` uses for the held prop and
+    /// [`crate::model::attachment::bone_attachment`] already spells.
+    ///
+    /// `None` when: `index` is not a body; the body has not been updated yet (nothing has posed it,
+    /// so there is no frame to read); or its current clip has no track for `bone`. The last case is
+    /// the original's own gate too — `sub_4B7C10` refuses to attach unless `sub_444E70(mesh, name)`
+    /// finds the bone, and falls back to the free camera when it does not.
+    #[must_use]
+    pub fn character_bone_world(&self, index: usize, bone: &str) -> Option<Mat4> {
+        let instance = self.instances.get(index)?;
+        let pose = instance.last_pose.as_ref()?;
+        attachment::bone_attachment(instance.object_world, pose, bone)
+    }
+
     pub fn character_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
         self.instances[index].pieces.iter().flat_map(|piece| {
             piece
@@ -805,13 +828,23 @@ impl SkinPass {
     }
 
     /// Draws every body's every piece, one indexed draw call each.
+    ///
+    /// ⭐ `hidden` is M8 (A): the body the camera is INSIDE, which the original refuses to draw.
+    /// `sub_445B70` is one line — `camera mode == 2 && this mesh == dword_70E844` — and
+    /// `dword_70E844` is set in exactly one place, `sub_4B7C10`, to the mesh whose bone the camera
+    /// was just attached to. Its held prop goes with it: the prop hangs off the same hand, and half
+    /// a body filling the screen is worse than none.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
         camera_bind_group: &'pass wgpu::BindGroup,
+        hidden: Option<usize>,
     ) {
         pass.set_bind_group(0, camera_bind_group, &[]);
-        for instance in &self.instances {
+        for (index, instance) in self.instances.iter().enumerate() {
+            if hidden == Some(index) {
+                continue;
+            }
             let kind = &self.kinds[instance.kind];
             self.draw_pieces(pass, kind, &instance.pieces);
             // Immediately after its holder (module doc's "Held item" section) -- same pipelines,
@@ -1259,6 +1292,7 @@ impl Instance {
             object_world: attachment::object_world(Vec3::from(base.position), base.facing_degrees),
             pieces,
             held,
+            last_pose: None,
         }
     }
 
@@ -1355,6 +1389,12 @@ impl Instance {
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
         self.update_held(queue, held_kind, &final_pose);
+        // ⭐ M8 (A): the SAME blended pose the vertices were deformed with, kept for
+        // [`SkinPass::character_bone_world`]. The view-from-a-soldier camera
+        // (`PersonBoneCameraStrategy`) rides a bone of the body's live pose, and re-sampling the
+        // clip for it would put the camera one cross-fade away from the head it is supposed to be
+        // inside -- the same reason `update_held` takes the pose as an argument.
+        self.last_pose = Some(final_pose);
     }
 
     /// Places this body's held prop for the frame `update` just posed it for (module doc's "Held

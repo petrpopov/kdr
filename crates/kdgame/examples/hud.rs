@@ -96,6 +96,15 @@ fn main() {
             scene.debug_zoom_camera(notches);
         }
     }
+    // ⭐ M8 (A): `KDR_HUD_EYES=1` presses the HUD's own `eyes` button
+    // (`GameScene::toggle_person_camera`, the original's `sub_56FF10`). The pose it produces is
+    // rebuilt from the body's bone inside `render`, so the number printed below is one frame old on
+    // the FIRST capture -- which is exactly what the live game shows too, and why this prints the
+    // attachment rather than only the picture.
+    if std::env::var("KDR_HUD_EYES").as_deref() == Ok("1") {
+        scene.debug_toggle_person_camera();
+        println!("eyes: attached_body={:?}", scene.debug_person_camera_body());
+    }
     if let Some(index) = selected {
         let target = glam::Vec3::from_array(scene.population_placements()[index].position);
         let camera = scene.camera();
@@ -195,6 +204,24 @@ fn main() {
             height,
         };
         scene.render(&mut ctx, &mut frame);
+    }
+    // ⭐ M8 (A): the numbers that go with the eye-view picture, printed AFTER the render loop
+    // because that is the only place the bone pose exists (`GameScene::drive_person_camera` runs
+    // inside `render`). `facing_degrees` is the body's own stored heading, so the two together say
+    // whether the camera looks where the body looks.
+    if let (Some(index), Some(attached)) = (selected, scene.debug_person_camera_body()) {
+        let placement = &scene.population_placements()[index];
+        let camera = scene.camera();
+        println!(
+            "eyes: body={attached} bone={:?} eye={:?} yaw={:.1}deg pitch={:.1}deg \
+             body_facing={:.1}deg body_z={:.2}",
+            placement.view_bone,
+            camera.position(),
+            camera.pose().yaw_radians.to_degrees(),
+            camera.pose().pitch_radians.to_degrees(),
+            placement.facing_degrees,
+            placement.position[2],
+        );
     }
 
     let padded = (width * 4).div_ceil(256) * 256;

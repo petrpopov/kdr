@@ -3134,6 +3134,19 @@ impl GpuLevel {
         self.character_pass.as_ref().map(SkinPass::stats)
     }
 
+    /// ⭐ M8 (A): where body `index`'s named bone sits in the world after the last
+    /// [`SkinPass::update`] — see [`SkinPass::character_bone_world`] for the exact matrix and for
+    /// every reason it can answer `None`.
+    ///
+    /// This is the ONE thing the view-from-a-soldier camera needs out of the GPU side, and it is a
+    /// pure read of state the population update already computed for its own vertices.
+    #[must_use]
+    pub fn character_bone_world(&self, index: usize, bone: &str) -> Option<glam::Mat4> {
+        self.character_pass
+            .as_ref()?
+            .character_bone_world(index, bone)
+    }
+
     /// How many characters have a drawn shadow (always the whole population -- `ShadowPass` does
     /// not fade or cull any of them, unlike halos). `None` when the level has no shadow pass at
     /// all (no population, or the shadow material did not resolve).
@@ -3405,7 +3418,14 @@ impl GpuLevel {
                     }
                     SubmissionGroup::Population => {
                         if let Some(characters) = self.character_pass.as_ref() {
-                            characters.draw(&mut pass, &self.camera_bind_group);
+                            // ⭐ M8 (A) ≙ `sub_445B70`: the body the camera is inside is not
+                            // drawn. The original reads the camera for exactly this too — that
+                            // function's whole body is `camera mode == 2 && mesh == dword_70E844`.
+                            characters.draw(
+                                &mut pass,
+                                &self.camera_bind_group,
+                                camera.attached_body(),
+                            );
                         }
                         // Shadows right after the bodies that cast them and before the transparent
                         // bucket (`level/shadow_pass.rs`'s own "Order in the frame" note): a blended
