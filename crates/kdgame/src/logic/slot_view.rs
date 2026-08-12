@@ -33,7 +33,8 @@
 use super::carried::Carried;
 use super::death::Inventory;
 use super::items::ItemTables;
-use super::slots::{self, Decorator, Grid, Placed, SlotDef, SlotTable, StrategyDef};
+use super::slots::{self, CellRect, Decorator, Grid, Placed, SlotDef, SlotTable, StrategyDef};
+use std::collections::BTreeMap;
 
 /// `Pictures/Interface/Inventory/wrong_image.tga`, 320×240 — shown for an item whose icon does not
 /// resolve, per [`icon_path`]'s own doc.
@@ -104,6 +105,103 @@ pub enum SlotHit {
     },
 }
 
+/// Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не
+/// модель предмета.
+///
+/// **Доказано дизассемблером** (`docs/audit/m8/recon-drop-tail.md`, [ДИЗ] `0x48436C–0x48437C`):
+/// координата ячейки живёт в перетаскиваемом объекте вида по смещениям `+8`/`+0x0C`, а модель
+/// предмета (`sub_520630`/`sub_516F50`/`sub_51F670`) знает только группу и номер слота — координаты
+/// в ней нет вообще. Объект вида существует ровно столько, сколько открыт экран.
+///
+/// **Вывод порта** (не прочитан дизассемблером): раз координата живёт вне модели и умирает вместе с
+/// экраном, ручное выравнивание переживает КАДР, но не переживает закрытие экрана. Отсюда весь
+/// контракт этого типа: карта `(группа, слот) -> ячейка`, которую заполняет сброс
+/// ([`crate::logic::slot_drag::drop_into`]) и обнуляет открытие экрана ([`Self::clear`]).
+///
+/// ⚠️ Ключ — ПАРА, а не слот: индекс группы берётся из той же раскладки
+/// ([`SlotLayout::groups`]), для которой память и построена, и он стабилен, пока список привязок
+/// не менялся ([`SlotItem::group`]'s own doc). Класть координату в [`super::carried::Carried`]
+/// нельзя: у оригинала её там нет, и предмет, переложенный в другой контейнер, не должен таскать
+/// за собой чужую ячейку.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CellMemory {
+    cells: BTreeMap<(usize, usize), Placed>,
+}
+
+impl CellMemory {
+    /// Пустая память — раскладка будет построена целиком first-fit'ом, как до этого блока.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            cells: BTreeMap::new(),
+        }
+    }
+
+    /// Запомнить, что предмет из слота `slot` группы `group` лежит углом в `cell`.
+    ///
+    /// Зовётся ПОСЛЕ успешного сброса — `sub_484E00` (`0x484E00`) кладёт предмет ровно в заданную
+    /// ячейку, и эта ячейка тут же становится тем, что помнит объект вида до конца сеанса экрана.
+    pub fn remember(&mut self, group: usize, slot: usize, cell: Placed) {
+        self.cells.insert((group, slot), cell);
+    }
+
+    /// Забыть ячейку — предмет ушёл со слота (взят на курсор, продан, выброшен).
+    ///
+    /// Без этого слот, освободившийся под другим предметом, унаследовал бы чужую координату:
+    /// у оригинала объект вида в этот момент просто уничтожается (`sub_485130` вынимает предмет
+    /// из группы немедленно, см. [`crate::logic::slot_drag::take`]).
+    pub fn forget(&mut self, group: usize, slot: usize) {
+        self.cells.remove(&(group, slot));
+    }
+
+    /// Что память знает про пару `(группа, слот)`; `None` — ничего, предмет пойдёт обычным
+    /// first-fit'ом.
+    #[must_use]
+    pub fn cell(&self, group: usize, slot: usize) -> Option<Placed> {
+        self.cells.get(&(group, slot)).copied()
+    }
+
+    /// `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): экран открыт заново — раскладка строится с
+    /// нуля, всё, что игрок выравнивал руками, теряется.
+    ///
+    /// ⚠️ **Тело `sub_5B2190` дизассемблером НЕ прочитано.** Разведка доказала только ПОРЯДОК его
+    /// четырёх проходов по типам (см. [`order_for_grid`]) и то, что он зовётся при открытии
+    /// экрана. Порт воспроизводит КОНТРАКТ («открытие экрана раскладывает заново»), а не текст
+    /// функции.
+    pub fn clear(&mut self) {
+        self.cells.clear();
+    }
+
+    /// Ничего не запомнено — [`SlotLayout::build_with_memory`] тогда в точности равен
+    /// [`SlotLayout::build`].
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    /// Копия памяти, в которой оставлены только группы с номером `>= offset`, и номера сдвинуты на
+    /// `offset` вниз.
+    ///
+    /// ⛔ **Это ЧИСТО ПОРТОВАЯ сантехника, у оригинала соответствия нет и адреса тоже.**
+    /// `TradeScreen` в этом порте собирает раскладку ДВУМЯ вызовами
+    /// [`SlotLayout::build_with_memory`] (прилавок читает свой список товаров, карманы — живой
+    /// [`Inventory`]), после чего склеивает группы в один [`SlotLayout`] и перенумеровывает их
+    /// ([`crate::level::scene`]'s `trade_layout`). Память живёт в СКЛЕЕННОЙ нумерации, а второму
+    /// вызову нужна его собственная — этот метод и есть перевод между ними.
+    #[must_use]
+    pub fn rebased(&self, offset: usize) -> CellMemory {
+        CellMemory {
+            cells: self
+                .cells
+                .iter()
+                .filter_map(|(&(group, slot), &cell)| {
+                    group.checked_sub(offset).map(|local| ((local, slot), cell))
+                })
+                .collect(),
+        }
+    }
+}
+
 impl SlotLayout {
     /// Lay out every bound group: `table.get(name)` for the geometry,
     /// [`super::slots::strategy_for_id`] for the storage it draws from, then
@@ -130,6 +228,51 @@ impl SlotLayout {
         ground: &[Carried],
         tables: &ItemTables,
     ) -> SlotLayout {
+        Self::build_with_memory(
+            table,
+            bindings,
+            inventory,
+            ground,
+            tables,
+            &CellMemory::new(),
+        )
+    }
+
+    /// То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —
+    /// `sub_484E00` (`0x484E00`): при ненулевой желаемой позиции оригинал прыгает прямо в
+    /// `sub_486600` и кладёт предмет ровно туда, не сканируя группу вовсе.
+    ///
+    /// Два прохода по каждой группе, в этом порядке:
+    ///
+    /// 1. предметы, для которых `memory` знает ячейку **и** она свободна, **и** предмет туда
+    ///    влезает ([`Grid::fits`]) — встают ровно туда, ячейки помечаются занятыми
+    ///    ([`Grid::fill_rect`]); [`Grid::place`] для них не зовётся ни разу, ровно как `sub_486600`
+    ///    не зовёт скан;
+    /// 2. все остальные — прежним first-fit'ом ([`Grid::place`]) в прежнем порядке
+    ///    [`order_for_grid`]. Предмет, чья запомненная ячейка занята или не влезла, попадает сюда;
+    ///    память при этом НЕ чистится — её перезапишет следующий успешный сброс.
+    ///
+    /// Порядок самого списка [`SlotGroupView::items`] не меняется: он остаётся порядком
+    /// [`order_for_grid`], потому что от него зависят индексы, которыми [`Self::hit`] отвечает
+    /// вызывающему.
+    ///
+    /// ⚠️ [`slots::Capacity::OneItem`]-сетки память ИГНОРИРУЮТ: у них позиция всегда `(0, 0)`
+    /// ([`Grid::place`]'s own branch), запоминать там нечего, а пометка ячейки занятой изменила бы
+    /// поведение примитива, который её сознательно не ставит (см. предупреждение у [`Self::build`]).
+    ///
+    /// ⚠️ **Тело `sub_486600` дизассемблером НЕ прочитано.** Доказан вход в него
+    /// ([ДИЗ] `0x484E00–0x484E42`: «если желаемая позиция != 0 → jmp `sub_486600`») и то, что
+    /// сканирования по группе на этом пути нет. Порт воспроизводит КОНТРАКТ этой функции — «кладёт
+    /// в заданную ячейку либо отказывает» — а не её текст.
+    #[must_use]
+    pub fn build_with_memory(
+        table: &SlotTable,
+        bindings: &[(&str, u8, Option<Decorator>)],
+        inventory: &Inventory<Carried>,
+        ground: &[Carried],
+        tables: &ItemTables,
+        memory: &CellMemory,
+    ) -> SlotLayout {
         let mut groups: Vec<SlotGroupView> = Vec::with_capacity(bindings.len());
         for &(name, id, decorator_override) in bindings {
             let Some(def) = table.get(name) else { continue };
@@ -153,6 +296,32 @@ impl SlotLayout {
                 // pass over a HUMAN group specifically (module doc).
                 None => ground.iter().enumerate().collect(),
             };
+            // Проход 1 -- `sub_486600`: запомненная ячейка занимается ДО того, как first-fit
+            // раздаст места остальным. Иначе сосед, у которого памяти нет, отнял бы её первым.
+            let mut recalled: Vec<(usize, Placed)> = Vec::new();
+            if !one_item && !memory.is_empty() {
+                for &(source_index, item) in &ordered {
+                    let Some(cell) = memory.cell(group_index, source_index) else {
+                        continue;
+                    };
+                    let Some(footprint) = slots::footprint(item, tables) else {
+                        continue;
+                    };
+                    if !grid.fits(cell.x, cell.y, footprint.0, footprint.1) {
+                        continue;
+                    }
+                    grid.fill_rect(
+                        CellRect {
+                            x0: cell.x,
+                            y0: cell.y,
+                            x1: cell.x + footprint.0,
+                            y1: cell.y + footprint.1,
+                        },
+                        slots::CELL_TAKEN,
+                    );
+                    recalled.push((source_index, cell));
+                }
+            }
             for (source_index, item) in ordered {
                 let Some(footprint) = slots::footprint(item, tables) else {
                     overflow.push(source_index);
@@ -162,7 +331,16 @@ impl SlotLayout {
                     overflow.push(source_index);
                     continue;
                 }
-                match grid.place(footprint.0, footprint.1) {
+                let remembered = recalled
+                    .iter()
+                    .find(|(index, _)| *index == source_index)
+                    .map(|&(_, cell)| cell);
+                // Проход 2 -- прежний first-fit для всех, кого память не назвала.
+                let landed = match remembered {
+                    Some(cell) => Some(cell),
+                    None => grid.place(footprint.0, footprint.1),
+                };
+                match landed {
                     Some(cell) => {
                         one_item_taken = true;
                         let [origin_x, origin_y, ..] = grid.region();
@@ -393,6 +571,50 @@ mod tests {
             item_rect((420, 309), Placed { x: 2, y: 1 }, (4, 3)),
             [440, 319, 480, 349]
         );
+    }
+
+    /// ⭐ Блок A: [`CellMemory`]'s own contract -- запись, чтение, гашение, `Fill`. Точные
+    /// значения, обе стороны каждой границы (есть запись / нет записи), и отвергнутая гипотеза
+    /// `assert_ne!`: ключ -- ПАРА, а не слот.
+    #[test]
+    fn cell_memory_remembers_forgets_and_clears_by_the_group_slot_pair() {
+        let mut memory = CellMemory::new();
+        assert!(memory.is_empty());
+        assert_eq!(memory.cell(0, 3), None);
+
+        memory.remember(0, 3, Placed { x: 4, y: 2 });
+        assert!(!memory.is_empty());
+        assert_eq!(memory.cell(0, 3), Some(Placed { x: 4, y: 2 }));
+        assert_eq!(
+            memory.cell(1, 3),
+            None,
+            "тот же слот в другой группе -- другая запись"
+        );
+        assert_eq!(
+            memory.cell(0, 4),
+            None,
+            "соседний слот той же группы -- тоже"
+        );
+
+        // Перезапись, а не вторая запись рядом.
+        memory.remember(0, 3, Placed { x: 0, y: 0 });
+        assert_eq!(memory.cell(0, 3), Some(Placed { x: 0, y: 0 }));
+        assert_ne!(
+            memory.cell(0, 3),
+            Some(Placed { x: 4, y: 2 }),
+            "отвергнутая гипотеза: `remember` копит записи, а не заменяет"
+        );
+
+        memory.forget(0, 3);
+        assert_eq!(memory.cell(0, 3), None);
+        assert!(memory.is_empty());
+
+        memory.remember(2, 9, Placed { x: 1, y: 1 });
+        memory.remember(3, 9, Placed { x: 2, y: 2 });
+        memory.clear();
+        assert!(memory.is_empty());
+        assert_eq!(memory.cell(2, 9), None);
+        assert_eq!(memory.cell(3, 9), None);
     }
 
     /// [`order_for_grid`]'s bucket order: firearm, grenade, `Handheld`, then everything else --

@@ -763,6 +763,20 @@ pub struct GameScene {
     /// экрана либо кладёт снятый раньше -- отдельного «выделения» в оригинале не существует вовсе.
     /// `None` — курсор пуст, как при заходе на уровень.
     held_item: Option<crate::logic::slot_drag::Held>,
+    /// ⭐ Блок A: где лежат предметы `InventoryScreen`, пока экран открыт —
+    /// [`crate::logic::slot_view::CellMemory`], то есть объект вида оригинала ([ДИЗ]
+    /// `0x48436C–0x48437C`), а не поле предмета.
+    ///
+    /// До этого блока [`Self::interface_overlay`] пересобирал раскладку first-fit'ом КАЖДЫЙ КАДР,
+    /// и предмет уезжал из ячейки, куда его положил игрок, на первом же кадре после сброса.
+    /// Обнуляется в [`Self::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
+    inventory_cells: crate::logic::slot_view::CellMemory,
+    /// ⭐ Блок A: то же самое для `TradeScreen`. Отдельное поле, а не общее с
+    /// [`Self::inventory_cells`]: индексы групп у двух экранов свои
+    /// ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] против
+    /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`]), и общая карта означала бы, что ячейка,
+    /// назначенная в рюкзаке, применяется к прилавку.
+    trade_cells: crate::logic::slot_view::CellMemory,
     /// M8/B3-2: `dword_70FBAC`, кошелёк отряда -- [`crate::logic::trade::Purse`]. До этого блока
     /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
     /// путь, который их вообще куда-то зачисляет.
@@ -2545,6 +2559,10 @@ impl GameScene {
             screen_page: 0,
             inventory_slot_table: None,
             held_item: None,
+            // ⭐ Блок A: память пуста до первого открытия экрана -- ровно то состояние, которое
+            // `SlotStrategy::Fill` оставляет после себя.
+            inventory_cells: crate::logic::slot_view::CellMemory::new(),
+            trade_cells: crate::logic::slot_view::CellMemory::new(),
             purse: crate::logic::trade::Purse::new(),
             trader_stock,
             trade_slot_table: None,
@@ -4005,12 +4023,14 @@ impl GameScene {
         let table = self.inventory_slot_table.as_ref()?;
         let placement = self.population_placements.get(self.selected?)?;
         let ground = self.ground_under(placement);
-        Some(crate::logic::slot_view::SlotLayout::build(
+        // ⭐ Блок A: с памятью ячеек -- иначе каждый кадр раскладывал бы заново first-fit'ом.
+        Some(crate::logic::slot_view::SlotLayout::build_with_memory(
             table,
             &crate::logic::slots::INVENTORY_SLOT_BINDINGS,
             &placement.inventory,
             &ground,
             &self.item_tables,
+            &self.inventory_cells,
         ))
     }
 
@@ -4155,19 +4175,24 @@ impl GameScene {
         let ground = self.ground_under(placement);
         let empty_inventory: crate::logic::death::Inventory<carried::Carried> =
             crate::logic::death::Inventory::new();
-        let counter = crate::logic::slot_view::SlotLayout::build(
+        // ⭐ Блок A: обе половины строятся С ПАМЯТЬЮ. Прилавок идёт первым, поэтому его номера
+        // групп совпадают со склеенными; карманам нужна та же память, сдвинутая на длину прилавка
+        // (`CellMemory::rebased`'s own doc -- это портовая сантехника склейки, не факт оригинала).
+        let counter = crate::logic::slot_view::SlotLayout::build_with_memory(
             table,
             &crate::logic::slots::TRADE_SLOT_BINDINGS[..1],
             &empty_inventory,
             &self.trade_counter,
             &self.item_tables,
+            &self.trade_cells,
         );
-        let pockets = crate::logic::slot_view::SlotLayout::build(
+        let pockets = crate::logic::slot_view::SlotLayout::build_with_memory(
             table,
             &crate::logic::slots::TRADE_SLOT_BINDINGS[1..],
             &placement.inventory,
             &ground,
             &self.item_tables,
+            &self.trade_cells.rebased(counter.groups.len()),
         );
         let mut groups = counter.groups;
         for mut group in pockets.groups {
@@ -5000,10 +5025,24 @@ impl GameScene {
                     self.take_from_ground(&layout, index, group, item, (x, y));
                     return;
                 }
+                // ⭐ Блок A: слот, из которого предмет вот-вот уйдёт -- его ячейку помнить будет
+                // нечему, иначе следующий предмет, попавший в этот слот, унаследовал бы чужое
+                // место. Считается ДО взятия, пока раскладка ещё описывает нынешнее состояние.
+                let source_slot = layout
+                    .groups
+                    .get(group)
+                    .and_then(|view| view.items.get(item))
+                    .map(|slot_item| slot_item.inventory_slot);
                 let Some(placement) = self.population_placements.get_mut(index) else {
                     return;
                 };
-                match slot_drag::take(&layout, hit, &mut placement.inventory, (x, y)) {
+                let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
+                if !matches!(outcome, TakeOutcome::Nothing) {
+                    if let Some(slot) = source_slot {
+                        self.inventory_cells.forget(group, slot);
+                    }
+                }
+                match outcome {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
@@ -5040,14 +5079,29 @@ impl GameScene {
                     self.combat_mode,
                 );
                 match outcome {
-                    DropOutcome::Placed { slot, mp_spent } => {
+                    // ⭐ Блок A: ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал),
+                    // а не считается здесь второй раз -- иначе два вычисления одной величины
+                    // разъехались бы при первой же правке любого из них.
+                    DropOutcome::Placed {
+                        slot,
+                        group,
+                        cell,
+                        mp_spent,
+                    } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.inventory_cells.remember(group, slot, cell);
                         self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
                     }
                     DropOutcome::Merged {
-                        merge, mp_spent, ..
+                        into_slot,
+                        group,
+                        cell,
+                        merge,
+                        mp_spent,
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        // Приёмник никуда не переехал -- запись лишь подтверждает его ячейку.
+                        self.inventory_cells.remember(group, into_slot, cell);
                         if merge.consumed {
                             self.post_message("стопка слилась целиком");
                         } else {
@@ -5062,9 +5116,20 @@ impl GameScene {
                             self.post_message("стопка приняла только часть -- остаток на курсоре");
                         }
                     }
-                    DropOutcome::Swapped { evicted, mp_spent } => {
+                    DropOutcome::Swapped {
+                        evicted,
+                        slot,
+                        group,
+                        cell,
+                        mp_spent,
+                    } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         let icon = evicted.icon.clone();
+                        // Вытесненный уехал на курсор -- его запись гасится ДО записи нового
+                        // хозяина ячейки (у свопа обычно тот же слот, и порядок тогда важен).
+                        self.inventory_cells
+                            .forget(evicted.from_group, evicted.from_slot);
+                        self.inventory_cells.remember(group, slot, cell);
                         self.held_item = Some(evicted);
                         self.post_message(format!("своп: на курсоре теперь {icon}"));
                     }
@@ -5135,10 +5200,23 @@ impl GameScene {
                     }
                     _ => {}
                 }
+                // ⭐ Блок A: см. `Self::click_inventory_slot` -- та же гашение записи об ушедшем
+                // слоте, только над `Self::trade_cells`.
+                let source_slot = layout
+                    .groups
+                    .get(group)
+                    .and_then(|view| view.items.get(item))
+                    .map(|slot_item| slot_item.inventory_slot);
                 let Some(placement) = self.population_placements.get_mut(index) else {
                     return;
                 };
-                match slot_drag::take(&layout, hit, &mut placement.inventory, (x, y)) {
+                let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
+                if !matches!(outcome, TakeOutcome::Nothing) {
+                    if let Some(slot) = source_slot {
+                        self.trade_cells.forget(group, slot);
+                    }
+                }
+                match outcome {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
@@ -5173,14 +5251,28 @@ impl GameScene {
                     self.combat_mode,
                 );
                 match outcome {
-                    DropOutcome::Placed { slot, mp_spent } => {
+                    // ⭐ Блок A: ячейка -- из `drop_into`, в СКЛЕЕННОЙ нумерации групп
+                    // (`Self::trade_layout` перенумеровала карманы, и `drop_into` уже отвечает в
+                    // ней же). Обратный перевод делает `CellMemory::rebased` при следующей сборке.
+                    DropOutcome::Placed {
+                        slot,
+                        group,
+                        cell,
+                        mp_spent,
+                    } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.trade_cells.remember(group, slot, cell);
                         self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
                     }
                     DropOutcome::Merged {
-                        merge, mp_spent, ..
+                        into_slot,
+                        group,
+                        cell,
+                        merge,
+                        mp_spent,
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.trade_cells.remember(group, into_slot, cell);
                         if merge.consumed {
                             self.post_message("стопка слилась целиком");
                         } else {
@@ -5192,9 +5284,18 @@ impl GameScene {
                             self.post_message("стопка приняла только часть -- остаток на курсоре");
                         }
                     }
-                    DropOutcome::Swapped { evicted, mp_spent } => {
+                    DropOutcome::Swapped {
+                        evicted,
+                        slot,
+                        group,
+                        cell,
+                        mp_spent,
+                    } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         let icon = evicted.icon.clone();
+                        self.trade_cells
+                            .forget(evicted.from_group, evicted.from_slot);
+                        self.trade_cells.remember(group, slot, cell);
                         self.held_item = Some(evicted);
                         self.post_message(format!("своп: на курсоре теперь {icon}"));
                     }
@@ -5333,6 +5434,17 @@ impl GameScene {
         // this engine.
         self.screens.open(state);
         self.screen_page = 0;
+        // ⭐ Блок A: `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`) -- ОТКРЫТИЕ экрана
+        // раскладывает предметы заново четырьмя проходами по типам, и всё, что игрок выравнивал
+        // руками в прошлый раз, теряется. Это воспроизводится, а не «чинится»: разведка
+        // (`docs/superpowers/plans/2026-08-13-handoff-queue-plan.md`, §«Что разведка ИЗМЕНИЛА», п.1)
+        // показала, что координата живёт в объекте вида, а тот умирает вместе с экраном.
+        // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано -- воспроизводится КОНТРАКТ.
+        match state {
+            GameScreenState::Inventory => self.inventory_cells.clear(),
+            GameScreenState::Trade => self.trade_cells.clear(),
+            _ => {}
+        }
         // M8/B3-2: `self.held_item` deliberately survives closing `InventoryScreen` -- the
         // original's `DragDropManager` cursor is a level-wide singleton, not a property of the
         // screen that happens to be drawing it (module doc on the field itself). Only the DRAWING

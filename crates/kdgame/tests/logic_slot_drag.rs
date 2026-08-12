@@ -177,7 +177,7 @@ fn dropping_into_a_free_cell_spends_exactly_mp_cost() {
         false,
     );
     match outcome {
-        DropOutcome::Placed { slot, mp_spent } => {
+        DropOutcome::Placed { slot, mp_spent, .. } => {
             assert_eq!(mp_spent, expected);
             assert_eq!(
                 inventory.slot(slot),

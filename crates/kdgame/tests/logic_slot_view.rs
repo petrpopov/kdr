@@ -11,8 +11,8 @@ use kdgame::logic::death::{Group, Inventory, FIXED_SLOTS};
 use kdgame::logic::items::{
     AmmoInfo, ArmorInfo, DamageType, EquipmentInfo, GrenadeInfo, ItemCommon, ItemTables, WeaponInfo,
 };
-use kdgame::logic::slot_view::{self, SlotHit, SlotLayout};
-use kdgame::logic::slots::{Placed, SlotTable};
+use kdgame::logic::slot_view::{self, CellMemory, SlotHit, SlotLayout};
+use kdgame::logic::slots::{Decorator, Placed, SlotTable};
 use kdgame::shell::Assets;
 use std::path::PathBuf;
 
@@ -39,7 +39,9 @@ S_BACKPACK\t420\t309\t29\t10\t0\t0\t0\tpictures/interface/InventoryScreen/backpa
 S_HEAD\t100\t100\t2\t1\t0\t1\t0\tpictures/interface/InventoryScreen/head_s.tga\t100\t100\t\t0\t\t\t\r\n\
 S_ONE_ITEM\t200\t200\t1\t1\t1\t1\t0\t\t200\t200\t\t0\t\t\t\r\n\
 S_ORDER\t300\t300\t1\t1\t0\t1\t0\t\t300\t300\t\t0\t\t\t\r\n\
-S_GROUND_SMALL\t0\t0\t27\t1\t0\t1\t1\t\t0\t0\tto_right\t0\t\t\t\r\n";
+S_GROUND_SMALL\t0\t0\t27\t1\t0\t1\t1\t\t0\t0\tto_right\t0\t\t\t\r\n\
+S_MEM\t400\t400\t3\t1\t0\t1\t0\t\t400\t400\t\t0\t\t\t\r\n\
+S_MEM_B\t500\t400\t3\t1\t0\t1\t0\t\t500\t400\t\t0\t\t\t\r\n";
 
 fn fixture() -> SlotTable {
     SlotTable::parse("InventorySlots.txt", SLOT_FIXTURE).expect("fixture table")
@@ -66,6 +68,13 @@ fn common(width: i32, height: i32) -> ItemCommon {
 fn weapon_1x1() -> WeaponInfo {
     WeaponInfo {
         common: common(1, 1),
+        ..WeaponInfo::default()
+    }
+}
+
+fn weapon_2x1() -> WeaponInfo {
+    WeaponInfo {
+        common: common(2, 1),
         ..WeaponInfo::default()
     }
 }
@@ -332,6 +341,317 @@ fn firearms_are_offered_to_the_grid_before_grenades() {
         "ствол занял единственную ячейку, а не граната"
     );
     assert_eq!(group.overflow, vec![grenade_slot]);
+}
+
+// -------------------------------------------------------------------------------------------
+// ⭐ Блок A -- память ячеек: раскладка переживает кадр.
+//
+// Сетка везде `S_MEM` -- `3×1`, `left_align = 1` (обычный first-fit слева направо), стратегия `9`
+// (`Group::Backpack`). Ожидаемые ячейки посчитаны РУКАМИ по этой геометрии, а не снятием с
+// проверяемого кода.
+// -------------------------------------------------------------------------------------------
+
+const MEM_BINDINGS: &[(&str, u8, Option<Decorator>)] = &[("S_MEM", 9, None)];
+
+/// `(слот инвентаря, ячейка)` для каждой группы раскладки, в её собственном порядке `items`.
+fn cells(layout: &SlotLayout, group: usize) -> Vec<(usize, Placed)> {
+    layout.groups[group]
+        .items
+        .iter()
+        .map(|item| (item.inventory_slot, item.cell))
+        .collect()
+}
+
+/// Ствол `1×1`, граната `1×1`, броня `1×1` в рюкзаке -- три предмета на сетку `3×1`.
+fn three_items() -> (ItemTables, Inventory<Carried>, usize, usize, usize) {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("w".to_owned(), weapon_1x1());
+    tables.grenades.insert("g".to_owned(), grenade_1x1());
+    tables.armors.insert("a".to_owned(), armor_1x1());
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let weapon = inventory
+        .insert(
+            Group::Backpack,
+            Carried::Weapon {
+                weapon: "w".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+        )
+        .expect("ствол вставлен");
+    let grenade = inventory
+        .insert(Group::Backpack, Carried::Grenade("g".to_owned()))
+        .expect("граната вставлена");
+    let armor = inventory
+        .insert(Group::Backpack, Carried::Armor("a".to_owned()))
+        .expect("броня вставлена");
+    (tables, inventory, weapon, grenade, armor)
+}
+
+/// ⭐ ГЛАВНЫЙ тест блока: два ПОДРЯД вызова [`SlotLayout::build_with_memory`] с одной и той же
+/// непустой памятью дают одни и те же ячейки -- то, чего не делал `interface_overlay` до этого
+/// блока, пересобирая раскладку first-fit'ом каждый кадр.
+///
+/// Ожидаемые значения выписаны точными, а не проверкой «одинаковые»: сравнение двух вызовов между
+/// собой прошло бы и на коде, который каждый раз ошибается ОДИНАКОВО.
+#[test]
+fn two_builds_with_the_same_memory_land_every_item_in_the_same_cell() {
+    let table = fixture();
+    let (tables, inventory, weapon, grenade, armor) = three_items();
+
+    // Без памяти: ведро 0 (ствол), ведро 1 (граната), ведро 3 (броня) -- слева направо.
+    let plain = SlotLayout::build(&table, MEM_BINDINGS, &inventory, &[], &tables);
+    assert_eq!(
+        cells(&plain, 0),
+        vec![
+            (weapon, Placed { x: 0, y: 0 }),
+            (grenade, Placed { x: 1, y: 0 }),
+            (armor, Placed { x: 2, y: 0 }),
+        ]
+    );
+
+    // Игрок поменял местами гранату и броню -- ровно это и запомнил бы объект вида оригинала.
+    let mut memory = CellMemory::new();
+    memory.remember(0, weapon, Placed { x: 0, y: 0 });
+    memory.remember(0, grenade, Placed { x: 2, y: 0 });
+    memory.remember(0, armor, Placed { x: 1, y: 0 });
+
+    let first =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    let second =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    let expected = vec![
+        (weapon, Placed { x: 0, y: 0 }),
+        (grenade, Placed { x: 2, y: 0 }),
+        (armor, Placed { x: 1, y: 0 }),
+    ];
+    assert_eq!(cells(&first, 0), expected, "первый кадр");
+    assert_eq!(cells(&second, 0), expected, "второй кадр -- те же ячейки");
+    assert_ne!(
+        cells(&plain, 0),
+        expected,
+        "отвергнутая гипотеза: «память ничего не меняет, first-fit и так даёт то же самое»"
+    );
+}
+
+/// Вторая половина того же: когда СОСТАВ группы меняется (ствол ушёл на курсор), first-fit сдвигает
+/// соседей, а память -- нет. `assert_ne!` фиксирует именно расхождение, а не только совпадение.
+#[test]
+fn taking_an_item_out_shifts_the_others_without_memory_but_not_with_it() {
+    let table = fixture();
+    let (tables, mut inventory, weapon, grenade, armor) = three_items();
+
+    let mut memory = CellMemory::new();
+    memory.remember(0, weapon, Placed { x: 0, y: 0 });
+    memory.remember(0, grenade, Placed { x: 2, y: 0 });
+    memory.remember(0, armor, Placed { x: 1, y: 0 });
+
+    inventory.take(weapon).expect("ствол взят на курсор");
+    memory.forget(0, weapon);
+
+    let plain = SlotLayout::build(&table, MEM_BINDINGS, &inventory, &[], &tables);
+    assert_eq!(
+        cells(&plain, 0),
+        vec![
+            (grenade, Placed { x: 0, y: 0 }),
+            (armor, Placed { x: 1, y: 0 }),
+        ],
+        "first-fit подтянул гранату в освободившуюся нулевую ячейку"
+    );
+
+    let kept =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    assert_eq!(
+        cells(&kept, 0),
+        vec![
+            (grenade, Placed { x: 2, y: 0 }),
+            (armor, Placed { x: 1, y: 0 }),
+        ],
+        "с памятью граната осталась там, куда её положил игрок"
+    );
+    assert_ne!(
+        cells(&plain, 0),
+        cells(&kept, 0),
+        "отвергнутая гипотеза: смена состава двигает предметы одинаково с памятью и без неё"
+    );
+}
+
+/// Проход памяти идёт ПЕРВЫМ: предмет без памяти не отбирает ячейку у того, кому она обещана, даже
+/// если [`slot_view`]'s own `order_for_grid` предлагает его раньше.
+///
+/// Сетка `3×1`, ствол (ведро 0, предлагается ПЕРВЫМ) без памяти, граната (ведро 1) с памятью на
+/// `(0, 0)`. Если проходы поменять местами, ствол занял бы `(0, 0)`, а граната уехала бы на `(1,0)`.
+#[test]
+fn a_remembered_cell_is_claimed_before_first_fit_hands_it_to_a_sibling() {
+    let table = fixture();
+    let (tables, inventory, weapon, grenade, armor) = three_items();
+    let mut memory = CellMemory::new();
+    memory.remember(0, grenade, Placed { x: 0, y: 0 });
+
+    let layout =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    assert_eq!(
+        cells(&layout, 0),
+        vec![
+            (weapon, Placed { x: 1, y: 0 }),
+            (grenade, Placed { x: 0, y: 0 }),
+            (armor, Placed { x: 2, y: 0 }),
+        ]
+    );
+    assert_ne!(
+        cells(&layout, 0)[0].1,
+        Placed { x: 0, y: 0 },
+        "отвергнутая гипотеза: first-fit отработал раньше памяти и ствол занял нулевую ячейку"
+    );
+}
+
+/// Обе стороны границы «предмет влезает в запомненную ячейку»: `2×1` в сетке `3×1` влезает с `x = 1`
+/// (ячейки 1 и 2) и НЕ влезает с `x = 2` (ячейки 2 и 3, третьей в сетке нет) -- во втором случае
+/// предмет идёт обычным first-fit'ом, а память не чистится.
+#[test]
+fn a_remembered_cell_is_honoured_only_while_the_footprint_still_fits() {
+    let table = fixture();
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("w2".to_owned(), weapon_2x1());
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let slot = inventory
+        .insert(
+            Group::Backpack,
+            Carried::Weapon {
+                weapon: "w2".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+        )
+        .expect("ствол вставлен");
+
+    let mut fits = CellMemory::new();
+    fits.remember(0, slot, Placed { x: 1, y: 0 });
+    let inside =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &fits);
+    assert_eq!(cells(&inside, 0), vec![(slot, Placed { x: 1, y: 0 })]);
+
+    let mut past_the_edge = CellMemory::new();
+    past_the_edge.remember(0, slot, Placed { x: 2, y: 0 });
+    let outside = SlotLayout::build_with_memory(
+        &table,
+        MEM_BINDINGS,
+        &inventory,
+        &[],
+        &tables,
+        &past_the_edge,
+    );
+    assert_eq!(
+        cells(&outside, 0),
+        vec![(slot, Placed { x: 0, y: 0 })],
+        "не влез -- обычный first-fit, а не отказ и не потеря предмета"
+    );
+    assert_eq!(
+        past_the_edge.cell(0, slot),
+        Some(Placed { x: 2, y: 0 }),
+        "память НЕ чистится тем, что ячейка не подошла -- её перезапишет следующий сброс"
+    );
+}
+
+/// Ключ памяти -- ПАРА `(группа, слот)`, а не слот: две группы, обе привязанные к одному и тому же
+/// `Group::Backpack` (значит, с одинаковыми номерами слотов), делят память только по своему индексу.
+#[test]
+fn memory_is_keyed_by_the_group_slot_pair_not_by_the_slot_alone() {
+    let table = fixture();
+    let (tables, inventory, weapon, grenade, armor) = three_items();
+    let bindings: &[(&str, u8, Option<Decorator>)] = &[("S_MEM", 9, None), ("S_MEM_B", 9, None)];
+
+    let mut memory = CellMemory::new();
+    memory.remember(0, grenade, Placed { x: 2, y: 0 });
+
+    let layout = SlotLayout::build_with_memory(&table, bindings, &inventory, &[], &tables, &memory);
+    assert_eq!(
+        cells(&layout, 0),
+        vec![
+            (weapon, Placed { x: 0, y: 0 }),
+            (grenade, Placed { x: 2, y: 0 }),
+            (armor, Placed { x: 1, y: 0 }),
+        ],
+        "группа 0 -- по памяти"
+    );
+    assert_eq!(
+        cells(&layout, 1),
+        vec![
+            (weapon, Placed { x: 0, y: 0 }),
+            (grenade, Placed { x: 1, y: 0 }),
+            (armor, Placed { x: 2, y: 0 }),
+        ],
+        "группа 1 -- чистый first-fit, запись группы 0 к ней не относится"
+    );
+    assert_ne!(
+        cells(&layout, 0),
+        cells(&layout, 1),
+        "отвергнутая гипотеза: память ключуется одним лишь номером слота"
+    );
+}
+
+/// [`CellMemory::clear`] -- `SlotStrategy::Fill`: после него сборка с памятью В ТОЧНОСТИ равна
+/// сборке без неё, до последнего поля [`SlotLayout`].
+#[test]
+fn clearing_the_memory_restores_the_plain_first_fit_layout() {
+    let table = fixture();
+    let (tables, inventory, weapon, grenade, armor) = three_items();
+    let mut memory = CellMemory::new();
+    memory.remember(0, weapon, Placed { x: 2, y: 0 });
+    memory.remember(0, grenade, Placed { x: 0, y: 0 });
+    memory.remember(0, armor, Placed { x: 1, y: 0 });
+    assert!(!memory.is_empty());
+
+    let moved =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    memory.clear();
+    assert!(memory.is_empty());
+    let refilled =
+        SlotLayout::build_with_memory(&table, MEM_BINDINGS, &inventory, &[], &tables, &memory);
+    let plain = SlotLayout::build(&table, MEM_BINDINGS, &inventory, &[], &tables);
+
+    assert_eq!(
+        refilled, plain,
+        "`Fill` возвращает ровно первичную раскладку"
+    );
+    assert_eq!(
+        cells(&refilled, 0),
+        vec![
+            (weapon, Placed { x: 0, y: 0 }),
+            (grenade, Placed { x: 1, y: 0 }),
+            (armor, Placed { x: 2, y: 0 }),
+        ]
+    );
+    assert_ne!(
+        cells(&moved, 0),
+        cells(&refilled, 0),
+        "отвергнутая гипотеза: ручное выравнивание переживает открытие экрана"
+    );
+}
+
+/// [`CellMemory::rebased`] -- портовая сантехника склейки `TradeScreen`: сдвиг номеров групп вниз с
+/// отбрасыванием всего, что лежит левее сдвига.
+#[test]
+fn rebased_shifts_group_numbers_down_and_drops_everything_below_the_offset() {
+    let mut memory = CellMemory::new();
+    memory.remember(0, 7, Placed { x: 1, y: 1 });
+    memory.remember(1, 7, Placed { x: 2, y: 2 });
+    memory.remember(3, 9, Placed { x: 3, y: 3 });
+
+    let rebased = memory.rebased(1);
+    assert_eq!(rebased.cell(0, 7), Some(Placed { x: 2, y: 2 }));
+    assert_eq!(rebased.cell(2, 9), Some(Placed { x: 3, y: 3 }));
+    assert_eq!(rebased.cell(1, 7), None);
+    assert_ne!(
+        rebased.cell(0, 7),
+        Some(Placed { x: 1, y: 1 }),
+        "отвергнутая гипотеза: запись группы 0 просто уцелела под своим номером"
+    );
+    assert_eq!(
+        memory.cell(0, 7),
+        Some(Placed { x: 1, y: 1 }),
+        "исходная память не тронута -- метод отдаёт копию"
+    );
 }
 
 // -------------------------------------------------------------------------------------------

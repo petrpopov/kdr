@@ -54,7 +54,7 @@ use super::carried::Carried;
 use super::death::Inventory;
 use super::items::ItemTables;
 use super::slot_view::{SlotHit, SlotLayout};
-use super::slots::{self, kind, CellRect, Merge, Refusal, Source, Taker};
+use super::slots::{self, kind, CellRect, Merge, Placed, Refusal, Source, Taker};
 
 /// Предмет «на курсоре» -- то, что оригинал держит между `Take` и `Drop`.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,18 +161,41 @@ pub fn take(
 #[derive(Debug, Clone, PartialEq)]
 pub enum DropOutcome {
     /// Лёг в свободный слот целевой группы -- `sub_516F50`.
-    Placed { slot: usize, mp_spent: i32 },
+    ///
+    /// `group`/`cell` -- та самая ячейка, которую посчитал клик (`0x484E00`: ненулевая желаемая
+    /// позиция уходит прямо в `sub_486600`), и индекс группы раскладки, в которую она попала. Их
+    /// возвращает ИМЕННО эта функция, а не пересчитывает вызывающий: величина одна, и два
+    /// независимых её вычисления неминуемо разъедутся.
+    Placed {
+        slot: usize,
+        group: usize,
+        cell: Placed,
+        mp_spent: i32,
+    },
     /// Слился со стопкой под целью -- `sub_5B2F50`. `merge.consumed == false` значит частичное
     /// слияние: предмет остаётся на курсоре с новым счётчиком ([`Merge::source`]), ничего не
     /// потеряно, но и не занято новое место.
+    ///
+    /// `cell` -- ячейка ПРИЁМНИКА: новое место никто не занимал, стопка осталась там, где лежала.
     Merged {
         into_slot: usize,
+        group: usize,
+        cell: Placed,
         merge: Merge,
         mp_spent: i32,
     },
     /// Своп -- `sub_5B1CF0`: перетаскиваемое влезло ИМЕННО в ячейку вытесняемого (временно
     /// освобождённую), обмен состоялся, вытесненный предмет садится на курсор.
-    Swapped { evicted: Held, mp_spent: i32 },
+    ///
+    /// `slot` -- слот, в который лёг перетаскиваемый предмет; `cell` -- ячейка вытесненного,
+    /// которую он занял (иначе своп бы не состоялся, см. гейт ниже).
+    Swapped {
+        evicted: Held,
+        slot: usize,
+        group: usize,
+        cell: Placed,
+        mp_spent: i32,
+    },
     /// `CanAccept` отказал, либо вставка в переполненную группу
     /// ([`Refusal::PackIsFull`] -- код, который сам `can_take` не выдаёт, см. его doc). Предмет
     /// остаётся на курсоре -- `sub_5B1530` вернул 0, и никто его никуда не убирает.
@@ -317,6 +340,8 @@ pub fn drop_into(
                         }
                         return DropOutcome::Merged {
                             into_slot: target_slot,
+                            group: group_index,
+                            cell: target_item.cell,
                             merge,
                             mp_spent,
                         };
@@ -345,11 +370,12 @@ pub fn drop_into(
         ) {
             let footprint = target_item.footprint;
             let icon = target_item.icon.clone();
+            let target_cell = target_item.cell;
             let Some(evicted_item) = inventory.take(target_slot) else {
                 return DropOutcome::Missed;
             };
             return match inventory.insert(group, held.item.clone()) {
-                Ok(_slot) => DropOutcome::Swapped {
+                Ok(slot) => DropOutcome::Swapped {
                     evicted: Held {
                         item: evicted_item,
                         from_group: group_index,
@@ -359,6 +385,9 @@ pub fn drop_into(
                         // См. модульную доку: точка захвата свопа не измерена, откат в (0, 0).
                         grab: (0, 0),
                     },
+                    slot,
+                    group: group_index,
+                    cell: target_cell,
                     mp_spent,
                 },
                 Err(_full) => {
@@ -388,7 +417,15 @@ pub fn drop_into(
         return DropOutcome::Refused(Refusal::PackIsFull);
     }
     match inventory.insert(group, held.item.clone()) {
-        Ok(slot) => DropOutcome::Placed { slot, mp_spent },
+        Ok(slot) => DropOutcome::Placed {
+            slot,
+            group: group_index,
+            cell: Placed {
+                x: cell.0,
+                y: cell.1,
+            },
+            mp_spent,
+        },
         Err(_) => DropOutcome::Refused(Refusal::PackIsFull),
     }
 }
@@ -522,7 +559,7 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
             false,
         );
         match outcome {
-            DropOutcome::Placed { slot, mp_spent } => {
+            DropOutcome::Placed { slot, mp_spent, .. } => {
                 assert_eq!(mp_spent, expected);
                 assert_eq!(
                     inventory.slot(slot),
@@ -740,6 +777,114 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
             Some(&Carried::Grenade("a".to_owned())),
             "перетаскиваемый занял ровно тот слот, который освободил вытесненный"
         );
+    }
+
+    /// ⭐ Блок A: [`DropOutcome`] отдаёт ЯЧЕЙКУ, в которую лёг предмет, и она равна той, что
+    /// посчитал клик, -- `(cursor - grab) / CELL_PIXELS` относительно угла группы.
+    ///
+    /// Ожидаемое посчитано руками по геометрии фикстуры (`S_BAG` в `(0, 0)`, шаг ячейки `10`):
+    /// курсор `(25, 15)` -> ячейка `(2, 1)`. `assert_ne!` закрывает гипотезу «возвращается первая
+    /// свободная ячейка группы», которая дала бы `(0, 0)`.
+    #[test]
+    fn a_drop_into_a_free_cell_reports_the_cell_the_click_computed() {
+        let table = table();
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("g".to_owned(), grenade_1x1());
+
+        let layout = SlotLayout::build(&table, &[("S_BAG", 9, None)], &inventory, &[], &tables);
+        let held = Held {
+            item: Carried::Grenade("g".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (25, 15),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Placed { group, cell, .. } => {
+                assert_eq!(group, 0);
+                assert_eq!(cell, Placed { x: 2, y: 1 });
+                assert_ne!(
+                    cell,
+                    Placed { x: 0, y: 0 },
+                    "отвергнутая гипотеза: возвращается первая свободная ячейка группы"
+                );
+            }
+            other => panic!("ожидали Placed, получили {other:?}"),
+        }
+    }
+
+    /// ⭐ Блок A, вторая сторона: сброс на ЗАНЯТУЮ ячейку отдаёт ячейку вытесненного, и она берётся
+    /// из раскладки, построенной с памятью, -- то есть память и перетаскивание видят одну и ту же
+    /// координату.
+    #[test]
+    fn a_swap_reports_the_evicted_items_own_cell() {
+        use crate::logic::slot_view::CellMemory;
+
+        let table = table();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("a".to_owned(), grenade_1x1());
+        tables.grenades.insert("b".to_owned(), grenade_1x1());
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let occupant_slot = inventory
+            .insert(Group::Backpack, Carried::Grenade("b".to_owned()))
+            .expect("inserted");
+
+        // Игрок в прошлый раз положил «b» в ячейку (2, 1), а не в первую свободную (0, 0).
+        let mut memory = CellMemory::new();
+        memory.remember(0, occupant_slot, Placed { x: 2, y: 1 });
+        let layout = SlotLayout::build_with_memory(
+            &table,
+            &[("S_BAG", 9, None)],
+            &inventory,
+            &[],
+            &tables,
+            &memory,
+        );
+        assert_eq!(layout.groups[0].items[0].cell, Placed { x: 2, y: 1 });
+
+        let held = Held {
+            item: Carried::Grenade("a".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (0, 0),
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (25, 15),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Swapped {
+                slot, group, cell, ..
+            } => {
+                assert_eq!(slot, occupant_slot);
+                assert_eq!(group, 0);
+                assert_eq!(cell, Placed { x: 2, y: 1 });
+                assert_ne!(
+                    cell,
+                    Placed { x: 0, y: 0 },
+                    "отвергнутая гипотеза: своп отчитывается ячейкой (0, 0) первой укладки"
+                );
+            }
+            other => panic!("ожидали Swapped, получили {other:?}"),
+        }
     }
 
     /// Частичное слияние стопок: оба предмета изменены, а возврат оригинала -- «не слиплось»
