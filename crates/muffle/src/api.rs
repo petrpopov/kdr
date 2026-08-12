@@ -117,4 +117,15 @@ impl Sound {
     pub fn set_listener(&mut self, l: Listener) {
         let _ = self.kernel.tx().send(Command::SetListener(l));
     }
+
+    /// ≙ `ISound` slot 13 (`muffle.dll:0x10016F10`): silence or restore one group.
+    ///
+    /// The original's slot 13 takes `(id, muted)` where `muted = (on == 0)`.
+    /// The three ids the curtain uses are `3, 5, 2` (see `CURTAIN_SOUND_GROUPS`).
+    pub fn set_group_muted(&mut self, group: usize, muted: bool) {
+        let _ = self
+            .kernel
+            .tx()
+            .send(Command::SetGroupMuted { group, muted });
+    }
 }

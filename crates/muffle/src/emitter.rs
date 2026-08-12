@@ -59,6 +59,7 @@ impl Emitter {
             orientation: self.orientation,
             ..Spatial::at_origin(self.def.distance)
         });
+        let group = crate::mixer::group_index(self.def.category);
         let mut voice = Voice::new(
             self.ids.fetch_add(1, Ordering::Relaxed),
             Some(self.emitter_id),
@@ -68,6 +69,7 @@ impl Emitter {
             spatial,
             Some(self.live.clone()),
             self.device_rate,
+            group,
         );
         voice.volume = self.volume;
         self.live.fetch_add(1, Ordering::Release);

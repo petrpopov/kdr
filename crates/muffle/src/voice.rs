@@ -98,6 +98,8 @@ pub struct Voice {
     pub live: Option<Arc<AtomicUsize>>,
     scratch: Vec<f32>,
     rate: u32,
+    /// Group slot index for muting (see [`mixer::group_index`]).
+    pub group: usize,
 }
 
 impl Voice {
@@ -111,6 +113,7 @@ impl Voice {
         spatial: Option<Spatial>,
         live: Option<Arc<AtomicUsize>>,
         rate: u32,
+        group: usize,
     ) -> Self {
         let mut fader = Fader::new_at(0.0);
         fader.fade_to(1.0, DECLICK_SECONDS, rate);
@@ -128,6 +131,7 @@ impl Voice {
             live,
             scratch: vec![0.0; 2 * 0x3000],
             rate,
+            group,
         }
     }
 
@@ -221,7 +225,17 @@ mod tests {
     #[test]
     fn gain_law_base_times_volume() {
         // base_gain = script.volume * api_vol = 0.5; runtime volume 0.8 => 0.4
-        let mut v = Voice::new(1, None, const_source(64, 1.0), 0.5, false, None, None, RATE);
+        let mut v = Voice::new(
+            1,
+            None,
+            const_source(64, 1.0),
+            0.5,
+            false,
+            None,
+            None,
+            RATE,
+            0,
+        );
         v.volume = 0.8;
         let out = render(&mut v, 32);
         // after the 5-frame declick ramp the level must be exactly 0.4
@@ -247,6 +261,7 @@ mod tests {
                 }),
                 None,
                 RATE,
+                0,
             );
             let out = render(&mut v, 32);
             // position is off-axis (full right pan) => sum both channels' abs,
@@ -273,6 +288,7 @@ mod tests {
             }),
             None,
             RATE,
+            0,
         );
         let out = render(&mut v, 32);
         assert!((out[31 * 2] - 1.0).abs() < 1e-6); // centered ahead, no atten
@@ -280,11 +296,31 @@ mod tests {
 
     #[test]
     fn one_shot_finishes_and_loop_wraps() {
-        let mut v = Voice::new(1, None, const_source(8, 1.0), 1.0, false, None, None, RATE);
+        let mut v = Voice::new(
+            1,
+            None,
+            const_source(8, 1.0),
+            1.0,
+            false,
+            None,
+            None,
+            RATE,
+            0,
+        );
         render(&mut v, 32);
         assert!(v.finished(), "one-shot must finish after its 8 frames");
 
-        let mut l = Voice::new(2, None, const_source(8, 1.0), 1.0, true, None, None, RATE);
+        let mut l = Voice::new(
+            2,
+            None,
+            const_source(8, 1.0),
+            1.0,
+            true,
+            None,
+            None,
+            RATE,
+            0,
+        );
         let out = render(&mut l, 32);
         assert!(!l.finished(), "looped voice must keep playing");
         assert!(out[30 * 2] > 0.9, "loop wrapped and kept producing samples");
@@ -301,6 +337,7 @@ mod tests {
             None,
             None,
             RATE,
+            0,
         );
         render(&mut v, 16); // past declick
         v.stop(0.005); // 5-frame fade-out

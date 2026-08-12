@@ -180,6 +180,7 @@ impl Kernel {
             return;
         };
         let Some(pcm) = self.pcm(&r.file) else { return };
+        let group = crate::mixer::group_index(r.def.category);
         let voice = Voice::new(
             self.next_id(),
             None,
@@ -189,6 +190,7 @@ impl Kernel {
             Self::spatial_of(&r.def),
             None,
             self.device.rate,
+            group,
         );
         let _ = self.tx.send(Command::Add(voice));
     }

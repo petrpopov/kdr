@@ -4,9 +4,34 @@
 //! (mpsc try_iter only).
 
 use crate::math::{Listener, Vec3};
+use crate::script::Category;
 use crate::voice::Voice;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
+
+/// Number of group slots: one root group (index 0) plus six categories.
+pub const GROUP_SLOTS: usize = 7;
+
+/// The group slot a category's voices belong to.
+///
+/// **Assumption, not proven.** The original `muffle.dll` uses 7 group slots
+/// (1 root + 6 children, created by the loop `mov ebx, 6` @ `0x10019CB9`),
+/// and the `.seng` lexer defines exactly 6 category tokens (ids 13–18).
+/// We assume index 0 is the root group and indices 1–6 map to categories
+/// in the lexer's token order: `1 Theme, 2 Effect, 3 Speech, 4 Menu,
+/// 5 Ambient, 6 Debug`. This mapping is NOT verified against the original's
+/// registry lookup.
+#[must_use]
+pub fn group_index(category: Category) -> usize {
+    match category {
+        Category::Theme => 1,
+        Category::Effect => 2,
+        Category::Speech => 3,
+        Category::Menu => 4,
+        Category::Ambient => 5,
+        Category::Debug => 6,
+    }
+}
 
 pub enum Command {
     Add(Voice),
@@ -36,6 +61,10 @@ pub enum Command {
     StopAll {
         fade: f32,
     },
+    SetGroupMuted {
+        group: usize,
+        muted: bool,
+    },
 }
 
 pub struct Mixer {
@@ -44,6 +73,8 @@ pub struct Mixer {
     master: f32,
     listener: Listener,
     pending: Vec<Command>,
+    muted: [bool; GROUP_SLOTS],
+    scratch_out: Vec<f32>,
 }
 
 impl Mixer {
@@ -54,6 +85,8 @@ impl Mixer {
             master: 1.0,
             listener: Listener::default(),
             pending: Vec::with_capacity(64),
+            muted: [false; GROUP_SLOTS],
+            scratch_out: Vec::new(),
         }
     }
 
@@ -103,6 +136,11 @@ impl Mixer {
                     v.stop(fade);
                 }
             }
+            Command::SetGroupMuted { group, muted } => {
+                if let Some(slot) = self.muted.get_mut(group) {
+                    *slot = muted;
+                }
+            }
         }
     }
 
@@ -126,8 +164,21 @@ impl Mixer {
         }
         out.fill(0.0);
         let listener = self.listener;
+        let muted = self.muted;
+        // Ensure scratch buffer is large enough for this block.
+        if self.scratch_out.len() < out.len() {
+            self.scratch_out.resize(out.len(), 0.0);
+        }
         for v in self.voices.iter_mut() {
-            v.render_add(out, &listener);
+            let group_muted = v.group < GROUP_SLOTS && muted[v.group];
+            if group_muted {
+                // Render into scratch so the voice keeps advancing (time passes,
+                // one-shots retire), but don't mix the result into the output.
+                self.scratch_out[..out.len()].fill(0.0);
+                v.render_add(&mut self.scratch_out[..out.len()], &listener);
+            } else {
+                v.render_add(out, &listener);
+            }
         }
         if self.master != 1.0 {
             for s in out.iter_mut() {
@@ -175,7 +226,7 @@ mod tests {
             },
             samples: vec![1.0; frames * 2],
         })));
-        Voice::new(id, emitter, src, 1.0, false, None, live, RATE)
+        Voice::new(id, emitter, src, 1.0, false, None, live, RATE, 0)
     }
 
     #[test]
@@ -262,5 +313,105 @@ mod tests {
         tx.send(Command::StopAll { fade: 0.005 }).unwrap();
         m.render(&mut out);
         assert_eq!(m.voice_count(), 0);
+    }
+
+    #[test]
+    fn group_index_maps_the_six_categories_to_slots_one_through_six() {
+        assert_eq!(group_index(Category::Theme), 1);
+        assert_eq!(group_index(Category::Effect), 2);
+        assert_eq!(group_index(Category::Speech), 3);
+        assert_eq!(group_index(Category::Menu), 4);
+        assert_eq!(group_index(Category::Ambient), 5);
+        assert_eq!(group_index(Category::Debug), 6);
+        assert_eq!(GROUP_SLOTS, 7);
+        // Index 0 is the root group; categories never map there.
+        assert_ne!(group_index(Category::Theme), 0);
+    }
+
+    #[test]
+    fn a_muted_group_is_silent_while_an_unmuted_one_is_not() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx);
+        // Two voices in different groups: group 1 (Theme) and group 2 (Effect).
+        let mut v1 = voice(1, None, 64, None);
+        v1.group = 1;
+        let mut v2 = voice(2, None, 64, None);
+        v2.group = 2;
+        tx.send(Command::Add(v1)).unwrap();
+        tx.send(Command::Add(v2)).unwrap();
+        let mut out = vec![0.0f32; 64];
+        m.render(&mut out);
+        let sum_unmuted: f32 = out.iter().sum();
+        assert!(sum_unmuted > 0.0, "both groups audible initially");
+
+        // Mute group 1 — only group 2 contributes.
+        tx.send(Command::SetGroupMuted {
+            group: 1,
+            muted: true,
+        })
+        .unwrap();
+        out.fill(0.0);
+        m.render(&mut out);
+        let sum_one_muted: f32 = out.iter().sum();
+        assert!(
+            sum_one_muted < sum_unmuted,
+            "muting one group must reduce amplitude"
+        );
+        assert!(sum_one_muted > 0.0, "group 2 still audible");
+
+        // Mute both — output must be exactly zero.
+        tx.send(Command::SetGroupMuted {
+            group: 2,
+            muted: true,
+        })
+        .unwrap();
+        out.fill(0.0);
+        m.render(&mut out);
+        assert_eq!(out.iter().sum::<f32>(), 0.0, "both muted => silence");
+    }
+
+    #[test]
+    fn an_out_of_range_group_index_is_ignored_rather_than_panicking() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx);
+        let mut v = voice(1, None, 64, None);
+        v.group = 2;
+        tx.send(Command::Add(v)).unwrap();
+        tx.send(Command::SetGroupMuted {
+            group: 99,
+            muted: true,
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 64];
+        m.render(&mut out);
+        assert!(
+            out.iter().any(|s| s.abs() > 0.0),
+            "out-of-range group ignored, voice still audible"
+        );
+    }
+
+    #[test]
+    fn a_muted_voice_still_advances_and_retires() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx);
+        // Short one-shot voice (8 frames) in group 3 (Speech).
+        let mut v = voice(1, None, 8, None);
+        v.group = 3;
+        tx.send(Command::Add(v)).unwrap();
+        tx.send(Command::SetGroupMuted {
+            group: 3,
+            muted: true,
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 64];
+        // First render: applies commands (Add + SetGroupMuted), reads all 8 frames,
+        // voice finishes and gets retired.
+        m.render(&mut out);
+        assert_eq!(out.iter().sum::<f32>(), 0.0, "muted => silence");
+        assert_eq!(
+            m.voice_count(),
+            0,
+            "muted voice still retired after its source ended"
+        );
     }
 }

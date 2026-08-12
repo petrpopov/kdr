@@ -144,12 +144,21 @@ impl Default for Gates {
 /// The three sound ids `sub_522520` passes to `Muffle::ISound`'s slot 13, in the original's own
 /// order.
 ///
-/// ⚠️ **What these three ids MEAN is unresolved.** The call is disassembled and certain — slot 13
-/// (`vt+52`), two arguments `(id, on == 0)`, so the second argument is "silence it" and the ids are
-/// literally `3`, `5`, `2`. Inside `muffle.dll` slot 13 (`0x10016F10`) resolves the id through a
-/// registry singleton (`0x1001B260` → `0x1001AEA0`) and calls slot 3 of whatever it finds; that
-/// registry was not read, so the id → category mapping (`effect`/`theme`/`ambient`/`speech`/
-/// `debug`/`menu`) is a guess and is deliberately NOT guessed here.
+/// **Proven:** the call shape. Slot 13 (`vt+52`), two arguments `(id, on == 0)` — so the second is
+/// "silence it" (polarity taken from the call sites: ordinary play is `sub_522520(1)`, the curtain
+/// is `sub_522520(0)`) — and the ids are literally `3`, `5`, `2`.
+///
+/// ⚠️ **Assumed, NOT proven:** what those three ids name. Inside `muffle.dll` slot 13
+/// (`0x10016F10`) indexes a group array by the id (`mov ecx,[esi+eax*4+0x10]` @ `0x1001AEE2`) and
+/// calls slot 3 of what it finds. That array holds **7** groups — one root plus six built by the
+/// loop `mov ebx, 6` @ `0x10019CB9` — and it is indexed from exactly one place in the whole DLL, so
+/// nothing inside `muffle` names the slots. The `.seng` lexer has exactly six category keywords, in
+/// token order `theme`(13) `effect`(14) `speech`(15) `menu`(16) `ambient`(17) `debug`(18).
+/// [`muffle::group_index`] therefore assumes root = 0 and categories = 1..6 in that order, which
+/// makes these three ids **`speech`, `ambient`, `effect`** — the set a curtain would sensibly
+/// silence, leaving music and UI clicks. Recorded as a divergence risk in
+/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; the way to settle it is a live capture, not more
+/// static reading.
 pub const CURTAIN_SOUND_GROUPS: [u8; 3] = [3, 5, 2];
 
 /// ≙ the `Session` singleton (`dword_70FDE0`, `sub_54F5D0`) as far as screens are concerned: which
@@ -272,8 +281,17 @@ impl Screens {
     }
 
     /// ≙ `sub_522520(on)`: `ISound::vt[13](id, on == 0)` over [`CURTAIN_SOUND_GROUPS`].
+    ///
+    /// The write REACHES the mixer from here, on change only, because that is where the original
+    /// puts it: `sub_522520` IS the setter, and the three vtable calls are its whole body. An
+    /// earlier revision re-asserted the three ids once a frame from the camera tick, which is 180
+    /// cross-thread messages a second saying nothing changed.
     pub fn set_sound_groups(&mut self, on: bool) {
+        if self.gates.sound_groups == on {
+            return;
+        }
         self.gates.sound_groups = on;
+        apply_sound_groups(on);
     }
 
     /// The `.txt` stem of whatever is up, or `None` when only the HUD is.
@@ -354,6 +372,19 @@ pub fn set_static_state(widget: &mut Widget, state: usize) -> bool {
     let changed = art.state != state;
     art.state = state;
     changed
+}
+
+/// ≙ the body of `sub_522520(on)`: the three ids of [`CURTAIN_SOUND_GROUPS`], each handed to
+/// `ISound`'s slot 13 with `on == 0` as its "silence it" flag.
+///
+/// A no-op when the sound system is not up — `Sound::with` answers `None` then, which is the state
+/// every test runs in.
+pub fn apply_sound_groups(on: bool) {
+    let _ = muffle::Sound::with(|sound| {
+        for group in CURTAIN_SOUND_GROUPS {
+            sound.set_group_muted(usize::from(group), !on);
+        }
+    });
 }
 
 /// ≙ `Widget::SetVisible`, slot 17 (`sub_4BB5B0`, `0x4BB5B0`): the `+20` byte.

@@ -76,6 +76,7 @@ impl ThemeManager {
         };
         let live = Arc::new(AtomicUsize::new(1));
         let voice = {
+            let group = crate::mixer::group_index(r.def.category);
             let mut v = Voice::new(
                 kernel.next_id(),
                 None,
@@ -85,6 +86,7 @@ impl ThemeManager {
                 None,  // themes are forced non-spatial
                 Some(live.clone()),
                 kernel.device().rate,
+                group,
             );
             v.fade_to(1.0, THEME_FADE_SECONDS); // fade the new theme in
             v

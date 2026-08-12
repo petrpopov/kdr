@@ -4442,10 +4442,20 @@ Divergences:
   seconds to decide whether the curtain stays up. Nothing writes it, ever. Reproducing heap garbage
   would be reproducing a coin flip, so the port uses a `bool` seeded `true` — the value that makes
   the curtain behave as the game plainly intends.
-* **No sound is muted.** `sub_54F490` calls `ISound::vt[13](channel, on)` for channels 3, 5 and 2
-  and writes `byte_70BC94`. The semantics of that slot and the identity of the three channels are
-  UNRESOLVED (recon §5, UNRESOLVED-3/4), and this port has no channel-group mixer at all, so
-  `FormMgr` carries both states (`world_flag`, `sound_groups_curtained`) and acts on neither.
+* **Which three sound groups the curtain silences is ASSUMED, not proven** (2026-08-12; supersedes
+  the older "no sound is muted / semantics UNRESOLVED" entry, which is now only half true).
+  Proven: `sub_522520(on)` calls `ISound` slot 13 with `(id, on == 0)` for ids `3`, `5`, `2`, so the
+  second argument is "silence it". Proven: inside `muffle.dll` slot 13 (`0x10016F10`) indexes a
+  **7**-slot group array by that id (`0x1001AEE2`), and the array is one root plus six children
+  (`mov ebx, 6` @ `0x10019CB9`); nothing else in the DLL indexes it, so no slot has a name there.
+  **Assumed**: root = 0 and categories = 1..6 in the `.seng` lexer's own token order
+  (`theme` `effect` `speech` `menu` `ambient` `debug`), which makes `3`, `5`, `2` mean
+  **speech, ambient, effect**. `muffle::group_index` carries the assumption in its own doc.
+  If it is wrong, the curtain silences the wrong three of six groups — audible, not structural.
+  Settling it needs a live capture of the original, not more static reading.
+* **`byte_70BC94` is now modelled** (`logic::screens::Gates::world_render`) but nothing in this port
+  SKIPS the 3-D frame on it yet: the port draws the curtain over the world instead of suppressing
+  the world pass, which is what `hm 0` mode looks like in the original.
 * **The curtain is raised by the TURN RING, not by a side player.** The original gives every
   `ComputerPlayer`/`EnemyPlayer`/`CivilianPlayer` a second vtable whose slot 1 (`sub_5574D0`)
   receives `{side, phase}` and calls `FormMgr::enter_hm` when the side is its own; this port has one
