@@ -256,10 +256,28 @@ pub struct MonitorRow {
     pub max_movepoints: i32,
     /// Drawn with the `icon` static on its selected picture.
     pub selected: bool,
+    /// `sys_name` of this fighter — used to build the portrait path.
+    pub sys_name: String,
+    /// Which of the three portrait variants to show.
+    pub portrait: PortraitState,
 }
 
 /// `sub_461C70` builds exactly six (`"vm0".."vm5"`, `this+88 .. this+135`, stride 8).
 pub const MONITORS: usize = 6;
+
+/// Which of the three portrait variants a person monitor shows.
+///
+/// The codes are the values of field `a2[1]` of the monitor record in `sub_4682A0`.  The suffixes
+/// are read from the image at pointers `off_6F2100` (`_gray`) and `off_6F2104` (`_dead`).
+///
+/// **The selector for code 0 (`Gray`) was not read in the original**, so this port never sets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PortraitState {
+    Gray = 0,
+    #[default]
+    Normal = 1,
+    Dead = 2,
+}
 
 /// The gap between two stacked monitors — `i * (region.bottom - region.top + 2)` in `sub_461C70`.
 const MONITOR_GAP: i32 = 2;
@@ -294,6 +312,23 @@ pub struct Hud {
     message_visible: bool,
     /// The device size [`Self::layout`] last saw, which is what places the panels.
     size: (i32, i32),
+}
+
+/// Build the logical asset path for a person-monitor portrait.
+///
+/// Path template: `"pictures/interface/portraits/" + sys_name + suffix + ".tga"`.
+/// An empty `sys_name` yields an empty string — nothing to load.
+#[must_use]
+pub fn portrait_path(sys_name: &str, state: PortraitState) -> String {
+    if sys_name.is_empty() {
+        return String::new();
+    }
+    let suffix = match state {
+        PortraitState::Gray => "_gray",
+        PortraitState::Normal => "",
+        PortraitState::Dead => "_dead",
+    };
+    format!("pictures/interface/portraits/{sys_name}{suffix}.tga")
 }
 
 impl Hud {
@@ -497,6 +532,9 @@ impl Hud {
 
     /// ≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: one person monitor's visibility,
     /// its two number pairs and its portrait state.
+    ///
+    /// The old `set_static_state(widget, usize::from(row.selected))` on `icon` was a guaranteed
+    /// no-op: `icon` has zero pictures in `PersonMonitor.txt`, and "selected" is drawn elsewhere.
     pub fn set_monitor(&mut self, index: usize, row: Option<&MonitorRow>) {
         let Some(monitor) = self.monitors.get_mut(index) else {
             return;
@@ -525,8 +563,29 @@ impl Hud {
                 }
             }
         }
+        // Bit 1 of the record mask in `sub_4682A0`: the original places a ready picture through
+        // slot 19 of the widget; `icon` in `PersonMonitor.txt` has `static_states = 0`, so there
+        // is exactly one picture and no state cycling.
         if let Some(widget) = monitor.widget_mut("icon") {
-            set_static_state(widget, usize::from(row.selected));
+            let path = portrait_path(&row.sys_name, row.portrait);
+            if let Body::Static(art) = &mut widget.body {
+                // ⚠️ No portrait clears the PICTURE, it does not hide the widget. `sub_4682A0`
+                // never touches `icon`'s visibility, and hiding it here cost the monitor its click
+                // area: `icon`'s `16,11,50,45` is most of a `0,0,108,56` panel, and
+                // `Screen::hit_test` only answers for a visible widget -- so a portrait-less
+                // monitor stopped being selectable at all.
+                //
+                // Compare-and-store, so this stays what [`Self::sync`]'s doc promises it is: a
+                // once-a-frame call that allocates nothing when nothing changed.
+                if art.images.first().map(String::as_str) != Some(path.as_str()) {
+                    art.images = if path.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![path]
+                    };
+                }
+                art.state = 0;
+            }
         }
         // The overlays this port has nothing to drive stay down rather than showing at random.
         for name in ["invehicle", "inmovement", "inpanic", "levelup", "heartbeat"] {
@@ -930,7 +989,7 @@ autoshot_mp\ttext\t258,420,283,431\tleft_bottom\t\t\t\t\t\t\toskar\t65280\t\thce
     const MONITOR: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
 static_image1\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
 \t\t0,0,108,56\t\tmonitor.tga\t\t\t\t\t\t\t\r\n\
-icon\tstatic\t16,11,50,45\tleft_top\t\t2\ticon.tga\ticon_sel.tga\t\t\t\t\r\n\
+icon\tstatic\t16,11,50,45\tleft_top\t\t0\t\t\t\t\t\t\r\n\
 health\ttext\t50,30,78,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tright|vcenter\r\n\
 maxhealth\ttext\t83,30,107,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tleft|vcenter\r\n\
 movepoints\ttext\t50,12,78,24\tleft_top\t\t\t\t\toskar\t65280\t0\tright|vcenter\r\n\
@@ -1141,6 +1200,8 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
                 movepoints: 17,
                 max_movepoints: 50,
                 selected: true,
+                sys_name: String::new(),
+                portrait: PortraitState::Normal,
             }],
             in_combat: true,
             roofs_hidden: true,
@@ -1187,7 +1248,10 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
     fn a_click_on_the_hud_is_reported_and_a_click_on_the_world_is_not() {
         let mut hud = hud();
         hud.sync(&HudState {
-            monitors: vec![MonitorRow::default()],
+            monitors: vec![MonitorRow {
+                sys_name: "Anna".into(),
+                ..MonitorRow::default()
+            }],
             messages: vec!["x".to_owned()],
             ..HudState::default()
         });
@@ -1228,5 +1292,116 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             Hud::panel_offset(Hud::panel_link(&hud.message_window), 1280, 720),
             (640, 240)
         );
+    }
+
+    #[test]
+    fn portrait_path_matches_the_three_shipped_suffixes() {
+        assert_eq!(
+            portrait_path("Anna", PortraitState::Normal),
+            "pictures/interface/portraits/Anna.tga"
+        );
+        assert_eq!(
+            portrait_path("Anna", PortraitState::Gray),
+            "pictures/interface/portraits/Anna_gray.tga"
+        );
+        assert_eq!(
+            portrait_path("Anna", PortraitState::Dead),
+            "pictures/interface/portraits/Anna_dead.tga"
+        );
+        assert_eq!(portrait_path("", PortraitState::Normal), "");
+        // Codes must stay the same as the original's.
+        assert_eq!(PortraitState::Gray as i32, 0);
+        assert_eq!(PortraitState::Normal as i32, 1);
+        assert_eq!(PortraitState::Dead as i32, 2);
+    }
+
+    #[test]
+    fn a_monitor_takes_the_portrait_of_the_body_it_shows() {
+        let mut hud = hud();
+        let row = MonitorRow {
+            body: 0,
+            health: 50,
+            max_health: 50,
+            movepoints: 10,
+            max_movepoints: 10,
+            selected: false,
+            sys_name: "Anna".into(),
+            portrait: PortraitState::Normal,
+        };
+        hud.set_monitor(0, Some(&row));
+        let icon = hud.monitors[0].widget("icon").expect("icon");
+        match &icon.body {
+            Body::Static(art) => {
+                assert_eq!(art.images, vec!["pictures/interface/portraits/Anna.tga"]);
+                assert_eq!(art.state, 0);
+            }
+            other => panic!("expected Body::Static, got {other:?}"),
+        }
+
+        // With Dead state the path changes.
+        let row_dead = MonitorRow {
+            portrait: PortraitState::Dead,
+            ..row
+        };
+        hud.set_monitor(0, Some(&row_dead));
+        let icon = hud.monitors[0].widget("icon").expect("icon");
+        match &icon.body {
+            Body::Static(art) => {
+                assert_eq!(
+                    art.images,
+                    vec!["pictures/interface/portraits/Anna_dead.tga"]
+                );
+                assert_eq!(art.state, 0);
+            }
+            other => panic!("expected Body::Static, got {other:?}"),
+        }
+    }
+
+    /// ⭐ A monitor with no portrait must lose the PICTURE and keep the WIDGET.
+    ///
+    /// The first version of this hid the widget, and the shipped-geometry test caught it:
+    /// `icon`'s `16,11,50,45` is most of a `0,0,108,56` panel and `Screen::hit_test` skips an
+    /// invisible widget, so a portrait-less monitor could not be clicked at all. The original never
+    /// touches `icon`'s visibility either.
+    #[test]
+    fn a_monitor_without_a_sys_name_clears_its_portrait_but_keeps_the_widget() {
+        let mut hud = hud();
+        let row = MonitorRow {
+            body: 0,
+            health: 50,
+            max_health: 50,
+            movepoints: 10,
+            max_movepoints: 10,
+            selected: false,
+            sys_name: String::new(),
+            portrait: PortraitState::Normal,
+        };
+        hud.set_monitor(0, Some(&row));
+        let icon = hud.monitors[0].widget("icon").expect("icon");
+        assert!(icon.visible, "an empty sys_name must NOT hide the icon");
+        match &icon.body {
+            Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
+            other => panic!("expected Body::Static, got {other:?}"),
+        }
+        // ...and it still answers a click, which is the whole reason the widget stays.
+        assert!(hud.monitors[0].hit_test(30, 25).is_some());
+
+        // Going from a portrait BACK to none clears it, rather than leaving the last one up.
+        let row_ok = MonitorRow {
+            sys_name: "Anna".into(),
+            ..row.clone()
+        };
+        hud.set_monitor(0, Some(&row_ok));
+        match &hud.monitors[0].widget("icon").expect("icon").body {
+            Body::Static(art) => {
+                assert_eq!(art.images, vec!["pictures/interface/portraits/Anna.tga"]);
+            }
+            other => panic!("expected Body::Static, got {other:?}"),
+        }
+        hud.set_monitor(0, Some(&row));
+        match &hud.monitors[0].widget("icon").expect("icon").body {
+            Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
+            other => panic!("expected Body::Static, got {other:?}"),
+        }
     }
 }

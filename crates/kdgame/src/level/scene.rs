@@ -2110,7 +2110,9 @@ impl GameScene {
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         // M8.3/M8.4: read before `assets` is moved into the scene below.
         let strings = load_string_table(&assets);
-        let (hud, in_game_screens, ui_resources, fonts, forms) = load_interface(&assets, &strings);
+        let (hud, in_game_screens, mut ui_resources, fonts, forms) =
+            load_interface(&assets, &strings);
+        load_portraits(&assets, &population_placements, &mut ui_resources);
         let mut scene = Self {
             assets,
             level_name: level_name.to_owned(),
@@ -3575,6 +3577,23 @@ impl GameScene {
                     .as_ref()
                     .map_or(0, |movement| movement.turn_start_mp),
                 selected: self.selected == Some(index),
+                // ⚠️ A player-team VEHICLE gets no portrait: `Pictures/Interface/Portraits` ships
+                // exactly 13 small faces and every one of them is a `people.txt` row with
+                // `type == hero`, so a `tech.txt` `sys_name` would name a file that does not
+                // exist. The original does not put a vehicle on a `PersonMonitor` at all -- it has
+                // a `VehicleMonitor` panel of its own (`GameScreen+140`), which this port has not
+                // built. An empty name hides the `icon` rather than asking for a missing picture,
+                // and it keeps this in step with `load_portraits`, which skips vehicles too.
+                sys_name: if placement.is_vehicle {
+                    String::new()
+                } else {
+                    placement.sys_name.clone()
+                },
+                portrait: if placement.health.is_some_and(|health| health.current > 0) {
+                    crate::level::hud::PortraitState::Normal
+                } else {
+                    crate::level::hud::PortraitState::Dead
+                },
             })
             .collect();
 
@@ -9696,6 +9715,46 @@ fn load_interface(
         eprintln!("kdr interface: {missing} interface picture(s) did not load");
     }
     (hud, in_game_screens, resources, fonts, forms)
+}
+
+/// Portraits the person monitors will need on this level.
+///
+/// The static census `ui::screen_assets` does not see them: `icon` in `PersonMonitor.txt` has
+/// `static_states = 0`; the runtime (`sub_4682A0`) sets the picture.  The original loads it at the
+/// moment it builds the path; the port loads all of them up front at level load — the same
+/// pictures, just before the first frame, and there are not many.
+fn load_portraits(
+    assets: &Assets,
+    placements: &[PopulationPlacement],
+    resources: &mut crate::level::ui::UiResources,
+) {
+    use crate::level::hud::portrait_path;
+    use crate::level::hud::PortraitState;
+
+    let mut paths = BTreeSet::new();
+    for placement in placements {
+        if placement.team != crate::logic::squad::PLAYER_TEAM || placement.is_vehicle {
+            continue;
+        }
+        let normal = portrait_path(&placement.sys_name, PortraitState::Normal);
+        if !normal.is_empty() {
+            paths.insert(normal);
+        }
+        let dead = portrait_path(&placement.sys_name, PortraitState::Dead);
+        if !dead.is_empty() {
+            paths.insert(dead);
+        }
+    }
+    let mut missing = 0usize;
+    for logical in &paths {
+        match assets.texture_rgba(logical) {
+            Ok(image) => resources.insert_picture(logical, image),
+            Err(_) => missing += 1,
+        }
+    }
+    if missing > 0 {
+        eprintln!("kdr interface: {missing} portrait(s) did not load");
+    }
 }
 
 fn load_level_shader_or_fallback(

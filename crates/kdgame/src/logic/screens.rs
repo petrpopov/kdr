@@ -434,7 +434,7 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
     #[test]
     fn every_opener_writes_exactly_the_gates_its_original_writes() {
         // Plain gameplay is all three on.
-        let mut screens = Screens::new();
+        let screens = Screens::new();
         assert_eq!(
             screens.gates(),
             Gates {
@@ -462,9 +462,8 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
                 },
                 "{state:?}"
             );
-            assert_ne!(
+            assert!(
                 screens.gates().world_render,
-                false,
                 "{state:?} must NOT stop the world -- `sub_522510` is a camera gate"
             );
         }

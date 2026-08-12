@@ -678,7 +678,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
 /// `sub_56BEC0`.
 #[test]
 fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
-    use kdgame::level::hud::{Hud, HudHit, HudState, MonitorRow, SelectedBody};
+    use kdgame::level::hud::{Hud, HudHit, HudState, MonitorRow, PortraitState, SelectedBody};
 
     let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let sheet = |stem: &str| -> Option<Screen> {
@@ -732,6 +732,8 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
             movepoints: 59,
             max_movepoints: 59,
             selected: true,
+            sys_name: String::new(),
+            portrait: PortraitState::Normal,
         }],
         in_combat: true,
         roofs_hidden: false,
