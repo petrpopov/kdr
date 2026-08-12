@@ -767,6 +767,33 @@ pub struct GameScene {
     /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
     /// путь, который их вообще куда-то зачисляет.
     purse: crate::logic::trade::Purse,
+    /// M8/B3-3: что имеет на продажу каждый посаженный торговец -- `crate::logic::trade::assortment`'s
+    /// roll, threaded up from [`load_population`] (`PopulationAssembly::trader_stock`'s own doc).
+    /// Keyed the same way that field is: an index into [`Self::population_placements`].
+    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    /// M8/B3-3: `Scripts/interface/TradeSlots.txt`, memoized the same way
+    /// [`Self::inventory_slot_table`] is -- see that field's own doc, `dword_7111F0` serves both
+    /// `InventoryFormImp3::ctor` and `ShopFormImp::ctor`.
+    trade_slot_table: Option<crate::logic::slots::SlotTable>,
+    /// M8/B3-3: `Scripts/Logic/traders.txt`, memoized the same lazy-load-once way
+    /// [`Self::trade_slot_table`] is. Not threaded up from [`load_population`] alongside
+    /// [`Self::item_tables`] (which reads the SAME file, through `PeopleTables::traders`)
+    /// because that function's `people` goes out of scope long before this screen exists to want
+    /// it -- a second, screen-scoped read is one small file, not a redesign of that function's
+    /// ownership for a caller most levels never reach.
+    trader_table: Option<crate::logic::trade::TraderTable>,
+    /// M8/B3-3: `S_TRADE`'s own contents -- the items the player has put up for sale this session.
+    /// ⚠️ **This is the SELLING area, not the trader's stock** -- see
+    /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`]'s own doc and `docs/audit/m8/recon-trade.md`
+    /// §2: `S_TRADE`'s decorator (`MarketSlotDecorator`) has no `Inventory` behind it any more than
+    /// the floor (`S_GROUND`, [`Self::world_drops`]) does, so it is this scene's own `Vec`, cleared
+    /// by [`Self::click_trade_slot`]'s `sell` handler rather than tied to any body or hex.
+    trade_counter: Vec<carried::Carried>,
+    /// M8/B3-3: which item of the CURRENT tab's filtered stock list is highlighted --
+    /// `up_buy`/`down_buy` page through it, `buy` reads off it. Clamped to the current tab's list
+    /// length wherever it is read, rather than kept in range on every write, because the list itself
+    /// changes size the moment a `buy` empties one row.
+    trade_selected: usize,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -1048,6 +1075,15 @@ pub struct PopulationPlacement {
     /// of `equipment.txt`). Snapshotted beside [`Self::wisdom`] at load, from the same `worn`
     /// bonuses [`Self::resistances`] is already built from. `0` for a vehicle or a trader.
     pub wisdom_bonus: i32,
+    /// M8/B3-3: `people.txt`'s `rank` column, snapshotted the same way [`Self::wisdom`] is --
+    /// `TraderInfo+4`'s counterpart on the PLAYER side of [`crate::logic::trade::rank_allows`]
+    /// (`sub_5882C0`: `thing.min_rank <= rank`, `rank` read off the entity named `"player"`).
+    ///
+    /// This port has no distinguished `"player"` entity, only whichever body is
+    /// [`GameScene::selected`] -- the same body whose purse and backpack the trade screen already
+    /// shows, so its own rank is what [`GameScene::click_trade_slot`]'s `buy` handler reads. `0`
+    /// for a vehicle or a trader, matching every other `people.txt` snapshot on this struct.
+    pub rank: i32,
     /// M8 block 8: `sub_517300` for this body -- its `tech.txt` `type` column reads `robot`, so it
     /// can be HACKED (gate 2 of [`crate::logic::hack::test`]). `false` for every person and for
     /// the 37 `type = tech` rows (cars, buses, gates), which the original refuses outright.
@@ -1466,6 +1502,155 @@ pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &st
     }
 }
 
+/// M8/B3-3: turn one [`crate::logic::trade::StockEntry`] into the [`carried::Carried`] the trade
+/// screen prices and shows an icon for — the "separate step" `crate::logic::trade::assortment`'s
+/// own doc leaves for a caller that HAS [`ItemTables`] (the spawn path that rolls the entry does
+/// not). Mirrors [`loadout`]'s private `build_direct`, not reused from it: that function is keyed
+/// by [`crate::logic::items::ItemKind`] (five cases), this by
+/// [`crate::logic::trade::TradeCategory`] (ten, because `traders.txt`'s own sections split
+/// `equipment.txt` five ways where a spawn column never needs to).
+///
+/// Every resolved item is built EMPTY, per [`crate::logic::trade::assortment`]'s own doc: an
+/// ammunition entry is a FULL pack (`count = Some(basic_quality)` — NOT `entry.count`, which is
+/// how many SEPARATE packs are for sale, not how many rounds sit in one of them), and a weapon
+/// carries no magazine at all (`ammo: None`). `None` only when the entry's own `sys_name` names no
+/// row of the table its category points at — never observed on the shipped corpus (`traders.txt`'s
+/// item rows are the same names `weapons.txt`/`ammunition.txt`/… carry), but a lookup miss is not
+/// invented into an item.
+#[must_use]
+fn carried_for_stock(
+    entry: &crate::logic::trade::StockEntry,
+    tables: &ItemTables,
+) -> Option<carried::Carried> {
+    use crate::logic::trade::TradeCategory;
+    let name = entry.sys_name.as_str();
+    match entry.category {
+        TradeCategory::Weapons => {
+            tables
+                .weapons
+                .contains_key(name)
+                .then(|| carried::Carried::Weapon {
+                    weapon: name.to_owned(),
+                    ammo: None,
+                    rounds: None,
+                })
+        }
+        TradeCategory::Ammunition => {
+            tables
+                .ammunition
+                .get(name)
+                .map(|info| carried::Carried::Ammo {
+                    ammo: name.to_owned(),
+                    count: Some(info.stack_cap()),
+                })
+        }
+        TradeCategory::Grenades => tables
+            .grenades
+            .contains_key(name)
+            .then(|| carried::Carried::Grenade(name.to_owned())),
+        TradeCategory::Armour => tables
+            .armors
+            .contains_key(name)
+            .then(|| carried::Carried::Armor(name.to_owned())),
+        TradeCategory::Implant => tables
+            .equipment
+            .contains_key(name)
+            .then(|| carried::Carried::Implant(name.to_owned())),
+        TradeCategory::Medikit => {
+            tables
+                .equipment
+                .contains_key(name)
+                .then(|| carried::Carried::Medikit {
+                    equipment: name.to_owned(),
+                    charge: None,
+                })
+        }
+        TradeCategory::Camera => tables
+            .equipment
+            .contains_key(name)
+            .then(|| carried::Carried::Camera(name.to_owned())),
+        TradeCategory::Shield => tables
+            .equipment
+            .contains_key(name)
+            .then(|| carried::Carried::Shield(name.to_owned())),
+        TradeCategory::Scanner => tables
+            .equipment
+            .contains_key(name)
+            .then(|| carried::Carried::Scanner(name.to_owned())),
+        // No table backs a key ([`carried::Carried::sys_name`]'s own doc) -- the name is
+        // everything there is, so this never misses.
+        TradeCategory::Keys => Some(carried::Carried::Key(name.to_owned())),
+    }
+}
+
+/// M8/B3-3: an item's own `min_rank` — the gate half of
+/// [`crate::logic::trade::rank_allows`]'s first argument (`ThingInfo+4`).
+///
+/// `ammunition.txt` has no such column at all (`ItemCommon`'s own module doc: "`weight` and
+/// `min_rank` are NOT common"), so a round answers `0` — never a gate — and the two [`Carried`]
+/// variants [`carried_for_stock`] never produces ([`carried::Carried::Money`]/
+/// [`carried::Carried::Key`]) do the same, for the same reason: neither table carries the column
+/// either.
+#[must_use]
+fn item_min_rank(item: &carried::Carried, tables: &ItemTables) -> i32 {
+    match item {
+        carried::Carried::Weapon { weapon, .. } => tables
+            .weapons
+            .get(weapon.as_str())
+            .map_or(0, |info| info.min_rank),
+        carried::Carried::Armor(name) => tables
+            .armors
+            .get(name.as_str())
+            .map_or(0, |info| info.min_rank),
+        carried::Carried::Grenade(name) => tables
+            .grenades
+            .get(name.as_str())
+            .map_or(0, |info| info.min_rank),
+        carried::Carried::Implant(name)
+        | carried::Carried::Camera(name)
+        | carried::Carried::Shield(name)
+        | carried::Carried::Scanner(name) => tables
+            .equipment
+            .get(name.as_str())
+            .map_or(0, |info| info.min_rank),
+        carried::Carried::Medikit { equipment, .. } => tables
+            .equipment
+            .get(equipment.as_str())
+            .map_or(0, |info| info.min_rank),
+        carried::Carried::Ammo { .. }
+        | carried::Carried::Key(_)
+        | carried::Carried::Money(_)
+        | carried::Carried::Info { .. } => 0,
+    }
+}
+
+/// M8/B3-3: the `name`/`description` `TradeScreen`'s `commodity`/`description` widgets show for
+/// one item — the SAME per-record dispatch [`crate::logic::slot_view::icon_path`] already uses
+/// (a weapon's own record wins over the cartridge loaded into it, and so on down the chain), just
+/// reading `common` off whichever record answers instead of `common.item_shader`.
+#[must_use]
+fn item_common<'a>(
+    item: &carried::Carried,
+    tables: &'a ItemTables,
+) -> Option<&'a crate::logic::items::ItemCommon> {
+    if let Some(weapon) = item.weapon(tables) {
+        return Some(&weapon.common);
+    }
+    if let Some(ammo) = item.ammo(tables) {
+        return Some(&ammo.common);
+    }
+    if let Some(armor) = item.armor(tables) {
+        return Some(&armor.common);
+    }
+    if let Some(grenade) = item.grenade(tables) {
+        return Some(&grenade.common);
+    }
+    if let Some(equipment) = item.equipment(tables) {
+        return Some(&equipment.common);
+    }
+    None
+}
+
 /// Builds the two multi-line columns of the item card from label-value pairs.
 ///
 /// Both strings are joined with `"\n"` in one pass so the line counts are structurally
@@ -1686,6 +1871,41 @@ const JOURNAL_TABS: [(&str, &str); 3] = [
     ("database", "DatabaseSheet"),
     ("journal", "JournalSheet"),
     ("navigation", "NavigationSheet"),
+];
+
+/// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
+/// `ShopFormImp::ctor` (`sub_586EA0`), five `UsualSheet`s, each one a filter over
+/// [`crate::logic::trade::TradeCategory`] rather than a sheet swap the way
+/// [`JOURNAL_TABS`] is. Indexed by [`GameScene::screen_page`] the same field
+/// [`JOURNAL_TABS`] itself reuses -- both are "which of a handful of buttons is lit right
+/// now", reset to `0` by every [`GameScene::open_screen`] call, and never live at the same time
+/// (`TradeScreen` and `JournalScreen` cannot both be the current screen).
+///
+/// The five masks the task brief quotes (`1`, `2`, `2024`, `4`, `16`) are
+/// `slots::kind_of(item).bits()` unions; spelled here as [`crate::logic::trade::TradeCategory`]
+/// sets instead, because a [`crate::logic::trade::StockEntry`] already carries its own category
+/// and resolving it to a [`carried::Carried`] first, just to re-derive the SAME category through
+/// [`crate::logic::slots::kind_of`], would throw away information
+/// [`crate::logic::trade::TradeCategory::of_carried`]'s own doc admits that path cannot get back
+/// (camera/shield/scanner/medikit/key all collapse to one `Handheld` bit there). The partition is
+/// the same one either way: `weapons`→`guns`, `ammunition`→`ammo`, `grenades`→`gren`,
+/// `armour`→`armor`, and the other six sections → `equip`.
+const TRADE_TABS: [(&str, &[crate::logic::trade::TradeCategory]); 5] = [
+    ("guns", &[crate::logic::trade::TradeCategory::Weapons]),
+    ("ammo", &[crate::logic::trade::TradeCategory::Ammunition]),
+    (
+        "equip",
+        &[
+            crate::logic::trade::TradeCategory::Implant,
+            crate::logic::trade::TradeCategory::Medikit,
+            crate::logic::trade::TradeCategory::Keys,
+            crate::logic::trade::TradeCategory::Camera,
+            crate::logic::trade::TradeCategory::Shield,
+            crate::logic::trade::TradeCategory::Scanner,
+        ],
+    ),
+    ("gren", &[crate::logic::trade::TradeCategory::Grenades]),
+    ("armor", &[crate::logic::trade::TradeCategory::Armour]),
 ];
 
 /// M5.4: [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
@@ -2112,6 +2332,8 @@ impl GameScene {
         // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
         let mut alignment_graph = alignment::Alignment::default();
         let mut panic_table = panic::PanicTable::default();
+        // M8/B3-3: empty when no grid was loaded at all -- same reason `item_tables` above is.
+        let mut trader_stock = BTreeMap::new();
         // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
@@ -2153,6 +2375,7 @@ impl GameScene {
             item_tables = population.item_tables;
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
+            trader_stock = population.trader_stock;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -2323,6 +2546,11 @@ impl GameScene {
             inventory_slot_table: None,
             held_item: None,
             purse: crate::logic::trade::Purse::new(),
+            trader_stock,
+            trade_slot_table: None,
+            trader_table: None,
+            trade_counter: Vec::new(),
+            trade_selected: 0,
             strings,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -3656,6 +3884,97 @@ impl GameScene {
         if let Some(screen) = self.in_game_screens.get_mut("InventoryScreen") {
             set_widget_text(screen, "money", money.to_string());
         }
+
+        // --- TradeScreen ---
+        // M8/B3-3: the row [`TRADE_TABS`]`[`[`Self::screen_page`]`]` currently highlights, and
+        // what it prices — read here, once, the same "snapshot borrowing `&self`, write back
+        // through `&mut self.in_game_screens` after" shape every block above already uses.
+        let trade_entry = self.trade_selected_entry().cloned();
+        let trade_item = trade_entry
+            .as_ref()
+            .and_then(|entry| carried_for_stock(entry, &self.item_tables));
+        let trader_info = self.trade_partner_info().cloned();
+        let trade_partner_sys_name = self
+            .trade_partner()
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| placement.sys_name.clone());
+        // `cost` — the PURCHASE price ([`crate::logic::trade::buy_price`]), per the task brief:
+        // "цена ПОКУПКИ выделенного товара", not what the counter would fetch for it.
+        let cost = match (&trader_info, &trade_item) {
+            (Some(trader), Some(item)) => {
+                crate::logic::trade::buy_price(trader, item, &self.item_tables)
+            }
+            _ => 0,
+        };
+        // `sale_cost` — Σ `sell_price` over `S_TRADE`'s own contents (`sub_5875E0`), NOT a
+        // constant: [`crate::logic::trade::sell_price`] is called once per item, exactly like
+        // [`Self::trade_sell`]'s own [`crate::logic::trade::sell_all`] will when the button is
+        // pressed, so the two numbers can never disagree.
+        let sale_cost = trader_info.as_ref().map_or(0, |trader| {
+            self.trade_counter
+                .iter()
+                .map(|item| crate::logic::trade::sell_price(trader, item, &self.item_tables))
+                .sum::<i32>()
+        });
+        let commodity = trade_item
+            .as_ref()
+            .and_then(|item| item_common(item, &self.item_tables))
+            .map_or(String::new(), |common| common.name.clone());
+        let item_description = trade_item
+            .as_ref()
+            .and_then(|item| item_common(item, &self.item_tables))
+            .map_or(String::new(), |common| common.description.clone());
+        let quantity = trade_entry.as_ref().map_or(0, |entry| entry.count);
+        // M8/B3-3: the squad's own carried/max weight — a LOAD-TIME snapshot
+        // ([`crate::logic::movepoints::CharacterMovement`], `PopulationPlacement::movement`'s own
+        // doc), not recomputed after a purchase changes the backpack. The task brief's escape
+        // hatch ("если предельного веса в порте нет, оставь как есть") does not quite apply —
+        // the port DOES carry this number — so it is wired rather than skipped, with the
+        // staleness named here instead of hidden.
+        let weight_text = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            let movement = placement.movement.as_ref()?;
+            Some(format!(
+                "{:.0}/{:.0}",
+                movement.carried_weight, movement.max_weight
+            ))
+        });
+        if let Some(screen) = self.in_game_screens.get_mut("TradeScreen") {
+            set_widget_text(screen, "commodity", commodity);
+            set_widget_text(screen, "quantity", quantity.to_string());
+            set_widget_text(screen, "cost", cost.to_string());
+            set_widget_text(screen, "description", item_description);
+            set_widget_text(screen, "sale_cost", sale_cost.to_string());
+            // `hero_money` — the SQUAD's purse, same single counter `InventoryScreen`'s own
+            // `money` widget already shows (this method's own comment on that field, just above).
+            set_widget_text(screen, "hero_money", money.to_string());
+            // `hero_name` — this port has no localized display name surviving past
+            // `load_population` (only `sys_name`, `PopulationPlacement::sys_name`'s own doc); a
+            // fresh `Scripts/pol/locale2.txt` read every frame for one label was judged not worth
+            // it, so `sys_name` stands in, named here rather than left unexplained.
+            set_widget_text(
+                screen,
+                "hero_name",
+                selected_sys_name.clone().unwrap_or_default(),
+            );
+            if let Some(text) = weight_text {
+                set_widget_text(screen, "weight", text);
+            }
+            // `trader` — declared `widget`, not `static`, in `TradeScreen.txt`: same branch,
+            // same caveat as `HeroInfoScreen`'s `portrait` above, and unlikely to fire for the
+            // same reason.
+            if let Some(sys_name) = &trade_partner_sys_name {
+                if let Some(widget) = screen.widget_mut("trader") {
+                    if let Body::Static(art) = &mut widget.body {
+                        art.images = vec![crate::level::hud::portrait_path(
+                            sys_name,
+                            crate::level::hud::PortraitState::Normal,
+                        )];
+                        art.state = 0;
+                    }
+                }
+            }
+        }
     }
 
     /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
@@ -3737,6 +4056,149 @@ impl GameScene {
             .collect()
     }
 
+    /// M8/B3-3: memoizes [`Self::trade_slot_table`] — `TradeSlots.txt`, the same load-once
+    /// discipline [`Self::ensure_inventory_slot_table`] applies to `InventorySlots.txt`
+    /// (`ShopFormImp::ctor`'s own half of `dword_7111F0`).
+    fn ensure_trade_slot_table(&mut self) {
+        if self.trade_slot_table.is_some() {
+            return;
+        }
+        match crate::logic::slots::SlotTable::load(&self.assets, "TradeSlots") {
+            Ok(table) => self.trade_slot_table = Some(table),
+            Err(error) => self.post_message(format!("TradeSlots.txt не загрузился: {error}")),
+        }
+    }
+
+    /// M8/B3-3: memoizes [`Self::trader_table`] — `Scripts/Logic/traders.txt`, read once for the
+    /// SAME reason [`Self::ensure_trade_slot_table`] reads its own file once: `buy`/`sell`
+    /// (`Self::trade_buy`/`Self::trade_sell`) need [`crate::logic::trade::TraderInfo::trades`] and
+    /// its factor map on every click, not the raw `traders.txt` text.
+    fn ensure_trader_table(&mut self) {
+        if self.trader_table.is_some() {
+            return;
+        }
+        match crate::logic::trade::TraderTable::load(&self.assets) {
+            Ok(table) => self.trader_table = Some(table),
+            Err(error) => self.post_message(format!("traders.txt не загрузился: {error}")),
+        }
+    }
+
+    /// M8/B3-3: which placement `TradeScreen` is trading with — **a port decision, not a
+    /// recovered fact.** `docs/audit/m8/recon-trade.md` names the click that opens this screen
+    /// UNRESOLVED (§8, unresolved 8): nothing in the corpus says how a click on a trader's body
+    /// reaches `ShopFormImp::ctor`. Until that recon lands, the FIRST seated trader of the level
+    /// stands in — [`Self::trader_stock`]'s own lowest key, since that map is only ever populated
+    /// with [`Section::Traders`] placements — so the screen can be built and looked at at all.
+    #[must_use]
+    fn trade_partner(&self) -> Option<usize> {
+        self.trader_stock.keys().next().copied()
+    }
+
+    /// M8/B3-3: [`Self::trade_partner`]'s own [`crate::logic::trade::TraderInfo`] — the trader
+    /// column [`crate::logic::trade::buy_price`]/[`sell_price`]/[`buy`]/[`sell_all`] all need,
+    /// looked up by the traded-with body's OWN `sys_name`
+    /// ([`PopulationPlacement::sys_name`], which for a [`Section::Traders`] body IS the
+    /// `traders.txt` column header — [`spawn_runtime`]'s own doc: `PlacedCharacter::person`).
+    /// `None` before [`Self::ensure_trader_table`] has run, with no trader on the level, or (never
+    /// observed on shipped data) a trader whose `people` name the table itself does not carry.
+    #[must_use]
+    fn trade_partner_info(&self) -> Option<&crate::logic::trade::TraderInfo> {
+        let index = self.trade_partner()?;
+        let sys_name = &self.population_placements.get(index)?.sys_name;
+        self.trader_table.as_ref()?.get(sys_name)
+    }
+
+    /// M8/B3-3: `TradeScreen`'s own slot grid — built in TWO passes over
+    /// [`crate::logic::slot_view::SlotLayout::build`], because that function takes exactly ONE
+    /// `ground` slice for every binding whose `strategy.group` is `None`, and
+    /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`] has TWO such rows (`S_TRADE`, `S_GROUND`)
+    /// where [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] only ever had one. Done here, as a
+    /// screen-specific seam over `slot_view`'s public API, rather than in that module itself —
+    /// M8/B3-1 is done and proven and this task does not reopen it.
+    ///
+    /// Pass one is `S_TRADE` alone, fed [`Self::trade_counter`] as its `ground`; pass two is every
+    /// other row (`S_GROUND` through `S_HEAD`), fed the SELECTED body's own [`Self::ground_under`]
+    /// exactly the way [`Self::inventory_layout`] is. The two `groups` vectors are then
+    /// concatenated in [`crate::logic::slots::TRADE_SLOT_BINDINGS`]'s own order — `0` is
+    /// `S_TRADE`, `1` is `S_GROUND`, `2..9` are the body's seven pockets — with every item's own
+    /// [`crate::logic::slot_view::SlotItem::group`] rewritten to match: pass two's own `build`
+    /// numbers its groups `0..8` (unaware it is not the whole screen), so left alone that field
+    /// would read one short of where the item actually lives after the concatenation. Nothing in
+    /// this port reads that field today ([`crate::logic::slot_view::SlotLayout::hit`] recomputes
+    /// its own group index by walking `groups` itself), but a value that is simply wrong is worse
+    /// than one nobody happens to need yet.
+    ///
+    /// `None` under the same three conditions [`Self::inventory_layout`] is: no table loaded yet,
+    /// no body selected, or (new here) no trader on this level at all ([`Self::trade_partner`]).
+    #[must_use]
+    fn trade_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
+        let table = self.trade_slot_table.as_ref()?;
+        self.trade_partner()?;
+        let placement = self.population_placements.get(self.selected?)?;
+        let ground = self.ground_under(placement);
+        let empty_inventory: crate::logic::death::Inventory<carried::Carried> =
+            crate::logic::death::Inventory::new();
+        let counter = crate::logic::slot_view::SlotLayout::build(
+            table,
+            &crate::logic::slots::TRADE_SLOT_BINDINGS[..1],
+            &empty_inventory,
+            &self.trade_counter,
+            &self.item_tables,
+        );
+        let pockets = crate::logic::slot_view::SlotLayout::build(
+            table,
+            &crate::logic::slots::TRADE_SLOT_BINDINGS[1..],
+            &placement.inventory,
+            &ground,
+            &self.item_tables,
+        );
+        let mut groups = counter.groups;
+        for mut group in pockets.groups {
+            let real_index = groups.len();
+            for item in &mut group.items {
+                item.group = real_index;
+            }
+            groups.push(group);
+        }
+        Some(crate::logic::slot_view::SlotLayout { groups })
+    }
+
+    /// M8/B3-3: the CURRENT tab's stock list — [`TRADE_TABS`]`[`[`Self::screen_page`]`]`'s
+    /// category set, filtered over [`Self::trade_partner`]'s own [`Self::trader_stock`] entry.
+    /// Empty (not a fallback list) with no trader, no stock, or a `screen_page` `TradeScreen`
+    /// itself never produces (`>= 5`) — the last one only reachable by another screen's page index
+    /// surviving a switch, which [`Self::open_screen`]'s own reset already forecloses.
+    #[must_use]
+    fn trade_tab_stock(&self) -> Vec<&crate::logic::trade::StockEntry> {
+        let Some(trader) = self.trade_partner() else {
+            return Vec::new();
+        };
+        let Some(stock) = self.trader_stock.get(&trader) else {
+            return Vec::new();
+        };
+        let categories = TRADE_TABS
+            .get(self.screen_page)
+            .map_or(&[][..], |(_, categories)| *categories);
+        stock
+            .iter()
+            .filter(|entry| categories.contains(&entry.category))
+            .collect()
+    }
+
+    /// M8/B3-3: the tab's own highlighted row — [`Self::trade_selected`] CLAMPED to
+    /// [`Self::trade_tab_stock`]'s current length rather than kept in range on every write, since
+    /// that list shrinks out from under the index the moment a `buy` empties one row. `None` on an
+    /// empty tab.
+    #[must_use]
+    fn trade_selected_entry(&self) -> Option<&crate::logic::trade::StockEntry> {
+        let list = self.trade_tab_stock();
+        let len = list.len();
+        if len == 0 {
+            return None;
+        }
+        list.into_iter().nth(self.trade_selected.min(len - 1))
+    }
+
     /// ⭐ M8.4: the whole interface overlay for one frame — the HUD, then the message pane on top.
     ///
     /// Everything is in ABSOLUTE device pixels, because that is the only coordinate system the
@@ -3766,24 +4228,39 @@ impl GameScene {
             hud.layout(width_px, height_px);
             hud.sync(&state);
         }
+        // M8/B3-1: built BEFORE `builder` below takes its borrow of `self.ui_resources` -- see
+        // `Self::inventory_layout`'s own doc for why the load and the build are split like this.
+        // Loaded lazily, only once the screen is actually the one up, which is when the original's
+        // own `InventoryFormImp3::ctor` would first touch `dword_7111F0` too.
+        //
+        // M8/B3-3: run BEFORE `sync_in_game_screens` below, not after — that method reads
+        // [`Self::trader_table`]/[`Self::trade_partner_info`] to fill `TradeScreen`'s widgets, and
+        // a load that happened later would leave the FIRST frame the screen is up showing blanks
+        // it did not need to.
+        if self.screens.current_name() == Some("InventoryScreen") {
+            self.ensure_inventory_slot_table();
+        }
+        if self.screens.current_name() == Some("TradeScreen") {
+            self.ensure_trade_slot_table();
+            self.ensure_trader_table();
+        }
         self.sync_in_game_screens();
         for screen in self.in_game_screens.values_mut() {
             crate::logic::screens::apply_anchors(screen, width_px, height_px);
         }
         self.forms.layout(width_px, height_px);
-        // M8/B3-1: built BEFORE `builder` below takes its borrow of `self.ui_resources` -- see
-        // `Self::inventory_layout`'s own doc for why the load and the build are split like this.
-        // Loaded lazily, only once the screen is actually the one up, which is when the original's
-        // own `InventoryFormImp3::ctor` would first touch `dword_7111F0` too.
-        if self.screens.current_name() == Some("InventoryScreen") {
-            self.ensure_inventory_slot_table();
-        }
         let inventory_layout = self.inventory_layout();
+        let trade_layout = self.trade_layout();
         // M8/B3-1: иконки предметов не упомянуты НИ ОДНИМ виджетом `InventoryScreen.txt`, поэтому
         // предзагрузка по `ui::screen_assets` их не видит, и `UiBuilder::picture` молча рисовал бы
         // пустоту. Догружаем ровно так же лениво, как `Self::load_hud_icons` догружает иконку
         // ствола в руке -- один раз на путь, промах закрывается прозрачной заглушкой 1×1.
-        if let Some(layout) = &inventory_layout {
+        //
+        // M8/B3-3: `trade_layout`'s icons need the exact same treatment, and for the same reason
+        // (`TradeScreen.txt`'s own widgets never name an item icon either) -- gathered alongside
+        // `inventory_layout`'s own rather than duplicated, since both loops do the same thing to a
+        // different `SlotLayout`.
+        for layout in [&inventory_layout, &trade_layout].into_iter().flatten() {
             let pictures: Vec<String> = layout
                 .groups
                 .iter()
@@ -3843,6 +4320,21 @@ impl GameScene {
                 // layer that puts live items on top of that backdrop.
                 if name == "InventoryScreen" {
                     if let Some(layout) = &inventory_layout {
+                        draw_inventory_slots(
+                            &mut builder,
+                            layout,
+                            self.held_item.as_ref(),
+                            cursor_point,
+                            clip,
+                        );
+                    }
+                }
+                // M8/B3-3: same reason -- `TradeScreen.txt`'s backdrop (`trade.tga`) is authored
+                // WITH the counter and the pocket grids drawn on it already; [`draw_inventory_slots`]
+                // is not actually inventory-specific (it takes a bare [`crate::logic::slot_view::
+                // SlotLayout`]), so the SAME function draws this screen's own merged layout too.
+                if name == "TradeScreen" {
+                    if let Some(layout) = &trade_layout {
                         draw_inventory_slots(
                             &mut builder,
                             layout,
@@ -4221,6 +4713,9 @@ impl GameScene {
                 // missed every REAL widget is the game's own signal that the click landed on the
                 // grid instead, and this is where `SlotLayout::hit` gets asked about it.
                 None if name == "InventoryScreen" => self.click_inventory_slot(x, y),
+                // M8/B3-3: same reason, over `TradeScreen`'s own merged layout
+                // ([`Self::trade_layout`]).
+                None if name == "TradeScreen" => self.click_trade_slot(x, y),
                 None => {}
             }
             return true;
@@ -4228,11 +4723,16 @@ impl GameScene {
         self.handle_hud_click(x, y, width, height)
     }
 
-    /// The three things a FRAME can honestly do: close itself, and — on `JournalScreen` — change
-    /// which of its three sheets is up.
+    /// The frame actions this port can honestly do: close itself, switch tabs (`JournalScreen`'s
+    /// three sheets, `TradeScreen`'s five filters), and — M8/B3-3 — `TradeScreen`'s own
+    /// `buy`/`sell`/`up_buy`/`down_buy`.
     ///
-    /// Everything else on these five screens is data another block of M8 owns, so this deliberately
-    /// stops here instead of guessing.
+    /// Everything else on these five screens is data another block of M8 owns, so this
+    /// deliberately stops here instead of guessing. `prev_hero`/`next_hero` are named rather than
+    /// silently dropped: this port has no "cycle the selected body" beyond
+    /// [`HudAction::SelectSquadMember`]'s own specific-index click, so wiring them would be
+    /// inventing a selection order the corpus never states -- the same restraint
+    /// [`HudAction::PreviousItem`]/[`NextItem`] already document for the item-in-hand cycle.
     fn handle_screen_widget(&mut self, screen: &str, widget: &str) {
         use crate::logic::screens::GameScreenState;
         // `is_tip_back` = «Закрыть (Esc)», and every one of the five sheets carries the same widget
@@ -4256,6 +4756,155 @@ impl GameScene {
                 }
             }
         }
+        if screen == "TradeScreen" {
+            if let Some(page) = TRADE_TABS.iter().position(|(tab, _)| *tab == widget) {
+                self.screen_page = page;
+                self.trade_selected = 0;
+                for (index, (tab, _)) in TRADE_TABS.iter().enumerate() {
+                    if let Some(button) = self
+                        .in_game_screens
+                        .get_mut(screen)
+                        .and_then(|sheet| sheet.widget_mut(tab))
+                    {
+                        crate::logic::screens::set_static_state(button, usize::from(index == page));
+                    }
+                }
+                return;
+            }
+            match widget {
+                "buy" => self.trade_buy(),
+                "sell" => self.trade_sell(),
+                "up_buy" => self.trade_page(true),
+                "down_buy" => self.trade_page(false),
+                "prev_hero" | "next_hero" => {
+                    // See this method's own doc: this port has no ordered "cycle the selected
+                    // hero" to hang these on.
+                    self.post_message(
+                        "смена выделенного бойца на экране торговли ещё не подключена",
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// M8/B3-3: `up_buy`/`down_buy` — page [`Self::trade_selected`] through the CURRENT tab's own
+    /// list, wrapping rather than clamping (there is no "past the end" concept the original's own
+    /// two arrows would need to disable themselves for; `ts_tip_up_buy` = «Следующий предмет»,
+    /// `ts_tip_down_buy` = «Предыдущий предмет», neither hints at a boundary).
+    fn trade_page(&mut self, forward: bool) {
+        let len = self.trade_tab_stock().len();
+        if len == 0 {
+            return;
+        }
+        self.trade_selected = if forward {
+            (self.trade_selected + 1) % len
+        } else {
+            (self.trade_selected + len - 1) % len
+        };
+    }
+
+    /// M8/B3-3: the `buy` button — ≙ `sub_5888C0` (`0x5888C0`) through
+    /// [`crate::logic::trade::buy`]: rank gate, then money gate, then the transfer.
+    ///
+    /// The item lands in the buyer's OWN [`crate::logic::death::Group::Backpack`] — **a port
+    /// decision**: the original's "переложить предмет игроку" is not disassembled past the call
+    /// (`docs/audit/m8/recon-trade.md` §8, `0x5888C0`'s own row: "⛔ точки вызова в порте НЕТ" —
+    /// nothing pins which pocket it lands in), and the backpack is the one group
+    /// [`crate::logic::death::Inventory::insert`] can never refuse
+    /// ([`crate::logic::death::Group::insert_target`]'s own doc), so a purchase can never be lost
+    /// to a full pocket the player never chose to fill.
+    fn trade_buy(&mut self) {
+        use crate::logic::death::Group;
+        let Some(trader_index) = self.trade_partner() else {
+            return;
+        };
+        let Some(entry) = self.trade_selected_entry().cloned() else {
+            return;
+        };
+        let Some(item) = carried_for_stock(&entry, &self.item_tables) else {
+            return;
+        };
+        let Some(trader) = self.trade_partner_info().cloned() else {
+            return;
+        };
+        let Some(buyer_index) = self.selected else {
+            return;
+        };
+        let min_rank = item_min_rank(&item, &self.item_tables);
+        let player_rank = self
+            .population_placements
+            .get(buyer_index)
+            .map(|placement| placement.rank);
+        let outcome = crate::logic::trade::buy(
+            &mut self.purse,
+            &trader,
+            &item,
+            &self.item_tables,
+            min_rank,
+            player_rank,
+        );
+        match outcome {
+            Ok(price) => {
+                let Some(buyer) = self.population_placements.get_mut(buyer_index) else {
+                    return;
+                };
+                match buyer.inventory.insert(Group::Backpack, item) {
+                    Ok(_slot) => {
+                        self.post_message(format!("куплено за {price}"));
+                        // The trader's own shelf empties by one -- `assortment`'s own doc: the
+                        // factory creates `count` SEPARATE things, and this is the port's stand-in
+                        // for one of them changing hands.
+                        if let Some(stock) = self.trader_stock.get_mut(&trader_index) {
+                            if let Some(row) = stock.iter_mut().find(|row| {
+                                row.sys_name == entry.sys_name && row.category == entry.category
+                            }) {
+                                row.count = row.count.saturating_sub(1);
+                                if row.count == 0 {
+                                    stock.retain(|row| {
+                                        row.sys_name != entry.sys_name
+                                            || row.category != entry.category
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Err(_full) => {
+                        // The backpack cannot refuse ([`Group::insert_target`]'s own doc) -- this
+                        // arm is defensive, not a reachable path.
+                        self.post_message("не влезло даже в рюкзак");
+                    }
+                }
+            }
+            Err(crate::logic::trade::BuyRefusal::Rank) => {
+                self.post_message(self.strings.get("no_rank").to_owned());
+            }
+            Err(crate::logic::trade::BuyRefusal::Money) => {
+                self.post_message(self.strings.get("no_money").to_owned());
+            }
+        }
+    }
+
+    /// M8/B3-3: `sell` — ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] over
+    /// [`Self::trade_counter`]'s own contents, then the counter empties (the items "go to the
+    /// trader", who this port does not model a stock increase for -- the same "money is tracked,
+    /// goods are not" asymmetry [`crate::logic::trade::assortment`]'s own doc already accepts for
+    /// the buy side's `TraderThingFactory` running exactly once).
+    fn trade_sell(&mut self) {
+        let Some(trader) = self.trade_partner_info().cloned() else {
+            return;
+        };
+        if self.trade_counter.is_empty() {
+            return;
+        }
+        let total = crate::logic::trade::sell_all(
+            &mut self.purse,
+            &trader,
+            &self.trade_counter,
+            &self.item_tables,
+        );
+        self.post_message(format!("продано на {total}"));
+        self.trade_counter.clear();
     }
 
     /// M8/B3-2: клик ЛКМ по слоту инвентаря — «клик взял, клик положил»
@@ -4397,6 +5046,179 @@ impl GameScene {
                 }
             }
         }
+    }
+
+    /// M8/B3-3: `TradeScreen`'s own click — the same «клик взял, клик положил» loop
+    /// [`Self::click_inventory_slot`] runs, over [`Self::trade_layout`] instead of
+    /// [`Self::inventory_layout`]. Kept as its own method rather than folded into that one:
+    /// `TradeScreen` has TWO `None`-group rows (`S_TRADE`, `S_GROUND`) where `InventoryScreen` has
+    /// one, so every `NoStorage` branch needs a THIRD arm this screen's sibling does not, and
+    /// bolting that onto the proven M8/B3-2 method would be exactly the kind of touch this task's
+    /// own brief forbids ("logic/slot_drag.rs … Читай оба перед работой" — not "переписывай").
+    fn click_trade_slot(&mut self, x: i32, y: i32) {
+        use crate::logic::slot_drag::{self, DropOutcome, TakeOutcome};
+        use crate::logic::slot_view::SlotHit;
+        use crate::logic::slots::StrategyKind;
+
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(layout) = self.trade_layout() else {
+            return;
+        };
+
+        match self.held_item.take() {
+            None => {
+                let Some(hit) = layout.hit(x, y) else {
+                    return;
+                };
+                let SlotHit::Item { group, item } = hit else {
+                    return;
+                };
+                let kind = layout.groups.get(group).map(|view| view.strategy.kind);
+                match kind {
+                    Some(StrategyKind::Ground) => {
+                        self.take_from_ground(&layout, index, group, item, (x, y));
+                        return;
+                    }
+                    Some(StrategyKind::Market) => {
+                        self.take_from_counter(&layout, group, item, (x, y));
+                        return;
+                    }
+                    _ => {}
+                }
+                let Some(placement) = self.population_placements.get_mut(index) else {
+                    return;
+                };
+                match slot_drag::take(&layout, hit, &mut placement.inventory, (x, y)) {
+                    TakeOutcome::Took(held) => {
+                        let icon = held.icon.clone();
+                        self.held_item = Some(held);
+                        self.post_message(format!("на курсоре: {icon}"));
+                    }
+                    TakeOutcome::Money(amount) => {
+                        self.purse.set(self.purse.amount() + amount);
+                        self.post_message(format!("подобрано {amount} монет"));
+                    }
+                    TakeOutcome::Nothing => {}
+                }
+            }
+            Some(held) => {
+                let Some(placement) = self.population_placements.get_mut(index) else {
+                    self.held_item = Some(held);
+                    return;
+                };
+                let taker = crate::logic::slots::Taker {
+                    move_points: placement.current_mp.unwrap_or(0),
+                    wisdom: placement.wisdom + placement.wisdom_bonus,
+                    strength: placement.strength.unwrap_or(0),
+                    can_use_scuba: false, // см. doc-комментарий `Self::click_inventory_slot`
+                };
+                let position = placement.position;
+                let outcome = slot_drag::drop_into(
+                    &layout,
+                    &held,
+                    (x, y),
+                    &mut placement.inventory,
+                    &self.item_tables,
+                    &taker,
+                    self.combat_mode,
+                );
+                match outcome {
+                    DropOutcome::Placed { slot, mp_spent } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
+                    }
+                    DropOutcome::Merged {
+                        merge, mp_spent, ..
+                    } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        if merge.consumed {
+                            self.post_message("стопка слилась целиком");
+                        } else {
+                            let mut remainder = held.clone();
+                            if let carried::Carried::Ammo { count, .. } = &mut remainder.item {
+                                *count = Some(merge.source);
+                            }
+                            self.held_item = Some(remainder);
+                            self.post_message("стопка приняла только часть -- остаток на курсоре");
+                        }
+                    }
+                    DropOutcome::Swapped { evicted, mp_spent } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        let icon = evicted.icon.clone();
+                        self.held_item = Some(evicted);
+                        self.post_message(format!("своп: на курсоре теперь {icon}"));
+                    }
+                    DropOutcome::Refused(refusal) => {
+                        let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
+                        self.held_item = Some(held);
+                        self.post_message(format!("не влезает: {key}"));
+                    }
+                    DropOutcome::Missed => {
+                        self.held_item = Some(held);
+                    }
+                    DropOutcome::NoStorage { group } => {
+                        let kind = layout.groups.get(group).map(|view| view.strategy.kind);
+                        match kind {
+                            Some(StrategyKind::Ground) => {
+                                let icon = held.icon.clone();
+                                self.world_drops.add(held.item.clone(), position);
+                                self.post_message(format!("предмет брошен на землю: {icon}"));
+                            }
+                            Some(StrategyKind::Market) => {
+                                // `S_TRADE`: `MarketSlotDecorator` slots 5/7 -- drop into the
+                                // selling area, `sub_589230`'s own recompute of `sale_cost` is
+                                // this port's `Self::sync_in_game_screens` (recomputed every
+                                // frame, not pushed from here).
+                                let icon = held.icon.clone();
+                                self.trade_counter.push(held.item.clone());
+                                self.post_message(format!("на прилавок: {icon}"));
+                            }
+                            _ => {
+                                self.held_item = Some(held);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// M8/B3-3: `S_TRADE`'s own `Take` — the counter's mirror of [`Self::take_from_ground`].
+    /// `S_TRADE` has no [`crate::logic::death::Inventory`] behind it either (this method's own
+    /// doc), only [`Self::trade_counter`], so [`crate::logic::slot_drag::take`] is just as
+    /// inapplicable here as it is there — and for the same reason, no refusal predicate: only
+    /// `Drop` ever asks `CanAccept`.
+    fn take_from_counter(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        group: usize,
+        item: usize,
+        cursor: (i32, i32),
+    ) {
+        let Some(slot_item) = layout
+            .groups
+            .get(group)
+            .and_then(|view| view.items.get(item))
+        else {
+            return;
+        };
+        let counter_index = slot_item.inventory_slot;
+        if counter_index >= self.trade_counter.len() {
+            return;
+        }
+        let held = crate::logic::slot_drag::Held {
+            item: self.trade_counter.remove(counter_index),
+            from_group: group,
+            from_slot: counter_index,
+            footprint: slot_item.footprint,
+            icon: slot_item.icon.clone(),
+            grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
+        };
+        let icon = held.icon.clone();
+        self.held_item = Some(held);
+        self.post_message(format!("снято с прилавка: {icon}"));
     }
 
     /// M8/B3-2: земля — особый случай `Take`. У `S_GROUND` нет собственного
@@ -11154,6 +11976,12 @@ struct PopulationAssembly {
     alignment: alignment::Alignment,
     /// M7.3: `panic.txt`, likewise ([`GameScene::panic_table`]).
     panic_table: panic::PanicTable,
+    /// M8/B3-3: what each seated trader has for sale -- [`crate::logic::trade::assortment`]'s roll,
+    /// already computed by [`populate_into_with_difficulty`] and, before this field existed,
+    /// discarded the moment this function returned. Keyed into [`Self::placements`]' own indices --
+    /// see [`load_population`]'s own doc for why that needs re-keying whenever a carried-in squad
+    /// filters/reorders the population it was rolled against.
+    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
 }
 
 /// M7.2: `Scripts/Spawn/ai.txt` -- outside `Scripts/Logic/`, like the spawn tables it keys off.
@@ -11319,6 +12147,7 @@ fn load_population(
         item_tables: ItemTables::default(),
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
+        trader_stock: BTreeMap::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -11482,6 +12311,16 @@ fn load_population(
     for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
         diagnostics.insert(format!("population: {problem}"));
     }
+    // M8/B3-3: `initial`/`this_phase` are consumed into ONE list two lines below, and
+    // `trader_stock` is keyed into THAT list's own indices -- captured here, before the move, with
+    // `this_phase`'s half offset by `initial`'s own length, the same "second call's indices start
+    // where the first call's left off" rule `all_placed`'s own `chain` applies to the bodies.
+    let initial_len = initial.placed.len();
+    let mut trader_stock_all: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
+        initial.trader_stock;
+    for (index, stock) in this_phase.trader_stock {
+        trader_stock_all.insert(initial_len + index, stock);
+    }
     let all_placed: Vec<PlacedCharacter> = initial
         .placed
         .into_iter()
@@ -11493,12 +12332,27 @@ fn load_population(
         None => Squad::form(&all_placed),
     };
     let mut squad_landed = 0usize;
+    // M8/B3-3: re-keyed alongside `placed_bodies` below -- see `PopulationAssembly::trader_stock`'s
+    // own doc. Unchanged from `trader_stock_all` on the `None` arm, since `placed_bodies` there is
+    // `all_placed` verbatim, indices and all.
+    let mut trader_stock = trader_stock_all.clone();
     let placed_bodies: Vec<PlacedCharacter> = match incoming {
         Some(value) => {
-            let mut bodies: Vec<PlacedCharacter> = all_placed
-                .into_iter()
-                .filter(|body| !Squad::is_member(body))
-                .collect();
+            // A landing squad is never a trader, so only the FILTER below can move a trader's
+            // index -- built by hand (not `.filter().collect()`) so each kept body's NEW index is
+            // known at the moment it is known, which is the only way to re-key `trader_stock_all`
+            // without a second, brittle "guess which body this stock belonged to" pass.
+            let mut bodies: Vec<PlacedCharacter> = Vec::with_capacity(all_placed.len());
+            trader_stock.clear();
+            for (old_index, body) in all_placed.into_iter().enumerate() {
+                if Squad::is_member(&body) {
+                    continue;
+                }
+                if let Some(stock) = trader_stock_all.remove(&old_index) {
+                    trader_stock.insert(bodies.len(), stock);
+                }
+                bodies.push(body);
+            }
             let landing_hexes = value
                 .landing_point
                 .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
@@ -11636,6 +12490,13 @@ fn load_population(
                 // M8 block 8: the second summand of `sub_516C50`, off the same `worn` bonuses the
                 // resistances below are built from -- `PopulationPlacement::wisdom_bonus`.
                 wisdom_bonus: worn.wisdom,
+                // M8/B3-3: `people.txt`'s `rank` column -- see `PopulationPlacement::rank`'s own
+                // doc for why this is read off whichever body is selected rather than off a
+                // `"player"` entity this port does not have.
+                rank: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0, |person| person.rank),
                 // M8 block 8: the three `tech.txt` columns the hack reads. A person is not in
                 // `people.tech` at all and keeps `false`/`0`/`0`, which is what the original's own
                 // getters would find for one.
@@ -12058,6 +12919,7 @@ fn load_population(
         item_tables,
         alignment: alignment_graph,
         panic_table,
+        trader_stock,
     }
 }
 
