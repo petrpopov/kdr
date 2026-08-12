@@ -623,6 +623,25 @@ pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32
         })
 }
 
+/// ≙ `sub_516A10(info, 32)` — «в РУКЕ предмет класса 32», то есть аптечка.
+///
+/// Это НЕ то же самое, что [`medikit_slot`]: тот обходит весь инвентарь и отвечает на вопрос
+/// «есть ли аптечка вообще» (кнопка лечения), а курсорная развилка
+/// `10 Treatment : 7 Attack` (`0x5733ED`, безветочный `neg/sbb/and 3/add 7`) читает `info`
+/// предмета, который уже выбран цепочкой `0x5733DE`, — то есть содержимое РУК.
+///
+/// ⛔ Правка 2026-08-13, дефект нашёл живой тест: здесь стоял `medikit_slot`, и боец с аптечкой
+/// на колене отвечал «лечу» на `Ctrl`+клик, держа в руке пистолет.
+///
+/// ⚠️ Отображение «класс 32 == аптечка» — ДОПУЩЕНИЕ порта: бит 32 входит в четвёрку
+/// недоказанных ([`super::slots`], раздел «Биты типа»). Правка чинит область поиска, не признак.
+#[must_use]
+pub fn holds_treatment_item(inventory: &Inventory<Carried>) -> bool {
+    inventory
+        .iter_group(Group::Hands)
+        .any(|(_, item)| matches!(item, Carried::Medikit { .. }))
+}
+
 /// Write a medikit's remaining charge back after [`super::treatment::treat`] spent some of it.
 ///
 /// Returns `false` for a slot that holds anything else, so a caller cannot silently turn another
@@ -1743,5 +1762,42 @@ mod tests {
         assert_eq!(carried.slot(slot), Some(&Carried::Key("pass".to_owned())));
         assert_eq!(carried.iter_group(Group::Backpack).count(), 1);
         let _ = &tables;
+    }
+
+    /// ⛔ Регресс-тест дефекта 2026-08-13: `Ctrl`+клик лечил вместо выстрела, потому что признак
+    /// «в руке аптечка» искали по ВСЕМУ инвентарю. Боец песочницы носит `standart_medikit` на
+    /// левом колене -- ровно этот случай.
+    #[test]
+    fn a_medikit_on_the_knee_is_not_a_medikit_in_hand() {
+        let mut inv: Inventory<Carried> = Inventory::new();
+        let medikit = Carried::Medikit {
+            equipment: "standart_medikit".to_owned(),
+            charge: Some(3),
+        };
+        inv.insert(Group::KneeLeft, medikit.clone())
+            .expect("колено свободно");
+        inv.insert(
+            Group::Hands,
+            Carried::Weapon {
+                weapon: "amc4".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+        )
+        .expect("руки свободны");
+
+        assert!(!holds_treatment_item(&inv), "в руке ствол, а не аптечка");
+        // Отвергнутая гипотеза: старый предикат на тех же данных отвечал «да».
+        assert!(
+            medikit_slot(&inv).is_some(),
+            "medikit_slot по-прежнему видит аптечку -- он отвечает на ДРУГОЙ вопрос"
+        );
+
+        // А вот с аптечкой в руках -- да.
+        let mut in_hand: Inventory<Carried> = Inventory::new();
+        in_hand
+            .insert(Group::Hands, medikit)
+            .expect("руки свободны");
+        assert!(holds_treatment_item(&in_hand));
     }
 }

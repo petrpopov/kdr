@@ -119,6 +119,27 @@ pub fn take(
     let footprint = slot_item.footprint;
     let icon = slot_item.icon.clone();
     let rect = slot_item.rect;
+    // ⛔ `ImplantSlotStrategy::Take` (`sub_5B1020`) -- у слота имплантов СВОЙ `Take`, и он короче
+    // общего на всю вторую половину: первые семь инструкций совпадают с `sub_5B0FB0` байт в байт
+    // (`cmp dword [eax+0x14], 0x40` -- «тип == 64, деньги?»), а в ветке «не деньги» вместо
+    // вынимания стоит `0x5B1048: pop edi; xor al,al; ret 4`. То есть **установленный имплант не
+    // вынимается НИКОГДА**, и притом молча: возврат `Take` на месте вызова выбрасывается
+    // (`0x48584C`), а `UsualSoundDecorator::Take` при нуле перепрыгивает звук
+    // (`0x5B10C9: test bl,bl; je`). Ключа `str_res` для этого случая в образе нет вовсе.
+    //
+    // Ветка «деньги» на этом слоте недостижима: `sub_52D0E0` отвергает `kind == 64` для всех
+    // групп, а группа `Implants` принимает только `kind == 8`. Разбор -- `recon-implant-take.md`.
+    // ⚠️ Недоказанные биты типа 32/256/512/1024 здесь ни при чём: гейт сравнивает с 64.
+    let is_implant_slot = layout
+        .groups
+        .get(group)
+        .is_some_and(|view| view.strategy.kind == slots::StrategyKind::Implant);
+    let is_money = inventory
+        .slot(inventory_slot)
+        .is_some_and(|item| slots::kind_of(item) == slots::Kind::Money);
+    if is_implant_slot && !is_money {
+        return TakeOutcome::Nothing;
+    }
     let Some(carried) = inventory.take(inventory_slot) else {
         return TakeOutcome::Nothing;
     };

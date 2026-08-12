@@ -694,3 +694,45 @@ fn a_swap_that_does_not_fit_is_refused_instead_of_landing_elsewhere() {
         Some(&Carried::Grenade("b".to_owned()))
     );
 }
+
+/// ⛔ `ImplantSlotStrategy::Take` (`sub_5B1020`) — установленный имплант НЕ вынимается никогда,
+/// и притом молча: возврат `Take` на месте вызова выбрасывается (`0x48584C`), а
+/// `UsualSoundDecorator` при нуле перепрыгивает звук (`0x5B10C9`). Первые семь инструкций
+/// совпадают с общим `sub_5B0FB0` байт в байт, а в ветке «не деньги» вместо вынимания стоит
+/// `0x5B1048: pop edi; xor al,al; ret 4`. Разбор — `docs/audit/m8/recon-implant-take.md`.
+///
+/// Дефект нашёл живой тест 2026-08-13: до этой правки имплант вынимался свободно.
+#[test]
+fn an_installed_implant_can_never_be_taken_out() {
+    let table = table();
+    let mut tables = ItemTables::default();
+    tables
+        .equipment
+        .insert("amp".to_owned(), equipment_implant(9));
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let slot = inventory
+        .insert(Group::Implants, Carried::Implant("amp".to_owned()))
+        .expect("гнездо импланта свободно");
+
+    let layout = SlotLayout::build(&table, &[("S_KNEE", 8, None)], &inventory, &[], &tables);
+    let group = &layout.groups[0];
+    assert_eq!(
+        group.strategy.kind,
+        slots::StrategyKind::Implant,
+        "фикстура обязана давать именно стратегию имплантов"
+    );
+    assert_eq!(group.items.len(), 1, "имплант разложен и виден");
+
+    let hit = kdgame::logic::slot_view::SlotHit::Item { group: 0, item: 0 };
+    let outcome = take(&layout, hit, &mut inventory, (105, 5));
+
+    assert_eq!(outcome, TakeOutcome::Nothing, "оригинал отвечает нулём");
+    // И, что важнее возврата: предмет ОСТАЛСЯ на месте. Общий `sub_5B0FB0` к этому моменту уже
+    // снял бы его со склада (`sub_51F670`) -- отвергнутая гипотеза закрепляется явно.
+    assert_eq!(
+        inventory.slot(slot),
+        Some(&Carried::Implant("amp".to_owned())),
+        "имплант не должен был покинуть гнездо"
+    );
+    assert_ne!(inventory.slot(slot), None);
+}

@@ -4130,6 +4130,23 @@ impl GameScene {
     ///
     /// `None` under the same three conditions [`Self::inventory_layout`] is: no table loaded yet,
     /// no body selected, or (new here) no trader on this level at all ([`Self::trade_partner`]).
+    /// M8/B3-4: путь картинки текущего товара и прямоугольник, в котором её центрирует оригинал.
+    ///
+    /// Прямоугольник — регион ТЕКСТОВОГО виджета `commodity` того же экрана: иконку движок
+    /// создаёт кодом (`sub_488BD0` → `sub_488AD0`, имя `"commodity_item"`), а бокс берёт у
+    /// виджета по имени (`0x489A2C`). См. комментарий на месте отрисовки в
+    /// [`Self::interface_overlay`].
+    #[must_use]
+    fn trade_commodity_icon(&self) -> Option<(String, crate::level::ui::Rect)> {
+        let entry = self.trade_selected_entry()?;
+        let item = carried_for_stock(entry, &self.item_tables)?;
+        let icon = crate::logic::slot_view::icon_path(&item, &self.item_tables)?;
+        let screen = self.in_game_screens.get("TradeScreen")?;
+        let widget = screen.widget("commodity")?;
+        let (left, top, right, bottom) = widget.region.bounds();
+        Some((icon, [left, top, right, bottom]))
+    }
+
     #[must_use]
     fn trade_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
         let table = self.trade_slot_table.as_ref()?;
@@ -4251,6 +4268,11 @@ impl GameScene {
         self.forms.layout(width_px, height_px);
         let inventory_layout = self.inventory_layout();
         let trade_layout = self.trade_layout();
+        let trade_commodity_icon = self.trade_commodity_icon();
+        if let Some((icon, _)) = &trade_commodity_icon {
+            let icon = icon.clone();
+            self.ensure_picture(&icon);
+        }
         // M8/B3-1: иконки предметов не упомянуты НИ ОДНИМ виджетом `InventoryScreen.txt`, поэтому
         // предзагрузка по `ui::screen_assets` их не видит, и `UiBuilder::picture` молча рисовал бы
         // пустоту. Догружаем ровно так же лениво, как `Self::load_hud_icons` догружает иконку
@@ -4334,6 +4356,23 @@ impl GameScene {
                 // is not actually inventory-specific (it takes a bare [`crate::logic::slot_view::
                 // SlotLayout`]), so the SAME function draws this screen's own merged layout too.
                 if name == "TradeScreen" {
+                    // ⛔ M8/B3-4: КАРТИНКА текущего товара. Виджета под неё в `TradeScreen.txt`
+                    // нет и быть не может: `TradeScreen::ctor` (`sub_488BD0`) создаёт её КОДОМ --
+                    // `new(0x68)` -> `sub_488AD0` с именем `"commodity_item"`, указатель в
+                    // `TradeScreen+0x5C`. Прямоугольник -- РЕГИОН ТЕКСТОВОГО виджета `commodity`
+                    // (`0x489A2C` ищет его по имени, строка `0x6891D8`), картинка кладётся туда
+                    // натуральным размером и ЦЕНТРИРУЕТСЯ: `x0 = l + (r - w - l) / 2`,
+                    // `y0 = t + (b - h - t) / 2` (`sub_48A130`). Зелёное имя печатается в том же
+                    // боксе с `right|bottom`, то есть ПОВЕРХ картинки в правом нижнем углу --
+                    // оттого у короткого имени такой большой регион. Разбор --
+                    // `docs/audit/m8/recon-trade-sheet.md`.
+                    //
+                    // ⚠️ Hex-Rays соврал здесь в пятый раз: потерял `this` в `ecx` у `sub_48A130`
+                    // и напечатал пять аргументов у шестипараметрической функции
+                    // (`0x489A79: mov ecx,[edi+0x5c]`).
+                    if let Some((icon, region)) = &trade_commodity_icon {
+                        builder.picture_centered(icon, *region, clip);
+                    }
                     if let Some(layout) = &trade_layout {
                         draw_inventory_slots(
                             &mut builder,
@@ -4397,9 +4436,18 @@ impl GameScene {
             // `sub_515EE0` -- no body in this port is ever seated in a vehicle yet, so this is a
             // literal rather than a recovered fact, and it is flagged as such here.
             in_vehicle: false,
-            // `sub_516A10(info, 32)` -- class 32 is the medikit, and this port already answers
-            // exactly that question for the `K` key.
-            holds_treatment_item: carried::medikit_slot(&placement.inventory).is_some(),
+            // ⛔ `sub_516A10(info, 32)` спрашивает про предмет В РУКЕ, а не про инвентарь целиком.
+            // До 2026-08-13 здесь стоял `medikit_slot(&placement.inventory)`, то есть «есть ли
+            // аптечка ГДЕ-НИБУДЬ», и живой тест это поймал: боец `player` носит
+            // `standart_medikit` на левом колене, поэтому `Ctrl`+клик давал `Treatment` даже
+            // когда в руке пистолет. Развилка `10 Treatment : 7 Attack` (`0x5733ED`,
+            // безветочный `neg/sbb/and 3/add 7`) читает ровно `info` предмета в руке, который в
+            // цепочке `0x5733DE` уже выбран.
+            //
+            // ⚠️ Отображение «класс 32 == аптечка» -- ДОПУЩЕНИЕ порта (бит 32 входит в четвёрку
+            // недоказанных, см. модульный докомментарий `logic::slots`), и правка его не трогает:
+            // она чинит ОБЛАСТЬ поиска, а не признак.
+            holds_treatment_item: carried::holds_treatment_item(&placement.inventory),
         })
     }
 
