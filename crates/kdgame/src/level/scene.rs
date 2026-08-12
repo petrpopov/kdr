@@ -3613,8 +3613,10 @@ impl GameScene {
             return builder.finish();
         }
         // ≙ `sub_4816D0`: the HUD is what shows while no in-game screen is up, and an open screen
-        // takes the frame over completely -- the original stops the world under it as well
-        // (`sub_522510(0)`, `recon-screens.md` §6), which this port does not yet do.
+        // takes the frame over completely -- `sub_466FC0` clears the input byte of every sibling
+        // of the new screen, the HUD included. The WORLD under it keeps drawing: the only thing
+        // that stops the 3-D frame is `byte_70BC94`, and only the hidden-movement curtain clears
+        // it (`crate::logic::screens::Gates`).
         match self
             .screens
             .current_name()
@@ -12979,7 +12981,9 @@ impl GpuScene for GameScene {
 
                 // While a screen is up, the world's keys are dead -- the original swaps the whole
                 // input manager (`EmptyInputManager`, vtable `0x693D30`) rather than testing each
-                // key, and `sub_522510(0)` stops the world under it.
+                // key. The CAMERA's keys die separately, through `sub_522510(0)`
+                // ([`crate::logic::screens::Gates::camera_input`]); the world itself keeps
+                // running under an open screen.
                 if self.screens.current().screen_name().is_some() {
                     return SceneCmd::Redraw;
                 }
