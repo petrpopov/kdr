@@ -1357,6 +1357,8 @@ pub struct PopulationPlacement {
     /// It is also the idempotence guard: a body is stripped exactly once, however many times
     /// something notices it is dead.
     pub corpse: Option<crate::logic::death::CorpseFate>,
+    /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
+    pub description: String,
 }
 
 impl PopulationPlacement {
@@ -1428,6 +1430,39 @@ impl PopulationPlacement {
         let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);
         movepoints::can_run(self.wears_scuba, class, run_clips)
     }
+}
+
+/// Writes `value` into a `text` or a `textbox` widget alike — the two are different `Body`
+/// variants and the shipped screens use both. Silently does nothing if the widget is missing
+/// or is not a text-bearing body.
+pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &str, value: String) {
+    use crate::logic::interface::Body;
+    let Some(w) = screen.widget_mut(widget) else {
+        return;
+    };
+    match &mut w.body {
+        Body::Text(style) => style.text = value,
+        Body::TextBox(tb) => tb.style.text = value,
+        _ => {}
+    }
+}
+
+/// Builds the two multi-line columns of the item card from label-value pairs.
+///
+/// Both strings are joined with `"\n"` in one pass so the line counts are structurally
+/// identical — a caller that built them separately could silently desynchronise.
+pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
+    let mut left = String::new();
+    let mut right = String::new();
+    for (i, (label, value)) in pairs.iter().enumerate() {
+        if i > 0 {
+            left.push('\n');
+            right.push('\n');
+        }
+        left.push_str(label);
+        right.push_str(value);
+    }
+    (left, right)
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
@@ -3434,6 +3469,107 @@ impl GameScene {
         self.messages.drain(..excess);
     }
 
+    /// Live data into already-parsed in-game screen widgets, once per frame — the same role
+    /// [`crate::level::hud::Hud::sync`] plays for the HUD. In the original this is done by
+    /// screen controllers (`sub_54F7A0` for the item description, `HeroInfoScreen::Controller`
+    /// for the biography).
+    fn sync_in_game_screens(&mut self) {
+        use crate::logic::interface::Body;
+
+        // Snapshot data that borrows `&self` so we can later take `&mut self.in_game_screens`.
+        let selected_description = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            Some(placement.description.clone())
+        });
+        let selected_sys_name = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            Some(placement.sys_name.clone())
+        });
+
+        // Weapon card data.
+        let weapon_card = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            let (weapon, ammo) =
+                carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)?;
+            let name = weapon.common.name.clone();
+            let description = weapon.common.description.clone();
+            let weight = weapon.weight.to_string();
+            let basic_cost = weapon.common.basic_cost.to_string();
+            // ⭐ A FIREARM'S DAMAGE IS ON THE CARTRIDGE, not on the gun. Measured on the shipped
+            // `weapons.txt`: `amc4`'s own `basic_damage`/`additional_damage` are both `0`, and the
+            // numbers that hurt live in the `ammunition.txt` row it is loaded with. This is the
+            // same trap that once made the port's whole combat do no damage at all
+            // (`HANDOFF.md`'s "gate was green, the oracle agreed, and the weapon dealt nothing"),
+            // so the card asks the cartridge FIRST and only falls back to the weapon — which is
+            // what a melee weapon, carrying no cartridge, needs.
+            //
+            // ⚠️ The pair is NOT a min-max range either: `basic_damage` and `additional_damage`
+            // each carry their OWN type (`basic_damage_type`/`additional_damage_type`), so they
+            // are two components of one hit. `12-18` would state a spread this data does not have.
+            let (basic, additional) = ammo
+                .filter(|ammo| ammo.basic_damage != 0 || ammo.additional_damage != 0)
+                .map_or((weapon.basic_damage, weapon.additional_damage), |ammo| {
+                    (ammo.basic_damage, ammo.additional_damage)
+                });
+            let damage = if additional == 0 {
+                basic.to_string()
+            } else {
+                format!("{basic}+{additional}")
+            };
+            let ammo_name = ammo.map_or_else(|| "-".to_owned(), |a| a.common.name.clone());
+            Some((name, description, weight, basic_cost, damage, ammo_name))
+        });
+
+        // --- HeroInfoScreen ---
+        if let Some(screen) = self.in_game_screens.get_mut("HeroInfoScreen") {
+            // Biography textbox.
+            let bio = selected_description.clone().unwrap_or_default();
+            set_widget_text(screen, "content", bio);
+
+            // Portrait — only if the widget is a `Static` (the shipped table declares it as
+            // `widget`, so this branch is unlikely to fire; documented as such).
+            if let Some(sys_name) = &selected_sys_name {
+                if let Some(widget) = screen.widget_mut("portrait") {
+                    if let Body::Static(art) = &mut widget.body {
+                        art.images = vec![crate::level::hud::portrait_path(
+                            sys_name,
+                            crate::level::hud::PortraitState::Normal,
+                        )];
+                        art.state = 0;
+                    }
+                }
+            }
+        }
+
+        // --- DescriptionScreen ---
+        if let Some(screen) = self.in_game_screens.get_mut("DescriptionScreen") {
+            match weapon_card {
+                Some((name, description, weight, basic_cost, damage, ammo_name)) => {
+                    set_widget_text(screen, "name", name);
+                    set_widget_text(screen, "text", description);
+
+                    // TODO(str_res): label strings are hard-coded Russian — the original's
+                    // labels come from `str_res`/`locale2` whose keys are not yet decoded.
+                    let pairs = vec![
+                        ("Вес".to_owned(), weight),
+                        ("Цена".to_owned(), basic_cost),
+                        ("Урон".to_owned(), damage),
+                        ("Патрон".to_owned(), ammo_name),
+                    ];
+                    let (left, right) = item_card_columns(&pairs);
+                    set_widget_text(screen, "left", left);
+                    set_widget_text(screen, "right", right);
+                }
+                None => {
+                    set_widget_text(screen, "name", String::new());
+                    set_widget_text(screen, "text", String::new());
+                    set_widget_text(screen, "left", String::new());
+                    set_widget_text(screen, "right", String::new());
+                }
+            }
+        }
+    }
+
     /// ⭐ M8.4: the whole interface overlay for one frame — the HUD, then the message pane on top.
     ///
     /// Everything is in ABSOLUTE device pixels, because that is the only coordinate system the
@@ -3463,6 +3599,7 @@ impl GameScene {
             hud.layout(width_px, height_px);
             hud.sync(&state);
         }
+        self.sync_in_game_screens();
         for screen in self.in_game_screens.values_mut() {
             crate::logic::screens::apply_anchors(screen, width_px, height_px);
         }
@@ -10762,6 +10899,13 @@ fn load_population(
             return empty(carried_or_empty());
         }
     };
+    // ⭐ M8 (B2): the biography `HeroInfoScreen` shows lives in the OVERLAY, not in the table.
+    // `people.txt`'s own `description` column reads `-` on all 166 rows (measured), and the real
+    // text is `people.<sys_name>.description` in `Scripts/pol/locale2.txt` (317 `people.*` keys).
+    // `PeopleTables::localize` deliberately does not fold it into `PersonInfo::description` -- its
+    // own doc says so, and says the reason is that no screen existed to show it. One does now, so
+    // the screen's own loader reads the overlay directly, exactly as that note prescribed.
+    let locale2 = crate::logic::locale2::Locale2::load_or_empty(assets);
     let table = match load_spawn_table(assets, level_name) {
         Ok(table) => table,
         Err(error) => {
@@ -11231,6 +11375,18 @@ fn load_population(
                 stat_penalties: crate::logic::treatment::StatPenalties::default(),
                 // M11-fix: alive.
                 corpse: None,
+                // The overlay, not the table -- see the `locale2` binding's own comment. `people`
+                // first and `tech` second, matching every other row lookup in this literal; a
+                // missing key yields an empty biography, which is what the original shows too
+                // (`Locale2::field` has no fallback by design).
+                description: {
+                    let from_people = locale2.field("people", &body.person, "description");
+                    if from_people.is_empty() {
+                        locale2.field_owned("tech", &body.person, "description")
+                    } else {
+                        from_people.to_owned()
+                    }
+                },
             }
         })
         .collect();
