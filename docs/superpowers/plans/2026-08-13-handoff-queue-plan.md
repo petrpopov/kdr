@@ -255,10 +255,16 @@ KDR_HUD_SCREEN=Inventory cargo run -q -p kdgame --example hud -- h_sandbox /tmp/
 ```bash
 cargo fmt -p kdgame --check && cargo fmt -p skin_ui --check
 cargo clippy -p kdgame -p skin_ui --all-targets -- -D warnings
-cargo nextest run -p kdgame -E 'binary(interface_corpus) + binary(logic_cursors) + binary(logic_cursor_manager)'
+cargo nextest run -p kdgame -E 'binary(interface_corpus)'
+cargo nextest run -p kdgame --lib -E 'test(cursor)'
 cargo nextest run -p skin_ui
 python3 tools/check_wiring.py && python3 tools/portmap_gen.py
 ```
+
+⚠️ **Бинарей `logic_cursors` и `logic_cursor_manager` НЕ СУЩЕСТВУЕТ** (проверено `ls
+crates/kdgame/tests/`). Тесты курсоров живут в `--lib`. Фильтр по несуществующему бинарю
+`nextest` глотает молча, и агент отчитается зелёным ни о чём — поэтому здесь `--lib -E test(cursor)`,
+а новую интеграционную сюиту, если заведёшь, назови `logic_cursors.rs` и добавь в гейт явно.
 
 ### Чем проверяется глазами
 
@@ -389,7 +395,7 @@ pub trait EventEffect {
 
 ```bash
 cargo fmt -p kdgame --check && cargo clippy -p kdgame --all-targets -- -D warnings
-cargo nextest run -p kdgame -E 'binary(level_effects) + binary(level_particles) + binary(logic_items) + binary(oracle_m6_math)'
+cargo nextest run -p kdgame -E 'binary(logic_items) + binary(oracle_m6_math) + binary(logic_blast)'
 cargo nextest run -p kdgame --lib -E 'test(effect) + test(particle) + test(shot)'
 python3 tools/check_wiring.py && python3 tools/portmap_gen.py
 ```
@@ -735,7 +741,7 @@ sub_5500D0 → sub_523EA0 → sub_494300 = Cameraman::MoveTo, eye = точка �
 
 ```bash
 cargo fmt -p kdgame --check && cargo clippy -p kdgame --all-targets -- -D warnings
-cargo nextest run -p kdgame -E 'binary(camera) + binary(logic_hidden_movement)'
+cargo nextest run -p kdgame -E 'binary(camera) + binary(level_hidden_movement)'
 cargo nextest run -p kdgame --lib -E 'test(camera) + test(follow)'
 python3 tools/check_wiring.py && python3 tools/portmap_gen.py
 ```
@@ -938,11 +944,19 @@ z берётся из `sub_5229B0` (высота земли).
 |---|---|---|
 | детонация гранаты (`scene.rs::throw_between`) | `play_ground(name, b, a, 1.7)` | `GrenadeInfo::hit_effect` — порт уже читает |
 | попадание разрывного (`apply_bullet_arrival`) | то же | `AmmoInfo::hit_effect` — порт уже читает |
-| смерть техники | то же | ⚠️ колонка **`death_effect`** из `tech.txt` — в порте есть поле `TechInfo::death_effect`, но оно **нигде не читается** |
+| смерть техники | то же | колонка **`death_effect`** из `tech.txt` |
 | взрыв с типом урона `flame` (`logic/explosion.rs`) | `FireMan::ignite(pos, radius)` | **`"ground_flame"`, захардкожено** |
 | конец хода (`logic/turn`) | `--fire.turns; if <= 0 { stop(handle) }` | — |
 | загрузка/выгрузка уровня | `clear()` обоих менеджеров | — |
-| развёрнутое снаряжение | `play_at` + handle, жизнь = `charge` ходов | ⚠️ колонка `effects_visuals` из `equipment.txt` — порт её не читает |
+| развёрнутое снаряжение | `play_at` + handle, жизнь = `charge` ходов | колонка `effects_visuals` из `equipment.txt` |
+
+⚠️ **Проверено грепом самим, а не со слов агента** (`docs/07`, правило 2): обе колонки в порте
+**распарсены, но не потреблены** — это не то же самое, что «не читаются».
+`TechInfo::death_effect` объявлено `logic/people.rs:388` и заполняется `:703`;
+`EquipmentInfo::effects_visuals` — `logic/items.rs:307`, заполняется `:574`. Вне парсера и
+тестовых фикстур обоих полей не читает никто. ⇒ работа блока — **найти потребителю вход**, а не
+писать парсер заново. Греп `ground_flame`/`fresh_meat` по `crates/kdgame/src/` даёт **ноль** —
+эти две строки в порту не упоминаются вовсе.
 
 ⭐ **`FireEffect` (id 14) в порте УЖЕ ЕСТЬ** ⇒ `ground_flame` играбелен в тот же день, как появятся
 менеджер и `play_at`. Это самый дешёвый видимый результат всего блока D.
