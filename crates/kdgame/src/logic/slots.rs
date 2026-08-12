@@ -951,6 +951,11 @@ pub struct Grid {
     cells: Vec<Vec<i32>>,
     capacity: Capacity,
     expansion: Expansion,
+    /// `engine[12]` (`+0x30`), колонка `left_align` — направление first-fit, и БОЛЬШЕ ничего:
+    /// отрисовку оно не трогает (`sub_484E00` — два читателя, оба про скан). Имя колонки —
+    /// ловушка: истинный смысл поля «набивать от ПРАВОГО края», и таков ровно один шипнутый слот
+    /// (`S_BACKPACK`). См. [`Grid::set_fill_from_right`].
+    fill_from_right: bool,
 }
 
 impl Grid {
@@ -968,6 +973,7 @@ impl Grid {
             cells: vec![vec![CELL_FREE; columns]; rows],
             capacity: Capacity::Normal,
             expansion: Expansion::ToRight,
+            fill_from_right: false,
         }
     }
 
@@ -1008,6 +1014,17 @@ impl Grid {
 
     pub fn set_expansion(&mut self, expansion: Expansion) {
         self.expansion = expansion;
+    }
+
+    #[must_use]
+    pub const fn fills_from_right(&self) -> bool {
+        self.fill_from_right
+    }
+
+    /// `engine[12]`, колонка `left_align` уже В ИНВЕРТИРОВАННОМ виде — ровно то, что кладёт
+    /// [`SlotDef::left_align`] (`0x484F52`: `neg eax; sbb eax,eax; inc eax`).
+    pub fn set_fill_from_right(&mut self, from_right: bool) {
+        self.fill_from_right = from_right;
     }
 
     /// Значение ячейки, или `None` за пределами сетки.
@@ -1097,12 +1114,31 @@ impl Grid {
     ///   добавляет строку, иначе столбец, и попытка повторяется.
     /// * [`Capacity::Normal`] — первое свободное место или отказ.
     ///
-    /// ⚠️ **Порядок сканирования свободного места в `sub_484100` НЕ прочитан** (функция ветвится
-    /// ещё и по `engine[13]`, а её тело — это работа с `vector<vector<int>>` через STL). Порт
-    /// сканирует по [`Grid::expansion`]: при `to_right` — по столбцам слева направо, при
-    /// `to_down` — по строкам сверху вниз, то есть в ту же сторону, в которую слот растёт. Это
-    /// РЕКОНСТРУКЦИЯ, а не измерение; на видимое поведение она влияет только тем, в какую из
-    /// нескольких подходящих ячеек ляжет предмет.
+    /// ⚠️ **Прежняя реконструкция порядка скана ОПРОВЕРГНУТА 2026-08-12 дизассемблером**
+    /// (`docs/audit/m8/recon-drop-tail.md`, §5). Порт выбирал направление по
+    /// [`Grid::expansion`]; на самом деле:
+    ///
+    /// * порядок скана задаёт ОТДЕЛЬНОЕ поле `engine[12]` — колонка `left_align`
+    ///   ([`Grid::fills_from_right`]), а `expansion_mode` (`engine[10]`) управляет ТОЛЬКО
+    ///   направлением роста (`sub_484E00`, `0x484E00–0x484E42`);
+    /// * обе ветки скана идут **по СТОЛБЦАМ** — `X` снаружи, `Y` внутри: `sub_4854F0`
+    ///   (`0x4854F0–0x4855D8`, внешний `inc edi` по X) слева направо, `sub_485E00`
+    ///   (`0x485E00–0x485ED9`, внешний `dec edi; jns`) справа налево. Обхода по строкам,
+    ///   который порт делал при `to_down`, в движке нет ни в одной ветке;
+    /// * растущая сетка растёт **один раз и сразу на весь размер предмета** (`+height` строк при
+    ///   `to_down`, `+width` столбцов при `to_right`), после чего делается РОВНО ОДНА повторная
+    ///   попытка. Порт растил по одной ячейке в цикле.
+    ///
+    /// Три режима, все три из колонок таблицы слотов:
+    ///
+    /// * [`Capacity::OneItem`] — сетка не используется вовсе, предмет всегда встаёт в `(0, 0)` и
+    ///   только если слот пуст.
+    /// * [`Capacity::Unlimited`] — одна попытка, рост, вторая попытка.
+    /// * [`Capacity::Normal`] — первое свободное место или отказ.
+    ///
+    /// Не воспроизведено: `engine[13]` (`+0x34`) — при единице предмет всегда встаёт в `(0,0)`
+    /// с успехом, но это поле **не приходит из таблицы слотов**, и кто его ставит, не прочитано
+    /// (UNRESOLVED разведки). У порта источника для него нет, поэтому ветки нет.
     pub fn place(&mut self, width: i32, height: i32) -> Option<Placed> {
         match self.capacity {
             Capacity::OneItem => {
@@ -1116,52 +1152,63 @@ impl Grid {
                 if let Some(placed) = self.take_first_fit(width, height) {
                     return Some(placed);
                 }
-                // Растём, пока предмет не влезет; шаг за шагом, как это делает оригинал -- по
-                // строке (`to_down`) или по столбцу (`to_right`) на каждую попытку.
-                let limit = (width.max(1) * height.max(1)).max(1) + 1;
-                for _ in 0..limit {
-                    self.grow();
-                    if let Some(placed) = self.take_first_fit(width, height) {
-                        return Some(placed);
-                    }
-                }
-                None
+                self.grow(width, height);
+                self.take_first_fit(width, height)
             }
         }
     }
 
-    fn grow(&mut self) {
+    /// Рост «бесконечного» слота: `to_down` дописывает `height` СТРОК длиной со строку 0,
+    /// `to_right` — `width` нулей в КАЖДУЮ строку. Один раз, на весь размер предмета.
+    fn grow(&mut self, width: i32, height: i32) {
         match self.expansion {
             Expansion::ToDown => {
-                let columns = self.width.max(0) as usize;
-                self.cells.push(vec![CELL_FREE; columns]);
-                self.height += 1;
+                let columns = self
+                    .cells
+                    .first()
+                    .map_or(self.width.max(0) as usize, Vec::len);
+                for _ in 0..height.max(0) {
+                    self.cells.push(vec![CELL_FREE; columns]);
+                    self.height += 1;
+                }
             }
             Expansion::ToRight => {
-                for row in &mut self.cells {
-                    row.push(CELL_FREE);
-                }
-                if self.cells.is_empty() {
-                    self.cells.push(vec![CELL_FREE]);
+                let added = width.max(0);
+                if self.cells.is_empty() && added > 0 {
+                    self.cells.push(Vec::new());
                     self.height = 1;
                 }
-                self.width += 1;
+                for row in &mut self.cells {
+                    row.extend(std::iter::repeat_n(CELL_FREE, added as usize));
+                }
+                self.width += added;
             }
         }
     }
 
     fn take_first_fit(&mut self, width: i32, height: i32) -> Option<Placed> {
-        let found = match self.expansion {
-            Expansion::ToRight => (0..self.width).find_map(|x| {
-                (0..self.height)
+        // `XN = W - w + 1`, `YN = H - h + 1`, оба зажаты нулём (`cmovle`), и обе функции скана
+        // ходят по одному диапазону `[0, W-w]` -- зеркально друг другу.
+        let last_x = self.width - width;
+        let rows = self.height - height;
+        let found = if self.fill_from_right {
+            // `sub_485E00`: внешний цикл ВНИЗ по X, раннего выхода «предмет шире сетки» нет --
+            // `cmovle` зажимает X в 0, и отказ приходит от проверки прямоугольника.
+            (0..=last_x.max(0)).rev().find_map(|x| {
+                (0..=rows)
                     .find(|&y| self.fits(x, y, width, height))
                     .map(|y| Placed { x, y })
-            }),
-            Expansion::ToDown => (0..self.height).find_map(|y| {
-                (0..self.width)
-                    .find(|&x| self.fits(x, y, width, height))
-                    .map(|x| Placed { x, y })
-            }),
+            })
+        } else {
+            // `sub_4854F0`: `if XN <= 0: return 0`, затем внешний цикл ВВЕРХ по X.
+            if last_x < 0 {
+                return None;
+            }
+            (0..=last_x).find_map(|x| {
+                (0..=rows)
+                    .find(|&y| self.fits(x, y, width, height))
+                    .map(|y| Placed { x, y })
+            })
         }?;
         self.fill_rect(
             CellRect {
@@ -1194,6 +1241,11 @@ pub struct SlotDef {
     pub capacity: Capacity,
     /// ⚠️ Колонка `left_align` кладётся ИНВЕРТИРОВАННОЙ: `engine[12] = (atoi(cell) == 0)`.
     /// У всех шипнутых слотов, кроме `S_BACKPACK`, в файле стоит `1` — то есть поле `false`.
+    ///
+    /// ⚠️ **Имя колонки — ловушка.** Поле не влияет на выравнивание при отрисовке ничем: у
+    /// `engine[12]` ровно два читателя, и оба в `sub_484E00` — это выбор НАПРАВЛЕНИЯ first-fit
+    /// (`false` → слева направо `sub_4854F0`, `true` → справа налево `sub_485E00`), то есть
+    /// истинный смысл «набивать от ПРАВОГО края». См. [`Grid::set_fill_from_right`].
     pub left_align: bool,
     pub selected_image: String,
     pub si_x: i32,
@@ -1274,6 +1326,7 @@ impl SlotDef {
     pub fn grid(&self) -> Grid {
         let mut grid = Grid::new(self.x, self.y, self.width, self.height);
         grid.set_capacity(self.capacity);
+        grid.set_fill_from_right(self.left_align);
         if let Some(expansion) = self.expansion {
             grid.set_expansion(expansion);
         }
@@ -1855,14 +1908,96 @@ S_HANDS\t430\t220\t16\t4\t1\t1\t0\tpictures/interface/InventoryScreen/hands_s.tg
     fn a_normal_slot_refuses_what_does_not_fit() {
         let mut backpack = slots().get("S_BACKPACK").expect("S_BACKPACK").grid();
         assert_eq!(backpack.capacity_mode(), Capacity::Normal);
-        // 21×6 в левом верхнем углу занято навсегда, поэтому в столбце 0 первое свободное
-        // место -- строка 6, под запретной зоной (порядок обхода -- по столбцам, `to_right`).
-        assert_eq!(backpack.place(2, 2), Some(Placed { x: 0, y: 6 }));
-        assert!(!backpack.fits(0, 6, 1, 1), "ячейка занята предметом");
+        // Рюкзак -- ЕДИНСТВЕННЫЙ шипнутый слот с `left_align` (после инверсии -- `true`), то есть
+        // `sub_485E00`: столбцы СПРАВА НАЛЕВО. Сетка 29×10, `21×6` в левом верхнем углу занято
+        // навсегда, поэтому первый же столбец скана (`x = 29 - 2 = 27`) свободен с самого верха.
+        assert!(backpack.fills_from_right());
+        assert_eq!(backpack.place(2, 2), Some(Placed { x: 27, y: 0 }));
+        assert!(!backpack.fits(27, 0, 1, 1), "ячейка занята предметом");
         // Ничто шире всей сетки не влезает.
         assert_eq!(backpack.place(30, 1), None);
-        // А в верхнюю половину помещается только то, что правее запретного прямоугольника.
-        assert_eq!(backpack.place(8, 6), Some(Placed { x: 21, y: 0 }));
+        // 8×6 не помещается под самый верх -- там уже лежит первый предмет, -- и съезжает вниз,
+        // оставаясь в самом правом годном столбце.
+        assert_eq!(backpack.place(8, 6), Some(Placed { x: 21, y: 2 }));
         assert_eq!(backpack.place(9, 6), None);
+    }
+
+    /// ⛔ Реконструкция, прожившая до 2026-08-12, ОПРОВЕРГНУТА дизассемблером
+    /// (`docs/audit/m8/recon-drop-tail.md` §5): направление скана берётся из `left_align`
+    /// (`engine[12]`), а не из `expansion_mode` (`engine[10]`), и обе ветки идут по столбцам.
+    /// Тест держит обе стороны развилки, чтобы возврат к прежнему чтению уронил гейт.
+    #[test]
+    fn the_scan_direction_comes_from_left_align_and_not_from_expansion_mode() {
+        let table = slots();
+        let backpack_def = table.get("S_BACKPACK").expect("S_BACKPACK");
+        let ground_def = table.get("S_GROUND").expect("S_GROUND");
+        // Шипнутые данные: направление и рост разведены по РАЗНЫМ колонкам.
+        assert!(backpack_def.left_align, "S_BACKPACK -- набивка справа");
+        assert!(!ground_def.left_align, "S_GROUND -- набивка слева");
+        assert_eq!(backpack_def.expansion, None);
+        assert_eq!(ground_def.expansion, Some(Expansion::ToRight));
+
+        // Одна и та же пустая сетка 29×10 без запретной зоны, отличается только направлением.
+        let mut from_right = Grid::new(0, 0, 29, 10);
+        from_right.set_fill_from_right(true);
+        let mut from_left = Grid::new(0, 0, 29, 10);
+        from_left.set_fill_from_right(false);
+        assert_eq!(from_right.place(2, 2), Some(Placed { x: 27, y: 0 }));
+        assert_eq!(from_left.place(2, 2), Some(Placed { x: 0, y: 0 }));
+        assert_ne!(
+            from_right.place(2, 2),
+            from_left.place(2, 2),
+            "если направление перестало зависеть от left_align -- реконструкция вернулась"
+        );
+
+        // А `expansion_mode` на порядок скана не влияет вовсе: две сетки с ОДИНАКОВЫМ
+        // `left_align` и РАЗНЫМ ростом кладут предмет в одну и ту же ячейку.
+        let mut to_right = Grid::new(0, 0, 29, 10);
+        to_right.set_expansion(Expansion::ToRight);
+        let mut to_down = Grid::new(0, 0, 29, 10);
+        to_down.set_expansion(Expansion::ToDown);
+        assert_eq!(to_right.place(3, 2), to_down.place(3, 2));
+        // И обход именно ПО СТОЛБЦАМ: второй предмет уходит ВНИЗ того же столбца (`0,2`), а не
+        // вправо в соседний (`3,0`), как было бы при построчном скане.
+        assert_eq!(to_right.place(3, 2), Some(Placed { x: 0, y: 2 }));
+        assert_ne!(
+            to_down.place(3, 2),
+            Some(Placed { x: 3, y: 0 }),
+            "построчный обход -- это и есть опровергнутая реконструкция"
+        );
+    }
+
+    /// Растущая сетка растёт ОДИН раз и сразу на весь размер предмета, после чего делает ровно
+    /// одну повторную попытку (`sub_484100`, ветка `engine[11] == 2`).
+    #[test]
+    fn an_unlimited_slot_grows_once_by_the_whole_item() {
+        let mut ground = Grid::new(0, 0, 2, 2);
+        ground.set_capacity(Capacity::Unlimited);
+        ground.set_expansion(Expansion::ToRight);
+        // 2×2 занимает сетку целиком, роста не потребовалось.
+        assert_eq!(ground.place(2, 2), Some(Placed { x: 0, y: 0 }));
+        assert_eq!(ground.width(), 2);
+        // Следующий предмет 3×2 не влезает -- сетка вырастает СРАЗУ на три столбца.
+        assert_eq!(ground.place(3, 2), Some(Placed { x: 2, y: 0 }));
+        assert_eq!(ground.width(), 5);
+        assert_eq!(ground.height(), 2);
+
+        let mut counter = Grid::new(0, 0, 2, 2);
+        counter.set_capacity(Capacity::Unlimited);
+        counter.set_expansion(Expansion::ToDown);
+        assert_eq!(counter.place(2, 2), Some(Placed { x: 0, y: 0 }));
+        assert_eq!(counter.place(2, 3), Some(Placed { x: 0, y: 2 }));
+        assert_eq!(counter.height(), 5);
+        assert_eq!(counter.width(), 2);
+
+        // Рост ОДНОКРАТНЫЙ: предмет выше двух ростов подряд не пролезает.
+        let mut narrow = Grid::new(0, 0, 1, 1);
+        narrow.set_capacity(Capacity::Unlimited);
+        narrow.set_expansion(Expansion::ToDown);
+        assert_eq!(
+            narrow.place(2, 1),
+            None,
+            "рост идёт вниз, ширина не меняется"
+        );
     }
 }

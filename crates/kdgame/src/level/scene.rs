@@ -656,16 +656,27 @@ pub struct GameScene {
     /// returns. A screen whose file would not load is simply absent, and
     /// [`Self::interface_overlay`] then draws the HUD as if nothing were open.
     ///
-    /// ⚠️ **These are FRAMES, not working screens.** Each is built, anchored, hit-tested and drawn;
-    /// what fills the slots of `InventoryScreen`/`TradeScreen`, what the journal's three tabs show
-    /// and what `HeroInfoScreen`'s biography says are separate blocks of M8 and belong to other
-    /// hands ([`crate::logic::slots`](crate::logic), [`crate::logic::trade`]).
+    /// ⚠️ **Most of these are still FRAMES, not working screens.** Each is built, anchored,
+    /// hit-tested and drawn; what the journal's three tabs show and what `HeroInfoScreen`'s
+    /// biography says are separate blocks of M8 and belong to other hands
+    /// ([`crate::logic::trade`]). `InventoryScreen` is the exception since M8/B3-1: see
+    /// [`Self::inventory_layout`].
     in_game_screens: BTreeMap<String, crate::logic::interface::Screen>,
     /// M8 block 4: which of [`Self::in_game_screens`] the player last had up, so `Esc` can close
     /// it. Mirrors [`Self::screens`] and exists only because
     /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
     /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
     screen_page: usize,
+    /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
+    /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
+    /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
+    /// doc). `None` until [`Self::inventory_layout`] first needs it, and permanently `None` (with
+    /// one [`Self::post_message`]) if the shipped table fails to load at all.
+    inventory_slot_table: Option<crate::logic::slots::SlotTable>,
+    /// M8/B3-1: the item [`Self::screen_click`] last picked out of the open `InventoryScreen`'s
+    /// slot grid -- `(group index, item index)` into the [`crate::logic::slot_view::SlotLayout`]
+    /// [`Self::inventory_layout`] would build THIS frame. Selection only; nothing drags yet.
+    selected_item: Option<(usize, usize)>,
     /// M8.3: `Scripts/Logic/str_res.txt` — the text behind every key the engine carries around.
     /// Empty when the table is unreadable, which makes every message resolve to the blank
     /// `sub_5230E0` itself produces for an unknown key.
@@ -1465,6 +1476,45 @@ pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
     (left, right)
 }
 
+/// M8/B3-1: `InventoryScreen`'s two layers over its own backdrop, drawn once every frame the
+/// screen is up — the hovered group's `selected_image` (its OWN `si_x, si_y`, not the group's
+/// rect: [`crate::logic::slots::SlotDef`] carries the two as separate columns because the
+/// original's highlight picture is not the same size as the slot it decorates), then every
+/// placed item's icon.
+///
+/// Icons go through [`crate::level::ui::UiBuilder::picture_centered`], not
+/// [`crate::level::ui::UiBuilder::picture`] — see that method's own doc for the one disassembled
+/// data point ([`crate::level::hud`]'s `weapon_icon`, `sub_466B30`) this reconstruction rests on.
+fn draw_inventory_slots(
+    builder: &mut crate::level::ui::UiBuilder<'_>,
+    layout: &crate::logic::slot_view::SlotLayout,
+    cursor: Option<(i32, i32)>,
+    clip: crate::level::ui::Rect,
+) {
+    use crate::logic::slot_view::SlotHit;
+    if let Some((x, y)) = cursor {
+        let hovered_group = match layout.hit(x, y) {
+            Some(SlotHit::Item { group, .. } | SlotHit::Cell { group, .. }) => Some(group),
+            None => None,
+        };
+        if let Some(group) = hovered_group.and_then(|index| layout.groups.get(index)) {
+            if !group.def.selected_image.is_empty() {
+                builder.picture(
+                    &group.def.selected_image,
+                    group.def.si_x,
+                    group.def.si_y,
+                    clip,
+                );
+            }
+        }
+    }
+    for group in &layout.groups {
+        for item in &group.items {
+            builder.picture_centered(&item.icon, item.rect, clip);
+        }
+    }
+}
+
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
 /// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
 /// one of these inputs actually changes, not on every render call while the overlay is visible.
@@ -2245,6 +2295,8 @@ impl GameScene {
             forms,
             in_game_screens,
             screen_page: 0,
+            inventory_slot_table: None,
+            selected_item: None,
             strings,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -3570,6 +3622,66 @@ impl GameScene {
         }
     }
 
+    /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
+    /// level, exactly the role `dword_7111F0` plays in the original
+    /// (`InventoryFormImp3::ctor`/`ShopFormImp::ctor` both read the SAME global rather than
+    /// re-parsing the file every time a screen opens).
+    fn ensure_inventory_slot_table(&mut self) {
+        if self.inventory_slot_table.is_some() {
+            return;
+        }
+        match crate::logic::slots::SlotTable::load(&self.assets, "InventorySlots") {
+            Ok(table) => self.inventory_slot_table = Some(table),
+            Err(error) => self.post_message(format!("InventorySlots.txt не загрузился: {error}")),
+        }
+    }
+
+    /// M8/B3-1: `InventoryScreen`'s own slot grid for the SELECTED body —
+    /// [`crate::logic::slot_view::SlotLayout::build`] over [`Self::inventory_slot_table`],
+    /// [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`], the body's own
+    /// [`crate::logic::death::Inventory`] and [`Self::ground_under`]'s answer for `S_GROUND`.
+    ///
+    /// `None` with nobody selected, or before [`Self::ensure_inventory_slot_table`] has ever run
+    /// (call it first — this method does not, on purpose: it borrows `&self`, so a caller that
+    /// also wants [`Self::selected_item`] or another `&self` field alongside its result does not
+    /// have to fight the borrow checker for a table load that only ever needs to happen once).
+    #[must_use]
+    fn inventory_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
+        let table = self.inventory_slot_table.as_ref()?;
+        let placement = self.population_placements.get(self.selected?)?;
+        let ground = self.ground_under(placement);
+        Some(crate::logic::slot_view::SlotLayout::build(
+            table,
+            &crate::logic::slots::INVENTORY_SLOT_BINDINGS,
+            &placement.inventory,
+            &ground,
+            &self.item_tables,
+        ))
+    }
+
+    /// M8/B3-1: `S_GROUND`'s own source — what [`Self::pick_up_from_ground`] would find under
+    /// `placement`, by the exact same rule (same hex,
+    /// [`crate::logic::hex::world_to_hex_coords`] on both positions).
+    ///
+    /// ⚠️ Not the WHOLE of what a real `S_GROUND` would ever show: the market's own `S_TRADE`
+    /// counter is a later task ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]'s `None`-group row
+    /// needs its own source, not this one), and this reads `self.world_drops` fresh on every call
+    /// rather than caching it, which is deliberately cheap enough not to need caching (a level's
+    /// dropped-item registry stays in the tens of entries, not thousands).
+    #[must_use]
+    fn ground_under(&self, placement: &PopulationPlacement) -> Vec<carried::Carried> {
+        let standing =
+            crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
+        self.world_drops
+            .iter()
+            .filter(|(_, ground)| {
+                crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1])
+                    == standing
+            })
+            .map(|(_, ground)| ground.item.clone())
+            .collect()
+    }
+
     /// ⭐ M8.4: the whole interface overlay for one frame — the HUD, then the message pane on top.
     ///
     /// Everything is in ABSOLUTE device pixels, because that is the only coordinate system the
@@ -3604,6 +3716,37 @@ impl GameScene {
             crate::logic::screens::apply_anchors(screen, width_px, height_px);
         }
         self.forms.layout(width_px, height_px);
+        // M8/B3-1: built BEFORE `builder` below takes its borrow of `self.ui_resources` -- see
+        // `Self::inventory_layout`'s own doc for why the load and the build are split like this.
+        // Loaded lazily, only once the screen is actually the one up, which is when the original's
+        // own `InventoryFormImp3::ctor` would first touch `dword_7111F0` too.
+        if self.screens.current_name() == Some("InventoryScreen") {
+            self.ensure_inventory_slot_table();
+        }
+        let inventory_layout = self.inventory_layout();
+        // M8/B3-1: иконки предметов не упомянуты НИ ОДНИМ виджетом `InventoryScreen.txt`, поэтому
+        // предзагрузка по `ui::screen_assets` их не видит, и `UiBuilder::picture` молча рисовал бы
+        // пустоту. Догружаем ровно так же лениво, как `Self::load_hud_icons` догружает иконку
+        // ствола в руке -- один раз на путь, промах закрывается прозрачной заглушкой 1×1.
+        if let Some(layout) = &inventory_layout {
+            let pictures: Vec<String> = layout
+                .groups
+                .iter()
+                .flat_map(|group| {
+                    group
+                        .items
+                        .iter()
+                        .map(|item| item.icon.clone())
+                        // Подсветка группы приходит из той же таблицы слотов и той же
+                        // предзагрузкой не видна.
+                        .chain(std::iter::once(group.def.selected_image.clone()))
+                })
+                .collect();
+            for picture in pictures {
+                self.ensure_picture(&picture);
+            }
+        }
+        let cursor_point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let mut builder = ui::UiBuilder::new(&self.ui_resources);
         // ⭐ M8 block 9: the curtain takes the whole frame — no HUD, no in-game screen. This is
         // `Screens::show(8)` having made `HiddenMovementScreen` the active child of `GameScreen`:
@@ -3631,6 +3774,14 @@ impl GameScene {
                         .and_then(|(_, sheet)| self.in_game_screens.get(*sheet))
                     {
                         builder.screen(sheet, clip);
+                    }
+                }
+                // M8/B3-1: the slot grid has no widgets of its own in `InventoryScreen.txt` (its
+                // background picture is authored WITH the grid drawn on it already) -- this is the
+                // layer that puts live items on top of that backdrop.
+                if name == "InventoryScreen" {
+                    if let Some(layout) = &inventory_layout {
+                        draw_inventory_slots(&mut builder, layout, cursor_point, clip);
                     }
                 }
             }
@@ -3788,8 +3939,11 @@ impl GameScene {
                 sticky_hack: self.sticky_modes().bits & cursor_manager::STICKY_HACK != 0,
                 // `sub_516C40`, the backpack flag -- nothing in this port sets it.
                 backpack_open: false,
+                // M8/B3-1: was `item_model` -- see `crate::level::hud::ICON_PREFIX`'s corrected
+                // doc, the whole-corpus measurement is the other way (181/182 resolve via
+                // `item_shader`, only 45/182 via `item_model`).
                 weapon_icon: armed
-                    .map(|(weapon, _)| weapon.common.item_model.clone())
+                    .map(|(weapon, _)| weapon.common.item_shader.clone())
                     .filter(|stem| !stem.is_empty()),
                 ammo_text: armed
                     .and_then(|(_, ammo)| ammo)
@@ -3822,18 +3976,27 @@ impl GameScene {
             return;
         };
         let logical = format!("{}{stem}.tga", crate::level::hud::ICON_PREFIX);
-        if self.ui_resources.picture(&logical).is_some() {
+        self.ensure_picture(&logical);
+    }
+
+    /// Догрузить одну картинку в [`Self::ui_resources`], если её там ещё нет.
+    ///
+    /// Нужна всему, что рисуется НЕ по виджету: предзагрузка ходит по `ui::screen_assets`, то есть
+    /// видит только пути, названные в самом `Scripts/interface/*.txt`. Иконки предметов и подсветки
+    /// слотов названы в `InventorySlots.txt`, которого та предзагрузка не касается.
+    fn ensure_picture(&mut self, logical: &str) {
+        if logical.is_empty() || self.ui_resources.picture(logical).is_some() {
             return;
         }
-        match self.assets.texture_rgba(&logical) {
-            Ok(image) => self.ui_resources.insert_picture(&logical, image),
+        match self.assets.texture_rgba(logical) {
+            Ok(image) => self.ui_resources.insert_picture(logical, image),
             Err(error) => {
                 // Insert nothing and say so once: the widget then draws nothing, which is what an
                 // unloaded `WidgetImage` does in the original too (`sub_460320` answers 0).
-                eprintln!("kdr interface: no weapon icon {logical}: {error}");
+                eprintln!("kdr interface: no picture {logical}: {error}");
                 // A one-pixel transparent stand-in stops the miss being retried every frame.
                 if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
-                    self.ui_resources.insert_picture(&logical, blank);
+                    self.ui_resources.insert_picture(logical, blank);
                 }
             }
         }
@@ -3984,8 +4147,13 @@ impl GameScene {
                 .get(name)
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
-            if let Some(widget) = hit {
-                self.handle_screen_widget(name, &widget);
+            match hit {
+                Some(widget) => self.handle_screen_widget(name, &widget),
+                // M8/B3-1: `InventoryScreen`'s slot grid has no widget of its own -- a click that
+                // missed every REAL widget is the game's own signal that the click landed on the
+                // grid instead, and this is where `SlotLayout::hit` gets asked about it.
+                None if name == "InventoryScreen" => self.click_inventory_slot(x, y),
+                None => {}
             }
             return true;
         }
@@ -4022,6 +4190,39 @@ impl GameScene {
         }
     }
 
+    /// M8/B3-1: a click over `InventoryScreen`'s slot grid that missed every real widget —
+    /// [`Self::inventory_layout`] plus [`crate::logic::slot_view::SlotLayout::hit`]. Selects the
+    /// item under the pixel, if any; a hit on an open or `always_busy` cell, or a miss on the grid
+    /// entirely, just clears the selection. Nothing here drags or drops — that is the next task's.
+    ///
+    /// The only READ of [`Self::selected_item`] today is the [`Self::post_message`] line below —
+    /// filling a `DescriptionScreen`-style card from it needs re-deriving the item's display name
+    /// (weapon/ammo/armor/grenade/equipment each name theirs differently, exactly the dispatch
+    /// [`Self::sync_in_game_screens`]'s `weapon_card` already does for the ONE case it handles),
+    /// which is not cheap enough to bolt on here without guessing at a layout no widget on
+    /// `InventoryScreen.txt` is even named for. Left for the drag&drop task.
+    fn click_inventory_slot(&mut self, x: i32, y: i32) {
+        use crate::logic::slot_view::SlotHit;
+        let Some(layout) = self.inventory_layout() else {
+            self.selected_item = None;
+            return;
+        };
+        self.selected_item = match layout.hit(x, y) {
+            Some(SlotHit::Item { group, item }) => Some((group, item)),
+            _ => None,
+        };
+        if let Some((group, item)) = self.selected_item {
+            let icon = layout
+                .groups
+                .get(group)
+                .and_then(|view| view.items.get(item))
+                .map(|slot_item| slot_item.icon.clone());
+            if let Some(icon) = icon {
+                self.post_message(format!("выделен предмет: {icon}"));
+            }
+        }
+    }
+
     /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) as the game calls it: put an in-game screen
     /// over the HUD, or take it down again with [`GameScreenState::None`].
     ///
@@ -4042,6 +4243,11 @@ impl GameScene {
         // this engine.
         self.screens.open(state);
         self.screen_page = 0;
+        // M8/B3-1: a selection made no sense on any OTHER screen even while `InventoryScreen` was
+        // still up behind it, and it makes even less once the player has left the screen outright.
+        if state.screen_name() != Some("InventoryScreen") {
+            self.selected_item = None;
+        }
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
         }

@@ -171,9 +171,18 @@ impl Carried {
 /// Take an owning copy of a whole resolved loadout's inventory, slot for slot.
 ///
 /// Slot positions are preserved exactly: a body's weapon stays in the slot `equip` put it in.
+///
+/// ⛔ **Правка 2026-08-12: без [`Inventory::grow_to`] эта функция теряла ВЕСЬ рюкзак.**
+/// [`Inventory::new`] отдаёт ровно [`super::death::FIXED_SLOTS`] = 22 слота, а рюкзак начинается
+/// с 22-го и растёт [`Inventory::insert`]'ом; [`Inventory::place`] за пределами вектора честно
+/// возвращает предмет обратно, и этот возврат здесь игнорировался. Дефект был невидим, пока
+/// содержимое рюкзака негде было показать: до M8/B3-1 ни один экран его не рисовал. Поймано
+/// приёмкой на шипнутом бойце `player` песочницы (`tests/logic_slot_view.rs`), у которого колонка
+/// `backpack` разворачивается в три пачки патронов.
 #[must_use]
 pub fn carry(loadout: &Loadout<'_>) -> Inventory<Carried> {
     let mut result = Inventory::new();
+    result.grow_to(loadout.inventory.slot_count());
     for i in 0..loadout.inventory.slot_count() {
         if let Some(item) = loadout.inventory.slot(i) {
             result.place(i, Carried::from_instance(item));
@@ -1705,5 +1714,34 @@ mod tests {
         inv.place(5, Carried::Armor("vest".to_owned()));
         assert!(!set_medikit_charge(&mut inv, 5, 0));
         assert_eq!(inv.slot(5), Some(&Carried::Armor("vest".to_owned())));
+    }
+
+    /// ⛔ Регресс-тест на дефект 2026-08-12: рюкзак живёт ЗА пределами 22 фиксированных слотов,
+    /// и копия слот-в-слот обязана дорастить приёмник. Раньше [`carry`] молча терял всё, что
+    /// лежало в рюкзаке, потому что игнорировал возврат [`Inventory::place`].
+    #[test]
+    fn carry_keeps_what_lies_past_the_fixed_slots() {
+        let tables = ItemTables::default();
+        let mut source: Inventory<ItemInstance<'_>> = Inventory::new();
+        assert_eq!(source.slot_count(), crate::logic::death::FIXED_SLOTS);
+        let slot = source
+            .insert(Group::Backpack, ItemInstance::Key("pass".to_owned()))
+            .expect("рюкзак растёт");
+        assert_eq!(
+            slot,
+            crate::logic::death::FIXED_SLOTS,
+            "лёг ЗА фиксированные"
+        );
+        let loadout = Loadout {
+            inventory: source,
+            unresolved: Vec::new(),
+            unknown_names: Vec::new(),
+            overflow: Vec::new(),
+        };
+        let carried = carry(&loadout);
+        assert_eq!(carried.slot_count(), crate::logic::death::FIXED_SLOTS + 1);
+        assert_eq!(carried.slot(slot), Some(&Carried::Key("pass".to_owned())));
+        assert_eq!(carried.iter_group(Group::Backpack).count(), 1);
+        let _ = &tables;
     }
 }

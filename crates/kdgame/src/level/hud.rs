@@ -105,10 +105,18 @@ pub const COST_TOO_DEAR: u32 = 16_711_680;
 /// the image as the literal `"pictures/interface/inventory/"`, plus the item's own `+64` string and
 /// `".tga"`.
 ///
-/// That `+64` string is the `item_model` column: the shipped `amc4` carries `weapons/maca`, and
-/// `Pictures/Interface/Inventory/WEAPONS/maca.tga` exists while its `item_shader`
-/// (`weapons/amcmk4`) has no file at all. The data settles which of the two fields the accessor
-/// returns.
+/// ⛔ M8/B3-1: **that `+64` string is the `item_shader` column, not `item_model`.** An earlier
+/// revision of this doc said `item_model`, on the strength of one example (`amc4`, whose
+/// `item_model` — `weapons/maca` — happens to resolve while its `item_shader` — `weapons/amcmk4`
+/// — happened not to, against the STOCK `datavz` overlay this doc was checked against at the
+/// time). A whole-corpus measurement against the actual KDR overlay, which shadows `datavz` and
+/// ships its own `Pictures/Interface/Inventory/{WEAPONS,ammunition,ARMORS,equipment}/`, settles
+/// it the other way: of 182 shipped items, `item_shader` resolves for 181 of them and
+/// `item_model` for only 45. The one shader that does NOT resolve is `armors::base`
+/// (`inventory.base`) — see `crates/kdgame/src/logic/slot_view.rs`'s [`icon_path`]-sourced doc and
+/// `crates/kdgame/tests/logic_slot_view.rs`'s corpus test for the numbers pinned down.
+///
+/// [`icon_path`]: crate::logic::slot_view::icon_path
 pub const ICON_PREFIX: &str = "pictures/interface/inventory/";
 
 /// ≙ `Widget+80`, the event code `Dialog::OnChildEvent` leaves on a widget before handing it to the
@@ -227,9 +235,9 @@ pub struct SelectedBody {
     pub sticky_hack: bool,
     /// `sub_516C40` — the backpack flag.
     pub backpack_open: bool,
-    /// `sub_537FC0(item)` for the item in hand: the `item_model` stem [`ICON_PREFIX`] is joined to.
-    /// `None` with empty hands, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc`
-    /// blanked.
+    /// `sub_537FC0(item)` for the item in hand: the `item_shader` stem [`ICON_PREFIX`] is joined
+    /// to (see [`ICON_PREFIX`]'s own doc for why it is that column, not `item_model`). `None`
+    /// with empty hands, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc` blanked.
     pub weapon_icon: Option<String>,
     /// What `ammo_desc` says.
     pub ammo_text: String,

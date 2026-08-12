@@ -366,6 +366,18 @@ impl<T> Inventory<T> {
     /// [`Inventory::insert`], which is why slot 0 stays empty forever there. This exists for the
     /// port's own reconstruction paths (a save file, a test) and for reaching slot 0 at all; it does
     /// not grow the vector, and a slot index past the end is refused.
+    /// Дорастить вектор слотов до `count`, добивая пустыми.
+    ///
+    /// Расти умеет только рюкзак: [`Inventory::insert`] дописывает слот, когда его фиксированный
+    /// диапазон заполнен (`sub_516F50`). Поэтому копии инвентаря СЛОТ В СЛОТ (например
+    /// [`super::carried::carry`]) обязаны сперва дорастить приёмник — иначе [`Inventory::place`]
+    /// честно вернёт предмет обратно, а вызывающий, который возврат игнорирует, молча его потеряет.
+    pub fn grow_to(&mut self, count: usize) {
+        while self.slots.len() < count {
+            self.slots.push(None);
+        }
+    }
+
     pub fn place(&mut self, slot: usize, item: T) -> Option<T> {
         match self.slots.get_mut(slot) {
             Some(cell) => cell.replace(item),
