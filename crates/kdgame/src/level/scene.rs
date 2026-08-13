@@ -360,8 +360,20 @@ pub struct GameScene {
     /// table set this scene throws away after [`load_population`] has to be kept alive alongside it.
     /// `None` exactly when every placement's `movement` is `None` (`PopulationAssembly::unit_inv`).
     unit_inv: Option<unit_inv::UnitInv>,
-    /// M5.3: `KeyG` toggle for the tactical hex overlay debug layers (`level/grid_pass.rs`).
+    /// Whether the tactical marker layers are drawn at all (`level/grid_pass.rs`).
+    ///
+    /// ⛔ `PLAN.md` F8: this was an M5.3 debug toggle on `KeyG`, defaulting to OFF. **The original
+    /// has no such switch** — the four layers are contextual, not a "grid", and two of the four
+    /// cannot be silenced even from the config. Kept as a field only because the capture/test seams
+    /// use it; the running game never clears it.
     grid_overlay_visible: bool,
+    /// `game.mark_path` (`sub_522910` index 0) — the route preview under the cursor, `path_grid`.
+    marks_path: bool,
+    /// `game.mark_wave_front` (index 1) — the selected body's reachable area, `front_grid`.
+    ///
+    /// The other two layers have no field: `game.mark_exit_zone` and `game.mark_lands` are indices
+    /// `2` and `3`, and `sub_522910` returns `1` for those two before consulting the config at all.
+    marks_wave_front: bool,
     /// M5.3: the overlay's four layers, cached and keyed by [`GridOverlayKey`] so a frame where
     /// nothing the key covers has changed neither re-runs [`Self::grid_overlay_layers`]'s wave
     /// flood nor re-uploads anything to the GPU (`GridPass::update`'s own content-equality check
@@ -422,8 +434,11 @@ pub struct GameScene {
     possess_any: bool,
     /// M5.4: the currently selected body — an index into [`Self::population_placements`], the
     /// port's whole-scene equivalent of the original's single `GameForm` selection field
-    /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is
-    /// selected, the scene's own starting state (the original starts with nothing selected too).
+    /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is selected.
+    ///
+    /// ⛔ An earlier revision of this doc claimed "the original starts with nothing selected too".
+    /// **That was false** — `UsualSpawner`'s slot 11 selects a squad member the moment the level's
+    /// bodies are placed ([`Self::select_on_level_entry`]).
     selected: Option<usize>,
     /// The physical pixel size [`Self::render`] last saw in its own [`GpuFrame`] — cached here
     /// because [`Self::update_cursor_pick`] (which needs it for [`Camera::cursor_ray`]) can run
@@ -638,17 +653,20 @@ pub struct GameScene {
     /// `Some` from the moment a watched activity is built ([`Self::look_at_shown_activity`]) until
     /// the frame that activity ends; the camera rides the body for exactly that long.
     camera_take: Option<EntityTake>,
-    /// M7.4: the ten `game.hidden_movement.*` checkbox bits the mask is built from.
+    /// M7.4 / `PLAN.md` A2: the ten `game.hidden_movement.*` checkbox bits the mask is built from,
+    /// assembled by [`hidden_movement::checkboxes`] from the settings registry — the port's stand-in
+    /// for the configurator `sub_50DC20`, which walks `off_7035F8[9..=18]` and ORs `0x100 << (i-9)`.
     ///
-    /// ⚠️ **This port does not read them from anywhere.** The original's configurator
-    /// (`sub_50DC20`) is not ported, `Options.exe` writes the keys into `system.cfg`, and the
-    /// shipped file carries neither -- so the original's own DEFAULT is unrecovered.
+    /// ⛔ **Previous revisions hard-coded `0` here and the reasoning was wrong.** The note said the
+    /// original's default was "unrecovered" because the shipped `system.cfg` carries no such key.
+    /// A key absent from the file resolves to its REGISTERED default, and `sub_4908A0` registers
+    /// all ten as `1` (disassembled at `0x490B2A..0x490BA0`). The zero is why the camera never
+    /// followed a body in a live run, which is exactly the symptom the 2026-08-13 play-test hit.
     ///
-    /// **Zero here, i.e. every checkbox off.** That is what the shipped `system.cfg` amounts to
-    /// (no keys at all), and it is what makes a computer turn playable: with M7.7's patrols, a
-    /// side of sixteen patrolling bodies takes over a minute of wall clock if every leg is
-    /// animated, which is exactly the problem the original's camera mask exists to solve. Set
-    /// [`ALL_MOVES_SHOWN`] through [`Self::debug_set_hidden_movement`] to watch them instead.
+    /// ⚠️ At the shipped defaults every AI move is therefore SHOWN, and a side of sixteen
+    /// patrolling bodies takes real wall-clock time to play out. That is the original's behaviour;
+    /// the player turns it off in the options screen. For a dev run, clear the word through
+    /// [`Self::debug_set_hidden_movement`].
     hidden_movement_checkboxes: u32,
     /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
     /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
@@ -2385,8 +2403,12 @@ impl GameScene {
         };
         // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
         // does; with it off, or on a map that ships none, the base-only pipeline runs.
-        let video_config = SystemConfig::load(&assets.base).video();
+        let system_config = SystemConfig::load(&assets.base);
+        let video_config = system_config.video();
         let lightmaps_enabled = video_config.lightmaps;
+        // `PLAN.md` A2 ≙ `sub_50DC20`: the checkbox word the computer turn's mask is built from,
+        // read off the settings registry instead of being guessed. All ten default to `1`.
+        let hidden_movement_checkboxes = hidden_movement::checkboxes(|key| system_config.flag(key));
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
         let mut particle_summary = "none".to_owned();
@@ -2668,7 +2690,16 @@ impl GameScene {
             stance_pools,
             pending_stance_pools: Vec::new(),
             unit_inv,
-            grid_overlay_visible: false,
+            // `PLAN.md` F8 ≙ `sub_547BB0`: the original has NO way to turn the markers off. Layer 2
+            // (`joint_grid`) is switched on at level entry (`sub_50E610`/`sub_50EC10`) and never
+            // switched off again, and `sub_522910` forces `game.mark_exit_zone` and
+            // `game.mark_lands` to `1` before it even reads the config. The port's `false` here,
+            // and the `KeyG` toggle that used to lift it, were both inventions.
+            grid_overlay_visible: true,
+            // `game.mark_path` / `game.mark_wave_front` -- the only two of the four the config can
+            // actually silence (`docs/audit/recon-tactical-markers.md`).
+            marks_path: system_config.flag("game.mark_path"),
+            marks_wave_front: system_config.flag("game.mark_wave_front"),
             grid_overlay: None,
             grid_overlay_dirty: true,
             anchored_overlay: None,
@@ -2726,7 +2757,7 @@ impl GameScene {
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             // Nothing is acting yet, so no `EntityTake` exists yet either.
             camera_take: None,
-            hidden_movement_checkboxes: 0,
+            hidden_movement_checkboxes,
             last_progress_logged: -1.0,
             fonts,
             hud,
@@ -2782,7 +2813,37 @@ impl GameScene {
         // happened on the map" unanswerable after the fact.
         scene.log_population_roster();
         scene.pump_turn_ring();
+        scene.select_on_level_entry();
         Ok(scene)
+    }
+
+    /// ≙ `sub_56EA70`, reached from `UsualSpawner`'s slot 11 (`sub_54DD60`) by message `5` once the
+    /// level's bodies are placed: **a level is never entered with nothing selected.**
+    ///
+    /// `PLAN.md` F1. The original tries three things in order: the first body of force `4` carrying
+    /// its own "was selected" flag, then the same for a crewed vehicle, then `sub_56B8F0(0)` — the
+    /// first portrait, i.e. the first squad member outright. This port has no carried flag (nothing
+    /// survives a level transition yet), so steps 1 and 2 collapse honestly into step 3.
+    ///
+    /// ⛔ The doc on [`Self::selected`] used to claim "the original starts with nothing selected
+    /// too". That was false, and it is the reason a level opened with the camera parked at map
+    /// height and no soldier under it — see `docs/audit/recon-selection-persistence.md`.
+    ///
+    /// Everything ELSE about selection is already faithful and deliberately left alone: the turn
+    /// ring never touches the selection (the game form is not a subscriber of the turn bus), and
+    /// the death of the selected body clears it without choosing a successor.
+    fn select_on_level_entry(&mut self) {
+        let Some(index) = self.squad_member_index(1) else {
+            return;
+        };
+        self.select(index);
+        if let Some(position) = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.position)
+        {
+            self.center_camera_on(position);
+        }
     }
 
     /// M8.6: one line per placed body -- index, name, side, hex, world position, weapon, MP.
@@ -3607,6 +3668,24 @@ impl GameScene {
         let Some(grid) = self.grid.as_ref() else {
             return GridOverlayLayers::default();
         };
+        // ⛔ `PLAN.md` F7: `path` and `front` are functions of the PLAYER's cursor and selection,
+        // and the game form is not the current form during a computer turn -- `HMForm` is.
+        // `HMForm::on_enter` (`sub_5502B0`) opens screen `8` through the opener that also takes
+        // camera input away (`sub_522510(0)`), so the machinery those two layers ride is switched
+        // off at the source. The 2026-08-13 play-test saw the consequence directly: once A5 let the
+        // world show through during a watched enemy move, the player's route preview was still
+        // chasing the mouse over it.
+        //
+        // ⚠️ `joint` is NOT gated with them, and that distinction is measured rather than assumed:
+        // layer 2 is switched on at level entry (`sub_50E610`/`sub_50EC10`) and never switched off
+        // by any of `sub_547BB0`'s ten call sites, so the exit zones stay lit through a computer
+        // turn (`docs/audit/recon-tactical-markers.md`).
+        if self.forms.current() != crate::logic::hidden_movement_screen::Form::Game {
+            return GridOverlayLayers {
+                joint: Self::joint_hexes(grid),
+                ..GridOverlayLayers::default()
+            };
+        }
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
         };
@@ -3700,9 +3779,15 @@ impl GameScene {
             .map(|index| grid.hexes[index].center)
             .collect();
 
+        // `PLAN.md` F8 ≙ `sub_522910` indices 0 and 1: the only two layers the config can silence.
+        // `joint` (index 2) and `land` (index 3) are forced on before the config is read at all.
         GridOverlayLayers {
-            path,
-            front: anchored.front.clone(),
+            path: if self.marks_path { path } else { Vec::new() },
+            front: if self.marks_wave_front {
+                anchored.front.clone()
+            } else {
+                Vec::new()
+            },
             joint: anchored.joint.clone(),
             land: Vec::new(),
         }
@@ -5249,7 +5334,7 @@ impl GameScene {
             return CursorKind::Normal;
         }
         self.cursor_manager
-            .accepted_kind()
+            .written_kind(self.cursor_target())
             .unwrap_or(CursorKind::Normal)
     }
 
@@ -12093,6 +12178,9 @@ impl GameScene {
         // take's own first period, issued by hand because this port arms the timer at `now +
         // period` rather than at the original's `next_at = 0` (see `camera_take`'s module doc).
         self.camera_take = Some(EntityTake::new(index, self.clock_seconds));
+        // `PLAN.md` A5 ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`) with a non-zero argument: drop the
+        // hidden-movement curtain at once, so there is something to see the take ride.
+        self.forms.set_camera_take(true);
         self.center_camera_on(EntityTake::focus_point(position));
     }
 
@@ -12123,6 +12211,10 @@ impl GameScene {
         let Some(position) = self.followed_body_position(target) else {
             // The activity is over: `CameramanImp`'s take dies with the activity that owns it.
             self.camera_take = None;
+            // ≙ `sub_54F3C0` with a ZERO argument: the curtain is armed to come back, but the
+            // timer is deliberately NOT re-armed, so the world stays visible for the rest of the
+            // current three-second period. That trailing window is the original's behaviour.
+            self.forms.set_camera_take(false);
             return;
         };
         let now = self.clock_seconds;
@@ -16057,12 +16149,9 @@ impl GpuScene for GameScene {
                         // before/after compare never sees (this runs in `on_event`, not `tick`).
                         self.cursor_pick_dirty = true;
                     }
-                    // `G`: the debug hex overlay. Doubles as the `swap` cursor modifier while held,
-                    // latched above.
-                    KeyCode::KeyG => {
-                        self.grid_overlay_visible = !self.grid_overlay_visible;
-                        self.grid_overlay_dirty = true;
-                    }
+                    // ⛔ `PLAN.md` F8: `G` used to toggle the marker layers. It does not any more --
+                    // the original has no such switch, and the markers are on from level entry.
+                    // `G` remains what it really is: the `swap` cursor modifier, latched above.
                     // `T`: free-look ⇄ tactical cursor. The original has no free-look mode at all,
                     // so the toggle only exists when `-freelook` asked for one; otherwise the
                     // tactical cursor is the only mode there is and `T` is inert.
@@ -18006,11 +18095,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|placement| placement.hex)
             .expect("h_house places at least one non-player body");
 
+        // A level now enters with its first squad member selected (`Self::select_on_level_entry`),
+        // so this asserts the REFUSAL left that selection alone rather than that nothing is
+        // selected at all.
+        let on_entry = scene.selected();
+        assert!(on_entry.is_some(), "a level enters with a squad member up");
         assert!(
             !scene.debug_select_by_hex(non_player_hex),
             "a non-player body must not be selectable without possess_any"
         );
-        assert_eq!(scene.selected(), None);
+        assert_eq!(scene.selected(), on_entry);
 
         scene.set_possess_any(true);
         assert!(
@@ -18433,6 +18527,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             sound: &sound,
             text: &text,
         };
+        // `PLAN.md` F1: the level already enters with the first squad member up, so `N` is
+        // exercised from the state the game is really in. Cleared here on purpose, because what
+        // this test is about is `N`'s own "nothing selected -> first slot" branch.
+        scene.deselect();
         assert_eq!(scene.selected(), None);
         scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
         let first = scene.selected();
@@ -19596,8 +19694,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// M7.4: the hidden-movement mask is really installed per turn, and it really decides by
-    /// category -- an empty checkbox word hides every side's moves, the port's own default shows
-    /// them.
+    /// category.
+    ///
+    /// ⛔ Rewritten by `PLAN.md` A2. This test used to assert `for_computer_turn(0)` and called
+    /// that "the shipped default" -- it was asserting the port's own guess. The registry
+    /// (`sub_4908A0`) registers all ten checkboxes as `1`, so a shipped install shows the AI moving.
     #[test]
     fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
         let Some(mut scene) = real_h_house() else {
@@ -19617,18 +19718,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(!scene.shows_move_of(enemy));
 
-        // A computer side's turn installs `BASE_MASK | checkboxes`. The shipped default is no
-        // checkboxes at all, and the base alone shows nobody -- `hidden_movement`'s own finding,
-        // and the reason an AI turn plays out instantly rather than over a minute of walking.
+        // A computer side's turn installs `BASE_MASK | checkboxes`, and on a shipped install the
+        // checkbox word is the full `0x3FF00` -- so the enemy's move IS watched out of the box.
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
         assert_eq!(
             scene.camera_mask,
-            hidden_movement::CameraMask::for_computer_turn(0)
+            hidden_movement::CameraMask::for_computer_turn(0x3FF00),
+            "the shipped registry defaults light every checkbox"
         );
+        assert!(scene.shows_move_of(enemy));
+
+        // Clearing the word is what the options screen's checkboxes do; then nothing is shown,
+        // because `BASE_MASK` alone carries no category bit.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
         assert!(!scene.shows_move_of(enemy));
 
-        // Turning every MOVE checkbox on makes the same body's move watched.
+        // And the MOVE bits alone are enough -- the matcher never reads a shoot bit.
         scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
         assert!(scene.shows_move_of(enemy));
     }

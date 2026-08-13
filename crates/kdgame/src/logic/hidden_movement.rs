@@ -35,11 +35,9 @@
 //! "not done", the leaf machine hands the frame back, and the player sees it; once it does, the
 //! rest of the turn spins on in a single frame, invisibly.
 //!
-//! This module reproduces the MASK and the MATCHER. It drives no camera -- there is no activity
-//! decorator chain in this port to hang one on. It also does NOT reproduce the configurator
-//! (`sub_50DC20`), which is where the shipped checkbox defect actually lives: [`CameraMask::for_computer_turn`]
-//! takes an already-assembled checkbox word, so the duplicated pointer has no place to show itself
-//! here.
+//! This module reproduces the MASK, the MATCHER and — since `PLAN.md` A2 — the configurator's own
+//! key scan ([`checkboxes`], [`CHECKBOX_TABLE`]), duplicated pointer and all. It drives no camera:
+//! there is no activity decorator chain in this port to hang one on.
 
 /// The base the original always ORs in for a computer side's turn.
 pub const BASE_MASK: u32 = 255;
@@ -72,6 +70,52 @@ pub const NEUTRAL_SHOOT: u32 = 0x2000;
 pub const TECH_CREWED: u32 = 0x4000;
 /// The bit the matcher reads for a vehicle that does not.
 pub const TECH_EMPTY: u32 = 0x10000;
+
+/// `sub_50DC20`'s checkbox scan, as a table: which settings key lights which bit.
+///
+/// The configurator does not name its keys — it walks indices `9..=18` of the pointer table
+/// `off_7035F8` and asks `sub_522910` for each (`sub_522910(i)` = `sub_48F550(off_7035F8[i])`),
+/// ORing in `0x100 << (i - 9)`. This array is that slice of the table, dumped out of the image at
+/// `0x7035F8`, paired with the bit each index contributes.
+///
+/// ⛔ **Entry `1` is not a typo — it is the shipped defect.** Indices `9` and `10` hold the SAME
+/// pointer (`0x6827BC`), so bit `0x200` is lit by the enemy **move** key and
+/// `game.hidden_movement.enemy_related.shoot` is read by nothing in the whole image, despite being
+/// registered by `sub_4908A0` and having a checkbox in the options screen. This port reproduces the
+/// defect rather than fixing it; the record is
+/// `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`.
+pub const CHECKBOX_TABLE: [(&str, u32); 10] = [
+    ("game.hidden_movement.enemy_related.move", 0x100),
+    ("game.hidden_movement.enemy_related.move", 0x200),
+    ("game.hidden_movement.friend_related.move", 0x400),
+    ("game.hidden_movement.friend_related.shoot", 0x800),
+    ("game.hidden_movement.neutral_related.move", 0x1000),
+    ("game.hidden_movement.neutral_related.shoot", 0x2000),
+    ("game.hidden_movement.civilian_vehicles.move", 0x4000),
+    ("game.hidden_movement.civilian_vehicles.shoot", 0x8000),
+    ("game.hidden_movement.civilian_humans_traders.move", 0x10000),
+    (
+        "game.hidden_movement.civilian_humans_traders.shoot",
+        0x20000,
+    ),
+];
+
+/// Assemble the checkbox word `sub_50DC20` ORs over [`BASE_MASK`], given a way to read a settings
+/// flag by key.
+///
+/// Takes a lookup rather than the config type itself so this module stays free of
+/// `crate::core` — `crate::core::config::SystemConfig::flag` is what the game passes.
+///
+/// With the shipped data every key resolves to its registered default of `1`
+/// (`crate::core::config::DEFAULTS`), so this returns all ten bits and the camera shows the AI's
+/// moves. That is the original's out-of-the-box behaviour.
+#[must_use]
+pub fn checkboxes(flag: impl Fn(&str) -> bool) -> u32 {
+    CHECKBOX_TABLE
+        .iter()
+        .filter(|(key, _)| flag(key))
+        .fold(0, |word, (_, bit)| word | bit)
+}
 
 /// Which side a candidate belongs to, from the camera's own point of view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +231,59 @@ impl CameraMask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shipped install has no `system.cfg` keys at all, so every checkbox falls through to its
+    /// registered default of `1` and the whole word lights up. This is the case the port used to
+    /// get wrong -- it hard-coded `0` and the camera followed nobody.
+    #[test]
+    fn the_shipped_defaults_light_every_checkbox() {
+        let word = checkboxes(|key| crate::core::config::SystemConfig::parse("").flag(key));
+        assert_eq!(
+            word, 0x3FF00,
+            "all ten bits 0x100..0x20000 must be set at the shipped defaults"
+        );
+        let mask = CameraMask::for_computer_turn(word);
+        assert!(mask.shows(Slot::Move, Candidate::Body(Category::Enemy)));
+        assert!(mask.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+    }
+
+    /// ⛔ The shipped defect, pinned so nobody "fixes" it: clearing the enemy SHOOT key changes
+    /// nothing, because `off_7035F8[10]` repeats the enemy MOVE pointer. Clearing the enemy MOVE
+    /// key clears BOTH bits.
+    #[test]
+    fn the_enemy_shoot_checkbox_is_wired_to_nothing() {
+        let shoot_off = crate::core::config::SystemConfig::parse(
+            "game.hidden_movement.enemy_related.shoot 0\n",
+        );
+        assert_eq!(
+            checkboxes(|key| shoot_off.flag(key)),
+            0x3FF00,
+            "the enemy shoot key must not affect the word at all"
+        );
+
+        let move_off =
+            crate::core::config::SystemConfig::parse("game.hidden_movement.enemy_related.move 0\n");
+        let word = checkboxes(|key| move_off.flag(key));
+        assert_eq!(word & ENEMY_MOVE, 0);
+        assert_eq!(
+            word & ENEMY_SHOOT,
+            0,
+            "the duplicated pointer means one key clears two bits"
+        );
+    }
+
+    /// Every bit the table claims is the one `sub_50DC20` ORs for that index: `0x100 << (i - 9)`.
+    #[test]
+    fn the_table_reproduces_the_configurators_bit_ladder() {
+        for (index, (_, bit)) in CHECKBOX_TABLE.iter().enumerate() {
+            assert_eq!(
+                *bit,
+                0x100u32 << index,
+                "index {} of off_7035F8[9..]",
+                index
+            );
+        }
+    }
 
     /// The two slot gates are DIFFERENT bits, and the tests must be able to tell them apart:
     /// with only `0x2` set, the move slot passes its gate and the shoot slot does not, and with

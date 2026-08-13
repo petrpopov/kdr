@@ -140,11 +140,22 @@ pub enum Floor {
 /// `docs/superpowers/plans/2026-07-28-kdgame-m2.4-floors-and-roofs.md`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FloorVisibility {
-    /// Every floor renders. Default.
-    #[default]
+    /// Every floor renders — what `Home` switches TO.
     All,
     /// Only the lowest-numbered floor tag present in the level renders, plus every
     /// [`Floor::Unassigned`] draw -- the original's "roof off" ground-floor reveal.
+    ///
+    /// ⭐ **The default, and a level really does open this way** (`PLAN.md` F6). The state lives in
+    /// the global byte `byte_70C048`, which sits in the BSS tail of `.data` and is therefore zeroed
+    /// by the PE loader; the level loader's tail (`sub_41EF70` at `0x41FD44`) only READS it, as
+    /// `floor_limit = (byte != 0) + 1`. No initialiser exists anywhere — a whole-image scan for the
+    /// literal finds six references and the only direct writer is `sub_420A40`, reachable solely
+    /// from the `Home` key. So zero is the shipped starting state, and zero means ground floor
+    /// only. See `docs/audit/recon-roof-initial-state.md`.
+    ///
+    /// ⚠️ Known divergence: in the original that byte is per-PROCESS and survives a level change,
+    /// while this port rebuilds the scene per level and therefore resets to this default each time.
+    #[default]
     GroundOnly,
 }
 
