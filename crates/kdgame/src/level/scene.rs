@@ -638,17 +638,20 @@ pub struct GameScene {
     /// `Some` from the moment a watched activity is built ([`Self::look_at_shown_activity`]) until
     /// the frame that activity ends; the camera rides the body for exactly that long.
     camera_take: Option<EntityTake>,
-    /// M7.4: the ten `game.hidden_movement.*` checkbox bits the mask is built from.
+    /// M7.4 / `PLAN.md` A2: the ten `game.hidden_movement.*` checkbox bits the mask is built from,
+    /// assembled by [`hidden_movement::checkboxes`] from the settings registry — the port's stand-in
+    /// for the configurator `sub_50DC20`, which walks `off_7035F8[9..=18]` and ORs `0x100 << (i-9)`.
     ///
-    /// ⚠️ **This port does not read them from anywhere.** The original's configurator
-    /// (`sub_50DC20`) is not ported, `Options.exe` writes the keys into `system.cfg`, and the
-    /// shipped file carries neither -- so the original's own DEFAULT is unrecovered.
+    /// ⛔ **Previous revisions hard-coded `0` here and the reasoning was wrong.** The note said the
+    /// original's default was "unrecovered" because the shipped `system.cfg` carries no such key.
+    /// A key absent from the file resolves to its REGISTERED default, and `sub_4908A0` registers
+    /// all ten as `1` (disassembled at `0x490B2A..0x490BA0`). The zero is why the camera never
+    /// followed a body in a live run, which is exactly the symptom the 2026-08-13 play-test hit.
     ///
-    /// **Zero here, i.e. every checkbox off.** That is what the shipped `system.cfg` amounts to
-    /// (no keys at all), and it is what makes a computer turn playable: with M7.7's patrols, a
-    /// side of sixteen patrolling bodies takes over a minute of wall clock if every leg is
-    /// animated, which is exactly the problem the original's camera mask exists to solve. Set
-    /// [`ALL_MOVES_SHOWN`] through [`Self::debug_set_hidden_movement`] to watch them instead.
+    /// ⚠️ At the shipped defaults every AI move is therefore SHOWN, and a side of sixteen
+    /// patrolling bodies takes real wall-clock time to play out. That is the original's behaviour;
+    /// the player turns it off in the options screen. For a dev run, clear the word through
+    /// [`Self::debug_set_hidden_movement`].
     hidden_movement_checkboxes: u32,
     /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
     /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
@@ -2385,8 +2388,12 @@ impl GameScene {
         };
         // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
         // does; with it off, or on a map that ships none, the base-only pipeline runs.
-        let video_config = SystemConfig::load(&assets.base).video();
+        let system_config = SystemConfig::load(&assets.base);
+        let video_config = system_config.video();
         let lightmaps_enabled = video_config.lightmaps;
+        // `PLAN.md` A2 ≙ `sub_50DC20`: the checkbox word the computer turn's mask is built from,
+        // read off the settings registry instead of being guessed. All ten default to `1`.
+        let hidden_movement_checkboxes = hidden_movement::checkboxes(|key| system_config.flag(key));
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
         let mut particle_summary = "none".to_owned();
@@ -2726,7 +2733,7 @@ impl GameScene {
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             // Nothing is acting yet, so no `EntityTake` exists yet either.
             camera_take: None,
-            hidden_movement_checkboxes: 0,
+            hidden_movement_checkboxes,
             last_progress_logged: -1.0,
             fonts,
             hud,
@@ -19596,8 +19603,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// M7.4: the hidden-movement mask is really installed per turn, and it really decides by
-    /// category -- an empty checkbox word hides every side's moves, the port's own default shows
-    /// them.
+    /// category.
+    ///
+    /// ⛔ Rewritten by `PLAN.md` A2. This test used to assert `for_computer_turn(0)` and called
+    /// that "the shipped default" -- it was asserting the port's own guess. The registry
+    /// (`sub_4908A0`) registers all ten checkboxes as `1`, so a shipped install shows the AI moving.
     #[test]
     fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
         let Some(mut scene) = real_h_house() else {
@@ -19617,18 +19627,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(!scene.shows_move_of(enemy));
 
-        // A computer side's turn installs `BASE_MASK | checkboxes`. The shipped default is no
-        // checkboxes at all, and the base alone shows nobody -- `hidden_movement`'s own finding,
-        // and the reason an AI turn plays out instantly rather than over a minute of walking.
+        // A computer side's turn installs `BASE_MASK | checkboxes`, and on a shipped install the
+        // checkbox word is the full `0x3FF00` -- so the enemy's move IS watched out of the box.
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
         assert_eq!(
             scene.camera_mask,
-            hidden_movement::CameraMask::for_computer_turn(0)
+            hidden_movement::CameraMask::for_computer_turn(0x3FF00),
+            "the shipped registry defaults light every checkbox"
         );
+        assert!(scene.shows_move_of(enemy));
+
+        // Clearing the word is what the options screen's checkboxes do; then nothing is shown,
+        // because `BASE_MASK` alone carries no category bit.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
         assert!(!scene.shows_move_of(enemy));
 
-        // Turning every MOVE checkbox on makes the same body's move watched.
+        // And the MOVE bits alone are enough -- the matcher never reads a shoot bit.
         scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
         assert!(scene.shows_move_of(enemy));
     }
