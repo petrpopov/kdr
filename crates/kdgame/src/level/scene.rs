@@ -607,6 +607,19 @@ pub struct GameScene {
     /// through ([`crate::logic::panic`]). Empty when the file would not load, and an empty table
     /// selects nothing, so every body simply stays calm.
     panic_table: panic::PanicTable,
+    /// ⭐ Блок F-b: `PanicPlayerDetails::PanicPlayerImp` глазами СЕАНСА, а не узла ИИ —
+    /// `sub_556CA0`/`sub_557090`, обход реестра, который зовёт `PanicPlayer::assign` и при
+    /// наличии поведения показывает экран паники (`sub_550B40`).
+    ///
+    /// ⚠️ **У оригинала объект ОДИН на всю игру, у порта их теперь `N + 1`**, и это названо
+    /// расхождением, а не воспроизведением: `AiSide` уже носит свою копию
+    /// ([`crate::logic::ai_turn`]) для второго рода вызывающих — узлов ИИ (`sub_5AD060` как гейт
+    /// хода), — и ссылки на сцену у неё нет. Пока
+    /// [`crate::logic::ai_turn::AiWorld::panic_reaction_playing`] отвечает `false`, обе копии
+    /// назначаются и освобождаются внутри одного кадра, так что делить им нечего; это перестанет
+    /// быть верным ровно тогда, когда появится реакция, живущая дольше кадра. Записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    panic_player: panic::PanicPlayer,
     /// M7.4: the hidden-movement mask installed for the turn in progress
     /// ([`crate::logic::hidden_movement`]), refreshed on every [`TurnEvent::Started`]: empty on the
     /// player's own turn, `BASE_MASK | checkboxes` on a computer side's.
@@ -2708,6 +2721,7 @@ impl GameScene {
             level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
+            panic_player: panic::PanicPlayer::new(),
             // The player's own turn is the one the ring parks on first, and its mask is empty.
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             // Nothing is acting yet, so no `EntityTake` exists yet either.
@@ -10926,6 +10940,18 @@ impl GameScene {
     /// Both of the original's forcing flags are passed as `false`: one is a body field this port has
     /// no equivalent for, the other is `sub_516670(body) == 8` (a vehicle), and vehicles have no
     /// morale to roll with here anyway -- they take the `None` branch below instead.
+    ///
+    /// # ⭐ Блок F-b: результат ДОХОДИТ до `PanicPlayer` и до экрана
+    ///
+    /// До этого блока метод считал состояние, клал его в тело и печатал строку в `stderr` — и
+    /// всё. В оригинале обход реестра (`sub_556CA0` / `sub_557090`) делает ровно два шага:
+    /// `PanicPlayer::assign` (`sub_5AD060`), а если поведение для этого состояния существует —
+    /// `sub_550B40(session, имя тела)`, то есть ПОКАЗ экрана паники. Оба шага теперь здесь.
+    ///
+    /// ⚠️ **Экран открывается только за тело игрока** ([`squad::PLAYER_TEAM`]) — и это решение
+    /// порта, а не прочитанный факт: КОГО обходит `sub_556CA0`, разведкой не закрыто. Без гейта
+    /// экран паники вылезал бы на каждого запаниковавшего врага, чего в игре заведомо не бывает.
+    /// Само назначение (`assign`) гейта не имеет: оно у оригинала на всех телах.
     fn roll_panic(&mut self, body: usize) {
         let Some(morale) = self
             .population_placements
@@ -10961,6 +10987,24 @@ impl GameScene {
                 self.level_name
             );
         }
+        // ⭐ Блок F-b, шаг 1 -- `sub_5AD060`: тело передано объекту паники, и он сам выбирает
+        // поведение по состоянию (`this[state + 2]`). Для `normal` это стоит ноль действий:
+        // указателя поведения там нет вовсе, и `assign` отвечает `false`.
+        let started = self.panic_player.assign(body, state);
+        // ⭐ Шаг 2 -- `sub_550B40`: есть поведение, значит игроку это показывают.
+        let players_own = self
+            .population_placements
+            .get(body)
+            .is_some_and(|placement| placement.team == squad::PLAYER_TEAM);
+        if started && players_own {
+            self.open_screen(crate::logic::screens::GameScreenState::Panic);
+        }
+        // ⭐ `sub_5AD010` ОТПУСКАЕТ тело, когда реакция не играет, и без этого вызова последнее
+        // запаниковавшее тело уровня осталось бы привязанным навсегда
+        // ([`crate::logic::panic::PanicPlayer::busy`]'s own doc). В этом порте реакции нет ни
+        // одной -- `Mood` разрешает состояние в один акт в том же кадре, -- поэтому ответ всегда
+        // `false`, и отпускание происходит немедленно.
+        self.panic_player.busy(false);
     }
 
     /// M7.2: is `other` an enemy of `body`, by the factions of `alignment.txt`?
@@ -21123,6 +21167,106 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             AiWorld::sense(&scene, body).mood,
             ai_turn::Mood::Frozen,
             "...and the turn sees it"
+        );
+    }
+
+    /// ⭐ Блок F-b: результат [`GameScene::roll_panic`] ДОХОДИТ до
+    /// [`crate::logic::panic::PanicPlayer`] и до экрана — то, чего до этого блока не было вовсе
+    /// (метод считал состояние и печатал строку в `stderr`).
+    ///
+    /// Настоящий уровень, настоящее тело игрока, настоящая таблица `panic.txt`, настоящий
+    /// генератор: бросок повторяется, пока не выпадет состояние с поведением. Обе стороны границы
+    /// проверены явно — `normal` экрана НЕ открывает, всё остальное открывает.
+    #[test]
+    fn a_panic_roll_opens_the_panic_screen_for_the_players_own_body() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert!(
+            scene.in_game_screens.contains_key("PanicScreen"),
+            "PanicScreen.txt must load, or this test measures nothing"
+        );
+        assert!(
+            !scene.panic_table.is_empty(),
+            "panic.txt must load, or every roll is a no-op"
+        );
+        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+            scene.population_placements[body].team == squad::PLAYER_TEAM
+                && scene.population_placements[body].morale.is_some()
+        }) else {
+            panic!("h_house must carry a player body with morale");
+        };
+        // Обе половины теста ДЕТЕРМИНИРОВАНЫ шипнутой таблицей, а не удачей броска: строка
+        // `morale 0` даёт `normal` РОВНО в 0% случаев, строка `morale 60` -- ровно в 100%.
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::None,
+            "экран ещё не открыт"
+        );
+        scene.population_placements[body].morale = Some(0);
+        scene.roll_panic(body);
+        let state = scene.population_placements[body].panic.state();
+        assert!(
+            crate::logic::panic::PanicPlayer::has_behaviour(state),
+            "строка `morale 0` шипнутой panic.txt не содержит `normal` вовсе, выпало {state:?}"
+        );
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::Panic,
+            "`sub_550B40`: у состояния есть поведение -- игроку это показывают"
+        );
+        // `sub_5AD010` отпустил тело в том же кадре: реакций в этом порте нет ни одной.
+        assert_eq!(scene.panic_player.assigned(), None);
+
+        // Вторая сторона границы: у `normal` объекта поведения не существует (`sub_5AD200` пишет
+        // в этот слот ноль), поэтому экран не открывается. Селектор сбрасывается руками --
+        // «липкость» паники (счётчик выносливости `4`) иначе переиграла бы бросок.
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+        scene.population_placements[body].panic = crate::logic::panic::PanicSelector::new();
+        scene.population_placements[body].morale = Some(60);
+        for _ in 0..20 {
+            scene.roll_panic(body);
+            assert_eq!(
+                scene.population_placements[body].panic.state(),
+                crate::logic::panic::PanicState::Normal
+            );
+            assert_eq!(
+                scene.screens.current(),
+                crate::logic::screens::GameScreenState::None,
+                "`normal` поведения не имеет -- экран открываться НЕ должен"
+            );
+        }
+    }
+
+    /// ⭐ Блок F-b, вторая сторона гейта: тело ЧУЖОЙ стороны панику получает, а экран игроку —
+    /// нет. Гейт назван решением порта в doc-комментарии [`GameScene::roll_panic`].
+    #[test]
+    fn a_panicking_enemy_never_opens_the_players_panic_screen() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+            scene.population_placements[body].team != squad::PLAYER_TEAM
+                && scene.population_placements[body].morale.is_some()
+        }) else {
+            eprintln!("skip: h_house carries no non-player body with morale");
+            return;
+        };
+        scene.population_placements[body].morale = Some(0);
+        let mut panicked = false;
+        for _ in 0..1000 {
+            scene.roll_panic(body);
+            panicked |= crate::logic::panic::PanicPlayer::has_behaviour(
+                scene.population_placements[body].panic.state(),
+            );
+            assert_eq!(
+                scene.screens.current(),
+                crate::logic::screens::GameScreenState::None
+            );
+        }
+        assert!(
+            panicked,
+            "за 1000 бросков чужое тело обязано было запаниковать"
         );
     }
 

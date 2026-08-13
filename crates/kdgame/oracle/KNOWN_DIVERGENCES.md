@@ -4461,9 +4461,23 @@ Divergences:
   receives `{side, phase}` and calls `FormMgr::enter_hm` when the side is its own; this port has one
   listener on `TurnEvent::Started` in `GameScene::pump_turn_ring` instead of one per seat. Same two
   cases, one dispatch point.
-* **`FormMgr::enter_panic` (`sub_550B40`) is not ported.** It is the third way the curtain comes
-  down, and it needs `PanicScreen`, whose `.txt` does not ship with KDR at all (recon §5,
-  UNRESOLVED-5) — and this port's turn loop has no form-level panic to raise it from.
+* ~~**`FormMgr::enter_panic` (`sub_550B40`) is not ported.**~~ ⭐ **Ported 2026-08-13 (блок F-b), и
+  ДВА утверждения этого пункта были неверны.** (1) `PanicScreen.txt` шипнут — он лежит в стоковом
+  оверлее `datavz/Scripts/Interface/PanicScreen.txt` (один текстовый виджет `PANIC`, шрифт
+  `biggest`, белый, по центру), и порт грузит его как один из девяти внутриигровых экранов
+  наравне с остальными; проверено `in_game_screens.contains_key("PanicScreen")` на настоящем
+  `h_house`. (2) «У порта нет паники на уровне формы, откуда её поднять» — поднимает её
+  `GameScene::roll_panic`, ровно как обход реестра оригинала (`sub_556CA0`/`sub_557090`): сперва
+  `PanicPlayer::assign` (`sub_5AD060`), и если у состояния есть поведение — `sub_550B40`.
+  Расхождение осталось одно, и оно новое: **экран открывается только за тело
+  `squad::PLAYER_TEAM`**. Кого обходит `sub_556CA0`, разведкой не закрыто; без гейта экран вылезал
+  бы на каждого запаниковавшего врага.
+* ⭐ **У оригинала `PanicPlayerImp` ОДИН на всю игру, у порта их `N + 1`.** Одна копия на каждый
+  `AiSide` (вызывающие первого рода — узлы ИИ, `sub_5AD060` как гейт хода) плюс одна на
+  `GameScene` (вызывающий второго рода — обход реестра сеанса, который и показывает экран). Причина
+  чисто структурная: `AiSide` не держит ссылки на сцену. Пока `AiWorld::panic_reaction_playing`
+  отвечает `false`, обе копии назначаются и освобождаются внутри одного кадра и делить им нечего;
+  это перестанет быть верным ровно тогда, когда появится реакция, живущая дольше кадра.
 * **The `hm` console command has no console.** `byte_70D3CA` is reproduced as
   `FormMgr::set_bar_only` and reached through `GameScene::debug_set_hidden_movement_bar_only`.
 * **`Esc` cannot take the curtain down.** Nothing in the original can either — the guard is in
