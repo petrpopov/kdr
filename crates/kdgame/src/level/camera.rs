@@ -141,10 +141,24 @@ impl Camera {
     /// `sub_52E730`, `sub_5B8B80`, `sub_631EA0`). The flight it produces lasts
     /// `0.2 + `[`Self::FLIGHT_START_KEY_SECONDS`] — pass it to [`Self::focus_on`], which adds the
     /// lead itself.
+    ///
+    /// 🔴 **Блок E (2026-08-13): there used to be a second constant here, `FOLLOW_SECONDS = 0.5`,
+    /// and it was BOTH wrong and unused.** It came from `docs/audit/m8/recon-camera.md` §2.2/§4.5,
+    /// which had two `.act` script classes swapped. [ДАН] `vtables.tsv`:
+    /// `PoL::CamFollowAct 0x69A9F4 slot 6 = 0x631EA0`, `PoL::CameraFocusAct 0x69ABDC slot 5 =
+    /// 0x633E20` — so `0x3F000000` = `0.5` belongs to `CameraFocusAct`, and the FOLLOW runs on this
+    /// same `0.2`. PROVED BY DISASSEMBLER, read here rather than taken on trust:
+    ///
+    /// ```asm
+    /// 0x631EBE  c70424cdcc4c3e   mov dword ptr [esp], 0x3e4ccccd   ; = 0.2f
+    /// 0x631EDC  e81f24e6ff       call 0x494300                     ; Cameraman::MoveTo
+    /// ```
+    ///
+    /// The constant is gone rather than corrected because a corrected copy of this number would
+    /// have had no callers either: what actually drives this port's follow is
+    /// [`crate::logic::camera_take::EntityTake`] (`0x52AA30`), whose period is the SAME `0.2` and
+    /// which the scene ticks for real.
     pub const LOOK_AT_SECONDS: f32 = 0.2;
-    /// `PoL::CamFollowAct` (`sub_633E20`) — the camera keeping up with a moving body, `0x3F000000`.
-    /// Same rule: the trip lasts 0.6 s.
-    pub const FOLLOW_SECONDS: f32 = 0.5;
     /// Leaving the view-from-a-soldier mode (`sub_4942B0`) — `0x3F800000`, a 1.1 s trip. Unused
     /// until that mode exists in this port; the constant is here because the three were read
     /// together and splitting them across sessions is how a proven number gets re-derived wrongly.
@@ -627,6 +641,18 @@ impl Camera {
     #[must_use]
     pub const fn is_flying(&self) -> bool {
         self.flight.is_some()
+    }
+
+    /// Where the flight in the air is headed, if there is one.
+    ///
+    /// ⭐ Блок E: this is how the camera FOLLOW is observable without a GPU or a live run. A
+    /// re-issued `LookAt` ([`crate::logic::camera_take::EntityTake`]) shows up here as a
+    /// destination that has moved with the body, and `destination − point` is
+    /// [`Self::FOCUS_DISTANCE`] by construction — so a test can recover the exact world point the
+    /// camera was aimed at and compare it against where the body actually was.
+    #[must_use]
+    pub fn flight_destination(&self) -> Option<CameraPose> {
+        self.flight.as_ref().map(|flight| flight.destination)
     }
 
     /// Drops any flight, leaving the camera wherever it currently is — what every MANUAL camera

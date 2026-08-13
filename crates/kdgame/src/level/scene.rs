@@ -33,6 +33,7 @@ use crate::logic::attack;
 use crate::logic::blast;
 use crate::logic::camera_focus;
 use crate::logic::camera_input::{self, CameraCommand, RotationKind};
+use crate::logic::camera_take::EntityTake;
 use crate::logic::carried;
 use crate::logic::cursor_manager;
 use crate::logic::cursor_manager::{CursorManager, CursorTarget, EntityTarget, TargetSide};
@@ -617,6 +618,13 @@ pub struct GameScene {
     /// chain to decorate, so an unshown walk is completed instantly instead of being animated,
     /// which is the same observable split.
     camera_mask: hidden_movement::CameraMask,
+    /// ⭐ Блок E ≙ the `AIUtilsDetail::EntityTake` `CameramanImp`'s slot 3 (`sub_52AB50`) builds:
+    /// the timer that RE-ISSUES the camera's `LookAt` every 0.2 s while a watched activity runs
+    /// ([`crate::logic::camera_take::EntityTake`], ticked by [`Self::advance_camera_take`]).
+    ///
+    /// `Some` from the moment a watched activity is built ([`Self::look_at_shown_activity`]) until
+    /// the frame that activity ends; the camera rides the body for exactly that long.
+    camera_take: Option<EntityTake>,
     /// M7.4: the ten `game.hidden_movement.*` checkbox bits the mask is built from.
     ///
     /// ⚠️ **This port does not read them from anywhere.** The original's configurator
@@ -849,10 +857,11 @@ struct ActiveMovement {
     /// (`sub_52AB50`, recon note) returning an object rather than `nullptr`.
     ///
     /// It changes NOTHING about the walk itself, and that is the point: the original's mask decides
-    /// whether the camera is pointed at a move, never whether the move is played. This port has no
-    /// camera-follow yet (the camera is free-flying, `WASDQE`), so today the flag only reaches the
-    /// turn log -- it exists so the follow, when it lands, reads the decision the engine actually
-    /// makes instead of re-deriving it.
+    /// whether the camera is pointed at a move, never whether the move is played.
+    ///
+    /// ⭐ Блок E: the object slot 3 returns is an [`EntityTake`], and as of 2026-08-13 this port
+    /// builds one too ([`GameScene::look_at_shown_activity`]) and rides the walking body with it
+    /// ([`GameScene::advance_camera_take`]). Until then the flag only reached the turn log.
     camera_follows: bool,
 }
 
@@ -2613,6 +2622,8 @@ impl GameScene {
             panic_table,
             // The player's own turn is the one the ring parks on first, and its mask is empty.
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
+            // Nothing is acting yet, so no `EntityTake` exists yet either.
+            camera_take: None,
             hidden_movement_checkboxes: 0,
             last_progress_logged: -1.0,
             fonts,
@@ -6065,9 +6076,11 @@ impl GameScene {
             camera_follows,
         });
         if camera_follows {
-            // `sub_5B8B80`'s single `LookAt`, at the moment the shown activity begins. Issued HERE
-            // rather than beside the `shows_move_of` call above only because the `sealed_grid`
-            // borrow is still live up there.
+            // ⭐ Блок E: the take `sub_52AB50` builds for a watched activity, plus its first
+            // `LookAt`. (This comment used to read "`sub_5B8B80`'s single `LookAt`" — that is
+            // `ShockBehaviour`, a different class with a genuinely one-shot focus; see
+            // `Self::look_at_shown_activity`.) Issued HERE rather than beside the `shows_move_of`
+            // call above only because the `sealed_grid` borrow is still live up there.
             self.look_at_shown_activity(index);
         }
         true
@@ -11193,26 +11206,29 @@ impl GameScene {
         Some(extent)
     }
 
-    /// ⭐ M8 (camera block): the ONE `LookAt` the original issues when an activity the player is
-    /// meant to WATCH begins — `kdgame.exe:sub_5B8B80`:
+    /// ⭐ Блок E: the FIRST frame of the camera riding a watched activity — the `LookAt` issued as
+    /// the activity is built, plus the [`EntityTake`] that keeps re-issuing it
+    /// ([`Self::advance_camera_take`]).
     ///
-    /// ```text
-    /// if (this[8] && this[9]) {                 ; shown, and not aimed at yet
-    ///     pos = entity position (sub_546990)
-    ///     sub_523EA0(pos, 0x3E4CCCCD)           ; LookAt(pos, 0.2)
-    ///     this[9] = 0                           ; ...exactly once
-    /// }
-    /// return (now - this[4]) <= 1.0             ; then hold for a second
-    /// ```
+    /// ≙ `CameramanImp` slot 3 (`sub_52AB50`), which does not move the camera at all: it BUILDS
+    /// `AIUtilsDetail::EntityTake{period 0.2, target = body}` and hands it to the activity. What
+    /// the camera then does is the take's own tick (`sub_52AA30`) — see
+    /// [`crate::logic::camera_take`] for the whole chain and its disassembly.
     ///
-    /// 🔴 **This corrects a recon claim.** `docs/audit/m8/recon-camera.md` §7.6 read the camera's
-    /// tracking as `PoL::CamFollowAct` (`sub_633E20`) repeating `MoveTo(body, 0.5)` along the walk.
-    /// It is not: `sub_633E20` is a `.act` SCRIPT command (its target may be an entity, a named
-    /// point or a body, and it stamps its own completion time), and this port has no script runtime
-    /// to drive it. The tactical camera does not track a moving body at all — it turns to look at it
-    /// once, when the activity starts, and then stays put.
+    /// 🔴 **This replaces a doc comment that was wrong in two ways, both corrected 2026-08-13:**
     ///
-    /// `shows_move_of` (`sub_52AB50`) is `this[8]`: a move the player cannot see is not looked at.
+    /// 1. It described `sub_5B8B80` — `ShockBehaviour`'s slot 2 ([ДАН] `vtables.tsv`:
+    ///    `ShockBehaviour 0x697D78 slot 2`), i.e. a body's reaction to being hit, where the
+    ///    `LookAt` really IS latched to fire once ([ДИЗ] `0x5B8BBD mov byte [esi+9], 0`) — and
+    ///    generalized that latch to the whole tactical camera. It does not generalize: shock is one
+    ///    behaviour, and the walk/turn/shot activities get an `EntityTake` instead.
+    /// 2. It read `shows_move_of` as `sub_52AB50`. The "may this be watched" question is
+    ///    `sub_5284D0`'s, the camera-options mask ([`crate::logic::hidden_movement::CameraMask`]);
+    ///    `sub_52AB50` is what ASKS it and then returns either a take or `nullptr`.
+    ///
+    /// The aim point is the body's position **plus one metre of `z`** ([`EntityTake::focus_point`],
+    /// `sub_530660`) — the same point the take will keep aiming at, computed in one place so the
+    /// first frame cannot disagree with the rest.
     fn look_at_shown_activity(&mut self, index: usize) {
         let Some(position) = self
             .population_placements
@@ -11221,7 +11237,95 @@ impl GameScene {
         else {
             return;
         };
-        self.center_camera_on(position);
+        // `sub_52AB50` builds the take BEFORE anything is aimed anywhere; the aim below is the
+        // take's own first period, issued by hand because this port arms the timer at `now +
+        // period` rather than at the original's `next_at = 0` (see `camera_take`'s module doc).
+        self.camera_take = Some(EntityTake::new(index, self.clock_seconds));
+        self.center_camera_on(EntityTake::focus_point(position));
+    }
+
+    /// ⭐ Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera
+    /// RIDING the acting body instead of turning to it once.
+    ///
+    /// Every 0.2 s of level clock, while the activity that built the take is still running, the
+    /// take re-issues `EntityFocus{0.2}.visit(body)` (`sub_530660`) = `CameraDevice::LookAt(body
+    /// position + (0,0,1), 0.2)` = `Cameraman::MoveTo` (`sub_494300`). Because the period equals
+    /// the tween's own duration, the flights overlap end to end and the camera travels continuously
+    /// — [`Camera::fly_to`] keys each new flight at the pose the camera has right now, so a
+    /// replacement never snaps back (there is a test for exactly this in `tests/camera.rs`).
+    ///
+    /// Called from [`GpuScene::tick`] AFTER the three activity ticks, so the position it aims at is
+    /// this frame's, not last frame's — and so a take whose activity ended this frame is dropped
+    /// rather than firing once more at a body that has stopped.
+    ///
+    /// ⚠️ The port's own consequence, worth stating: a walking body's live position lives on
+    /// [`ActiveMovement::body`] and is only written back into its [`PopulationPlacement`] when the
+    /// walk ENDS ([`Self::advance_active_movement`]), so the mid-walk aim point has to come from
+    /// the mover, not from the placement. Aiming at the placement would leave the camera parked on
+    /// the body's starting hex for the whole walk — which is the very defect this block exists to
+    /// remove.
+    fn advance_camera_take(&mut self) {
+        let Some(target) = self.camera_take.map(EntityTake::target) else {
+            return;
+        };
+        let Some(position) = self.followed_body_position(target) else {
+            // The activity is over: `CameramanImp`'s take dies with the activity that owns it.
+            self.camera_take = None;
+            return;
+        };
+        let now = self.clock_seconds;
+        if !self.camera_take.is_some_and(|take| take.due(now)) {
+            return;
+        }
+        if let Some(take) = self.camera_take.as_mut() {
+            take.arm(now);
+        }
+        self.center_camera_on_over(EntityTake::focus_point(position), Camera::LOOK_AT_SECONDS);
+    }
+
+    /// Where `body` is RIGHT NOW, if a watched activity of its own is still running — the position
+    /// [`Self::advance_camera_take`] aims at, and `None` as soon as there is nothing left to watch.
+    ///
+    /// The three activities are asked in the order they are ticked. A walk answers from
+    /// [`crate::logic::movement::MovingBody::position`] (the live one); a turn and a shot leave the
+    /// body where it stands, so the placement is its live position for them.
+    #[must_use]
+    fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
+        let standing = || {
+            self.population_placements
+                .get(body)
+                .map(|placement| placement.position)
+        };
+        if let Some(active) = self.active_movement.as_ref() {
+            if active.index == body && active.camera_follows {
+                return Some(active.body.position().to_array());
+            }
+        }
+        if let Some(rotation) = self.active_rotation.as_ref() {
+            if rotation.index == body && rotation.camera_follows {
+                return standing();
+            }
+        }
+        if let Some(shot) = self.active_shot.as_ref() {
+            if shot.activity.shooter == body && shot.camera_follows {
+                return standing();
+            }
+        }
+        None
+    }
+
+    /// ⭐ Блок E, and **a port decision rather than a reproduction**: the player took the camera, so
+    /// the follow lets go of it until the next activity.
+    ///
+    /// Every manual camera control cancels the flight in progress ([`Camera::cancel_flight`]).
+    /// Without this, [`Self::advance_camera_take`] would hand the camera straight back 0.2 s later
+    /// and the player could not look away from a walking body at all. What the ORIGINAL does with
+    /// the mouse during a watched activity is not disassembled — only the gate that decides whether
+    /// to watch at all is (`sub_5284D0`). Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    fn suspend_camera_take(&mut self) {
+        if let Some(take) = self.camera_take.as_mut() {
+            take.suspend();
+        }
     }
 
     /// ⭐ M8 (camera block): one frame of `kdgame.exe:sub_402CF0`, the original's ENTIRE camera
@@ -11253,7 +11357,13 @@ impl GameScene {
             return;
         }
         if self.free_look_enabled {
-            self.camera.update(self.pressed.input(), dt_seconds);
+            let input = self.pressed.input();
+            if input != CameraInput::default() {
+                // ⭐ Блок E: `-freelook` is this port's own debug fly-around, but a player using it
+                // is still a player holding the camera -- see `Self::suspend_camera_take`.
+                self.suspend_camera_take();
+            }
+            self.camera.update(input, dt_seconds);
             return;
         }
         let (width, height) = (self.frame_size.0 as f32, self.frame_size.1 as f32);
@@ -11275,6 +11385,11 @@ impl GameScene {
             dt_seconds,
             self.camera.camera_speed(),
         );
+        // ⭐ Блок E: the player is driving the camera this frame, so the follow lets go of it
+        // (`Self::suspend_camera_take`, and it is a port decision, not the original's).
+        if !commands.is_empty() {
+            self.suspend_camera_take();
+        }
         for command in commands {
             match command {
                 CameraCommand::Pan {
@@ -14758,6 +14873,11 @@ impl GpuScene for GameScene {
         // reason the other two are: in the original all three sit in the node's slot `+0x10` and
         // `sub_5B8750` ticks whatever is there, once per frame, without caring which class it is.
         self.advance_active_shot(dt.as_secs_f32());
+        // ⭐ Блок E ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), which `Cameraman` ticks
+        // with slot 1 every frame: while a watched activity runs, re-issue `LookAt(body + z 1.0,
+        // 0.2)` once every 0.2 s. AFTER the three activity ticks, so it aims at where the body got
+        // to THIS frame -- see `Self::advance_camera_take`'s own doc.
+        self.advance_camera_take();
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
         self.pump_turn_ring();
@@ -15105,6 +15225,8 @@ impl GpuScene for GameScene {
             UiEvent::RelativeMouseMotion { delta } if self.captured => {
                 let (x, y) = delta;
                 if x.is_finite() && y.is_finite() {
+                    // ⭐ Блок E: the player is holding the camera -- `Self::suspend_camera_take`.
+                    self.suspend_camera_take();
                     self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
                 }
                 SceneCmd::Redraw
@@ -15157,6 +15279,10 @@ impl GpuScene for GameScene {
                         self.camera.adjust_camera_speed_from_wheel(units);
                     }
                 } else {
+                    // ⭐ Блок E: a zoom is manual camera control too -- the follow lets go
+                    // (`Self::suspend_camera_take`). The `Shift` branch only changes a SPEED
+                    // setting and moves nothing, so it does not.
+                    self.suspend_camera_take();
                     self.camera.zoom_from_wheel(units);
                 }
                 // A zoom moves the eye, so the hex under a stationary cursor changes -- the same
@@ -18531,6 +18657,182 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Turning every MOVE checkbox on makes the same body's move watched.
         scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
         assert!(scene.shows_move_of(enemy));
+    }
+
+    /// Puts a body of `scene` on a real, genuinely reachable long route and starts the walk through
+    /// the scene's OWN click-to-move path. `Some(index)` when a walk is actually running.
+    ///
+    /// The route is picked off `Self::sealed_grid` -- the very table `start_move_to_cursor` reads --
+    /// rather than a fresh seal, for the reason `tests/logic_movement.rs` spells out at length.
+    fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
+        let sealed = scene.sealed_grid.clone()?;
+        let (index, start_hex) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .find(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.movement.is_some()
+                    && placement.walk_speed.is_some()
+                    && turn::side_of_team(&placement.team).is_some()
+            })
+            .map(|(index, placement)| (index, placement.hex))?;
+        let field = crate::logic::path::PassField::compute(&sealed, start_hex, |_| None);
+        let target_hex = (0..sealed.hexes.len())
+            .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+            .max_by_key(|&(distance, hex)| (distance, hex))
+            .map(|(_, hex)| hex)?;
+        if target_hex == start_hex {
+            return None;
+        }
+        // Every MOVE checkbox on: this body's walk is one the player is meant to WATCH, which is
+        // the only case `sub_52AB50` builds an `EntityTake` for.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
+        scene.set_possess_any(true);
+        assert!(scene.debug_select_by_hex(start_hex));
+        scene.debug_set_cursor_hex(Some(target_hex));
+        scene.debug_start_move();
+        scene.is_moving().then_some(index)
+    }
+
+    /// ⭐ Блок E, the strongest proof available without a live run: while a watched body WALKS, the
+    /// camera does not turn to it once and stop — it re-issues its `LookAt` every 0.2 s
+    /// (`AIUtilsDetail::EntityTake::Update`, `sub_52AA30`) and the aim point travels with the body.
+    ///
+    /// A screenshot cannot show this: it takes a moving object and time. What this drives is the
+    /// real per-frame call (`GpuScene::tick`), and what it reads back is the flight the camera is
+    /// actually on ([`Camera::flight_destination`]), from which the aimed-at world point is
+    /// recovered exactly (`destination = point − dir * 11`, `sub_494300`).
+    #[test]
+    fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(index) = start_a_long_watched_walk(&mut scene) else {
+            eprintln!("skip: h_house offered no walkable body/route");
+            return;
+        };
+        assert!(
+            scene.camera_take.is_some_and(|take| take.target() == index),
+            "`sub_52AB50` must have built an EntityTake for the watched walk"
+        );
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut aims: Vec<(f32, glam::Vec3, glam::Vec3)> = Vec::new();
+        let mut previous_arm = scene.camera_take.map(EntityTake::next_at);
+        // Two seconds in 16 ms frames. Half a second would be two re-issues, but a walk opens with
+        // a turn ON THE SPOT (`movement::step_turn`) and a body that has not translated yet proves
+        // nothing about following -- so the window has to outlast the turn.
+        for _ in 0..125 {
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text: &text,
+            };
+            scene.tick(Duration::from_millis(16), &mut ctx);
+            if !scene.is_moving() {
+                break;
+            }
+            let armed = scene.camera_take.map(EntityTake::next_at);
+            if armed != previous_arm {
+                previous_arm = armed;
+                let body = scene
+                    .active_movement
+                    .as_ref()
+                    .expect("still walking")
+                    .body
+                    .position();
+                let destination = scene
+                    .camera
+                    .flight_destination()
+                    .expect("a re-issued LookAt is a flight")
+                    .position;
+                aims.push((scene.clock_seconds, body, destination));
+            }
+        }
+
+        assert!(
+            aims.len() > 1,
+            "the camera issued {} LookAt(s) during the walk -- a one-shot focus, not a follow",
+            aims.len()
+        );
+        let (first_at, first_body, first_destination) = aims[0];
+        let (last_at, last_body, last_destination) = *aims.last().unwrap();
+        // The measurement itself, printed: a report that says "the camera follows" should be able
+        // to quote how many LookAts over how long and how far the body got.
+        eprintln!(
+            "kdr камера: {} наведений за {:.2} с, тело прошло {:.2} ед., точка наведения уехала \
+             на {:.2} ед.",
+            aims.len(),
+            last_at - first_at,
+            last_body.distance(first_body),
+            last_destination.distance(first_destination),
+        );
+        // ...one per period, not one per frame.
+        let periods = ((last_at - first_at) / EntityTake::PERIOD_SECONDS).round() as usize;
+        assert!(
+            aims.len() <= periods + 2,
+            "{} LookAts in {:.2} s is faster than one per {} s",
+            aims.len(),
+            last_at - first_at,
+            EntityTake::PERIOD_SECONDS
+        );
+        // The body really moved between the two aims, and the aim really followed it.
+        assert!(
+            last_body.distance(first_body) > 0.1,
+            "the body did not move between re-issues; this proves nothing"
+        );
+        assert!(
+            last_destination.distance(first_destination) > 0.0,
+            "the camera was re-aimed at the same place twice"
+        );
+        // ⭐ And the point aimed at is the body's position plus ONE METRE of z (`sub_530660`),
+        // recovered from the flight: the eye parks `FOCUS_DISTANCE` from it.
+        for (at, body, destination) in &aims {
+            let aimed = glam::Vec3::from_array(EntityTake::focus_point(body.to_array()));
+            assert!(
+                (destination.distance(aimed) - Camera::FOCUS_DISTANCE).abs() < 0.2,
+                "t={at}: the camera was not aimed at {aimed:?} (body {body:?} + 1 m of z)"
+            );
+        }
+    }
+
+    /// ⭐ Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
+    /// camera keeps it for the rest of the activity, instead of having it torn back 0.2 s later.
+    #[test]
+    fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(_) = start_a_long_watched_walk(&mut scene) else {
+            eprintln!("skip: h_house offered no walkable body/route");
+            return;
+        };
+        let armed = scene.camera_take.map(EntityTake::next_at);
+
+        // The `Left`/`Down` arrow, i.e. `sub_402CF0`'s own pan, through the real input path.
+        scene.frame_size = (800, 600);
+        scene.pressed.set(KeyCode::ArrowLeft, true);
+        scene.drive_camera_input(0.016);
+        assert!(scene.camera_take.is_some_and(EntityTake::is_suspended));
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        for _ in 0..125 {
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text: &text,
+            };
+            scene.tick(Duration::from_millis(16), &mut ctx);
+            if !scene.is_moving() {
+                break;
+            }
+            assert_eq!(
+                scene.camera_take.map(EntityTake::next_at),
+                armed,
+                "a suspended take re-armed itself -- the follow took the camera back"
+            );
+        }
     }
 
     /// M5.6 review convention (`!repeat`, matching every other single-shot binding in

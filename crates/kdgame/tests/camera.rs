@@ -482,12 +482,65 @@ fn a_focus_with_a_duration_flies_instead_of_teleporting() {
     assert!((-camera.pitch_radians().to_degrees() - 45.0).abs() < 1e-3);
 }
 
-/// The three durations are the original's, read at their call sites and kept together.
+/// The flight durations are the original's, read at their call sites and kept together.
+///
+/// ⭐ Блок E: a third constant, `Camera::FOLLOW_SECONDS = 0.5`, was asserted here until
+/// 2026-08-13. It was wrong (a recon report had `PoL::CamFollowAct` and `PoL::CameraFocusAct`
+/// swapped — the follow's own body `sub_631EA0` loads `0x3E4CCCCD` = `0.2`) AND it had no callers,
+/// so it was deleted rather than corrected. The follow's real period lives on the thing that
+/// actually drives it.
 #[test]
 fn the_three_flight_durations_are_the_originals() {
     assert_eq!(Camera::LOOK_AT_SECONDS, 0.2);
-    assert_eq!(Camera::FOLLOW_SECONDS, 0.5);
     assert_eq!(Camera::PERSON_CAMERA_EXIT_SECONDS, 1.0);
+    assert_eq!(
+        kdgame::logic::camera_take::EntityTake::PERIOD_SECONDS,
+        Camera::LOOK_AT_SECONDS,
+        "period == tween length is what makes the follow continuous rather than steppy"
+    );
+}
+
+/// ⭐ Блок E, the question the plan demanded be ANSWERED rather than assumed: does re-issuing a
+/// `LookAt` every 0.2 s make the camera ride continuously, or does it stutter?
+///
+/// It rides. [`Camera::fly_to`] keys the flight's start at `self.pose` — the pose the camera has
+/// RIGHT NOW, mid-flight and interpolated — so a replacement flight continues from where the old
+/// one had got to instead of snapping back to where the old one began. Nothing extra was needed in
+/// this port to reproduce the original's "every `LookAt` clears the queue" (`sub_523EA0`).
+#[test]
+fn a_reissued_focus_continues_from_where_the_camera_currently_is() {
+    let mut camera = Camera::from_bounds(&bounds());
+    let first = Vec3::new(0.0, 0.0, 0.0);
+    camera.focus_on(
+        first,
+        focus_direction(&camera, first),
+        Camera::LOOK_AT_SECONDS,
+    );
+    camera.advance_flight(0.1);
+    let mid_flight = camera.position();
+    assert!(camera.is_flying());
+
+    // The body walked a metre; the take re-issues before the old flight has landed.
+    let second = Vec3::new(1.0, 0.0, 0.0);
+    camera.focus_on(
+        second,
+        focus_direction(&camera, second),
+        Camera::LOOK_AT_SECONDS,
+    );
+    camera.advance_flight(1e-4);
+    assert!(
+        camera.position().distance(mid_flight) < 0.05,
+        "the replacement flight jumped: {:?} -> {:?}",
+        mid_flight,
+        camera.position()
+    );
+
+    // ...and it converges on the NEW target, not the old one.
+    for _ in 0..40 {
+        camera.advance_flight(0.02);
+    }
+    assert!(!camera.is_flying());
+    assert!((camera.position().distance(second) - Camera::FOCUS_DISTANCE).abs() < 1e-3);
 }
 
 /// A player who grabs the camera mid-flight keeps it. The original clears the cameraman's queue on
