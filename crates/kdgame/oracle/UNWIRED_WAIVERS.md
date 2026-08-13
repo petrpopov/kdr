@@ -21,11 +21,10 @@
 | модуль | дата | причина |
 |---|---|---|
 | `locale` | 2026-08-10 | `Scripts/pol/locale.txt` — реплики `say(<кто>,<phrase_id>)`. Единственный потребитель в оригинале — `PoL::SayAct`, то есть интерпретатор `.act`; в порте его нет вовсе (`Scripts/acts/*.act` не читается ни одной строкой). Снимается блоком «сценарный рантайм», не блоком «экраны» |
-| `tips` | 2026-08-10 | `Scripts/interface/Tips.txt` — 22 совета. Показывает их экран `OptionsScreen::TipOfTheDay`; экранов у порта нет ни одного. Плюс сам ВЫБОР совета не разобран (слот 17, `sub_480E70`, 775 байт), поэтому даже с экраном подключать было бы нечего |
+| `tips` | 2026-08-10 | `Scripts/interface/Tips.txt` — 22 совета. Показывает их панель `OptionsScreen::TipOfTheDay` (`+100`, `sub_47D6D0`). Сам `OptionsScreen` с 2026-08-14 собран (`shell/options_screen.rs`), но панель `TipOfTheDay` не рисуется: нужен текст и шрифты (задача B3). Плюс сам ВЫБОР совета не разобран (слот 17, `sub_480E70`, 775 байт) |
 | `credits` | 2026-08-10 | `Scripts/credits.txt` — титры одной ячейкой. Ждёт экран `CreditsMenu` |
 | `flags` | 2026-08-10 | `Scripts/interface/Flags.txt` — 95 меток карт эпизодов. Ждёт `FlagDescScreen` / карту эпизода |
 | `hotline` | 2026-08-10 | `Scripts/interface/HotLine.txt` — 41×15 подписей строки статуса. Ждёт строку подсказки `GameScreen`, то есть виджет-движок |
-| `options` | 2026-08-13 | ЯДРО экрана настроек: 25 записей `OptionsWrapper` (`sub_4811A0` `Apply`, `sub_4800C0` `Revert`), обе формулы преобразования ползунков, квантование `sub_4BD980`. Вызывающий в оригинале ровно один — сам `OptionsScreen` (`sub_47CCC0`/`sub_47EFE0`) с четырьмя дочерними диалогами; его собирает **задача B2b того же раунда** (экран, вкладки, ползунки на растре). Отсрочка снимается ею, не позже |
 
 Все пять — блок 6 вехи M8 (локализация), разведка `docs/audit/m8/recon-localization.md`. Данные
 прочитаны и покрыты корпусным гейтом (`crates/kdgame/tests/logic_localization.rs`) на шипнутых
@@ -36,6 +35,14 @@
 
 Снятые:
 
+* `options` — **2026-08-14 (задача B2b)**. Экран настроек собран и подключён:
+  `shell::options_screen::OptionsScreenView` читает `OptionsScreen.txt` + четыре таблицы вкладок,
+  зовёт `logic::options::from_config` при открытии и после `cancel`, `OptionsWrapper::set` на
+  каждое движение галки/ползунка, `apply` на `ok` и `revert` на `cancel`. Вызывающий —
+  `shell::scenes::MenuScene::load_active` (диалог строится, когда активная форма `OptionsMenu`)
+  и `MenuScene::pump_options` на каждое событие мыши. `TipOfTheDay`/`SaveLoad` (режимы 1 и 2)
+  не рисуются: правила видимости закодированы и покрыты тестом, но панелям нужны шрифты (B3)
+  и сохранения (их нет).
 * `treatment` — 2026-08-08: `GameScene::use_medikit` (клавиша `H`) и пересчёт
   `StatPenalties` при каждом изменении здоровья в `GameScene::fire_between` — аудит F3.
 * `explosion`, `grenade`, `blast` — 2026-08-08 (волна 3), аудит F2:

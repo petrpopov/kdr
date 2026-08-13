@@ -54,6 +54,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 
 /// A registered default, carrying the type the original's registrar gave it.
 ///
@@ -396,6 +397,51 @@ fn platform_config_dir() -> PathBuf {
 #[must_use]
 pub fn file_path() -> PathBuf {
     config_dir().join("system.cfg")
+}
+
+// -- The registry singleton ------------------------------------------------------------------
+
+/// ≙ `dword_70D90C`, the ONE settings registry of the original process: `sub_48F550` reads it,
+/// `sub_48FC80`/`sub_48FFC0` write it, `sub_4908A0` seeds it with 56 defaults at boot and
+/// `sub_48F120` dumps it whole to the file.
+static REGISTRY: OnceLock<Mutex<SystemConfig>> = OnceLock::new();
+
+/// The process-wide settings registry, loading `system.cfg` on first touch.
+///
+/// ⛔ **There must be exactly one.** Before this existed, `shell::app::run` loaded the file once and
+/// handed CLONES to the scenes, then wrote its OWN stale clone back out on shutdown -- so a setting
+/// the options screen had just written to the file was overwritten by a value from before the game
+/// started. Anything that mutates settings must go through this; a `SystemConfig` passed by
+/// reference into a subsystem (the options screen, the level) stays a plain value so that subsystem
+/// remains testable without the global.
+#[must_use]
+pub fn registry() -> &'static Mutex<SystemConfig> {
+    REGISTRY.get_or_init(|| Mutex::new(SystemConfig::load()))
+}
+
+/// Seed [`registry`] explicitly, ≙ `sub_4908A0` + the file overlay running before anything reads a
+/// key. Called once from [`crate::shell::app::run`]; also how a test pins the registry to a known
+/// state instead of whatever the developer's profile happens to hold.
+pub fn init_registry(config: SystemConfig) {
+    match REGISTRY.get() {
+        Some(lock) => *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = config,
+        None => {
+            // A losing race here would mean two threads booted the shell at once; the loser's
+            // value is simply dropped, which cannot happen in the single-threaded shell.
+            let _ = REGISTRY.set(Mutex::new(config));
+        }
+    }
+}
+
+/// A snapshot of [`registry`], for the callers that need a plain value (the level loader keeps one
+/// for the whole map). Poisoning is ignored: a settings lock poisoned by an unrelated panic must
+/// not turn every later read into a second panic.
+#[must_use]
+pub fn registry_snapshot() -> SystemConfig {
+    registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
 }
 
 impl SystemConfig {
@@ -1114,6 +1160,46 @@ system.sound.volume \"100\"\r
         assert_eq!(loaded.float("system.video.gamma"), 0.8);
         std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// ⛔ The registry is ONE object per process, and a write through it must be visible to the
+    /// next reader -- that is the whole reason it exists. Uses [`init_registry`] so the assertions
+    /// never depend on the developer's real profile file.
+    ///
+    /// Shares [`ENV_LOCK`] with the path tests: they point `KDR_CONFIG_DIR` at scratch
+    /// directories, and a `registry()` call landing between one of those `set_var`/`remove_var`
+    /// pairs would trigger a first-touch [`SystemConfig::load`] against the wrong directory.
+    #[test]
+    fn the_settings_registry_is_one_object_that_survives_across_readers() {
+        let _env = lock_env();
+        init_registry(SystemConfig::parse("game.type \"7\"\r\n"));
+        assert_eq!(registry_snapshot().int("game.type"), 7);
+
+        // A writer takes the lock, mutates, drops it...
+        registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .set_int("game.marks_on_walls", 0);
+        // ...and the NEXT reader sees the write, rather than a stale clone.
+        assert_eq!(
+            registry_snapshot().get_str("game.marks_on_walls"),
+            Some("0")
+        );
+        assert_eq!(
+            registry_snapshot().int("system.video.bpp"),
+            32,
+            "an untouched key still falls through to sub_4908A0's default"
+        );
+
+        // A second `init_registry` REPLACES the contents rather than being ignored -- the
+        // `OnceLock::set` path is only taken the first time.
+        init_registry(SystemConfig::parse("game.type \"1\"\r\n"));
+        assert_eq!(registry_snapshot().int("game.type"), 1);
+        assert_eq!(
+            registry_snapshot().get_str("game.marks_on_walls"),
+            None,
+            "the previous contents were replaced, not merged"
+        );
     }
 
     /// A real `system.cfg` captured off the original (`Options/faithful/tests/data/

@@ -148,7 +148,12 @@ pub fn run() -> i32 {
 
     let assets = Rc::new(Assets::new(base_dir()));
     start_audio(&assets);
+    // ⭐ `system.cfg` is read ONCE and lands in the process-wide registry (≙ `dword_70D90C`); the
+    // local `config` below is only a convenience snapshot for the boot decisions taken right here.
+    // Everything that MUTATES a setting -- the options screen -- goes through the registry, and so
+    // does the shutdown write, or `ok`'s file would be overwritten by a stale clone on the way out.
     let config = SystemConfig::load();
+    crate::core::config::init_registry(config.clone());
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     let initial = if plan.films.is_empty() {
@@ -198,8 +203,14 @@ pub fn run() -> i32 {
     // `Cmd+Q` terminates the process through AppKit before control ever comes back here (measured
     // live -- `exiting()` fires, `run_scenes` does not return). Every session rewrites the file
     // this way, even one that never touched a settings screen -- see `SystemConfig::save`'s doc.
+    //
+    // ⭐ It saves the REGISTRY, not this function's own snapshot: the options screen writes settings
+    // mid-session, and a snapshot taken at boot would silently undo every one of them here.
     let on_shutdown = move || {
-        if let Err(error) = config.save() {
+        let registry = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Err(error) = registry.save() {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
         }
     };

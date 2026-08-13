@@ -1,10 +1,11 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
 use crate::core::boot::{next_menu, MenuAction, Transition};
-use crate::core::config::SystemConfig;
+use crate::core::config::{registry, registry_snapshot, SystemConfig};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::GameScene;
 use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
+use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, VideoWidget,
@@ -113,10 +114,20 @@ impl Scene for FilmScene {
 /// form is active and switching is `MenuMgr::SetActiveForm(name)` (`sub_47B240`).
 pub struct MenuScene {
     assets: Rc<Assets>,
-    /// The settings this session started with (`shell::app::run` reads `system.cfg` exactly once),
-    /// carried here so the "Play" transition below can hand it on to [`GameScene::load_node`] --
-    /// see [`crate::level::scene::GameScene::system_config`]'s own field doc for why this must not
-    /// be re-read off disk.
+    /// The settings snapshot this scene was CONSTRUCTED with.
+    ///
+    /// ⚠️ **No longer the source of truth.** Since B2b the one authority is
+    /// [`crate::core::config::registry`] (≙ `dword_70D90C`), because the options screen writes
+    /// settings mid-session and a clone taken at boot cannot see those writes -- the "Play"
+    /// transition below therefore takes a FRESH snapshot instead of reading this. The field stays
+    /// because [`crate::level::scene::GameScene`] hands its own snapshot in through
+    /// [`MenuScene::open`] when the player returns to the menu from a level, and that call site is
+    /// not this task's to change.
+    ///
+    /// Write-only since that change, hence the `allow`: keeping the field (and
+    /// [`MenuScene::open`]'s signature) is what lets `level::scene` go on calling this unchanged,
+    /// and deleting it would be a wider edit than this task owns.
+    #[allow(dead_code)]
     system_config: SystemConfig,
     /// `str_res.txt`, loaded once: the original resolves a widget's `tip` KEY into text at LOAD
     /// time (`sub_48C2B0` -> `sub_5230E0`), not when the tip is shown, so the menu does too.
@@ -129,6 +140,12 @@ pub struct MenuScene {
     static_images: Vec<(Canvas, i32, i32)>,
     videos: Vec<VideoWidget>,
     hotspots: Vec<Hotspot<MenuAction>>,
+    /// ⭐ `OptionsScreen` is not a form: `sub_4757D0` builds it as a CHILD dialog of `OptionsMenu`
+    /// (`operator new(0xA8)` -> `sub_47CCC0`, nested with `sub_45CDC0(this, child, 5)`), which is
+    /// why `OptionsMenu.txt` holds nothing but a backdrop and five decorative rows. So it lives
+    /// here, alongside the active form rather than instead of it, and exists only while
+    /// `OptionsMenu` is the active form.
+    options: Option<OptionsScreenView>,
     mouse: (i32, i32),
 }
 
@@ -147,6 +164,7 @@ impl MenuScene {
             static_images: Vec::new(),
             videos: Vec::new(),
             hotspots: Vec::new(),
+            options: None,
             mouse: (0, 0),
         };
         scene.load_active();
@@ -219,6 +237,48 @@ impl MenuScene {
                 _ => {}
             }
         }
+
+        // ⭐ The settings dialog is a child of `OptionsMenu` and of nothing else -- see the field
+        // doc. Mode 0 (`sub_47CCC0`'s own `setMode(0)`): tabs plus `ok`/`cancel`.
+        self.options = if name == "OptionsMenu" {
+            let config = registry().lock().unwrap_or_else(|e| e.into_inner());
+            OptionsScreenView::open(&self.assets, OptionsMode::Options, &config)
+        } else {
+            None
+        };
+    }
+
+    /// Feed one input event to the settings dialog, if it is open.
+    ///
+    /// `None` means "the dialog does not consume this event" (keys — the port-invented
+    /// "any key means back" safety net stays in charge of those, so a dialog that failed to build
+    /// can never trap the player). A [`OptionsOutcome::Close`] becomes `act(Back)`: `OptionsMenu`
+    /// has no exit logic of its own, `sub_479E10` unconditionally routes it back to `MainMenu`.
+    fn pump_options(&mut self, event: UiEvent) -> Option<SceneCmd> {
+        let outcome = match event {
+            UiEvent::MouseMove { x, y } => {
+                self.mouse = (x, y);
+                self.options.as_mut()?.on_mouse_move(x, y)
+            }
+            // The mouse buttons carry no coordinates; the last move is the cursor position, exactly
+            // as the hotspot path below already assumes.
+            UiEvent::MouseDown => {
+                let (x, y) = self.mouse;
+                let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                self.options.as_mut()?.on_mouse_down(x, y, &mut config)
+            }
+            UiEvent::MouseUp => {
+                let (x, y) = self.mouse;
+                let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                self.options.as_mut()?.on_mouse_up(x, y, &mut config)
+            }
+            _ => return None,
+        };
+        Some(match outcome {
+            OptionsOutcome::Close => self.act(MenuAction::Back),
+            OptionsOutcome::Redraw => SceneCmd::Redraw,
+            OptionsOutcome::Idle => SceneCmd::Continue,
+        })
     }
 
     fn act(&mut self, action: MenuAction) -> SceneCmd {
@@ -229,18 +289,23 @@ impl MenuScene {
                 SceneCmd::Redraw
             }
             Transition::Quit => SceneCmd::Quit,
-            Transition::IntoGame => match GameScene::start_level(&self.assets) {
-                Ok(level) => SceneCmd::Switch(GameScene::load_node(
-                    self.assets.clone(),
-                    &level,
-                    &self.system_config,
-                )),
-                Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
-                    self.assets.clone(),
-                    error.to_string(),
-                    self.system_config.clone(),
-                )),
-            },
+            // ⭐ A FRESH snapshot of the registry, not `self.system_config`: the player may have
+            // just changed settings on the options screen, and those writes went to the registry.
+            Transition::IntoGame => {
+                let system_config = registry_snapshot();
+                match GameScene::start_level(&self.assets) {
+                    Ok(level) => SceneCmd::Switch(GameScene::load_node(
+                        self.assets.clone(),
+                        &level,
+                        &system_config,
+                    )),
+                    Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
+                        self.assets.clone(),
+                        error.to_string(),
+                        system_config,
+                    )),
+                }
+            }
             Transition::None => SceneCmd::Continue,
         }
     }
@@ -255,6 +320,13 @@ impl Scene for MenuScene {
     }
 
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
+        // over the backdrop, and the backdrop under it has no live buttons at all.
+        if self.options.is_some() {
+            if let Some(cmd) = self.pump_options(event) {
+                return cmd;
+            }
+        }
         match event {
             UiEvent::MouseMove { x, y } => {
                 self.mouse = (x, y);
@@ -313,6 +385,10 @@ impl Scene for MenuScene {
                 canvas.blit_alpha(image, hotspot.rect.l, hotspot.rect.t);
             }
         }
+        // The child dialog goes on last, over its parent's backdrop.
+        if let Some(options) = &self.options {
+            options.render(&mut canvas);
+        }
         canvas
     }
 }
@@ -344,6 +420,13 @@ fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
             "back" => MenuAction::Back,
             _ => return None,
         }),
+        // ⭐ `OptionsMenu` has NO live buttons at all. Its five `widget` rows are decoration --
+        // and the art they carry is another menu's (`video`/`audio`/`gameplay`/`system`/`back`
+        // under the names `game`/`options`/`cinematics`/`credits`/`exit`), which is how obvious it
+        // is that nobody meant them to be clicked. The way out is `ok`/`cancel` on the child
+        // `OptionsScreen` dialog. Mapping them to `None` demotes each to a static picture, exactly
+        // as `sub_48C1E0` creates them (disabled).
+        "OptionsMenu" => None,
         _ => matches!(name, "exit" | "back").then_some(MenuAction::Back),
     }
 }
@@ -527,6 +610,17 @@ mod tests {
         assert_eq!(action_for("GameMenu", "back"), Some(MenuAction::Back));
     }
 
+    /// ⭐ Nothing on `OptionsMenu` is a button -- while the generic fallback still makes one out of
+    /// `exit`/`back` on every other sub-form. Both sides of the same rule.
+    #[test]
+    fn no_widget_of_the_options_menu_is_a_button_any_more() {
+        for name in ["exit", "back", "game", "options", "cinematics", "credits"] {
+            assert_eq!(action_for("OptionsMenu", name), None, "{name}");
+        }
+        assert_eq!(action_for("VideoMenu", "exit"), Some(MenuAction::Back));
+        assert_eq!(action_for("CreditsMenu", "back"), Some(MenuAction::Back));
+    }
+
     fn key_press() -> UiEvent {
         UiEvent::Key {
             code: winit::keyboard::KeyCode::Escape,
@@ -594,12 +688,46 @@ mod tests {
             0,
             "no way out of the credits by mouse"
         );
-        // The two neighbours do have one each, so a zero above is a property of CreditsMenu and
-        // not of the loader silently failing on every sub-form.
-        let options = MenuScene::open(assets.clone(), "OptionsMenu", SystemConfig::default());
-        assert_eq!(options.hotspots.len(), 1);
+        // The neighbour does have one, so a zero above is a property of CreditsMenu and not of the
+        // loader silently failing on every sub-form.
         let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
         assert_eq!(video.hotspots.len(), 1);
+    }
+
+    /// ⭐ `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
+    /// and a built `OptionsScreen`. Both sides -- `MainMenu` has the buttons and no dialog.
+    #[test]
+    fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        let assets = std::rc::Rc::new(Assets::new(base));
+
+        let options = MenuScene::open(assets.clone(), "OptionsMenu", SystemConfig::default());
+        assert_eq!(
+            options.hotspots.len(),
+            0,
+            "the five `widget` rows are decoration -- `ok`/`cancel` of the child dialog are the way out"
+        );
+        assert!(
+            options.options.is_some(),
+            "the child `OptionsScreen` dialog must be built with the form"
+        );
+        // The five rows are still DRAWN where their art exists -- and it mostly does not: they name
+        // `MainMenu/video|audio|gameplay|system|back.tga`, of which only `video.tga` and `back.tga`
+        // are shipped at all. That the other three are missing is itself the evidence that these
+        // rows are leftovers rather than a working menu.
+        assert_eq!(options.static_images.len(), 2);
+        assert_eq!(options.videos.len(), 5, "the bink decorations still play");
+
+        let main = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        assert!(
+            main.options.is_none(),
+            "no other form owns an OptionsScreen"
+        );
+        assert_eq!(main.hotspots.len(), 5);
     }
 
     #[test]
