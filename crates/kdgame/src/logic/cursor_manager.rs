@@ -158,8 +158,11 @@ impl CursorManager {
             CursorManager::Use => Some(CursorKind::CanUse),
             // `sub_5633C0` writes either `1` or `10` depending on the widget; unread.
             CursorManager::Menu => None,
-            // `sub_562040`'s accepting tail was not disassembled by this task.
-            CursorManager::Hack => None,
+            // `sub_562040` writes `6` = `CT_SPECIAL` (`PLAN.md` F3,
+            // `docs/audit/recon-cursor-managers.md`). ⚠️ There is no separate hack picture in the
+            // shipped data: `Cursors.txt` gives `CT_SPECIAL` and `CT_PICKUP` the SAME image,
+            // `pickupcursor`. The port showing a pickup hand while hacking is therefore faithful.
+            CursorManager::Hack => Some(CursorKind::Special),
             // `sub_563700`, and `sub_563D70` writes the same one.
             CursorManager::Move | CursorManager::Rotate => Some(CursorKind::CanMove),
             // `sub_5643A0`.
@@ -172,9 +175,41 @@ impl CursorManager {
             CursorManager::Shipment => Some(CursorKind::Shipment),
             // `sub_5658F0`.
             CursorManager::Treatment => Some(CursorKind::Pickup),
-            // `CT_SWAP` (kind 12) exists in both tables, and the recon found nothing writing it.
-            CursorManager::Swap => None,
+            // `sub_564D90`. An earlier note here said "nothing writes `CT_SWAP`"; the writer was
+            // found (`PLAN.md` F3b).
+            CursorManager::Swap => Some(CursorKind::Swap),
             CursorManager::Debug => None,
+        }
+    }
+
+    /// What this manager's `test` (slot 2) actually leaves in the frame snapshot for a given target
+    /// — `None` meaning **it wrote nothing at all**, so the snapshot keeps its constructor default
+    /// of [`CursorKind::Normal`] (`0x55F5C3`).
+    ///
+    /// `PLAN.md` F2. That third state is the whole answer to "why does a level open showing the
+    /// SELECT cursor when nobody is selected": with no selection `sub_56ED30` really does hand the
+    /// frame to `SelectCursorMgr`, but its `test` (`sub_5643A0`) bails on
+    /// `no entity || sub_516670(entity) != 4` **without writing a kind**. The port used
+    /// [`Self::accepted_kind`] unconditionally and so painted `selectcursor.tga` over empty ground.
+    ///
+    /// Only the silent refusers are modelled here. The other ten managers write
+    /// [`Self::refused_kind`] when they say no, which this port still does not distinguish — see
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    pub fn written_kind(self, target: CursorTarget) -> Option<CursorKind> {
+        match self {
+            // `sub_5643A0`: a kind is written only over a body of the player's own side.
+            CursorManager::Select => matches!(
+                target,
+                CursorTarget::Entity(EntityTarget {
+                    side: TargetSide::Player,
+                    ..
+                })
+            )
+            .then_some(CursorKind::Select),
+            // `sub_561140` returns false unconditionally; `sub_5633C0`'s writer is unread. Both
+            // already answer `None` above, and both are silent refusers, so this agrees.
+            _ => self.accepted_kind(),
         }
     }
 
