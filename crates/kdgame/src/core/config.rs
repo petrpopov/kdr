@@ -470,6 +470,36 @@ impl SystemConfig {
         std::fs::write(dir.join("system.cfg"), self.serialize())
     }
 
+    /// `sub_48FC80` (`0x48FC80`): the engine's **int registrar/writer**. Every checkbox of the
+    /// options screen and every integer setting goes through it (`push <value>; push <key ptr>;
+    /// call 0x48fc80`), and it is also what `sub_4908A0` uses to register an int default at boot.
+    ///
+    /// The original stores the value typed, inside `dword_70D90C`'s `Options::XVar` node; this port
+    /// keeps the registry as strings (see [`Self::parse`]), so the int is rendered decimal — which
+    /// is exactly what [`Self::serialize`]'s `%s "%d"\n` would emit for it anyway.
+    ///
+    /// ⚠️ The original also raises the global "config is dirty" byte `byte_70D8F8` here. This port
+    /// has no equivalent because [`Self::save`] is unconditional (recon
+    /// `docs/audit/recon-options-screen-apply.md` §7 proves the guard is open in practice: the flag
+    /// is set within the first milliseconds of boot by `sub_4908A0`'s own 56 registrations and is
+    /// never cleared).
+    pub fn set_int(&mut self, key: &str, value: i64) {
+        self.kv.insert(key.to_owned(), value.to_string());
+    }
+
+    /// `sub_48FFC0` (`0x48FFC0`): the engine's **float registrar/writer**, the sibling of
+    /// [`Self::set_int`] (`gamma`, `sensitivity`, `anispeed`, `camera_speed`, `effectsquality`).
+    ///
+    /// ⛔ The stored text is Rust's shortest round-tripping form (`format!("{value}")`), **not**
+    /// `serialize`'s `{:.6}`. Six digits after the point is the FILE format (`%s "%f"\n`,
+    /// `sub_48F120`), not the registry's precision: the original keeps a real `float` in the node
+    /// and hands that exact float back to the next reader. Rendering with six digits here would
+    /// make `set_float` → [`Self::get_float`] lossy, and the options screen's revert path compares
+    /// registry floats bit for bit.
+    pub fn set_float(&mut self, key: &str, value: f32) {
+        self.kv.insert(key.to_owned(), format!("{value}"));
+    }
+
     pub fn get_str(&self, key: &str) -> Option<&str> {
         self.kv.get(key).map(String::as_str)
     }
@@ -892,7 +922,64 @@ system.sound.volume \"100\"\r
         );
     }
 
+    // -- The two registry writers (sub_48FC80 / sub_48FFC0) -------------------------------------
+
+    /// ⛔ `set_float` must be LOSSLESS. The registry is not the file: the original keeps a real
+    /// `float` in its `Options::XVar` node, so whatever `sub_48FFC0` stored is what the next
+    /// `sub_48F3F0` hands back, bit for bit. `0.19999999` is picked deliberately -- it is not
+    /// representable in six decimal digits, so a `{:.6}` store (the FILE's `%f` format) would come
+    /// back as `0.2` and this assert would fail.
+    #[test]
+    fn set_float_round_trips_exactly_through_get_float() {
+        let mut cfg = SystemConfig::default();
+        let awkward = 0.19999999_f32;
+        cfg.set_float("system.input.sensitivity", awkward);
+        assert_eq!(cfg.get_float("system.input.sensitivity"), Some(awkward));
+        assert_eq!(cfg.float("system.input.sensitivity"), awkward);
+        assert_ne!(
+            cfg.get_str("system.input.sensitivity"),
+            Some("0.200000"),
+            "six-digit rendering is the file format, not the registry"
+        );
+
+        // Same for a value that IS exactly representable, and for one with a long tail.
+        cfg.set_float("system.video.gamma", 0.26666668);
+        assert_eq!(cfg.get_float("system.video.gamma"), Some(0.26666668));
+        cfg.set_float("game.anispeed", 5.0);
+        assert_eq!(cfg.get_str("game.anispeed"), Some("5"));
+        assert_eq!(cfg.float("game.anispeed"), 5.0);
+    }
+
+    /// `sub_48FC80`: an int lands in the registry as plain decimal, readable by every accessor, and
+    /// it OVERRIDES the registered default from that point on.
+    #[test]
+    fn set_int_overrides_the_registered_default() {
+        let mut cfg = SystemConfig::default();
+        assert_eq!(cfg.int("game.marks_on_walls"), 1, "registered default");
+        cfg.set_int("game.marks_on_walls", 0);
+        assert_eq!(cfg.get_str("game.marks_on_walls"), Some("0"));
+        assert_eq!(cfg.int("game.marks_on_walls"), 0);
+        assert!(!cfg.flag("game.marks_on_walls"));
+        cfg.set_int("system.video.mipmap", -1);
+        assert_eq!(cfg.get_int("system.video.mipmap"), Some(-1));
+    }
+
     // -- Path resolution -----------------------------------------------------------------------
+
+    /// ⛔ `std::env::set_var`/`remove_var` are PROCESS-global, and `cargo test` runs these in
+    /// parallel threads. Without this lock, one test's `remove_var` lands between another's
+    /// `set_var` and its [`SystemConfig::load`], sending that load at the developer's REAL
+    /// `~/Library/Application Support/KDRemaster/system.cfg` instead of the scratch directory --
+    /// an intermittent failure whose value depends on what the machine happens to have played.
+    /// Observed 2026-08-13; the tests themselves were always racy, adding neighbours to the module
+    /// just made the interleaving likelier.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// [`ENV_LOCK`], ignoring poisoning: an unrelated failing test must not cascade into "every
+    /// path test panics too".
+    fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     fn unique_scratch_dir(label: &str) -> PathBuf {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -909,6 +996,7 @@ system.sound.volume \"100\"\r
     /// [`CONFIG_DIR_OVERRIDE_VAR`] wins over every platform default outright.
     #[test]
     fn config_dir_override_wins_over_the_platform_default() {
+        let _env = lock_env();
         let scratch = unique_scratch_dir("override");
         std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
         assert_eq!(config_dir(), scratch);
@@ -986,6 +1074,7 @@ system.sound.volume \"100\"\r
     /// scratch directory, never the real per-user profile.
     #[test]
     fn save_then_load_round_trips_through_the_resolved_config_dir() {
+        let _env = lock_env();
         let scratch = unique_scratch_dir("save-load");
         std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
 
@@ -1013,6 +1102,7 @@ system.sound.volume \"100\"\r
     /// `Self::default()` exactly like a fresh install with no `system.cfg` yet.
     #[test]
     fn load_with_no_file_present_yields_registry_defaults() {
+        let _env = lock_env();
         let scratch = unique_scratch_dir("no-file-yet");
         std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
         let loaded = SystemConfig::load();

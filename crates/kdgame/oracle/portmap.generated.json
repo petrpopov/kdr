@@ -15,14 +15,15 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 3784,
-  "distinct_addresses": 1702,
-  "distinct_symbols": 1325,
-  "wired_false": 92,
+  "entries": 3867,
+  "distinct_addresses": 1746,
+  "distinct_symbols": 1347,
+  "wired_false": 171,
   "verified_gold": 211,
-  "verified_test": 2003,
-  "verified_none": 1570,
+  "verified_test": 2062,
+  "verified_none": 1594,
   "unwired_logic_modules": [
+   "options",
    "locale",
    "flags",
    "hotline",
@@ -543,6 +544,18 @@
   },
   {
    "rva_fn": "sub_403F60",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_403F60",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_403F60",
    "ours": "logic::shot::TracerMask::level_query_flags",
    "at": "crates/kdgame/src/logic/shot.rs:134",
    "role": "The SEPARATE flag word `sub_5208F0` derives from the raw mask for the level-geometry query:",
@@ -752,6 +765,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_409D30",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409D30",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_409D70",
    "ours": "level::skin_pass::SkinPass::set_anispeed",
    "at": "crates/kdgame/src/level/skin_pass.rs:631",
@@ -764,6 +789,18 @@
   },
   {
    "rva_fn": "sub_409D70",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409D70",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409D70",
    "ours": "model::pose::DEFAULT_ANISPEED",
    "at": "crates/kdgame/src/model/pose.rs:145",
    "role": "`game.anispeed`'s shipped default: the multiplier on animation playback time, on walking speed",
@@ -772,6 +809,126 @@
    "cited_as": "sub_409D70",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_409D78",
+   "ours": "logic::options::clamp01",
+   "at": "crates/kdgame/src/logic/options.rs:415",
+   "role": "`p.clamp(0.0, 1.0)` written the way `0x409D78..0x409D8D` writes it — the only two appliers that",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x409D78",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409D8D",
+   "ours": "logic::options::clamp01",
+   "at": "crates/kdgame/src/logic/options.rs:415",
+   "role": "`p.clamp(0.0, 1.0)` written the way `0x409D78..0x409D8D` writes it — the only two appliers that",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x409D8D",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409DD0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409DD0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409EC0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409EC0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409EF0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409EF0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_409FC0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x409FC0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40A090",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x40A090",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40A0E0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x40A0E0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40A230",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x40A230",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40A2A0",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x40A2A0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_40C280",
@@ -816,6 +973,42 @@
    "cited_as": "sub_40CBF0",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40CD30",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_40CD30",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40CD60",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_40CD60",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_40CF50",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_40CF50",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_40DA40",
@@ -1127,6 +1320,18 @@
    "cited_as": "sub_4133C0",
    "kind": "struct",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_413DD0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_413DD0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_413E40",
@@ -4299,6 +4504,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_451680",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_451680",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_4516E0",
    "ours": "level::shadow_pass",
    "at": "crates/kdgame/src/level/shadow_pass.rs:1",
@@ -6714,6 +6931,138 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_47C850",
+   "ours": "logic::options::Tab",
+   "at": "crates/kdgame/src/logic/options.rs:71",
+   "role": "The four child dialogs of `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47C850",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47C9C0",
+   "ours": "logic::options::Tab",
+   "at": "crates/kdgame/src/logic/options.rs:71",
+   "role": "The four child dialogs of `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47C9C0",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47D520",
+   "ours": "logic::options::Tab",
+   "at": "crates/kdgame/src/logic/options.rs:71",
+   "role": "The four child dialogs of `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47D520",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47D810",
+   "ours": "logic::options::Tab",
+   "at": "crates/kdgame/src/logic/options.rs:71",
+   "role": "The four child dialogs of `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47D810",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FCD0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_47FCD0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FCD0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47FCD0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FDB0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_47FDB0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FDB0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47FDB0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FEA0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47FEA0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FED0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_47FED0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FED0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47FED0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_47FED0",
    "ours": "model::pose::DEFAULT_ANISPEED",
    "at": "crates/kdgame/src/model/pose.rs:145",
@@ -6725,6 +7074,174 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_47FFE0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_47FFE0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_47FFE0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_47FFE0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480047",
+   "ours": "logic::options::SHADOW_STEP",
+   "at": "crates/kdgame/src/logic/options.rs:355",
+   "role": "`0x688a3c` = `0x3E2AAAAB`. Doubles as the shadow slider's step (`0x480047`) and as the inverse",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x480047",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4800C0",
+   "ours": "logic::options::APPLY_ORDER",
+   "at": "crates/kdgame/src/logic/options.rs:370",
+   "role": "The order `OptionsWrapper::Apply` (`sub_4811A0`) and `Revert` (`sub_4800C0`) walk the records",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4800C0",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4800C0",
+   "ours": "logic::options::OptionsWrapper",
+   "at": "crates/kdgame/src/logic/options.rs:521",
+   "role": "The options screen's staging buffer: 25 records, `ok` (`sub_4811A0`) and `cancel`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4800C0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4800C0",
+   "ours": "logic::options::OptionsWrapper::clear_flags",
+   "at": "crates/kdgame/src/logic/options.rs:619",
+   "role": "The tail both `sub_4811A0` and `sub_4800C0` share: `for (i = 25; i; --i) { *(WORD*)(v2 - 1)",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4800C0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4800C0",
+   "ours": "logic::options::OptionsWrapper::revert",
+   "at": "crates/kdgame/src/logic/options.rs:608",
+   "role": "`OptionsWrapper::Revert` (`sub_4800C0`) — the `cancel` button. The mirror of",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4800C0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4804C0",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4804C0",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480520",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_480520",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480660",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_480660",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480740",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_480740",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4807C0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4807C0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480BD0",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_480BD0",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_480C50",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_480C50",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_480E70",
    "ours": "logic::tips",
    "at": "crates/kdgame/src/logic/tips.rs:1",
@@ -6733,6 +7250,66 @@
    "wired": false,
    "cited_as": "sub_480E70",
    "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_481180",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_481180",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4811A0",
+   "ours": "logic::options::APPLY_ORDER",
+   "at": "crates/kdgame/src/logic/options.rs:370",
+   "role": "The order `OptionsWrapper::Apply` (`sub_4811A0`) and `Revert` (`sub_4800C0`) walk the records",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4811A0",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4811A0",
+   "ours": "logic::options::OptionsWrapper",
+   "at": "crates/kdgame/src/logic/options.rs:521",
+   "role": "The options screen's staging buffer: 25 records, `ok` (`sub_4811A0`) and `cancel`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4811A0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4811A0",
+   "ours": "logic::options::OptionsWrapper::apply",
+   "at": "crates/kdgame/src/logic/options.rs:588",
+   "role": "`OptionsWrapper::Apply` (`sub_4811A0`) — the `ok` button.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4811A0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4811A0",
+   "ours": "logic::options::OptionsWrapper::clear_flags",
+   "at": "crates/kdgame/src/logic/options.rs:619",
+   "role": "The tail both `sub_4811A0` and `sub_4800C0` share: `for (i = 25; i; --i) { *(WORD*)(v2 - 1)",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4811A0",
+   "kind": "fn",
    "noisy_symbol": false,
    "unwired_reason": "unwired-module"
   },
@@ -8245,6 +8822,53 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_48F120",
+   "ours": "core::config::SystemConfig::set_float",
+   "at": "crates/kdgame/src/core/config.rs:499",
+   "role": "`sub_48FFC0` (`0x48FFC0`): the engine's **float registrar/writer**, the sibling of",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_48F120",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48F120",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_48F120",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_48F120",
+   "ours": "logic::options::OptionsWrapper::apply",
+   "at": "crates/kdgame/src/logic/options.rs:588",
+   "role": "`OptionsWrapper::Apply` (`sub_4811A0`) — the `ok` button.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48F120",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_48F120",
+   "ours": "logic::options::OptionsWrapper::revert",
+   "at": "crates/kdgame/src/logic/options.rs:608",
+   "role": "`OptionsWrapper::Revert` (`sub_4800C0`) — the `cancel` button. The mirror of",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48F120",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_48F270",
    "ours": "core::config",
    "at": "crates/kdgame/src/core/config.rs:1",
@@ -8278,6 +8902,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_48F3F0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48F3F0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_48F550",
    "ours": "core::config",
    "at": "crates/kdgame/src/core/config.rs:1",
@@ -8291,7 +8927,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:520",
    "role": "`sub_48F550`, the integer read: the file's value if it carries the key, otherwise the value",
    "verified": "test",
    "wired": true,
@@ -8320,6 +8956,18 @@
    "cited_as": "sub_48F550",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48F550",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48F550",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_48F550",
@@ -8433,6 +9081,41 @@
   },
   {
    "rva_fn": "sub_48FC80",
+   "ours": "core::config::SystemConfig::set_int",
+   "at": "crates/kdgame/src/core/config.rs:486",
+   "role": "`sub_48FC80` (`0x48FC80`): the engine's **int registrar/writer**. Every checkbox of the",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_48FC80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48FC80",
+   "ours": "logic::options::SETTINGS",
+   "at": "crates/kdgame/src/logic/options.rs:127",
+   "role": "The 25 records, in record order.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48FC80",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_48FC80",
+   "ours": "logic::options::write",
+   "at": "crates/kdgame/src/logic/options.rs:643",
+   "role": "The registry-writing half of an `OptionsUpdater` slot: convert with [`to_config`], then push the",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48FC80",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:458",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
@@ -8474,6 +9157,41 @@
    "cited_as": "sub_48FFC0",
    "kind": "enum",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48FFC0",
+   "ours": "core::config::SystemConfig::set_float",
+   "at": "crates/kdgame/src/core/config.rs:499",
+   "role": "`sub_48FFC0` (`0x48FFC0`): the engine's **float registrar/writer**, the sibling of",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_48FFC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48FFC0",
+   "ours": "logic::options::SETTINGS",
+   "at": "crates/kdgame/src/logic/options.rs:127",
+   "role": "The 25 records, in record order.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48FFC0",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_48FFC0",
+   "ours": "logic::options::write",
+   "at": "crates/kdgame/src/logic/options.rs:643",
+   "role": "The registry-writing half of an `OptionsUpdater` slot: convert with [`to_config`], then push the",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_48FFC0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_48FFC0",
@@ -8522,8 +9240,19 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:520",
    "role": "`sub_48F550`, the integer read: the file's value if it carries the key, otherwise the value",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4908A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4908A0",
+   "ours": "core::config::SystemConfig::set_int",
+   "at": "crates/kdgame/src/core/config.rs:486",
+   "role": "`sub_48FC80` (`0x48FC80`): the engine's **int registrar/writer**. Every checkbox of the",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4908A0",
@@ -8595,6 +9324,18 @@
    "cited_as": "sub_4908A0",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4908A0",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4908A0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_4908A0",
@@ -9172,6 +9913,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_49B820",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_49B820",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects",
    "at": "crates/kdgame/src/level/effects.rs:1",
@@ -9413,6 +10166,30 @@
    "cited_as": "sub_4ACDA0",
    "kind": "struct",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4ACDA0",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4ACDA0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4AD680",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4AD680",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_4AE740",
@@ -10682,6 +11459,18 @@
   },
   {
    "rva_fn": "sub_4BC060",
+   "ours": "logic::options::Control",
+   "at": "crates/kdgame/src/logic/options.rs:84",
+   "role": "What kind of widget drives a record.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BC060",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BC060",
    "ours": "logic::screens",
    "at": "crates/kdgame/src/logic/screens.rs:1",
    "role": "The in-game screen state machine, the anchor applier, and the two widget setters the drawing",
@@ -10780,6 +11569,30 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BD950",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_4BD950",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD950",
+   "ours": "logic::options::SettingSpec::step",
+   "at": "crates/kdgame/src/logic/options.rs:111",
+   "role": "The quantization step `Slider::setStep` (`sub_4BD950`) hard-codes for this record, or `0.0`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD950",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
    "at": "crates/kdgame/src/core/config.rs:241",
@@ -10789,6 +11602,114 @@
    "cited_as": "sub_4BD980",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BD980",
+   "ours": "logic::options::Control",
+   "at": "crates/kdgame/src/logic/options.rs:84",
+   "role": "What kind of widget drives a record.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD980",
+   "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD980",
+   "ours": "logic::options::OptionsWrapper::set",
+   "at": "crates/kdgame/src/logic/options.rs:562",
+   "role": "The user moved a widget: `OptionsWrapper`'s own setter for record `rec`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD980",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD980",
+   "ours": "logic::options::SettingSpec::step",
+   "at": "crates/kdgame/src/logic/options.rs:111",
+   "role": "The quantization step `Slider::setStep` (`sub_4BD950`) hard-codes for this record, or `0.0`",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD980",
+   "kind": "fn",
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD980",
+   "ours": "logic::options::from_config",
+   "at": "crates/kdgame/src/logic/options.rs:487",
+   "role": "Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD980",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD980",
+   "ours": "logic::options::quantize",
+   "at": "crates/kdgame/src/logic/options.rs:389",
+   "role": "`Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_4BD980",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD995",
+   "ours": "logic::options::quantize",
+   "at": "crates/kdgame/src/logic/options.rs:389",
+   "role": "`Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x4BD995",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD9AF",
+   "ours": "logic::options::quantize",
+   "at": "crates/kdgame/src/logic/options.rs:389",
+   "role": "`Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x4BD9AF",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD9B6",
+   "ours": "logic::options::quantize",
+   "at": "crates/kdgame/src/logic/options.rs:389",
+   "role": "`Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x4BD9B6",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_4BD9E7",
+   "ours": "logic::options::quantize",
+   "at": "crates/kdgame/src/logic/options.rs:389",
+   "role": "`Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x4BD9E7",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_4BF530",
@@ -38987,6 +39908,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_682108",
+   "ours": "logic::options::INV_GAMMA_SPAN",
+   "at": "crates/kdgame/src/logic/options.rs:359",
+   "role": "`0x682108` = `0x3EAAAAAB`, the inverse of gamma's `3.0`.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x682108",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::GameScene::bot_repair_shot",
    "at": "crates/kdgame/src/level/scene.rs:15857",
@@ -39207,6 +40140,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6822EC",
+   "ours": "logic::options::INV_VOLUME_SPAN",
+   "at": "crates/kdgame/src/logic/options.rs:362",
+   "role": "`0x6822ec` = `0x3C23D70A`. ⛔ This is `0.009999999776482582`, not `1/100` — the whole volume bug",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x6822ec",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_682300",
    "ours": "logic::hack::PER_WISDOM_POINT",
    "at": "crates/kdgame/src/logic/hack.rs:57",
@@ -39260,6 +40205,30 @@
    "cited_as": "0x682330",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_68264C",
+   "ours": "logic::options",
+   "at": "crates/kdgame/src/logic/options.rs:1",
+   "role": "`OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x68264C",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_68264C",
+   "ours": "logic::options::to_config",
+   "at": "crates/kdgame/src/logic/options.rs:443",
+   "role": "Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x68264C",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_682790",
@@ -39690,6 +40659,30 @@
    "cited_as": "0x687484",
    "kind": "struct",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_688A3C",
+   "ours": "logic::options::SHADOW_STEP",
+   "at": "crates/kdgame/src/logic/options.rs:355",
+   "role": "`0x688a3c` = `0x3E2AAAAB`. Doubles as the shadow slider's step (`0x480047`) and as the inverse",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x688a3c",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_688A40",
+   "ours": "logic::options::INV_SPEED_SPAN",
+   "at": "crates/kdgame/src/logic/options.rs:357",
+   "role": "`0x688a40` = `0x3E638E39`, the inverse of the `4.5` span of `anispeed`/`camera_speed`.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x688a40",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_689280",
