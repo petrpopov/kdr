@@ -12180,6 +12180,55 @@ impl GameScene {
         }
     }
 
+    /// ⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри
+    /// `sub_402CF0` — ЕДИНСТВЕННОЕ, что мышь делает в виде от бойца.
+    ///
+    /// Три булевы проверки подряд ([ДИЗ] `0x403204`, `0x40320E`, `0x403218`): одна кнопка обязана
+    /// быть зажата, две другие — отпущены. Дальше два независимых `if`, каждый со своим флагом
+    /// команды: горизонтальная дельта идёт флагом `0x12` (18) в `sub_4B8460` (поворот),
+    /// вертикальная — флагом `0x11` (17) в `sub_4B8410` (наклон). Флаги `33`/`34` (орбита) режим
+    /// `2` не читает вовсе, зума у него нет.
+    ///
+    /// Дельта нормализуется РАЗМЕРОМ ОКНА и множится на `game.camera_speed` (`[0x6F1008]`) —
+    /// **ни `dt`, ни `1/30`, ни сглаживания в оригинале нет**.
+    ///
+    /// ⚠️ **Чувствительность поэтому зависит от разрешения**: проход мышью на всю ось даёт ровно
+    /// `1.0` рад = `57.30°` при любом размере окна. Воспроизводится как есть; постоянная
+    /// чувствительность была бы осознанным расхождением, а не починкой.
+    ///
+    /// ⚠️ Курсор НЕ захватывается: [ДАН] `ClipCursor` и `ShowCursor` в образе отсутствуют вовсе.
+    ///
+    /// ⚠️ **Знак вертикали — [ВЫВ], проверять глазами.** Здесь `dy` подан как есть, то есть мышь
+    /// ВНИЗ поднимает взгляд; если в живом запуске это окажется наоборот, менять знак надо ЗДЕСЬ,
+    /// а не в формуле [`Camera::add_person_pitch`].
+    fn drive_person_camera_input(&mut self, cursor_delta: (f32, f32)) {
+        let (left_down, right_down, middle_down) = self.held_mouse_buttons;
+        if !right_down || left_down || middle_down {
+            return;
+        }
+        let (width, height) = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let speed = self.camera.camera_speed();
+        let mut moved = false;
+        if cursor_delta.0 != 0.0 {
+            self.camera.add_person_yaw(speed * cursor_delta.0 / width);
+            moved = true;
+        }
+        if cursor_delta.1 != 0.0 {
+            self.camera
+                .add_person_pitch(speed * cursor_delta.1 / height);
+            moved = true;
+        }
+        if moved {
+            // Та же оговорка, что у свободной камеры: игрок держит камеру сам -- см.
+            // `Self::suspend_camera_take` (решение порта, а не оригинала).
+            self.suspend_camera_take();
+            self.cursor_pick_dirty = true;
+        }
+    }
+
     /// ⭐ M8 (camera block): one frame of `kdgame.exe:sub_402CF0`, the original's ENTIRE camera
     /// input — arrows pan, `PageUp`/`PageDown` tilt, `Shift` swaps both for rotation and zoom, the
     /// cursor scrolls at the screen edge, the middle button drags the scene and the right button
@@ -12195,17 +12244,20 @@ impl GameScene {
     /// would remove the only way to inspect geometry from an arbitrary angle.
     fn drive_camera_input(&mut self, dt_seconds: f32) {
         let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
-        // ⭐ M8 (A): in mode `2` the bone owns the pose. `sub_402CF0` does not fall through to the
-        // free camera there either -- at mode `2` it routes the mouse into `sub_4B8410`/`sub_4B8460`
-        // (tilt and turn AROUND the bone), which this port has not read, so the mode is currently
-        // look-only. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
-        if self.camera.attached_body().is_some() {
-            return;
-        }
         // ⭐ `if (byte_6F1001 != 0 && ...)` at `0x402E5F` — the gate the session's screen openers
         // clear with `sub_522510(0)`. The delta above is consumed either way, exactly as the
         // original consumes the mouse state before the test.
+        //
+        // ⭐ Блок F-c: гейт стоит ДО развилки по режиму камеры (`0x402E5F` < `0x403222`), поэтому
+        // открытый экран забирает и мышь режима `2`, а не только свободную камеру. До этого блока
+        // проверка режима шла первой, и режим `2` уходил из функции раньше гейта.
         if !self.screens.gates().camera_input {
+            return;
+        }
+        // ⭐ Блок F-c ≙ `0x403293`: `mode == 2` — своя развилка, у которой нет ни панорамирования,
+        // ни орбиты, ни зума. Только наклон и поворот вокруг кости.
+        if self.camera.attached_body().is_some() {
+            self.drive_person_camera_input(cursor_delta);
             return;
         }
         if self.free_look_enabled {
@@ -19647,6 +19699,75 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "t={at}: the camera was not aimed at {aimed:?} (body {body:?} + 1 m of z)"
             );
         }
+    }
+
+    /// ⭐ Блок F-c: мышь в виде от бойца ДОХОДИТ до стратегии — до этого блока
+    /// [`GameScene::drive_camera_input`] выходил из функции сразу, и режим `2` был смотровым.
+    ///
+    /// Настоящий уровень, настоящее тело с `view_bone`, настоящий путь ввода. Проверяются три
+    /// вещи разом: гейт кнопок (только правая), точная величина шага (`camera_speed * пиксели /
+    /// сторона экрана`, БЕЗ `dt`) и то, что орбита при этом не тронута.
+    #[test]
+    fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
+            scene.population_placements[body].team == squad::PLAYER_TEAM
+                && !scene.population_placements[body].view_bone.is_empty()
+        }) else {
+            eprintln!("skip: h_house offered no player body with a view_bone");
+            return;
+        };
+        assert!(scene.debug_select(body));
+        scene.debug_toggle_person_camera();
+        assert_eq!(scene.debug_person_camera_body(), Some(body));
+        scene.frame_size = (800, 600);
+        let orbit_before = scene.camera.orbit_distance();
+
+        // Ни одна кнопка не зажата -- дельта СЪЕДЕНА, но углы не тронуты.
+        scene.cursor_delta = (40.0, 30.0);
+        scene.drive_camera_input(0.016);
+        assert_eq!(scene.camera.person_yaw(), 0.0);
+        assert_eq!(scene.camera.person_pitch(), 0.0);
+        assert_eq!(
+            scene.cursor_delta,
+            (0.0, 0.0),
+            "дельта съедена в любом случае"
+        );
+
+        // Правая ВМЕСТЕ с левой -- тоже отказ ([ДИЗ] `0x40320E`/`0x403218`).
+        scene.held_mouse_buttons = (true, true, false);
+        scene.cursor_delta = (40.0, 30.0);
+        scene.drive_camera_input(0.016);
+        assert_eq!(scene.camera.person_yaw(), 0.0);
+
+        // Только правая -- работает, и величина шага ровно `speed * px / сторона`.
+        scene.held_mouse_buttons = (false, true, false);
+        scene.cursor_delta = (40.0, 30.0);
+        scene.drive_camera_input(0.016);
+        let speed = scene.camera.camera_speed();
+        assert!(
+            (scene.camera.person_yaw() - speed * 40.0 / 800.0).abs() < 1e-6,
+            "{}",
+            scene.camera.person_yaw()
+        );
+        assert!(
+            (scene.camera.person_pitch() - speed * 30.0 / 600.0).abs() < 1e-6,
+            "{}",
+            scene.camera.person_pitch()
+        );
+        // ⭐ И это НЕ зависит от `dt`: тот же шаг при вчетверо большем кадре.
+        let yaw_after_one = scene.camera.person_yaw();
+        scene.cursor_delta = (40.0, 0.0);
+        scene.drive_camera_input(0.064);
+        assert!(
+            (scene.camera.person_yaw() - 2.0 * yaw_after_one).abs() < 1e-6,
+            "{}",
+            scene.camera.person_yaw()
+        );
+        // Орбиты у режима `2` нет вовсе -- её никто не трогал.
+        assert_eq!(scene.camera.orbit_distance(), orbit_before);
     }
 
     /// ⭐ Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the

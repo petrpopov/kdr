@@ -952,3 +952,128 @@ fn leaving_the_person_camera_flies_back_over_the_originals_own_second() {
     camera.set_person_pose(glam::Mat4::from_translation(Vec3::new(-9.0, -9.0, -9.0)));
     assert_vec3_close(camera.position(), home.position);
 }
+
+/// ⭐ Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: наклон в режиме `2` зажат в **ровно
+/// ±81.0°**, симметрично, и обе стороны рамки — иммедиаты образа.
+#[test]
+fn the_person_camera_tilt_stops_at_the_originals_eighty_one_degrees() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.attach_to_person(0);
+    assert_eq!(camera.person_pitch(), 0.0, "конструктор стратегии -- ноль");
+
+    // Значение обеих границ, прочитанное из PE, а не выведенное из градусов.
+    assert!((Camera::PERSON_PITCH_LIMIT - 1.413_716_5).abs() < 1e-7);
+    assert!(
+        (Camera::PERSON_PITCH_LIMIT.to_degrees() - 81.0).abs() < 1e-4,
+        "{}",
+        Camera::PERSON_PITCH_LIMIT.to_degrees()
+    );
+
+    camera.add_person_pitch(0.5);
+    assert!((camera.person_pitch() - 0.5).abs() < 1e-6);
+    camera.add_person_pitch(0.5);
+    assert!((camera.person_pitch() - 1.0).abs() < 1e-6, "накапливается");
+
+    camera.add_person_pitch(10.0);
+    assert_eq!(camera.person_pitch(), Camera::PERSON_PITCH_LIMIT);
+    // ⭐ Долга рамка НЕ копит: следующий шаг вниз уходит от предела сразу, а не отрабатывает
+    // накопленные десять радиан.
+    camera.add_person_pitch(-0.25);
+    assert!((camera.person_pitch() - (Camera::PERSON_PITCH_LIMIT - 0.25)).abs() < 1e-6);
+
+    camera.add_person_pitch(-100.0);
+    assert_eq!(camera.person_pitch(), -Camera::PERSON_PITCH_LIMIT);
+    assert_ne!(
+        camera.person_pitch(),
+        Camera::MIN_ORBIT_PITCH_RADIANS,
+        "рамка режима 2 -- НЕ коридор орбиты"
+    );
+}
+
+/// ⭐ Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110`: поворот пределов НЕ имеет, только
+/// `fmod` на `float`-овом `2π`, расширенном до `double` — и `fmod` сохраняет знак делимого.
+#[test]
+fn the_person_camera_turn_is_a_full_circle_folded_by_the_originals_two_pi() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.attach_to_person(0);
+    assert_eq!(camera.person_yaw(), 0.0);
+
+    // ⭐ Константа образа, а НЕ `std::f64::consts::TAU`: она расширена из `float`.
+    assert!(
+        (Camera::PERSON_TWO_PI - 6.283_185_482_025_146_5).abs() < 1e-15,
+        "{}",
+        Camera::PERSON_TWO_PI
+    );
+    assert!(
+        (Camera::PERSON_TWO_PI - std::f64::consts::TAU).abs() > 1e-9,
+        "и она ОТЛИЧАЕТСЯ от точного 2π -- в этом весь смысл отдельной константы"
+    );
+
+    camera.add_person_yaw(1.0);
+    assert!((camera.person_yaw() - 1.0).abs() < 1e-6);
+    // Полный круг сворачивается почти в ноль -- «почти» ровно потому, что делитель не точный 2π.
+    camera.add_person_yaw(Camera::PERSON_TWO_PI as f32 - 1.0);
+    assert!(camera.person_yaw().abs() < 1e-3, "{}", camera.person_yaw());
+
+    // ⚠️ Знак ДЕЛИМОГО сохраняется: диапазон поля (-2π, +2π), а не [0, 2π).
+    camera.add_person_yaw(-1.0);
+    assert!(
+        camera.person_yaw() < 0.0,
+        "отрицательный поворот обязан остаться отрицательным, а не свернуться в 5.28: {}",
+        camera.person_yaw()
+    );
+    camera.add_person_yaw(-100.0);
+    assert!(
+        camera.person_yaw() > -(Camera::PERSON_TWO_PI as f32),
+        "{}",
+        camera.person_yaw()
+    );
+    assert!(camera.person_yaw() < 0.0);
+}
+
+/// ⭐ Блок F-c: накрученные мышью углы ЛОЖАТСЯ на позу, взятую с кости, и вход в режим их
+/// обнуляет (`sub_4B7FE0` создаёт объект стратегии заново).
+#[test]
+fn the_person_camera_angles_ride_on_top_of_the_bone_and_reset_on_entry() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.attach_to_person(0);
+    let level = glam::Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
+
+    camera.set_person_pose(level);
+    assert!(camera.pose().yaw_radians.abs() < 1e-4);
+    assert!(camera.pose().pitch_radians.abs() < 1e-4);
+
+    // Мышь вправо -> камера вправо: yaw растёт (у этого порта он идёт по часовой сверху, то есть
+    // вокруг -Z -- та же ось, что у `q_yaw` оригинала).
+    camera.add_person_yaw(0.75);
+    camera.add_person_pitch(-0.25);
+    camera.set_person_pose(level);
+    assert!(
+        (camera.pose().yaw_radians - 0.75).abs() < 1e-4,
+        "{}",
+        camera.pose().yaw_radians
+    );
+    assert!(
+        (camera.pose().pitch_radians + 0.25).abs() < 1e-4,
+        "{}",
+        camera.pose().pitch_radians
+    );
+    // Позиция глаза -- по-прежнему кость, углы её не двигают.
+    assert_vec3_close(camera.position(), Vec3::new(1.0, 2.0, 3.0));
+
+    // ...и она СКЛАДЫВАЕТСЯ с собственным поворотом кости, а не заменяет его.
+    let quarter = glam::Mat4::from_rotation_z(-core::f32::consts::FRAC_PI_2);
+    camera.set_person_pose(quarter);
+    assert!(
+        (camera.pose().yaw_radians - (core::f32::consts::FRAC_PI_2 + 0.75)).abs() < 1e-4,
+        "{}",
+        camera.pose().yaw_radians
+    );
+
+    // Повторный вход в режим -- ноль, а не наследство прошлого захода.
+    camera.attach_to_person(1);
+    assert_eq!(camera.person_yaw(), 0.0);
+    assert_eq!(camera.person_pitch(), 0.0);
+    camera.set_person_pose(level);
+    assert!(camera.pose().yaw_radians.abs() < 1e-4);
+}

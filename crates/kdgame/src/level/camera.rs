@@ -64,6 +64,13 @@ pub struct Camera {
     /// (`sub_4B8410`/`sub_4B8460`) and its `sub_4B84E0` rebuilds the whole basis from the bone every
     /// frame.
     attached_body: Option<usize>,
+    /// ⭐ Блок F-c: наклон, который игрок накрутил мышью в режиме `2` — поле `+0x10C` объекта
+    /// `PersonBoneCameraStrategy`, единственный писатель `sub_4B8410`
+    /// ([`Self::add_person_pitch`]). Обнуляется при входе в режим ([`Self::attach_to_person`]):
+    /// объект стратегии оригинал создаёт заново, а поле его конструктора — ноль.
+    person_pitch: f32,
+    /// ⭐ Блок F-c: поворот, поле `+0x110`, писатель `sub_4B8460` ([`Self::add_person_yaw`]).
+    person_yaw: f32,
     /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
     /// [`Self::camera_speed`].
     camera_speed: f32,
@@ -197,6 +204,27 @@ impl Camera {
     /// The other end of [`Self::MIN_CAMERA_SPEED`].
     pub const MAX_CAMERA_SPEED: f32 = 20.0;
 
+    /// ⭐ Блок F-c: рамка наклона в режиме `2` — **ровно ±81.0°**, симметричная.
+    ///
+    /// PROVED BY DISASSEMBLER + PE, оба конца прочитаны отдельно и совпали: `sub_4B8410`
+    /// сравнивает с `[0x68A374]` и записывает иммедиат `0xBFB4F4AA`, затем сравнивает с
+    /// `[0x68A370]` и записывает `0x3FB4F4AA`. Четыре байта по обоим адресам дают
+    /// `±1.4137165546417236`, то есть `±80.99999°`.
+    ///
+    /// ⚠️ **Не путать с орбитальной камерой**: её коридор `[35°, 89.9°]`
+    /// ([`Self::MAX_ORBIT_PITCH_RADIANS`]/[`Self::MIN_ORBIT_PITCH_RADIANS`]) — это режим `0`, и он
+    /// НЕ симметричен. У режима `2` своя рамка, и зума у него нет вовсе.
+    pub const PERSON_PITCH_LIMIT: f32 = 1.413_716_5;
+
+    /// ⭐ Блок F-c: делитель поворота в режиме `2` — `2π`, но **в том виде, в каком его знает
+    /// оригинал**: `float`-овое `6.2831853f`, расширенное до `double`.
+    ///
+    /// PROVED BY PE: восемь байт по `0x6849F8` дают `6.2831854820251465`, а не
+    /// `std::f64::consts::TAU` (`6.283185307179586`). `sub_4B8460` расширяет сумму до `double`
+    /// (`cvtps2pd`), берёт `fmod` этой константой и сжимает обратно (`cvtpd2ps`) — поэтому и
+    /// делитель здесь `f64`, и порядок преобразований воспроизведён буквально.
+    pub const PERSON_TWO_PI: f64 = 6.283_185_482_025_146_5;
+
     /// Frames `bounds` at startup. Empty, degenerate, or non-finite bounds produce a finite,
     /// conservative origin-centered camera instead of propagating invalid values to the renderer.
     #[must_use]
@@ -232,6 +260,8 @@ impl Camera {
             initial_orbit_distance: orbit_distance,
             flight: None,
             attached_body: None,
+            person_pitch: 0.0,
+            person_yaw: 0.0,
             camera_speed: Self::CAMERA_SPEED_DEFAULT,
         }
     }
@@ -487,6 +517,49 @@ impl Camera {
     pub fn attach_to_person(&mut self, body: usize) {
         self.flight = None;
         self.attached_body = Some(body);
+        // ⭐ Блок F-c: `sub_4B7FE0` СОЗДАЁТ объект стратегии заново, а его поля `+0x10C`/`+0x110`
+        // конструктор оставляет нулями. Значит наклон и поворот, накрученные в прошлый заход,
+        // новый заход не наследует.
+        self.person_pitch = 0.0;
+        self.person_yaw = 0.0;
+    }
+
+    /// ⭐ Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C` — доложить наклон в режиме `2`.
+    ///
+    /// Оригинал складывает и КЛАДЁТ сумму, а уже потом зажимает её в
+    /// `±`[`Self::PERSON_PITCH_LIMIT`] двумя отдельными сравнениями; наблюдаемо это ровно
+    /// `clamp`, и записан именно `clamp` — промежуточная запись за пределы рамки не видна никому,
+    /// функция возвращается сразу за ней.
+    ///
+    /// ⚠️ Дельта приходит УЖЕ нормализованной (`camera_speed * пиксели / сторона экрана`) — ни
+    /// `dt`, ни множителя `1/30`, ни сглаживания в оригинале нет ([ДИЗ] `0x4032DA`).
+    pub fn add_person_pitch(&mut self, delta: f32) {
+        self.person_pitch =
+            (self.person_pitch + delta).clamp(-Self::PERSON_PITCH_LIMIT, Self::PERSON_PITCH_LIMIT);
+    }
+
+    /// ⭐ Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110` — доложить поворот в режиме `2`.
+    ///
+    /// **Пределов НЕТ, круг полный.** Единственное, что делает функция сверх сложения, — `fmod`
+    /// на [`Self::PERSON_TWO_PI`], причём в ДВОЙНОЙ точности (`cvtps2pd` → `fmod` → `cvtpd2ps`).
+    ///
+    /// ⚠️ `fmod` сохраняет знак ДЕЛИМОГО, поэтому фактический диапазон поля — `(-2π, +2π)`, а не
+    /// `[0, 2π)`. Это воспроизводится (`f64::rem`, у Rust та же семантика), а не «чинится»
+    /// на `rem_euclid`: разница видна любому читателю поля.
+    pub fn add_person_yaw(&mut self, delta: f32) {
+        self.person_yaw = ((f64::from(self.person_yaw + delta)) % Self::PERSON_TWO_PI) as f32;
+    }
+
+    /// Наклон, накрученный мышью в режиме `2` — поле `+0x10C`.
+    #[must_use]
+    pub const fn person_pitch(&self) -> f32 {
+        self.person_pitch
+    }
+
+    /// Поворот, накрученный мышью в режиме `2` — поле `+0x110`.
+    #[must_use]
+    pub const fn person_yaw(&self) -> f32 {
+        self.person_yaw
     }
 
     /// ≙ `sub_4942B0(cam)`: leave mode `2` and fly the free camera back over
@@ -545,13 +618,26 @@ impl Camera {
             return;
         }
         let forward = forward.normalize();
+        // ⭐ Блок F-c: поверх позы кости ложатся наклон и поворот, накрученные мышью
+        // ([`Self::add_person_pitch`]/[`Self::add_person_yaw`]).
+        //
+        // ⚠️ **[ВЫВ], НЕ прочитано дизассемблером.** `sub_4B84E0` собирает ориентацию
+        // кватернионами: `q_yaw` вокруг **−Z**, `q_pitch` вокруг **+X**. В эйлеровых углах этого
+        // порта (`yaw = atan2(x, y)`, то есть поворот вокруг −Z; `pitch = asin(z)`, то есть
+        // подъём) это ровно СЛОЖЕНИЕ с обоими углами, и мышь вправо уводит камеру вправо.
+        //
+        // ⚠️ **Порт зажимает СУММУ, у оригинала такого зажима нет.** Он держит ориентацию
+        // кватернионом, которому `pitch` за 90° ничем не мешает; здесь поза — пара эйлеровых
+        // углов, и `pitch` за `±90°` вывернул бы `yaw` наизнанку. Зажим — цена представления, а не
+        // прочитанное правило; сама рамка стратегии (`±81°`) применена ГДЕ НАДО, в
+        // [`Self::add_person_pitch`].
+        let max_pitch = core::f32::consts::FRAC_PI_2 - Self::PITCH_MARGIN;
         self.pose = CameraPose {
             position,
-            yaw_radians: forward
-                .x
-                .atan2(forward.y)
+            yaw_radians: (forward.x.atan2(forward.y) + self.person_yaw)
                 .rem_euclid(core::f32::consts::TAU),
-            pitch_radians: forward.z.clamp(-1.0, 1.0).asin(),
+            pitch_radians: (forward.z.clamp(-1.0, 1.0).asin() + self.person_pitch)
+                .clamp(-max_pitch, max_pitch),
         };
     }
 

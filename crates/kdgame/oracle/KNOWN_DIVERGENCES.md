@@ -4648,9 +4648,27 @@ original's:
 * **The pose is ONE FRAME old.** `SkinPass::update` runs inside `GpuLevel::render`, and the camera is
   rebuilt before it, so the eye sits on the previous frame's bone. Re-sampling the clip a second
   time to get today's would put the eye on a pose the body is not drawn in.
-* **The mode is look-only.** `sub_402CF0` at mode `2` routes the mouse into `sub_4B8410` (tilt) and
-  `sub_4B8460` (turn) instead of the free camera's `sub_4C6000`/`sub_4C62D0`; neither has been read,
-  so the port takes no camera input at all in this mode rather than inventing one.
+* ~~**The mode is look-only.**~~ ⭐ **Снято 2026-08-13 (блок F-c): мышь в режиме `2` работает.**
+  Обе функции прочитаны дизассемблером целиком: `sub_4B8410` (наклон, поле `+0x10C`) зажимает
+  сумму в **ровно ±81.0°** (иммедиаты `0x3FB4F4AA`/`0xBFB4F4AA` и PE `0x68A370`/`0x68A374`);
+  `sub_4B8460` (поворот, поле `+0x110`) пределов не имеет вовсе, только `fmod` на PE `0x6849F8` =
+  `6.2831854820251465` — это `float`-овое `2π`, расширенное до `double`, а НЕ точное `TAU`. Вход
+  ([ДИЗ] `0x40320E–0x4032F5`) — уже нормализованная дельта `camera_speed * пиксели / сторона
+  экрана`, без `dt`, без `1/30` и без сглаживания, и только пока зажата правая кнопка при
+  отпущенных левой и средней. Осталось три отличия, все названы ниже.
+* ⚠️ **Чувствительность мыши в режиме `2` зависит от размера окна — и это ВОСПРОИЗВЕДЕНО, а не
+  починено.** Оригинал делит на ширину и высоту окна, поэтому проход мышью на всю ось даёт ровно
+  `1.0` рад = `57.30°` при любом разрешении, и на широком экране камера крутится медленнее по
+  горизонтали. Постоянная чувствительность была бы расхождением; здесь его нет.
+* ⚠️ **[ВЫВ], НЕ прочитано дизассемблером: как углы стратегии складываются с позой кости.**
+  `sub_4B84E0` собирает ориентацию кватернионами — `q_yaw` вокруг **−Z**, `q_pitch` вокруг **+X**
+  (это чтение, а не исполнение). В эйлеровых углах порта это обычное сложение, и знак вертикали
+  (мышь вниз поднимает взгляд) проверять глазами; при инверсии менять знак `dy` НА СТОРОНЕ ВВОДА
+  (`GameScene::drive_person_camera_input`), а не формулу `clamp`.
+* **Итоговый наклон зажат в `±(π/2 − 0.001)` — цена представления, а не правило оригинала.** Тот
+  держит ориентацию кватернионом, которому наклон за 90° ничем не мешает; поза этого порта — пара
+  эйлеровых углов, и наклон за `±90°` вывернул бы поворот наизнанку. Сама рамка стратегии (`±81°`)
+  применена там, где она у оригинала, — в `Camera::add_person_pitch`.
 * **Where the free camera returns to is this port's choice.** The original keeps its pre-mode state
   inside the strategy object it destroys (`sub_4942B0`); this port has no such object, so it
   remembers the pose the camera had when the mode was entered and flies back to it over the
