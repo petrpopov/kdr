@@ -317,16 +317,21 @@ impl Scene for MenuScene {
     }
 }
 
-/// A form's button-name -> action mapper, ≙ the original's per-form slot 41 (`sub_4769C0` is
-/// `GameMenu`'s). A `None` here makes the widget a static picture, so every button the original
-/// keeps LIVE must map -- including `multiplayer`/`training`, which highlight and click but lead
-/// nowhere (see [`next_menu`] and `docs/audit/recon-menu-graph.md`).
+/// A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for
+/// `MainMenu` (whose `strcmp` literals fix the spelling of every name below -- the compared string
+/// is `"cinematic"`, singular, so no plural alias belongs here), `sub_4769C0` for `GameMenu`.
+///
+/// A `None` here makes the widget a static picture, so every button the original keeps LIVE must
+/// map -- including `multiplayer`/`training`, which lead nowhere yet still highlight and, in the
+/// original, click. The port highlights them but plays nothing: [`make_hotspot`] passes
+/// `HotspotSounds::default()`, so no menu button has sound at all (a standing M1 debt).
+/// See [`next_menu`] and `docs/audit/recon-menu-graph.md`.
 fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
     match screen {
         "MainMenu" => Some(match name {
             "game" => MenuAction::Game,
             "options" => MenuAction::Options,
-            "cinematic" | "cinematics" => MenuAction::Cinematic,
+            "cinematic" => MenuAction::Cinematic,
             "credits" => MenuAction::Credits,
             "exit" => MenuAction::Exit,
             _ => return None,
@@ -520,6 +525,81 @@ mod tests {
         );
         assert_eq!(action_for("GameMenu", "load"), Some(MenuAction::Load));
         assert_eq!(action_for("GameMenu", "back"), Some(MenuAction::Back));
+    }
+
+    fn key_press() -> UiEvent {
+        UiEvent::Key {
+            code: winit::keyboard::KeyCode::Escape,
+            state: UiElementState::Pressed,
+            repeat: false,
+        }
+    }
+
+    /// The root form must swallow keys: on `MainMenu` there is nowhere to go back to.
+    #[test]
+    fn a_key_on_the_root_form_changes_nothing() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        assert!(matches!(
+            menu.on_event(key_press(), &mut ctx),
+            SceneCmd::Continue
+        ));
+        assert_eq!(menu.active, "MainMenu");
+    }
+
+    /// The other side of the same guard. `CreditsMenu` is the case that matters: its shipped table
+    /// declares NO buttons, so this port-invented key handler is the only way out of the credits.
+    #[test]
+    fn a_key_on_a_sub_form_returns_to_the_main_menu() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        assert!(matches!(
+            menu.on_event(key_press(), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(menu.active, "MainMenu");
+        // ...and once home, the very same key must stop working again.
+        assert!(matches!(
+            menu.on_event(key_press(), &mut ctx),
+            SceneCmd::Continue
+        ));
+        assert_eq!(menu.active, "MainMenu");
+    }
+
+    /// The measurement behind the test above: the credits screen really has no way out by mouse.
+    #[test]
+    fn the_shipped_credits_screen_has_no_buttons_at_all() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            return;
+        }
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let credits = MenuScene::open(assets.clone(), "CreditsMenu", SystemConfig::default());
+        assert_eq!(
+            credits.hotspots.len(),
+            0,
+            "no way out of the credits by mouse"
+        );
+        // The two neighbours do have one each, so a zero above is a property of CreditsMenu and
+        // not of the loader silently failing on every sub-form.
+        let options = MenuScene::open(assets.clone(), "OptionsMenu", SystemConfig::default());
+        assert_eq!(options.hotspots.len(), 1);
+        let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        assert_eq!(video.hotspots.len(), 1);
     }
 
     #[test]

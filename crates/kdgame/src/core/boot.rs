@@ -58,8 +58,10 @@ impl BootPlan {
 ///
 /// In the original these are not actions but small ints: a form's slot 41 maps the pressed
 /// button's NAME to a code `1..5` stored at form `+84`, and the menu-state handler maps that code
-/// to the name of the next form.  `MainMenu`'s mapper feeds `sub_47A5E0` (jump table `0x47A64C`),
-/// `GameMenu`'s slot 41 `sub_4769C0` feeds `sub_47A1F0`.  See `docs/audit/recon-menu-graph.md`.
+/// to the name of the next form.  `MainMenu`'s slot 41 `sub_476B40` is disassembled, down to the
+/// `strcmp` literal each code compares against, and feeds `sub_47A5E0`; `GameMenu`'s slot 41
+/// `sub_4769C0` feeding `sub_47A1F0` is recon's INFERENCE from the same shape, not disassembled.
+/// See `docs/audit/recon-menu-graph.md` §1.1, §2.2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuAction {
     /// `MainMenu`'s `game` button (code 1) — opens the `GameMenu` form, it does NOT start a level.
@@ -81,9 +83,12 @@ pub enum MenuAction {
 
 /// What the menu scene does with an action given the currently-active screen.
 ///
-/// There is no form STACK in the original: forms are child widgets of `MenuMgr` and exactly one of
-/// them is active, selected by name through `MenuMgr::SetActiveForm` (`sub_47B240`).  `Goto` is
-/// that call; nothing is ever pushed or popped, which is why "back" is itself just a `Goto`.
+/// Forms are child widgets of `MenuMgr`, and switching between them is `MenuMgr::SetActiveForm`
+/// (`sub_47B240`), always by name.  What IS disassembled is `mov ecx, [ecx+4]` before each of the
+/// five calls in `sub_47A5E0` -- i.e. the receiver and the call sites; that `sub_47B240`'s body
+/// merely selects one active child, and therefore that no form STACK exists at all, is recon's
+/// INFERENCE (`docs/audit/recon-menu-graph.md` §1.6).  `Goto` models that call, which is why
+/// "back" here is not a pop but just another `Goto`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transition {
     /// Make the form with this name active (`MenuMgr::SetActiveForm`).  The name doubles as the
@@ -97,13 +102,15 @@ pub enum Transition {
 /// The original's menu graph, keyed by the PAIR (active form, pressed button).
 ///
 /// * `MainMenu` — `sub_47A5E0`, jump table `0x47A64C`: game/options/cinematic/credits become
-///   `GameMenu`/`OptionsMenu`/`VideoMenu`/`CreditsMenu`, `exit` calls `sub_4799F0` (quit, not a
-///   form).
+///   `GameMenu`/`OptionsMenu`/`VideoMenu`/`CreditsMenu`.  `exit` calls `sub_4799F0`, which recon
+///   read only by call site -- its body was never looked at, so "quit, not a form" is how it is
+///   USED, not what it was proven to do.
 /// * `GameMenu` — `sub_47A1F0`, which decodes ONLY codes 1, 2 and 5.
-/// * `VideoMenu`/`CreditsMenu`/`OptionsMenu` — `sub_479E10` (the "which form finished" router)
-///   gives them no exit logic of their own: whatever ends them returns to `MainMenu`.
+/// * `VideoMenu`/`CreditsMenu`/`OptionsMenu` — `sub_479E10`, the "which form finished" router.
+///   That its `strcmp` table gives these three no exit logic of their own, so that whatever ends
+///   them returns to `MainMenu`, is recon's INFERENCE rather than a disassembled branch.
 ///
-/// Recon: `docs/audit/recon-menu-graph.md`.
+/// Recon: `docs/audit/recon-menu-graph.md` (§1.5, §2.1, §2.2, and §3 for what stayed open).
 pub fn next_menu(current: &str, action: MenuAction) -> Transition {
     match (current, action) {
         ("MainMenu", MenuAction::Game) => Transition::Goto("GameMenu"),
@@ -113,13 +120,16 @@ pub fn next_menu(current: &str, action: MenuAction) -> Transition {
         ("MainMenu", MenuAction::Exit) => Transition::Quit,
 
         ("GameMenu", MenuAction::NewGame) => Transition::IntoGame,
-        // `LoadingMenu` (code 2) is a wrapper form whose content is `OptionsScreen` in mode 2, the
-        // save list; no `LoadingMenu.txt` ships and the port has no saves at all, so the button is
-        // inert here rather than opening an empty screen.  See `docs/audit/recon-ingame-menu.md`.
+        // Code 2 goes to the `LoadingMenu` form, which ships no `LoadingMenu.txt`: it is built in
+        // code and, per recon's INFERENCE, reuses `OptionsScreen`'s constructor `sub_47CCC0`
+        // (`sub_475660`).  Which mode and which tab it then shows the save list with is UNRESOLVED
+        // -- the `sub_47A4F0` branch was never examined (`recon-menu-graph.md` §1.3, §3).  None of
+        // that matters yet: the port has no saves at all, so the button is inert rather than
+        // opening an empty screen.  See also `docs/audit/recon-ingame-menu.md` §3.3.
         ("GameMenu", MenuAction::Load) => Transition::None,
         // Codes 3 and 4 fall through `sub_47A1F0`'s `sub eax,3 / jne` into an empty return: the
-        // ORIGINAL does nothing for these two either.  The buttons stay live (highlight + click
-        // sound), they just lead nowhere -- so this `None` is faithful, not a port shortcut.
+        // ORIGINAL does nothing for these two either, so this `None` is faithful and not a port
+        // shortcut.  Both must stay real buttons -- see `shell::scenes::action_for`.
         ("GameMenu", MenuAction::Multiplayer | MenuAction::Training) => Transition::None,
         ("GameMenu", MenuAction::Back) => Transition::Goto("MainMenu"),
 
