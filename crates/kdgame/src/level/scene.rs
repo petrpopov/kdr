@@ -35,6 +35,7 @@ use crate::logic::camera_input::{self, CameraCommand, RotationKind};
 use crate::logic::carried;
 use crate::logic::cursor_manager;
 use crate::logic::cursor_manager::{CursorManager, CursorTarget, EntityTarget, TargetSide};
+use crate::logic::cursors::CursorKind;
 use crate::logic::damage;
 use crate::logic::doors;
 use crate::logic::explosion;
@@ -755,6 +756,26 @@ pub struct GameScene {
     /// `Rotate` and `Swap` at all -- every one of them is modifier-driven, and a port that
     /// classified the target first could never produce them.
     held_keys: cursor_manager::HeldKeys,
+    /// ⭐ Блок B: `Scripts/Interface/Cursors.txt`, каким его держит `MenuMgr::ic_MouseCursor`
+    /// (`0x478430`) — двенадцать строк, порядок строки = индекс картинки.
+    ///
+    /// Читается один раз в [`load_interface`], рядом с остальными листами интерфейса. Пустая
+    /// таблица (файла нет) — не ошибка: [`Self::cursor_mode`] тогда оставляет системный курсор
+    /// видимым, вместо того чтобы отнять у игрока и системный, и свой.
+    cursor_table: crate::logic::cursors::CursorTable,
+    /// ⭐ Блок B: менеджер курсора ЭТОГО кадра — то, что `sub_570DA0` (`GameForm::updateCursor`)
+    /// пересчитывает каждый кадр перед тем, как снимок устройства нарисует картинку.
+    ///
+    /// ⚠️ **Переехало сюда из клика.** До 2026-08-13 `sub_56ED30`'s chain был посчитан только
+    /// внутри [`Self::handle_tactical_click`], то есть один раз на нажатие; рисовать курсор так
+    /// нельзя — картинка отставала бы на клик. Разведка
+    /// (`docs/audit/m8/recon-cursor-managers.md` §6) говорит прямо: цепочка живёт в кадровом
+    /// `sub_570DA0`, а `mgr->onClick` (слот 1) вызывается ПОСЛЕ неё и только при ЛКМ. Значит
+    /// кадровый пересчёт — это не оптимизация порта, а собственный порядок оригинала.
+    ///
+    /// Стартовое значение — [`CursorManager::Null`], чей `onClick` — `nullsub_1`: клик, успевший
+    /// прийти до первого кадра, не сделает ничего, а не сделает что-то не то.
+    cursor_manager: CursorManager,
     /// M8/B3-2: предмет «на курсоре» -- `DragDropManager`'s собственное состояние, а не
     /// per-body поле: разведка (`docs/audit/m8/recon-drag-begin.md`) не знает отпускания кнопки
     /// вовсе, только клик-взял/клик-положил, и оба хода идут через ОДИН общий курсор игрока, а не
@@ -1683,6 +1704,24 @@ pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
     (left, right)
 }
 
+/// ⭐ Блок B ≙ `sub_47AB80`'s blit: положить картинку курсора последним квадом кадра.
+///
+/// Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала
+/// (`min(screen - mouse, size)`), и он же подаётся как `clip` — [`crate::level::ui::UiBuilder::
+/// picture`] кладёт картинку НАТУРАЛЬНЫМ размером, так что обрезка возможна только через `clip`.
+///
+/// ⛔ Четыре строки подсказок (`this+772..787`, `text_xy_1..4`) НЕ рисуются: их текст берётся из
+/// `Params` менеджера, а `Params` в порт не перенесены вовсе. Пустые рамки были бы шумом.
+fn draw_cursor(
+    builder: &mut crate::level::ui::UiBuilder<'_>,
+    quad: Option<&(String, crate::level::ui::Rect)>,
+) {
+    let Some((logical, rect)) = quad else {
+        return;
+    };
+    builder.picture(logical, rect[0], rect[1], *rect);
+}
+
 /// M8/B3-1: `InventoryScreen`'s two layers over its own backdrop, drawn once every frame the
 /// screen is up — the hovered group's `selected_image` (its OWN `si_x, si_y`, not the group's
 /// rect: [`crate::logic::slots::SlotDef`] carries the two as separate columns because the
@@ -2471,7 +2510,7 @@ impl GameScene {
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         // M8.3/M8.4: read before `assets` is moved into the scene below.
         let strings = load_string_table(&assets);
-        let (hud, in_game_screens, mut ui_resources, fonts, forms) =
+        let (hud, in_game_screens, mut ui_resources, fonts, forms, cursor_table) =
             load_interface(&assets, &strings);
         load_portraits(&assets, &population_placements, &mut ui_resources);
         let mut scene = Self {
@@ -2585,6 +2624,9 @@ impl GameScene {
             // M8 block 5: nothing is held before the first key event, which is also what
             // `byte_70DC88` holds after DirectInput's own zeroing.
             held_keys: cursor_manager::HeldKeys::default(),
+            cursor_table,
+            // See the field's own doc: `NullCursorMgr`'s click is `nullsub_1`.
+            cursor_manager: CursorManager::Null,
         };
         // M7.1: the driver's own sentinel frame -- `current == 7` starts slot 0's turn and ticks
         // nobody (`crate::logic::turn_ring`'s module doc). In the original this is simply the first
@@ -4261,6 +4303,18 @@ impl GameScene {
         }
         let (width_px, height_px) = (width as i32, height as i32);
         let clip = [0, 0, width_px, height_px];
+        // ⭐ Блок B ≙ `sub_570DA0`: менеджер курсора этого КАДРА. Считается здесь, а не на клике
+        // ([`Self::cursor_manager`]'s own doc), потому что от него зависит картинка, которую
+        // рисуют ниже, а клик -- потребитель уже посчитанного.
+        self.refresh_cursor_manager(width_px, height_px);
+        let cursor_quad = self.cursor_quad(width_px, height_px);
+        // Курсорные картинки не названы ни одним виджетом `Scripts/interface/*.txt`, поэтому
+        // предзагрузка по `ui::screen_assets` их не видит -- догружаем ровно так же лениво, как
+        // иконку ствола в руке (`Self::load_hud_icons`).
+        if let Some((logical, _)) = &cursor_quad {
+            let logical = logical.clone();
+            self.ensure_picture(&logical);
+        }
         // ⭐ The live data, every frame: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0`
         // + `sub_4669B0`, gathered by `Self::hud_state` and applied by `Hud::sync`. Before this the
         // HUD was pictures only -- every button on its authored state 0, every number blank.
@@ -4339,6 +4393,9 @@ impl GameScene {
         // the original draws exactly one of them.
         if self.forms.curtain_up(self.screens) {
             self.forms.draw(self.screens, &mut builder, clip);
+            // Курсор рисуется ПОСЛЕДНИМ и здесь тоже: занавес скрытого движения забирает кадр у
+            // мира и у HUD, но не у мыши -- `sub_47AB80` живёт в `MenuMgr`, а не в экране.
+            draw_cursor(&mut builder, cursor_quad.as_ref());
             return builder.finish();
         }
         // ≙ `sub_4816D0`: the HUD is what shows while no in-game screen is up, and an open screen
@@ -4415,6 +4472,9 @@ impl GameScene {
                 }
             }
         }
+        // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
+        // а `MenuMgr::ic_MouseCursor` поверх всего уже нарисованного (`sub_47AB80`).
+        draw_cursor(&mut builder, cursor_quad.as_ref());
         builder.finish()
     }
 
@@ -4633,6 +4693,107 @@ impl GameScene {
                 }
             }
         }
+    }
+
+    /// ⭐ Блок B ≙ `0x56ED43`, `device->widget(0)` — есть ли ПОД КУРСОРОМ виджет интерфейса.
+    ///
+    /// Порядок ровно тот же, что у [`Self::screen_click`] (открытый экран забирает весь кадр,
+    /// иначе спрашиваем HUD), но БЕЗ действия: `screen_click` нажимает виджет, а этот предикат
+    /// только смотрит. Разъехаться они не могут — обе половины спрашивают один и тот же
+    /// `Hud::hit_test`.
+    ///
+    /// Нужен потому, что первый аргумент [`cursor_manager::select_manager`] в оригинале —
+    /// НАВЕДЕНИЕ, а не «клик проглочен»: `sub_56ED30` спрашивает виджет каждый кадр, задолго до
+    /// любой кнопки мыши. До 2026-08-13 порт подавал туда ответ `screen_click`, потому что
+    /// цепочка считалась только на клике.
+    fn cursor_over_ui(&mut self, width: i32, height: i32) -> bool {
+        if self.screens.current_name().is_some() {
+            return true;
+        }
+        let Some((x, y)) = self.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
+            return false;
+        };
+        // Якоря должны быть применены до попадания точки в регион -- та же оговорка, что у
+        // `Self::handle_hud_click`: кадра могло ещё не быть ни одного.
+        if let Some(hud) = self.hud.as_mut() {
+            hud.layout(width.max(1), height.max(1));
+        }
+        self.hud
+            .as_ref()
+            .and_then(|hud| hud.hit_test(x, y))
+            .is_some()
+    }
+
+    /// ⭐ Блок B ≙ `GameForm::updateCursor` (`0x570DA0`) — цепочка `sub_56ED30` КАЖДЫЙ КАДР.
+    ///
+    /// Разведка (`docs/audit/m8/recon-cursor-managers.md` §6) выписывает тракт целиком:
+    ///
+    /// ```text
+    /// sub_570DA0
+    ///   ├─ sub_55D980        трассировка мыши -> CursorDeviceImp
+    ///   ├─ sub_56ED30        selector -> idx
+    ///   ├─ mgr->test(dev)    slot 2
+    ///   ├─ ~CursorDeviceImp  sub_55F580 -> отрисовка картинки
+    ///   └─ mgr->onClick()    slot 1, ТОЛЬКО при ЛКМ
+    /// ```
+    ///
+    /// То есть выбор менеджера — кадровый, а клик — его потребитель, а не наоборот. Порт до
+    /// 2026-08-13 делал обратное (весь `sub_570DA0` жил внутри обработчика нажатия), и потому
+    /// картинку курсора рисовать было нечем. [`Self::cursor_manager`]'s own doc.
+    ///
+    /// ⚠️ `mgr->test` (слот 2) НЕ портирован ни для одного из тринадцати менеджеров: порт
+    /// воспроизводит СЕЛЕКТОР `sub_56ED30`, а не тела менеджеров. См. [`Self::cursor_kind`].
+    fn refresh_cursor_manager(&mut self, width: i32, height: i32) -> CursorManager {
+        self.refresh_cursor_pick_if_dirty();
+        let over_ui = self.cursor_over_ui(width, height);
+        let manager = cursor_manager::select_manager(
+            over_ui,
+            self.cursor_selection(),
+            cursor_manager::adviser(self.held_keys, self.sticky_modes()),
+            self.cursor_target(),
+        );
+        self.cursor_manager = manager;
+        manager
+    }
+
+    /// ⭐ Блок B ≙ `~CursorDeviceImp` (`0x55F580`) читает `device+0x54`: какой ВИД курсора
+    /// показывать этот кадр.
+    ///
+    /// ⛔ **Отказная картинка не рисуется никогда**, и это честно названное расхождение, а не
+    /// недосмотр. Различает «принял» и «отказал» ровно `mgr->test` (слот 2), а порт ни одного
+    /// `test` не портировал: [`cursor_manager::select_manager`] — это `sub_56ED30`, то есть
+    /// ВЫБОР менеджера. Поэтому здесь всегда [`CursorManager::accepted_kind`], а
+    /// [`CursorManager::refused_kind`] (39 мест пишут `CT_CANNOTMOVE`) остаётся неподключённым.
+    /// Записано в `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// `None` у `accepted_kind` — это «разведка не прочитала писателя»; тогда остаётся
+    /// [`CursorKind::Normal`], собственное значение конструктора снимка (`0x55F5C3`).
+    ///
+    /// **Вывод, не дизассемблер:** пока идёт активность ([`Self::player_input_locked`]),
+    /// `sub_570DA0` не выполняется вовсе, а `GameForm::runManager` (`sub_56AE20`) начинал её с
+    /// `sub_47B760(0, nullptr, …)` — сброса в `CT_NORMAL` без подсказок. Что рисует на её
+    /// протяжении `ActivityInputManager`'s слот 1 (`sub_569E80`, «picks a CURSOR SHAPE and nothing
+    /// else»), НЕ прочитано, поэтому порт держит стрелку.
+    #[must_use]
+    fn cursor_kind(&self) -> CursorKind {
+        if self.player_input_locked() {
+            return CursorKind::Normal;
+        }
+        self.cursor_manager
+            .accepted_kind()
+            .unwrap_or(CursorKind::Normal)
+    }
+
+    /// ⭐ Блок B ≙ `sub_47AB80`: путь картинки курсора и прямоугольник, куда её положить, —
+    /// [`crate::level::cursor_draw::cursor_blit`] поверх [`Self::cursor_table`].
+    ///
+    /// `None`, когда рисовать нечего: мышь ещё ни разу не пришла, `Cursors.txt` не прочитан, или
+    /// картинка целиком за краем экрана.
+    #[must_use]
+    fn cursor_quad(&self, width: i32, height: i32) -> Option<(String, crate::level::ui::Rect)> {
+        let (x, y) = self.cursor_screen?;
+        let picture = self.cursor_table.for_kind(self.cursor_kind())?;
+        crate::level::cursor_draw::cursor_blit(picture, (x as i32, y as i32), (width, height))
     }
 
     /// ⭐ M8 block 4: a left click that landed on the interface, dispatched the original's way —
@@ -5568,26 +5729,27 @@ impl GameScene {
     /// ⭐ M8 block 4 CLOSED THE LITERAL. `over_ui` used to be a hardcoded `false` with a note
     /// saying "the moment a HUD exists, whatever tells `on_event` a click landed on it must feed
     /// this argument instead of the literal". The HUD exists, and
-    /// [`Self::handle_hud_click`]'s answer is what arrives here — a click the interface swallowed
+    /// [`Self::cursor_over_ui`]'s answer is what feeds the chain — a click over the interface
     /// resolves [`CursorManager::Menu`], which does nothing, instead of walking the body to a hex
     /// hidden behind the panel.
-    fn handle_tactical_click(&mut self, over_ui: bool) {
+    ///
+    /// ⭐ **Блок B: этот метод больше НЕ выбирает менеджер.** `mgr->onClick` (слот 1) в оригинале
+    /// вызывается из `sub_570DA0` уже над выбранным менеджером — выбор кадровый и живёт в
+    /// [`Self::refresh_cursor_manager`]. Здесь остался ровно диспетчер по
+    /// [`Self::cursor_manager`], иначе картинка курсора и действие клика считались бы по двум
+    /// разным копиям цепочки и разошлись бы.
+    fn handle_tactical_click(&mut self) {
         if self.player_input_locked() {
             return;
         }
-        self.refresh_cursor_pick_if_dirty();
-        let target = self.cursor_target();
-        // M8 block 5: the modifiers are resolved FIRST and handed to the chain, because that is
-        // the order `sub_573360` uses -- every adviser predicate is tested before the target is
-        // classified at all. An earlier revision of this port classified first, and that is
-        // precisely why it could reach only six of the thirteen managers.
-        let manager = cursor_manager::select_manager(
-            over_ui,
-            self.cursor_selection(),
-            cursor_manager::adviser(self.held_keys, self.sticky_modes()),
-            target,
-        );
-        match manager {
+        // Сеть безопасности того же вида, что `Self::refresh_cursor_pick_if_dirty` уже была для
+        // пика: мышь могла сдвинуться после последнего кадра, и тогда менеджер кадра посчитан для
+        // прежней точки. Пересчёт идёт ТЕМ ЖЕ методом, а не второй копией цепочки.
+        if self.cursor_pick_dirty {
+            let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+            self.refresh_cursor_manager(width, height);
+        }
+        match self.cursor_manager {
             CursorManager::Menu | CursorManager::Null => {}
             CursorManager::Hack => {
                 self.hack_at_cursor();
@@ -11257,6 +11419,7 @@ fn load_interface(
     crate::level::ui::UiResources,
     crate::model::font_mgr::FontMgr,
     crate::logic::hidden_movement_screen::FormMgr,
+    crate::logic::cursors::CursorTable,
 ) {
     use crate::level::ui;
     use crate::logic::interface::Screen;
@@ -11353,6 +11516,23 @@ fn load_interface(
             .map(crate::logic::hidden_movement_screen::HiddenMovementScreen::new),
     );
 
+    // ⭐ Блок B ≙ `MenuMgr::ic_MouseCursor::ctor` (`0x478430`): двенадцать строк курсора читаются
+    // ровно там же, где остальные листы интерфейса. До 2026-08-13 этот файл не читал никто, и в
+    // игре был виден системный курсор.
+    let cursor_table = match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
+        Ok(bytes) => match crate::logic::cursors::CursorTable::parse(&bytes) {
+            Ok(table) => table,
+            Err(error) => {
+                eprintln!("kdr interface: Cursors.txt unreadable: {error}");
+                crate::logic::cursors::CursorTable::default()
+            }
+        },
+        Err(error) => {
+            eprintln!("kdr interface: no Cursors.txt: {error}");
+            crate::logic::cursors::CursorTable::default()
+        }
+    };
+
     let mut census = ui::ScreenAssets::default();
     if let Some(hud) = hud.as_ref() {
         census = hud.assets();
@@ -11378,18 +11558,19 @@ fn load_interface(
         }
     }
     eprintln!(
-        "kdr interface: hud={} screens={} curtain={} pictures={}/{} fonts={}",
+        "kdr interface: hud={} screens={} curtain={} pictures={}/{} fonts={} cursors={}",
         hud.is_some(),
         in_game_screens.len(),
         forms.screen().is_some(),
         resources.picture_count(),
         census.pictures.len(),
         resources.font_count(),
+        cursor_table.pictures().len(),
     );
     if missing > 0 {
         eprintln!("kdr interface: {missing} interface picture(s) did not load");
     }
-    (hud, in_game_screens, resources, fonts, forms)
+    (hud, in_game_screens, resources, fonts, forms, cursor_table)
 }
 
 /// Portraits the person monitors will need on this level.
@@ -14632,8 +14813,11 @@ impl GpuScene for GameScene {
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
-                let over_ui = self.screen_click(x, y, width, height);
-                self.handle_tactical_click(over_ui);
+                // Блок B: ответ `screen_click` больше не подаётся в цепочку -- «мышь над
+                // интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget`
+                // в `sub_56ED30`. Вызов остаётся ради его ДЕЙСТВИЯ: нажатия виджета.
+                let _swallowed = self.screen_click(x, y, width, height);
+                self.handle_tactical_click();
                 SceneCmd::Redraw
             }
             UiEvent::MouseButton {
@@ -14887,11 +15071,22 @@ impl GpuScene for GameScene {
         }
     }
 
+    /// ⭐ Блок B: системный курсор прячется, когда игра рисует свой.
+    ///
+    /// [`CursorMode::Hidden`] — новый третий вариант `skin_ui` (его собственный докомментарий):
+    /// «невидим, но НЕ захвачен». `Captured` не годился — он забирает мышь у оконной системы, а
+    /// тактическому курсору нужны абсолютные координаты.
+    ///
+    /// Условие — `!self.cursor_table.is_empty()`, то есть «нам есть что нарисовать вместо
+    /// системной стрелки». Без него уровень, на котором `Scripts/Interface/Cursors.txt` не
+    /// прочитался, остался бы вообще без курсора.
     fn cursor_mode(&self) -> CursorMode {
         if self.captured {
             CursorMode::Captured
-        } else {
+        } else if self.cursor_table.is_empty() {
             CursorMode::Released
+        } else {
+            CursorMode::Hidden
         }
     }
 }
@@ -15636,6 +15831,68 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         real_level("h_house")
     }
 
+    /// ⭐ Блок B, самое сильное доказательство, доступное без живого запуска: собрать настоящий
+    /// [`UiFrame`] уровня и убедиться, что ПОСЛЕДНИЙ квад кадра — картинка курсора, лежащая левым
+    /// верхним углом ровно в позиции мыши.
+    ///
+    /// Снимком `examples/hud` это не проверяется: тот пример мышь не двигает, и курсора в кадре
+    /// нет вовсе.
+    #[test]
+    fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert!(
+            !scene.cursor_table.is_empty(),
+            "Scripts/Interface/Cursors.txt must be read at level load"
+        );
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((123.0, 234.0));
+        let frame = scene.interface_overlay(800, 600);
+        let quad = frame.quads.last().expect("the frame is not empty");
+        let key = frame.textures[quad.texture].key.as_str();
+        assert!(
+            key.starts_with(crate::logic::cursors::PICTURE_PREFIX),
+            "the LAST quad must be the cursor, got {key}"
+        );
+        // ⛔ Горячая точка не вычитается (`cursor_draw`'s own doc): угол картинки = позиция мыши.
+        assert_eq!((quad.dst[0], quad.dst[1]), (123, 234));
+        assert!(quad.dst[2] > quad.dst[0] && quad.dst[3] > quad.dst[1]);
+        // И картинка ДЕЙСТВИТЕЛЬНО загрузилась -- заглушка промаха была бы 1x1.
+        let image = &frame.textures[quad.texture].image;
+        assert!(
+            image.width > 1 && image.height > 1,
+            "{key} did not load: {}x{}",
+            image.width,
+            image.height
+        );
+    }
+
+    /// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
+    /// у HUD, но не у мыши.
+    #[test]
+    fn the_cursor_survives_the_hidden_movement_curtain() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((10.0, 20.0));
+        scene.forms.enter_hm(
+            crate::logic::hidden_movement_screen::SIDE_ENEMY,
+            &mut scene.screens,
+            &mut scene.rng,
+        );
+        assert!(
+            scene.forms.curtain_up(scene.screens),
+            "the curtain has to be actually up for this test to test anything"
+        );
+        let frame = scene.interface_overlay(800, 600);
+        let quad = frame.quads.last().expect("the frame is not empty");
+        assert!(frame.textures[quad.texture]
+            .key
+            .starts_with(crate::logic::cursors::PICTURE_PREFIX));
+    }
+
     /// B0.2 helper: select the first body whose `people.txt` `wisdom` is above zero, and answer
     /// what it is. Three shipped rows really do carry `wisdom 0` and, by `sub_566F50`'s
     /// `cmp eax, esi; jle` (strictly greater), such a body cannot open even a threshold-`0` door —
@@ -16241,9 +16498,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert_eq!(scene.cursor_mode(), CursorMode::Captured);
         scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
-        assert_eq!(
+        // Блок B: «отпущен» -- это `!= Captured`, а не именно `Released`: с прочитанным
+        // `Cursors.txt` тактический режим отвечает `Hidden` (системная стрелка спрятана, мышь НЕ
+        // захвачена), а без него -- `Released`. Утверждение здесь про ЗАХВАТ, и только про него.
+        assert_ne!(
             scene.cursor_mode(),
-            CursorMode::Released,
+            CursorMode::Captured,
             "KeyT must release a captured mouse when entering tactical mode"
         );
         assert!(scene.tactical_cursor);
@@ -16276,9 +16536,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 },
                 &mut ctx,
             );
-            assert_eq!(
+            // Блок B: см. соседний тест -- проверяется отсутствие ЗАХВАТА, а `Hidden` от
+            // `Released` тут отличает только то, прочитался ли `Cursors.txt`.
+            assert_ne!(
                 scene.cursor_mode(),
-                CursorMode::Released,
+                CursorMode::Captured,
                 "{button:?} must not capture the mouse without -freelook"
             );
         }

@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod basis;
 pub mod camera;
+pub mod cursor_draw;
 pub mod dds;
 pub mod document;
 pub mod effect_table;

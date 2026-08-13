@@ -79,9 +79,19 @@ pub enum UiEvent {
 /// Cursor ownership requested by the active scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorMode {
+    /// The OS pointer is visible and free. The default, and what every menu scene wants.
     #[default]
     Released,
+    /// The pointer is grabbed AND hidden — first-person free-look. `set_cursor_grab` means the
+    /// pointer stops producing absolute positions, so this is not usable by a scene that needs to
+    /// know where the mouse is.
     Captured,
+    /// ⭐ 2026-08-13: hidden, but **not grabbed** — the scene draws a cursor picture of its own
+    /// and the OS arrow would double it. Added for `kdgame`'s tactical cursor, which blits
+    /// `Cursors.txt`'s own `.tga` at the pointer position (`kdgame::level::cursor_draw`, the port
+    /// of `sub_47AB80`) and therefore needs absolute cursor events to keep arriving. `Captured`
+    /// could not serve: it takes the pointer away.
+    Hidden,
 }
 
 /// What a scene asks the driver to do next.

@@ -7,8 +7,11 @@
 //! (slot 2) writes a *kind* and up to four coloured hint lines into the frame's `CursorDeviceImp`
 //! snapshot, and the picture is chosen and blitted by the snapshot's DESTRUCTOR (`sub_55F580`),
 //! after the manager ran and before the click is handled. So the kind→picture step is a pure
-//! function of one integer, which is exactly why it is the one part of this block that an emulator
-//! can hold bit-for-bit (`oracle/gold/cursor_kind_image.tsv`).
+//! function of one integer, which is exactly why it is the one part of this block an emulator
+//! oracle COULD hold bit-for-bit. ⚠️ It does not yet: neither `oracle/gold/cursor_kind_image.tsv`
+//! nor a `tests/oracle_m8_cursor.rs` exists (checked 2026-08-13). Earlier revisions of this doc
+//! named both as if they did; the jump table below is held by a unit test against the
+//! DISASSEMBLY, which is the weaker class of proof.
 //!
 //! # Two different numberings, and they are not the same numbering
 //!
@@ -24,10 +27,14 @@
 //! **No frame animation.** One `.tga` per row, no frame counter and no timer anywhere in the
 //! 60-byte element (`sub_478430`), so a "cursor animation" would be an invention.
 //!
-//! ⚠️ **The picture files themselves have not been found.** `Data_unpacked/kdr_pictures/Pictures/`
-//! carries no `normalcursor.tga` or any sibling under any name; the recon's own UNRESOLVED §11.1.
-//! [`CursorTable`] therefore resolves a *logical path* and stops there — nothing in this port
-//! loads the texture yet, and that is recorded rather than papered over.
+//! # ⭐ 2026-08-13: the pictures WERE shipped, and this module is now wired
+//!
+//! The recon's UNRESOLVED §11.1 («файлы не найдены») looked in the `kdr_pictures` overlay only.
+//! All eleven distinct `.tga` files sit in the `datavz` overlay, in
+//! `Pictures/interface/Cursors/` (mirrored by `Textures.sys/Cursors/`) — measured, not inferred.
+//! [`PICTURE_PREFIX`] is that directory, and the recon document has been corrected in the same
+//! commit. `crate::level::cursor_draw` places the picture and
+//! `crate::level::scene::GameScene::interface_overlay` draws it every frame.
 
 use super::table::{Table, TableError};
 
@@ -35,6 +42,18 @@ use super::table::{Table, TableError};
 /// reads its twelve rows from. **Shipped only in the `datavz` overlay** (measured: `kdr_pictures`
 /// has no copy).
 pub const LOGICAL_PATH: &str = "Scripts/Interface/Cursors.txt";
+
+/// The directory `sub_478430`'s `sub_404920(dir, off_6F2A54, image)` prepends to the `image`
+/// column, before `sub_404100` appends `".tga"`.
+///
+/// ⚠️ **Measured from the shipped data, not read out of `off_6F2A54`.** All eleven distinct
+/// pictures named by `Cursors.txt` exist as
+/// `Data_unpacked/datavz/Pictures/interface/Cursors/<Image>.tga` (mixed case on disk,
+/// lower-case in the table — `crate::shell::assets::normalize_logical` folds both), and no other
+/// directory in the shipped tree carries any of them. That is a data measurement of where the
+/// files ARE; the `.data` string itself stays unread, and this doc says so rather than claiming
+/// the disassembler.
+pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 
 /// How many rows `sub_478430` allocates room for — `sub_63FCE6(this+2, 60, 12, …)`, a vector of
 /// exactly twelve 60-byte elements. The shipped file has exactly twelve data rows.
@@ -183,12 +202,14 @@ impl CursorPicture {
     /// `sub_404920(dir, off_6F2A54, image)` + `sub_404100(…, ".tga")` — the logical path the
     /// original builds for this row.
     ///
-    /// ⚠️ The directory prefix `off_6F2A54` was not read, and **no shipped file matches any of
-    /// these names** (recon UNRESOLVED §11.1). The path is built the way every other logical asset
-    /// path in this port is built and left for whoever finds the pictures.
+    /// ⚠️ The directory prefix `off_6F2A54` was not read out of the image; [`PICTURE_PREFIX`] is
+    /// where the shipped files actually are (that constant's own doc). Until 2026-08-13 this
+    /// built `Pictures/{image}.tga`, which resolves to nothing at all.
     #[must_use]
     pub fn texture_path(&self) -> String {
-        format!("Pictures/{}.tga", self.image)
+        // Не инлайн `{PICTURE_PREFIX}`: реестр (`tools/portmap_gen.py`) ищет имя в КОДЕ, а внутри
+        // строки формата он его не видит и записал бы константу как никем не вызываемую.
+        format!("{}{}.tga", PICTURE_PREFIX, self.image)
     }
 }
 
@@ -362,7 +383,10 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
             attack.text_offsets,
             [(34, 29), (34, 42), (34, 54), (34, 66)]
         );
-        assert_eq!(attack.texture_path(), "Pictures/canattackcursor.tga");
+        assert_eq!(
+            attack.texture_path(),
+            "pictures/interface/Cursors/canattackcursor.tga"
+        );
     }
 
     #[test]
@@ -393,8 +417,8 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
         assert_eq!(parse_pair(Some("7")), (0, 0));
     }
 
-    /// The jump table at `0x55F7AC`, arm for arm. `oracle_m8_cursor.rs` re-proves this against
-    /// EXECUTED bytes; this one only guards the shape of the port's own `match`.
+    /// The jump table at `0x55F7AC`, arm for arm — as READ, not as executed (module doc: the
+    /// emulator oracle for this table does not exist).
     #[test]
     fn every_kind_maps_to_the_picture_the_jump_table_names() {
         let expected = [5usize, 10, 6, 7, 0, 10, 9, 8, 1, 2, 3, 4, 11];

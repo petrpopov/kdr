@@ -966,7 +966,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
 
     fn apply_cursor(&self) {
         let Some(gfx) = &self.gfx else { return };
-        let captured = self.input.focused() && self.driver.cursor_mode() == CursorMode::Captured;
+        let mode = self.driver.cursor_mode();
+        let focused = self.input.focused();
+        let captured = focused && mode == CursorMode::Captured;
         if captured {
             // Locked is best for FPS controls; some Wayland/X11 backends only offer Confined.
             if gfx.window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
@@ -975,7 +977,12 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             gfx.window.set_cursor_visible(false);
         } else {
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
-            gfx.window.set_cursor_visible(true);
+            // ⭐ 2026-08-13: [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a
+            // scene that blits its own cursor picture is not drawn on top of the system one.
+            // Gated on focus for the same reason `Captured` is: an unfocused window whose
+            // pointer vanished would leave the player with no cursor and nothing drawing one.
+            gfx.window
+                .set_cursor_visible(!(focused && mode == CursorMode::Hidden));
         }
     }
 
