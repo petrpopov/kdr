@@ -415,10 +415,11 @@ impl OptionsScreenView {
     /// Move the mouse. A held slider keeps tracking; otherwise this only updates hover highlights.
     ///
     /// ⚠️ **Divergence, and it is a consequence of this method's signature carrying no registry.**
-    /// An intermediate drag position moves the DRAWN knob only; the record — and, for the five ⚡
-    /// immediate settings, the registry and the engine — is written on the press and again on the
-    /// release. The original writes on every widget event, so a player dragging the gamma slider
-    /// there watches the screen brighten continuously, and here it snaps on release.
+    /// An intermediate drag position moves the DRAWN knob only; the RECORD is staged on the press
+    /// and again on the release. The original stages on every widget event, and for the five ⚡
+    /// records also pokes the engine each time — so a player dragging the gamma slider there
+    /// watches the screen brighten continuously. This port has no engine half at all, so the only
+    /// thing lost here is the intermediate staging, which nothing can observe.
     pub fn on_mouse_move(&mut self, x: i32, y: i32) -> OptionsOutcome {
         if let Some(index) = self.dragging {
             let rec = self.controls[index].rec;
@@ -452,12 +453,12 @@ impl OptionsScreenView {
                 Control::Check => {
                     // `setState(*(widget+76) == 0)` -- a plain inversion of the current state.
                     let flipped = if self.values[rec] == 0.0 { 1.0 } else { 0.0 };
-                    self.set_value(rec, flipped, config);
+                    self.set_value(rec, flipped, &*config);
                 }
                 Control::Slider { .. } => {
                     self.dragging = Some(index);
                     let value = self.pixel_to_value(index, x);
-                    self.set_value(rec, value, config);
+                    self.set_value(rec, value, &*config);
                 }
             }
             return OptionsOutcome::Redraw;
@@ -484,7 +485,7 @@ impl OptionsScreenView {
             // drawn knob (see `on_mouse_move`).
             let rec = self.controls[index].rec;
             let value = self.pixel_to_value(index, x);
-            self.set_value(rec, value, config);
+            self.set_value(rec, value, &*config);
         }
         let mut fired: Option<&'static str> = None;
         let mut redraw = dragged.is_some();
@@ -569,7 +570,11 @@ impl OptionsScreenView {
 
     /// Stage a record and mirror the value the WIDGET ends up holding into [`Self::values`] --
     /// `OptionsWrapper::set` quantizes, so the drawn position is the quantized one.
-    fn set_value(&mut self, rec: usize, value: f32, config: &mut SystemConfig) {
+    ///
+    /// ⛔ `config` is SHARED here on purpose: a widget setter reads the registry (for the ⚡
+    /// records' backup) and never writes it. Only `ok`/`cancel` write. Keeping the reference
+    /// shared makes that a compiler-checked fact on this side of the call too.
+    fn set_value(&mut self, rec: usize, value: f32, config: &SystemConfig) {
         self.wrapper.set(rec, value, config);
         self.values[rec] = self.wrapper.value(rec);
     }
@@ -774,7 +779,7 @@ mod tests {
         let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
         let (x, y) = centre(button(&view, "ok"));
         view.on_mouse_down(x, y, &mut config);
-        view.set_value(0, 0.0, &mut config); // stage something so `ok` has work to do
+        view.set_value(0, 0.0, &config); // stage something so `ok` has work to do
         assert_eq!(
             view.on_mouse_up(x, y, &mut config),
             OptionsOutcome::Close,
@@ -786,7 +791,7 @@ mod tests {
         let mut config = SystemConfig::default();
         let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
         view.active = Panel::Video; // the tabs are live in mode 1 too
-        view.set_value(0, 0.0, &mut config);
+        view.set_value(0, 0.0, &config);
         assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
         assert_eq!(
             config.get_str("game.marks_on_walls"),
@@ -850,33 +855,73 @@ mod tests {
         assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
     }
 
-    // -- 5. Immediate vs staged -------------------------------------------------------------------
+    // -- 5. Dragging stages; only ok and cancel reach the registry ---------------------------------
 
+    /// ⛔ **No setter writes the settings registry — not even one of the five ⚡ records.** Their
+    /// callee lists (`logic::options`'s module doc) hold a registry READER plus an engine call and
+    /// no `sub_48FC80`/`sub_48FFC0` at all: "immediate" is about the ENGINE (`sub_4ACDA0` and
+    /// friends), which this port has no counterpart for. So a drag changes nothing outside the
+    /// screen, and `ok` is what commits.
+    ///
+    /// The remaining asymmetry between the five and the other twenty is the BACKUP, and it is
+    /// observable through `cancel`: gamma's setter takes one, `voices`' does not.
     #[test]
-    fn dragging_gamma_writes_the_registry_at_once_and_dragging_voices_does_not() {
+    fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
         let mut config = SystemConfig::default();
         let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
             return;
         };
-        // gamma, rec 7, ⚡ immediate (sub_480740 writes the registry and calls sub_4ACDA0).
+        // gamma, rec 7, one of the five ⚡ records.
         let rect = control(&view, 7);
         view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
-        assert_eq!(config.float("system.video.gamma"), 3.0);
-        assert_eq!(config.get_str("system.video.gamma"), Some("3"));
         view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
+        assert_eq!(view.values[7], 1.0, "the widget moved");
+        assert_eq!(
+            config.get_str("system.video.gamma"),
+            None,
+            "sub_480740 reads the registry for its backup and pokes sub_4ACDA0 -- it never writes"
+        );
+        assert_eq!(config.float("system.video.gamma"), 0.8, "still the default");
 
-        // voices, rec 8, on the Audio page -- NOT immediate.
+        // voices, rec 8, on the Audio page -- not one of the five.
         view.active = Panel::Audio;
         let rect = control(&view, 8);
         view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
+        view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
         // 129/130 = 0.99230766, snapped by the volume step 0.01 down to 0.98999995 -- a volume
-        // slider cannot reach 1.0 from its last pixel, unlike gamma's coarser 0.025 grid above.
+        // slider cannot reach 1.0 from its last pixel, unlike gamma's coarser 0.025 grid.
         assert_eq!(view.values[8], 0.98999995, "the widget moved");
         assert_ne!(view.values[8], 1.0);
+        assert_eq!(config.get_str("game.sound.voicesvol"), None);
+
+        // `ok` is the one thing that commits either of them.
+        let (x, y) = centre(button(&view, "ok"));
+        assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
+        assert_eq!(config.float("system.video.gamma"), 3.0);
+        assert_eq!(config.int("game.sound.voicesvol"), 98);
+
+        // ...and the other side, on a fresh screen: `cancel` after the same two drags writes gamma
+        // BACK (its setter left a backup) and leaves `voices` untouched (it left none).
+        let mut config = SystemConfig::default();
+        let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
+        let rect = control(&view, 7);
+        view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
+        view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
+        view.active = Panel::Audio;
+        let rect = control(&view, 8);
+        view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
+        view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
+        let (x, y) = centre(button(&view, "cancel"));
+        assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
+        assert_eq!(
+            config.get_str("system.video.gamma"),
+            Some("0.8000001"),
+            "Revert fed rec 7's backup through the applier, which DOES write"
+        );
         assert_eq!(
             config.get_str("game.sound.voicesvol"),
             None,
-            "sub_481180 stages and nothing more"
+            "rec 8 never set dirtyOld, so Revert had nothing to undo for it"
         );
     }
 
@@ -912,10 +957,12 @@ mod tests {
         assert_eq!(view.pixel_to_value(index, rect.l - 50), 0.0);
         assert_eq!(view.pixel_to_value(index, rect.r + 50), 1.0);
 
-        // ...and 0.5 on the gamma slider is 1.5 in the config (`0x409FC0`: p * 3.0).
+        // ...and 0.5 on the gamma slider is what the applier would turn into 1.5 (`0x409FC0`:
+        // p * 3.0). The applier does not RUN yet -- only `ok`/`cancel` run it -- so this asks the
+        // conversion directly rather than looking in the registry.
         view.on_mouse_down(rect.l + 64, rect.t + 1, &mut config);
         assert_eq!(options::to_config(7, view.values[7]), Setting::Float(1.5));
-        assert_eq!(config.float("system.video.gamma"), 1.5);
+        assert_eq!(config.get_str("system.video.gamma"), None);
         // The pixel one to the right of the rectangle is not a hit at all.
         assert!(view.hit_control(rect.r, rect.t + 1).is_none());
     }
@@ -938,7 +985,11 @@ mod tests {
         view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
         view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
         assert_eq!(view.values[7], 1.0);
-        assert_eq!(config.float("system.video.gamma"), 3.0);
+        assert_eq!(
+            config.get_str("system.video.gamma"),
+            None,
+            "the drag staged the value and nothing more"
+        );
 
         let (x, y) = centre(button(&view, "cancel"));
         assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
