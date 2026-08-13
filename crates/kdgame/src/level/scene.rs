@@ -844,6 +844,40 @@ pub struct GameScene {
     /// length wherever it is read, rather than kept in range on every write, because the list itself
     /// changes size the moment a `buy` empties one row.
     trade_selected: usize,
+    /// ⭐ Блок C: **с КАКИМ торговцем** идёт торговля — тем, к телу которого игрок кликнул и к
+    /// которому боец подошёл, а не «первым посаженным на уровне».
+    ///
+    /// В оригинале этого поля нет и быть не может: `sub_572110` (`0x572110`) получает торговца
+    /// АРГУМЕНТОМ — визитор вызван на конкретной сущности через `TraderEntity::Accept`
+    /// (`0x5AFC70`, слот 2) — и передаёт его прямо в `sub_550E90` (`0x550E90`), открывающий экран.
+    /// У порта экран и его данные живут в `GameScene`, а не в объекте формы, поэтому аргумент
+    /// приходится где-то держать; это поле и есть тот аргумент.
+    ///
+    /// Заполняется [`Self::open_trade_with`] и обнуляется [`Self::open_screen`] на любом ДРУГОМ
+    /// экране: закрыли торговлю — партнёра больше нет.
+    trade_with: Option<usize>,
+    /// ⭐ Блок C: торговец, к которому боец ИДЁТ прямо сейчас — «подход», между кликом и открытием
+    /// экрана.
+    ///
+    /// Оригинал ничего подобного не хранит: `EntityUseManager` (`sub_56AE20`) держит цель внутри
+    /// себя и сам вызывает `TraderEntity::Accept` слотом 6 (`sub_56FD70`) по завершении
+    /// `MoveActivity`. У порта менеджеров-объектов нет — активность одна, [`Self::active_movement`],
+    /// и она ничего за собой не тянет, — поэтому «что сделать по прибытии» хранится рядом с ней.
+    pending_trade: Option<PendingTrade>,
+}
+
+/// ⭐ Блок C: отложенная торговля — кто к кому идёт. См. [`GameScene::pending_trade`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PendingTrade {
+    /// Индекс идущего бойца в [`GameScene::population_placements`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    buyer: usize,
+    /// Индекс торговца там же — ключ [`GameScene::trader_stock`].
+    trader: usize,
+    /// Клетка торговца, снятая в момент клика: подход считается состоявшимся, только если боец
+    /// дошёл именно до неё ([`GameScene::finish_trade_approach`]'s own doc про то, почему это
+    /// решение порта, а не оригинала).
+    trader_hex: usize,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -2645,6 +2679,10 @@ impl GameScene {
             trader_table: None,
             trade_counter: Vec::new(),
             trade_selected: 0,
+            // ⭐ Блок C: до первого клика по торговцу партнёра нет вовсе -- и это не «пустое
+            // значение по умолчанию», а состояние «экран торговли открывать не с кем».
+            trade_with: None,
+            pending_trade: None,
             strings,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -4182,15 +4220,21 @@ impl GameScene {
         }
     }
 
-    /// M8/B3-3: which placement `TradeScreen` is trading with — **a port decision, not a
-    /// recovered fact.** `docs/audit/m8/recon-trade.md` names the click that opens this screen
-    /// UNRESOLVED (§8, unresolved 8): nothing in the corpus says how a click on a trader's body
-    /// reaches `ShopFormImp::ctor`. Until that recon lands, the FIRST seated trader of the level
-    /// stands in — [`Self::trader_stock`]'s own lowest key, since that map is only ever populated
-    /// with [`Section::Traders`] placements — so the screen can be built and looked at at all.
+    /// ⭐ Блок C: с каким торговцем `TradeScreen` торгует — **тот, к которому подошёл боец**.
+    ///
+    /// Это ЗАКРЫТИЕ прежнего решения порта. До блока C здесь стояло `trader_stock.keys().next()` —
+    /// первый посаженный торговец уровня — с честной пометкой «решение порта, не реверс»: считалось,
+    /// что путь клика к `ShopFormImp::ctor` в корпусе не прослеживается. Он прослеживается:
+    /// у `sub_550E90` (`0x550E90`, открыватель экрана) во всём образе **ровно один вызывающий** —
+    /// `sub_572110` (`0x572110`), визитор торговца, вызванный `TraderEntity::Accept` (`0x5AFC70`,
+    /// слот 2) на КОНКРЕТНОЙ сущности. Значит торговец — аргумент, и порт его теперь тоже носит
+    /// ([`Self::trade_with`]).
+    ///
+    /// `None`, пока ни к одному торговцу не подошли: на уровне без торговцев, до первого клика, и
+    /// сразу после закрытия экрана.
     #[must_use]
     fn trade_partner(&self) -> Option<usize> {
-        self.trader_stock.keys().next().copied()
+        self.trade_with
     }
 
     /// M8/B3-3: [`Self::trade_partner`]'s own [`crate::logic::trade::TraderInfo`] — the trader
@@ -4999,11 +5043,12 @@ impl GameScene {
     /// `buy`/`sell`/`up_buy`/`down_buy`.
     ///
     /// Everything else on these five screens is data another block of M8 owns, so this
-    /// deliberately stops here instead of guessing. `prev_hero`/`next_hero` are named rather than
-    /// silently dropped: this port has no "cycle the selected body" beyond
-    /// [`HudAction::SelectSquadMember`]'s own specific-index click, so wiring them would be
-    /// inventing a selection order the corpus never states -- the same restraint
-    /// [`HudAction::PreviousItem`]/[`NextItem`] already document for the item-in-hand cycle.
+    /// deliberately stops here instead of guessing.
+    ///
+    /// ⭐ **Блок C ЗАКРЫЛ `prev_hero`/`next_hero`.** Здесь стояла заглушка с честной причиной:
+    /// «порядок выделения корпус не называет». Он его называет — `sub_572110` (`0x572110`)
+    /// строит `RadiusHeroScroller` по позиции торговца и радиусу `dword_710C18` (`5.0f`), то есть
+    /// листаются бойцы У ПРИЛАВКА. См. [`Self::scroll_trade_hero`].
     fn handle_screen_widget(&mut self, screen: &str, widget: &str) {
         use crate::logic::screens::GameScreenState;
         // `is_tip_back` = «Закрыть (Esc)», and every one of the five sheets carries the same widget
@@ -5047,13 +5092,11 @@ impl GameScene {
                 "sell" => self.trade_sell(),
                 "up_buy" => self.trade_page(true),
                 "down_buy" => self.trade_page(false),
-                "prev_hero" | "next_hero" => {
-                    // See this method's own doc: this port has no ordered "cycle the selected
-                    // hero" to hang these on.
-                    self.post_message(
-                        "смена выделенного бойца на экране торговли ещё не подключена",
-                    );
-                }
+                // ⭐ Блок C: `RadiusHeroScroller`. `sub_572110` (`0x572110`) заполняет скроллер
+                // ПОЗИЦИЕЙ ТОРГОВЦА и радиусом `dword_710C18` = `0x40A00000` = `5.0f`, поэтому
+                // листаются не все, а только стоящие у прилавка -- [`Self::scroll_trade_hero`].
+                "prev_hero" => self.scroll_trade_hero(false),
+                "next_hero" => self.scroll_trade_hero(true),
                 _ => {}
             }
         }
@@ -5073,6 +5116,32 @@ impl GameScene {
         } else {
             (self.trade_selected + len - 1) % len
         };
+    }
+
+    /// ⭐ Блок C: `next_hero`/`prev_hero` — переключить, ЧЕЙ инвентарь показан на экране торговли.
+    ///
+    /// Список — [`Self::trade_heroes_in_radius`] (бойцы внутри `5.0` от торговца, `dword_710C18`),
+    /// шаг — [`crate::logic::trade::scroll_hero`]. Выделение меняется через [`Self::select`], а не
+    /// записью в поле: экран торговли рисует именно [`Self::selected`]
+    /// ([`Self::trade_layout`]), и всё, что тянется за выделением (камера, HUD, оверлей), обязано
+    /// поехать вместе с ним.
+    ///
+    /// Молчит на пустом списке: у прилавка никого, кроме продавца, — листать нечего. Оригинальной
+    /// подсказки для этого случая в корпусе не найдено, поэтому и здесь её нет.
+    fn scroll_trade_hero(&mut self, forward: bool) {
+        let heroes = self.trade_heroes_in_radius();
+        let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.selected, forward) else {
+            eprintln!(
+                "kdr level {}: RadiusHeroScroller is empty -- nobody within {} of the trader",
+                self.level_name,
+                crate::logic::trade::HERO_SCROLLER_RADIUS
+            );
+            return;
+        };
+        if Some(next) == self.selected {
+            return;
+        }
+        self.select(next);
     }
 
     /// M8/B3-3: the `buy` button — ≙ `sub_5888C0` (`0x5888C0`) through
@@ -5643,6 +5712,13 @@ impl GameScene {
             GameScreenState::Trade => self.trade_cells.clear(),
             _ => {}
         }
+        // ⭐ Блок C: партнёр живёт ровно столько, сколько открыт ЕГО экран. В оригинале это само
+        // собой: торговец — аргумент `sub_550E90`, и вместе с формой умирает; у порта поле надо
+        // погасить руками, иначе `Esc` и повторное открытие инвентаря показали бы прилавок
+        // торговца, от которого игрок уже ушёл.
+        if state != GameScreenState::Trade {
+            self.trade_with = None;
+        }
         // M8/B3-2: `self.held_item` deliberately survives closing `InventoryScreen` -- the
         // original's `DragDropManager` cursor is a level-wide singleton, not a property of the
         // screen that happens to be drawing it (module doc on the field itself). Only the DRAWING
@@ -5800,12 +5876,18 @@ impl GameScene {
                 }
             }
             CursorManager::Use => {
-                // M8 block 5: `sub_569380` fills the `EntityUseManager` singleton, and this port
-                // already owns that whole chain (`sub_567E20` -> `UseActivity` -> `sub_5242D0` ->
-                // `Entity::Toggle`) behind [`Self::use_object_at_cursor`]. Until now it was
-                // reachable only through this port's own `U` key; holding Alt is the ORIGINAL's
-                // way in, and this is that way.
-                self.use_object_at_cursor();
+                // ⭐ Блок C: `sub_569380` наполняет ОДИН И ТОТ ЖЕ `EntityUseManager` (`sub_56AE20`)
+                // и для двери, и для торговца -- разводит их уже `Accept` конкретной сущности.
+                // Поэтому здесь сначала пробуется тело-торговец ([`Self::start_trade_approach`],
+                // ветка `TraderEntity::Accept` -> `sub_572110`), и только если под курсором его нет
+                // -- прежняя объектная ветка (`sub_567E20` -> `UseActivity` -> `Entity::Toggle`).
+                //
+                // Порядок именно такой, а не наоборот: клетка торговца может нести и `use`-объект,
+                // а `sub_5AFC70` (слот 2 у `TraderEntity`) отвечает за ТЕЛО, до которого объектный
+                // менеджер вообще не доходит.
+                if !self.start_trade_approach_at_cursor() {
+                    self.use_object_at_cursor();
+                }
             }
             CursorManager::Attack => {
                 // `sub_568EB0`. The shot itself is M6's and already wired to the `X` key --
@@ -5916,6 +5998,253 @@ impl GameScene {
             return;
         }
         self.start_move_along(index, &path);
+    }
+
+    /// ⭐ Блок C: торговец под курсором, если он там есть — половина `sub_569380`, отвечающая на
+    /// вопрос «а это вообще прилавок?».
+    ///
+    /// Признак торговца — **ключ в [`Self::trader_stock`]**, а не строка секции: эта карта
+    /// заполняется только [`Section::Traders`] размещениями (её собственный doc), и она же — то
+    /// единственное, чем экран торговли потом наполняется. Тело без ассортимента открывать нечем.
+    ///
+    /// `None`, когда под курсором не тело, не торговец, или тот самый боец, которым играют (гейт 2
+    /// таблицы гейтов; до сюда он не доходит — [`crate::logic::cursor_manager::visit_human`]
+    /// отдаёт на себе `Null`, а не `Use`, — но проверка стоит там же, где стоит у оригинала).
+    #[must_use]
+    fn trader_at_cursor(&self) -> Option<usize> {
+        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+            return None;
+        };
+        let index = id as usize;
+        if self.selected == Some(index) {
+            return None;
+        }
+        self.trader_stock.contains_key(&index).then_some(index)
+    }
+
+    /// ⭐ Блок C: левый клик по телу торговца — вход во всю цепочку.
+    ///
+    /// ```text
+    /// ЛКМ → UseCursorMgr::onClick (sub_569380) → EntityUseManager (sub_56AE20)
+    ///   → путь до клетки цели, ПЕРЕМЕЩЕНИЕ бойца (sub_5683A0 → sub_5AD870)
+    ///   → по завершении подхода: слот 6 sub_56FD70 → TraderEntity::Accept (0x5AFC70)
+    ///   → визитор слот 2 = sub_572110 → sub_550E90 = открыть TradeScreen
+    /// ```
+    ///
+    /// ⇒ **экран открывается не в момент клика, а после того, как боец сам дойдёт до торговца** —
+    /// подводит движок, игроку вести бойца вплотную не нужно. Здесь запускается только подход;
+    /// экран открывает [`Self::finish_trade_approach`].
+    ///
+    /// Гейты в порядке срабатывания (нумерация — плана блока C):
+    ///
+    /// | # | гейт | где он в порту |
+    /// |---|---|---|
+    /// | 1 | выбран боец | [`crate::logic::cursor_manager::select_manager`]: без выделения курсор `Select`, не `Use` |
+    /// | 2 | цель ≠ сам боец | [`Self::trader_at_cursor`] |
+    /// | 3 | достижимость (`AccessibilityCalcer`, `sub_52CBC0`) | здесь: [`crate::logic::path::PassField::path_to`], отказ — `gf_out_of_rng` |
+    /// | 4 | подход завершён | [`Self::advance_active_movement`] → [`Self::finish_trade_approach`] |
+    /// | 5 | `sub_5C2060()` — очередь сценария непуста | ⛔ **невоспроизводим**: сценарного рантайма в порте нет вовсе |
+    /// | 6 | отношения (`sub_5767A0`) | [`Self::finish_trade_approach`], отказ — `gf_cant_trade` |
+    ///
+    /// ⚠️ Гейт 3 — про **достижимость и путь**, а не про радиус: до торговца на другом конце карты
+    /// дойти можно, и клик проходит. Радиус `5.0` ([`crate::logic::trade::HERO_SCROLLER_RADIUS`]) —
+    /// совсем другая величина и работает уже НА экране.
+    ///
+    /// ⚠️ Подсказка гейта 3 в оригинале **красная** (`0xFF0000`); у порта одна общая лента
+    /// сообщений без цвета ([`Self::post_message`]), так что цвет теряется. Записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Возвращает `true`, если клик СЪЕДЕН торговой веткой (включая отказ гейта 3: у оригинала он
+    /// тоже съеден — «клик не проходит», а не «падает дальше в объектный менеджер»).
+    fn start_trade_approach_at_cursor(&mut self) -> bool {
+        self.refresh_cursor_pick_if_dirty();
+        let Some(trader) = self.trader_at_cursor() else {
+            return false;
+        };
+        self.start_trade_approach(trader)
+    }
+
+    /// ⭐ Блок C: [`Self::start_trade_approach_at_cursor`] против названного торговца, без камеры и
+    /// луча пикинга — тот же раскол, что у [`Self::hack_body`] против [`Self::hack_at_cursor`], и
+    /// ровно по той же причине: гейты и есть механика, и их надо уметь проверять без окна.
+    fn start_trade_approach(&mut self, trader: usize) -> bool {
+        if self.player_input_locked() {
+            return false;
+        }
+        // Гейт 1 стоит у селектора курсора; здесь он повторён, потому что этот метод зовут и не
+        // через курсор (тестовый шов ниже).
+        let Some(buyer) = self.selected else {
+            return false;
+        };
+        if buyer == trader {
+            return false;
+        }
+        let (Some(buyer_hex), Some(trader_hex)) = (
+            self.population_placements.get(buyer).map(|body| body.hex),
+            self.population_placements.get(trader).map(|body| body.hex),
+        ) else {
+            return false;
+        };
+        // Гейт 3. `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`) собирает визитор на стеке, и
+        // ЕГО правило не прочитано (та же оговорка, что у [`Self::hack_reachable`]); что здесь
+        // работает -- собственная уже портированная проходимость: волна от клетки бойца и
+        // существование спуска до клетки торговца.
+        //
+        // ⚠️ Клетка торговца НЕ занята: [`Self::occupancy_by_hex`] пропускает
+        // [`Section::Traders`] целиком (её собственный комментарий), так что маршрут ведёт
+        // буквально НА прилавок, а не к соседней клетке. Это шипнутое поведение, а не поблажка:
+        // без него ни один торговец не был бы достижим вовсе.
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, buyer_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, trader_hex)
+        });
+        let Some(route) = route else {
+            eprintln!(
+                "kdr level {}: trader #{trader} at hex {trader_hex} is unreachable from hex \
+                 {buyer_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
+                self.level_name
+            );
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        if route.is_empty() {
+            // Боец уже стоит на клетке торговца: подхода нет, `MoveActivity` не строится, и слот 6
+            // `sub_56FD70` срабатывает сразу же.
+            self.finish_trade_approach(PendingTrade {
+                buyer,
+                trader,
+                trader_hex,
+            });
+            return true;
+        }
+        if !self.start_move_along(buyer, &route) {
+            // Мувер отказался (нет снимка движения, нечем платить первый шаг -- собственные
+            // диагностики `start_move_along`). Торговли не будет, но клик всё равно съеден
+            // торговой веткой: под курсором торговец, а не объект.
+            return true;
+        }
+        eprintln!(
+            "kdr level {}: body #{buyer} walks {} hexes to trader #{trader} (hex {trader_hex}) -- \
+             TradeScreen opens on arrival (sub_56AE20 -> sub_56FD70 -> 0x5AFC70)",
+            self.level_name,
+            route.len()
+        );
+        self.pending_trade = Some(PendingTrade {
+            buyer,
+            trader,
+            trader_hex,
+        });
+        true
+    }
+
+    /// ⭐ Блок C ≙ `EntityUseManager`'s слот 6 (`sub_56FD70`) → `TraderEntity::Accept` (`0x5AFC70`)
+    /// → визитор слот 2 (`sub_572110`): подход кончился — гейты и открытие экрана.
+    ///
+    /// Гейт 5 (`sub_5C2060()` — «очередь сценария непуста, молча отменить торговлю») **в порту
+    /// невоспроизводим**: сценарного рантайма нет вовсе, очереди не существует, и любой её
+    /// суррогат был бы выдумкой. Пропущен осознанно, записан в `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Гейт 6 — отношения (`sub_5767A0`). Порт спрашивает их единственным способом, который у него
+    /// есть: [`crate::logic::squad::side_of`] на команде торговца. ⚠️ **Эта функция никогда не
+    /// возвращает [`TargetSide::Enemy`]** (её собственный doc: таблицы «строка команды → код
+    /// стороны» в корпусе не восстановлено), поэтому на шипнутых данных гейт не отказывает ни разу,
+    /// а `gf_cant_trade` («Ты мой враг! Я с тобой не торгую!») не показывается. Это НЕ значит, что
+    /// гейта нет — он стоит там, где стоит у оригинала, и заработает в тот день, когда таблица
+    /// сторон найдётся.
+    ///
+    /// ⚠️ **Решение порта, не оригинал:** торговля открывается, только если боец дошёл именно до
+    /// клетки торговца. Маршрут может оборваться на полпути (очков хода не хватило —
+    /// [`crate::logic::movement::MovingBody`]'s own doc), и тогда `MoveActivity` всё равно
+    /// завершается. Что делает в этом случае оригинал, дизассемблером не прочитано; порт
+    /// отказывается открывать прилавок через полкарты и говорит об этом строкой в логе.
+    fn finish_trade_approach(&mut self, pending: PendingTrade) {
+        let Some(reached) = self
+            .population_placements
+            .get(pending.buyer)
+            .map(|body| body.hex)
+        else {
+            return;
+        };
+        if reached != pending.trader_hex {
+            eprintln!(
+                "kdr level {}: body #{} stopped at hex {reached} short of trader #{} (hex {}) -- \
+                 no TradeScreen (port decision, see finish_trade_approach)",
+                self.level_name, pending.buyer, pending.trader, pending.trader_hex
+            );
+            return;
+        }
+        // Гейт 6.
+        let hostile = self
+            .population_placements
+            .get(pending.trader)
+            .is_some_and(|body| squad::side_of(&body.team) == TargetSide::Enemy);
+        if hostile {
+            self.post_str_res("gf_cant_trade");
+            return;
+        }
+        self.open_trade_with(pending.trader);
+    }
+
+    /// ⭐ Блок C ≙ `sub_550E90` (`0x550E90`) — единственный открыватель экрана торговли во всём
+    /// образе, и у него ровно ОДИН вызывающий, `sub_572110`.
+    ///
+    /// Разделено с [`Self::finish_trade_approach`] по границе оригинала: там гейты визитора, здесь
+    /// открытие сессии экрана. `trade_with` пишется ДО [`Self::open_screen`], потому что тот уже
+    /// на первом кадре наполняет `TradeScreen` через [`Self::trade_partner`].
+    fn open_trade_with(&mut self, trader: usize) {
+        self.trade_with = Some(trader);
+        // Ассортимент и слоты подтягиваются лениво -- на экране без них были бы пустые полки.
+        self.ensure_trader_table();
+        self.ensure_trade_slot_table();
+        self.trade_selected = 0;
+        eprintln!(
+            "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
+            self.level_name,
+            self.population_placements
+                .get(trader)
+                .map_or("?", |body| body.sys_name.as_str())
+        );
+        self.open_screen(crate::logic::screens::GameScreenState::Trade);
+    }
+
+    /// ⭐ Блок C: бойцы, которых показывает `RadiusHeroScroller` — те из отряда, кто стоит внутри
+    /// [`crate::logic::trade::HERO_SCROLLER_RADIUS`] от торговца, в порядке
+    /// [`Self::population_placements`].
+    ///
+    /// [ДАН] `dword_710C18 = 1084227584 = 0x40A00000 = 5.0f`; `sub_572110` заполняет скроллер
+    /// позицией торговца и этим радиусом ⇒ на экране торговли листаются **не все**, а только
+    /// стоящие рядом.
+    ///
+    /// Пустой вектор без торговца и без отряда. Мёртвые не считаются — торговать им нечем, и это
+    /// та же линия, что [`Self::try_select`] уже проводит для выделения.
+    ///
+    /// ⚠️ Кто такой «боец» здесь — решение порта: [`crate::logic::squad::can_select`] (то есть
+    /// `team == "player"`, а под `-possess-any` кто угодно) **плюс** [`Section::People`]. Секция
+    /// добавлена сверх `can_select` намеренно: без неё отладочный флаг втащил бы в список
+    /// прилавков соседних торговцев и технику, у которых инвентаря экрана нет вовсе. Что именно
+    /// перебирает `RadiusHeroScroller` у оригинала, дизассемблером не прочитано — прочитаны только
+    /// его центр и радиус.
+    #[must_use]
+    fn trade_heroes_in_radius(&self) -> Vec<usize> {
+        let Some(trader) = self
+            .trade_partner()
+            .and_then(|index| self.population_placements.get(index))
+        else {
+            return Vec::new();
+        };
+        let centre = trader.position;
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, body)| {
+                body.section == Section::People
+                    && squad::can_select(&body.team, self.possess_any)
+                    && !self.is_dead(*index)
+                    && crate::logic::trade::within_hero_radius(centre, body.position)
+            })
+            .map(|(index, _)| index)
+            .collect()
     }
 
     /// M7.2: start `index` walking along an already-built route -- the half of
@@ -6169,6 +6498,18 @@ impl GameScene {
         // exactly that event in the original (`Self::recompute_combat_mode`'s own doc on how coarse
         // this port's "at the end of a walk" stand-in is).
         self.refresh_combat_mode();
+        // ⭐ Блок C, гейт 4: подход завершён. В оригинале это слот 6 `EntityUseManager`
+        // (`sub_56FD70`), который висит на завершении `MoveActivity` -- здесь то же место в тех же
+        // терминах порта. Отложенная торговля снимается, чем бы ни кончился подход (одна цель --
+        // один клик), но только если дошёл ИМЕННО тот боец: `Self::active_movement` -- один слот на
+        // всю сцену, и по нему же ходит ИИ.
+        if self
+            .pending_trade
+            .is_some_and(|pending| pending.buyer == index)
+        {
+            let pending = self.pending_trade.take().expect("checked above");
+            self.finish_trade_approach(pending);
+        }
     }
 
     /// M5.5b: `(placement index, world position, facing degrees)` of whoever
@@ -9596,8 +9937,54 @@ impl GameScene {
 
     /// M8 block 4 test/capture seam: [`Self::open_screen`] without a click or a key — the same
     /// `Screens::show` (`sub_4816D0`) path, so a capture proves the real one.
+    ///
+    /// ⭐ Блок C: у `TradeScreen` есть аргумент — торговец ([`Self::trade_partner`]), и снимок
+    /// экрана без него показал бы пустые полки. Поэтому здесь, **и только здесь**, партнёром
+    /// становится первый посаженный торговец уровня, если игрок ещё ни к кому не подошёл. Это
+    /// отладочный шов, а не игровая логика: настоящий путь — клик по телу торговца
+    /// ([`Self::start_trade_approach_at_cursor`]), и он торговца знает.
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
+        if state == crate::logic::screens::GameScreenState::Trade && self.trade_with.is_none() {
+            if let Some(first) = self.trader_stock.keys().next().copied() {
+                eprintln!(
+                    "kdr level {}: debug_open_screen(Trade) with no approached trader -- \
+                     standing in the level's FIRST seated trader #{first} (capture seam only)",
+                    self.level_name
+                );
+                self.open_trade_with(first);
+                return;
+            }
+        }
         self.open_screen(state);
+    }
+
+    /// ⭐ Блок C test/capture seam: левый клик по телу торговца, без камеры и луча пикинга —
+    /// [`Self::start_trade_approach`]'s own public seam, тот же приём, что у
+    /// [`Self::hack_body`]/[`Self::debug_start_move`].
+    ///
+    /// `true`, когда клик съеден торговой веткой (подход пошёл, экран открылся сразу, или гейт 3
+    /// отказал вслух).
+    pub fn debug_trade_with(&mut self, trader: usize) -> bool {
+        self.start_trade_approach(trader)
+    }
+
+    /// ⭐ Блок C test seam: с кем сейчас торгуют — [`Self::trade_partner`]'s own answer.
+    #[must_use]
+    pub fn debug_trade_partner(&self) -> Option<usize> {
+        self.trade_partner()
+    }
+
+    /// ⭐ Блок C test seam: кого показывает `RadiusHeroScroller` —
+    /// [`Self::trade_heroes_in_radius`]'s own answer.
+    #[must_use]
+    pub fn debug_trade_heroes(&self) -> Vec<usize> {
+        self.trade_heroes_in_radius()
+    }
+
+    /// ⭐ Блок C test seam: нажать `next_hero`/`prev_hero` экрана торговли —
+    /// [`Self::scroll_trade_hero`]'s own public seam.
+    pub fn debug_scroll_trade_hero(&mut self, forward: bool) {
+        self.scroll_trade_hero(forward);
     }
 
     /// M8 block 9 ≙ `FormMgr` (`sub_54F5D0`), for a test or a capture that wants to see the curtain

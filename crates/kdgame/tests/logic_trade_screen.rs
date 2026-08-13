@@ -11,15 +11,20 @@
 //! Samples: `tests/logic_slot_view.rs` (real-data skip pattern), `tests/logic_trade.rs`
 //! (`TraderTable`/`assortment` over the shipped corpus).
 
+use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory};
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::rng::Lehmer;
+use kdgame::logic::screens::GameScreenState;
 use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::{Capacity, Expansion, SlotTable, TRADE_SLOT_BINDINGS};
+use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
 use kdgame::shell::Assets;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
@@ -238,4 +243,277 @@ fn selling_an_empty_counter_yields_zero_and_leaves_the_purse_alone() {
     let total = trade::sell_all(&mut purse, doshi, &[], &tables);
     assert_eq!(total, 0);
     assert_eq!(purse.amount(), start);
+}
+
+// =================================================================================================
+// ⭐ Блок C — экран торговли ОТКРЫВАЕТСЯ. Всё, что выше, проверяло арифметику и раскладку экрана,
+// который в живой игре открыть было нечем: `GameScreenState::Trade` не выставлялся нигде, кроме
+// отладочного `debug_open_screen` из `examples/hud.rs`.
+//
+// Ниже — проводка, и она гоняется по НАСТОЯЩЕМУ уровню через настоящие клик, путь и подход, а не по
+// собранной руками сцене: `docs/06-spec-driven-porting.md` заведён ровно потому, что модуль,
+// доказанный ораклом и не вызываемый игрой, гейт проходит.
+// =================================================================================================
+
+/// `china_town` — три торговца на одной карте, то есть единственный уровень, на котором вообще
+/// можно отличить «подошёл к ЭТОМУ» от «взял первого посаженного».
+const TRADE_LEVEL: &str = "china_town";
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+/// `china_town`, заряженный `-possess-any` и `-sandbox`.
+///
+/// `possess_any` — потому что отряд приходит из состояния кампании, а на уровне с торговцами своих
+/// `team == "player"` тел нет вовсе (это же и в плане блока: живая проверка требует того же флага).
+/// `sandbox` — потому что вне боя очки хода маршрут не режут, и подход доходит до конца; проверка
+/// здесь про ЦЕПОЧКУ, а не про экономику ОХ.
+fn trade_scene() -> Option<GameScene> {
+    let dir = game_dir();
+    if !dir
+        .join("Data_unpacked/kdr_maps/Maps")
+        .join(format!("{TRADE_LEVEL}.mllev"))
+        .exists()
+    {
+        eprintln!("skip: KDR level corpus unavailable ({})", dir.display());
+        return None;
+    }
+    let assets = Rc::new(Assets::new(dir));
+    let options = DebugOptions {
+        possess_any: true,
+        sandbox: true,
+        ..DebugOptions::default()
+    };
+    Some(GameScene::load_debug(assets, TRADE_LEVEL, &options).expect("china_town must load"))
+}
+
+fn traders_of(scene: &GameScene) -> Vec<usize> {
+    scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, body)| body.section == Section::Traders)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Ближайшее к `trader` тело, которое можно выделить и которое умеет ходить — тот, кем игрок в
+/// живом запуске и пошёл бы к прилавку.
+fn nearest_walker(scene: &GameScene, trader: usize) -> Option<usize> {
+    let centre = scene.population_placements()[trader].position;
+    let mut candidates: Vec<(f32, usize)> = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(index, body)| {
+            *index != trader && body.section == Section::People && body.movement.is_some()
+        })
+        .map(|(index, body)| {
+            let d: f32 = (0..3)
+                .map(|axis| (body.position[axis] - centre[axis]).powi(2))
+                .sum();
+            (d, index)
+        })
+        .collect();
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    candidates.first().map(|(_, index)| *index)
+}
+
+/// Докрутить подход до конца (или до потолка кадров), тем же шагом, каким его крутит живой цикл.
+fn walk_it_out(scene: &mut GameScene) -> usize {
+    let mut frames = 0usize;
+    while scene.is_moving() && frames < 20_000 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        frames += 1;
+    }
+    frames
+}
+
+/// ⭐ Гвоздь блока C: боец идёт к торговцу НАСТОЯЩИМ путём, и по прибытии экран открывается САМ, а
+/// партнёром оказывается тот торговец, к которому подошли, — **не первый посаженный на уровне**.
+///
+/// Второе утверждение и есть смысл теста: до блока C `trade_partner` возвращал
+/// `trader_stock.keys().next()`, и мутант, который вернёт эту строчку обратно, обязан здесь упасть.
+/// Поэтому цель выбирается из торговцев ЗАВЕДОМО не первым.
+#[test]
+fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let traders = traders_of(&scene);
+    assert!(
+        traders.len() >= 2,
+        "china_town ships three traders; got {traders:?}"
+    );
+    let first = traders[0];
+    let mut opened = None;
+    // Не каждый торговец достижим от ближайшего к нему тела (двор, запертая комната): берётся
+    // первый из НЕ-первых, к которому подход реально доходит.
+    for &target in &traders[1..] {
+        let Some(walker) = nearest_walker(&scene, target) else {
+            continue;
+        };
+        assert!(scene.debug_select(walker), "possess_any must allow this");
+        if !scene.debug_trade_with(target) {
+            continue;
+        }
+        walk_it_out(&mut scene);
+        if scene.current_screen() == Some("TradeScreen") {
+            opened = Some((target, walker));
+            break;
+        }
+        // Гейт 3 отказал или маршрут не дошёл -- закрыть и пробовать следующего.
+        scene.debug_open_screen(GameScreenState::None);
+    }
+    let Some((target, walker)) = opened else {
+        panic!("ни к одному из торговцев {traders:?} подход не дошёл -- цепочка блока C мертва");
+    };
+    assert_ne!(
+        target, first,
+        "цель обязана быть НЕ первым торговцем уровня, иначе тест не отличает подход от заглушки"
+    );
+    assert_eq!(
+        scene.debug_trade_partner(),
+        Some(target),
+        "торгуем с тем, к кому подошли"
+    );
+    assert_ne!(
+        scene.debug_trade_partner(),
+        Some(first),
+        "а не с первым посаженным торговцем -- это и была прежняя заглушка порта"
+    );
+    // И боец действительно дошёл до клетки прилавка, а не открыл экран через полкарты.
+    assert_eq!(
+        scene.population_placements()[walker].hex,
+        scene.population_placements()[target].hex,
+        "подход обязан кончиться на клетке торговца (она не занята: occupancy_by_hex пропускает \
+         Section::Traders)"
+    );
+}
+
+/// Гейт 4: пока боец идёт, экрана нет. Ловит реализацию, которая открыла бы прилавок прямо на
+/// клике, — а именно так выглядела бы «кнопка торговли», от которой блок C отказался.
+#[test]
+fn the_screen_stays_shut_while_the_body_is_still_walking() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let traders = traders_of(&scene);
+    assert!(!traders.is_empty());
+    for &target in &traders {
+        let Some(walker) = nearest_walker(&scene, target) else {
+            continue;
+        };
+        assert!(scene.debug_select(walker));
+        if !scene.debug_trade_with(target) || !scene.is_moving() {
+            continue;
+        }
+        assert_eq!(
+            scene.current_screen(),
+            None,
+            "клик по торговцу открывает подход, а не экран"
+        );
+        assert_eq!(scene.debug_trade_partner(), None, "партнёра ещё нет");
+        // Полшага пути -- всё ещё в дороге, всё ещё без экрана.
+        scene.debug_advance_movement(Duration::from_millis(50));
+        if scene.is_moving() {
+            assert_eq!(scene.current_screen(), None);
+        }
+        return;
+    }
+    eprintln!("skip: ни один торговец china_town не потребовал подхода");
+}
+
+/// `RadiusHeroScroller`: список бойцов экрана торговли обрезан радиусом `5.0` вокруг ПРИЛАВКА, а не
+/// равен всему, кого можно выделить. Мутант, который вернёт «весь отряд», здесь падает — на
+/// `china_town` под `-possess-any` выделяемых тел заведомо больше, чем стоящих у одного прилавка.
+#[test]
+fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let traders = traders_of(&scene);
+    assert!(!traders.is_empty());
+    let trader = traders[0];
+    scene.debug_open_screen(GameScreenState::Trade);
+    assert_eq!(scene.debug_trade_partner(), Some(trader));
+    let centre = scene.population_placements()[trader].position;
+    let heroes = scene.debug_trade_heroes();
+    let selectable = scene
+        .population_placements()
+        .iter()
+        .filter(|body| body.section == Section::People)
+        .count();
+    eprintln!("RadiusHeroScroller у {trader}: {heroes:?} из {selectable} тел People");
+    assert!(
+        !heroes.is_empty(),
+        "у прилавка china_town кто-то стоит -- пустой список означал бы, что тест ничего не \
+         проверяет"
+    );
+    assert!(
+        heroes.len() < selectable,
+        "радиус обязан кого-то отсечь: {} из {selectable} тел",
+        heroes.len()
+    );
+    for &hero in &heroes {
+        let position = scene.population_placements()[hero].position;
+        assert!(
+            trade::within_hero_radius(centre, position),
+            "тело #{hero} попало в скроллер, стоя дальше {} от прилавка",
+            trade::HERO_SCROLLER_RADIUS
+        );
+    }
+    // И листание действительно ходит по ЭТОМУ списку, а не по всей популяции: выделяем тело
+    // ЗАВЕДОМО вне радиуса и жмём `next_hero` -- скроллер обязан втащить выделение внутрь своего
+    // списка. Именно это отличает подключённый радиус от «листаем всех подряд»: тело вне радиуса
+    // при полном списке осталось бы выделенным и просто сдвинулось бы на соседнее.
+    let outsider = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(index, body)| {
+            body.section == Section::People
+                && !heroes.contains(index)
+                && !trade::within_hero_radius(centre, body.position)
+        })
+        .map(|(index, _)| index)
+        .expect("china_town: кто-то из People стоит дальше 5.0 от прилавка");
+    assert!(scene.debug_select(outsider));
+    scene.debug_scroll_trade_hero(true);
+    assert_eq!(
+        scene.selected(),
+        Some(heroes[0]),
+        "листание обязано встать на ПЕРВОГО в радиусе, а не на соседа по всей популяции"
+    );
+    // Список из одного: сколько ни листай, он и остаётся -- выделение не снимается.
+    if heroes.len() == 1 {
+        scene.debug_scroll_trade_hero(true);
+        assert_eq!(scene.selected(), Some(heroes[0]));
+        scene.debug_scroll_trade_hero(false);
+        assert_eq!(scene.selected(), Some(heroes[0]));
+    } else {
+        scene.debug_scroll_trade_hero(true);
+        assert_eq!(scene.selected(), Some(heroes[1]));
+        scene.debug_scroll_trade_hero(false);
+        assert_eq!(scene.selected(), Some(heroes[0]));
+    }
+}
+
+/// Закрыли экран — партнёра больше нет. Иначе следующий `Inventory` рисовал бы прилавок торговца,
+/// от которого игрок уже ушёл.
+#[test]
+fn closing_the_screen_forgets_the_partner() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    if traders_of(&scene).is_empty() {
+        return;
+    }
+    scene.debug_open_screen(GameScreenState::Trade);
+    assert!(scene.debug_trade_partner().is_some());
+    scene.debug_open_screen(GameScreenState::None);
+    assert_eq!(scene.debug_trade_partner(), None);
 }

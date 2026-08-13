@@ -940,6 +940,63 @@ pub fn sell_all(
     total
 }
 
+/// ⭐ Блок C: радиус `RadiusHeroScroller` — насколько близко к прилавку надо стоять, чтобы попасть
+/// в список бойцов экрана торговли.
+///
+/// **[ДАН]** образ несёт `dword_710C18 = 1084227584 = 0x40A00000`, то есть ровно `5.0f`, и визитор
+/// торговца `sub_572110` (`0x572110`) заполняет скроллер ПОЗИЦИЕЙ ТОРГОВЦА и этим числом. ⇒ кнопки
+/// `prev_hero`/`next_hero` листают **не весь отряд**, а только тех, кто стоит внутри шара вокруг
+/// прилавка. Записано числом бит, а не литералом `5.0`, ровно по той же причине, что и
+/// [`DEFAULT_SELL_FACTOR`]: так видно, что это ИМЕННО те четыре байта образа.
+pub const HERO_SCROLLER_RADIUS: f32 = f32::from_bits(0x40A0_0000);
+
+/// Попал ли боец в шар [`HERO_SCROLLER_RADIUS`] вокруг торговца.
+///
+/// **Доказано дизассемблером:** центр — позиция торговца, радиус — `dword_710C18`
+/// (`sub_572110`, `0x572110`).
+///
+/// **Вывод, не дизассемблер:** тело самого `RadiusHeroScroller` НЕ прочитано, поэтому здесь взято
+/// обычное трёхмерное евклидово расстояние с нестрогим сравнением. Плоское (только `x`/`y`)
+/// расстояние дало бы другой ответ для бойца этажом выше, и какой из двух вариантов у оригинала —
+/// не установлено.
+#[must_use]
+pub fn within_hero_radius(trader: [f32; 3], hero: [f32; 3]) -> bool {
+    let squared: f32 = (0..3).map(|axis| (trader[axis] - hero[axis]).powi(2)).sum();
+    squared <= HERO_SCROLLER_RADIUS * HERO_SCROLLER_RADIUS
+}
+
+/// Кнопки `prev_hero`/`next_hero` экрана торговли — шаг по `RadiusHeroScroller`, который
+/// `sub_572110` (`0x572110`) завёл позицией торговца и радиусом `dword_710C18`: следующий (или
+/// предыдущий) боец в списке `heroes`, с заворотом.
+///
+/// `heroes` — уже отфильтрованный [`within_hero_radius`] список; порядок задаёт вызывающий.
+/// `current` вне списка (или `None`) означает «выделен кто-то, кого скроллер не показывает» — тогда
+/// возвращается первый элемент, а не `None`: у скроллера всегда есть текущая позиция, и она обязана
+/// оказаться внутри его собственного списка.
+///
+/// `None` только на пустом списке — тогда листать нечего и выделение не трогается.
+///
+/// ⚠️ Заворот — то же решение, что уже принято для `GameScene::trade_page`, и он **не доказан**:
+/// тела скроллера в корпусе нет. Клампинг вместо заворота выглядел бы так же на всех списках
+/// длиной 1.
+#[must_use]
+pub fn scroll_hero(heroes: &[usize], current: Option<usize>, forward: bool) -> Option<usize> {
+    let len = heroes.len();
+    if len == 0 {
+        return None;
+    }
+    let Some(position) = current.and_then(|body| heroes.iter().position(|&hero| hero == body))
+    else {
+        return heroes.first().copied();
+    };
+    let next = if forward {
+        (position + 1) % len
+    } else {
+        (position + len - 1) % len
+    };
+    heroes.get(next).copied()
+}
+
 /// The names of traders killed on some map — `DeadListImp1<IsTraderCondition>`, the singleton at
 /// `dword_710E94` (`sub_579300`).
 ///
@@ -1586,5 +1643,69 @@ mod tests {
         assert!(dead.contains("doshi"));
         assert!(!dead.contains("toru"));
         assert_eq!(DeadTraders::TRADERS_SPAWN_KIND, 1024);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // ⭐ Блок C: RadiusHeroScroller -- радиус 5.0 и листание бойцов экрана торговли.
+    // ---------------------------------------------------------------------------------------
+
+    /// Мутационный тест на само число: `dword_710C18` — это `0x40A00000`, и никакое другое.
+    #[test]
+    fn the_hero_scroller_radius_is_exactly_the_images_own_five() {
+        assert_eq!(HERO_SCROLLER_RADIUS.to_bits(), 0x40A0_0000);
+        assert_eq!(HERO_SCROLLER_RADIUS, 5.0);
+        assert_eq!(HERO_SCROLLER_RADIUS.to_bits() as i32, 1_084_227_584);
+    }
+
+    #[test]
+    fn the_radius_is_a_sphere_around_the_trader_and_its_edge_is_inclusive() {
+        let trader = [10.0, 20.0, 3.0];
+        assert!(within_hero_radius(trader, trader), "нулевое расстояние");
+        // Ровно на границе: 3-4-5.
+        assert!(within_hero_radius(trader, [13.0, 24.0, 3.0]));
+        assert!(!within_hero_radius(trader, [13.001, 24.0, 3.0]));
+        // Высота считается: боец этажом выше выпадает из списка.
+        assert!(!within_hero_radius(trader, [10.0, 20.0, 9.0]));
+        assert!(within_hero_radius(trader, [10.0, 20.0, 7.5]));
+    }
+
+    #[test]
+    fn scrolling_walks_the_list_both_ways_and_wraps() {
+        let heroes = [4usize, 7, 9];
+        assert_eq!(scroll_hero(&heroes, Some(4), true), Some(7));
+        assert_eq!(
+            scroll_hero(&heroes, Some(9), true),
+            Some(4),
+            "заворот вперёд"
+        );
+        assert_eq!(scroll_hero(&heroes, Some(7), false), Some(4));
+        assert_eq!(
+            scroll_hero(&heroes, Some(4), false),
+            Some(9),
+            "заворот назад"
+        );
+    }
+
+    #[test]
+    fn a_selection_outside_the_radius_scrolls_onto_the_first_body_in_it() {
+        let heroes = [4usize, 7];
+        // 12 не в списке -- скроллер обязан встать на СВОЙ первый элемент, а не отказаться.
+        assert_eq!(scroll_hero(&heroes, Some(12), true), Some(4));
+        assert_eq!(scroll_hero(&heroes, Some(12), false), Some(4));
+        assert_eq!(scroll_hero(&heroes, None, true), Some(4));
+    }
+
+    #[test]
+    fn an_empty_radius_scrolls_nowhere() {
+        assert_eq!(scroll_hero(&[], Some(3), true), None);
+        assert_eq!(scroll_hero(&[], None, false), None);
+    }
+
+    /// Список из одного бойца: любое листание оставляет его же — и это ловит мутанта, который
+    /// вернул бы `None` (то есть «выделение снято») на одноэлементном списке.
+    #[test]
+    fn a_single_body_in_the_radius_stays_selected_however_hard_you_scroll() {
+        assert_eq!(scroll_hero(&[6], Some(6), true), Some(6));
+        assert_eq!(scroll_hero(&[6], Some(6), false), Some(6));
     }
 }
