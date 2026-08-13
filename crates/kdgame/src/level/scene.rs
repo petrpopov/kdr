@@ -1456,7 +1456,8 @@ pub struct PopulationPlacement {
     /// writes it (and raises notification `0x1F`), and it says WHERE this body's active item comes
     /// from.
     ///
-    /// `sub_516A10`, "give me the active item", is the whole meaning of the flag:
+    /// `sub_516A10`, "give me the active item", is the whole meaning of the flag
+    /// [ВЫВ -- `docs/audit/recon-keyboard-bindings.md` §3.2 is Hex-Rays pseudocode throughout]:
     ///
     /// ```text
     /// if ( *(this + 7) + 8 != 4 || *(this + 18) != 1 )   // 18 dwords = +72 bytes
@@ -1470,9 +1471,9 @@ pub struct PopulationPlacement {
     /// backpack plus everything worn ([`crate::logic::death::Group::Everything`]).
     ///
     /// ⛔ **This is not an "inventory is open" flag**, however the port's own
-    /// `SelectedBody::backpack_open` used to read: `sub_56B780` (HUD button `13`) and the `B` key
-    /// both flip exactly this and open no screen at all
-    /// (`docs/audit/recon-keyboard-bindings.md` §3).
+    /// `SelectedBody::backpack_open` used to read: the `B` key flips exactly this and opens no
+    /// screen at all ([ДИЗ] §3.1), and HUD button `13` (`sub_56B780`) reads as the same chain
+    /// ([ВЫВ] §3.2).
     ///
     /// `false` at load: the original's storage object is freshly zeroed and nothing in the spawn
     /// path writes the field.
@@ -4232,9 +4233,9 @@ impl GameScene {
         self.messages.drain(..excess);
     }
 
-    /// ⭐ F5 ≙ `sub_56B780` (`0x56B780`), which is ALSO what the `B` key runs — the branch at
-    /// `0x56A59D` of `GameFormDetail::UsualInputManager::update` is the same three calls in the
-    /// same order [ДИЗ, `docs/audit/recon-keyboard-bindings.md` §3]:
+    /// ⭐ F5 — the `B` key's own branch at `0x56A59D` of
+    /// `GameFormDetail::UsualInputManager::update`, which is these three calls in this order
+    /// [ДИЗ, `docs/audit/recon-keyboard-bindings.md` §3.1]:
     ///
     /// ```text
     /// call 0x538050   ; body -> its storage
@@ -4243,10 +4244,15 @@ impl GameScene {
     /// call 0x51fc00   ; setter:  field = !value, then notification 0x1F
     /// ```
     ///
-    /// ⛔ **Neither branch opens a screen.** None of the three openers
-    /// (`sub_550850`/`sub_550960`/`sub_550AC0`) appears anywhere in it, and until F5 this port had
-    /// both `B` and HUD button `13` opening `InventoryScreen` — a behaviour the original does not
-    /// have. `I` is the one and only way in.
+    /// ⛔ **That branch opens no screen** — none of `sub_47B760`, `sub_550850`, `sub_550960`,
+    /// `sub_550AC0`, which is everything the original opens screens with, is called in it. [ДИЗ],
+    /// same section. Until F5 this port had both `B` and HUD button `13` opening
+    /// `InventoryScreen`; `I` is the one and only way in.
+    ///
+    /// ⚠️ That HUD button `13` (`sub_56B780`) is the SAME chain is a separate, weaker claim: it
+    /// lives in §3.2, headed "Подтверждения из HUD [ВЫВ]" — Hex-Rays pseudocode. This port wires
+    /// both entries here on the strength of that reading, and says so rather than calling it
+    /// disassembled.
     ///
     /// The notification (`0x1F`) is what makes `GameFormDetail::QuickSlotSelector` refresh the
     /// panel; this port's HUD is rebuilt from [`Self::hud_state`] every frame, so there is nothing
@@ -4295,6 +4301,14 @@ impl GameScene {
     /// * A `None` cursor (a strategy that has never been stepped) is the same "nothing"; the first
     ///   `[`/`]` press is what lands it on a real slot ([`Self::cycle_fast_access`]).
     ///   [ВЫВОД ПОРТА]
+    ///
+    /// ⛔ **Nobody in this port acts on the answer yet.** The shot, the reload, the weapon card and
+    /// [`Self::hud_state`]'s own `weapon_icon` all still go through
+    /// [`crate::logic::carried::weapon_in_hands`] — the HANDS — whatever the flag says, so with the
+    /// flag up the panel shows and the trigger fires an item the player did not pick. The only
+    /// non-test caller is `cycle_fast_access`'s message. Deferred, with the condition for lifting
+    /// it, in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`; `tools/check_wiring.py` cannot see this
+    /// because it measures whether a MODULE is reachable, and `level::scene` plainly is.
     #[must_use]
     pub fn active_item_slot(&self, body: usize) -> Option<usize> {
         Self::active_item_slot_of(self.population_placements.get(body)?)
@@ -4315,24 +4329,34 @@ impl GameScene {
     }
 
     /// ⭐ F5 ≙ `sub_56EFF0(hero, 0/1)` — the quick-access cursor one occupied slot along, which is
-    /// what `[`/`]` and the two HUD arrows (`j = 1`/`j = 2`) run.
+    /// what `[`/`]` and the two HUD arrows run.
     ///
-    /// `next == true` is `sub_56EFF0(hero, 0)` ([`crate::level::hud::HudAction::NextItem`]),
-    /// `false` is `sub_56EFF0(hero, 1)`.
+    /// `next == true` is `sub_56EFF0(hero, 0)` ([`crate::level::hud::HudAction::NextItem`]), which
+    /// is the `]` key and `up_arrow` (`j = 1`); `false` is `sub_56EFF0(hero, 1)`, the `[` key and
+    /// `down_arrow` (`j = 2`). The arrow ↔ direction pairing is counter-intuitive and the two recon
+    /// passes disagree about it — [`crate::level::hud::repeat_action`] carries both readings.
     ///
-    /// ⛔ **Gated on [`PopulationPlacement::fast_access`], and that gate is proved**: `sub_56DE20`
-    /// runs case `1` and case `2` only under `*(storage + 72) == 1`, and
-    /// `GameFormDetail::QuickSlotSelector` greys both arrow widgets outside it. With the hands as
-    /// the item source the arrows do nothing at all.
+    /// ⛔ **Gated on [`PopulationPlacement::fast_access`].** For the two KEYS that gate is
+    /// disassembled — `docs/audit/recon-keyboard-bindings.md` §2.2 [ДИЗ], "если режим быстрого
+    /// доступа включён". For the two WIDGETS it is §3.2 [ВЫВ]: `sub_56DE20` runs case `1` and case
+    /// `2` only under `sub_516C40(...) == 1`, and `GameFormDetail::QuickSlotSelector` greys both
+    /// arrow widgets outside it. Hex-Rays pseudocode, not bytes.
     ///
     /// The walk is over the OCCUPIED slots of group `8`
     /// ([`crate::logic::death::Group::Everything`] — slot `1` to the end, the backpack plus
-    /// everything worn), in ascending slot order, which is the order
-    /// `UsualFastAccessStrategy` iterates its group in.
+    /// everything worn).
     ///
-    /// **[ВЫВОД ПОРТА] The cursor wraps around.** Whether the original's strategy stops at the
-    /// ends or cycles is not in the recon; a cycle is chosen because a stop would make the arrows
-    /// silently dead at the ends, which is indistinguishable from the bug F5 exists to fix.
+    /// # Three readings this port made where the recon is silent
+    ///
+    /// * **[ВЫВОД ПОРТА] The order is ascending slot index.** §3.2 says only that the cursor
+    ///   "итерируется `sub_520630(storage, it, 8, 2047)`", and says it under a [ВЫВ] heading;
+    ///   nothing there fixes a direction. Ascending is what [`crate::logic::death::Inventory::iter_group`]
+    ///   already walks in, so this is the port's own convention, not a recovered one.
+    /// * **[ВЫВОД ПОРТА] The cursor wraps around.** Whether the original's strategy stops at the
+    ///   ends or cycles is not in the recon; a cycle is chosen because a stop would make the arrows
+    ///   silently dead at the ends, which is indistinguishable from the bug F5 exists to fix.
+    /// * **[ВЫВОД ПОРТА] A cursor pointing nowhere enters the ring from the end the press came
+    ///   from** (see the arm below).
     ///
     /// Returns whether the cursor moved, for the tests.
     fn cycle_fast_access(&mut self, next: bool) -> bool {
@@ -4371,10 +4395,19 @@ impl GameScene {
             Some(at) => occupied[(at + last) % occupied.len()],
         };
         self.population_placements[index].fast_access_slot = Some(target);
-        // The line names the body's ACTIVE item, and it asks `sub_516A10`
-        // ([`Self::active_item_slot`]) for it rather than re-reading `target` — so the message is
-        // the same answer every other consumer of the active item will get, and the getter has a
-        // caller in the running game instead of only in its own tests.
+        // ⚠️ [ВЫВОД ПОРТА] **The message is an addition of this port.** `sub_56EFF0` posts
+        // nothing; the original shows the new active item by REDRAWING `weapon_icon`/`ammo_desc`
+        // (`sub_466B30`), and this port's panel cannot yet, because `hud_state` still fills those
+        // two from `carried::weapon_in_hands` — the HANDS.
+        //
+        // ⛔ So the line currently describes something the player cannot act on: the shot
+        // (`Self::fire_between` → `GameScene::body_weapon`), the reload and the weapon card all
+        // still read the hands whatever the cursor points at. Named here rather than hidden, and
+        // deferred in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
+        //
+        // It asks `sub_516A10` ([`Self::active_item_slot`]) rather than re-reading `target`, so it
+        // is the same answer the future consumers will get, and the getter has one caller in the
+        // running game instead of only in its own tests.
         let name = self
             .active_item_slot(index)
             .and_then(|slot| self.population_placements[index].inventory.slot(slot))
@@ -6108,6 +6141,23 @@ impl GameScene {
             HudAction::ScrollMessagesUp | HudAction::ScrollMessagesDown => {
                 // `sub_464BA0`/`sub_4647A0` scroll a `textbox` this port draws in one piece; there
                 // is nothing off-screen to scroll to yet.
+                //
+                // ⭐ F5 review: these two addresses had TWO meanings in this repository, and this
+                // is the one that survives. `docs/audit/m8/recon-screens.md` §4.5 places both
+                // inside `GameScreen::MessageWindow` (`this+84`): they move the scroll position
+                // (`dword` #24) by `(max − min) * 0.5` with a clamp, and the arithmetic "точно
+                // совпадает" with the `message_up`/`message_down` branch of `sub_4657B0`. Its §5.3
+                // then binds `Num +`/`Num −` to them as "окно сообщений — на страницу вверх/вниз".
+                // `docs/audit/recon-keyboard-bindings.md` §2.2 instead glosses the same two as
+                // "уровень/этаж вниз/вверх", tagged [ДИЗ]+[ВЫВ] — and the gloss is the [ВЫВ] half.
+                // The screens pass wins: it names the object, the three fields and the step
+                // formula, while the keyboard pass names only a direction. **There is no floor key
+                // in the original**, and this port's key table says so.
+                //
+                // Their neighbours settle it too: `sub_4647E0` and `sub_464830` are `GameScreen`'s
+                // own `setRepeatEnabled`/`setButtonEnabled`
+                // ([`crate::level::hud::Hud::set_repeat_enabled`]), so `0x4647A0`/`0x464BA0` are
+                // `GameScreen` methods, and a floor switch is not one.
             }
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` -- the monitor's own "select this soldier".
@@ -16641,32 +16691,56 @@ impl GpuScene for GameScene {
     /// | `0x32` | `M` | the game menu |
     /// | `0x01` | `Esc` | a cascade of cancels, ending in that same menu |
     /// | `0x02`–`0x0B` | `1`…`0` | select a soldier; Ctrl+digit → `sub_56B830`, Alt+digit → `sub_56B990` |
-    /// | `0x1A`/`0x1B` | `[` / `]` | previous / next quick-access item |
+    /// | `0x14` | `T` | `sub_56AE20`, but ONLY under `alternate-sit-key == 1` |
+    /// | `0x1A`/`0x1B` | `[` / `]` | previous / next quick-access item (`sub_56EFF0(e, 1/0)`) |
     /// | `0x1C`/`0x9C` | Enter / Numpad Enter | end the turn |
     /// | `0x33`/`0x34`/`0x35` | `,` `.` `/` | autoshot / snapshot / aimed |
     /// | `0x39` | Space | the camera to the selected body |
     /// | `0x3F`/`0x43` | F5 / F9 | quick save / quick load |
-    /// | `0x4A`/`0x4E` | Numpad − / + | one floor down / up |
+    /// | `0x4A`/`0x4E` | Numpad − / + | the MESSAGE PANE one page down / up (`sub_4647A0`/`sub_464BA0`) |
     /// | `0xC7` | Home | the roofs |
     /// | `0x0F`/`0x26` | Tab / `L` (held) | the overlays (`sub_547CC0`) |
+    ///
+    /// ⚠️ The `Num −`/`Num +` row said "one floor down / up" until the F5 review. That is
+    /// `recon-keyboard-bindings.md` §2.2's gloss and it is the [ВЫВ] half of that row's tag; the
+    /// earlier and far more specific `docs/audit/m8/recon-screens.md` §4.5 + §5.3 places both
+    /// functions inside `GameScreen::MessageWindow`. See [`Self::run_hud_action`]'s
+    /// `ScrollMessages*` arm for the full argument. **The original has no floor key at all.**
     ///
     /// # What this port deliberately does NOT have
     ///
     /// * `F5` / `F9` — there is no save system to quick-save into.
-    /// * Numpad `−`/`+` — this port has no notion of a FLOOR to step through: [`FloorVisibility`]
-    ///   is binary (`All` / `GroundOnly`, see [`Self::toggle_roofs`]), not an index.
+    /// * Numpad `−`/`+` — the port DOES have the pane they scroll ([`Self::messages`]), but draws
+    ///   it in one piece with nothing off-screen to scroll to; the same reason
+    ///   [`crate::level::hud::HudAction::ScrollMessagesUp`] is a no-op when the `message_up`
+    ///   widget is clicked. Nothing here is about floors: [`FloorVisibility`] is binary
+    ///   (`All` / `GroundOnly`, see [`Self::toggle_roofs`]) and the original never stepped floors
+    ///   from the keyboard.
     /// * Ctrl+digit / Alt+digit — `sub_56B830` and `sub_56B990` are not worked out, and a key
     ///   bound to a guess is worse than an unbound one.
     /// * `Tab` — WHICH of the two overlays `sub_547CC0(0/1)` selects is not proved, and this
     ///   port's held-`L` already drives the one overlay it has.
+    /// * `C` — `sub_56AE20` is UNRESOLVED (`recon-keyboard-bindings.md` §5.2: it enters some form
+    ///   mode `2` and nobody has worked out which).
     ///
     /// # Why this port's extra letters take no seat from the original
     ///
     /// [ДИЗ] The game form handles **no** key on `A D F G H K O P Q U V X Y Z` at all — the
-    /// exhaustive pass over the 56 state bytes finds no reader for any of them. So `P`, `V`, `Z`,
-    /// `K`, `F`, `T` below sit on ground the original leaves empty. They are still ADDITIONS of
-    /// this port, and each is named as one where it is handled; `H` (`gs_tip_special`
-    /// «Взломать (Заж. H)») and `G` (the `swap` modifier) are the modifier keys the tips name.
+    /// exhaustive pass over the 56 state bytes (`recon-keyboard-bindings.md` §2.1) finds no reader
+    /// for any of them in the "pressed this frame" array. So `P`, `V`, `Z`, `K` and `F` below sit
+    /// on ground the original leaves empty. They are still ADDITIONS of this port, and each is
+    /// named as one where it is handled; `H` (`gs_tip_special` «Взломать (Заж. H)») and `G` (the
+    /// `swap` modifier) are the modifier keys the tips name, and they are read from the HELD array,
+    /// which that list does not cover.
+    ///
+    /// ⚠️ **`T` is not one of those letters** — a claim this doc made until the F5 review. §2.1
+    /// gives `T` (DIK `0x14`) its own row: `sub_56AE20`. What makes the key free for this port is
+    /// something else, and it is [ДАН], not [ДИЗ]: that row fires only under
+    /// `alternate-sit-key == 1`, the flag `sub_55D7B0` sets from `scripts/version.txt` — and no
+    /// such file ships. Checked across all eight `.pak`s, the unpacked tree and the stock install;
+    /// so `byte_710BF0` stays zero and the whole `alternate-sit-key == 1` column is dead BY DATA.
+    /// (Same reason `C` = `sub_56AE20` rather than crouch, and `,`/`/` are not swapped.) The recon
+    /// itself left this open as UNRESOLVED-1; the data answer closes it.
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
         // ⭐ M8 (camera block): every button edge is latched for `sub_402CF0`'s own gestures BEFORE
         // the match below decides what else the click means -- the camera's gestures and the
@@ -16857,8 +16931,10 @@ impl GpuScene for GameScene {
                         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
                     }
                     // ⭐ F5, `B` (0x30): hands ⇄ quick access. **NOT the inventory** -- the branch
-                    // at `0x56A59D` is byte for byte HUD button `13` (`sub_56B780`) and calls no
-                    // opener at all. Until F5 this port had `B` opening `InventoryScreen`.
+                    // at `0x56A59D` calls no opener at all [ДИЗ §3.1]. That it is the same chain
+                    // as HUD button `13` (`sub_56B780`) is §3.2 [ВЫВ] -- see
+                    // `Self::toggle_fast_access`. Until F5 this port had `B` opening
+                    // `InventoryScreen`.
                     KeyCode::KeyB if !repeat => {
                         self.run_hud_action(crate::level::hud::HudAction::ToggleFastAccess);
                     }
@@ -18985,12 +19061,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         SceneCtx { sound, text }
     }
 
-    /// The selected player body of `h_house`, with a deterministic storage: the hands hold one
-    /// item, the backpack holds two with an EMPTY slot between them, and everything else is bare.
+    /// The occupied slots [`a_body_with_a_gappy_storage`] leaves, which is also the whole ring
+    /// `[`/`]` walks: group `8` is slot `1`..end, so the head slot is IN it and the hands slot is
+    /// not first.
+    const GAPPY_RING: [usize; 4] = [1, 3, 22, 24];
+
+    /// The selected player body of `h_house`, with a deterministic storage: the HEAD wears one
+    /// item, the hands hold one, the backpack holds two with an EMPTY slot between them, and
+    /// everything else is bare.
     ///
-    /// Group `8` ([`crate::logic::death::Group::Everything`], slot `1`..end) therefore has exactly
-    /// the occupied slots `[3, 22, 24]` -- the gap at `23` is what proves the cursor skips empties
-    /// instead of counting slots.
+    /// ⭐ F5 review fix 2: **slot `1` is occupied on purpose.** Without it the fixture's lowest
+    /// occupied slot WAS the hands slot `3`, so `iter_group(Group::Hands)` and
+    /// `iter_group(Group::Everything)` returned the same answer and the mutation swapping them
+    /// passed the whole suite. With a head item the two disagree — `Some(3)` against `Some(1)` —
+    /// and [`GameScene::active_item_slot`]'s "the hands, and only the hands" is really pinned.
+    ///
+    /// The gap at slot `23` is the other half: it is what proves the cursor skips empty slots
+    /// instead of counting indices.
     fn a_body_with_a_gappy_storage(scene: &mut GameScene) -> usize {
         let anchor = scene
             .squad_anchor_hex()
@@ -18999,6 +19086,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let body = scene.selected().expect("the hex select must have taken");
         let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
         storage.grow_to(25);
+        // Slot 1 = `Group::Head`'s only slot, and the lowest slot group 8 covers.
+        storage.place(1, carried::Carried::Armor("helmet".to_owned()));
         storage.place(3, carried::Carried::Grenade("granate".to_owned()));
         storage.place(
             22,
@@ -19008,6 +19097,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
         );
         storage.place(24, carried::Carried::Armor("base".to_owned()));
+        let occupied: Vec<usize> = storage
+            .iter_group(crate::logic::death::Group::Everything)
+            .map(|(slot, _item)| slot)
+            .collect();
+        assert_eq!(
+            occupied, GAPPY_RING,
+            "the fixture is what the ring tests assume"
+        );
         scene.population_placements[body].inventory = storage;
         scene.population_placements[body].fast_access = false;
         scene.population_placements[body].fast_access_slot = None;
@@ -19109,8 +19206,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let body = a_body_with_a_gappy_storage(&mut scene);
 
-        // Flag down: slot 3, and the two backpack items may not change that.
+        // Flag down: the HANDS slot, exactly. Not "the first occupied slot" -- slot 1 is occupied
+        // and lower, and it is the head, so a getter reading group 8 here would answer `Some(1)`.
         assert_eq!(scene.active_item_slot(body), Some(3));
+        assert_ne!(
+            scene.active_item_slot(body),
+            Some(1),
+            "`sub_516A10`'s down branch is `slots[3]`, not a scan of the storage"
+        );
         scene.population_placements[body].fast_access_slot = Some(22);
         assert_eq!(
             scene.active_item_slot(body),
@@ -19153,18 +19256,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
         );
 
-        // Flag up: `]` walks forward, skipping the empty slot 23, and wraps past the last one.
+        // Flag up: `]` walks forward through `GAPPY_RING` = [1, 3, 22, 24], skipping the empty
+        // slot 23, and wraps past the last one back onto the first.
         scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(3);
-        for expected in [22, 24, 3, 22] {
+        scene.population_placements[body].fast_access_slot = Some(GAPPY_RING[0]);
+        for expected in [3, 22, 24, 1, 3] {
             scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
                 Some(expected)
             );
         }
-        // `[` walks the other way, through the same ring.
-        for expected in [3, 24, 22] {
+        // `[` walks the other way, through the same ring, wrap included.
+        for expected in [1, 24, 22, 3] {
             scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19177,7 +19281,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.population_placements[body].fast_access_slot, Some(24));
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(3));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(1));
 
         // ...and the walk is visible to the player: every step names what it landed on.
         assert!(

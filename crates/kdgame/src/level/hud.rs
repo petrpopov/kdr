@@ -186,28 +186,38 @@ pub enum HudAction {
     SelectAimshot,
     /// `k = 13`, `sub_56B780` — ⚠️ **this button does NOT open the inventory.**
     ///
-    /// [ДИЗ, F5] `sub_56B780` is byte for byte the same chain the `B` key runs
-    /// (`docs/audit/recon-keyboard-bindings.md` §3): `sub_538050` (body → its storage),
+    /// [ВЫВ, F5] `sub_56B780` runs the same chain the `B` key runs
+    /// (`docs/audit/recon-keyboard-bindings.md` §3.2): `sub_538050` (body → its storage),
     /// `sub_516C40` (getter of the storage's `+72`), `sub_51FC00(!value)` (setter + notification
-    /// `0x1F`). No opener of any screen (`sub_550850`/`sub_550960`/`sub_550AC0`) appears in it.
+    /// `0x1F`).
+    ///
+    /// ⚠️ **The two halves of that sentence carry different evidence.** That the `B` BRANCH runs
+    /// exactly those calls and opens no screen is §3.1, disassembled [ДИЗ]. That `sub_56B780` —
+    /// the button — is the same chain sits in §3.2, which is headed "Подтверждения из HUD [ВЫВ]",
+    /// i.e. Hex-Rays pseudocode. The recon's own words there are "байт-в-байт", but the tag on the
+    /// block is [ВЫВ], and this port does not promote it.
     ///
     /// What the flag DOES is pick where the body's ACTIVE item comes from — `sub_516A10`: `!= 1`
     /// reads slot `3` (the hands), `== 1` reads the cursor of
     /// `StrategyDetail::UsualFastAccessStrategy`, which walks group `8` (every slot but `0`).
+    /// [ВЫВ] again — §3.2.
     ///
     /// ⛔ **The HUD has no inventory button at all.** `I` (DIK `0x17`, `sub_56B270` →
     /// `sub_550850`) is the one and only way into `InventoryScreen`.
     ToggleFastAccess,
     /// `j = 0`, `sub_56DE20(0)` → `sub_566AD0`.
     Reload,
-    /// `j = 1`, `sub_56EFF0(hero, 1)` — the PREVIOUS quick-access item.
+    /// `j = 2` — [`REPEATS`]`[2]`, `down_arrow` — `sub_56EFF0(hero, 1)`: the PREVIOUS
+    /// quick-access item. The `[` key is the same call.
     ///
-    /// [ДИЗ, F5] `sub_56DE20` runs this arm only while the same `+72` flag reads `1`
+    /// [ВЫВ, F5] `sub_56DE20` runs this arm only while the same `+72` flag reads `1`
     /// ([`HudAction::ToggleFastAccess`]), so with the hands as the item source both arrows are
     /// dead — which is why [`Hud::sync`] enables the two widgets off that flag and nothing else.
+    /// The gate on the two KEYS is `docs/audit/recon-keyboard-bindings.md` §2.2 [ДИЗ]; the gate on
+    /// the two WIDGETS is §3.2, and that whole section is Hex-Rays pseudocode [ВЫВ].
     PreviousItem,
-    /// `j = 2`, `sub_56EFF0(hero, 0)` — the NEXT one, under the same gate as
-    /// [`HudAction::PreviousItem`].
+    /// `j = 1` — [`REPEATS`]`[1]`, `up_arrow` — `sub_56EFF0(hero, 0)`: the NEXT quick-access item,
+    /// under the same gate as [`HudAction::PreviousItem`]. The `]` key is the same call.
     NextItem,
     /// `weapon_icon`, `sub_56E1A0` — the description screen for the item in hand.
     DescribeWeapon,
@@ -1008,14 +1018,32 @@ pub fn button_action(button: usize) -> Option<HudAction> {
     })
 }
 
-/// ≙ `GameScreenController::onRepeat` (`sub_56DE20`, `0x56DE20`): `0` reload, `1`/`2` the item in
-/// hand.
+/// ≙ `GameScreenController::onRepeat` (`sub_56DE20`, `0x56DE20`): `0` reload, `1`/`2` the
+/// QUICK-ACCESS cursor (F5 — not "the item in hand"; the hands are what the flag switches AWAY
+/// from, see [`HudAction::ToggleFastAccess`]).
+///
+/// ⚠️ **`1` is NEXT and `2` is PREVIOUS, and the two recon passes disagree about it.**
+///
+/// * `docs/audit/recon-keyboard-bindings.md` quotes the case→argument mapping out of `sub_56DE20`
+///   itself — §3.2: "case 1 → `sub_56EFF0(e,0)`, case 2 → `sub_56EFF0(e,1)`" — and §2.2 pairs the
+///   keys with the same arguments and the opposite widget numbers ("`[` … `sub_56EFF0(e,1)`; дубль
+///   виджета 2", "`]` … `sub_56EFF0(e,0)`; дубль виджета 1"). Two independent statements, one
+///   answer: `1 = next`, `2 = previous`.
+/// * `docs/audit/m8/recon-screens.md` §5.3 instead writes "`[` … (= HUD `up_arrow`)" — i.e.
+///   `1 = previous` — but shows NO case→argument evidence for it, and reads like the natural
+///   assumption that the up arrow means "back".
+///
+/// This port follows the first, because it is the only one of the two that quotes the mapping it
+/// asserts. Both are [ВЫВ] (Hex-Rays), so this is a reading, not a measurement, and the losing
+/// side is written down here rather than deleted. [`REPEATS`]' own order is not in doubt:
+/// `recon-screens.md` line 250 has the constructor's fields as `276=reload`, `280=up_arrow`,
+/// `284=down_arrow`.
 #[must_use]
 pub fn repeat_action(repeat: usize) -> Option<HudAction> {
     Some(match repeat {
         0 => HudAction::Reload,
-        1 => HudAction::PreviousItem,
-        2 => HudAction::NextItem,
+        1 => HudAction::NextItem,
+        2 => HudAction::PreviousItem,
         _ => return None,
     })
 }
@@ -1190,6 +1218,37 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
         assert_eq!(actions[2], HudAction::ToggleHack);
         assert_eq!(actions[5], HudAction::ToggleRoof);
         assert_eq!(repeat_action(0), Some(HudAction::Reload));
+    }
+
+    /// ⭐ F5 review fix 1: WHICH arrow goes which way, pinned by widget NAME rather than by index,
+    /// so the mutation "swap repeats 1 and 2" cannot survive.
+    ///
+    /// `sub_56DE20`'s case `1` passes `sub_56EFF0(hero, 0)` = next, and `REPEATS[1]` is the
+    /// constructor's `this+280` = `up_arrow` (`recon-screens.md` line 250). So the UP arrow is
+    /// NEXT. Counter-intuitive, and written down in [`repeat_action`]'s own doc together with the
+    /// recon pass that says the opposite.
+    #[test]
+    fn the_up_arrow_is_next_and_the_down_arrow_is_previous() {
+        assert_eq!(REPEATS[1], "up_arrow");
+        assert_eq!(REPEATS[2], "down_arrow");
+        assert_eq!(repeat_action(1), Some(HudAction::NextItem));
+        assert_eq!(repeat_action(2), Some(HudAction::PreviousItem));
+        // ...and through the real name lookup a click walks, which is the path the game uses.
+        let mut hud = hud();
+        assert_eq!(
+            hud.on_static_event("up_arrow", WidgetEvent::Click),
+            Some(HudAction::NextItem),
+            "`up_arrow` is `this+280` = case 1 = `sub_56EFF0(hero, 0)` = next"
+        );
+        assert_eq!(
+            hud.on_static_event("down_arrow", WidgetEvent::Click),
+            Some(HudAction::PreviousItem)
+        );
+        assert_ne!(
+            hud.on_static_event("up_arrow", WidgetEvent::Click),
+            Some(HudAction::PreviousItem),
+            "the pre-review port had the two arrows the other way round"
+        );
     }
 
     #[test]
