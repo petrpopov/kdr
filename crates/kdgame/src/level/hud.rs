@@ -383,6 +383,40 @@ impl Hud {
         (0, index as i32 * (height + MONITOR_GAP))
     }
 
+    /// ⭐ Блок G: абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное,
+    /// что `sub_468060` (`0x468060`) берёт у HUD, чтобы узнать, докуда вверх может расти колонка
+    /// иконок врагов ([`crate::level::enemy_icons::EnemyGrid`]).
+    ///
+    /// Массив `GameScreen+0x58` — шесть пар `{Widget*, bool used}` с шагом 8, и скан ищет первую,
+    /// у которой флаг снят. В порте «занято» = [`Self::live_monitors`], поэтому первая свободная
+    /// — панель с этим номером; когда заняты все шесть, отдаётся позиция сразу за последней (на
+    /// шипнутых данных это `348`, и зажим `0x15e` = 350 её накрывает).
+    #[must_use]
+    pub fn free_panel_top(&self) -> i32 {
+        let (width, height) = self.size;
+        let link = self.monitors.first().map_or(Link::LeftTop, Hud::panel_link);
+        let (_, py) = Hud::panel_offset(link, width, height);
+        let (_, sy) = self.monitor_offset(self.live_monitors.min(MONITORS));
+        let top = self
+            .monitors
+            .first()
+            .map_or(0, |monitor| monitor.sheet.bounds().1);
+        py + sy + top
+    }
+
+    /// ⭐ Блок G: абсолютный правый край панели мониторов — от него `sub_4681A0` (`0x4681A0`)
+    /// отмеряет `+50` до начала ряда иконок взламываемой техники
+    /// ([`crate::level::enemy_icons::HackGrid`]).
+    #[must_use]
+    pub fn monitor_panel_right(&self) -> i32 {
+        let (width, height) = self.size;
+        let Some(monitor) = self.monitors.first() else {
+            return 0;
+        };
+        let (px, _) = Hud::panel_offset(Hud::panel_link(monitor), width, height);
+        px + monitor.sheet.bounds().2
+    }
+
     /// Where a nested panel lands at this window size.
     ///
     /// The panel is placed by the same five corner rules `Dialog::ApplyAnchors` (`sub_45CC10`)

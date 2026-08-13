@@ -1779,6 +1779,40 @@ fn draw_cursor(
     builder.picture(logical, rect[0], rect[1], *rect);
 }
 
+/// ⭐ Блок G ≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер.
+///
+/// [ДИЗ] `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка. Картинка — рект `(0, 0, W, H)` с двумя
+/// текстурами, индекс кадра равен `selected` (`sub_4BC060`); текст — шрифт `"oskar"`, высота 12,
+/// цвет `0xFFFF00`, содержимое `sprintf("%d", n + 1)`. **Полосок здоровья, портрета и чего-либо
+/// ещё нет** — больше ни один дочерний виджет не создаётся.
+///
+/// ⚠️ Hex-Rays напечатал у `SetRect` два аргумента вместо пяти; раскладка ниже считана по `push`,
+/// а не по псевдокоду.
+///
+/// ⛔ Подсказка ([`crate::level::enemy_icons::Icon::tip`]) НЕ рисуется: слоя всплывающих подсказок
+/// в порте нет вообще — `Hud::tip_at` существует и тоже никем не вызван. Пустая рамка была бы
+/// шумом, а строка построена и покрыта тестом.
+fn draw_icons(
+    builder: &mut crate::level::ui::UiBuilder<'_>,
+    frame: &crate::level::enemy_icons::IconFrame,
+    clip: crate::level::ui::Rect,
+) {
+    use crate::level::enemy_icons as icons;
+    let color = crate::level::ui::text_color(icons::NUMBER_COLOR);
+    for icon in frame.all() {
+        builder.picture(icon.picture, icon.x, icon.y, clip);
+        let (text_x, text_y) = icons::number_origin(icon.x, icon.y);
+        builder.line(
+            icons::NUMBER_FACE,
+            &icon.number.to_string(),
+            text_x,
+            text_y,
+            color,
+            clip,
+        );
+    }
+}
+
 /// M8/B3-1: `InventoryScreen`'s two layers over its own backdrop, drawn once every frame the
 /// screen is up — the hovered group's `selected_image` (its OWN `si_x, si_y`, not the group's
 /// rect: [`crate::logic::slots::SlotDef`] carries the two as separate columns because the
@@ -4405,6 +4439,24 @@ impl GameScene {
             hud.layout(width_px, height_px);
             hud.sync(&state);
         }
+        // ⭐ Блок G: оба ряда иконок -- врагов и взламываемой техники. Считаются ЗДЕСЬ, после
+        // `hud.layout`/`hud.sync`, потому что раскладка обоих менеджеров упирается в стопку
+        // мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), а она знает свой размер и
+        // число живых панелей только после этих двух вызовов. Пустой кадр, когда открыт любой
+        // внутриигровой экран: иконки -- дети `GameScreen`, а `sub_466FC0` гасит весь HUD целиком.
+        let icons = if self.screens.current_name().is_none() {
+            self.icon_frame(width_px, height_px)
+        } else {
+            crate::level::enemy_icons::IconFrame::default()
+        };
+        if !icons.is_empty() {
+            // Ни одну из четырёх картинок не называет ни один виджет `Scripts/interface/*.txt`,
+            // поэтому перепись по `ui::screen_assets` их не видит -- догружаем так же лениво, как
+            // иконку ствола в руке (`Self::load_hud_icons`).
+            for picture in crate::level::enemy_icons::pictures() {
+                self.ensure_picture(picture);
+            }
+        }
         // M8/B3-1: built BEFORE `builder` below takes its borrow of `self.ui_resources` -- see
         // `Self::inventory_layout`'s own doc for why the load and the build are split like this.
         // Loaded lazily, only once the screen is actually the one up, which is when the original's
@@ -4551,6 +4603,11 @@ impl GameScene {
                 if let Some(hud) = self.hud.as_ref() {
                     hud.draw(&mut builder, clip);
                 }
+                // ⭐ Блок G: ПОВЕРХ HUD и ДО курсора. Оба менеджера иконок создаются
+                // `GameScreen::ctor` (`sub_461C70`) после строк таблицы, то есть лежат в списке
+                // детей позже и рисуются сверху; курсор при этом всё равно последний
+                // (`sub_47AB80` живёт в `MenuMgr`).
+                draw_icons(&mut builder, &icons, clip);
             }
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
@@ -4753,6 +4810,151 @@ impl GameScene {
         self.ensure_picture(&logical);
     }
 
+    /// ⭐ Блок G: оба списка иконок этого кадра — видимые ВРАГИ (`EnemyIconMgr`, `GameScreen+148`)
+    /// и взламываемая ТЕХНИКА (`HackVehicleMgr`, `GameScreen+152`). Раскладка — целиком в
+    /// [`crate::level::enemy_icons`], здесь только критерии отбора.
+    ///
+    /// [ДИЗ] `sub_56C300` (`0x56C300`) — критерий врага: отношение к сущности `"player"` равно
+    /// «враг» **и** его видит отряд. [ДИЗ] `sub_570D30` (`0x570D30`) — критерий техники:
+    /// `entity.type == 4` **и** прототип `hackable`; **видимость здесь роли не играет**, и
+    /// список поэтому не зависит ни от чьего поля зрения.
+    ///
+    /// [ВЫВОД] Как эти два критерия читаются в порте:
+    /// * «враг» — [`turn::side_of_team`]` == Some(`[`turn::Side::Enemy`]`)`, единственное понятие
+    ///   сторон, какое у порта есть (то же приближение и с той же оговоркой, что у
+    ///   [`Self::recompute_combat_mode`]: настоящей таблицы отношений фракций нет).
+    /// * «виден отряду» — ОБЪЕДИНЕНИЕ [`Self::visible_bodies_matching`] по всем телам
+    ///   [`squad::PLAYER_TEAM`], собранное ровно так же, как это делает
+    ///   [`Self::recompute_combat_mode`]; готового «кого видит отряд» у порта нет.
+    /// * «взламываемая техника» — [`PopulationPlacement::is_vehicle`] и
+    ///   [`PopulationPlacement::is_robot`] (`sub_517300`, `tech.txt::type == robot`). Колонки
+    ///   `hackable` в шипнутом `tech.txt` НЕТ (измерено по шапке), так что поле прототипа `+52`
+    ///   само откуда-то выводится, и `type == robot` — ближайшее, что у порта есть.
+    /// * «взломана» (жёлтая рамка техники) — `team == `[`squad::PLAYER_TEAM`], потому что именно
+    ///   так [`Self::hack_body`] записывает `sub_5287F0(target, 4)`.
+    ///
+    /// ⚠️ **Подсветка врага и его наличие в списке — РАЗНЫЕ условия.** Иконка появляется, пока
+    /// врага видит хоть кто-то из отряда, а жёлтой рамкой обводится, только пока его видит именно
+    /// [`Self::selected`].
+    ///
+    /// ⛔ Мёртвые тела исключены из ОБОИХ списков — это решение порта, а не находка: ни один из
+    /// двух разобранных критериев про смерть не говорит, но оригинал ведёт списки по СОБЫТИЯМ
+    /// (спавн/деспавн), а порт пересобирает их перебором и иначе оставил бы иконку на трупе.
+    ///
+    /// ⛔ **Расхождение, записанное в `oracle/KNOWN_DIVERGENCES.md`**: у порта нет событийной
+    /// модели видимости — [`Self::visible_bodies`] считается заново на каждый вызов, кеша и тумана
+    /// войны нет. ⇒ этот метод пересобирает оба списка КАЖДЫЙ КАДР, оригинал — по событию (вход и
+    /// выход из поля зрения, смена отношений, спавн). Поведение то же, стоимость выше.
+    #[must_use]
+    fn icon_frame(&self, width: i32, height: i32) -> crate::level::enemy_icons::IconFrame {
+        use crate::level::enemy_icons as icons;
+        let Some(hud) = self.hud.as_ref() else {
+            return icons::IconFrame::default();
+        };
+        let size = icons::ICON_SIZE;
+        let hostile: HashSet<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && !self.is_dead(*index)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        // Фильтр враждебности уходит ВНУТРЬ, а не применяется к ответу: `visible_targets`'s own
+        // doc -- трассировка треугольниками стоит дороже всего на этом пути, и просеивать после
+        // неё значит платить за каждого мирного на карте.
+        let mut seen_by_squad: HashSet<usize> = HashSet::new();
+        if !hostile.is_empty() {
+            for (index, _) in self
+                .population_placements
+                .iter()
+                .enumerate()
+                .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            {
+                if let Some(targets) =
+                    self.visible_bodies_matching(index, |other| hostile.contains(&other))
+                {
+                    seen_by_squad.extend(targets);
+                }
+            }
+        }
+        let seen_by_selected: HashSet<usize> = self
+            .selected
+            .filter(|_| !seen_by_squad.is_empty())
+            .and_then(|index| {
+                self.visible_bodies_matching(index, |other| seen_by_squad.contains(&other))
+            })
+            .map(|list| list.into_iter().collect())
+            .unwrap_or_default();
+        let enemies: Vec<icons::EnemyEntry> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| seen_by_squad.contains(index))
+            .map(|(index, placement)| icons::EnemyEntry {
+                body: index,
+                seen_by_selected: seen_by_selected.contains(&index),
+                name: placement.sys_name.clone(),
+            })
+            .collect();
+        let vehicles: Vec<icons::HackEntry> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                placement.is_vehicle && placement.is_robot && !self.is_dead(*index)
+            })
+            .map(|(index, placement)| icons::HackEntry {
+                body: index,
+                hacked: placement.team == squad::PLAYER_TEAM,
+                name: placement.sys_name.clone(),
+                health: placement.health.map_or(0, |health| health.current),
+                max_health: placement.health.map_or(0, |health| health.max),
+            })
+            .collect();
+        icons::IconFrame {
+            enemies: icons::place_enemies(
+                &icons::EnemyGrid::new(width, height, hud.free_panel_top(), size),
+                &enemies,
+            ),
+            vehicles: icons::place_vehicles(
+                &icons::HackGrid::new(width, hud.monitor_panel_right(), size),
+                &vehicles,
+            ),
+        }
+    }
+
+    /// ⭐ Блок G ≙ `sub_4654A0` (`0x4654A0`): что делает клик по иконке.
+    ///
+    /// [ДИЗ] Иконка врага отвечает на сообщение `8` — плавно центрирует камеру на теле,
+    /// `sub_56E030` (`0x56E030`) с константой `0.2f`. Иконка техники отвечает на ДВА: `2` —
+    /// выделить машину, `8` — та же камера.
+    ///
+    /// ⛔ **UNRESOLVED, названный честно**: численный enum типов сообщений виджета (`msg+0x50`).
+    /// Доказано только, ЧТО враг реагирует на `8`, а техника на `2` и `8`. Что `8` — именно левый
+    /// клик, а `2` — нажатие или наведение, **гипотеза**; порт вешает оба действия на один левый
+    /// клик и пишет это допущением, а не находкой.
+    ///
+    /// Выделение идёт через обычный [`Self::try_select`], поэтому НЕвзломанного робота клик по его
+    /// иконке не выделяет (`squad::can_select` отказывает чужой стороне) — камеру он всё равно
+    /// переводит, что и есть наблюдаемая половина поведения.
+    fn click_icon(&mut self, body: usize, kind: crate::level::enemy_icons::IconKind) {
+        use crate::level::enemy_icons::{IconKind, CAMERA_SECONDS};
+        let Some(position) = self
+            .population_placements
+            .get(body)
+            .map(|placement| placement.position)
+        else {
+            return;
+        };
+        if matches!(kind, IconKind::Vehicle) {
+            self.try_select(body);
+        }
+        self.center_camera_on_over(position, CAMERA_SECONDS);
+    }
+
     /// Догрузить одну картинку в [`Self::ui_resources`], если её там ещё нет.
     ///
     /// Нужна всему, что рисуется НЕ по виджету: предзагрузка ходит по `ui::screen_assets`, то есть
@@ -4891,6 +5093,16 @@ impl GameScene {
         // this every frame, but a click can arrive before the first one ever ran.
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
+        }
+        // ⭐ Блок G: иконки врагов и техники — дети `GameScreen`, созданные ПОСЛЕ строк таблицы,
+        // значит лежат поверх них и спрашиваются первыми: тот же порядок, в каком они рисуются.
+        let icons = self.icon_frame(width.max(1), height.max(1));
+        if let Some((body, kind)) =
+            crate::level::enemy_icons::hit(&icons, crate::level::enemy_icons::ICON_SIZE, x, y)
+                .map(|icon| (icon.body, icon.kind))
+        {
+            self.click_icon(body, kind);
+            return true;
         }
         let Some(hud) = self.hud.as_ref() else {
             return false;

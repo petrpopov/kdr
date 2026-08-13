@@ -8,6 +8,7 @@ pub mod dds;
 pub mod document;
 pub mod effect_table;
 pub mod effects;
+pub mod enemy_icons;
 pub mod gpu;
 pub mod grid_pass;
 pub mod halo;
