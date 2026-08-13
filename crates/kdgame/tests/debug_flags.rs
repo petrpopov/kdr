@@ -7,7 +7,9 @@
 
 use kdgame::core::cli::LaunchOptions;
 use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::logic::carried;
 use kdgame::logic::grid::Grid;
+use kdgame::logic::items::ItemTables;
 use kdgame::logic::transitions::CrossingPoints;
 use kdgame::shell::Assets;
 use std::path::PathBuf;
@@ -283,5 +285,87 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
         distinct.len() > 1,
         "-phase must actually change which spawn-table entries join the population, not just be \
          recorded and ignored"
+    );
+}
+
+/// ⛔ Регресс-гейт правки 2026-08-13, дефект нашёл живой прогон: `-give fiery_grenade` печатал
+/// `body 0 holds no grenade` на бросок (`KeyV`). Подмена доходила только до [`hold::HeldItem`] —
+/// колонки матрицы видов и пропа `.SKIN`, — а бросок, выстрел и ИИ читают
+/// `PopulationPlacement::inventory`, карман `Group::Hands`.
+///
+/// Проверяется ТЕМ ЖЕ предикатом, который печатал ту строку (`carried::grenade_slot`), на том же
+/// уровне, которым воспроизводился дефект. Лог живого запуска этого не заменяет: он требует окна.
+#[test]
+fn give_fills_the_hands_pocket_not_only_the_held_model() {
+    let assets_dir = game_dir();
+    if !assets_dir
+        .join("Data_unpacked/kdr_maps/Maps/h_sandbox.mllev")
+        .is_file()
+    {
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            assets_dir.display()
+        );
+        return;
+    }
+
+    let assets = Rc::new(Assets::new(assets_dir.clone()));
+    let tables = ItemTables::load(&assets).expect("item tables must parse");
+    let plain = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
+    let armed_before: Vec<usize> = plain
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| carried::armed_slot(&placement.inventory, &tables).is_some())
+        .map(|(index, _)| index)
+        .collect();
+    let grenades_before: Vec<usize> = plain
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| carried::grenade_slot(&placement.inventory).is_some())
+        .map(|(index, _)| index)
+        .collect();
+
+    let given = GameScene::load_debug(
+        Rc::new(Assets::new(assets_dir)),
+        "h_sandbox",
+        &DebugOptions {
+            give: Some("fiery_grenade".to_owned()),
+            ..DebugOptions::default()
+        },
+    )
+    .expect("h_sandbox must load with -give");
+    let grenades_after: Vec<usize> = given
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| carried::grenade_slot(&placement.inventory).is_some())
+        .map(|(index, _)| index)
+        .collect();
+
+    println!(
+        "h_sandbox: armed bodies {armed_before:?}, grenades in hands {grenades_before:?} -> \
+         {grenades_after:?} with -give fiery_grenade"
+    );
+    assert!(
+        !armed_before.is_empty(),
+        "h_sandbox must arm somebody, or this gate proves nothing"
+    );
+    assert!(
+        !grenades_after.is_empty(),
+        "-give fiery_grenade must put a grenade into a body's Group::Hands, not only into the \
+         model it holds -- carried::grenade_slot is what the throw path asks"
+    );
+    assert_eq!(
+        grenades_after, armed_before,
+        "-give must reach exactly the bodies whose own hands resolved, no more and no fewer"
+    );
+    // Тело #0 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
+    // же то, которым игрок ходит. Гейт, который его не называет, дефекта бы не поймал.
+    assert!(
+        grenades_after.contains(&0),
+        "body #0 (the one the player drives, and the one the live log named) must be holding the \
+         given grenade"
     );
 }

@@ -13726,8 +13726,13 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///
 /// # `-give` (M5.7)
 ///
+/// ⚠️ Порт-онли отладочный шов: у флага нет оригинала, kdgame.exe ничего подобного не делает
+/// (см. [`crate::core::cli::LaunchOptions::give`]). Ниже описано поведение ПОРТА, не движка.
+///
 /// `give` is [`DebugOptions::give`]'s value, resolved once against [`ItemTables`] up front
-/// (`hold::resolve`) rather than per body. Every body whose OWN `hands` resolution
+/// ([`hold::resolve_holdable`] — NOT `hold::resolve`, whose table order hands `fiery_grenade`
+/// back as a CARTRIDGE; that function's own doc has the trap) rather than per body. Every body
+/// whose OWN `hands` resolution
 /// ([`hold::held_item`]) is `Some` gets this resolved item substituted in instead, right before
 /// it picks the species-matrix column and the prop `.SKIN` off it -- so both halves of
 /// `sub_548020`'s split (`hold`'s own module doc) see the substitute, exactly as if the spawn
@@ -13735,6 +13740,24 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// `item_sets.txt` nor the item tables carry) is left alone. `give` naming something that does
 /// not resolve at all is diagnosed once here, up front, and then behaves exactly like `give ==
 /// None` — nobody's weapon changes.
+///
+/// # Подмена доходит и до ИНВЕНТАРЯ, не только до модели в руках
+///
+/// ⛔ Правка 2026-08-13, дефект нашёл живой тест: `-give fiery_grenade` печатал
+/// `body 0 holds no grenade` на бросок. Подмена меняла ТОЛЬКО [`hold::HeldItem`] — колонку
+/// матрицы видов и проп `.SKIN`, — а весь боевой слой читает не её, а
+/// [`PopulationPlacement::inventory`]: [`carried::grenade_slot`] и [`carried::armed_slot`]
+/// сметают [`crate::logic::death::Group::Hands`]. Тело держало гранату на экране и не имело
+/// её в руках по данным.
+///
+/// Поэтому у тех же тел (условие ровно то же — `hands` резолвится в `Some`) карман
+/// `Group::Hands` очищается ([`crate::logic::death::Inventory::drain_group`]) и в него кладётся
+/// выданный предмет. Вид [`carried::Carried`] выводится из
+/// [`crate::logic::items::ItemKind`], который вернул `hold::resolve`, а не
+/// угадывается по имени — [`carried::Carried::from_kind`], там же и допущения этого вывода
+/// (в частности: выданное оружие ПУСТОЕ, `ammo`/`rounds` остаются `None`). Имя, чей вид не
+/// выводится (`equipment.txt` с `type = -`: ключи, кейсы), диагностируется один раз здесь же,
+/// и тогда меняется только модель в руках — ровно то, что флаг умел до этой правки.
 fn load_population(
     assets: &Assets,
     level_name: &str,
@@ -13831,12 +13854,35 @@ fn load_population(
     // `crate::core::cli::LaunchOptions::give` for why the flag exists at all. `None` either
     // because `-give` was not given, or because the name it named resolves nowhere -- the two
     // are told apart below so the second one is diagnosed instead of silently doing nothing.
-    let give_override = give.and_then(|name| hold::resolve(&item_tables, name));
+    // NOT `hold::resolve`: its `ItemTables::kind_of` hop answers `Ammo` for `fiery_grenade`
+    // (both tables carry it), and `ammunition.txt` has no `hold_model`/`hold_type` column at all
+    // -- so `-give fiery_grenade` used to resolve to "holds nothing, changes no class" and, since
+    // this commit's inventory half, would have put a CARTRIDGE in a hand. `resolve_holdable`
+    // tries exactly the three tables this flag's own diagnostic below already names.
+    let give_override = give.and_then(|name| hold::resolve_holdable(&item_tables, name));
     if let Some(name) = give {
         if give_override.is_none() {
             diagnostics.insert(format!(
                 "-give {name:?}: not a known item sys_name (checked weapons.txt/grenades.txt/\
                  equipment.txt); every armed body keeps its own original weapon"
+            ));
+        }
+    }
+    // ...и ВТОРАЯ половина той же подмены: предмет, который ляжет телу в руки как
+    // `carried::Carried`, а не только как модель (см. раздел «Подмена доходит и до ИНВЕНТАРЯ»
+    // в доке этой функции). Собирается здесь по той же причине, что и `give_override`: один раз
+    // на уровень, из ТОЙ ЖЕ `item_tables`, а не на каждое тело. Вид берётся из `HeldItem::kind`,
+    // то есть из таблицы, где `hold::resolve` имя нашёл.
+    let give_carried = give_override
+        .as_ref()
+        .and_then(|item| carried::Carried::from_kind(&item.sys_name, item.kind, &item_tables));
+    if let Some(item) = give_override.as_ref() {
+        if give_carried.is_none() {
+            diagnostics.insert(format!(
+                "-give {:?}: {:?} carries no inventory item kind (equipment.txt `type = -`: keys, \
+                 cases); armed bodies show it in hand but their hands stay as the spawn table \
+                 filled them",
+                item.sys_name, item.kind
             ));
         }
     }
@@ -14387,11 +14433,35 @@ fn load_population(
         // diagnosed above -- falls straight back to it). An empty-handed body's `held_item` is
         // `None` here and stays `None`, which is what keeps every civilian/vehicle/trader out of
         // reach of the flag (this function's own "`-give`" doc section above).
+        let substituted = held_item.is_some() && give_override.is_some();
         let held_item = if held_item.is_some() {
             give_override.clone().or(held_item)
         } else {
             held_item
         };
+        // The SAME substitution, in the half every combat consumer actually reads -- this
+        // function's own "Подмена доходит и до ИНВЕНТАРЯ" doc section. Same bodies, same
+        // condition (`substituted` is exactly the branch above having fired), so the flag's reach
+        // does not widen: an empty-handed body keeps its empty hands here too.
+        if substituted {
+            if let (Some(item), Some(entry)) =
+                (give_carried.as_ref(), placements.get_mut(placement_index))
+            {
+                // `Group::Hands` is ONE slot (`death::GROUP_STARTS`), and `insert` reports a full
+                // group rather than growing a bounded one -- so whatever the spawn table put
+                // there has to come out first, which is also what "substitute" means: the body
+                // holds the given item INSTEAD of its own weapon, not alongside it.
+                entry
+                    .inventory
+                    .drain_group(crate::logic::death::Group::Hands);
+                if let Err(full) = entry
+                    .inventory
+                    .insert(crate::logic::death::Group::Hands, item.clone())
+                {
+                    diagnostics.insert(format!("-give: {full}"));
+                }
+            }
+        }
         let class = held_item
             .as_ref()
             .and_then(|item| item.class)

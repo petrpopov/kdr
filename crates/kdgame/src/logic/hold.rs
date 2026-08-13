@@ -168,6 +168,29 @@ pub fn resolve_as(tables: &ItemTables, sys_name: &str, kind: ItemKind) -> Option
     })
 }
 
+/// [`resolve`] for a caller that has a bare name AND wants it to end up IN A HAND: the three
+/// tables that can be held are tried in turn (`weapons.txt`, `grenades.txt`, `equipment.txt`)
+/// instead of asking [`ItemTables::kind_of`] which table owns the name.
+///
+/// This exists because `kind_of`'s table order answers `Ammo` for `fiery_grenade` (see
+/// [`resolve`]'s own doc), and `ammunition.txt` has neither a `hold_model` nor a `hold_type`
+/// column — so the one name in the shipped corpus that a player would most want in a hand
+/// resolves to "holds nothing, changes no class". `armors.txt` is skipped for the same reason:
+/// armour is worn, not held.
+///
+/// ⚠️ **Порт-онли отладочный шов.** Единственный вызывающий — флаг `-give`
+/// (`crate::level::scene::load_population`), у которого оригинала нет. Движок этой развилки не
+/// проходит НИКОГДА: он приходит к предмету через вызов скрипта, который сам называет таблицу
+/// ([`resolve_hands`]), и потому ничего не угадывает. Порядок трёх таблиц здесь — выбор порта,
+/// а не воспроизведение чего-либо; на поставленных данных он значим ровно для одного имени
+/// (`fiery_grenade`), остальные namespace'ы не пересекаются.
+#[must_use]
+pub fn resolve_holdable(tables: &ItemTables, sys_name: &str) -> Option<HeldItem> {
+    [ItemKind::Weapon, ItemKind::Grenade, ItemKind::Equipment]
+        .into_iter()
+        .find_map(|kind| resolve_as(tables, sys_name, kind))
+}
+
 /// Resolves whatever a spawn table's `hands` cell named — an `item_sets.txt` set name first
 /// ([`hands_item_name`]'s own doc: that is what every shipped cell actually holds), a bare item
 /// `sys_name` as a fallback.

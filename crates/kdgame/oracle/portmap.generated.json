@@ -2943,7 +2943,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:14559",
+   "at": "crates/kdgame/src/level/scene.rs:14629",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -3187,7 +3187,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:15086",
+   "at": "crates/kdgame/src/level/scene.rs:15156",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -3220,7 +3220,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:15086",
+   "at": "crates/kdgame/src/level/scene.rs:15156",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -3231,7 +3231,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:15095",
+   "at": "crates/kdgame/src/level/scene.rs:15165",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -3242,7 +3242,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:15003",
+   "at": "crates/kdgame/src/level/scene.rs:15073",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -3640,7 +3640,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:14783",
+   "at": "crates/kdgame/src/level/scene.rs:14853",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -11247,7 +11247,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::carried::grenade_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:602",
+   "at": "crates/kdgame/src/logic/carried.rs:675",
    "role": "The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.",
    "verified": "test",
    "wired": true,
@@ -12425,7 +12425,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -12712,7 +12712,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:15356",
+   "at": "crates/kdgame/src/level/scene.rs:15426",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -12745,7 +12745,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -12888,7 +12888,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:15388",
+   "at": "crates/kdgame/src/level/scene.rs:15458",
    "role": "`sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.",
    "verified": "test",
    "wired": true,
@@ -12899,7 +12899,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:15380",
+   "at": "crates/kdgame/src/level/scene.rs:15450",
    "role": "`sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.",
    "verified": "test",
    "wired": true,
@@ -13020,7 +13020,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/carried.rs:375",
+   "at": "crates/kdgame/src/logic/carried.rs:448",
    "role": "`GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload",
    "verified": "test",
    "wired": true,
@@ -13031,7 +13031,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::carried::grenade_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:602",
+   "at": "crates/kdgame/src/logic/carried.rs:675",
    "role": "The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.",
    "verified": "test",
    "wired": true,
@@ -13042,7 +13042,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::carried::holds_treatment_item",
-   "at": "crates/kdgame/src/logic/carried.rs:639",
+   "at": "crates/kdgame/src/logic/carried.rs:712",
    "role": "≙ `sub_516A10(info, 32)` — «в РУКЕ предмет класса 32», то есть аптечка.",
    "verified": "test",
    "wired": true,
@@ -13097,7 +13097,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15465",
+   "at": "crates/kdgame/src/level/scene.rs:15535",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -13449,7 +13449,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -13658,7 +13658,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/carried.rs:449",
+   "at": "crates/kdgame/src/logic/carried.rs:522",
    "role": "The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.",
    "verified": "test",
    "wired": true,
@@ -13735,7 +13735,7 @@
   {
    "rva_fn": "sub_51FA60",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/carried.rs:375",
+   "at": "crates/kdgame/src/logic/carried.rs:448",
    "role": "`GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload",
    "verified": "test",
    "wired": true,
@@ -13746,7 +13746,7 @@
   {
    "rva_fn": "sub_51FA60",
    "ours": "logic::carried::spend_rounds",
-   "at": "crates/kdgame/src/logic/carried.rs:259",
+   "at": "crates/kdgame/src/logic/carried.rs:332",
    "role": "`ShootManagerDetails::AmmoDec` (`sub_5BA990`): set the magazine's count to `current - count`.",
    "verified": "test",
    "wired": true,
@@ -16082,7 +16082,7 @@
   {
    "rva_fn": "sub_528780",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -16720,7 +16720,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -17908,7 +17908,7 @@
   {
    "rva_fn": "sub_537850",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -17963,7 +17963,7 @@
   {
    "rva_fn": "sub_537860",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -18084,7 +18084,7 @@
   {
    "rva_fn": "sub_537C20",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/carried.rs:449",
+   "at": "crates/kdgame/src/logic/carried.rs:522",
    "role": "The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.",
    "verified": "test",
    "wired": true,
@@ -18150,7 +18150,7 @@
   {
    "rva_fn": "sub_537F50",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -18194,7 +18194,7 @@
   {
    "rva_fn": "sub_537F80",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/carried.rs:375",
+   "at": "crates/kdgame/src/logic/carried.rs:448",
    "role": "`GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload",
    "verified": "test",
    "wired": true,
@@ -18481,7 +18481,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -18855,7 +18855,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -18965,7 +18965,7 @@
   {
    "rva_fn": "sub_544DC0",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/carried.rs:449",
+   "at": "crates/kdgame/src/logic/carried.rs:522",
    "role": "The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.",
    "verified": "test",
    "wired": true,
@@ -19306,7 +19306,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene.rs:15406",
+   "at": "crates/kdgame/src/level/scene.rs:15476",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running",
    "verified": "test",
    "wired": true,
@@ -20045,7 +20045,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:13738",
+   "at": "crates/kdgame/src/level/scene.rs:13761",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -20089,7 +20089,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "logic::hold::weapon_class_of",
-   "at": "crates/kdgame/src/logic/hold.rs:239",
+   "at": "crates/kdgame/src/logic/hold.rs:262",
    "role": "Which `species/*.txt` column a placed body's animations come from.",
    "verified": "test",
    "wired": false,
@@ -20288,7 +20288,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:13738",
+   "at": "crates/kdgame/src/level/scene.rs:13761",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -22429,7 +22429,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:15487",
+   "at": "crates/kdgame/src/level/scene.rs:15557",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -22660,7 +22660,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15528",
+   "at": "crates/kdgame/src/level/scene.rs:15598",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -22715,7 +22715,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15528",
+   "at": "crates/kdgame/src/level/scene.rs:15598",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -23388,7 +23388,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:15397",
+   "at": "crates/kdgame/src/level/scene.rs:15467",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -23410,7 +23410,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/carried.rs:375",
+   "at": "crates/kdgame/src/logic/carried.rs:448",
    "role": "`GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload",
    "verified": "test",
    "wired": true,
@@ -23421,7 +23421,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -23829,7 +23829,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/carried.rs:332",
+   "at": "crates/kdgame/src/logic/carried.rs:405",
    "role": "Every ammunition stack in `inventory` this weapon can take, in slot order -- `sub_52D030`, the",
    "verified": "none",
    "wired": true,
@@ -23840,7 +23840,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/carried.rs:449",
+   "at": "crates/kdgame/src/logic/carried.rs:522",
    "role": "The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.",
    "verified": "test",
    "wired": true,
@@ -23851,7 +23851,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -23862,7 +23862,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::set_rounds",
-   "at": "crates/kdgame/src/logic/carried.rs:276",
+   "at": "crates/kdgame/src/logic/carried.rs:349",
    "role": "Load a magazine outright, rather than debiting one ([`spend_rounds`]) or reloading by the",
    "verified": "test",
    "wired": false,
@@ -25889,7 +25889,7 @@
   {
    "rva_fn": "sub_5733DE",
    "ours": "logic::carried::holds_treatment_item",
-   "at": "crates/kdgame/src/logic/carried.rs:639",
+   "at": "crates/kdgame/src/logic/carried.rs:712",
    "role": "≙ `sub_516A10(info, 32)` — «в РУКЕ предмет класса 32», то есть аптечка.",
    "verified": "test",
    "wired": true,
@@ -25922,7 +25922,7 @@
   {
    "rva_fn": "sub_5733ED",
    "ours": "logic::carried::holds_treatment_item",
-   "at": "crates/kdgame/src/logic/carried.rs:639",
+   "at": "crates/kdgame/src/logic/carried.rs:712",
    "role": "≙ `sub_516A10(info, 32)` — «в РУКЕ предмет класса 32», то есть аптечка.",
    "verified": "test",
    "wired": true,
@@ -27353,7 +27353,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "logic::carried::medikit_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:617",
+   "at": "crates/kdgame/src/logic/carried.rs:690",
    "role": "The first medikit a body is carrying, as `(slot, charge)`, swept the way `sub_582180` sweeps a",
    "verified": "test",
    "wired": true,
@@ -27441,7 +27441,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:15586",
+   "at": "crates/kdgame/src/level/scene.rs:15656",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -28345,7 +28345,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15708",
+   "at": "crates/kdgame/src/level/scene.rs:15778",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -28367,7 +28367,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15621",
+   "at": "crates/kdgame/src/level/scene.rs:15691",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -28378,7 +28378,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:15720",
+   "at": "crates/kdgame/src/level/scene.rs:15790",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -28456,7 +28456,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene.rs:15368",
+   "at": "crates/kdgame/src/level/scene.rs:15438",
    "role": "`sub_597BA0` -- \"is there a type-8 (mode 1) item to be had\".",
    "verified": "test",
    "wired": true,
@@ -28555,7 +28555,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15567",
+   "at": "crates/kdgame/src/level/scene.rs:15637",
    "role": "`sub_598390`'s home cell: where the trading bot was placed.",
    "verified": "test",
    "wired": true,
@@ -29096,7 +29096,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:15397",
+   "at": "crates/kdgame/src/level/scene.rs:15467",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -29657,7 +29657,7 @@
   {
    "rva_fn": "sub_59B200",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15548",
+   "at": "crates/kdgame/src/level/scene.rs:15618",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -29690,7 +29690,7 @@
   {
    "rva_fn": "sub_59B328",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15548",
+   "at": "crates/kdgame/src/level/scene.rs:15618",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -29814,7 +29814,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:15586",
+   "at": "crates/kdgame/src/level/scene.rs:15656",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -30342,7 +30342,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15708",
+   "at": "crates/kdgame/src/level/scene.rs:15778",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -30419,7 +30419,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:15695",
+   "at": "crates/kdgame/src/level/scene.rs:15765",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -30441,7 +30441,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15716",
+   "at": "crates/kdgame/src/level/scene.rs:15786",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30452,7 +30452,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:15720",
+   "at": "crates/kdgame/src/level/scene.rs:15790",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -30496,7 +30496,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15716",
+   "at": "crates/kdgame/src/level/scene.rs:15786",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30507,7 +30507,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15716",
+   "at": "crates/kdgame/src/level/scene.rs:15786",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30518,7 +30518,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15716",
+   "at": "crates/kdgame/src/level/scene.rs:15786",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30617,7 +30617,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:15680",
+   "at": "crates/kdgame/src/level/scene.rs:15750",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -30705,7 +30705,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:15680",
+   "at": "crates/kdgame/src/level/scene.rs:15750",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -30793,7 +30793,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15621",
+   "at": "crates/kdgame/src/level/scene.rs:15691",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -30958,7 +30958,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15708",
+   "at": "crates/kdgame/src/level/scene.rs:15778",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -30969,7 +30969,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15621",
+   "at": "crates/kdgame/src/level/scene.rs:15691",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -31864,7 +31864,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene.rs:15342",
+   "at": "crates/kdgame/src/level/scene.rs:15412",
    "role": "`sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike",
    "verified": "test",
    "wired": true,
@@ -32481,7 +32481,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:15356",
+   "at": "crates/kdgame/src/level/scene.rs:15426",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -32547,7 +32547,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -33284,7 +33284,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "logic::carried::medikit_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:617",
+   "at": "crates/kdgame/src/logic/carried.rs:690",
    "role": "The first medikit a body is carrying, as `(slot, charge)`, swept the way `sub_582180` sweeps a",
    "verified": "test",
    "wired": true,
@@ -33482,7 +33482,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15465",
+   "at": "crates/kdgame/src/level/scene.rs:15535",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -33526,7 +33526,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15465",
+   "at": "crates/kdgame/src/level/scene.rs:15535",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -33713,7 +33713,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:15487",
+   "at": "crates/kdgame/src/level/scene.rs:15557",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -33834,7 +33834,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15434",
+   "at": "crates/kdgame/src/level/scene.rs:15504",
    "role": "`sub_5B59A0` -- the nearest object of type `7`.",
    "verified": "test",
    "wired": true,
@@ -33889,7 +33889,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15465",
+   "at": "crates/kdgame/src/level/scene.rs:15535",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -34043,7 +34043,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "logic::carried::grenade_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:602",
+   "at": "crates/kdgame/src/logic/carried.rs:675",
    "role": "The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.",
    "verified": "test",
    "wired": true,
@@ -34098,7 +34098,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15548",
+   "at": "crates/kdgame/src/level/scene.rs:15618",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -34220,7 +34220,7 @@
   {
    "rva_fn": "sub_5B72F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15548",
+   "at": "crates/kdgame/src/level/scene.rs:15618",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -35200,7 +35200,7 @@
   {
    "rva_fn": "sub_5BA990",
    "ours": "logic::carried::spend_rounds",
-   "at": "crates/kdgame/src/logic/carried.rs:259",
+   "at": "crates/kdgame/src/logic/carried.rs:332",
    "role": "`ShootManagerDetails::AmmoDec` (`sub_5BA990`): set the magazine's count to `current - count`.",
    "verified": "test",
    "wired": true,
@@ -36423,7 +36423,7 @@
   {
    "rva_fn": "sub_5BE6C0",
    "ours": "logic::carried::grenade_slot",
-   "at": "crates/kdgame/src/logic/carried.rs:602",
+   "at": "crates/kdgame/src/logic/carried.rs:675",
    "role": "The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.",
    "verified": "test",
    "wired": true,
@@ -36863,7 +36863,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/carried.rs:586",
+   "at": "crates/kdgame/src/logic/carried.rs:659",
    "role": "`sub_568A90`'s move-point gate, on its own so the caller that owns a body's balance can ask it.",
    "verified": "test",
    "wired": true,
@@ -37834,7 +37834,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15548",
+   "at": "crates/kdgame/src/level/scene.rs:15618",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -39332,7 +39332,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15716",
+   "at": "crates/kdgame/src/level/scene.rs:15786",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -39411,7 +39411,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15708",
+   "at": "crates/kdgame/src/level/scene.rs:15778",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -39422,7 +39422,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15621",
+   "at": "crates/kdgame/src/level/scene.rs:15691",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,

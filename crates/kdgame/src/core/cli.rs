@@ -52,13 +52,20 @@ pub struct LaunchOptions {
     /// `weapons.txt`/`grenades.txt`/`equipment.txt` row, e.g. `mag31`), NOT an `item_sets.txt`
     /// set name -- unlike a spawn table's `hands` cell, this is the bare item the population
     /// resolver itself already knows how to look up directly
-    /// (`crate::logic::hold::resolve`'s own doc explains the difference).
+    /// (`crate::logic::hold::resolve_holdable`'s own doc explains the difference, and why the
+    /// three tables are tried in turn instead of asked which one owns the name).
     ///
     /// NOT a flag of the original — kdgame.exe has nothing like it. It exists so every one of
     /// the 49 shipped weapon models can be toured in a single launch instead of hunted for one
     /// campaign level at a time: every body a level ALREADY arms gets this item in its hands
     /// instead of whatever its spawn table named, so a level with a variety of armed NPCs
-    /// becomes a gallery of one weapon. Bodies with empty hands are left alone — see
+    /// becomes a gallery of one weapon.
+    ///
+    /// ⛔ 2026-08-13: и в ИНВЕНТАРЬ тоже, в `Group::Hands`, а не только в модель — до этой правки
+    /// `-give fiery_grenade` давал гранату в руке на экране и `body 0 holds no grenade` на
+    /// бросок. Так что флаг годен для проверки боя руками, с одной оговоркой: выданное оружие
+    /// ПУСТОЕ (`crate::logic::carried::Carried::from_kind`). Bodies with empty hands are left
+    /// alone — see
     /// `crate::level::scene::DebugOptions::give`'s own doc for exactly which bodies that is and
     /// why. An unresolvable name is diagnosed (not silently ignored) and the level loads with
     /// every body's original weapon, same as if the flag had not been given at all.

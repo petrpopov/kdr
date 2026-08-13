@@ -16,7 +16,9 @@
 
 use super::death::{Group, Inventory};
 use super::inventory::ItemInstance;
-use super::items::{AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemTables, WeaponInfo};
+use super::items::{
+    AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemKind, ItemTables, WeaponInfo,
+};
 use super::loadout::Loadout;
 use super::things::InfoCategory;
 
@@ -90,6 +92,77 @@ impl Carried {
                 category: *category,
                 key: key.clone(),
             },
+        }
+    }
+
+    /// Собрать предмет из одного `sys_name` и ТАБЛИЦЫ, в которой это имя нашлось — путь к
+    /// [`Carried`] для случая, когда никакого `item_sets.txt`-скрипта не было.
+    ///
+    /// ⚠️ **Порт-онли отладочный шов, оригинала у него нет и не может быть.** Движок всегда
+    /// приходит к предмету через вызов скрипта (`weapon(...)`, `grenade(...)`, `medikit(...)`),
+    /// и этот вызов САМ называет вид — поэтому [`Carried::from_instance`] ничего не выводит, а
+    /// просто копирует вариант. Здесь вызова нет: единственный вызывающий — отладочный флаг
+    /// `-give` (`crate::level::scene::load_population`), у которого на руках только имя и
+    /// [`ItemKind`] из [`super::hold::resolve`]. Так что вид выводится из таблицы, и это
+    /// допущение порта, а не воспроизведение чего-либо.
+    ///
+    /// [`ItemKind::Equipment`] — единственная таблица, кроющая сразу пять вариантов
+    /// ([`super::inventory`]'s own module doc: отдельных колонок под них в `equipment.txt` нет),
+    /// и разделяется здесь колонкой `type`. На поставленных данных это соответствие
+    /// один-в-один с вызовами `item_sets.txt` (измерено по всем 22 вызовам
+    /// `implant`/`camera`/`shield`/`scanner`/`medikit`: `amplifier` → `implant(...)`, а
+    /// `camera`/`shield`/`scaner`/`medic` → одноимённые вызовы), с одной известной
+    /// неоднозначностью: два `medic`-ряда (`metabolism_accelerator`, `auto_medikit`) шипятся ещё
+    /// и как `implant(...)` — их этот шов отдаёт аптечкой, что для отладочного флага безвредно.
+    ///
+    /// `None` — когда названная таблица имени не несёт, и для 28 `equipment.txt`-рядов с
+    /// `type = -` (ключи, кейсы, блокнот, квестовый кристалл): ни одному варианту [`Carried`]
+    /// они не соответствуют, и выдумывать им вид этот шов не станет.
+    ///
+    /// ⚠️ Оружие выдаётся ПУСТЫМ: `ammo`/`rounds` остаются `None`. `weapons.txt` не называет
+    /// боеприпас вовсе — патрон подбирается по `caliber` (см. [`super::items::WeaponInfo`]), и
+    /// такой подбор был бы отдельным допущением. Флаг даёт ствол, а не заряженный ствол.
+    #[must_use]
+    pub fn from_kind(sys_name: &str, kind: ItemKind, tables: &ItemTables) -> Option<Carried> {
+        match kind {
+            ItemKind::Weapon => tables
+                .weapons
+                .contains_key(sys_name)
+                .then(|| Carried::Weapon {
+                    weapon: sys_name.to_owned(),
+                    ammo: None,
+                    rounds: None,
+                }),
+            ItemKind::Grenade => tables
+                .grenades
+                .contains_key(sys_name)
+                .then(|| Carried::Grenade(sys_name.to_owned())),
+            ItemKind::Armor => tables
+                .armors
+                .contains_key(sys_name)
+                .then(|| Carried::Armor(sys_name.to_owned())),
+            ItemKind::Ammo => tables
+                .ammunition
+                .contains_key(sys_name)
+                .then(|| Carried::Ammo {
+                    ammo: sys_name.to_owned(),
+                    count: None,
+                }),
+            ItemKind::Equipment => {
+                let record = tables.equipment.get(sys_name)?;
+                let name = || sys_name.to_owned();
+                match record.equipment_type.as_str() {
+                    super::implants::AMPLIFIER => Some(Carried::Implant(name())),
+                    "camera" => Some(Carried::Camera(name())),
+                    "shield" => Some(Carried::Shield(name())),
+                    "scaner" => Some(Carried::Scanner(name())),
+                    "medic" => Some(Carried::Medikit {
+                        equipment: name(),
+                        charge: record.charge,
+                    }),
+                    _ => None,
+                }
+            }
         }
     }
 
