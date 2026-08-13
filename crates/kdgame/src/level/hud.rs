@@ -174,13 +174,30 @@ pub enum HudAction {
     SelectSnapshot,
     /// `k = 12`, `sub_56B3F0`.
     SelectAimshot,
-    /// `k = 13`, `sub_56B780`.
-    OpenBackpack,
+    /// `k = 13`, `sub_56B780` — ⚠️ **this button does NOT open the inventory.**
+    ///
+    /// [ДИЗ, F5] `sub_56B780` is byte for byte the same chain the `B` key runs
+    /// (`docs/audit/recon-keyboard-bindings.md` §3): `sub_538050` (body → its storage),
+    /// `sub_516C40` (getter of the storage's `+72`), `sub_51FC00(!value)` (setter + notification
+    /// `0x1F`). No opener of any screen (`sub_550850`/`sub_550960`/`sub_550AC0`) appears in it.
+    ///
+    /// What the flag DOES is pick where the body's ACTIVE item comes from — `sub_516A10`: `!= 1`
+    /// reads slot `3` (the hands), `== 1` reads the cursor of
+    /// `StrategyDetail::UsualFastAccessStrategy`, which walks group `8` (every slot but `0`).
+    ///
+    /// ⛔ **The HUD has no inventory button at all.** `I` (DIK `0x17`, `sub_56B270` →
+    /// `sub_550850`) is the one and only way into `InventoryScreen`.
+    ToggleFastAccess,
     /// `j = 0`, `sub_56DE20(0)` → `sub_566AD0`.
     Reload,
-    /// `j = 1`, `sub_56EFF0(hero, 1)`.
+    /// `j = 1`, `sub_56EFF0(hero, 1)` — the PREVIOUS quick-access item.
+    ///
+    /// [ДИЗ, F5] `sub_56DE20` runs this arm only while the same `+72` flag reads `1`
+    /// ([`HudAction::ToggleFastAccess`]), so with the hands as the item source both arrows are
+    /// dead — which is why [`Hud::sync`] enables the two widgets off that flag and nothing else.
     PreviousItem,
-    /// `j = 2`, `sub_56EFF0(hero, 0)`.
+    /// `j = 2`, `sub_56EFF0(hero, 0)` — the NEXT one, under the same gate as
+    /// [`HudAction::PreviousItem`].
     NextItem,
     /// `weapon_icon`, `sub_56E1A0` — the description screen for the item in hand.
     DescribeWeapon,
@@ -233,8 +250,16 @@ pub struct SelectedBody {
     pub sticky_use: bool,
     /// `GameForm+0x28 & 4`.
     pub sticky_hack: bool,
-    /// `sub_516C40` — the backpack flag.
-    pub backpack_open: bool,
+    /// `sub_516C40` — the storage's `+72`, i.e. WHERE this body's active item comes from:
+    /// `false` the hands (slot `3`), `true` the quick-access cursor over group `8`.
+    ///
+    /// [ВЫВ, F5] `GameFormDetail::QuickSlotSelector` (`sub_572D00`) reads exactly this and does two
+    /// things with it: widget `13` shows PRESSED while the flag is non-zero, and the two arrow
+    /// widgets (`1`/`2`) are enabled only while it is `1`. Both are reproduced in [`Hud::sync`].
+    ///
+    /// Named `backpack_open` until F5, which was wrong twice over: it opens nothing, and the
+    /// backpack is not the group it selects.
+    pub fast_access: bool,
     /// `sub_537FC0(item)` for the item in hand: the `item_shader` stem [`ICON_PREFIX`] is joined
     /// to (see [`ICON_PREFIX`]'s own doc for why it is that column, not `item_model`). `None`
     /// with empty hands, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc` blanked.
@@ -695,7 +720,7 @@ impl Hud {
         self.set_toggle(3, body.sticky_use);
         self.set_toggle(2, body.sticky_hack);
         self.set_button_enabled(13, true);
-        self.set_toggle(13, body.backpack_open);
+        self.set_toggle(13, body.fast_access);
         // The three fire-mode buttons are enabled exactly while there is a weapon that HAS the
         // mode. Enable and toggle are applied one button at a time and in that order, because the
         // toggle overwrites the enable's own picture (see the note on `sub_571D00`'s order below):
@@ -710,8 +735,12 @@ impl Hud {
             }
         }
         self.set_repeat_enabled(0, body.can_reload);
-        self.set_repeat_enabled(1, armed);
-        self.set_repeat_enabled(2, armed);
+        // F5: the two arrows follow `sub_572D00`'s own gate — the storage's `+72` read as `== 1`,
+        // NOT "is the body armed", which is what this port asserted before F5 and no recon backs.
+        // `sub_56DE20` refuses both arms under the same test, so an enabled-but-dead arrow was the
+        // only thing the old reading could produce.
+        self.set_repeat_enabled(1, body.fast_access);
+        self.set_repeat_enabled(2, body.fast_access);
         self.set_weapon(body.weapon_icon.as_deref(), &body.ammo_text);
         self.set_shot_costs(shot_cost_texts(
             body.shot_costs,
@@ -964,7 +993,7 @@ pub fn button_action(button: usize) -> Option<HudAction> {
         10 => HudAction::SelectAutoshot,
         11 => HudAction::SelectSnapshot,
         12 => HudAction::SelectAimshot,
-        13 => HudAction::OpenBackpack,
+        13 => HudAction::ToggleFastAccess,
         _ => return None,
     })
 }
@@ -1227,7 +1256,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
                 can_crouch: false,
                 sticky_use: false,
                 sticky_hack: true,
-                backpack_open: false,
+                fast_access: false,
                 weapon_icon: Some("weapons/maca".to_owned()),
                 ammo_text: "9x19".to_owned(),
                 shot_costs: [Some(10), Some(5), None],
@@ -1272,6 +1301,73 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
         assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "60");
         assert_eq!(text_of(&hud.message_window, "message_box"), "дверь заперта");
         assert_eq!(hud.live_monitors, 1);
+    }
+
+    /// F5 ≙ `GameFormDetail::QuickSlotSelector` (`sub_572D00`): ONE flag drives widget `13`'s
+    /// pressed picture and the two arrows' enable, and it is not "is the body armed".
+    ///
+    /// Both sides are asserted, because the mutant that survives a one-sided test is the constant.
+    #[test]
+    fn the_quick_slot_flag_drives_button_13_and_both_arrows() {
+        let armed_body = |fast_access: bool| SelectedBody {
+            wounds: [0, 0, 0, 0],
+            effects: 0,
+            running: false,
+            crouching: false,
+            can_run: true,
+            can_crouch: true,
+            sticky_use: false,
+            sticky_hack: false,
+            fast_access,
+            // Armed on BOTH sides on purpose: if the arrows still followed the weapon, the two
+            // halves of this test could not disagree at all.
+            weapon_icon: Some("weapons/maca".to_owned()),
+            ammo_text: "9x19".to_owned(),
+            shot_costs: [Some(10), Some(5), None],
+            fire_mode: 0,
+            current_mp: 40,
+            can_reload: false,
+        };
+        let arrows_enabled = |hud: &Hud| {
+            (
+                hud.screen.widget("up_arrow").expect("up_arrow").enabled,
+                hud.screen.widget("down_arrow").expect("down_arrow").enabled,
+            )
+        };
+
+        let mut hud = hud();
+        hud.sync(&HudState {
+            selected: Some(armed_body(false)),
+            ..HudState::default()
+        });
+        assert_eq!(
+            state_of(&hud, "backpack"),
+            0,
+            "the flag is down: not pressed"
+        );
+        assert_eq!(arrows_enabled(&hud), (false, false));
+        assert_eq!(state_of(&hud, "up_arrow"), 2, "disabled -> grey");
+        assert_eq!(state_of(&hud, "down_arrow"), 2);
+
+        hud.sync(&HudState {
+            selected: Some(armed_body(true)),
+            ..HudState::default()
+        });
+        assert_eq!(state_of(&hud, "backpack"), 1, "the flag is up: pressed");
+        assert_eq!(arrows_enabled(&hud), (true, true));
+        assert_eq!(state_of(&hud, "up_arrow"), 0);
+        assert_eq!(state_of(&hud, "down_arrow"), 0);
+    }
+
+    /// F5: widget `13` is the fast-access toggle, and nothing on the panel opens the inventory.
+    #[test]
+    fn button_13_is_the_fast_access_toggle_and_no_button_opens_the_inventory() {
+        assert_eq!(button_action(13), Some(HudAction::ToggleFastAccess));
+        for button in 0..BUTTONS.len() {
+            let action = button_action(button);
+            assert!(action.is_some(), "every shipped button resolves ({button})");
+        }
+        assert_eq!(button_action(BUTTONS.len()), None);
     }
 
     #[test]

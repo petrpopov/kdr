@@ -717,7 +717,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
             can_crouch: true,
             sticky_use: false,
             sticky_hack: false,
-            backpack_open: false,
+            fast_access: false,
             weapon_icon: Some("weapons/maca".to_owned()),
             ammo_text: "Стандартный патрон".to_owned(),
             shot_costs: [Some(12), Some(4), None],
