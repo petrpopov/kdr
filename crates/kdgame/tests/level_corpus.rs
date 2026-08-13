@@ -1,6 +1,8 @@
 //! Headless real-data gate for every shipped KDR map.  The proprietary corpus is
 //! discovered at runtime and is never copied into this repository.
 
+mod shipped_corpus;
+
 use kdgame::level::document::LevelDocument;
 use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
@@ -29,20 +31,13 @@ fn maps_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
 }
 
+/// Все `.mllev` ШИПНУТОГО корпуса — «32 карты» ниже меряет именно поставку.
+///
+/// Перечисление идёт через `shipped_corpus`, иначе в список попадут `h_sandbox.mllev` (песочница
+/// разработчика, которую он кладёт руками и не убирает) и AppleDouble-двойники macOS `._*.mllev`
+/// — и золотое 32 станет 33/34 при неизменной поставке.
 fn map_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = fs::read_dir(root)
-        .expect("read canonical KDR map directory")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
-        })
-        .collect::<Vec<_>>();
-    files.sort();
-    files
+    shipped_corpus::shipped_files(root, "mllev")
 }
 
 fn finite(values: &[f32]) -> bool {

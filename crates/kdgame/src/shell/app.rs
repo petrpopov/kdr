@@ -75,15 +75,29 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
     }
 }
 
-fn route_scene(assets: Rc<Assets>, route: &Route, options: &LaunchOptions) -> SceneNode {
+fn route_scene(
+    assets: Rc<Assets>,
+    route: &Route,
+    options: &LaunchOptions,
+    system_config: &SystemConfig,
+) -> SceneNode {
     match route {
-        Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(assets, "MainMenu"))),
-        Route::IntoGame(GameRoute::DirectLevel(level)) => {
-            GameScene::load_node_debug(assets, level, &DebugOptions::from_launch_options(options))
-        }
-        Route::IntoGame(GameRoute::DeferredLoad(save)) => {
-            GameScene::diagnostic_node(assets, GameRoute::DeferredLoad(save.clone()).diagnostic())
-        }
+        Route::MainMenu => SceneNode::Canvas(Box::new(MenuScene::open(
+            assets,
+            "MainMenu",
+            system_config.clone(),
+        ))),
+        Route::IntoGame(GameRoute::DirectLevel(level)) => GameScene::load_node_debug(
+            assets,
+            level,
+            &DebugOptions::from_launch_options(options),
+            system_config,
+        ),
+        Route::IntoGame(GameRoute::DeferredLoad(save)) => GameScene::diagnostic_node(
+            assets,
+            GameRoute::DeferredLoad(save.clone()).diagnostic(),
+            system_config.clone(),
+        ),
     }
 }
 
@@ -134,11 +148,11 @@ pub fn run() -> i32 {
 
     let assets = Rc::new(Assets::new(base_dir()));
     start_audio(&assets);
-    let config = SystemConfig::load(&assets.base);
+    let config = SystemConfig::load();
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     let initial = if plan.films.is_empty() {
-        route_scene(assets.clone(), &plan.route, &options)
+        route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
         let sources: Vec<Box<dyn FrameSource>> = plan
             .films
@@ -149,30 +163,55 @@ pub fn run() -> i32 {
             })
             .collect();
         if sources.is_empty() {
-            route_scene(assets.clone(), &plan.route, &options)
+            route_scene(assets.clone(), &plan.route, &options, &config)
         } else {
             match &plan.route {
                 Route::IntoGame(GameRoute::DirectLevel(level)) => {
                     let assets = assets.clone();
                     let level = level.clone();
                     let debug_options = DebugOptions::from_launch_options(&options);
+                    let system_config = config.clone();
                     SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
                         sources,
-                        move || GameScene::load_node_debug(assets, &level, &debug_options),
+                        move || {
+                            GameScene::load_node_debug(
+                                assets,
+                                &level,
+                                &debug_options,
+                                &system_config,
+                            )
+                        },
                     )))
                 }
                 _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
                     sources,
-                    route_scene(assets.clone(), &plan.route, &options),
+                    route_scene(assets.clone(), &plan.route, &options, &config),
                 ))),
             }
         }
     };
 
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    // `Shell::~Shell` (`sub_4AE740`) rewrites `system.cfg` unconditionally on the way out. This
+    // closure reproduces that and is `run_scenes`'s `on_shutdown`: it runs from
+    // `ApplicationHandler::exiting` rather than after `run_scenes` returns, because on macOS a
+    // `Cmd+Q` terminates the process through AppKit before control ever comes back here (measured
+    // live -- `exiting()` fires, `run_scenes` does not return). Every session rewrites the file
+    // this way, even one that never touched a settings screen -- see `SystemConfig::save`'s doc.
+    let on_shutdown = move || {
+        if let Err(error) = config.save() {
+            eprintln!("kdr: could not write system.cfg on exit ({error})");
+        }
+    };
     match skin_ui::audio::CpalSoundPlayer::new() {
-        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy),
-        None => skin_ui::window::run_scenes(initial, text, skin_ui::audio::SilentPlayer, policy),
+        Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy, on_shutdown),
+        None => skin_ui::window::run_scenes(
+            initial,
+            text,
+            skin_ui::audio::SilentPlayer,
+            policy,
+            on_shutdown,
+        ),
     }
     0
 }
@@ -277,8 +316,8 @@ mod tests {
 
     #[test]
     fn window_policy_uses_cli_override_or_system_video_windowed_flag() {
-        let windowed = SystemConfig::parse("system.video.windowed 1\n");
-        let fullscreen = SystemConfig::parse("system.video.windowed 0\n");
+        let windowed = SystemConfig::parse("system.video.windowed \"1\"\r\n");
+        let fullscreen = SystemConfig::parse("system.video.windowed \"0\"\r\n");
         let expected = |fullscreen| WindowPolicy {
             initial_size: (1280, 720),
             logical_canvas: (800, 600),

@@ -10,6 +10,7 @@
 //! is called from it); `render` is where the pixels are, and `tests/gpu_smoke.rs` covers the
 //! `Clear` half separately.
 
+use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::hidden_movement_screen::Form;
 use kdgame::shell::Assets;
@@ -51,7 +52,15 @@ fn scene() -> Option<GameScene> {
         return None;
     }
     let assets = Rc::new(Assets::new(game_dir()));
-    Some(GameScene::load_debug(assets, LEVEL, &DebugOptions::default()).expect("bar must load"))
+    Some(
+        GameScene::load_debug(
+            assets,
+            LEVEL,
+            &DebugOptions::default(),
+            &SystemConfig::default(),
+        )
+        .expect("bar must load"),
+    )
 }
 
 #[test]

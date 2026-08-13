@@ -4,6 +4,8 @@
 //! (`logic_grid.rs`'s `Grid`, `logic_items.rs`'s `ItemSets`), never through `logic::people`, which
 //! a parallel M4 task is still writing.
 
+mod shipped_corpus;
+
 use kdgame::logic::grid::Grid;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
@@ -40,19 +42,10 @@ fn assets() -> Option<Assets> {
 /// entries.
 fn shipped_levels(assets: &Assets) -> Vec<String> {
     let models = assets.base.join("Data_unpacked/kdr_maps/Models");
-    let mut names: Vec<String> = std::fs::read_dir(&models)
-        .expect("read Models")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
-                .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                .flatten()
-        })
-        .collect();
-    names.sort();
-    names
+    // Через `shipped_corpus`: голое перечисление каталога считает `h_sandbox.grid` (песочница
+    // разработчика — она остаётся на месте) и AppleDouble-двойники macOS `._*.grid` частью
+    // ПОСТАВКИ, и золотые 31 таблица/31 грид разъезжаются при неизменной поставке.
+    shipped_corpus::shipped_stems(&models, "grid")
 }
 
 fn spawn_tables(assets: &Assets) -> Vec<(String, kdgame::logic::spawn::SpawnTable)> {
@@ -203,23 +196,16 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     // Independent of `shipped_levels` (which drives every other test here): this walks the
     // `Scripts/Spawn` directory itself, so a spawn file with no `.grid` counterpart — or vice versa
     // — would show up as a mismatch rather than silently not being iterated at all.
+    //
+    // Независимость сохранена: это по-прежнему СВОЙ обход каталога, а не `shipped_levels`. Общий
+    // с ним только фильтр «шипнутый корпус» — без него сюда попадают `Spawn/h_sandbox.txt`
+    // (песочница разработчика: лежит на диске намеренно и остаётся) и AppleDouble-двойники macOS
+    // `._*.txt`, и золотое [`SHIPPED_SPAWN_TABLES`] = 31 перестаёт мерить ПОСТАВКУ.
     let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
-    let mut spawn_files: Vec<String> = std::fs::read_dir(&spawn_dir)
-        .expect("read Scripts/Spawn")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            (path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-                && !path
-                    .file_stem()
-                    .is_some_and(|stem| stem.eq_ignore_ascii_case("ai")))
-            .then(|| path.file_stem()?.to_str().map(str::to_owned))
-            .flatten()
-        })
+    let spawn_files: Vec<String> = shipped_corpus::shipped_stems(&spawn_dir, "txt")
+        .into_iter()
+        .filter(|stem| !stem.eq_ignore_ascii_case("ai"))
         .collect();
-    spawn_files.sort();
     assert_eq!(spawn_files.len(), SHIPPED_SPAWN_TABLES);
 
     let grids = shipped_levels(&assets);

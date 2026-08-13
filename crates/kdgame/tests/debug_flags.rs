@@ -6,6 +6,7 @@
 //! (`logic/grid.rs`'s doc comment) -- the case where `-entry` has nothing to read at all.
 
 use kdgame::core::cli::LaunchOptions;
+use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried;
 use kdgame::logic::grid::Grid;
@@ -169,6 +170,7 @@ fn load_debug_wires_the_parsed_cli_entry_flag_through_to_the_camera() {
         assets,
         "h_house",
         &DebugOptions::from_launch_options(&options),
+        &SystemConfig::default(),
     )
     .expect("h_house must load");
     assert_aimed_at(scene.camera(), point_centroid(&grid, 2), 2);
@@ -190,6 +192,7 @@ fn pose_wins_over_entry_when_both_are_given() {
             entry: Some(2),
             ..DebugOptions::default()
         },
+        &SystemConfig::default(),
     )
     .expect("h_house must load");
 
@@ -216,6 +219,7 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
             phase: Some(5),
             ..DebugOptions::default()
         },
+        &SystemConfig::default(),
     )
     .expect("h_house must load");
     assert_eq!(scene.campaign_phase(), Some(5));
@@ -260,6 +264,7 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
                 phase: Some(phase),
                 ..DebugOptions::default()
             },
+            &SystemConfig::default(),
         )
         .expect("club_out must load");
         assert_eq!(scene.campaign_phase(), Some(phase));
@@ -334,6 +339,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
             give: Some("fiery_grenade".to_owned()),
             ..DebugOptions::default()
         },
+        &SystemConfig::default(),
     )
     .expect("h_sandbox must load with -give");
     let grenades_after: Vec<usize> = given

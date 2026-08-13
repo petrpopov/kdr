@@ -1,4 +1,4 @@
-//! The engine's dotted-key settings registry, and the `<base>/system.cfg` overlay on top of it.
+//! The engine's dotted-key settings registry, and the `system.cfg` overlay on top of it.
 //!
 //! # The registry is the source of defaults, NOT the file
 //!
@@ -8,18 +8,52 @@
 //! file does not mention resolves to its REGISTERED default.
 //!
 //! ⛔ That distinction is not cosmetic, and getting it wrong has already cost this port a working
-//! feature. The shipped `system.cfg` is 47 bytes and carries `system.video.gamma` alone; earlier
-//! revisions of this port read "the key is absent from the shipped file" as "the value is zero /
-//! the default is unrecoverable" and hard-coded a guess. For `game.hidden_movement.*` that guess
-//! was `0` against a real default of `1`, which is why the camera never followed anybody — see
-//! [`crate::logic::hidden_movement`].
+//! feature. A machine with no `system.cfg` at all -- how the game ships -- resolves every key to
+//! the registered default; earlier revisions of this port read "the key is absent" as "the value is
+//! zero / the default is unrecoverable" and hard-coded a guess. For `game.hidden_movement.*` that
+//! guess was `0` against a real default of `1`, which is why the camera never followed anybody —
+//! see [`crate::logic::hidden_movement`].
 //!
-//! # File format
+//! # The file is not `<game dir>/system.cfg`
 //!
-//! One `key value` per line (split on the first whitespace); blank lines and `;`/`#` comments are
-//! ignored. That is what the C++ `Options` reconstruction writes.
+//! `sub_48F270` resolves the settings file through `SHGetSpecialFolderLocation(CSIDL_APPDATA)` +
+//! `"KDRemaster"` + `"system.cfg"` -- i.e. `%APPDATA%\KDRemaster\system.cfg`, a per-user profile
+//! path, never the game's own install directory. `Options.exe` (the standalone settings dialog)
+//! builds the identical path, so the two programs share one file. [`config_dir`] is this port's
+//! cross-platform translation of that CSIDL, and [`SystemConfig::load`]/[`SystemConfig::save`] are
+//! the only things in this crate that should ever touch it.
+//!
+//! A `system.cfg` sitting in the game's install directory (an earlier revision of this port read
+//! `<base>/system.cfg`) is not the file either program reads or writes; if one exists there it is a
+//! hand-made artifact, not the engine's own state.
+//!
+//! # File format and its three quirks
+//!
+//! `sub_48F120` writes one `key "value"` pair per line: `%s "%d"\n` / `%s "%f"\n` (six digits after
+//! the point) / `%s "%s"\n`, opened `"wt"` so every `\n` becomes `\r\n` on disk, EVERY registered
+//! key in one lexicographically ordered stream (a `std::map<string,...>` walked in key order), not
+//! only the ones a session touched. See [`SystemConfig::serialize`].
+//!
+//! The reader is two hand-rolled tokenizers, `sub_48EFE0` (key) and `sub_48F080` (value), driven by
+//! `sub_48F810`'s loop -- and this port's [`SystemConfig::parse`] reproduces all three of their
+//! quirks exactly, not "made safe":
+//!
+//! - a key token that runs into the end of the buffer without ever hitting a trailing whitespace
+//!   byte is not recovered -- the whole parse ends there (`sub_48EFE0`, `0x48F03D`);
+//! - the value tokenizer's search for the OPENING `"` never examines the buffer's very last byte
+//!   (`sub_48F080`, `0x48F0A3: cmp ecx, len-1`); a lone `"` sitting there is never found;
+//! - the value scan is destructive and does not stop at a line break: on failure it leaves the
+//!   cursor consumed near the end of the buffer (dropping the current line WITHOUT rewinding to
+//!   retry as a fresh key, `sub_48F810` @ `0x48F889..0x48F8DD`), and on success it happily grabs the
+//!   FIRST `"..."` pair anywhere ahead, even one that lexically belongs to a different key several
+//!   lines down. An entirely unquoted file parses to nothing; an unquoted line followed later by a
+//!   quoted one steals that quoted value for itself instead of the key it actually belongs to.
+//!
+//! These are not bugs this port softens. A hand-edited `system.cfg` that trips one of them must
+//! misbehave exactly the way the original does.
 use std::collections::HashMap;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 /// A registered default, carrying the type the original's registrar gave it.
 ///
@@ -42,6 +76,34 @@ pub enum Setting {
 ///
 /// ⚠️ Two entries are string keys whose default is the empty string built at `unk_6820FC`
 /// (`game.mod`) and the literal `"Player"` (`game.player`).
+///
+/// # ⛔ Keys nothing reads — do NOT "wire them up"
+///
+/// Registering a key is not the same as using it. The 2026-08-13 reader sweep
+/// (`docs/audit/recon-config-readers.md`) took the FULL xref list of each key's string literal out
+/// of IDA's `strings.tsv` — which includes functions Hex-Rays never decompiled, so "the only xref
+/// is `sub_4908A0`" is a proof of absence, not a failed search — and found seven keys with no
+/// reader anywhere in `kdgame.exe`:
+///
+/// | key | state |
+/// |---|---|
+/// | `system.sound.type` | registered (`0`), never read, never written |
+/// | `system.sound.update_freq` | registered (`1.0`), dead |
+/// | `system.sound.themes` | registered (`1`), dead |
+/// | `game.cursor_refreshtime` | registered (`0.15`), dead |
+/// | `game.show_fos` | registered (`0`), dead |
+/// | `game.show_banner` | registered (`0`), dead |
+/// | `game.helper` | WRITTEN by `sub_47A1F0` (`1` on first hint shown), never read |
+///
+/// And one key that is registered here but is **not a setting at all**: `game.movies` is a bitmask
+/// of watched cutscenes. `sub_40C790` tests bit `i` per row of the movie table, and `sub_40C880`
+/// does a read-modify-write (`sub_48FC80("game.movies", (1 << i) | old)`) when a movie plays. It is
+/// save-game-shaped progress living in the config file, so anything that "applies" it as an option
+/// is wrong by construction.
+///
+/// Three of these have plausible-sounding names (`system.sound.*`) and would be easy to hook to
+/// this port's `muffle` layer on the assumption the original does. It does not. Only the caveat in
+/// the audit stands: absence is proven for `kdgame.exe`, not for `Options.exe` or the DLLs.
 pub const DEFAULTS: &[(&str, Setting)] = &[
     ("system.video.driver", Setting::Int(0)),
     ("system.video.device", Setting::Int(0)),
@@ -208,27 +270,204 @@ impl Default for VideoConfig {
 /// zero rather than letting a hand-edited `system.cfg` produce a nonsensical negative wait.
 pub const SHADOW_RATE_MIN: f32 = 0.0;
 
+/// A whitespace byte the original's tokenizers treat as a separator: space, tab, CR, LF.
+fn is_ws(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+/// `sub_48EFE0` (`0x48EFE0`): a key token. Skips leading whitespace, then takes bytes up to the
+/// next whitespace byte.
+///
+/// ⛔ Quirk, reproduced deliberately: if the token runs into the end of the buffer without ever
+/// hitting a *trailing* whitespace byte (`0x48F03D: cmp eax,[edi+0x1C]; jne`), this returns `None`
+/// even though every byte from the token's start to the end of the buffer unambiguously belongs to
+/// it. A file whose last line has no trailing line break loses its last key outright -- see
+/// [`loses_the_last_key_when_the_file_has_no_trailing_newline`][test] below.
+///
+/// [test]: tests::loses_the_last_key_when_the_file_has_no_trailing_newline
+fn read_key(buf: &[u8], pos: &mut usize) -> Option<String> {
+    let len = buf.len();
+    while *pos < len && is_ws(buf[*pos]) {
+        *pos += 1;
+    }
+    let start = *pos;
+    while *pos < len && !is_ws(buf[*pos]) {
+        *pos += 1;
+    }
+    if *pos >= len {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf[start..*pos]).into_owned())
+}
+
+/// `sub_48F080` (`0x48F080`): a value token -- an opening `"`, bytes copied verbatim, a closing `"`.
+///
+/// ⛔ Two quirks, reproduced deliberately, not softened:
+///
+/// - **the search for the OPENING quote never examines the buffer's very last byte** — the boundary
+///   is `len - 1`, not `len` (`0x48F0A3: mov eax,[edi+0x1C]; dec eax; cmp ecx,eax; je`). A `"`
+///   sitting alone at the final byte of the buffer is never found -- see
+///   [`never_finds_an_opening_quote_sitting_in_the_buffers_last_byte`][t1] below.
+/// - **the cursor moves destructively even when the scan fails**: every byte the opening-quote scan
+///   looked at is consumed, so a failed read leaves `*pos` at the boundary it bailed at, not back
+///   where the value token started -- see
+///   [`a_failed_value_read_still_advances_the_cursor`][t2] below, and
+///   [`an_entirely_unquoted_file_parses_to_nothing`][t3] for the emergent effect that has on
+///   [`SystemConfig::parse`]'s loop.
+///
+/// [t1]: tests::never_finds_an_opening_quote_sitting_in_the_buffers_last_byte
+/// [t2]: tests::a_failed_value_read_still_advances_the_cursor
+/// [t3]: tests::an_entirely_unquoted_file_parses_to_nothing
+fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
+    let len = buf.len();
+    // The opening-quote scan never looks at buf[len - 1].
+    let bound = len.saturating_sub(1);
+    while *pos < bound && buf[*pos] != b'"' {
+        *pos += 1;
+    }
+    if *pos >= bound {
+        *pos = bound;
+        return None;
+    }
+    *pos += 1; // skip the opening quote
+    let start = *pos;
+    while *pos < len && buf[*pos] != b'"' {
+        *pos += 1;
+    }
+    if *pos >= len {
+        return None;
+    }
+    let value = String::from_utf8_lossy(&buf[start..*pos]).into_owned();
+    *pos += 1; // skip the closing quote
+    Some(value)
+}
+
+/// Environment override for [`config_dir`]. Exists so tests -- and manual verification -- can point
+/// the reader/writer at a scratch directory instead of the real per-user profile path. Never used
+/// by anything that ships to a player; only the three `KDR_CONFIG_DIR`-setting tests in this module
+/// and a developer's own shell touch it.
+pub const CONFIG_DIR_OVERRIDE_VAR: &str = "KDR_CONFIG_DIR";
+
+/// Where `sub_48F270` resolves `system.cfg`'s directory to, translated per-platform with no new
+/// dependency (`std::env` + `PathBuf` only):
+///
+/// - Windows: `%APPDATA%\KDRemaster` -- the literal directory `SHGetSpecialFolderLocation(CSIDL_APPDATA)`
+///   resolves to on that OS;
+/// - macOS: `~/Library/Application Support/KDRemaster` -- the platform's own analogue of "the
+///   user's roaming app-data root";
+/// - every other Unix: `$XDG_CONFIG_HOME/KDRemaster`, falling back to `~/.config/KDRemaster` when
+///   `XDG_CONFIG_HOME` is unset, per the XDG base-directory convention Linux/BSD desktops expect.
+///
+/// Set [`CONFIG_DIR_OVERRIDE_VAR`] (`KDR_CONFIG_DIR`) to bypass all of the above outright.
+#[must_use]
+pub fn config_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os(CONFIG_DIR_OVERRIDE_VAR) {
+        return PathBuf::from(dir);
+    }
+    platform_config_dir()
+}
+
+#[cfg(target_os = "windows")]
+fn platform_config_dir() -> PathBuf {
+    let appdata = std::env::var_os("APPDATA").unwrap_or_else(|| OsString::from("."));
+    PathBuf::from(appdata).join("KDRemaster")
+}
+
+#[cfg(target_os = "macos")]
+fn platform_config_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").unwrap_or_else(|| OsString::from("."));
+    PathBuf::from(home)
+        .join("Library")
+        .join("Application Support")
+        .join("KDRemaster")
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn platform_config_dir() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("KDRemaster");
+    }
+    let home = std::env::var_os("HOME").unwrap_or_else(|| OsString::from("."));
+    PathBuf::from(home).join(".config").join("KDRemaster")
+}
+
+/// [`config_dir`]`().join("system.cfg")` -- the one path [`SystemConfig::load`] reads and
+/// [`SystemConfig::save`] writes.
+#[must_use]
+pub fn file_path() -> PathBuf {
+    config_dir().join("system.cfg")
+}
+
 impl SystemConfig {
+    /// `sub_48F810`'s parse loop, driving [`read_key`]/[`read_value`] exactly as the original does:
+    /// a key-read failure ends the WHOLE parse (not just the current line); a value-read failure
+    /// drops the line's insert but does not rewind the cursor, which is what lets one malformed
+    /// line swallow everything after it. See the module doc for the three named quirks and the unit
+    /// tests below for each in isolation.
+    #[must_use]
     pub fn parse(text: &str) -> Self {
+        let buf = text.as_bytes();
+        let mut pos = 0usize;
         let mut kv = HashMap::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-                continue;
+        while let Some(key) = read_key(buf, &mut pos) {
+            if let Some(value) = read_value(buf, &mut pos) {
+                kv.insert(key, value);
             }
-            if let Some((k, v)) = line.split_once(char::is_whitespace) {
-                kv.insert(k.trim().to_string(), v.trim().to_string());
-            }
+            // A failed value read is not retried as a key: sub_48F810 falls straight back to the
+            // top of the loop, and `pos` was already consumed destructively by read_value's scan.
         }
         Self { kv }
     }
 
-    /// Load from `<base>/system.cfg`; a missing/unreadable file yields an empty config (all defaults).
-    pub fn load(base: &Path) -> Self {
-        match std::fs::read_to_string(base.join("system.cfg")) {
+    /// Load from [`file_path`]; a missing/unreadable file yields an empty config (every key falls
+    /// through to its registered default), matching a fresh install with no `system.cfg` yet.
+    #[must_use]
+    pub fn load() -> Self {
+        match std::fs::read_to_string(file_path()) {
             Ok(s) => Self::parse(&s),
             Err(_) => Self::default(),
         }
+    }
+
+    /// `sub_48F120` (`0x48F120`): the engine's writer, byte for byte. `fopen(path, "wt")` then EVERY
+    /// registered key (`DEFAULTS`, sorted lexicographically -- how a `std::map<string,...>` walks
+    /// its own storage), one `key "value"\r\n` line each, regardless of whether the loaded file
+    /// carried that key. `"wt"` is Windows text mode: the CRT turns every `\n` the format string
+    /// emits into `\r\n` on disk, which is what this returns literally rather than a bare `\n`.
+    ///
+    /// A key's value comes from `self` (i.e. from the file this `SystemConfig` was loaded from, if
+    /// it carried that key) when present, otherwise from the same registered default a fresh boot
+    /// would use -- [`Self::int`]/[`Self::float`]/[`Self::text`] already implement exactly that
+    /// fallback.
+    #[must_use]
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut keys: Vec<&str> = DEFAULTS.iter().map(|(key, _)| *key).collect();
+        keys.sort_unstable();
+        let mut out = Vec::new();
+        for key in keys {
+            let default = registered_default(key).expect("key came from DEFAULTS");
+            let line = match default {
+                Setting::Int(_) => format!("{key} \"{}\"", self.int(key)),
+                Setting::Float(_) => format!("{key} \"{:.6}\"", self.float(key)),
+                Setting::Str(_) => format!("{key} \"{}\"", self.text(key)),
+            };
+            out.extend_from_slice(line.as_bytes());
+            out.extend_from_slice(b"\r\n");
+        }
+        out
+    }
+
+    /// Writes [`Self::serialize`]'s bytes to [`file_path`], creating the settings directory first if
+    /// it does not exist yet.
+    ///
+    /// `Shell::~Shell` (`sub_4AE740`) calls the original's writer unconditionally on the way out --
+    /// this port reproduces that: [`crate::shell::app::run`] calls this once, after the window event
+    /// loop returns, so every session rewrites the file exactly like the original does, even one
+    /// that never touched a settings screen.
+    pub fn save(&self) -> std::io::Result<()> {
+        let dir = config_dir();
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("system.cfg"), self.serialize())
     }
 
     pub fn get_str(&self, key: &str) -> Option<&str> {
@@ -317,13 +556,13 @@ impl SystemConfig {
 mod tests {
     use super::*;
     const SAMPLE: &str = "\
-system.video.driver 0
-system.video.device 0
-system.video.bpp 32
-system.video.freq 60
-system.video.windowed 1
-system.video.triple 0
-system.sound.volume 100
+system.video.driver \"0\"\r
+system.video.device \"0\"\r
+system.video.bpp \"32\"\r
+system.video.freq \"60\"\r
+system.video.windowed \"1\"\r
+system.video.triple \"0\"\r
+system.sound.volume \"100\"\r
 ";
     #[test]
     fn parses_dotted_keys() {
@@ -338,12 +577,12 @@ system.sound.volume 100
         // sub_4908A0 defaults system.video.lightmaps to 1.
         assert!(SystemConfig::parse(SAMPLE).video().lightmaps);
         assert!(
-            !SystemConfig::parse("system.video.lightmaps 0\n")
+            !SystemConfig::parse("system.video.lightmaps \"0\"\r\n")
                 .video()
                 .lightmaps
         );
         assert!(
-            SystemConfig::parse("system.video.lightmaps 1\n")
+            SystemConfig::parse("system.video.lightmaps \"1\"\r\n")
                 .video()
                 .lightmaps
         );
@@ -356,19 +595,19 @@ system.sound.volume 100
     fn effects_quality_defaults_to_one_and_is_clamped_to_the_slider_range() {
         assert_eq!(SystemConfig::parse("").video().effects_quality, 1.0);
         assert_eq!(
-            SystemConfig::parse("system.video.effectsquality 0.5\n")
+            SystemConfig::parse("system.video.effectsquality \"0.5\"\r\n")
                 .video()
                 .effects_quality,
             0.5
         );
         assert_eq!(
-            SystemConfig::parse("system.video.effectsquality 9\n")
+            SystemConfig::parse("system.video.effectsquality \"9\"\r\n")
                 .video()
                 .effects_quality,
             EFFECTS_QUALITY_MAX
         );
         assert_eq!(
-            SystemConfig::parse("system.video.effectsquality -3\n")
+            SystemConfig::parse("system.video.effectsquality \"-3\"\r\n")
                 .video()
                 .effects_quality,
             EFFECTS_QUALITY_MIN
@@ -395,19 +634,19 @@ system.sound.volume 100
         // sub_4ACDA0 @ 0x4acda0: dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3).
         assert_eq!(SystemConfig::parse(SAMPLE).video().gamma, 0.8);
         assert_eq!(
-            SystemConfig::parse("system.video.gamma 0.1\n")
+            SystemConfig::parse("system.video.gamma \"0.1\"\r\n")
                 .video()
                 .gamma,
             0.5
         );
         assert_eq!(
-            SystemConfig::parse("system.video.gamma 12.0\n")
+            SystemConfig::parse("system.video.gamma \"12.0\"\r\n")
                 .video()
                 .gamma,
             6.0
         );
         assert_eq!(
-            SystemConfig::parse("system.video.gamma 2.0\n")
+            SystemConfig::parse("system.video.gamma \"2.0\"\r\n")
                 .video()
                 .gamma,
             2.0
@@ -420,13 +659,13 @@ system.sound.volume 100
     fn shadow_rate_defaults_to_a_tenth_of_a_second_and_floors_negative_overrides() {
         assert_eq!(SystemConfig::parse("").video().shadow_rate, 0.1);
         assert_eq!(
-            SystemConfig::parse("system.video.shadowrate 0.5\n")
+            SystemConfig::parse("system.video.shadowrate \"0.5\"\r\n")
                 .video()
                 .shadow_rate,
             0.5
         );
         assert_eq!(
-            SystemConfig::parse("system.video.shadowrate -3\n")
+            SystemConfig::parse("system.video.shadowrate \"-3\"\r\n")
                 .video()
                 .shadow_rate,
             SHADOW_RATE_MIN
@@ -471,7 +710,7 @@ system.sound.volume 100
     /// A file value wins over the registered default; a key the file omits falls through to it.
     #[test]
     fn the_file_is_an_overlay_on_the_registry_not_a_replacement() {
-        let cfg = SystemConfig::parse("game.type 0\n");
+        let cfg = SystemConfig::parse("game.type \"0\"\r\n");
         assert_eq!(cfg.int("game.type"), 0, "the file's value wins");
         assert_eq!(
             cfg.float("game.anispeed"),
@@ -526,9 +765,284 @@ system.sound.volume 100
         );
     }
 
+    /// Blank runs between entries are just whitespace to `sub_48EFE0`'s leading-whitespace skip --
+    /// nothing special. ⛔ Unlike the C++ `Options` reconstruction, the real tokenizer has no
+    /// comment syntax at all: a `;`/`#` prefixed line is not a comment, it is an unquoted key/value
+    /// pair, and it trips the same destructive-scan quirk as any other unquoted line -- see
+    /// [`an_entirely_unquoted_file_parses_to_nothing`] below.
     #[test]
-    fn ignores_blank_and_comment_lines() {
-        let c = SystemConfig::parse("\n; a comment\nsystem.video.bpp 16\n");
+    fn blank_lines_between_entries_are_just_skipped_whitespace() {
+        let c = SystemConfig::parse("\r\n\r\nsystem.video.bpp \"16\"\r\n\r\n");
         assert_eq!(c.get_int("system.video.bpp"), Some(16));
+    }
+
+    // -- The three named quirks (module doc), each pinned in isolation -----------------------
+
+    /// `sub_48EFE0` @ `0x48F03D`: a key token that runs into the end of the buffer without ever
+    /// hitting a trailing whitespace byte is not recovered at all. ⚠️ This is a KEY-token quirk, not
+    /// a value one: a well-formed `key "value"` entry with no trailing `\r\n` after its closing
+    /// quote parses just fine (the value tokenizer's closing-quote scan has no such boundary) -- what
+    /// is lost is a file whose very last line is truncated to a bare key, with nothing after it to
+    /// terminate the token at all (a truncated write, or a hand-edit missing its value entirely).
+    #[test]
+    fn loses_the_last_key_when_the_file_has_no_trailing_newline() {
+        let cfg = SystemConfig::parse("game.type \"0\"\r\ngame.player \"Neo\"");
+        assert_eq!(
+            cfg.int("game.type"),
+            0,
+            "a well-formed entry survives even with no trailing separator after it"
+        );
+        assert_eq!(
+            cfg.text("game.player"),
+            "Neo",
+            "the KEY had a trailing space before its quote, so sub_48EFE0 terminated it fine, and \
+             the value's closing quote is found even sitting in the buffer's very last byte -- only \
+             the OPENING-quote scan has the len-1 boundary quirk"
+        );
+
+        // Now truncate the file so its last line is the bare key with nothing after it at all.
+        let truncated = SystemConfig::parse("game.type \"0\"\r\ngame.player");
+        assert_eq!(
+            truncated.int("game.type"),
+            0,
+            "the earlier, complete entry must still have parsed"
+        );
+        assert_eq!(
+            truncated.text("game.player"),
+            "Player",
+            "sub_48EFE0 never returns a token that ran off the end of the buffer without a \
+             terminator, so this key is lost outright and falls through to its registered default"
+        );
+    }
+
+    /// `sub_48F080` @ `0x48F0A3`: the opening-quote scan's boundary is `len - 1`, not `len` -- the
+    /// buffer's very last byte is never inspected as a candidate opening quote.
+    #[test]
+    fn never_finds_an_opening_quote_sitting_in_the_buffers_last_byte() {
+        let mut pos = 0usize;
+        // The only `"` in the buffer is the final byte.
+        let buf = b"xx\"";
+        assert_eq!(
+            read_value(buf, &mut pos),
+            None,
+            "the boundary check bails at len-1 without ever looking at buf[len-1]"
+        );
+        assert_eq!(pos, buf.len() - 1, "the cursor is left at the boundary");
+    }
+
+    /// Same quirk, one byte later: once the quote is NOT the last byte, it is found normally.
+    #[test]
+    fn finds_an_opening_quote_one_byte_before_the_last() {
+        let mut pos = 0usize;
+        let buf = b"x\"a\"";
+        assert_eq!(read_value(buf, &mut pos), Some("a".to_owned()));
+    }
+
+    /// `sub_48F080`'s scan is destructive: a failed read still advances `*pos`, it does not restore
+    /// the position the value token started at.
+    #[test]
+    fn a_failed_value_read_still_advances_the_cursor() {
+        let mut pos = 0usize;
+        let buf = b"no quotes here at all";
+        assert_eq!(read_value(buf, &mut pos), None);
+        assert_eq!(
+            pos,
+            buf.len() - 1,
+            "the scan consumed the whole buffer up to the len-1 boundary even though it failed"
+        );
+    }
+
+    /// The emergent behaviour the destructive-cursor quirk produces: an entirely unquoted file (no
+    /// `"` anywhere in the buffer at all) parses to nothing. This is exactly what turned this
+    /// project's earlier, hand-made 47-byte artifact -- `system.video.gamma 1.0` / bare
+    /// `system.video.windowed 1`, unquoted, LF-separated -- into an empty config: the first key's
+    /// value scan runs out of buffer looking for an opening quote that is never there, the cursor is
+    /// left consumed near EOF by that failed scan, and the very next `read_key` call fails too, so
+    /// the parse loop exits having inserted zero entries.
+    #[test]
+    fn an_entirely_unquoted_file_parses_to_nothing() {
+        let cfg = SystemConfig::parse("system.video.gamma 1.0\nsystem.video.windowed 1\n");
+        assert!(cfg.get_float("system.video.gamma").is_none());
+        assert!(cfg.get_bool("system.video.windowed").is_none());
+        assert_eq!(
+            cfg.float("system.video.gamma"),
+            0.8,
+            "falls through to the registered default, same as no file at all"
+        );
+    }
+
+    /// ⚠️ Sharper corollary of the same destructive scan: the opening-quote search does not stop at
+    /// a line break, so an unquoted line followed LATER in the buffer by an unrelated quoted pair
+    /// does not just fail cleanly -- it steals that later pair as its OWN value. `game.type`'s
+    /// quoted `"0"`, several lines further down, ends up filed under `system.video.gamma` instead,
+    /// and `game.type` itself is never reached at all.
+    #[test]
+    fn an_unquoted_line_can_steal_a_later_keys_quoted_value() {
+        let cfg = SystemConfig::parse(
+            "system.video.gamma 1.0\nsystem.video.windowed 1\ngame.type \"0\"\r\n",
+        );
+        assert!(
+            cfg.get_int("game.type").is_none(),
+            "game.type's own quoted pair was consumed by system.video.gamma's scan first"
+        );
+        assert_eq!(
+            cfg.get_str("system.video.gamma"),
+            Some("0"),
+            "the scan reached across two newlines and grabbed game.type's \"0\" instead"
+        );
+    }
+
+    // -- Path resolution -----------------------------------------------------------------------
+
+    fn unique_scratch_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-config-test-{label}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// [`CONFIG_DIR_OVERRIDE_VAR`] wins over every platform default outright.
+    #[test]
+    fn config_dir_override_wins_over_the_platform_default() {
+        let scratch = unique_scratch_dir("override");
+        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
+        assert_eq!(config_dir(), scratch);
+        assert_eq!(file_path(), scratch.join("system.cfg"));
+        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    // -- Round trip: what the writer emits, the reader must recover ---------------------------
+
+    /// The writer emits EVERY registered key, and the reader must recover every value that was not
+    /// the registered default -- picking one game of each `Setting` type so a value that silently
+    /// fell back to its default could not make this pass by accident.
+    #[test]
+    fn round_trip_through_serialize_and_parse_preserves_every_registered_key() {
+        let original = SystemConfig::parse(
+            "game.type \"0\"\r\nsystem.video.gamma \"2.250000\"\r\ngame.player \"Neo\"\r\n",
+        );
+        let text = String::from_utf8(original.serialize()).expect("writer output is valid utf8");
+        assert!(
+            text.ends_with("\r\n"),
+            "every line, including the last, ends CRLF"
+        );
+        let round_tripped = SystemConfig::parse(&text);
+        for (key, setting) in DEFAULTS {
+            match setting {
+                Setting::Int(_) => assert_eq!(
+                    original.int(key),
+                    round_tripped.int(key),
+                    "{key} did not round-trip"
+                ),
+                Setting::Float(_) => assert!(
+                    (original.float(key) - round_tripped.float(key)).abs() < 1e-6,
+                    "{key} did not round-trip: {} vs {}",
+                    original.float(key),
+                    round_tripped.float(key)
+                ),
+                Setting::Str(_) => assert_eq!(
+                    original.text(key),
+                    round_tripped.text(key),
+                    "{key} did not round-trip"
+                ),
+            }
+        }
+        assert_eq!(round_tripped.int("game.type"), 0);
+        assert_eq!(round_tripped.text("game.player"), "Neo");
+        assert!((round_tripped.float("system.video.gamma") - 2.25).abs() < 1e-6);
+    }
+
+    /// The writer's lexicographic order and the `%f` format's six digits, pinned directly.
+    #[test]
+    fn serialize_orders_keys_lexicographically_and_formats_floats_to_six_digits() {
+        let cfg = SystemConfig::default();
+        let text = String::from_utf8(cfg.serialize()).unwrap();
+        let lines: Vec<&str> = text.split("\r\n").filter(|l| !l.is_empty()).collect();
+        assert_eq!(
+            lines.len(),
+            DEFAULTS.len(),
+            "every registered key is written, once each"
+        );
+        let mut sorted = lines.clone();
+        sorted.sort_unstable();
+        assert_eq!(
+            lines, sorted,
+            "the stream is lexicographically ordered by key"
+        );
+        assert!(
+            lines.contains(&"game.anispeed \"1.500000\""),
+            "floats format to exactly six digits after the point"
+        );
+    }
+
+    /// [`SystemConfig::save`] writes to the resolved [`config_dir`], and [`SystemConfig::load`]
+    /// reads the exact same path back -- verified with [`CONFIG_DIR_OVERRIDE_VAR`] pointed at a
+    /// scratch directory, never the real per-user profile.
+    #[test]
+    fn save_then_load_round_trips_through_the_resolved_config_dir() {
+        let scratch = unique_scratch_dir("save-load");
+        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
+
+        let config = SystemConfig::parse("game.type \"1\"\r\ngame.player \"Tester\"\r\n");
+        config
+            .save()
+            .expect("save must succeed against a scratch dir");
+        assert!(scratch.join("system.cfg").is_file());
+
+        let loaded = SystemConfig::load();
+        assert_eq!(loaded.int("game.type"), 1);
+        assert_eq!(loaded.text("game.player"), "Tester");
+        // The writer emits every registered key, not only the ones this session's config carried.
+        assert_eq!(
+            loaded.int("system.video.bpp"),
+            32,
+            "an untouched key keeps its default"
+        );
+
+        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// A missing settings directory does not fail the game -- [`SystemConfig::load`] falls back to
+    /// `Self::default()` exactly like a fresh install with no `system.cfg` yet.
+    #[test]
+    fn load_with_no_file_present_yields_registry_defaults() {
+        let scratch = unique_scratch_dir("no-file-yet");
+        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
+        let loaded = SystemConfig::load();
+        assert_eq!(
+            loaded.int("game.type"),
+            2,
+            "DEFAULT_GAME_TYPE, sub_4908A0's registered value"
+        );
+        assert_eq!(loaded.float("system.video.gamma"), 0.8);
+        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// A real `system.cfg` captured off the original (`Options/faithful/tests/data/
+    /// reference_system.cfg`) must parse cleanly and hand back sensible values -- this is the file
+    /// format's ground truth, not a hand-built fixture.
+    #[test]
+    fn parses_a_reference_system_cfg_captured_off_the_original() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../Options/faithful/tests/data/reference_system.cfg");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            eprintln!("skip: {} not present", path.display());
+            return;
+        };
+        let cfg = SystemConfig::parse(&text);
+        assert_eq!(cfg.int("system.video.width"), 1024);
+        assert_eq!(cfg.int("system.video.height"), 768);
+        assert_eq!(cfg.int("game.type"), 2);
+        assert_eq!(cfg.text("game.mod"), "");
+        assert!((cfg.float("game.anispeed") - 3.0).abs() < 1e-6);
+        assert!((cfg.float("system.video.gamma") - 1.0).abs() < 1e-6);
     }
 }

@@ -11,6 +11,7 @@
 //! Samples: `tests/logic_slot_view.rs` (real-data skip pattern), `tests/logic_trade.rs`
 //! (`TraderTable`/`assortment` over the shipped corpus).
 
+use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory};
@@ -287,7 +288,10 @@ fn trade_scene() -> Option<GameScene> {
         sandbox: true,
         ..DebugOptions::default()
     };
-    Some(GameScene::load_debug(assets, TRADE_LEVEL, &options).expect("china_town must load"))
+    Some(
+        GameScene::load_debug(assets, TRADE_LEVEL, &options, &SystemConfig::default())
+            .expect("china_town must load"),
+    )
 }
 
 fn traders_of(scene: &GameScene) -> Vec<usize> {

@@ -1,5 +1,6 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
 use crate::core::boot::{next_menu, MenuAction, Transition};
+use crate::core::config::SystemConfig;
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::GameScene;
 use crate::logic::str_res::StringTable;
@@ -111,6 +112,11 @@ impl Scene for FilmScene {
 /// winit driver remains unaware of kdgame's menu graph.
 pub struct MenuScene {
     assets: Rc<Assets>,
+    /// The settings this session started with (`shell::app::run` reads `system.cfg` exactly once),
+    /// carried here so the "Play" transition below can hand it on to [`GameScene::load_node`] --
+    /// see [`crate::level::scene::GameScene::system_config`]'s own field doc for why this must not
+    /// be re-read off disk.
+    system_config: SystemConfig,
     /// `str_res.txt`, loaded once: the original resolves a widget's `tip` KEY into text at LOAD
     /// time (`sub_48C2B0` -> `sub_5230E0`), not when the tip is shown, so the menu does too.
     strings: StringTable,
@@ -123,13 +129,14 @@ pub struct MenuScene {
 }
 
 impl MenuScene {
-    pub fn open(assets: Rc<Assets>, screen: &str) -> Self {
+    pub fn open(assets: Rc<Assets>, screen: &str, system_config: SystemConfig) -> Self {
         let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
             .ok()
             .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
             .unwrap_or_default();
         let mut scene = Self {
             assets,
+            system_config,
             strings,
             stack: vec![screen.to_owned()],
             background: Canvas::new(800, 600),
@@ -235,10 +242,15 @@ impl MenuScene {
             }
             Transition::Quit => SceneCmd::Quit,
             Transition::IntoGame => match GameScene::start_level(&self.assets) {
-                Ok(level) => SceneCmd::Switch(GameScene::load_node(self.assets.clone(), &level)),
+                Ok(level) => SceneCmd::Switch(GameScene::load_node(
+                    self.assets.clone(),
+                    &level,
+                    &self.system_config,
+                )),
                 Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
                     self.assets.clone(),
                     error.to_string(),
+                    self.system_config.clone(),
                 )),
             },
             Transition::None => SceneCmd::Continue,
@@ -456,7 +468,7 @@ mod tests {
     #[test]
     fn menu_scene_exit_quits_and_submenu_can_pop() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
-        let mut menu = MenuScene::open(assets, "MainMenu");
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
         assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Quit));
         assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
@@ -466,7 +478,7 @@ mod tests {
     #[test]
     fn new_game_load_error_switches_to_canvas_diagnostic() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
-        let mut menu = MenuScene::open(assets, "MainMenu");
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert!(matches!(
             menu.act(MenuAction::NewGame),
             SceneCmd::Switch(SceneNode::Canvas(_))
@@ -479,7 +491,11 @@ mod tests {
         if !base.exists() {
             return;
         }
-        let menu = MenuScene::open(std::rc::Rc::new(Assets::new(base)), "MainMenu");
+        let menu = MenuScene::open(
+            std::rc::Rc::new(Assets::new(base)),
+            "MainMenu",
+            SystemConfig::default(),
+        );
         assert_eq!(menu.hotspots.len(), 5);
         assert_eq!(menu.videos.len(), 5);
         assert!(menu.hotspots.iter().all(|hotspot| {

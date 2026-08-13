@@ -372,7 +372,8 @@ struct Instance {
     /// playing.
     current_clip: usize,
     /// `clock_seconds` at which `current_clip` began -- `Clip::sample`'s time argument is always
-    /// `(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`, never raw `clock_seconds`.
+    /// `(clock_seconds - clip_start_clock) * anispeed` ([`SkinPass::anispeed`], the live
+    /// `game.anispeed`), never raw `clock_seconds`.
     clip_start_clock: f32,
     /// `clock_seconds` at which this body's clip-FINISHED check (module doc: "Idle dispatch") was
     /// last allowed to run -- `update` only re-evaluates whether the current clip has finished once
@@ -433,6 +434,20 @@ pub struct SkinPass {
     kinds: Vec<Kind>,
     /// Parallel to the `instances` slice [`Self::create`] was given.
     instances: Vec<Instance>,
+    /// `game.anispeed` — the live playback multiplier every clip time in this pass is scaled by
+    /// ([`Instance::update`]'s `raw_time`), i.e. this port's field-shaped stand-in for the
+    /// original's `[0x6F1EAC]` global.
+    ///
+    /// In `kdgame.exe` this is not a per-pass value at all: every `Person`/`Vehicle` ctor
+    /// (`0x441FE4`, `0x4423B0`) re-reads `game.anispeed` into `dword_70C378` and copies it into
+    /// `dword_6F1EAC`, which is what the sampler (`sub_455920`) and the clip-end computation
+    /// (`sub_4566E0`, `endTime = startTime + clipLen/anispeed`) both read. Every body in a level
+    /// therefore runs at ONE value, so one field on the pass reproduces it exactly.
+    ///
+    /// Starts at [`DEFAULT_ANISPEED`] (the registry default a fixture with no config gets) and is
+    /// overwritten by [`Self::set_anispeed`] — `crate::level::gpu::GpuLevel::set_anispeed`, driven
+    /// by `crate::level::scene::GameScene`'s own config read.
+    anispeed: f32,
 }
 
 impl SkinPass {
@@ -602,6 +617,20 @@ impl SkinPass {
             pipelines,
             kinds: gpu_kinds,
             instances: gpu_instances,
+            anispeed: DEFAULT_ANISPEED,
+        }
+    }
+
+    /// Sets the live `game.anispeed` every clip time in this pass is scaled by
+    /// ([`Self::anispeed`]'s own field doc for why one value covers the whole population).
+    ///
+    /// A non-finite or non-positive value is ignored rather than stored: `raw_time` would stop
+    /// advancing (or run backwards) and every body would freeze mid-clip. The original has no such
+    /// guard because its value comes from a slider clamped to `0.5..=5.0` (`sub_409D70`,
+    /// `x*4.5 + 0.5`); this one exists only so a hand-edited `system.cfg` cannot stop the animation.
+    pub fn set_anispeed(&mut self, anispeed: f32) {
+        if anispeed.is_finite() && anispeed > 0.0 {
+            self.anispeed = anispeed;
         }
     }
 
@@ -659,7 +688,7 @@ impl SkinPass {
     pub fn set_character_action(&mut self, index: usize, action: Action, clock_seconds: f32) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
-            instance.request_action(kind, action, clock_seconds);
+            instance.request_action(kind, action, clock_seconds, self.anispeed);
         }
     }
 
@@ -676,7 +705,7 @@ impl SkinPass {
     ) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
-            instance.set_stance_pools(kind, pools, clock_seconds);
+            instance.set_stance_pools(kind, pools, clock_seconds, self.anispeed);
         }
     }
 
@@ -823,7 +852,7 @@ impl SkinPass {
         for instance in &mut self.instances {
             let kind = &self.kinds[instance.kind];
             let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
-            instance.update(queue, kind, held_kind, clock_seconds);
+            instance.update(queue, kind, held_kind, clock_seconds, self.anispeed);
         }
     }
 
@@ -1138,14 +1167,20 @@ impl Instance {
     /// finished at all (a body starting to walk mid-`Stay`), so there is no "last frame" to freeze
     /// yet; sampling the CURRENT instant is the direct generalization of `Self::update`'s own freeze
     /// (which is exactly this, evaluated at `raw_time == duration`).
-    fn request_action(&mut self, kind: &Kind, requested: Action, clock_seconds: f32) {
+    fn request_action(
+        &mut self,
+        kind: &Kind,
+        requested: Action,
+        clock_seconds: f32,
+        anispeed: f32,
+    ) {
         let resolved = self.resolved_next_action(requested);
         if !idle::should_restart(self.current_action, resolved) {
             return;
         }
         let current_pool = self.pool_for(self.current_action);
         let current_duration = current_pool[self.current_clip].duration();
-        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
         let time = raw_time.clamp(0.0, current_duration.max(0.0));
         let outgoing_pose = current_pool[self.current_clip].sample(time);
 
@@ -1188,13 +1223,19 @@ impl Instance {
     ///   for that action may be blank where the old one was not (`civilian.txt`'s whole `Sit`
     ///   block is; measured), and this module's invariant is that `current_clip` always indexes a
     ///   pool that has it.
-    fn set_stance_pools(&mut self, kind: &Kind, pools: StancePools, clock_seconds: f32) {
+    fn set_stance_pools(
+        &mut self,
+        kind: &Kind,
+        pools: StancePools,
+        clock_seconds: f32,
+        anispeed: f32,
+    ) {
         // Sample what is on screen at this instant, BEFORE the pools move under us -- the same
         // "the outgoing half is the current pose, not the outgoing clip's last frame" reasoning
         // `Self::request_action` already documents for an interrupted clip.
         let current_pool = self.pool_for(self.current_action);
         let current_duration = current_pool[self.current_clip].duration();
-        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
         let time = raw_time.clamp(0.0, current_duration.max(0.0));
         let outgoing_pose = current_pool[self.current_clip].sample(time);
 
@@ -1308,6 +1349,7 @@ impl Instance {
         kind: &Kind,
         held_kind: Option<&Kind>,
         clock_seconds: f32,
+        anispeed: f32,
     ) {
         if clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
             self.last_dispatch_clock = clock_seconds + idle::throttle_jitter_seconds(&mut self.rng);
@@ -1318,7 +1360,7 @@ impl Instance {
             for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
                 let pool = Arc::clone(self.pool_for(self.current_action));
                 let duration = pool[self.current_clip].duration();
-                let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+                let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
                 if duration <= 0.0 || raw_time < duration {
                     break;
                 }
@@ -1345,7 +1387,7 @@ impl Instance {
                 // Advance the reference point by the finished clip's own (already-scaled)
                 // duration, converted back to the clock's own unscaled seconds, so `raw_time` above
                 // is recomputed against the NEW clip's start on the next loop iteration.
-                self.clip_start_clock += duration / DEFAULT_ANISPEED;
+                self.clip_start_clock += duration / anispeed;
                 self.previous_pose = Some(finished_pose);
                 self.blend_duration = next_pool[self.current_clip].blend_duration(blend_seconds);
                 // A binding only stays valid for the clip it was resolved against (module doc) --
@@ -1356,7 +1398,7 @@ impl Instance {
         }
         let pool = self.pool_for(self.current_action);
         let duration = pool[self.current_clip].duration();
-        let raw_time = (clock_seconds - self.clip_start_clock) * DEFAULT_ANISPEED;
+        let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
         let time = raw_time.clamp(0.0, duration.max(0.0));
         let pose = pool[self.current_clip].sample(time);
         let final_pose = match &self.previous_pose {
@@ -1885,6 +1927,58 @@ mod tests {
             "rng_seed 2's first `next_below(2)` draw is 1, so `clip_pool[1]` (bone at x=100) must \
              have played, not `clip_pool[0]` (bone at x=0): got {vertex:?}"
         );
+    }
+
+    /// ⭐ A3: the live `game.anispeed` must reach the SAMPLER, not just be stored on the pass.
+    ///
+    /// This is the half of the wiring a config-side test cannot see. `crate::level::scene`'s logic
+    /// side divides root motion by the same number ([`crate::logic::movement::walking_speed`]), so a
+    /// build where [`SkinPass::set_anispeed`] is accepted and then ignored walks bodies across the
+    /// map at the config speed while their legs cycle at the compile-time default — the exact
+    /// "legs stop matching the travel" failure [`DEFAULT_ANISPEED`]'s own doc warns about, and one
+    /// that no assertion about the config value itself would catch.
+    ///
+    /// [`moving_clip`] moves the bone `(0,0,0) -> (20,0,0)` over a `duration()` of `10.0`, so the
+    /// sampled position is linear in `raw_time = clock * anispeed`: at `clock = 1.0`, `anispeed
+    /// 1.5` samples `3.0` and `anispeed 3.0` (what the original's `Options.exe` writes into
+    /// `system.cfg`) samples `6.0`. The fixture's fixed `(1, 0, 0)` bind offset (module doc) is on
+    /// top of both.
+    #[test]
+    fn set_anispeed_changes_the_pose_the_sampler_lands_on() {
+        let expect_x = |anispeed: Option<f32>, clock: f32| -> Option<f32> {
+            let (queue, mut pass) =
+                build_test_pass(vec![Arc::new(moving_clip())], [0.0, 0.0, 0.0], 0.0, 1)?;
+            if let Some(anispeed) = anispeed {
+                pass.set_anispeed(anispeed);
+            }
+            pass.update(&queue, clock);
+            let x = pass
+                .character_world_vertices(0)
+                .next()
+                .expect("one instance, one vertex")
+                .x;
+            Some(x)
+        };
+        let Some(shipped) = expect_x(None, 1.0) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        assert!(
+            (shipped - 4.0).abs() < 1e-3,
+            "an untouched pass must still run at the registry default 1.5 (20 * 1.5/10 + 1 = 4.0), \
+             got {shipped}"
+        );
+        let doubled = expect_x(Some(3.0), 1.0).expect("the adapter was there a moment ago");
+        assert!(
+            (doubled - 7.0).abs() < 1e-3,
+            "at anispeed 3.0 the same instant must sample twice as far along the clip \
+             (20 * 3.0/10 + 1 = 7.0), got {doubled} -- the value never reached `Clip::sample`"
+        );
+        // A value that would freeze or reverse playback is refused, not stored (`set_anispeed`).
+        let guarded = expect_x(Some(0.0), 1.0).expect("the adapter was there a moment ago");
+        assert!((guarded - shipped).abs() < 1e-3, "got {guarded}");
+        let guarded = expect_x(Some(f32::NAN), 1.0).expect("the adapter was there a moment ago");
+        assert!((guarded - shipped).abs() < 1e-3, "got {guarded}");
     }
 
     /// Mutation coverage (M4.7 review, part 5(a) of the follow-up task): a mutation that always

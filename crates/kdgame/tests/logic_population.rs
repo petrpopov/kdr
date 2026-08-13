@@ -17,6 +17,8 @@
 //! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
 //! measurement joins an existing sweep instead of adding one.
 
+mod shipped_corpus;
+
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
@@ -60,20 +62,20 @@ fn corpus_available(base: &Path) -> bool {
 
 /// Every level name with a `Scripts/Spawn/<level>.txt` table, across both overlays -- the same
 /// enumeration `examples/dump_spawn.rs` uses for its own "every shipped level" pass.
+///
+/// Пропущено через `shipped_corpus`: золотое «912 тел на всём корпусе» меряет ШИПНУТУЮ поставку,
+/// а в каталоге лежат ещё и `Spawn/h_sandbox.txt` (песочница разработчика, которую он завёл
+/// копией `h_house` для ручного теста и убирать не будет — её 11 строк `people` давали 923) и
+/// AppleDouble-двойники macOS `._*.txt`, которые вообще не файлы игры.
 fn shipped_levels(base: &Path) -> Vec<String> {
     let unpacked = base.join("Data_unpacked");
     let mut levels: Vec<String> = Vec::new();
     for overlay in ["kdr_scripts", "datavz"] {
-        let Ok(entries) = std::fs::read_dir(unpacked.join(overlay).join("Scripts/Spawn")) else {
-            continue;
-        };
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-                continue;
-            };
-            if stem != "ai" && path.extension().is_some_and(|extension| extension == "txt") {
-                levels.push(stem.to_owned());
+        for stem in
+            shipped_corpus::shipped_stems(&unpacked.join(overlay).join("Scripts/Spawn"), "txt")
+        {
+            if stem != "ai" {
+                levels.push(stem);
             }
         }
     }

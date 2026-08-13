@@ -2,6 +2,8 @@
 //! shipped maps resolves through `item_sets.txt` and the five item tables to concrete
 //! [`ItemInstance`]s, and the known data rot along that chain is fixed by exact numbers.
 
+mod shipped_corpus;
+
 use kdgame::level::document::LevelDocument;
 use kdgame::logic::inventory::{fill_object, ContainerContents, ItemInstance, UnresolvedItem};
 use kdgame::logic::item_sets::ItemSets;
@@ -28,19 +30,14 @@ fn assets() -> Option<Assets> {
     Some(Assets::new(base))
 }
 
+/// Все `.mllev` ШИПНУТОГО корпуса, разобранные. «32 карты» в числах ниже — это поставка.
+///
+/// Перечисление идёт через `shipped_corpus`: без него в список попадут `h_sandbox.mllev`
+/// (песочница разработчика, остаётся на месте намеренно) и AppleDouble-двойники macOS
+/// `._*.mllev`, на которых `LevelDocument::parse` просто падает («не парсится уровень»).
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
     let maps = assets.base.join("Data_unpacked/kdr_maps/Maps");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&maps)
-        .expect("read maps")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
-        })
-        .collect();
-    files.sort();
-    files
+    shipped_corpus::shipped_files(&maps, "mllev")
         .into_iter()
         .map(|path| {
             let level = path

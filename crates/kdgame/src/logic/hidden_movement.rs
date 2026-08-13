@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn the_enemy_shoot_checkbox_is_wired_to_nothing() {
         let shoot_off = crate::core::config::SystemConfig::parse(
-            "game.hidden_movement.enemy_related.shoot 0\n",
+            "game.hidden_movement.enemy_related.shoot \"0\"\r\n",
         );
         assert_eq!(
             checkboxes(|key| shoot_off.flag(key)),
@@ -261,8 +261,9 @@ mod tests {
             "the enemy shoot key must not affect the word at all"
         );
 
-        let move_off =
-            crate::core::config::SystemConfig::parse("game.hidden_movement.enemy_related.move 0\n");
+        let move_off = crate::core::config::SystemConfig::parse(
+            "game.hidden_movement.enemy_related.move \"0\"\r\n",
+        );
         let word = checkboxes(|key| move_off.flag(key));
         assert_eq!(word & ENEMY_MOVE, 0);
         assert_eq!(

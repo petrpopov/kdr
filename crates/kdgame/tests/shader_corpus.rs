@@ -1,6 +1,8 @@
 //! Runtime-only gate for the shipped shader corpus; no proprietary data is kept
 //! in the source tree.
 
+mod shipped_corpus;
+
 use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
 
 /// Pinned per-bucket expectations for
@@ -94,6 +96,11 @@ fn collect_shader_files(
             && path
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("shader"))
+            // Шейдер уровня называется по уровню: `Shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ,
+            // которую разработчик держит на диске для ручного теста, а `._*.shader` — метаданные
+            // macOS. Числа этого файла (45 физических шейдеров, гистограммы на 3603 материала)
+            // меряют ШИПНУТЫЙ корпус, поэтому в него ни то ни другое не входит.
+            && shipped_corpus::is_shipped_path(&path)
         {
             let relative = path.strip_prefix(root).expect("descendant of overlay root");
             let logical = normalize_logical(relative).expect("UTF-8 logical shader path");

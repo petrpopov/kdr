@@ -3275,6 +3275,21 @@ impl GpuLevel {
         self.character_pass.as_ref().map(SkinPass::stats)
     }
 
+    /// A3: hands the population pass the live `game.anispeed`
+    /// ([`SkinPass::set_anispeed`]'s own doc for the value's shape and its guard).
+    ///
+    /// The caller is `crate::level::scene::GameScene`, right after it creates this `GpuLevel`: the
+    /// scene is the half that reads `system.cfg`, and this pass is the half that has to scale clip
+    /// time by it, or a body's legs would run at one speed while its travel used another (the
+    /// scene measures root-motion speeds with the SAME value — `movement::walking_speed`).
+    ///
+    /// A level that placed nobody has no pass, and then this is a no-op.
+    pub fn set_anispeed(&mut self, anispeed: f32) {
+        if let Some(pass) = self.character_pass.as_mut() {
+            pass.set_anispeed(anispeed);
+        }
+    }
+
     /// ⭐ M8 (A): where body `index`'s named bone sits in the world after the last
     /// [`SkinPass::update`] — see [`SkinPass::character_bone_world`] for the exact matrix and for
     /// every reason it can answer `None`.

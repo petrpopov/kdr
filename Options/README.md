@@ -10,8 +10,13 @@ Remaster: диалог с вкладками (Видео/Игра/Управле
 - **[`faithful/`](faithful/README.md)** — **Track A**: верная, Windows-only реконструкция.
   Собирается и работает уже сейчас (mingw-кросс-компиляция + wine/Parallels), поведение
   идентично оригиналу, проверяется **дифференциальным ораклом**. Здесь идёт активная работа.
-- **`portable/`** — **Track B**: заготовка под будущий кроссплатформенный порт, производный
-  от `faithful/` как эталона. **Ещё не реализован** — см. [`portable/README.md`](portable/README.md).
+- **`portable/`** — **Track B**: кроссплатформенный порт, производный от `faithful/` как
+  эталона. Язык решён — **Rust** (директива владельца, 2026-08-13: «переписать `Options` с
+  C++ на Rust, чтобы не осталось больше C++ кода в проекте»). Код лежит в крейте воркспейса
+  `crates/options`, а не в этой папке — она остаётся пустой заготовкой. **Ядро готово**
+  (хранилище `system.cfg`, скан `Mods/*/info.txt`, дедуп видеорежимов — проходит тот же
+  дифференциальный оракл, что и C++); **диалог UI — следующий шаг, ещё не начат**. Подробности
+  и состояние — [`portable/README.md`](portable/README.md).
 - **`recon/`** — сырые артефакты реверс-инжиниринга: вывод декомпиляции IDA/idalib
   (`decomp/`, `logic/`, `port/`), извлечённые ресурсы (`resources/` — диалоги, строки,
   иконки) и сводки recon (`functions.txt`, `imports.txt`, `strings.txt`). Это доказательная
@@ -67,7 +72,8 @@ Options/
     cmake/toolchain-mingw-i686.cmake   тулчейн mingw-w64 (32-бит) для Windows-сборки
     CMakeLists.txt, CMakePresets.json, build.sh, .clang-format, README.md
 
-  portable/                    ← Track B: кроссплатформенный порт (заготовка, не начат)
+  portable/                    ← Track B: пустая заготовка, код в crates/options (см. portable/README.md);
+                                  ядро (config/mod_scan/video_modes) на Rust готово, диалог UI — не начат
 
   recon/                       ← сырые RE-артефакты (декомпиляция IDA, ресурсы, сводки) — доказательная база
 

@@ -2,60 +2,17 @@
 //! Mirrors `logic_grid.rs`'s corpus-gate style (same env override, same silent skip when the data
 //! volume is unavailable).
 
-use kdgame::logic::grid::{Grid, EDGES};
+mod shipped_corpus;
+
+use kdgame::logic::grid::EDGES;
 use kdgame::logic::hex::{self, SealedGrid, MOVE_BLOCK_THRESHOLD};
 use kdgame::logic::rng::Lehmer;
-use std::path::PathBuf;
-
-const DEFAULT_MODELS: &str =
-    "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Models";
-const SHIPPED_GRIDS: usize = 31;
+use shipped_corpus::{grids, SHIPPED_GRIDS};
 
 /// The one map whose SHIPPED DATA carries off-grid hex centres (module docs of `logic::hex` and this
 /// file's own tests spell out the specific example) — every "known exception" count below is scoped
 /// to this map by name, not hidden in a loose overall threshold.
 const CORRUPT_MAP: &str = "spaceport_temp";
-
-fn models_dir() -> PathBuf {
-    std::env::var_os("KDR_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MODELS))
-}
-
-fn grids() -> Vec<(String, Grid)> {
-    let directory = models_dir();
-    if !directory.is_dir() {
-        eprintln!(
-            "skip: KDR grid corpus unavailable ({})",
-            directory.display()
-        );
-        return Vec::new();
-    }
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("read models dir")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
-        })
-        .collect();
-    files.sort();
-    files
-        .into_iter()
-        .map(|path| {
-            let level = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or_default()
-                .to_owned();
-            let bytes = std::fs::read(&path).expect("read grid");
-            let grid = Grid::parse(&level, &bytes)
-                .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
-            (level, grid)
-        })
-        .collect()
-}
 
 #[test]
 fn every_hex_cost_is_in_the_measured_zero_to_one_hundred_range() {

@@ -131,11 +131,17 @@ use super::skel::{PositionKey, RotationKey, Skel, Track};
 /// every body 33% too fast (3.60 u/s instead of 2.70 u/s for `p_st_walk`), which is the play-test
 /// defect `docs/bugs/2026-08-04-walk-speed-too-fast.md` records.
 ///
-/// This is a compile-time constant, not a config lookup: the port's `crate::core::config`
-/// registry reader covers the `system.*` boot keys only, and wiring a runtime `game.anispeed`
-/// through would have to reach every consumer at once (`level::skin_pass`'s per-instance playback
-/// clock included) or the legs would stop matching the travel. With no such key in the shipped
-/// `system.cfg`, the observable behaviour is identical either way.
+/// ⭐ **A3, 2026-08-13: this is now the FALLBACK, not the live value.** The old note here said the
+/// key was deliberately left compile-time because wiring it "would have to reach every consumer at
+/// once (`level::skin_pass`'s per-instance playback clock included) or the legs would stop matching
+/// the travel". That is exactly what was then done: `crate::level::scene::GameScene::anispeed`
+/// reads the key once at level load and feeds BOTH halves — the logic
+/// (`crate::logic::movement::walking_speed`/`step_turn`, `GameScene::anim_seconds`) and the
+/// renderer (`crate::level::skin_pass::SkinPass::set_anispeed`, via
+/// `crate::level::gpu::GpuLevel::set_anispeed`). This constant remains as the value a consumer with
+/// no config in hand gets: `crate::core::config`'s registry default for the key, and therefore what
+/// a stock install (no `game.anispeed` in `system.cfg`) actually runs at, which is why every test
+/// pinned to it still measures the shipped behaviour.
 pub const DEFAULT_ANISPEED: f32 = 1.5;
 
 /// `sub_4566E0`'s blend-duration cap, as a fraction of the *new* clip's length: see

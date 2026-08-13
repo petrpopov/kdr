@@ -188,14 +188,30 @@ impl Camera {
     /// fixed step, sized so the whole `[7, 40]` corridor is ~16 notches. Recorded in
     /// `oracle/KNOWN_DIVERGENCES.md`.
     pub const ZOOM_PER_WHEEL_NOTCH: f32 = 2.0;
-    /// `game.camera_speed`'s default — PROVED BY PE: the four bytes at `0x6F1008` (`flt_6F1008`,
-    /// which `sub_402CF0` loads once behind the `byte_6F11BA` latch) are `1.0f`.
+    /// `game.camera_speed`'s **static initializer** — PROVED BY PE: the four bytes at `0x6F1008`
+    /// (`flt_6F1008`) and at `0x6F1004` are both `1.0f`.
     ///
-    /// ⚠️ Not read from a config file, because the shipped one does not carry the key: KDR's
-    /// `system.cfg` is 47 bytes holding `system.video.gamma` alone, and `game.camera_speed` goes
-    /// through a different accessor (`sub_48F3F0`) with no shipped value. The default is therefore
-    /// what the original itself runs with; [`Self::set_camera_speed`] exists for the day the
-    /// options screen's own slider (`Scripts/interface/System.txt:6`) is wired up.
+    /// ⛔ **It is not the value the game runs at, and an earlier revision of this doc had that
+    /// wrong.** It said the key is "not read from a config file, because the shipped one does not
+    /// carry the key". A key the file omits does not stay at the initializer — it resolves to
+    /// `sub_4908A0`'s REGISTERED default, which for this key is `1.5`
+    /// ([`crate::core::config::DEFAULTS`]), and `sub_402CF0` @ `0x402CF0` overwrites both globals
+    /// with it on the first level tick, behind the `byte_6F11BA` one-shot latch:
+    ///
+    /// ```text
+    /// 0x402CF6  cmp byte ptr [0x6F11BA], 0   ; .data init = 1
+    /// 0x402CFD  je  0x402D29                 ; already read -> skip
+    /// 0x402CFF  push 0x68226C                ; "game.camera_speed"
+    /// 0x402D04  call 0x48F3F0                ; the FLOAT reader
+    /// 0x402D09  fstp dword ptr [0x6F1008]
+    /// 0x402D1A  movss dword ptr [0x6F1004], xmm0
+    /// 0x402D22  mov byte ptr [0x6F11BA], 0   ; never read again
+    /// ```
+    ///
+    /// So this constant is what a camera built with no config in hand starts at (fixtures,
+    /// offscreen captures), and `crate::level::scene::GameScene`'s load path immediately calls
+    /// [`Self::set_camera_speed`] with the config value on top of it — the wiring that makes a
+    /// stock install steer at `1.5`, not at `1.0`.
     pub const CAMERA_SPEED_DEFAULT: f32 = 1.0;
     /// Bounds [`Self::set_camera_speed`] keeps its value inside. The original has no clamp here at
     /// all — the value comes from a slider whose range the UI enforces — so these are this port's,

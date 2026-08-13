@@ -66,7 +66,7 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    populate_into_with_difficulty, Difficulty, Occupancy, PlacedCharacter, DEFAULT_GAME_TYPE,
+    populate_into_with_difficulty, Difficulty, Occupancy, PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
@@ -76,7 +76,7 @@ use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
 use crate::logic::vision;
 use crate::logic::world_trace::WorldTrace;
-use crate::model::pose::{Clip, DEFAULT_ANISPEED};
+use crate::model::pose::Clip;
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
     clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
@@ -268,6 +268,14 @@ fn digit_hero_slot(code: KeyCode) -> Option<u8> {
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
+    /// The settings this scene was loaded with, carried on `self` (the same reason `assets` is)
+    /// so a mid-session level transition ([`Self::go_through_exit`], through [`Self::load_arriving`])
+    /// and a return to the main menu on a load error both reuse the EXACT values this scene loaded
+    /// with, rather than each re-reading `system.cfg` off disk. The original fills its own settings
+    /// registry once at process start and never again -- see [`crate::core::config`]'s own module
+    /// doc; this field is that registry's lifetime translated onto a value handed down instead of a
+    /// global.
+    system_config: SystemConfig,
     level_name: String,
     prepared: PreparedLevel,
     /// The level's static geometry as a CPU-walkable triangle trace ([`gameplay_trace_geometry`]),
@@ -668,6 +676,22 @@ pub struct GameScene {
     /// the player turns it off in the options screen. For a dev run, clear the word through
     /// [`Self::debug_set_hidden_movement`].
     hidden_movement_checkboxes: u32,
+    /// ⭐ A3 ≙ `game.anispeed`: the live playback multiplier, read off the settings registry at
+    /// load instead of the compile-time [`crate::model::pose::DEFAULT_ANISPEED`] every consumer
+    /// used to bake in.
+    ///
+    /// In `kdgame.exe` this is not scene state at all — every `Person`/`Vehicle` ctor re-reads the
+    /// key (`0x441FE4`, `0x4423B0`) into `dword_70C378`/`dword_6F1EAC`, so the whole level runs on
+    /// ONE number. This field is that number, and it must reach BOTH halves or the port breaks in a
+    /// way no unit test would see: the RENDERER scales clip time by it
+    /// (`crate::level::skin_pass::SkinPass::set_anispeed`, fed from [`Self::render`]) and the
+    /// LOGIC divides root motion by it ([`crate::logic::movement::walking_speed`],
+    /// [`crate::logic::movement::step_turn`], [`Self::anim_seconds`]). Feed one and not the other
+    /// and a body's legs cycle at a speed its travel does not match.
+    ///
+    /// `1.5` on a stock install (no key in `system.cfg`); `3.0` once the original's `Options.exe`
+    /// has saved once — see `docs/audit/recon-config-readers.md`.
+    anispeed: f32,
     /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
     /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
     /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
@@ -2289,6 +2313,11 @@ impl GameScene {
     /// from THIS level's own spawn table (see that field's own doc). Only
     /// [`Self::go_through_exit`] ever constructs an [`IncomingSquad`], through the private
     /// [`Self::load_from_bytes_with_trace_and_phase_and_incoming`] this delegates to with `None`.
+    ///
+    /// Carries no settings of its own to pass down -- unlike [`Self::load_debug`] (the real game's
+    /// only entry point), no caller of this loader has ever supplied a `system.cfg`, so it resolves
+    /// every registry-gated field against [`SystemConfig::default`] (every key at its `sub_4908A0`
+    /// registered default), same as a fresh install with no settings file on disk at all.
     pub fn load_from_bytes_with_trace_and_phase(
         assets: Rc<Assets>,
         level_name: &str,
@@ -2304,6 +2333,7 @@ impl GameScene {
             phase,
             None,
             None,
+            &SystemConfig::default(),
         )
     }
 
@@ -2311,10 +2341,15 @@ impl GameScene {
     /// transition (`Self::go_through_exit`'s `ExitOutcome::Arrives` arm): the ONLY caller that ever
     /// constructs an [`IncomingSquad`], and therefore the only path where [`Self::squad`] carries
     /// through unchanged instead of being formed fresh (see that field's own doc).
+    ///
+    /// `system_config` is always the OLD scene's own [`GameScene::system_config`] -- see
+    /// [`Self::go_through_exit`]'s call site -- so a level transition mid-session reuses the exact
+    /// settings the session started with, rather than re-reading `system.cfg` off disk.
     fn load_arriving(
         assets: Rc<Assets>,
         level_name: &str,
         incoming: IncomingSquad,
+        system_config: &SystemConfig,
     ) -> Result<Self, GameLoadError> {
         let level_bytes = assets
             .level_bytes(level_name)
@@ -2330,6 +2365,7 @@ impl GameScene {
             // A level entered by walking through an exit never carries `-give` (M5.7's own doc:
             // the flag is a level-load-time gallery tool, not campaign state to carry forward).
             None,
+            system_config,
         )
     }
 
@@ -2338,6 +2374,17 @@ impl GameScene {
     /// preserving their exact pre-existing behavior) -- only [`Self::load_arriving`] passes `Some`.
     /// `give` is likewise `None` from every caller except [`Self::load_debug`] -- see
     /// [`DebugOptions::give`]'s own doc.
+    ///
+    /// `system_config` is the settings this load must resolve every registry-gated field against
+    /// (lightmaps, hidden-movement checkboxes, `anispeed`, `game.type`/difficulty, `game.environment`,
+    /// camera speed, tactical-marker flags -- everything this function used to call
+    /// [`SystemConfig::load`] for). It is CALLER-supplied rather than read from disk here: the real
+    /// game reads `system.cfg` exactly once, at process start
+    /// (`crate::shell::app::run`), and every level load/transition for the rest of the session reuses
+    /// that same value -- see [`GameScene::system_config`]'s own field doc. A caller with no real
+    /// settings to give (in practice every test/example that does not go through `shell::app::run`)
+    /// passes [`SystemConfig::default`], which resolves every key to `sub_4908A0`'s registered
+    /// default, exactly like a fresh install with no `system.cfg` on disk at all.
     #[allow(clippy::too_many_arguments)]
     fn load_from_bytes_with_trace_and_phase_and_incoming(
         assets: Rc<Assets>,
@@ -2347,6 +2394,7 @@ impl GameScene {
         phase: Option<u32>,
         incoming: Option<IncomingSquad>,
         give: Option<&str>,
+        system_config: &SystemConfig,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -2403,12 +2451,18 @@ impl GameScene {
         };
         // system.video.lightmaps (default 1, sub_4908A0) gates the atlas exactly as the original
         // does; with it off, or on a map that ships none, the base-only pipeline runs.
-        let system_config = SystemConfig::load(&assets.base);
+        //
+        // `system_config` is this function's PARAMETER now, not a fresh read off disk -- see this
+        // function's own doc for why.
         let video_config = system_config.video();
         let lightmaps_enabled = video_config.lightmaps;
         // `PLAN.md` A2 ≙ `sub_50DC20`: the checkbox word the computer turn's mask is built from,
         // read off the settings registry instead of being guessed. All ten default to `1`.
         let hidden_movement_checkboxes = hidden_movement::checkboxes(|key| system_config.flag(key));
+        // ⭐ A3 ≙ `game.anispeed` (`0x441FE4`, every `Person`/`Vehicle` ctor). Read ONCE here and
+        // handed to both halves that need it -- see `GameScene::anispeed`'s own doc for why
+        // feeding only one of them is the defect this replaces.
+        let anispeed = system_config.float("game.anispeed");
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
         let mut particle_summary = "none".to_owned();
@@ -2441,7 +2495,19 @@ impl GameScene {
         // `Scripts/levels.txt`'s `Longshot` column. Every way that reference can be absent or
         // unusable is tolerated (`load_skybox` never returns an error): this only ever adds a
         // diagnostic, never fails the level.
-        if let Some(sky) = load_skybox(&assets, level_name, bounds, &mut diagnostics) {
+        // ⭐ A3 ≙ `game.environment` (`0x413AA3`): the six faces are engine-synthesized and always
+        // present, gated ONLY by this key -- `neg/sbb/and 6` stores either `6` (face count) or `0`
+        // into `LongShot+2004`, i.e. the whole cube or nothing at all. Registered default `1`, so a
+        // stock install has a sky; a `system.cfg` that turns it off gets `load_skybox` skipped
+        // entirely, which is this port's "zero faces".
+        let environment_enabled = system_config.flag("game.environment");
+        if !environment_enabled {
+            diagnostics.insert("no skybox: game.environment 0".to_owned());
+        }
+        if let Some(sky) = environment_enabled
+            .then(|| load_skybox(&assets, level_name, bounds, &mut diagnostics))
+            .flatten()
+        {
             assembly.prepared = assembly
                 .prepared
                 .merge(sky.prepared)
@@ -2572,6 +2638,7 @@ impl GameScene {
                 effective_phase,
                 incoming.as_ref(),
                 give,
+                system_config,
                 &mut diagnostics,
             );
             character_summary = population.summary;
@@ -2652,7 +2719,14 @@ impl GameScene {
             assembly.folded_count,
             assembly.general_multipass_count,
         );
-        let camera = Camera::from_bounds(&assembly.prepared.bounds);
+        let mut camera = Camera::from_bounds(&assembly.prepared.bounds);
+        // ⭐ A3 ≙ `game.camera_speed` (`sub_402CF0` @ `0x402CF0`). `Camera::CAMERA_SPEED_DEFAULT`
+        // (`1.0`) is the original's STATIC initializer at `0x6F1008` and stays right as such -- but
+        // the original overwrites it with the config value on the first level tick, behind the
+        // `byte_6F11BA` one-shot latch, and never re-reads it. This port has no reason to defer the
+        // read to a tick nobody can observe the difference from, so it applies it at load: same one
+        // value, same "read once per process/level" shape.
+        camera.set_camera_speed(system_config.float("game.camera_speed"));
         // Built from the SAME `assembly.prepared` about to move into `Self::prepared` below --
         // borrowed here, before the move, purely CPU work (`gameplay_trace_geometry`'s own doc:
         // no GPU device involved).
@@ -2669,6 +2743,7 @@ impl GameScene {
         load_portraits(&assets, &population_placements, &mut ui_resources);
         let mut scene = Self {
             assets,
+            system_config: system_config.clone(),
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
             world_trace,
@@ -2758,6 +2833,7 @@ impl GameScene {
             // Nothing is acting yet, so no `EntityTake` exists yet either.
             camera_take: None,
             hidden_movement_checkboxes,
+            anispeed,
             last_progress_logged: -1.0,
             fonts,
             hud,
@@ -3148,16 +3224,30 @@ impl GameScene {
     }
 
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
-    pub fn diagnostic_node(assets: Rc<Assets>, message: impl Into<String>) -> SceneNode {
+    ///
+    /// `system_config` is carried on the resulting [`DiagnosticScene`] so its own "back to the main
+    /// menu" handler can hand the SAME settings on to [`MenuScene::open`] rather than losing them --
+    /// see [`GameScene::system_config`]'s own field doc for why this value must never be re-read off
+    /// disk mid-session.
+    pub fn diagnostic_node(
+        assets: Rc<Assets>,
+        message: impl Into<String>,
+        system_config: SystemConfig,
+    ) -> SceneNode {
         SceneNode::Canvas(Box::new(DiagnosticScene {
             assets,
             message: message.into(),
+            system_config,
         }))
     }
 
     /// Converts a direct load failure into the required Canvas error scene.
-    pub fn load_node(assets: Rc<Assets>, level_name: &str) -> SceneNode {
-        Self::load_node_debug(assets, level_name, &DebugOptions::default())
+    pub fn load_node(
+        assets: Rc<Assets>,
+        level_name: &str,
+        system_config: &SystemConfig,
+    ) -> SceneNode {
+        Self::load_node_debug(assets, level_name, &DebugOptions::default(), system_config)
     }
 
     /// [`Self::load_node`] plus the `-pose x,y,z,yawDeg,pitchDeg` command-line override
@@ -3170,6 +3260,7 @@ impl GameScene {
         assets: Rc<Assets>,
         level_name: &str,
         pose: Option<[f32; 5]>,
+        system_config: &SystemConfig,
     ) -> SceneNode {
         Self::load_node_debug(
             assets,
@@ -3178,6 +3269,7 @@ impl GameScene {
                 pose,
                 ..DebugOptions::default()
             },
+            system_config,
         )
     }
 
@@ -3188,10 +3280,11 @@ impl GameScene {
         assets: Rc<Assets>,
         level_name: &str,
         options: &DebugOptions,
+        system_config: &SystemConfig,
     ) -> SceneNode {
-        match Self::load_debug(assets.clone(), level_name, options) {
+        match Self::load_debug(assets.clone(), level_name, options, system_config) {
             Ok(scene) => SceneNode::Gpu(Box::new(scene)),
-            Err(error) => Self::diagnostic_node(assets, error.to_string()),
+            Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config.clone()),
         }
     }
 
@@ -3214,10 +3307,19 @@ impl GameScene {
     /// position. [`DebugOptions`]'s own doc has the rest of the reasoning; the point of THIS
     /// signature specifically is that M5.5's own next debug flag adds a [`DebugOptions`] field,
     /// not a THIRD twin function.
+    ///
+    /// `system_config` is a SEPARATE parameter rather than a [`DebugOptions`] field on purpose:
+    /// [`DebugOptions::default`] means "no override", but [`SystemConfig::default`] is a real,
+    /// meaningful value (every key at its registered default) that a caller must choose
+    /// deliberately -- folding it into `DebugOptions` would let a caller forget it silently instead
+    /// of having to pass something. This is the real game's ONLY entry point that resolves
+    /// `system.cfg`-gated behaviour against the actual file (`shell::app::route_scene`'s own call,
+    /// carrying what `shell::app::run` read once at process start).
     pub fn load_debug(
         assets: Rc<Assets>,
         level_name: &str,
         options: &DebugOptions,
+        system_config: &SystemConfig,
     ) -> Result<Self, GameLoadError> {
         // Not `Self::load_with_phase` (which every OTHER public loader goes through): `-give`
         // (M5.7) has to reach [`load_population`] itself -- see [`DebugOptions::give`]'s own doc
@@ -3236,6 +3338,7 @@ impl GameScene {
             options.phase,
             None,
             options.give.as_deref(),
+            system_config,
         )?;
         scene.set_possess_any(options.possess_any);
         // `-freelook`: the only place free-look can ever be switched on. Without it the scene
@@ -3284,6 +3387,10 @@ impl GameScene {
     /// Frames the camera at an exact pose instead of the level bounds. Angles in DEGREES, matching
     /// what `-pose` accepts and what `KDR_CAPTURE_POSE` already used.
     pub fn set_camera_pose(&mut self, pose: [f32; 5]) {
+        // A3: `game.camera_speed` lives in a GLOBAL in the original (`flt_6F1008`), not in the
+        // camera object, so replacing the camera must not silently put the setting back to the
+        // static initializer -- carry it across.
+        let camera_speed = self.camera.camera_speed();
         self.camera = Camera::from_pose(
             &self.prepared.bounds,
             CameraPose {
@@ -3292,6 +3399,7 @@ impl GameScene {
                 pitch_radians: pose[4].to_radians(),
             },
         );
+        self.camera.set_camera_speed(camera_speed);
     }
 
     /// Aims the camera at crossing-point slot `point` (1..=8) for `-entry N`
@@ -3326,7 +3434,10 @@ impl GameScene {
             .iter()
             .map(|&index| Point3(grid.hexes[index].center))
             .collect();
+        // A3: same reasoning as `Self::set_camera_pose` -- the setting outlives the camera object.
+        let camera_speed = self.camera.camera_speed();
         self.camera = Camera::from_bounds(&obb_from_points(&centers));
+        self.camera.set_camera_speed(camera_speed);
         Ok(())
     }
 
@@ -4844,7 +4955,24 @@ impl GameScene {
             .population_placements
             .iter()
             .enumerate()
-            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            // ⭐ [ДИЗ] `HumanIcons::sub_570C70` — близнец `RobotIcons::sub_570D30`, и это
+            // ЕДИНСТВЕННЫЙ обработчик, заводящий `PersonIconMgr::Icon`. Порядок его проверок:
+            //
+            //   0x570C9E  call dword ptr [eax + 0x14]   ; слот 5 = AsHuman()
+            //   0x570CA5  je   0x570CCD                 ; NULL -> выход, строки НЕ будет
+            //   0x570CA9  call 0x516670                 ; team
+            //   0x570CAE  cmp  eax, 4 ; jne             ; ровно player
+            //
+            // Тела слотов — по три байта: `0x4ED350 = xor eax,eax; ret` (NULL) и
+            // `0x514BB0 = mov eax,ecx; ret` (this). У `VehicleEntity` слот 5 отдаёт NULL, а `this`
+            // отдаёт слот 7 (`AsVehicle`) — его и спрашивает менеджер ВЕРХНИХ панелей. ⇒ **тело
+            // машины отсеивается ДО проверки команды**, и взломанный робот не занимает строку в
+            // отряде ни при каких условиях. Его место — своя панель `VehicleMonitor`.
+            //
+            // ⛔ Прятать портрет у техники, оставляя ей строку, — неверная имитация: строки нет
+            // вовсе. Так делал этот порт до 2026-08-13, и владелец увидел пустую аватарку у
+            // взломанного дрона. Разбор: `docs/audit/recon-vehicle-monitor.md`, раунд 3.
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM && !placement.is_vehicle)
             .take(MONITORS)
             .map(|(index, placement)| MonitorRow {
                 body: index,
@@ -4858,18 +4986,11 @@ impl GameScene {
                     .as_ref()
                     .map_or(0, |movement| movement.turn_start_mp),
                 selected: self.selected == Some(index),
-                // ⚠️ A player-team VEHICLE gets no portrait: `Pictures/Interface/Portraits` ships
-                // exactly 13 small faces and every one of them is a `people.txt` row with
-                // `type == hero`, so a `tech.txt` `sys_name` would name a file that does not
-                // exist. The original does not put a vehicle on a `PersonMonitor` at all -- it has
-                // a `VehicleMonitor` panel of its own (`GameScreen+140`), which this port has not
-                // built. An empty name hides the `icon` rather than asking for a missing picture,
-                // and it keeps this in step with `load_portraits`, which skips vehicles too.
-                sys_name: if placement.is_vehicle {
-                    String::new()
-                } else {
-                    placement.sys_name.clone()
-                },
+                // Портрет — `c_str(proto + 4)` (`sub_52BD00(sub_5B23E0(entity))`), то есть имя
+                // прототипа тела. Ветки «спрятать картинку у техники» здесь больше нет и быть не
+                // должно: техника до этого места не доходит (см. фильтр выше). Раньше ветка была,
+                // и она маскировала настоящий дефект пустой аватаркой.
+                sys_name: placement.sys_name.clone(),
                 portrait: if placement.health.is_some_and(|health| health.current > 0) {
                     crate::level::hud::PortraitState::Normal
                 } else {
@@ -4948,8 +5069,10 @@ impl GameScene {
     ///
     /// [ДИЗ] `sub_56C300` (`0x56C300`) — критерий врага: отношение к сущности `"player"` равно
     /// «враг» **и** его видит отряд. [ДИЗ] `sub_570D30` (`0x570D30`) — критерий техники:
-    /// `entity.type == 4` **и** прототип `hackable`; **видимость здесь роли не играет**, и
-    /// список поэтому не зависит ни от чьего поля зрения.
+    /// `vehicle_size == robot` (`0x570D7B` → `0x517302`: `cmp [ecx+0x34], 1` / `sete al`) **и**
+    /// маска команды РОВНО `player` (`0x570D86` → `sub_516670`, `cmp eax, 4` / `jne` @
+    /// `0x570D8B`; `2` = enemy, `8` = civilian). **Видимость роли не играет**, и список поэтому
+    /// не зависит ни от чьего поля зрения.
     ///
     /// [ВЫВОД] Как эти два критерия читаются в порте:
     /// * «враг» — [`turn::side_of_team`]` == Some(`[`turn::Side::Enemy`]`)`, единственное понятие
@@ -4958,12 +5081,15 @@ impl GameScene {
     /// * «виден отряду» — ОБЪЕДИНЕНИЕ [`Self::visible_bodies_matching`] по всем телам
     ///   [`squad::PLAYER_TEAM`], собранное ровно так же, как это делает
     ///   [`Self::recompute_combat_mode`]; готового «кого видит отряд» у порта нет.
-    /// * «взламываемая техника» — [`PopulationPlacement::is_vehicle`] и
-    ///   [`PopulationPlacement::is_robot`] (`sub_517300`, `tech.txt::type == robot`). Колонки
-    ///   `hackable` в шипнутом `tech.txt` НЕТ (измерено по шапке), так что поле прототипа `+52`
-    ///   само откуда-то выводится, и `type == robot` — ближайшее, что у порта есть.
-    /// * «взломана» (жёлтая рамка техники) — `team == `[`squad::PLAYER_TEAM`], потому что именно
-    ///   так [`Self::hack_body`] записывает `sub_5287F0(target, 4)`.
+    /// * «техника в списке» — [`PopulationPlacement::is_vehicle`] и
+    ///   [`PopulationPlacement::is_robot`] (`sub_517300`, `tech.txt::type == robot`) **и**
+    ///   `team == `[`squad::PLAYER_TEAM`]. Команду в предикат вернула правка F4: до неё панели
+    ///   набирались без неё вовсе, и один взломанный робот зажигал иконки всех живых роботов
+    ///   карты.
+    /// * «жёлтая рамка техники» — `self.selected == Some(index)`, то есть «эта машина и есть
+    ///   ТЕКУЩЕЕ выделенное тело» (`sub_572F80`/`sub_571F50` через `ActiveContext::SetActive`
+    ///   `0x51F950` → событие `11` → `sub_570CE0`). Признаком «взломана» это быть не может:
+    ///   не-взломанных в списке нет по построению, и флаг был бы константой.
     ///
     /// ⚠️ **Подсветка врага и его наличие в списке — РАЗНЫЕ условия.** Иконка появляется, пока
     /// врага видит хоть кто-то из отряда, а жёлтой рамкой обводится, только пока его видит именно
@@ -4976,7 +5102,9 @@ impl GameScene {
     /// ⛔ **Расхождение, записанное в `oracle/KNOWN_DIVERGENCES.md`**: у порта нет событийной
     /// модели видимости — [`Self::visible_bodies`] считается заново на каждый вызов, кеша и тумана
     /// войны нет. ⇒ этот метод пересобирает оба списка КАЖДЫЙ КАДР, оригинал — по событию (вход и
-    /// выход из поля зрения, смена отношений, спавн). Поведение то же, стоимость выше.
+    /// выход из поля зрения, смена отношений, спавн). Поведение то же, стоимость выше. Для
+    /// техники расхождение сильнее, чем «дороже»: оригинал ведёт СПИСОК (см. модульный
+    /// докомментарий [`crate::level::enemy_icons`]), порт — предикат. Следствия названы там же.
     #[must_use]
     fn icon_frame(&self, width: i32, height: i32) -> crate::level::enemy_icons::IconFrame {
         use crate::level::enemy_icons as icons;
@@ -5036,11 +5164,17 @@ impl GameScene {
             .iter()
             .enumerate()
             .filter(|(index, placement)| {
-                placement.is_vehicle && placement.is_robot && !self.is_dead(*index)
+                placement.is_vehicle
+                    && placement.is_robot
+                    // ⭐ [ДИЗ] `0x570D86` -> `sub_516670`, `cmp eax, 4` / `jne` @ `0x570D8B`:
+                    // РОВНО `player` (2 = enemy, 8 = civilian). Без этого условия панели
+                    // показывали каждого живого робота карты, включая чужих.
+                    && placement.team == squad::PLAYER_TEAM
+                    && !self.is_dead(*index)
             })
             .map(|(index, placement)| icons::HackEntry {
                 body: index,
-                hacked: placement.team == squad::PLAYER_TEAM,
+                is_selected_body: self.selected == Some(index),
                 name: placement.sys_name.clone(),
                 health: placement.health.map_or(0, |health| health.current),
                 max_health: placement.health.map_or(0, |health| health.max),
@@ -6835,7 +6969,7 @@ impl GameScene {
             movement_snapshot.overloaded,
             self.combat_mode,
             speed,
-            DEFAULT_ANISPEED,
+            self.anispeed,
         ) else {
             eprintln!(
                 "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
@@ -8585,7 +8719,7 @@ impl GameScene {
             return;
         };
         let current = placement.facing_degrees.to_radians();
-        let (next, reached) = movement::step_turn(current, target_facing, dt, DEFAULT_ANISPEED);
+        let (next, reached) = movement::step_turn(current, target_facing, dt, self.anispeed);
         if let Some(placement) = self.population_placements.get_mut(index) {
             placement.facing_degrees = next.to_degrees();
         }
@@ -9235,7 +9369,7 @@ impl GameScene {
                 ShootOrder::Turn { facing } => {
                     if let Some(placement) = self.population_placements.get(shooter) {
                         let current = placement.facing_degrees.to_radians();
-                        let (next, _) = movement::step_turn(current, facing, dt, DEFAULT_ANISPEED);
+                        let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
                         if let Some(placement) = self.population_placements.get_mut(shooter) {
                             placement.facing_degrees = next.to_degrees();
                         }
@@ -9616,7 +9750,7 @@ impl GameScene {
     /// `oracle/KNOWN_DIVERGENCES.md`: the original returns the length of the clip it actually
     /// started, because in it the animation and the timer are one call.
     ///
-    /// The `/ DEFAULT_ANISPEED` converts the clip's own (already anispeed-scaled) duration back into
+    /// The `/ self.anispeed` converts the clip's own (already anispeed-scaled) duration back into
     /// the unscaled seconds the level clock counts -- exactly the inverse of
     /// `crate::level::skin_pass::Instance::update`'s `raw_time` computation.
     ///
@@ -9648,7 +9782,7 @@ impl GameScene {
         };
         let pool = if pool.is_empty() { &block.stay } else { pool };
         pool.first()
-            .map_or(0.0, |clip| clip.duration() / DEFAULT_ANISPEED)
+            .map_or(0.0, |clip| clip.duration() / self.anispeed)
     }
 
     /// M13 (P1-16): consumes [`Self::pending_shot_action`] -- `Some((index, action))` for exactly
@@ -12503,6 +12637,7 @@ impl GameScene {
                     self.assets.clone(),
                     &destination,
                     incoming,
+                    &self.system_config,
                 ) {
                     Ok(scene) => scene,
                     Err(error) => {
@@ -13850,6 +13985,7 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// (в частности: выданное оружие ПУСТОЕ, `ammo`/`rounds` остаются `None`). Имя, чей вид не
 /// выводится (`equipment.txt` с `type = -`: ключи, кейсы), диагностируется один раз здесь же,
 /// и тогда меняется только модель в руках — ровно то, что флаг умел до этой правки.
+#[allow(clippy::too_many_arguments)]
 fn load_population(
     assets: &Assets,
     level_name: &str,
@@ -13857,6 +13993,7 @@ fn load_population(
     phase: i32,
     incoming: Option<&IncomingSquad>,
     give: Option<&str>,
+    system_config: &SystemConfig,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
@@ -14034,11 +14171,17 @@ fn load_population(
     // `spawn_runtime` so the options screen's difficulty combo actually reaches the level; no
     // shipped `system.cfg` carries the key, so on stock data this resolves to the same
     // `DEFAULT_GAME_TYPE` (2 = Hard) the original registers.
-    let difficulty = Difficulty::from_config_int(
-        SystemConfig::load(&assets.base)
-            .get_int("game.type")
-            .unwrap_or(DEFAULT_GAME_TYPE),
-    );
+    //
+    // ⭐ A3: `SystemConfig::int` (not `get_int().unwrap_or(...)`) is what falls through to
+    // `sub_4908A0`'s registered default -- the same `2` `DEFAULT_GAME_TYPE` names, now read from the
+    // ONE place that owns it. `system_config` is this function's own PARAMETER, not a fresh disk
+    // read -- see [`GameScene::load_from_bytes_with_trace_and_phase_and_incoming`]'s doc for why
+    // this crate no longer calls `SystemConfig::load` mid-level-load.
+    let difficulty = Difficulty::from_config_int(system_config.int("game.type"));
+    // ⭐ A3 ≙ `game.anispeed` (`0x441FE4`): every root-motion speed measured below is `clip length /
+    // anispeed`, so it must be the SAME number `GameScene::anispeed` gives the renderer. Read here
+    // rather than passed in because this function already owns the level's config read.
+    let anispeed = system_config.float("game.anispeed");
     let initial = populate_into_with_difficulty(
         &table,
         grid,
@@ -14472,6 +14615,7 @@ fn load_population(
                     &mut rng,
                     &mut characters,
                     &mut vehicle_walk_speed,
+                    anispeed,
                     diagnostics,
                 ) {
                     tech_drawn += 1;
@@ -14593,7 +14737,7 @@ fn load_population(
         // per-variant one). `None` when the pool itself is empty -- diagnosed, not silently
         // swallowed, since a body with no measurable walk speed cannot be sent on a route later.
         let walk_speed = match idle_pools.stand.walk.first() {
-            Some(clip) => Some(movement::walking_speed(clip, DEFAULT_ANISPEED)),
+            Some(clip) => Some(movement::walking_speed(clip, anispeed)),
             None => {
                 diagnostics.insert(format!(
                     "population: species {:?}: SimpleStand/{class:?}/Walk cell resolved no clip -- \
@@ -14611,7 +14755,7 @@ fn load_population(
         // turn those into a veto and a render fallback rather than into a fault.
         let measure = |pool: &Arc<[Arc<Clip>]>| {
             pool.first()
-                .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED))
+                .map(|clip| movement::walking_speed(clip, anispeed))
         };
         let run_speed = measure(&idle_pools.stand.run);
         let crouch_walk_speed = measure(&idle_pools.crouch.walk);
@@ -14729,6 +14873,9 @@ fn resolve_vehicle_body(
     rng: &mut Lehmer,
     characters: &mut Vec<PlacedCharacterInstance>,
     walk_speed_out: &mut Option<f32>,
+    // ⭐ A3: the live `game.anispeed`, so a vehicle's root-motion speed is measured against the
+    // same number a person's is (`load_population`'s own read).
+    anispeed: f32,
     diagnostics: &mut BTreeSet<String>,
 ) -> bool {
     let Some(tech) = people.tech.get(&placed.person) else {
@@ -14785,7 +14932,7 @@ fn resolve_vehicle_body(
     *walk_speed_out = idle_pools
         .walk
         .first()
-        .map(|clip| movement::walking_speed(clip, DEFAULT_ANISPEED));
+        .map(|clip| movement::walking_speed(clip, anispeed));
     if walk_speed_out.is_none() {
         diagnostics.insert(format!(
             "population: vehicle {:?}: Walk cell resolved no clip -- this body has no measurable              speed and cannot be sent on a route",
@@ -15893,6 +16040,7 @@ impl GpuScene for GameScene {
             return SceneCmd::Switch(Self::diagnostic_node(
                 self.assets.clone(),
                 format!("level {:?} GPU error: {error}", self.level_name),
+                self.system_config.clone(),
             ));
         }
         let pose_before = self.camera.pose();
@@ -16044,6 +16192,7 @@ impl GpuScene for GameScene {
                     return SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
                         self.assets.clone(),
                         "MainMenu",
+                        self.system_config.clone(),
                     ))));
                 }
 
@@ -16386,7 +16535,15 @@ impl GpuScene for GameScene {
         }
         if self.gpu.is_none() {
             match GpuLevel::create(frame, &self.prepared) {
-                Ok(gpu) => self.gpu = Some(gpu),
+                Ok(mut gpu) => {
+                    // ⭐ A3: the population pass is built here, so this is the first instant it can
+                    // be told the live `game.anispeed` -- and it must be told BEFORE its first
+                    // `update`, or the level's first frames would sample clip time at the
+                    // compile-time default while the logic already walks bodies at the config one
+                    // (`GameScene::anispeed`'s own doc: both halves or neither).
+                    gpu.set_anispeed(self.anispeed);
+                    self.gpu = Some(gpu);
+                }
                 Err(error) => {
                     self.gpu_failure(error, frame);
                     return;
@@ -16549,6 +16706,9 @@ impl GpuScene for GameScene {
 struct DiagnosticScene {
     assets: Rc<Assets>,
     message: String,
+    /// Carried so pressing any key/button back to the main menu ([`MenuScene::open`]) does not lose
+    /// the settings this session started with -- see [`GameScene::system_config`]'s own field doc.
+    system_config: SystemConfig,
 }
 
 impl Scene for DiagnosticScene {
@@ -16565,6 +16725,7 @@ impl Scene for DiagnosticScene {
             } => SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
                 self.assets.clone(),
                 "MainMenu",
+                self.system_config.clone(),
             )))),
             UiEvent::Close => SceneCmd::Quit,
             _ => SceneCmd::Continue,
@@ -17401,6 +17562,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 squad,
                 landing_point: None,
             },
+            &SystemConfig::default(),
         )
         .expect("prison must load with an incoming squad");
 
@@ -17489,8 +17651,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: from.squad().clone(),
             landing_point: Some(3),
         };
-        let next = GameScene::load_arriving(from.assets.clone(), "china_town", incoming)
-            .expect("china_town must load");
+        let next = GameScene::load_arriving(
+            from.assets.clone(),
+            "china_town",
+            incoming,
+            &SystemConfig::default(),
+        )
+        .expect("china_town must load");
         assert_eq!(
             next.squad().len(),
             1,
@@ -17545,8 +17712,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: from.squad().clone(),
             landing_point: Some(1),
         };
-        let arrived = GameScene::load_arriving(assets, "prison", incoming)
-            .expect("prison must load as an arrival destination");
+        let arrived =
+            GameScene::load_arriving(assets, "prison", incoming, &SystemConfig::default())
+                .expect("prison must load as an arrival destination");
 
         assert_eq!(
             arrived.prepared().characters.len(),
@@ -17625,6 +17793,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             0,
             Some(&incoming),
             None,
+            &SystemConfig::default(),
             &mut diagnostics,
         );
 
@@ -17713,6 +17882,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut rng,
             &mut characters,
             &mut walk_speed,
+            crate::model::pose::DEFAULT_ANISPEED,
             &mut diagnostics,
         );
         assert!(drawn, "the body itself must still render: {diagnostics:?}");
@@ -18138,6 +18308,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     give: give.map(str::to_owned),
                     ..DebugOptions::default()
                 },
+                &SystemConfig::default(),
             )
             .expect("h_house must load");
             scene
@@ -18216,6 +18387,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     give: give.map(str::to_owned),
                     ..DebugOptions::default()
                 },
+                &SystemConfig::default(),
             )
             .expect("h_house must load even with an unresolvable -give name");
             scene
@@ -19459,6 +19631,134 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             scene.debug_messages().last().map(String::as_str),
             Some(scene.strings.get("gf_can_not_hack_teammate")),
+        );
+    }
+
+    /// ⭐ F4: **один взлом — ровно одна панель техники.** Живой лог показал обратное: игрок взял
+    /// ОДНОГО робота, а по верху экрана зажглись ТРОЕ, потому что `icon_frame` набирал список
+    /// вовсе без команды (`is_vehicle && is_robot && !dead`).
+    ///
+    /// В оригинале список `HackVehicleMgr` пополняет только `sub_570D30`, только по событию `3`
+    /// (`ChangeTeam`, `sub_5287F0`), и внутри стоит `cmp eax, 4` / `jne` @ `0x570D8B` — команда
+    /// РОВНО `player`. Здесь это проверено на шипнутой карте: `h_house` ставит нескольких живых
+    /// роботов, и до взлома панелей быть не должно ВООБЩЕ, а после — ровно одна, того самого
+    /// тела, и с жёлтой рамкой (взломанный робот становится выделенным, `sub_56B0E0`).
+    #[test]
+    fn only_robots_on_the_player_side_get_a_hack_panel() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        // Ради самого дефекта: роботов на карте должно быть БОЛЬШЕ одного, иначе «показал троих»
+        // этим тестом не поймать.
+        let live_robots = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                placement.is_vehicle && placement.is_robot && !scene.is_dead(*index)
+            })
+            .count();
+        assert!(
+            live_robots > 1,
+            "h_house ships three robots -- got {live_robots}"
+        );
+
+        // До взлома все они чужие ⇒ ряд техники ПУСТ. Старый предикат дал бы здесь `live_robots`.
+        assert!(
+            scene.icon_frame(1024, 768).vehicles.is_empty(),
+            "ни один робот ещё не в команде игрока -- панелей быть не должно"
+        );
+
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.population_placements[hacker].wisdom = 500;
+        assert!(scene.debug_hack(robot), "the hack must land");
+        assert_eq!(
+            scene.population_placements[robot].team,
+            squad::PLAYER_TEAM,
+            "sub_5287F0(target, 4)"
+        );
+
+        let vehicles = scene.icon_frame(1024, 768).vehicles;
+        assert_eq!(
+            vehicles.len(),
+            1,
+            "один взлом = одна панель; получено {:?}",
+            vehicles.iter().map(|icon| icon.body).collect::<Vec<_>>()
+        );
+        assert_eq!(vehicles[0].body, robot, "и это ровно взломанное тело");
+        assert_eq!(vehicles[0].number, 1, "номер -- порядковый, с единицы");
+        // Подсветка -- «это текущее выделенное тело», а не «взломан»: `sub_56B0E0` сделал
+        // взломанного робота выделенным, значит рамка горит.
+        assert_eq!(scene.selected, Some(robot));
+        assert!(vehicles[0].selected);
+        assert_eq!(
+            vehicles[0].picture,
+            crate::level::enemy_icons::HACK_PICTURES[1]
+        );
+
+        // ...а стоит выделить кого-то другого -- панель остаётся, рамка гаснет. Именно это
+        // отличает «выделен» от «взломан»: список не меняется, кадр иконки меняется.
+        scene.select(hacker);
+        let vehicles = scene.icon_frame(1024, 768).vehicles;
+        assert_eq!(
+            vehicles.len(),
+            1,
+            "список ведётся командой, а не выделением"
+        );
+        assert!(!vehicles[0].selected);
+        assert_eq!(
+            vehicles[0].picture,
+            crate::level::enemy_icons::HACK_PICTURES[0]
+        );
+    }
+
+    /// ⭐ [ДИЗ] `HumanIcons::sub_570C70` спрашивает у сущности слот 5 (`AsHuman`) и выходит на
+    /// `0x570CA5`, если тот вернул NULL — то есть ЛЕВЫЕ панели отряда не видят технику вовсе,
+    /// и проверка команды до неё даже не доходит. У `VehicleEntity` слот 5 — это
+    /// `0x4ED350 = xor eax,eax; ret`.
+    ///
+    /// Дефект, который тест ловит (найден владельцем на живом запуске 2026-08-13): взломанный
+    /// робот получал СВОЮ верхнюю панель и одновременно занимал строку в стопке отряда — с пустой
+    /// аватаркой, потому что портрет ему взять неоткуда. Разбор:
+    /// `docs/audit/recon-vehicle-monitor.md`, раунд 3.
+    #[test]
+    fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+
+        let rows_before = scene.hud_state().monitors.len();
+
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.population_placements[hacker].wisdom = 500;
+        assert!(scene.debug_hack(robot), "the hack must land");
+        assert_eq!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+
+        // Верхняя панель ему полагается...
+        assert_eq!(scene.icon_frame(1024, 768).vehicles.len(), 1);
+
+        // ...а строка в отряде -- нет. Ни одной новой, и ни одной без имени.
+        let monitors = scene.hud_state().monitors;
+        assert_eq!(
+            monitors.len(),
+            rows_before,
+            "взломанный робот не имеет права занимать строку отряда: слот 5 отдаёт NULL"
+        );
+        assert!(
+            monitors.iter().all(|row| row.body != robot),
+            "тело робота #{robot} оказалось в стопке отряда"
+        );
+        assert!(
+            monitors.iter().all(|row| !row.sys_name.is_empty()),
+            "пустое имя = пустая аватарка = та самая маскировка дефекта"
         );
     }
 

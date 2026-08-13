@@ -10,14 +10,15 @@
 //!   nothing before this test would have failed on that.
 //!
 //! Mirrors `logic_hex.rs`/`logic_grid.rs`'s corpus-gate style (same env override, same silent skip
-//! when the data volume is unavailable); the grid list itself comes from `grid_corpus`, the shared
-//! helper `logic_path.rs` already established rather than a fourth private copy of the same code.
+//! when the data volume is unavailable); the grid list itself comes from `shipped_corpus`, the
+//! shared helper that also filters the developer's `h_sandbox` playground and macOS AppleDouble
+//! metadata out of the corpus, rather than a fourth private copy of the same code.
 
-mod grid_corpus;
+mod shipped_corpus;
 
-use grid_corpus::{grids, SHIPPED_GRIDS};
 use kdgame::level::grid_pass::{build_hex_layer, UV_SCALE};
 use kdgame::shell::Assets;
+use shipped_corpus::{grids, SHIPPED_GRIDS};
 use std::path::PathBuf;
 use std::rc::Rc;
 

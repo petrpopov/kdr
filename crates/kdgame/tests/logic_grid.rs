@@ -1,57 +1,11 @@
 //! Headless real-data gate for `Models/*.grid`: all 31 shipped tactical grids parse, and the
 //! invariants the reader relies on hold on real data rather than on synthetic fixtures.
 
+mod shipped_corpus;
+
 use kdgame::logic::grid::Grid;
+use shipped_corpus::{grids, models_dir, retain_shipped_levels, shipped_stems, SHIPPED_GRIDS};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-const DEFAULT_MODELS: &str =
-    "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Models";
-
-/// 31 grids ship for 32 maps: `suburbia_night` has a `.mllev` but no `.grid`, matching its
-/// absence from `levels.txt`.
-const SHIPPED_GRIDS: usize = 31;
-
-fn models_dir() -> PathBuf {
-    std::env::var_os("KDR_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MODELS))
-}
-
-fn grids() -> Vec<(String, Grid)> {
-    let directory = models_dir();
-    if !directory.is_dir() {
-        eprintln!(
-            "skip: KDR grid corpus unavailable ({})",
-            directory.display()
-        );
-        return Vec::new();
-    }
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("read models dir")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
-        })
-        .collect();
-    files.sort();
-    files
-        .into_iter()
-        .map(|path| {
-            let level = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or_default()
-                .to_owned();
-            let bytes = std::fs::read(&path).expect("read grid");
-            let grid = Grid::parse(&level, &bytes)
-                .unwrap_or_else(|error| panic!("{level}.grid must parse: {error}"));
-            (level, grid)
-        })
-        .collect()
-}
 
 #[test]
 fn every_shipped_grid_parses_with_a_full_hex_field() {
@@ -484,21 +438,12 @@ fn a_used_door_gives_h_house_its_map_back() {
 }
 
 /// Levels whose `.mllev` ships, i.e. the ones a transition can actually reach.
+///
+/// Идёт через `shipped_corpus`: перечисление каталога иначе подхватило бы `h_sandbox.mllev`
+/// песочницы и AppleDouble-двойники macOS, и золотые числа корпуса ниже разъехались бы.
 fn shipped_levels() -> Vec<String> {
     let maps = models_dir().parent().expect("maps root").join("Maps");
-    let mut names: Vec<String> = std::fs::read_dir(&maps)
-        .expect("read maps")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
-                .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                .flatten()
-        })
-        .collect();
-    names.sort();
-    names
+    shipped_stems(&maps, "mllev")
 }
 
 fn level_table() -> Option<kdgame::logic::levels::LevelTable> {
@@ -506,7 +451,10 @@ fn level_table() -> Option<kdgame::logic::levels::LevelTable> {
     if !base.is_dir() {
         return None;
     }
-    kdgame::logic::levels::LevelTable::load(&kdgame::shell::Assets::new(base)).ok()
+    let mut table =
+        kdgame::logic::levels::LevelTable::load(&kdgame::shell::Assets::new(base)).ok()?;
+    retain_shipped_levels(&mut table);
+    Some(table)
 }
 
 #[test]

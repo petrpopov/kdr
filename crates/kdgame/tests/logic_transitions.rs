@@ -8,6 +8,8 @@
 //! `levels.txt` by hand would, and only THEN cross-checks `resolve_exit` against that independent
 //! classification, transition by transition.
 
+mod shipped_corpus;
+
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::transitions::{arrival, resolve_exit, CrossingPoints, ExitOutcome};
@@ -25,23 +27,13 @@ fn game_dir() -> PathBuf {
 
 /// The stem of every shipped `.mllev`, i.e. every map name a `resolve_exit` `is_shipped` predicate
 /// should accept. Read straight off the `Maps` directory, independently of `LevelTable`.
+///
+/// Через `shipped_corpus`: иначе к 32 шипнутым картам добавятся `h_sandbox.mllev` (песочница
+/// разработчика — остаётся на диске намеренно) и AppleDouble-двойники macOS, и золотое «31
+/// играбельная строка» ниже перестанет мерить ПОСТАВКУ.
 fn shipped_map_names() -> Vec<String> {
     let maps = game_dir().join("Data_unpacked/kdr_maps/Maps");
-    let Ok(entries) = std::fs::read_dir(&maps) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
-                .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                .flatten()
-        })
-        .collect();
-    names.sort();
-    names
+    shipped_corpus::shipped_stems(&maps, "mllev")
 }
 
 fn assets_and_table() -> Option<(Assets, LevelTable, Vec<String>)> {
@@ -51,7 +43,10 @@ fn assets_and_table() -> Option<(Assets, LevelTable, Vec<String>)> {
         return None;
     }
     let assets = Assets::new(base);
-    let table = LevelTable::load(&assets).expect("levels.txt must parse");
+    let mut table = LevelTable::load(&assets).expect("levels.txt must parse");
+    // Строка песочницы `h_sandbox` живёт в `Scripts/levels.txt` (игра обязана её видеть, иначе
+    // песочница не грузится) — из ШИПНУТОГО корпуса, который меряют числа ниже, она выбывает.
+    shipped_corpus::retain_shipped_levels(&mut table);
     let shipped = shipped_map_names();
     if shipped.is_empty() {
         eprintln!("skip: KDR maps corpus unavailable");

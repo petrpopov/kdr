@@ -41,6 +41,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use kdgame::core::config::SystemConfig;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
 use kdgame::level::grid_pass::GridOverlayLayers;
@@ -236,6 +237,7 @@ fn main() {
             give,
             ..DebugOptions::default()
         },
+        &SystemConfig::default(),
     )
     .expect("load");
     if let Some(hex) = select_hex {

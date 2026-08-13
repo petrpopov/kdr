@@ -909,11 +909,25 @@ impl Default for WindowPolicy {
 /// Run a swappable CPU Canvas/direct-wgpu scene application. Scene switches reuse the same
 /// window, surface, device and queue. The direct-GPU branch owns no presentation lifecycle: it
 /// only encodes into the driver's single command encoder.
+///
+/// `on_shutdown` is the port's `Shell::~Shell` (`sub_4AE740`), which the original rewrites
+/// `system.cfg` from unconditionally on the way out. It runs exactly once, from
+/// [`ApplicationHandler::exiting`] rather than after this function returns, because on macOS a
+/// `Cmd+Q` (or Dock "Quit") terminates the process through AppKit's own
+/// `applicationShouldTerminate:`/`applicationWillTerminate:` machinery: winit still calls
+/// `exiting()` for that path (measured live, see `crates/kdgame/src/shell/app.rs`), but
+/// `EventLoop::run_app` never returns control to its caller afterwards — the OS tears the process
+/// down right there. `WindowEvent::CloseRequested` (closing the window's own title-bar button)
+/// and an in-app `SceneCmd::Quit` both go through the cooperative `ActiveEventLoop::exit()` path,
+/// which *does* return from `run_app`, but `exiting()` still fires first in that case too — so
+/// running the callback from `exiting()` alone (and not also after `run_app`) covers every exit
+/// path with exactly one call.
 pub fn run_scenes<S: SoundPlayer>(
     initial: SceneNode,
     text: TextRenderer,
     sound: S,
     policy: WindowPolicy,
+    on_shutdown: impl FnOnce() + 'static,
 ) {
     let event_loop = EventLoop::new().expect("event loop");
     let mut app = SceneRuntime {
@@ -925,6 +939,7 @@ pub fn run_scenes<S: SoundPlayer>(
         last: Instant::now(),
         input: InputRouter::new(policy.initial_size, policy.logical_canvas),
         surface_state: SurfaceState::new(policy.initial_size),
+        on_shutdown: Some(Box::new(on_shutdown)),
     };
     event_loop.run_app(&mut app).expect("run");
 }
@@ -938,6 +953,8 @@ struct SceneRuntime<S> {
     last: Instant,
     input: InputRouter,
     surface_state: SurfaceState,
+    /// Taken (and run) exactly once from [`ApplicationHandler::exiting`]. See [`run_scenes`].
+    on_shutdown: Option<Box<dyn FnOnce()>>,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
@@ -1116,8 +1133,13 @@ impl<S: SoundPlayer> SceneRuntime<S> {
 impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         let (w, h) = self.policy.initial_size;
+        // Windowed play needs a real title bar: it is the only way to reach
+        // `WindowEvent::CloseRequested` (there is no in-canvas close control), and without it
+        // `Cmd+W`/the traffic-light button have nothing to act on. Fullscreen
+        // (`Fullscreen::Borderless`) stays undecorated -- a title bar there is both pointless and
+        // visually wrong.
         let attrs = Window::default_attributes()
-            .with_decorations(false)
+            .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
             .with_resizable(self.policy.resizable)
             .with_fullscreen(
@@ -1221,6 +1243,14 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         self.last = Instant::now();
         self.tick(dt, el);
         self.request_redraw();
+    }
+
+    /// Fires for every way the loop stops, including OS-initiated termination (`Cmd+Q` on
+    /// macOS) where `run_app` never returns to its caller. See [`run_scenes`]'s doc comment.
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        if let Some(on_shutdown) = self.on_shutdown.take() {
+            on_shutdown();
+        }
     }
 }
 

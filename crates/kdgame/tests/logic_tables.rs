@@ -5,6 +5,8 @@
 //! read back out of this port — so a reader regression that drops or invents records fails here
 //! instead of quietly changing what the game contains.
 
+mod shipped_corpus;
+
 use kdgame::logic::table::Table;
 use kdgame::logic::tables::{load_logic_table, LOGIC_TABLES};
 use kdgame::shell::Assets;
@@ -184,22 +186,17 @@ fn the_level_table_and_start_level_read_from_the_shipped_scripts() {
     use kdgame::logic::levels::{load_start_level, LevelTable};
 
     let Some(assets) = assets() else { return };
-    let table = LevelTable::load(&assets).expect("levels.txt must parse");
+    let mut table = LevelTable::load(&assets).expect("levels.txt must parse");
+    // Песочница разработчика (`h_sandbox`) добавляет в живой `Scripts/levels.txt` 59-ю строку и в
+    // `Maps/` 33-й `.mllev`; там же временами заводятся AppleDouble-двойники macOS. Оба числа
+    // ниже меряют ШИПНУТУЮ поставку, поэтому и таблица, и каталог проходят через
+    // `shipped_corpus` — не наоборот (числа 58/32 не трогаем).
+    shipped_corpus::retain_shipped_levels(&mut table);
     // 58 rows for 32 shipped maps: the surplus are Power of Law: Missions levels with no `.mllev`.
     assert_eq!(table.levels.len(), 58);
 
     let maps = game_dir().join("Data_unpacked/kdr_maps/Maps");
-    let available: Vec<String> = std::fs::read_dir(&maps)
-        .expect("read maps")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
-                .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                .flatten()
-        })
-        .collect();
+    let available: Vec<String> = shipped_corpus::shipped_stems(&maps, "mllev");
     assert_eq!(available.len(), 32);
 
     // 31 of the 32 shipped maps have a row; `suburbia_night` has none, which is why it never

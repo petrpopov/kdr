@@ -1,4 +1,5 @@
 use glam::{Vec3, Vec4};
+use kdgame::core::config::SystemConfig;
 use kdgame::level::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
 use kdgame::logic::camera_focus;
 use vis::algebra::Matrix3;
@@ -814,11 +815,59 @@ fn turning_on_the_spot_leaves_the_eye_where_it_is() {
     assert!((camera.pose().yaw_radians - 0.5).abs() < 1e-5);
 }
 
-/// `game.camera_speed` is its own number (`flt_6F1008` = 1.0), not the `-freelook` fly rate.
+/// `game.camera_speed` is its own number, not the `-freelook` fly rate — and it takes TWO steps to
+/// reach its live value, which is the point of this test.
+///
+/// ⛔ Rewritten by A3 (2026-08-13). This test used to assert `1.0` as the camera's final speed and
+/// call it "the original's". `1.0` is only the STATIC INITIALIZER: the four bytes at `0x6F1008` and
+/// `0x6F1004`. `sub_402CF0` @ `0x402CF0` — the camera scroll/rotate routine the level tick calls
+/// every frame — overwrites both of them with the config value the first time it runs, behind a
+/// one-shot latch that is never re-armed:
+///
+/// ```text
+/// 0x402CF6  cmp byte ptr [0x6F11BA], 0   ; .data init = 1
+/// 0x402CFD  je  0x402D29                 ; already read -> skip
+/// 0x402CFF  push 0x68226C                ; "game.camera_speed"
+/// 0x402D04  call 0x48F3F0                ; the FLOAT reader (sub_48F550 is the int one)
+/// 0x402D09  fstp dword ptr [0x6F1008]
+/// 0x402D1A  movss dword ptr [0x6F1004], xmm0
+/// 0x402D22  mov byte ptr [0x6F11BA], 0
+/// ```
+///
+/// A `system.cfg` that omits the key does NOT leave the initializer standing: the read resolves to
+/// `sub_4908A0`'s registered default, `1.5`. So both facts are pinned here — the constructor's
+/// `1.0`, and the `1.5` a stock install actually steers at once the config is applied, which is
+/// what `GameScene`'s load path does with `SystemConfig::float("game.camera_speed")`.
 #[test]
-fn camera_speed_defaults_to_the_originals_one_and_is_not_the_fly_speed() {
+fn camera_speed_starts_at_the_static_initializer_and_the_config_overwrites_it() {
     let mut camera = Camera::from_bounds(&bounds());
+    assert_eq!(
+        camera.camera_speed(),
+        Camera::CAMERA_SPEED_DEFAULT,
+        "the constructor gives the .data initializer at 0x6F1008, which is 1.0"
+    );
     assert_eq!(camera.camera_speed(), 1.0);
+
+    // What `GameScene` does at load: the registry read on top of the constructor's value. An empty
+    // config is what a fresh install with no `system.cfg` yet resolves to, and the registered
+    // default is what `sub_48F3F0` hands back for it.
+    let stock = SystemConfig::parse("");
+    camera.set_camera_speed(stock.float("game.camera_speed"));
+    assert_eq!(
+        camera.camera_speed(),
+        1.5,
+        "sub_402CF0 overwrites the initializer with the registered default on the first level tick"
+    );
+
+    // ...and a file that DOES carry the key wins over the registry, the same overlay rule every
+    // other setting follows.
+    let mut from_file = Camera::from_bounds(&bounds());
+    from_file.set_camera_speed(
+        SystemConfig::parse("game.camera_speed \"0.75\"\r\n").float("game.camera_speed"),
+    );
+    assert!((from_file.camera_speed() - 0.75).abs() < EPSILON);
+
+    let mut camera = Camera::from_bounds(&bounds());
     assert_eq!(camera.speed(), Camera::INITIAL_SPEED);
 
     camera.adjust_camera_speed_from_wheel(1.0);

@@ -3,6 +3,8 @@
 //! `logic_tables.rs`'s own style (same env override, same silent skip when the data volume is
 //! unavailable).
 
+mod shipped_corpus;
+
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;
@@ -699,17 +701,8 @@ const SHIPPED_LEVELS: usize = 31;
 /// imported, since integration test binaries cannot import from one another.
 fn shipped_levels(assets: &Assets) -> Vec<String> {
     let models = assets.base.join("Data_unpacked/kdr_maps/Models");
-    let mut names: Vec<String> = std::fs::read_dir(&models)
-        .expect("read Models")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("grid"))
-                .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                .flatten()
-        })
-        .collect();
-    names.sort();
-    names
+    // Через `shipped_corpus`: голое перечисление каталога считает `h_sandbox.grid` (песочница
+    // разработчика — она остаётся на месте) и AppleDouble-двойники macOS `._*.grid` частью
+    // ПОСТАВКИ, и золотые 31 таблица/31 грид разъезжаются при неизменной поставке.
+    shipped_corpus::shipped_stems(&models, "grid")
 }
