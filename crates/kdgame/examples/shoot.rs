@@ -10,7 +10,7 @@
 //! Usage:
 //!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
 //!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] \
-//!       [give=SYS_NAME]
+//!       [give=SYS_NAME] [effect=SYSTEM] [at=X,Y,Z]
 //!
 //! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
 //! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
@@ -30,6 +30,13 @@
 //! `crate::level::scene::DebugOptions::give`) -- puts the named item in the hands of every body
 //! this level already arms, so a screenshot can show off any one of the 49 shipped weapon models
 //! without hunting for a campaign level that happens to carry it.
+//!
+//! ⭐ `effect=SYSTEM` (блок D) играет названную систему `3DEffects.txt` через тот же
+//! `GameScene::play_hit_effect`, каким её играет попадание — с посадкой на землю. Точка берётся
+//! из `at=X,Y,Z`, а без него — позиция первого бойца игрока. Без этого флага у капчура нет
+//! способа показать боевой эффект глазами вообще: он рисует напрямую через `GpuLevel`, минуя
+//! `GameScene::render`, где живая игра отдаёт спрайты рендеру каждый кадр.
+//! Пример: `... h_sandbox "44,22,8,8,-20" /tmp/f.png 800 600 all 1.0 1.2 effect=ground_flame`.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -70,6 +77,7 @@ fn render(
     width: u32,
     height: u32,
     grid_overlay: Option<&GridOverlayLayers>,
+    event_sprites: &[(String, Vec<kdgame::level::particles::ParticleSprite>)],
 ) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shoot-color"),
@@ -105,6 +113,12 @@ fn render(
     if let Some(overlay) = grid_overlay {
         gpu.set_grid_overlay(overlay.clone());
     }
+    // ⭐ Блок D: спрайты событийных эффектов, снятые со сцены ДО того, как `prepared` забрал её
+    // взаймы. Как и оверлей сетки, отправляются один раз: пул рисует их на каждом кадре, пока не
+    // придёт следующий список.
+    if !event_sprites.is_empty() {
+        gpu.set_event_effect_sprites(event_sprites.to_vec());
+    }
     for (index, clock) in clocks.iter().enumerate() {
         if index > 0 {
             queue.submit([encoder.finish()]);
@@ -121,6 +135,9 @@ fn render(
         };
         gpu.render(&mut frame, prepared, camera, floors, *clock, gamma)
             .expect("render");
+    }
+    if let Some(drawn) = gpu.event_effect_stats() {
+        eprintln!("event effect sprites drawn: {drawn}");
     }
 
     let padded = (width * 4).div_ceil(256) * 256;
@@ -253,6 +270,55 @@ fn main() {
             );
         }
     }
+    // ⭐ Блок D: `effect=СИСТЕМА` играет названную систему `3DEffects.txt` — с посадкой на землю,
+    // тем же путём, каким её играет попадание. Точку берёт `at=X,Y,Z`, а без неё — позиция первого
+    // бойца игрока: без этого флага у капчура нет способа показать боевой эффект глазами вообще
+    // (он рисует мимо `GameScene::render`, напрямую через `GpuLevel`).
+    let effect_system: Option<String> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("effect="))
+        .map(str::to_owned);
+    let effect_at: Option<[f32; 3]> = rest
+        .iter()
+        .find_map(|token| token.strip_prefix("at="))
+        .and_then(|value| {
+            let parts: Vec<f32> = value
+                .split(',')
+                .filter_map(|p| p.trim().parse().ok())
+                .collect();
+            <[f32; 3]>::try_from(parts.as_slice()).ok()
+        });
+    let mut event_sprites = Vec::new();
+    if let Some(system) = &effect_system {
+        let at = effect_at.or_else(|| {
+            scene
+                .population_placements()
+                .iter()
+                .find(|placement| placement.team == squad::PLAYER_TEAM)
+                .map(|placement| placement.position)
+        });
+        match at {
+            Some(at) => {
+                scene.debug_play_effect(system, at);
+                eprintln!(
+                    "effect={system} at {at:?}: live systems {:?}",
+                    scene.debug_effect_systems()
+                );
+                // Один тик на тех же часах, что и кадр: без него у частиц нет ни одного шага и
+                // `FlySystem` вообще не двигается.
+                scene.debug_tick_effects(clock);
+                event_sprites = scene.debug_effect_sprites(clock);
+                eprintln!(
+                    "effect sprite groups: {:?}",
+                    event_sprites
+                        .iter()
+                        .map(|(material, sprites)| (material.as_str(), sprites.len()))
+                        .collect::<Vec<_>>()
+                );
+            }
+            None => eprintln!("effect={system}: nowhere to put it (no player body, no at=X,Y,Z)"),
+        }
+    }
     let grid_overlay = show_grid.then(|| scene.grid_overlay_layers());
     if let Some(overlay) = &grid_overlay {
         eprintln!(
@@ -290,6 +356,7 @@ fn main() {
         width,
         height,
         grid_overlay.as_ref(),
+        &event_sprites,
     );
 
     let file = std::fs::File::create(&out).expect("create png");

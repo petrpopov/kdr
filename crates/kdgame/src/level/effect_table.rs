@@ -11,7 +11,7 @@
 //! weapon VFX, and the inert `light(...)` editor leftovers (recon `0x41E660`) — are parsed and counted so their
 //! absence is reported rather than silently invisible, but nothing is built from them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::halo::HaloResponse;
 use super::particles::ParticleSystem;
@@ -188,6 +188,29 @@ impl EffectTable {
             .iter()
             .filter(|def| ParticleSystem::implements_class(&def.class))
             .collect()
+    }
+
+    /// Every distinct material named by a row this port models as a particle system, over the
+    /// WHOLE table, in first-seen order.
+    ///
+    /// Блок D: событийный эффект называет систему в момент попадания или взрыва, а не при загрузке
+    /// карты, поэтому материалы под него разрешаются наперёд по всей таблице —
+    /// [`crate::level::gpu::PreparedLevel::event_particle_materials`]. В шипнутом файле это ровно
+    /// 7 имён на 25 систем (`fire`, `smoke`, `black_smoke`, `heavy_smoke`, `vapour`, `fountain`,
+    /// `fire_fly`), так что «наперёд по всей таблице» здесь не расточительство, а короткий список.
+    #[must_use]
+    pub fn particle_materials(&self) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        let mut order = Vec::new();
+        for def in self.systems.values().flatten() {
+            if !ParticleSystem::implements_class(&def.class) || def.material.is_empty() {
+                continue;
+            }
+            if seen.insert(def.material.as_str()) {
+                order.push(def.material.as_str());
+            }
+        }
+        order
     }
 }
 

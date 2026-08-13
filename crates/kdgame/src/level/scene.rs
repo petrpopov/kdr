@@ -5,6 +5,7 @@ use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
+use super::effects;
 use super::gpu::{
     gameplay_trace_geometry, CharacterKindInput, CharacterKindMaterialInput, Floor,
     FloorVisibility, GpuError, GpuLevel, GridLayerMaterial, GridMaterials, HaloMaterial,
@@ -584,6 +585,12 @@ pub struct GameScene {
     /// `Scripts/Effects/3DEffects.txt`, kept for the whole level so a hit or an explosion can ask
     /// which sound its named effect system carries ([`EffectTable::system_sound`]).
     effect_table: EffectTable,
+    /// ⭐ Блок D: живые СОБЫТИЙНЫЕ эффекты — `EffectManager` (`0x4A2490`, `level/effects.rs`).
+    ///
+    /// До него бой был визуально нем: [`Self::play_effect_sound`] играл звук попадания и на этом
+    /// всё. Кадровый тик — в [`GpuScene::tick`], рядом с часами уровня; походовый — на смене хода
+    /// в [`Self::pump_turn_ring`]; спрайты уходят в рендер в [`GpuScene::render`].
+    effects: effects::EffectManager,
     /// The level's doors and the hexes each of them governs ([`crate::logic::doors`]). Every one
     /// starts shut, as `sub_436100` starts them.
     doors: doors::Doors,
@@ -973,6 +980,13 @@ struct ActiveShot {
     /// `ammunition.txt`'s (or the vehicle row's) `hit_effect`, resolved once at the factory --
     /// `items::hit_effect_at_impact`.
     hit_effect: String,
+    /// ⭐ Блок D: `ammunition.txt`'s `trace_effect`, resolved at the SAME factory call.
+    ///
+    /// The original takes both strings at once (`ShootManager::init`, `sub_5BA9C0`, builds its
+    /// `UsualEffectPlayer` with `+4` = `item+140` = `hit_effect` and `+16` = `item+152` =
+    /// `trace_effect`), and their order in the struct is the REVERSE of their column order — which
+    /// is exactly the pair a port can silently swap and then draw a tracer at the impact point.
+    trace_effect: String,
     /// `weapons.txt`'s `shot_sound`/`autoshot_sound`, picked by [`Self::fire_mode`] at the factory.
     shot_sound: String,
     /// `CameramanImp` slot 7's answer for this activity -- see [`ActiveMovement::camera_follows`].
@@ -2336,6 +2350,14 @@ impl GameScene {
                 .with_particles(effects.particles, effects.particle_materials)
                 .map_err(GameLoadError::Prepare)?;
         }
+        // Блок D: и материалы под боевые эффекты — безусловно, как и сетка ниже. Карта, не
+        // разместившая ни одного партикля, всё равно должна уметь показать взрыв.
+        if !effects.event_particle_materials.is_empty() {
+            assembly.prepared = assembly
+                .prepared
+                .with_event_particle_materials(effects.event_particle_materials)
+                .map_err(GameLoadError::Prepare)?;
+        }
         // M5.3: the tactical hex overlay's four materials -- engine-wide content, resolved
         // unconditionally (unlike halos/particles above, this never depends on the level's own
         // `general/floors/*/effect/*` placements at all).
@@ -2580,6 +2602,10 @@ impl GameScene {
             item_tables,
             sound: sound::SoundBridge::default(),
             sound_schemes,
+            // ⭐ Блок D: менеджер видит тот же глобальный множитель качества эффектов, что и
+            // статические партикли уровня (`sub_49B820`, поле `+24`) -- взрыв на «низком качестве»
+            // должен редеть ровно так же, как костёр на карте.
+            effects: effects::EffectManager::new(video_config.effects_quality),
             effect_table,
             doors: level_doors,
             level_objects: objects::LevelObjects::from_document(&document),
@@ -7412,9 +7438,24 @@ impl GameScene {
                     ),
                 },
                 TurnEvent::Ended { side } => {
+                    // ⭐ Блок D: ПОХОДОВЫЙ тик менеджера эффектов — слот 6 (`0x4D71D0`) каждому
+                    // живому эффекту плюс счётчики горящей земли (`sub_52E7A0`, поле `+8`, литерал
+                    // `3`). Жизнь огня и развёрнутого снаряжения измеряется в ХОДАХ, и кадровый
+                    // тик выше их не тронет.
+                    //
+                    // ⚠️ **Какое именно событие смены хода — не установлено.** Разведка называет
+                    // `sub_557510`, но не говорит, зовут ли его на КАЖДУЮ смену стороны (так здесь)
+                    // или раз за полный круг кольца. Разница — ровно во сколько раз дольше горит
+                    // земля; выбрана «каждая смена стороны», потому что это буквальное чтение
+                    // «смены хода» и потому что оно КОРОЧЕ: огонь, потухший рано, заметно менее
+                    // разрушителен, чем огонь, оставшийся навсегда.
+                    self.effects.turn_tick();
                     eprintln!(
-                        "kdr level {}: turn ended for side code {side} (combat_mode={})",
-                        self.level_name, self.combat_mode
+                        "kdr level {}: turn ended for side code {side} (combat_mode={}, \
+                         {} effect(s) live)",
+                        self.level_name,
+                        self.combat_mode,
+                        self.effects.len(),
                     );
                 }
                 TurnEvent::Message(message) => {
@@ -7983,6 +8024,9 @@ impl GameScene {
         let hit_effect =
             crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
                 .to_owned();
+        // ⭐ Блок D: вторая строка той же пары -- `ShootManager::init` берёт их ОДНИМ вызовом.
+        // У ствола колонки трассера нет вовсе, поэтому источник только один -- патрон.
+        let trace_effect = ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone());
         // `autoshot_sound` is a separate shipped column, not the same file under another name.
         let shot_sound = match fire_mode {
             accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
@@ -8113,6 +8157,7 @@ impl GameScene {
             mp_at_pull,
             home,
             hit_effect,
+            trace_effect,
             shot_sound,
             camera_follows,
         });
@@ -8190,6 +8235,9 @@ impl GameScene {
         let hit_effect =
             crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
                 .to_owned();
+        // ⭐ Блок D: вторая строка той же пары -- `ShootManager::init` берёт их ОДНИМ вызовом.
+        // У ствола колонки трассера нет вовсе, поэтому источник только один -- патрон.
+        let trace_effect = ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone());
         let shot_sound = match fire_mode {
             accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
             accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
@@ -8264,6 +8312,7 @@ impl GameScene {
             mp_at_pull,
             home,
             hit_effect,
+            trace_effect,
             shot_sound,
             camera_follows,
         });
@@ -8523,6 +8572,12 @@ impl GameScene {
             self.sound
                 .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
         }
+        // ⭐ Блок D: трассер -- `EffectPlayer` слот 3 (`sub_5BA690`), который `sub_5BA230` зовёт
+        // на КАЖДУЮ запись, а не раз на нажатие (за тем же вызовом он берёт и время прилёта).
+        // Поэтому здесь, в `fire_one_bullet`, а не в `fire_between`: очередь даёт очередь
+        // трассеров.
+        let tracer = shot.trace_effect.clone();
+        self.play_tracer_effect(&tracer, muzzle.into(), aim.into());
         // `ShootManagerDetails::AmmoDec`, once per `sub_5BA800` -- so a burst debits exactly as many
         // rounds as it resolves bullets, by construction rather than by two numbers agreeing.
         if let Some(slot) = shot.weapon_slot {
@@ -8665,6 +8720,34 @@ impl GameScene {
                 .map(|placement| placement.position)
             {
                 self.play_effect_sound(effect, impact);
+                // ⭐ Блок D: ...и наконец ВИДНО, куда попали. `sub_5BA080` играет эффект по имени,
+                // которое даёт `sub_5B9D60` ([`effects::ShotEffects::name_for`]): коды 2/3/4 —
+                // `hit_effect` патрона, 5 — зашитый `"hit_shield"`, 0/1 — ничего.
+                //
+                // ⚠️ **Именно здесь, а не в `fire_between`.** Урон и звук применяются в момент
+                // ПРИЛЁТА пули, а не нажатия: `sub_5BA6B0` зовёт `sub_5BA080` только когда часы
+                // догнали время прилёта. Эффект в `fire_between` вспыхнул бы на кадр раньше самой
+                // пули.
+                let system =
+                    effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned();
+                self.play_hit_effect(&system, impact);
+                // ⭐ Блок D ≙ `sub_584C60` (`UsualHumanDriver` слот 0) -- кровавый след у раненого
+                // тела, `sub_49E780` с ЗАШИТЫМ ключом `"fresh_meat"`. Связь «урон -> визуал» в
+                // оригинале идёт не из формулы урона, а из соседнего объекта-политики того же
+                // `EntityDamager`; порт вывел формулу и не заметил стоящий рядом драйвер.
+                //
+                // ⚠️ **Сегодня это ничего не рисует**: единственный слой системы -- `MeatEffect`
+                // (id 43), класс не перенесён (шаг D3). Вызов проведён всё равно -- он и есть
+                // место, куда D3 придёт, и без него `fresh_meat` снова остался бы строкой, которой
+                // в порте нет вовсе.
+                //
+                // ⛔ Соседний `sub_584AF0` (тяжесть попадания 1..4) НЕ перенесён: он сравнивает с
+                // тремя глобальными float `dword_703EFC`/`703F00`/`703F04`, значений которых нет
+                // ни в отчёте разведки, ни здесь. Выдуманные пороги выбирали бы вариант крови
+                // увереннее, чем это позволяют факты.
+                let clock = self.clock_seconds;
+                self.effects
+                    .play_at(&self.effect_table, effects::FRESH_MEAT, impact, clock);
                 // M11: "в меня стреляли" -- `sub_5A44A0`, which fires on a DAMAGE event and so
                 // needs the bullet to have landed. A killing shot still alerts the neighbours.
                 self.note_shot_landed(shooter, impact, Some(target_index));
@@ -9010,6 +9093,32 @@ impl GameScene {
         // the file. `hit_shine_explosion1` and its siblings carry no sound cell, so a grenade whose
         // effect names none is silent -- the shipped table's answer, not a gap here.
         self.play_effect_sound(&grenade.hit_effect.clone(), resolved.landing);
+        // ⭐ Блок D: и наконец ВИДЕН сам взрыв. `sub_5BE9C0` (детонация) читает `info + 0x84` =
+        // `GrenadeInfo::hit_effect` и отдаёт строку в `sub_546EA0` -- ту перегрузку `play`,
+        // которая САЖАЕТ ЭФФЕКТ НА ЗЕМЛЮ (`call 0x40E580` -> `fstp [ebp-4]`), а не оставляет его
+        // на высоте удара.
+        self.play_hit_effect(&grenade.hit_effect.clone(), resolved.landing);
+        // ⭐ Блок D: ...а взрыв с типом урона `flame` вдобавок ПОДЖИГАЕТ ЗЕМЛЮ --
+        // `ParadiseExpMan` (`sub_430BD0`) -> `DSBridge` слот 3 -> `FireMan` слот 3 (`sub_52CA00`).
+        // `"ground_flame"` -- одна из ровно двух строк, зашитых во всё семейство эффектов
+        // ([`effects::GROUND_FLAME`], VA `0x69135C`).
+        //
+        // Тип урона берётся из колонок урона гранаты: `sub_430BD0` идёт по слотам урона и
+        // отправляет в `FireMan` слот с типом `6`, поэтому загорается от ЛЮБОГО огненного слота, а
+        // не только от дополнительного. `DamageType::Flame` -- это и есть 6
+        // (`logic::items::DamageType::code`, золотая таблица).
+        //
+        // ⚠️ Что `type == 6` -- это именно `flame`, разведка помечает как вывод из данных
+        // (`sub_52FB70` не прочитан); порт полагается на собственное сопоставление колонок, которое
+        // проверено тестом таблиц.
+        if grenade.basic_damage_type == crate::logic::items::DamageType::Flame
+            || grenade.additional_damage_type == crate::logic::items::DamageType::Flame
+        {
+            let ground = self.ground_z_at(resolved.landing);
+            let clock = self.clock_seconds;
+            self.effects
+                .ignite_ground(&self.effect_table, resolved.landing, ground, clock);
+        }
         // ...and the same blast blows open any door it reaches -- `sub_430BD0`'s own second act.
         self.blow_doors_open(&blast);
 
@@ -9076,6 +9185,40 @@ impl GameScene {
     /// M11-fix wave 3 test/capture seam: throws exactly the way the `V` key does.
     pub fn debug_throw_at_cursor(&mut self) -> bool {
         self.throw_at_cursor()
+    }
+
+    /// ⭐ Блок D, тестовый и капчур-шов: имена ЖИВЫХ систем событийных эффектов, в порядке
+    /// порождения.
+    ///
+    /// Это то самое, чем проверяется «выстрел перестал быть немым»: гейт на логике менеджера
+    /// зелен и тогда, когда `apply_bullet_arrival` его вообще не зовёт.
+    #[must_use]
+    pub fn debug_effect_systems(&self) -> Vec<&str> {
+        self.effects.live_systems()
+    }
+
+    /// ⭐ Блок D: сыграть систему по имени в точке — тот же путь, которым идёт попадание
+    /// ([`Self::play_hit_effect`]), включая посадку на землю. Нужен капчуру: у него нет ни клика,
+    /// ни очереди активностей, а показать эффект глазами надо.
+    pub fn debug_play_effect(&mut self, system: &str, at: [f32; 3]) {
+        self.play_hit_effect(system, at);
+    }
+
+    /// ⭐ Блок D: снимок спрайтов живых эффектов на момент `now` — вход
+    /// [`GpuLevel::set_event_effect_sprites`] для капчура, который рисует мимо
+    /// [`GpuScene::render`].
+    #[must_use]
+    pub fn debug_effect_sprites(
+        &self,
+        now: f32,
+    ) -> Vec<(String, Vec<super::particles::ParticleSprite>)> {
+        self.effects.sprites_by_material(now)
+    }
+
+    /// ⭐ Блок D: кадровый тик менеджера на заданных часах — для капчура, который двигает время
+    /// сам, а не через [`GpuScene::tick`].
+    pub fn debug_tick_effects(&mut self, now: f32) {
+        self.effects.tick(now);
     }
 
     /// M11-fix wave 3 test/capture seam: `throw_between` without a cursor, so a headless test can
@@ -9789,6 +9932,56 @@ impl GameScene {
             return;
         };
         self.sound.emit_at(group, &variant, at);
+    }
+
+    /// ⭐ Блок D: высота земли под точкой — то, что `sub_546EA0` берёт вызовом `call 0x40E580`
+    /// и чем ЗАМЕЩАЕТ `z` перед тем, как сыграть взрыв.
+    ///
+    /// У порта карта высот — это пол гекса (`grid.hexes[hex].center[2]`, та же таблица, по которой
+    /// [`crate::logic::pick::ground_hit`] ищет землю лучом). Точка вне сетки отдаёт свой
+    /// собственный `z`: это честнее, чем ноль, который утащил бы эффект под карту.
+    fn ground_z_at(&self, at: [f32; 3]) -> f32 {
+        self.sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.world_to_hex(at[0], at[1]))
+            .and_then(|hex| {
+                self.sealed_grid
+                    .as_ref()
+                    .map(|grid| grid.hexes[hex].center[2])
+            })
+            .unwrap_or(at[2])
+    }
+
+    /// ⭐ Блок D ≙ `sub_5BA3B0` — сыграть эффект попадания в точке, посадив его на землю
+    /// (`sub_546EA0` → `sub_49CE60`).
+    ///
+    /// Пустое имя и **прочерк** одинаково значат «не играть» ([`effects::playable`]); ненайденный
+    /// в `3DEffects.txt` ключ — тихий выход, без ошибки и без лога, ровно как у оригинала.
+    ///
+    /// Звук эффекта идёт отдельным вызовом ([`Self::play_effect_sound`]) и остаётся там, где был:
+    /// в оригинале это тоже два разных механизма — объект `FixedSound` в конструкторе слоя против
+    /// самих частиц.
+    fn play_hit_effect(&mut self, system: &str, at: [f32; 3]) {
+        let ground = self.ground_z_at(at);
+        let clock = self.clock_seconds;
+        self.effects
+            .play_ground(&self.effect_table, system, at, ground, clock);
+    }
+
+    /// ⭐ Блок D ≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью.
+    ///
+    /// Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`,
+    /// доказано дизассемблером парсера `sub_53DE10`). До этого коммита эта колонка в порте
+    /// разбиралась и выбрасывалась.
+    ///
+    /// ⚠️ Ни один из четырёх реализованных классов в трассерных системах не встречается
+    /// (`trace_*` — это `LineEffect`/`TailEffect`/`TracerLineModel`), поэтому сегодня вызов
+    /// ничего не рисует. Он всё равно проведён: без него колонка снова осталась бы мёртвой, а
+    /// оригинал на слой нереализованного класса тоже молчит.
+    fn play_tracer_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) {
+        let clock = self.clock_seconds;
+        self.effects
+            .play(&self.effect_table, system, from, to, clock);
     }
 
     /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body.
@@ -11857,6 +12050,10 @@ struct LoadedEffects {
     halo_material: Option<HaloMaterial>,
     particles: Vec<PlacedParticles>,
     particle_materials: Vec<ParticleMaterial>,
+    /// Блок D: материалы под СОБЫТИЙНЫЕ эффекты — разрешаются по всей таблице `3DEffects.txt`, а
+    /// не по размещениям карты, потому что имя системы называет игровое событие
+    /// ([`crate::level::gpu::PreparedLevel::event_particle_materials`]).
+    event_particle_materials: Vec<ParticleMaterial>,
 }
 
 /// Resolves a level's `general/floors/*/effect/*` placements into halo sprites and particle
@@ -11877,9 +12074,6 @@ fn load_effects(
     diagnostics: &mut BTreeSet<String>,
 ) -> LoadedEffects {
     let mut loaded = LoadedEffects::default();
-    if document.effect_placements.is_empty() {
-        return loaded;
-    }
     if !document.deferred_effect_placements.is_empty() {
         diagnostics.insert(format!(
             "{} effect placement(s) unreadable",
@@ -11893,6 +12087,13 @@ fn load_effects(
             return loaded;
         }
     };
+    // Блок D: сначала материалы событийных эффектов — они нужны КАЖДОЙ карте, в том числе тем 21
+    // из 32, что не размещают ни одного статического партикля: стреляют и взрываются на всех.
+    // Поэтому этот шаг стоит ДО проверки «карта не разместила эффектов» ниже.
+    loaded.event_particle_materials = resolve_event_particle_materials(assets, &table, diagnostics);
+    if document.effect_placements.is_empty() {
+        return loaded;
+    }
     let mut collection = HaloCollection::collect(&document.effect_placements, &table);
     // Built before any material is resolved so the "not drawn" report below can distinguish a
     // system this port does not model (stays reported) from one it models but could not texture
@@ -12003,6 +12204,56 @@ fn collect_particle_systems(
         }
     }
     candidates
+}
+
+/// Блок D: разрешает материалы под событийные эффекты — все партикль-материалы таблицы разом.
+///
+/// Возвращает пустой список, если файл шейдеров не читается: событийные эффекты тогда просто не
+/// рисуются, как и статические, и уровень грузится по-прежнему.
+///
+/// ⚠️ **Свой набор диагностик, не уровневый.** Здесь спрашиваются материалы ВСЕЙ таблицы, а не то,
+/// что разместила карта: ненайденный из них не говорит об уровне ничего — он говорит, что порт не
+/// сможет нарисовать один класс эффектов, если такое событие вообще случится. Уровневая сводка
+/// («что карта разместила и что из этого не нарисовалось») от такого шума потеряла бы смысл, а
+/// каждая корпусная карта получила бы одинаковые семь строк. Итог печатается одной строкой.
+fn resolve_event_particle_materials(
+    assets: &Assets,
+    table: &EffectTable,
+    level_diagnostics: &mut BTreeSet<String>,
+) -> Vec<ParticleMaterial> {
+    let names = table.particle_materials();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut own = BTreeSet::new();
+    let Some(shader) = load_effect_shader(assets, &mut own) else {
+        // Шейдер эффектов не читается -- это УРОВНЕВАЯ беда: без него не будет и статических
+        // партиклей, поэтому она идёт в общую сводку.
+        level_diagnostics.extend(own);
+        return Vec::new();
+    };
+    let resolved: Vec<ParticleMaterial> = names
+        .iter()
+        .filter_map(|name| {
+            resolve_effect_material(assets, &shader, name, &mut own).map(|(texture, state)| {
+                ParticleMaterial {
+                    name: (*name).to_owned(),
+                    texture,
+                    blend: state.blend,
+                    alpha_test: state.alpha_test,
+                }
+            })
+        })
+        .collect();
+    if resolved.len() != names.len() {
+        eprintln!(
+            "kdr effects: {} of {} event-effect material(s) resolved; missing ones simply never \
+             draw",
+            resolved.len(),
+            names.len(),
+        );
+    }
+    resolved
 }
 
 /// Resolves each distinct particle material once and keeps the systems whose material resolved.
@@ -14492,6 +14743,12 @@ impl GpuScene for GameScene {
         // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
         // tests/captures.
         self.clock_seconds += dt.as_secs_f32();
+        // ⭐ Блок D ≙ `EffectManager::tick` (`0x4A2490`), которого зовёт кадровый апдейт
+        // `sub_403810` — соседняя строка там `sub_4A8440("level.tick")`. Два прохода: слот 1
+        // каждому живому эффекту, затем удаление тех, чей слот 4 сказал «закончил».
+        // Ровно здесь, на тех же часах, на которых уже живут анимация, halo и статические
+        // партикли: капчур, пиннящий часы, получает те же эффекты.
+        self.effects.tick(self.clock_seconds);
         // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
         // just did.
         self.advance_active_movement(dt.as_secs_f32());
@@ -15000,6 +15257,10 @@ impl GpuScene for GameScene {
         let interface_overlay = self.interface_overlay(frame.width, frame.height);
         // M8 block 9: read alongside the overlay, for the same borrow reason.
         let curtain = self.forms.clears_the_frame(self.screens);
+        // ⭐ Блок D: спрайты живых событийных эффектов на этот кадр, снятые здесь же и по той же
+        // причине борроу-чекера. Симуляцию их двигает `EffectManager::tick` в `Self::tick`; здесь
+        // только снимок.
+        let event_sprites = self.effects.sprites_by_material(self.clock_seconds);
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -15054,6 +15315,11 @@ impl GpuScene for GameScene {
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
             // re-sent every frame, the same "caller sets, render uploads" contract every mutable
             // pass above follows.
+            // ⭐ Блок D: тот же контракт «вызывающий кладёт, `render` заливает». Отправляется
+            // КАЖДЫЙ кадр, а не по флагу «изменилось»: у эффекта каждый кадр другой, живые
+            // частицы -- это и есть его содержимое, и пустой список честно гасит всё, что
+            // закончилось.
+            gpu.set_event_effect_sprites(event_sprites);
             gpu.set_ui(interface_overlay);
             // M8 block 9 ⭐ `sub_474CC0`'s own `Clear(dwColor = 0)`: with the curtain up the world
             // this frame just drew is thrown away and the backdrop lands on black.
@@ -20260,5 +20526,178 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             billing_threshold: std::f32::consts::FRAC_PI_4,
             billing_enabled,
         }
+    }
+
+    // ================= Блок D: боевые визуальные эффекты =================
+
+    /// ⭐ Реальный корпус: **брошенная граната наконец ВИДНА**.
+    ///
+    /// Это тот самый тест, ради которого написан урок 2026-08-07: гейт на логике менеджера зелен и
+    /// тогда, когда сцена его не зовёт. Здесь проверяется вход целиком — от `throw_between` до
+    /// живой системы с ожидаемым ИМЕНЕМ и до спрайтов, которые рендер получит.
+    ///
+    /// `army_grenade` выбрана из данных, а не наугад: её `hit_effect` = `hit_huge_g_explosion_fire`
+    /// (единственная связка, у которой реализованы ДВА слоя — `SmokeEffect` и `FireEffect`), а
+    /// `additional_dmg_type = flame` — это и есть условие, по которому `ParadiseExpMan` поджигает
+    /// землю.
+    #[test]
+    fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
+        assert!(
+            scene.debug_effect_systems().is_empty(),
+            "уровень грузится без единого событийного эффекта"
+        );
+        let Some(thrower) = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.team == crate::logic::squad::PLAYER_TEAM)
+        else {
+            panic!("h_sandbox расставляет бойца игрока");
+        };
+        // Граната кладётся в руки прямо здесь: `-give` подменяет только то, что боец ДЕРЖИТ для
+        // анимации и пропа, а `throw_between` читает настоящий инвентарь. Шипнутая раскладка
+        // `h_sandbox` гранат не раздаёт, а искать по всему корпусу карту, которая раздаёт, значило
+        // бы привязать тест к чужим данным.
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.population_placements[thrower].inventory.slot_count())
+            .start;
+        scene.population_placements[thrower]
+            .inventory
+            .place(hands, carried::Carried::Grenade("army_grenade".to_owned()));
+        let from = scene.population_placements[thrower].position;
+        let aim = [from[0] + 4.0, from[1] + 4.0, from[2]];
+        assert!(
+            scene.debug_throw_between(thrower, aim),
+            "боец с гранатой в руках должен её бросить"
+        );
+
+        let live = scene.debug_effect_systems();
+        assert_eq!(
+            live.iter()
+                .filter(|name| **name == "hit_huge_g_explosion_fire")
+                .count(),
+            2,
+            "две реализованные строки системы взрыва (SmokeEffect + FireEffect), живые: {live:?}"
+        );
+        assert!(
+            live.contains(&effects::GROUND_FLAME),
+            "взрыв с типом урона flame поджигает землю: {live:?}"
+        );
+        // ...и это доходит до рендера: спрайты есть, и они на ЗЕМЛЕ.
+        //
+        // Сверяется с землёй под самой частицей, а не под точкой прицела: граната ложится с
+        // разбросом (`blast::resolve_throw`), так что «куда целились» и «куда упало» -- разные
+        // клетки с разной высотой. Снимок берётся на тех же часах, на которых эффект родился,
+        // поэтому возраст частиц ровно нулевой и все они сидят на источнике.
+        let groups = scene.debug_effect_sprites(scene.clock_seconds);
+        let drawn: usize = groups.iter().map(|(_, sprites)| sprites.len()).sum();
+        assert!(
+            drawn > 0,
+            "менеджер обязан отдать рендеру спрайты: {groups:?}"
+        );
+        for (_, sprites) in &groups {
+            for sprite in sprites {
+                let ground = scene.ground_z_at(sprite.position);
+                assert!(
+                    (sprite.position[2] - ground).abs() < 1e-3,
+                    "взрыв сажается на землю ({ground}), а не остаётся на {:?}",
+                    sprite.position
+                );
+            }
+        }
+
+        // Горящая земля живёт в ХОДАХ: кадровые тики её не гасят.
+        for step in 1..200 {
+            scene.debug_tick_effects(step as f32 * 0.1);
+        }
+        assert!(
+            scene
+                .debug_effect_systems()
+                .contains(&effects::GROUND_FLAME),
+            "TurnsNum=-1: кадровый тик не гасит горящую землю"
+        );
+    }
+
+    /// ⭐ Реальный корпус: **попадание пули играет эффект в момент ПРИЛЁТА**, и играет тот, что
+    /// назвала колонка `hit_effect`.
+    ///
+    /// Зовётся ровно та приватная функция, в которую проведён вызов (`apply_bullet_arrival` ≙
+    /// `sub_5BA080`), с именем системы, у которой есть реализованные слои — иначе проверить вход
+    /// нечем: `hit_small_sparks` обычного патрона состоит из `DirectSparkles`/`MarkEffect`, и
+    /// молчание порта на нём неотличимо от неподключённой проводки.
+    #[test]
+    fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let target = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.health.is_some_and(|health| health.current > 1))
+            .expect("на h_sandbox есть тело с запасом HP");
+        let shooter = (target + 1) % scene.population_placements.len();
+        assert!(scene.debug_effect_systems().is_empty());
+
+        scene.apply_bullet_arrival(
+            shooter,
+            shoot_activity::PendingHit {
+                arrive_at: 0.0,
+                target: Some(target),
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    hit: true,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            },
+            "hit_huge_g_explosion_fire",
+        );
+
+        let live = scene.debug_effect_systems();
+        assert!(
+            live.contains(&"hit_huge_g_explosion_fire"),
+            "имя системы приходит из колонки hit_effect, а не выдумывается: {live:?}"
+        );
+        // ...а промах не играет ничего: `sub_5B9D60` на кодах 0/1 отдаёт пустую строку.
+        let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
+        quiet.apply_bullet_arrival(
+            shooter,
+            shoot_activity::PendingHit {
+                arrive_at: 0.0,
+                target: Some(target),
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            },
+            "hit_huge_g_explosion_fire",
+        );
+        assert!(
+            quiet.debug_effect_systems().is_empty(),
+            "промах визуала не даёт"
+        );
+    }
+
+    /// Прочерк — штатное значение колонок эффектов, и он обязан молчать так же, как пустая
+    /// колонка. Без этой ветки `"-"` стал бы искомым ключом системы.
+    #[test]
+    fn a_dashed_effect_column_plays_nothing_through_the_scene() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        scene.play_hit_effect("-", [10.0, 10.0, 1.0]);
+        scene.play_hit_effect("", [10.0, 10.0, 1.0]);
+        scene.play_tracer_effect("-", [0.0; 3], [1.0; 3]);
+        assert!(scene.debug_effect_systems().is_empty());
     }
 }

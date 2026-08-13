@@ -128,6 +128,11 @@ pub struct FireParams {
     pub size_rnd: f32,
     pub size_range: f32,
     pub life_time: f32,
+    /// `TurnsNum` — the effect's own turn counter, field `this[21]`. `None` when the row is short
+    /// of the column. See [`ParticleSystem::turns_num`].
+    pub turns_num: Option<i32>,
+    /// `ReduceTime` — field `this[24]`, seconds. See [`ParticleSystem::reduce_time`].
+    pub reduce_time: Option<f32>,
 }
 
 impl FireParams {
@@ -139,6 +144,10 @@ impl FireParams {
             size_rnd: def.param(3)?,
             size_range: def.param(4)?,
             life_time: def.param(5)?,
+            // Positional, and optional: a row that stops at `LifeTime` leaves both unset, which is
+            // the "no turn counter, never fades" state.
+            turns_num: def.param(6).map(|value| value as i32),
+            reduce_time: def.param(7),
         })
     }
 }
@@ -160,6 +169,12 @@ pub struct SmokeParams {
     pub max_part_num: f32,
     /// `bExp`: size grows as `age^3` instead of `age`.
     pub cubic_growth: bool,
+    /// `TurnsNum` — field `this[21]`, exactly as on [`FireParams`]. `HeavySmokeEffect` shares this
+    /// struct and its rows are short of the column, which leaves this `None` — matching the recon's
+    /// finding that the heavy variant is this class minus the turn counter.
+    pub turns_num: Option<i32>,
+    /// `ReduceTime` — field `this[24]`, seconds.
+    pub reduce_time: Option<f32>,
 }
 
 impl SmokeParams {
@@ -182,6 +197,11 @@ impl SmokeParams {
             // Positional, and only meaningful when the row actually carries all three trailing
             // columns; a short row leaves it false, which is what the shipped vapour rows need.
             cubic_growth: def.param(10).is_some_and(|value| value != 0.0),
+            turns_num: def.param(8).map(|value| value as i32),
+            // Read positionally, exactly as the original does -- which means the short `vapour`
+            // rows put their `bExp=0` here. Harmless: their `TurnsNum` is `-1`, so the fade this
+            // number times is never armed at all.
+            reduce_time: def.param(9),
         })
     }
 }
@@ -648,6 +668,35 @@ impl ParticleSystem {
             Self::Fire(system) => system.particle_count(),
             Self::Smoke(system) => system.particle_count(),
             Self::Fly(system) => system.particle_count(),
+        }
+    }
+
+    /// The row's `TurnsNum`, field `this[21]` — the counter the turn tick decrements
+    /// (`sub_4D71D0`, slot 6) and whose reaching ZERO arms the effect's fade.
+    ///
+    /// `None` for a class or a row that has no such column at all (`FlyEffect`, and every
+    /// `HeavySmokeEffect` row shipped): such an effect never fades and never finishes by itself.
+    /// `Some(-1)` is the shipped "burns forever" value — the decrement only fires while the
+    /// counter is non-zero, so `-1` walks away from zero rather than toward it.
+    ///
+    /// See [`super::effects::ParticleEffect`] for the whole ending rule and for what it is read off.
+    #[must_use]
+    pub fn turns_num(&self) -> Option<i32> {
+        match self {
+            Self::Fire(system) => system.params.turns_num,
+            Self::Smoke(system) => system.params.turns_num,
+            Self::Fly(_) => None,
+        }
+    }
+
+    /// The row's `ReduceTime`, field `this[24]`: how long the effect takes to fade out once its
+    /// turn counter has run out. `None` when the row carries no such column.
+    #[must_use]
+    pub fn reduce_time(&self) -> Option<f32> {
+        match self {
+            Self::Fire(system) => system.params.reduce_time,
+            Self::Smoke(system) => system.params.reduce_time,
+            Self::Fly(_) => None,
         }
     }
 }

@@ -114,6 +114,17 @@ pub struct ParticlePassSetup<'a> {
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
     pub materials: &'a [ParticleMaterialSetup<'a>],
+    /// Sprites per material this pass reserves buffer space for ON TOP of its own systems' fixed
+    /// particle counts — the pool the EVENT effects (`level/effects.rs`) draw out of.
+    ///
+    /// **This is the whole answer to "a static pass cannot draw a dynamic effect".** A shot or an
+    /// explosion is a system born and killed inside a frame, while every buffer here is sized once
+    /// in [`ParticlePass::create`]; rather than grow a buffer mid-frame, the pass reserves a fixed
+    /// slice per material and [`ParticlePass::set_event_sprites`] fills it. Eviction lives on the
+    /// producing side (`level::effects::MAX_LIVE_EFFECTS`), so a full pool drops the OLDEST effect
+    /// rather than clipping a random half of this frame's sprites. `0` keeps the pass exactly as
+    /// static as it was.
+    pub dynamic_reserve: usize,
 }
 
 /// Everything needed to draw the systems that share one material.
@@ -129,6 +140,8 @@ struct MaterialGroup {
     capacity: usize,
     /// How many vertices the last [`ParticlePass::update`] produced for this material.
     live_vertices: usize,
+    /// ...and how many of those came from event effects rather than placed systems.
+    event_vertices: usize,
 }
 
 /// Everything needed to draw one level's particles.
@@ -137,6 +150,11 @@ pub struct ParticlePass {
     /// its group directly.
     groups: Vec<MaterialGroup>,
     systems: Vec<ParticleSimulation>,
+    /// This frame's EVENT-effect sprites per material index, set from outside by
+    /// [`Self::set_event_sprites`] and consumed by [`Self::update`]. Kept rather than uploaded on
+    /// the spot because this type never sees a `queue` outside `update`, the same "caller sets,
+    /// render uploads" contract every other mutable pass in this renderer follows.
+    pending_events: Vec<(usize, Vec<ParticleSprite>)>,
 }
 
 impl ParticlePass {
@@ -155,6 +173,7 @@ impl ParticlePass {
             color_format,
             depth_format,
             materials,
+            dynamic_reserve,
         } = setup;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("particle shader"),
@@ -218,7 +237,8 @@ impl ParticlePass {
                     .iter()
                     .filter(|simulation| simulation.material == index)
                     .map(|simulation| simulation.system.particle_count() * VERTICES_PER_SPRITE)
-                    .sum::<usize>();
+                    .sum::<usize>()
+                    + dynamic_reserve * VERTICES_PER_SPRITE;
                 MaterialGroup::create(
                     device,
                     queue,
@@ -235,7 +255,35 @@ impl ParticlePass {
                 )
             })
             .collect();
-        Self { groups, systems }
+        Self {
+            groups,
+            systems,
+            pending_events: Vec::new(),
+        }
+    }
+
+    /// Records this frame's EVENT-effect sprites (`level::effects::EffectManager::sprites_by_material`),
+    /// already grouped by material INDEX into the list this pass was created with.
+    ///
+    /// Replaces whatever the previous call left: an event effect that stopped simply stops
+    /// appearing here, which is what makes a manager that owns the lifetimes and a pass that owns
+    /// the buffers agree without either of them holding the other's state. A group index the pass
+    /// does not have is dropped by [`Self::update`] rather than panicked on, the same way an
+    /// out-of-range static system's is.
+    pub fn set_event_sprites(&mut self, sprites: Vec<(usize, Vec<ParticleSprite>)>) {
+        self.pending_events = sprites;
+    }
+
+    /// How many sprites the last [`Self::update`] drew that came from event effects rather than
+    /// from the level's own placements. Diagnostic and test seam: this is the number that says a
+    /// shot or an explosion actually reached the screen.
+    #[must_use]
+    pub fn event_sprites(&self) -> usize {
+        self.groups
+            .iter()
+            .map(|group| group.event_vertices)
+            .sum::<usize>()
+            / VERTICES_PER_SPRITE
     }
 
     /// How many systems this level placed.
@@ -296,6 +344,24 @@ impl ParticlePass {
                     break;
                 }
                 group.vertices.extend(sprite_vertices(&sprite, right, up));
+            }
+        }
+        for group in &mut self.groups {
+            group.event_vertices = 0;
+        }
+        // The event effects go in AFTER the level's own systems, so a full buffer clips the
+        // newcomer rather than the placement that was already on screen -- and within a material
+        // they keep the manager's own order, which is the order the effects were born in.
+        for (material, sprites) in &self.pending_events {
+            let Some(group) = self.groups.get_mut(*material) else {
+                continue;
+            };
+            for sprite in sprites {
+                if group.vertices.len() + VERTICES_PER_SPRITE > group.capacity {
+                    break;
+                }
+                group.vertices.extend(sprite_vertices(sprite, right, up));
+                group.event_vertices += VERTICES_PER_SPRITE;
             }
         }
         for group in &mut self.groups {
@@ -470,6 +536,7 @@ impl MaterialGroup {
             vertices: Vec::with_capacity(capacity),
             capacity,
             live_vertices: 0,
+            event_vertices: 0,
         }
     }
 }

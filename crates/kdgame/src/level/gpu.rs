@@ -15,7 +15,7 @@ use super::halo_pass::{HaloPass, HaloPassSetup};
 use super::particle_pass::{
     ParticleMaterialSetup, ParticlePass, ParticlePassSetup, ParticleSimulation,
 };
-use super::particles::ParticleSystem;
+use super::particles::{ParticleSprite, ParticleSystem};
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
@@ -40,6 +40,16 @@ use std::sync::Arc;
 use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
 use wgpu::util::DeviceExt;
+
+/// Блок D: сколько спрайтов на КАЖДЫЙ материал резервирует проход событийных эффектов.
+///
+/// Верхняя оценка снизу: `level::effects::MAX_LIVE_EFFECTS` = 48 живых эффектов, самая крупная
+/// шипнутая партикль-система взрыва даёт `MaxPartNum=50 * density + 10` = 60 частиц, но одним
+/// материалом рисуется не больше нескольких эффектов одновременно. 2048 спрайтов — это 12288
+/// вершин по 36 байт = 442 КБ на материал, а материалов во всей таблице `3DEffects.txt` ровно 7.
+/// Переполнение не роняет и не портит кадр: `ParticlePass::update` обрезает лишнее, а вытеснение
+/// живёт на стороне менеджера, где ясно, ЧТО именно старое.
+const EVENT_SPRITE_RESERVE: usize = 2048;
 
 /// Dark navy background clear. Before this milestone the main pass wrote directly into an
 /// `Rgba8UnormSrgb` target, so `wgpu::LoadOp::Clear`'s components were interpreted as LINEAR and
@@ -354,6 +364,15 @@ pub struct PreparedLevel {
     /// this is never empty for a level that loaded at all -- but any INDIVIDUAL layer inside it can
     /// still be `None` if that one material or texture failed to resolve.
     pub grid_materials: Arc<GridMaterials>,
+    /// Блок D: материалы, которыми рисуются СОБЫТИЙНЫЕ эффекты (`level/effects.rs`) — выстрел,
+    /// попадание, взрыв, горящая земля.
+    ///
+    /// Отдельный список, а не расширение [`Self::particle_materials`], по двум причинам. Во-первых,
+    /// там лежат материалы того, что уровень РАЗМЕСТИЛ, и корпусный тест проверяет этот список
+    /// именно как «что разместила карта». Во-вторых, эти материалы — движковое содержимое: их
+    /// разрешают один раз по всей таблице `3DEffects.txt` (во всём шипнутом файле их ровно 7 на
+    /// 25 систем), независимо от того, что стоит на карте. Пусто, когда таблицы эффектов нет.
+    pub event_particle_materials: Arc<[ParticleMaterial]>,
 }
 
 /// The shipped `halo` material, reduced to what the halo pass needs.
@@ -877,6 +896,7 @@ impl PreparedLevel {
             characters: Arc::from(Vec::new()),
             shadow_material: None,
             grid_materials: Arc::new(GridMaterials::default()),
+            event_particle_materials: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -992,6 +1012,7 @@ impl PreparedLevel {
             characters: Arc::from(Vec::new()),
             shadow_material: None,
             grid_materials: Arc::new(GridMaterials::default()),
+            event_particle_materials: Arc::from(Vec::new()),
         };
         prepared.validate()?;
         Ok(prepared)
@@ -1043,6 +1064,30 @@ impl PreparedLevel {
         self.particles = Arc::from(systems);
         self.particle_materials = Arc::from(materials);
         self.validate()?;
+        Ok(self)
+    }
+
+    /// Блок D: прикрепить материалы событийных эффектов ([`Self::event_particle_materials`]).
+    ///
+    /// Списка размещений рядом с ними нет и быть не может — что играть, решает игровое событие, а
+    /// не карта; спрайты приходят каждый кадр снаружи, через
+    /// [`GpuLevel::set_event_effect_sprites`]. Ровно та же форма, что у
+    /// [`Self::with_grid_materials`], и по той же причине: движковое содержимое, разрешаемое один
+    /// раз за загрузку.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] если растр материала не сходится со своими размерами.
+    pub fn with_event_particle_materials(
+        mut self,
+        materials: Vec<ParticleMaterial>,
+    ) -> Result<Self, GpuError> {
+        for material in &materials {
+            validate_texture(
+                &format!("__kdr_event_particle__{}", material.name),
+                &material.texture,
+            )?;
+        }
+        self.event_particle_materials = Arc::from(materials);
         Ok(self)
     }
 
@@ -1241,6 +1286,10 @@ impl PreparedLevel {
         // (`level/scene.rs`'s own load function), so in practice at most one side ever carries any.
         if self.grid_materials.is_empty() && !other.grid_materials.is_empty() {
             self.grid_materials = other.grid_materials;
+        }
+        // Блок D: материалы событийных эффектов — тоже движковое содержимое, и правило то же.
+        if self.event_particle_materials.is_empty() && !other.event_particle_materials.is_empty() {
+            self.event_particle_materials = other.event_particle_materials;
         }
         self.validate()?;
         Ok(self)
@@ -2521,6 +2570,12 @@ pub struct GpuLevel {
     particle_pass: Option<ParticlePass>,
     /// Identity check for [`PreparedLevel::particles`], as for halos above.
     prepared_particles: Arc<[PlacedParticles]>,
+    /// Блок D: проход СОБЫТИЙНЫХ эффектов — своих систем не имеет, рисует только то, что
+    /// [`Self::set_event_effect_sprites`] положил на этот кадр. `None`, когда у уровня не
+    /// разрешилось ни одного материала таблицы эффектов.
+    event_particle_pass: Option<ParticlePass>,
+    /// Имя материала (колонка 4 `3DEffects.txt`) → индекс его группы в [`Self::event_particle_pass`].
+    event_material_index: BTreeMap<String, usize>,
     /// The level's whole population (M4.6). Like [`Self::particle_pass`] this owns mutable
     /// per-frame state (every body's sampled/blended pose and deformed mesh), advanced once per
     /// frame from the same `clock_seconds` as everything else. `None` when
@@ -2922,6 +2977,8 @@ impl GpuLevel {
                     color_format: LEVEL_COLOR_FORMAT,
                     depth_format: wgpu::TextureFormat::Depth32Float,
                     materials: &materials,
+                    // The placed systems' buffers stay exactly as static as they were.
+                    dynamic_reserve: 0,
                 },
                 prepared
                     .particles
@@ -2933,6 +2990,43 @@ impl GpuLevel {
                     .collect(),
             )
         });
+        // Блок D: второй партикль-проход, у которого НЕТ ни одной своей системы — только
+        // зарезервированный пул под событийные эффекты. Отдельный проход, а не расширение
+        // предыдущего: у того состав материалов диктует карта, а этот обязан уметь нарисовать
+        // любой материал таблицы, даже когда карта не разместила ни одного партикля (в шипнутом
+        // корпусе это 21 карта из 32).
+        let event_particle_pass = (!prepared.event_particle_materials.is_empty()).then(|| {
+            let materials: Vec<ParticleMaterialSetup<'_>> = prepared
+                .event_particle_materials
+                .iter()
+                .map(|material| ParticleMaterialSetup {
+                    name: &material.name,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                    alpha_test: material.alpha_test,
+                })
+                .collect();
+            ParticlePass::create(
+                frame.device,
+                frame.queue,
+                ParticlePassSetup {
+                    camera_layout: &layouts.camera,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    materials: &materials,
+                    dynamic_reserve: EVENT_SPRITE_RESERVE,
+                },
+                Vec::new(),
+            )
+        });
+        // Имя материала -> индекс его группы в проходе выше. Менеджер эффектов знает про материал
+        // только его имя из колонки 4 `3DEffects.txt`, а проход адресуется индексом.
+        let event_material_index: BTreeMap<String, usize> = prepared
+            .event_particle_materials
+            .iter()
+            .enumerate()
+            .map(|(index, material)| (material.name.clone(), index))
+            .collect();
         // Same rule as halos/particles: built only when the level actually placed a population.
         // Each kind's material list is parallel to its own mesh's pieces, and every character's
         // `kind`/`clip_pool` are validated in range/non-empty -- all checked by
@@ -3073,6 +3167,8 @@ impl GpuLevel {
             prepared_halos: Arc::clone(&prepared.halos),
             particle_pass,
             prepared_particles: Arc::clone(&prepared.particles),
+            event_particle_pass,
+            event_material_index,
             character_pass,
             prepared_character_kinds: Arc::clone(&prepared.character_kinds),
             prepared_characters: Arc::clone(&prepared.characters),
@@ -3122,6 +3218,40 @@ impl GpuLevel {
         self.particle_pass
             .as_ref()
             .map(|particles| (particles.len(), particles.drawn_sprites()))
+    }
+
+    /// Блок D: сколько спрайтов СОБЫТИЙНЫХ эффектов попало в последний нарисованный кадр.
+    ///
+    /// ⭐ Это и есть число, которым проверяется, что выстрел или взрыв дошли до экрана: гейт на
+    /// логике менеджера зелен и тогда, когда рендер её не читает. `None` — у уровня нет прохода
+    /// событийных эффектов вовсе.
+    #[must_use]
+    pub fn event_effect_stats(&self) -> Option<usize> {
+        self.event_particle_pass
+            .as_ref()
+            .map(ParticlePass::event_sprites)
+    }
+
+    /// Блок D: спрайты событийных эффектов на СЛЕДУЮЩИЙ кадр, по имени материала
+    /// (`level::effects::EffectManager::sprites_by_material`).
+    ///
+    /// Тот же контракт «вызывающий кладёт, `render` заливает», что у [`Self::set_grid_overlay`]:
+    /// GPU здесь не трогается (нет ни `device`, ни `queue`). Материал, которого в таблице
+    /// эффектов уровня нет, молча пропускается — ровно как оригинал молча выходит на ненайденный
+    /// ключ системы.
+    pub fn set_event_effect_sprites(&mut self, groups: Vec<(String, Vec<ParticleSprite>)>) {
+        let Some(pass) = self.event_particle_pass.as_mut() else {
+            return;
+        };
+        let indexed = groups
+            .into_iter()
+            .filter_map(|(material, sprites)| {
+                self.event_material_index
+                    .get(&material)
+                    .map(|index| (*index, sprites))
+            })
+            .collect();
+        pass.set_event_sprites(indexed);
     }
 
     /// The level's population size and, summed across every body's every piece, the total vertex
@@ -3309,6 +3439,18 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
+        // Блок D: тот же билборд-конвейер для событийных эффектов. Собственных систем у прохода
+        // нет, поэтому `update` тут только перестраивает четырёхугольники по спрайтам, которые
+        // положил `set_event_effect_sprites`, — их симуляцию двигает `EffectManager::tick`
+        // в `GameScene::tick`, а не рендер.
+        if let Some(events) = self.event_particle_pass.as_mut() {
+            events.update(
+                frame.queue,
+                camera_right.into(),
+                camera_up.into(),
+                clock_seconds,
+            );
+        }
         // M5.5b: consumes whatever `Self::set_character_transform_override` queued since the last
         // `render` call, BEFORE the pose/deform update below -- `SkinPass::set_transform` only
         // touches the rigid position/rotation a deformed pose is placed at, so applying it first
@@ -3467,6 +3609,12 @@ impl GpuLevel {
             // them has to be in the depth buffer already. Their own vertices were rebuilt above.
             if let Some(particles) = self.particle_pass.as_ref() {
                 particles.draw(&mut pass, &self.camera_bind_group);
+            }
+            // Блок D: событийные эффекты — последними из мира. Они блендятся и глубину не пишут,
+            // как и всё остальное спрайтовое; вспышка взрыва обязана лечь ПОВЕРХ дыма уровня, а
+            // не под ним.
+            if let Some(events) = self.event_particle_pass.as_ref() {
+                events.draw(&mut pass, &self.camera_bind_group);
             }
         }
         {

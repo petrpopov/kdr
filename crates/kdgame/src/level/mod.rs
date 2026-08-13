@@ -7,6 +7,7 @@ pub mod cursor_draw;
 pub mod dds;
 pub mod document;
 pub mod effect_table;
+pub mod effects;
 pub mod gpu;
 pub mod grid_pass;
 pub mod halo;
