@@ -813,6 +813,14 @@ pub struct GameScene {
     /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`]), и общая карта означала бы, что ячейка,
     /// назначенная в рюкзаке, применяется к прилавку.
     trade_cells: crate::logic::slot_view::CellMemory,
+    /// ⭐ Блок F: над каким предметом висит курсор и как давно —
+    /// [`crate::logic::slot_view::IconInterest`], вход подсветки «патрон подходит стволу».
+    ///
+    /// Одно поле на оба экрана (инвентарь и торговля): держит оно ПАРУ `(группа, номер)` внутри
+    /// той раскладки, что нарисована сейчас, а нарисована всегда ровно одна — открытый экран
+    /// забирает кадр целиком ([`Self::interface_overlay`]). Гасится в [`Self::open_screen`]
+    /// вместе с ячейками.
+    icon_interest: crate::logic::slot_view::IconInterest,
     /// M8/B3-2: `dword_70FBAC`, кошелёк отряда -- [`crate::logic::trade::Purse`]. До этого блока
     /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
     /// путь, который их вообще куда-то зачисляет.
@@ -1829,9 +1837,15 @@ fn draw_icons(
 /// Icons go through [`crate::level::ui::UiBuilder::picture_centered`], not
 /// [`crate::level::ui::UiBuilder::picture`] — see that method's own doc for the one disassembled
 /// data point ([`crate::level::hud`]'s `weapon_icon`, `sub_466B30`) this reconstruction rests on.
+///
+/// ⭐ Блок F: `variants` — ответ `sub_486360` (`0x486360`) на каждый предмет, в нумерации
+/// `[группа][предмет]`. Он выбирает ИНДЕКС растра, а не тонирование в кадре: у объекта вида
+/// оригинала четыре готовые текстуры, и подсветка — это `[view+0x5C + 4*idx]`. Пустой срез = всё
+/// на базовом растре, что и есть поведение до этого блока.
 fn draw_inventory_slots(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     layout: &crate::logic::slot_view::SlotLayout,
+    variants: &[Vec<crate::logic::slot_view::IconVariant>],
     held: Option<&crate::logic::slot_drag::Held>,
     cursor: Option<(i32, i32)>,
     clip: crate::level::ui::Rect,
@@ -1853,9 +1867,15 @@ fn draw_inventory_slots(
             }
         }
     }
-    for group in &layout.groups {
-        for item in &group.items {
-            builder.picture_centered(&item.icon, item.rect, clip);
+    for (group_index, group) in layout.groups.iter().enumerate() {
+        for (item_index, item) in group.items.iter().enumerate() {
+            let variant = variants
+                .get(group_index)
+                .and_then(|group_variants| group_variants.get(item_index))
+                .copied()
+                .unwrap_or_default();
+            let icon = crate::logic::slot_view::variant_path(&item.icon, variant);
+            builder.picture_centered(&icon, item.rect, clip);
         }
     }
     if let (Some(held), Some((x, y))) = (held, cursor) {
@@ -2707,6 +2727,7 @@ impl GameScene {
             // `SlotStrategy::Fill` оставляет после себя.
             inventory_cells: crate::logic::slot_view::CellMemory::new(),
             trade_cells: crate::logic::slot_view::CellMemory::new(),
+            icon_interest: crate::logic::slot_view::IconInterest::new(),
             purse: crate::logic::trade::Purse::new(),
             trader_stock,
             trade_slot_table: None,
@@ -4519,6 +4540,16 @@ impl GameScene {
             let icon = held.icon.clone();
             self.ensure_picture(&icon);
         }
+        // ⭐ Блок F: выбор растра на каждый предмет (`sub_486360`) и синтез тех растров, которых
+        // ещё нет. Обязательно ПОСЛЕ загрузки базовых картинок выше: синтез красит их копию.
+        let inventory_variants = inventory_layout
+            .as_ref()
+            .map(|layout| self.icon_variants(layout))
+            .unwrap_or_default();
+        let trade_variants = trade_layout
+            .as_ref()
+            .map(|layout| self.icon_variants(layout))
+            .unwrap_or_default();
         let cursor_point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let mut builder = ui::UiBuilder::new(&self.ui_resources);
         // ⭐ M8 block 9: the curtain takes the whole frame — no HUD, no in-game screen. This is
@@ -4560,6 +4591,7 @@ impl GameScene {
                         draw_inventory_slots(
                             &mut builder,
                             layout,
+                            &inventory_variants,
                             self.held_item.as_ref(),
                             cursor_point,
                             clip,
@@ -4592,6 +4624,7 @@ impl GameScene {
                         draw_inventory_slots(
                             &mut builder,
                             layout,
+                            &trade_variants,
                             self.held_item.as_ref(),
                             cursor_point,
                             clip,
@@ -4976,6 +5009,145 @@ impl GameScene {
                 }
             }
         }
+    }
+
+    /// ⭐ Блок F: догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета.
+    ///
+    /// Порядок — оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет —
+    /// работает синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`/`0x484B50`/`0x484C30`).
+    /// ⛔ В ресурсах КДР таких файлов нет ни одного, так что в этой игре ветка файла не
+    /// срабатывает ни разу; она здесь потому, что её наличие — часть оригинального алгоритма, и
+    /// потому что мод, положивший свой `_hl`, обязан выигрывать у синтеза.
+    ///
+    /// Тихо ничего не делает, если базовая картинка ещё не загружена: красить нечего, а
+    /// [`crate::level::ui::UiBuilder::picture`] на отсутствующий ключ рисует пустоту ровно так же,
+    /// как это делает `sub_460320` оригинала на нулевой поверхности.
+    fn ensure_icon_variant(&mut self, base: &str, variant: crate::logic::slot_view::IconVariant) {
+        use crate::logic::slot_view::variant_path;
+        let Some(fill) = variant.fill() else {
+            return;
+        };
+        let logical = variant_path(base, variant);
+        if self.ui_resources.picture(&logical).is_some() {
+            return;
+        }
+        if let Ok(image) = self.assets.texture_rgba(&logical) {
+            self.ui_resources.insert_picture(&logical, image);
+            return;
+        }
+        let Some(source) = self.ui_resources.picture(base) else {
+            return;
+        };
+        let tinted = crate::level::ui::tint_icon_variant(source, fill);
+        self.ui_resources.insert_picture(&logical, tinted);
+    }
+
+    /// ⭐ Блок F ≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать
+    /// у каждого предмета, и догрузка тех растров, что понадобились.
+    ///
+    /// Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`], в той же нумерации
+    /// `[группа][предмет]`, в которой их держит раскладка.
+    ///
+    /// **Предмет-«интерес»** — тот, с которым сравниваются остальные, — берётся в порядке
+    /// оригинала: сначала предмет НА КУРСОРЕ (подъём зажигает подсветку на всё время
+    /// перетаскивания, таймера в этой ветке нет), иначе тот, над которым курсор провисел дольше
+    /// [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`].
+    ///
+    /// ⚠️ **Кто такой «боец» для проверки требований — решение порта.** `sub_486360` получает уже
+    /// готовые биты, а кто их выставил, разведкой не закрыто; здесь это
+    /// [`Self::selected`] — тело, чей инвентарь экран и показывает. Для прилавка торговца это
+    /// значит, что товар сереет по силе/интеллекту ПОКУПАТЕЛЯ, что и есть единственное осмысленное
+    /// чтение.
+    fn icon_variants(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+    ) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
+        use crate::logic::slot_view::{icon_variant, IconVariant};
+        let taker = self
+            .selected
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| crate::logic::slots::Taker {
+                move_points: placement.current_mp.unwrap_or(0),
+                wisdom: placement.wisdom + placement.wisdom_bonus,
+                strength: placement.strength.unwrap_or(0),
+                can_use_scuba: false, // тот же пробел, что у `Self::click_inventory_slot`
+            });
+        // Что под курсором СЕЙЧАС -- та же самая пара «группа, номер», которой отвечает клик.
+        let hovered = self
+            .cursor_screen
+            .map(|(x, y)| (x as i32, y as i32))
+            .and_then(|(x, y)| layout.hit(x, y))
+            .and_then(|hit| match hit {
+                crate::logic::slot_view::SlotHit::Item { group, item } => Some((group, item)),
+                crate::logic::slot_view::SlotHit::Cell { .. } => None,
+            });
+        let ripe = self.icon_interest.update(self.clock_seconds, hovered);
+        let interest: Option<crate::logic::carried::Carried> = match self.held_item.as_ref() {
+            Some(held) => Some(held.item.clone()),
+            None => ripe.and_then(|(group, item)| {
+                let slot_item = layout.groups.get(group)?.items.get(item)?;
+                self.item_at(layout, group, slot_item.inventory_slot)
+            }),
+        };
+        let variants: Vec<Vec<IconVariant>> = layout
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(group_index, group)| {
+                group
+                    .items
+                    .iter()
+                    .map(|slot_item| {
+                        let Some(item) =
+                            self.item_at(layout, group_index, slot_item.inventory_slot)
+                        else {
+                            return IconVariant::Base;
+                        };
+                        icon_variant(taker.as_ref(), &item, interest.as_ref(), &self.item_tables)
+                    })
+                    .collect()
+            })
+            .collect();
+        for (group, group_variants) in variants.iter().enumerate() {
+            for (item, variant) in group_variants.iter().enumerate() {
+                let Some(icon) = layout
+                    .groups
+                    .get(group)
+                    .and_then(|view| view.items.get(item))
+                    .map(|slot_item| slot_item.icon.clone())
+                else {
+                    continue;
+                };
+                self.ensure_icon_variant(&icon, *variant);
+            }
+        }
+        variants
+    }
+
+    /// ⭐ Блок F: сам предмет, стоящий за одной клеткой раскладки — то, чего
+    /// [`crate::logic::slot_view::SlotItem`] не носит (он держит геометрию и путь картинки).
+    ///
+    /// Три источника, ровно те же три, что уже разбирает [`Self::click_inventory_slot`]:
+    /// инвентарь выбранного тела, земля под ним и прилавок торговца.
+    fn item_at(
+        &self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        group: usize,
+        slot: usize,
+    ) -> Option<crate::logic::carried::Carried> {
+        let view = layout.groups.get(group)?;
+        if view.strategy.group.is_some() {
+            let placement = self.population_placements.get(self.selected?)?;
+            return placement.inventory.slot(slot).cloned();
+        }
+        // Группа без хранилища -- земля или прилавок. Их ровно две на весь порт, и различает их
+        // ИМЯ строки таблицы, а не индекс: `TRADE_SLOT_BINDINGS` держит обе, `INVENTORY_SLOT_
+        // BINDINGS` -- только `S_GROUND`.
+        if view.def.name.trim() == "S_TRADE" {
+            return self.trade_counter.get(slot).cloned();
+        }
+        let placement = self.population_placements.get(self.selected?)?;
+        self.ground_under(placement).get(slot).cloned()
     }
 
     /// ⭐ Блок B ≙ `0x56ED43`, `device->widget(0)` — есть ли ПОД КУРСОРОМ виджет интерфейса.
@@ -5924,6 +6096,9 @@ impl GameScene {
             GameScreenState::Trade => self.trade_cells.clear(),
             _ => {}
         }
+        // ⭐ Блок F: вместе с раскладкой умирает и «интерес» — он адресует предмет ПАРОЙ
+        // `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
+        self.icon_interest.clear();
         // ⭐ Блок C: партнёр живёт ровно столько, сколько открыт ЕГО экран. В оригинале это само
         // собой: торговец — аргумент `sub_550E90`, и вместе с формой умирает; у порта поле надо
         // погасить руками, иначе `Esc` и повторное открытие инвентаря показали бы прилавок
@@ -10168,6 +10343,40 @@ impl GameScene {
             }
         }
         self.open_screen(state);
+    }
+
+    /// ⭐ Блок F test/capture seam: поставить курсор в центр предмета раскладки инвентаря и
+    /// сделать вид, что он висит там дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`].
+    ///
+    /// Существует ровно потому, что подсветка — ВРЕМЕННОЕ состояние: снимок делается одним
+    /// кадром, а созревание наведения занимает две секунды игрового времени. Курсор ставится
+    /// настоящий (`Self::cursor_screen`), поэтому `Self::icon_variants` его находит своим обычным
+    /// хит-тестом — подделан только момент начала наведения.
+    ///
+    /// `Some((группа, номер))` — что теперь под курсором; `None` — раскладки нет или такого
+    /// предмета в ней нет.
+    pub fn debug_hover_slot_item(&mut self, group: usize, item: usize) -> Option<(usize, usize)> {
+        // Таблицу слотов грузит `Self::interface_overlay`, то есть отрисовка; снимок может
+        // навестись раньше первого кадра, и тогда раскладки просто нет.
+        self.ensure_inventory_slot_table();
+        let layout = self.inventory_layout()?;
+        let slot_item = layout.groups.get(group)?.items.get(item)?;
+        let [left, top, right, bottom] = slot_item.rect;
+        self.cursor_screen = Some(((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0));
+        let started = self.clock_seconds - crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS - 1.0;
+        self.icon_interest.update(started, Some((group, item)));
+        Some((group, item))
+    }
+
+    /// ⭐ Блок F test/capture seam: какой растр выбран каждому предмету инвентаря ПРЯМО СЕЙЧАС —
+    /// тот же `Self::icon_variants`, что зовёт отрисовка, чтобы снимок сопровождался числами, а
+    /// не только картинкой.
+    pub fn debug_icon_variants(&mut self) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
+        self.ensure_inventory_slot_table();
+        let Some(layout) = self.inventory_layout() else {
+            return Vec::new();
+        };
+        self.icon_variants(&layout)
     }
 
     /// ⭐ Блок C test/capture seam: левый клик по телу торговца, без камеры и луча пикинга —

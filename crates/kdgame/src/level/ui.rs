@@ -333,6 +333,68 @@ pub fn text_color(rgb: u32) -> [f32; 4] {
 /// White — what a picture blit is modulated by when nothing tints it.
 pub const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
+/// ⭐ Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,
+/// `0x484BDE`, `0x484CC7`), то есть `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`.
+///
+/// **Не выдумка порта, а формат шипнутых данных**: у всех 319 файлов
+/// `Pictures/Interface/Inventory/**/*.tga` самый частый цвет — ровно этот.
+pub const ICON_COLORKEY: [u8; 3] = [0, 255, 255];
+
+/// ⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки
+/// предмета: шахматная заливка `fill` по КОПИИ базовой картинки.
+///
+/// Три функции оригинала отличаются РОВНО значением `fill` (`push 0xff` красный, `push 0xffff`
+/// жёлтый, `push 0xffffff` белый); всё остальное у них одно и то же, инструкция в инструкцию:
+///
+/// ```text
+/// for y in 0..dwHeight { for x in 0..dwWidth {          // [ebp-0x78], [ebp-0x74]
+///     if (x ^ y) & 1 != 0 { continue }                  // 0x484B05: xor eax,edi; test al,1
+///     if GetPixel(hdc, x, y) == 0x00FFFF00 { continue } // 0x484AFE
+///     SetPixel(hdc, x, y, fill)                         // ЗАМЕНА, без смешивания
+/// } }
+/// ```
+///
+/// Красится **ровно половина растра, включая `(0, 0)`** — предикат истинен при чётной сумме
+/// координат. Порядок двух проверок у третьей функции обратный (сначала чётность, потом ключ), но
+/// результат от этого не меняется, и золотая таблица это показывает.
+///
+/// ДОКАЗАНО ИСПОЛНЕНИЕМ БАЙТОВ: `crates/kdgame/oracle/gold/icon_variant_fill.tsv`,
+/// `tools/gen_gold_m8_icon.py` — три цикла прогнаны в эмуляторе целиком, заглушены только два
+/// вызова GDI на итерацию (импортов в образе нет).
+///
+/// ⚠️ **Альфа не трогается.** У оригинала её нет вовсе: он работает по 24-битной поверхности
+/// DirectDraw, а прозрачность у него и есть [`ICON_COLORKEY`]. Этот порт держит иконку в RGBA,
+/// поэтому ключевой пиксель пропускается по своим трём каналам, а альфа перекладывается как есть —
+/// прозрачные места остаются прозрачными.
+#[must_use]
+pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTexture {
+    let mut rgba = source.rgba.clone();
+    for y in 0..source.height {
+        for x in 0..source.width {
+            if (x ^ y) & 1 != 0 {
+                continue;
+            }
+            let offset = ((y as usize) * (source.width as usize) + (x as usize)) * 4;
+            let Some(pixel) = rgba.get_mut(offset..offset + 3) else {
+                continue;
+            };
+            if pixel == ICON_COLORKEY {
+                continue;
+            }
+            pixel.copy_from_slice(&fill);
+        }
+    }
+    DecodedTexture {
+        width: source.width,
+        height: source.height,
+        rgba,
+        // Мип-цепочка исходника сюда не переносится: она описывает ДРУГИЕ пиксели, а пересчитать
+        // её шахматкой значит выдумать фильтрацию, которой у оригинала нет. Загрузка текстуры
+        // построит цепочку сама (`gpu.rs`), как и для любого TGA.
+        shipped_mips: Vec::new(),
+    }
+}
+
 /// Builds one [`UiFrame`], interning textures as the walk needs them.
 pub struct UiBuilder<'a> {
     resources: &'a UiResources,

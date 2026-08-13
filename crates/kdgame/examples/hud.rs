@@ -167,6 +167,19 @@ fn main() {
             None => eprintln!("unknown screen {name}"),
         }
     }
+    // ⭐ Блок F: `KDR_HUD_ICON_HOVER=<группа>,<номер>` ставит курсор на предмет инвентаря и
+    // «состаривает» наведение, чтобы одним кадром снять подсветку «патрон подходит стволу»
+    // (`sub_486360` + синтез `0x484A70`/`0x484B50`/`0x484C30`). Без него всё рисуется базовым
+    // растром: подсветка -- временное состояние, а снимок делается одним кадром.
+    if let Ok(spec) = std::env::var("KDR_HUD_ICON_HOVER") {
+        let mut parts = spec.split(',').map(|part| part.trim().parse::<usize>());
+        match (parts.next(), parts.next()) {
+            (Some(Ok(group)), Some(Ok(item))) => {
+                println!("icon hover: {:?}", scene.debug_hover_slot_item(group, item));
+            }
+            _ => eprintln!("KDR_HUD_ICON_HOVER wants <group>,<item>"),
+        }
+    }
 
     let (device, queue) = device();
     let color = device.create_texture(&wgpu::TextureDescriptor {
@@ -204,6 +217,16 @@ fn main() {
             height,
         };
         scene.render(&mut ctx, &mut frame);
+    }
+    // ⭐ Блок F: числа, идущие вместе с картинкой инвентаря — какой из четырёх растров выбран
+    // каждому предмету. Печатается ПОСЛЕ цикла отрисовки: до него таблица слотов ещё не
+    // загружена (её грузит `interface_overlay`), и раскладки не существует вовсе.
+    if std::env::var("KDR_HUD_SCREEN").as_deref() == Ok("Inventory") {
+        for (group, variants) in scene.debug_icon_variants().into_iter().enumerate() {
+            if !variants.is_empty() {
+                println!("icon variants: group {group} = {variants:?}");
+            }
+        }
     }
     // ⭐ M8 (A): the numbers that go with the eye-view picture, printed AFTER the render loop
     // because that is the only place the bone pose exists (`GameScene::drive_person_camera` runs

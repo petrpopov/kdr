@@ -33,7 +33,9 @@
 use super::carried::Carried;
 use super::death::Inventory;
 use super::items::ItemTables;
-use super::slots::{self, CellRect, Decorator, Grid, Placed, SlotDef, SlotTable, StrategyDef};
+use super::slots::{
+    self, CellRect, Decorator, Grid, ItemFacts, Placed, SlotDef, SlotTable, StrategyDef, Taker,
+};
 use std::collections::BTreeMap;
 
 /// `Pictures/Interface/Inventory/wrong_image.tga`, 320×240 — shown for an item whose icon does not
@@ -488,10 +490,224 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     Some(format!("pictures/interface/inventory/{stem}.tga"))
 }
 
+// ---------------------------------------------------------------------------------------------
+// ⭐ Блок F: подсветка «патрон подходит стволу»
+// ---------------------------------------------------------------------------------------------
+
+/// ⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.
+///
+/// У объекта вида предмета четыре текстуры, построенные ОДИН раз при его создании
+/// (`0x484A70`/`0x484B50`/`0x484C30` — синтез, [`crate::level::ui::tint_icon_variant`]);
+/// «подсветка» — это смена ИНДЕКСА `[view+0x5C + 4*idx]`, а не тонирование в кадре
+/// ([ДИЗ] `0x48638F`: `push [ecx + eax*4 + 0x5C]`).
+///
+/// Индексы — значения, которые `sub_486360` кладёт в `[+0x6C]`; имена — суффиксы файлов, которые
+/// оригинал ищет ПЕРЕД синтезом. ⛔ В ресурсах КДР файлов `*_hl*`/`*_grayed*`/`*_norank*` нет ни
+/// одного, поэтому в этой игре всегда работает ветка синтеза.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconVariant {
+    /// `0` — базовая картинка, как она лежит в `Pictures/Interface/Inventory/`.
+    #[default]
+    Base,
+    /// `1`, суффикс `_hl` — ЖЁЛТЫЙ (`push 0xffff`, `0x484BED`). Предмет и предмет-интерес
+    /// образуют пару «патрон + ствол».
+    Highlight,
+    /// `2`, суффикс `_grayed` — КРАСНЫЙ (`push 0xff`, `0x484B0D`). Бойцу не хватает силы или
+    /// интеллекта. Перебивает [`IconVariant::Highlight`].
+    Grayed,
+    /// `3`, суффикс `_norank` — БЕЛЫЙ (`push 0xffffff`, `0x484CCE`).
+    ///
+    /// ⛔ **В инвентаре НЕДОСТИЖИМ.** `sub_486360` выбирает индекс двумя `cmovne` по битам `0x02`
+    /// и `0x04`, и третьего бита у него нет вовсе — золотая таблица
+    /// `icon_variant_index.tsv` показывает, что при любом из 20 наборов флагов ответ лежит в
+    /// `0..=2`. Вариант относится к товару в магазине (`CommodityItem`, поле `+0x54`), и кто это
+    /// поле пишет — **UNRESOLVED**. Порт СИНТЕЗИРУЕТ его (растр — часть доказанного алгоритма), но
+    /// [`icon_variant`] его не выбирает.
+    NoRank,
+}
+
+impl IconVariant {
+    /// Номер слота в четвёрке текстур — то, что `sub_486360` пишет в `[+0x6C]`.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            IconVariant::Base => 0,
+            IconVariant::Highlight => 1,
+            IconVariant::Grayed => 2,
+            IconVariant::NoRank => 3,
+        }
+    }
+
+    /// Суффикс имени файла, который оригинал ищет перед синтезом; `None` у базовой картинки.
+    #[must_use]
+    pub const fn suffix(self) -> Option<&'static str> {
+        Some(match self {
+            IconVariant::Base => return None,
+            IconVariant::Highlight => "_hl",
+            IconVariant::Grayed => "_grayed",
+            IconVariant::NoRank => "_norank",
+        })
+    }
+
+    /// Цвет заливки, которым синтез красит половину растра — RGB, уже развёрнутый из `COLORREF`.
+    /// `None` у базовой картинки: её не красят вовсе.
+    #[must_use]
+    pub const fn fill(self) -> Option<[u8; 3]> {
+        Some(match self {
+            IconVariant::Base => return None,
+            // push 0x00FFFF -> COLORREF 0x00BBGGRR -> (R, G, B) = (255, 255, 0)
+            IconVariant::Highlight => [255, 255, 0],
+            // push 0x0000FF
+            IconVariant::Grayed => [255, 0, 0],
+            // push 0xFFFFFF
+            IconVariant::NoRank => [255, 255, 255],
+        })
+    }
+}
+
+/// Логическое имя растра варианта — базовое имя с суффиксом ПЕРЕД расширением, как называются
+/// файлы, которые оригинал ищет до синтеза (`weapons/amcmk4.tga` → `weapons/amcmk4_hl.tga`).
+///
+/// [`IconVariant::Base`] возвращает имя без изменений. Имя без точки получает суффикс в конец —
+/// путей без расширения [`icon_path`] не строит, но и падать тут не на чем.
+#[must_use]
+pub fn variant_path(base: &str, variant: IconVariant) -> String {
+    let Some(suffix) = variant.suffix() else {
+        return base.to_owned();
+    };
+    match base.rfind('.') {
+        Some(dot) => format!("{}{suffix}{}", &base[..dot], &base[dot..]),
+        None => format!("{base}{suffix}"),
+    }
+}
+
+/// `sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на этот предмет.
+///
+/// Оба предиката уже сняты золотой таблицей (`slots_requirements.tsv`) и живут в
+/// [`slots::meets_wisdom`]/[`slots::meets_strength`]; здесь только их конъюнкция, потому что
+/// `sub_486360` получает ОДИН бит «требования не выполнены» и не различает, какое из двух.
+#[must_use]
+pub fn requirements_met(taker: &Taker, item: &ItemFacts) -> bool {
+    slots::meets_wisdom(taker.wisdom, item.kind, item.wisdom)
+        && slots::meets_strength(taker.strength, item.kind, item.strength)
+}
+
+/// Тип и калибр предмета так, как их прочитал бы `sub_52D030`: `[info+0x14]` и `f80`/`f94`.
+///
+/// В порте калибр — это колонка `caliber` строки `weapons.txt`/`ammunition.txt`
+/// ([`crate::logic::items::WeaponInfo::caliber`], [`crate::logic::items::AmmoInfo::caliber`]);
+/// у всего остального предиката калибра нет, и `f32::NAN` здесь — не «неизвестно», а значение,
+/// которое НЕ РАВНО ничему, ровно как ведёт себя `ucomiss` оригинала.
+#[must_use]
+fn kind_and_caliber(item: &Carried, tables: &ItemTables) -> (i32, f32) {
+    let kind = slots::kind_of(item).bits();
+    let caliber = match item {
+        Carried::Weapon { .. } => item.weapon(tables).map(|weapon| weapon.caliber),
+        Carried::Ammo { .. } => item.ammo(tables).map(|ammo| ammo.caliber),
+        _ => None,
+    };
+    (kind, caliber.unwrap_or(f32::NAN))
+}
+
+/// `sub_52D030` (`0x52D030`) над предметами порта — «эти двое совместимая пара патрон/ствол».
+///
+/// Предикат СИММЕТРИЧЕН (вторая его половина — `sub_528780`, байт в байт первая с переставленными
+/// аргументами), и сравнение калибров ТОЧНОЕ, без эпсилона: `ucomiss` + `lahf` + `test ah,0x44` +
+/// `jnp`. Вся арифметика уже живёт в [`slots::ammo_fits_weapon`]; здесь только чтение таблиц.
+#[must_use]
+pub fn ammo_fits(a: &Carried, b: &Carried, tables: &ItemTables) -> bool {
+    let (a_kind, a_caliber) = kind_and_caliber(a, tables);
+    let (b_kind, b_caliber) = kind_and_caliber(b, tables);
+    slots::ammo_fits_weapon(a_kind, a_caliber, b_kind, b_caliber)
+}
+
+/// ⭐ `sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`.
+///
+/// ПОРЯДОК ОБЯЗАТЕЛЕН и доказан исполнением байтов
+/// (`crates/kdgame/oracle/gold/icon_variant_index.tsv`): функция обнуляет индекс, затем
+/// `cmovne` по биту `0x02` ставит `1`, затем `cmovne` по биту `0x04` ставит `2`. Второй `cmovne`
+/// идёт ПОСЛЕ первого, поэтому **`_grayed` перебивает `_hl`**, а не наоборот.
+///
+/// * `taker` — боец, которому предмет принадлежит; `None` = экрана без выбранного бойца не
+///   бывает, но раскладка товара на прилавке может не иметь его вовсе, и тогда требования не
+///   проверяются (бит `0x04` никто не выставит).
+/// * `interest` — предмет-«интерес»: тот, что игрок держит на курсоре, либо тот, над которым
+///   курсор провисел дольше [`HIGHLIGHT_HOVER_SECONDS`] ([`IconInterest`]).
+#[must_use]
+pub fn icon_variant(
+    taker: Option<&Taker>,
+    item: &Carried,
+    interest: Option<&Carried>,
+    tables: &ItemTables,
+) -> IconVariant {
+    if let (Some(taker), Some(facts)) = (taker, slots::facts_for(item, tables)) {
+        if !requirements_met(taker, &facts) {
+            return IconVariant::Grayed;
+        }
+    }
+    if let Some(interest) = interest {
+        if ammo_fits(item, interest, tables) {
+            return IconVariant::Highlight;
+        }
+    }
+    IconVariant::Base
+}
+
+/// Сколько курсор обязан провисеть над предметом, чтобы тот стал «интересом» и зажёг совместимые
+/// с ним иконки — `2.0` секунды.
+///
+/// [ДИЗ] `comiss` с `[0x682300]`, и четыре байта по этому адресу — `0x40000000` = `2.0f`.
+/// Сравнение СТРОГОЕ (`ja`), поэтому ровно две секунды ещё не считаются.
+pub const HIGHLIGHT_HOVER_SECONDS: f32 = 2.0;
+
+/// ⭐ Блок F: «над чем висит курсор и как давно» — вход подсветки, которая пересчитывается
+/// СОБЫТИЯМИ, а не каждым кадром.
+///
+/// События ровно три, и все три у оригинала: курсор провисел над предметом дольше
+/// [`HIGHLIGHT_HOVER_SECONDS`]; курсор ушёл с предмета; предмет подняли на курсор (тогда он
+/// «интерес» всё время перетаскивания — таймера в этой ветке нет вовсе).
+///
+/// ⚠️ Тип держит НЕ предмет, а его адрес в раскладке (`(группа, номер)`), по той же причине, по
+/// которой [`CellMemory`] держит ячейку парой: раскладка пересобирается каждый кадр, а хранить
+/// копию [`Carried`] значило бы дать ей пережить продажу предмета.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct IconInterest {
+    hovered: Option<(usize, usize)>,
+    /// Момент, когда курсор встал на [`Self::hovered`]. Значим только пока тот `Some`.
+    since_seconds: f32,
+}
+
+impl IconInterest {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Кадровое обновление: `hit` — предмет под курсором сейчас (`None` = курсор не над
+    /// предметом), `now` — часы сцены.
+    ///
+    /// Возвращает предмет-«интерес» ИЛИ `None`. Смена предмета под курсором перезапускает таймер;
+    /// уход курсора гасит интерес немедленно.
+    pub fn update(&mut self, now: f32, hit: Option<(usize, usize)>) -> Option<(usize, usize)> {
+        if self.hovered != hit {
+            self.hovered = hit;
+            self.since_seconds = now;
+        }
+        let hovered = self.hovered?;
+        (now - self.since_seconds > HIGHLIGHT_HOVER_SECONDS).then_some(hovered)
+    }
+
+    /// Забыть всё — экран закрылся, раскладка перестроилась под другого бойца.
+    pub fn clear(&mut self) {
+        self.hovered = None;
+        self.since_seconds = 0.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::items::{ItemCommon, WeaponInfo};
+    use crate::logic::items::{AmmoInfo, DamageType, ItemCommon, WeaponInfo};
 
     /// The corpus/live-data cases live in `tests/logic_slot_view.rs` (they need
     /// `ItemTables::load`); this is the part [`icon_path`] answers with no table at all.
@@ -615,6 +831,214 @@ mod tests {
         assert!(memory.is_empty());
         assert_eq!(memory.cell(2, 9), None);
         assert_eq!(memory.cell(3, 9), None);
+    }
+
+    /// ⭐ Блок F: два ствола и два патрона к ним, чтобы проверять [`icon_variant`] на настоящей
+    /// паре калибров, а не на выдуманной.
+    fn caliber_tables() -> ItemTables {
+        let mut tables = ItemTables::default();
+        for (name, caliber, wisdom, strength) in [("du", 0.4, 10, 20), ("heavy", 0.7, 10, 90)] {
+            tables.weapons.insert(
+                name.to_owned(),
+                WeaponInfo {
+                    common: ItemCommon {
+                        sys_name: name.to_owned(),
+                        item_shader: format!("weapons/{name}"),
+                        ..ItemCommon::default()
+                    },
+                    caliber,
+                    wisdom,
+                    strength,
+                    ..WeaponInfo::default()
+                },
+            );
+        }
+        for (name, caliber) in [("du_shell", 0.4), ("heavy_shell", 0.7)] {
+            tables.ammunition.insert(
+                name.to_owned(),
+                AmmoInfo {
+                    common: ItemCommon {
+                        sys_name: name.to_owned(),
+                        item_shader: format!("ammo/{name}"),
+                        ..ItemCommon::default()
+                    },
+                    caliber,
+                    shells_effect: String::new(),
+                    basic_damage: 0,
+                    additional_damage: 0,
+                    basic_damage_type: DamageType::default(),
+                    additional_damage_type: DamageType::default(),
+                    range: 0,
+                    falloff_level: 0,
+                    damage_falloff: 0,
+                    basic_quality: 30,
+                    damage_radius: 0.0,
+                    trace_effect: String::new(),
+                    hit_effect: String::new(),
+                },
+            );
+        }
+        tables
+    }
+
+    fn weapon(name: &str) -> Carried {
+        Carried::Weapon {
+            weapon: name.to_owned(),
+            ammo: None,
+            rounds: None,
+        }
+    }
+
+    fn shell(name: &str) -> Carried {
+        Carried::Ammo {
+            ammo: name.to_owned(),
+            count: Some(10),
+        }
+    }
+
+    fn strong_taker() -> Taker {
+        Taker {
+            move_points: 100,
+            wisdom: 100,
+            strength: 100,
+            can_use_scuba: false,
+        }
+    }
+
+    /// [`ammo_fits`] — симметричен, точен и знает только пару «патрон + ствол».
+    #[test]
+    fn ammo_fits_is_symmetric_exact_and_only_for_an_ammo_weapon_pair() {
+        let tables = caliber_tables();
+        assert!(ammo_fits(&weapon("du"), &shell("du_shell"), &tables));
+        assert!(
+            ammo_fits(&shell("du_shell"), &weapon("du"), &tables),
+            "sub_528780 -- та же проверка с переставленными аргументами"
+        );
+        assert!(
+            !ammo_fits(&weapon("du"), &shell("heavy_shell"), &tables),
+            "0.4 != 0.7 -- сравнение ТОЧНОЕ, без эпсилона"
+        );
+        assert!(
+            !ammo_fits(&weapon("du"), &weapon("du"), &tables),
+            "два ствола -- не пара, как бы ни совпали калибры"
+        );
+        assert!(
+            !ammo_fits(&shell("du_shell"), &shell("du_shell"), &tables),
+            "две стопки патронов -- тоже"
+        );
+    }
+
+    /// ⭐ Порядок `sub_486360`: `_grayed` (бит `0x04`) перебивает `_hl` (бит `0x02`), а не
+    /// наоборот. Отвергнутая гипотеза проверена явно.
+    #[test]
+    fn icon_variant_lets_grayed_win_over_highlight() {
+        let tables = caliber_tables();
+        let gun = weapon("heavy");
+        let interest = shell("heavy_shell");
+        let weakling = Taker {
+            strength: 10,
+            ..strong_taker()
+        };
+
+        assert_eq!(
+            icon_variant(Some(&strong_taker()), &gun, Some(&interest), &tables),
+            IconVariant::Highlight
+        );
+        assert_eq!(
+            icon_variant(Some(&weakling), &gun, Some(&interest), &tables),
+            IconVariant::Grayed,
+            "требования не выполнены -- _grayed, хотя патрон и подходит"
+        );
+        assert_ne!(
+            icon_variant(Some(&weakling), &gun, Some(&interest), &tables),
+            IconVariant::Highlight
+        );
+        assert_eq!(
+            icon_variant(Some(&weakling), &gun, None, &tables),
+            IconVariant::Grayed
+        );
+        assert_eq!(
+            icon_variant(Some(&strong_taker()), &gun, None, &tables),
+            IconVariant::Base,
+            "интереса нет -- базовая картинка"
+        );
+        assert_eq!(
+            icon_variant(None, &gun, Some(&interest), &tables),
+            IconVariant::Highlight,
+            "без бойца требования не проверяются вовсе"
+        );
+    }
+
+    /// ⛔ `_norank` не выбирается ни при каких входах — [`IconVariant::NoRank`]'s own doc.
+    #[test]
+    fn icon_variant_never_answers_norank() {
+        let tables = caliber_tables();
+        let items = [
+            weapon("du"),
+            weapon("heavy"),
+            shell("du_shell"),
+            shell("heavy_shell"),
+            Carried::Key("pass".to_owned()),
+        ];
+        for taker in [None, Some(strong_taker())] {
+            for item in &items {
+                for interest in [None, Some(&items[0]), Some(&items[2])] {
+                    assert_ne!(
+                        icon_variant(taker.as_ref(), item, interest, &tables),
+                        IconVariant::NoRank
+                    );
+                }
+            }
+        }
+    }
+
+    /// [`variant_path`]: суффикс встаёт ПЕРЕД расширением, база остаётся собой.
+    #[test]
+    fn variant_path_inserts_the_suffix_before_the_extension() {
+        let base = "pictures/interface/inventory/weapons/amcmk4.tga";
+        assert_eq!(variant_path(base, IconVariant::Base), base);
+        assert_eq!(
+            variant_path(base, IconVariant::Highlight),
+            "pictures/interface/inventory/weapons/amcmk4_hl.tga"
+        );
+        assert_eq!(
+            variant_path(base, IconVariant::Grayed),
+            "pictures/interface/inventory/weapons/amcmk4_grayed.tga"
+        );
+        assert_eq!(
+            variant_path(base, IconVariant::NoRank),
+            "pictures/interface/inventory/weapons/amcmk4_norank.tga"
+        );
+        assert_eq!(
+            variant_path("noextension", IconVariant::Highlight),
+            "noextension_hl"
+        );
+    }
+
+    /// [`IconInterest`]: две секунды СТРОГО, смена предмета перезапускает таймер, уход гасит.
+    #[test]
+    fn icon_interest_ripens_only_past_two_seconds_of_hover() {
+        let mut interest = IconInterest::new();
+        assert_eq!(interest.update(0.0, Some((0, 1))), None);
+        assert_eq!(interest.update(1.9, Some((0, 1))), None);
+        assert_eq!(
+            interest.update(2.0, Some((0, 1))),
+            None,
+            "ровно 2.0 -- ещё не считается, сравнение строгое"
+        );
+        assert_eq!(interest.update(2.01, Some((0, 1))), Some((0, 1)));
+
+        // Курсор переехал на соседний предмет -- таймер с нуля.
+        assert_eq!(interest.update(2.02, Some((0, 2))), None);
+        assert_eq!(interest.update(4.03, Some((0, 2))), Some((0, 2)));
+
+        // Ушёл с предметов вовсе.
+        assert_eq!(interest.update(4.04, None), None);
+        assert_eq!(interest.update(9.0, None), None);
+
+        interest.update(9.0, Some((1, 0)));
+        interest.clear();
+        assert_eq!(interest.update(9.0, Some((1, 0))), None);
     }
 
     /// [`order_for_grid`]'s bucket order: firearm, grenade, `Handheld`, then everything else --
