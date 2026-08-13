@@ -84,6 +84,16 @@ pub const BUTTONS: [(&str, &str); 14] = [
     ("backpack", "backpack"),
 ];
 
+/// ⭐ B3: the index `sub_56B350` passes to `sub_466610(gameScreen, 8, 1)` when the in-game menu
+/// opens, and `GameForm::on_enter` (`sub_56F9F0`) passes with `0` when it closes.
+///
+/// ⚠️ Recon marked the pairing "index 8 ↔ the `menu`/`menu_hot` rows" as **[ВЫВ]** — it read the
+/// arithmetic (`[gs + 8*idx + 0xA4]`) but not the constructor's fill order
+/// (`docs/audit/recon-ingame-menu.md` §7.1). This port does not have to guess: [`BUTTONS`] is
+/// recovered from that same constructor's offsets, and its slot 8 IS `("menu", "menu_hot")`. So
+/// the inference and the port's own table agree, and this constant is the one place that says so.
+pub const MENU_BUTTON: usize = 8;
+
 /// The three widgets `sub_4657B0` treats as REPEATABLE — a press lights them, a release acts, and
 /// the pointer leaving puts them back. `sub_461C70` keeps them at `this+276/+280/+284`, which is
 /// why `sub_4647E0`'s index arithmetic is `+ 4 * j` rather than the pairs' `+ 8 * k`.

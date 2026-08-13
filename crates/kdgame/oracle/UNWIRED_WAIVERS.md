@@ -21,7 +21,6 @@
 | модуль | дата | причина |
 |---|---|---|
 | `locale` | 2026-08-10 | `Scripts/pol/locale.txt` — реплики `say(<кто>,<phrase_id>)`. Единственный потребитель в оригинале — `PoL::SayAct`, то есть интерпретатор `.act`; в порте его нет вовсе (`Scripts/acts/*.act` не читается ни одной строкой). Снимается блоком «сценарный рантайм», не блоком «экраны» |
-| `tips` | 2026-08-10 | `Scripts/interface/Tips.txt` — 22 совета. Показывает их панель `OptionsScreen::TipOfTheDay` (`+100`, `sub_47D6D0`). Сам `OptionsScreen` с 2026-08-14 собран (`shell/options_screen.rs`), но панель `TipOfTheDay` не рисуется: нужен текст и шрифты (задача B3). Плюс сам ВЫБОР совета не разобран (слот 17, `sub_480E70`, 775 байт) |
 | `credits` | 2026-08-10 | `Scripts/credits.txt` — титры одной ячейкой. Ждёт экран `CreditsMenu` |
 | `flags` | 2026-08-10 | `Scripts/interface/Flags.txt` — 95 меток карт эпизодов. Ждёт `FlagDescScreen` / карту эпизода |
 | `hotline` | 2026-08-10 | `Scripts/interface/HotLine.txt` — 41×15 подписей строки статуса. Ждёт строку подсказки `GameScreen`, то есть виджет-движок |
@@ -35,6 +34,12 @@
 
 Снятые:
 
+* `tips` — **2026-08-14 (задача B3)**. Панель `TipOfTheDay` внутриигрового меню (режим 1)
+  рисует совет: `shell::options_screen::load_tip_panel` зовёт `Tips::load` и кладёт текст в
+  виджет `tip` таблицы `TipOfTheDay.txt`, а `OptionsScreenView::render_ui` рисует его через
+  `UiBuilder::screen_at` из `GameScene::interface_overlay`. ⚠️ КАКОЙ именно совет показывает
+  оригинал, по-прежнему не разобрано (слот 17, `sub_480E70`): порт берёт первый и помечает это
+  выводом порта (`TIP_INDEX`).
 * `options` — **2026-08-14 (задача B2b)**. Экран настроек собран и подключён:
   `shell::options_screen::OptionsScreenView` читает `OptionsScreen.txt` + четыре таблицы вкладок,
   зовёт `logic::options::from_config` при открытии и после `cancel`, `OptionsWrapper::set` на

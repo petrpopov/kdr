@@ -108,7 +108,16 @@ pub enum OptionsOutcome {
     /// The dialog is finished — ≙ `controller->slot1()`, which for the main menu's instance is
     /// `sub_479E10`'s unconditional "back to `MainMenu`".
     Close,
+    /// `exit` was pressed (mode 1 only): the host must ask `mm_exitfromgame` and, on a yes, tear the
+    /// level down. ≙ `sub_47EFE0`'s `+116` branch calling `sub_47A9C0` before it writes
+    /// `OptionsScreen+160 = 1` — the question is a separate object here because it cannot block
+    /// (see [`crate::shell::question_box`]).
+    ConfirmExit,
 }
+
+/// The string resource `sub_47EFE0` pushes into the confirmation before leaving a level:
+/// «Завершить игру и выйти в главное меню?» (`Scripts/Logic/str_res.txt`, section `MenuMgr.cpp`).
+pub const EXIT_QUESTION_KEY: &str = "mm_exitfromgame";
 
 /// The tab table each [`Tab`] is built from — the names `sub_47CCC0` pushes
 /// (`off_6F2C6C..0x6F2C78`).
@@ -145,6 +154,8 @@ fn button_visible(mode: OptionsMode, name: &str) -> bool {
 struct PanelView {
     tab: Tab,
     background: Option<Canvas>,
+    /// The backdrop's logical path, for the GPU path — see [`OptionsScreenView::render_ui`].
+    background_logical: String,
     /// Screen coordinates of the page's top-left corner (its sheet corner plus the dialog offset).
     origin: (i32, i32),
 }
@@ -166,20 +177,32 @@ struct ControlView {
     rec: usize,
     rect: Rect,
     art: ControlArt,
+    /// The same art by logical path, one entry per state for a checkbox and exactly one for a
+    /// slider. An empty string means "this state draws nothing", which is the shipped state 0.
+    logicals: Vec<String>,
 }
 
 struct ButtonView {
     name: &'static str,
     hotspot: Hotspot<()>,
+    /// The three pictures by logical path, in COLUMN order (normal, selected, pushed).
+    logicals: [String; 3],
 }
 
 /// The settings dialog: state, art and hit testing. Self-contained — it never touches a window, and
 /// every mutating entry point takes the settings registry as a plain `&mut` argument.
 pub struct OptionsScreenView {
     mode: OptionsMode,
-    /// Where the 471×420 sheet sits inside the 800×600 canvas.
+    /// Where the sheet's top-left corner sits in the canvas, ≙ `sub_45CAF0`'s centring.
     offset: (i32, i32),
+    /// The sheet's own size (`471×420`), kept so [`Self::layout`] can re-centre it.
+    sheet: (i32, i32),
     frame: Option<Canvas>,
+    /// The frame's logical path — see [`Self::render_ui`].
+    frame_logical: String,
+    /// `TipOfTheDay.txt` with its single `tip` widget already carrying the chosen hint. `None` when
+    /// either the sheet or `Tips.txt` is missing; a missing panel draws nothing, and no placeholder.
+    tip: Option<crate::logic::interface::Screen>,
     panels: Vec<PanelView>,
     buttons: Vec<ButtonView>,
     controls: Vec<ControlView>,
@@ -212,6 +235,7 @@ impl OptionsScreenView {
             (SCREEN_HEIGHT - sheet_height) / 2,
         );
 
+        let frame_logical = screen.background.clone().unwrap_or_default();
         let frame = screen
             .background
             .as_deref()
@@ -246,6 +270,7 @@ impl OptionsScreenView {
                     HotspotSounds::default(),
                     (),
                 ),
+                logicals: images.clone(),
             });
         }
 
@@ -261,13 +286,14 @@ impl OptionsScreenView {
                     .background
                     .as_deref()
                     .and_then(|rel| load_tga(assets, rel)),
+                background_logical: page.background.clone().unwrap_or_default(),
                 origin: (page.region.x0 + offset.0, page.region.y0 + offset.1),
             });
             for spec in SETTINGS.iter().filter(|spec| spec.tab == tab) {
                 let Some(widget) = page.widget(spec.widget) else {
                     continue;
                 };
-                let art = match spec.control {
+                let (art, logicals) = match spec.control {
                     // The state pictures come off the ENGINE model, not off the projection: the
                     // projection filters empty paths out, and `static_image0` being empty is
                     // exactly the fact that makes an unchecked box draw nothing.
@@ -276,31 +302,37 @@ impl OptionsScreenView {
                             Some(Body::Static(art)) => art.images.clone(),
                             _ => Vec::new(),
                         };
-                        ControlArt::Check {
-                            states: images
-                                .iter()
-                                .map(|rel| {
-                                    if rel.is_empty() {
-                                        None
-                                    } else {
-                                        load_tga(assets, rel)
-                                    }
-                                })
-                                .collect(),
-                        }
+                        (
+                            ControlArt::Check {
+                                states: images
+                                    .iter()
+                                    .map(|rel| {
+                                        if rel.is_empty() {
+                                            None
+                                        } else {
+                                            load_tga(assets, rel)
+                                        }
+                                    })
+                                    .collect(),
+                            },
+                            images,
+                        )
                     }
                     Control::Slider { .. } => {
                         let track = match &widget.kind {
                             WidgetKind::Slider { track, .. } => track.clone(),
                             _ => String::new(),
                         };
-                        ControlArt::Slider {
-                            bar: if track.is_empty() {
-                                None
-                            } else {
-                                load_tga(assets, &track)
+                        (
+                            ControlArt::Slider {
+                                bar: if track.is_empty() {
+                                    None
+                                } else {
+                                    load_tga(assets, &track)
+                                },
                             },
-                        }
+                            vec![track],
+                        )
                     }
                 };
                 controls.push(ControlView {
@@ -312,6 +344,7 @@ impl OptionsScreenView {
                         widget.region.y1 + offset.1,
                     ),
                     art,
+                    logicals,
                 });
             }
         }
@@ -319,7 +352,10 @@ impl OptionsScreenView {
         let mut view = Self {
             mode,
             offset,
+            sheet: (sheet_width, sheet_height),
             frame,
+            frame_logical,
+            tip: load_tip_panel(assets),
             panels,
             buttons,
             controls,
@@ -334,6 +370,45 @@ impl OptionsScreenView {
         };
         view.resync(config);
         Some(view)
+    }
+
+    /// Re-centre the dialog for a canvas of `(width, height)`.
+    ///
+    /// ⚠️ **[ВЫВОД ПОРТА]**, and a different one from [`Self::open`]'s rounding. `sub_45CAF0`
+    /// centres the child dialog in its PARENT — 800×600 for `OptionsMenu`, but the HUD's own
+    /// `GameScreen.txt` sheet is `0,0,640,480`, so the level's instance would be centred in a
+    /// 640×480 box. This port has no fixed interface resolution at all: `apply_anchors` and
+    /// `Hud::layout` stretch every in-game sheet to the LIVE window, and every in-game hit test is
+    /// in window pixels. Centring in the window is the consistent choice — the alternative would
+    /// put the dialog in the top-left quadrant of a 1280×720 window.
+    ///
+    /// Cheap enough to call every frame: it is a compare and, at most, one shift per rectangle.
+    pub fn layout(&mut self, width: i32, height: i32) {
+        let offset = ((width - self.sheet.0) / 2, (height - self.sheet.1) / 2);
+        if offset == self.offset {
+            return;
+        }
+        let (dx, dy) = (offset.0 - self.offset.0, offset.1 - self.offset.1);
+        for button in &mut self.buttons {
+            button.hotspot.rect = Rect::new(
+                button.hotspot.rect.l + dx,
+                button.hotspot.rect.t + dy,
+                button.hotspot.rect.r + dx,
+                button.hotspot.rect.b + dy,
+            );
+        }
+        for control in &mut self.controls {
+            control.rect = Rect::new(
+                control.rect.l + dx,
+                control.rect.t + dy,
+                control.rect.r + dx,
+                control.rect.b + dy,
+            );
+        }
+        for panel in &mut self.panels {
+            panel.origin = (panel.origin.0 + dx, panel.origin.1 + dy);
+        }
+        self.offset = offset;
     }
 
     /// The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,
@@ -369,6 +444,121 @@ impl OptionsScreenView {
                 canvas.blit_alpha(image, button.hotspot.rect.l, button.hotspot.rect.t);
             }
         }
+    }
+
+    /// The SAME dialog, emitted as interface quads instead of raster blits — the path the level
+    /// draws through (`crate::level::ui::UiBuilder`), where every picture is addressed by its
+    /// logical path out of `UiResources` rather than decoded here.
+    ///
+    /// Two drawing paths exist because the two hosts are different machines: the menu is a CPU
+    /// [`Canvas`] scene and the level is a GPU quad pipeline. The GEOMETRY and the state are shared
+    /// — both read the same rectangles and the same [`Self::values`] — so only the emit differs.
+    ///
+    /// The slider fill is the one place the two are not literally the same call: here the bar is
+    /// clipped by shrinking the CLIP rectangle to `trunc(width * value)` columns, which is the
+    /// quad pipeline's own way of saying what [`blit_clipped`] says with a column loop.
+    pub fn render_ui(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        clip: crate::level::ui::Rect,
+    ) {
+        use crate::level::ui::intersect;
+        builder.picture(&self.frame_logical, self.offset.0, self.offset.1, clip);
+        match self.active.tab() {
+            Some(tab) => {
+                if let Some(panel) = self.panels.iter().find(|panel| panel.tab == tab) {
+                    builder.picture(
+                        &panel.background_logical,
+                        panel.origin.0,
+                        panel.origin.1,
+                        clip,
+                    );
+                }
+                for control in self.controls.iter().filter(|c| SETTINGS[c.rec].tab == tab) {
+                    let value = self.values[control.rec];
+                    let rect = control.rect;
+                    match &control.art {
+                        ControlArt::Check { .. } => {
+                            let state = usize::from(value != 0.0);
+                            if let Some(logical) = control.logicals.get(state) {
+                                builder.picture(logical, rect.l, rect.t, clip);
+                            }
+                        }
+                        ControlArt::Slider { .. } => {
+                            let filled = (rect.w() as f32 * value) as i32;
+                            if filled <= 0 {
+                                continue;
+                            }
+                            let fill_clip =
+                                intersect(clip, [rect.l, rect.t, rect.l + filled, rect.b + 1]);
+                            if let Some(logical) = control.logicals.first() {
+                                builder.picture(logical, rect.l, rect.t, fill_clip);
+                            }
+                        }
+                    }
+                }
+            }
+            // ⭐ Mode 1 starts here: the tip panel, one `text` widget laid out by the very
+            // machinery every other in-game screen's text goes through (`UiBuilder::screen_at` ->
+            // `styled_text` -> `layout_paragraph` -> `sub_4B9F50`).
+            None => {
+                if self.active == Panel::Tip {
+                    if let Some(tip) = &self.tip {
+                        builder.screen_at(tip, self.offset.0, self.offset.1, clip);
+                    }
+                }
+            }
+        }
+        for index in 0..self.buttons.len() {
+            let button = &self.buttons[index];
+            if !button_visible(self.mode, button.name) {
+                continue;
+            }
+            let slot = match self.draw_state(index) {
+                HotspotState::Normal => 0,
+                HotspotState::Hover | HotspotState::Disabled => 1,
+                HotspotState::Pressed => 2,
+            };
+            builder.picture(
+                &button.logicals[slot],
+                button.hotspot.rect.l,
+                button.hotspot.rect.t,
+                clip,
+            );
+        }
+    }
+
+    /// Every logical picture path this dialog can draw, plus every face its tip panel names — a
+    /// host that preloads its interface art (the level does) needs both before the first frame, or
+    /// `UiBuilder` records them as missing and draws nothing.
+    #[must_use]
+    pub fn assets(&self) -> crate::level::ui::ScreenAssets {
+        let mut assets = crate::level::ui::ScreenAssets::default();
+        let mut add = |logical: &str| {
+            if !logical.is_empty() {
+                assets.pictures.insert(logical.to_owned());
+            }
+        };
+        add(&self.frame_logical);
+        for panel in &self.panels {
+            add(&panel.background_logical);
+        }
+        for control in &self.controls {
+            for logical in &control.logicals {
+                add(logical);
+            }
+        }
+        for button in &self.buttons {
+            for logical in &button.logicals {
+                add(logical);
+            }
+        }
+        if let Some(tip) = &self.tip {
+            let more = crate::level::ui::screen_assets(tip);
+            assets.pictures.extend(more.pictures);
+            assets.fonts.extend(more.fonts);
+        }
+        assets
     }
 
     fn draw_control(&self, canvas: &mut Canvas, control: &ControlView) {
@@ -561,9 +751,13 @@ impl OptionsScreenView {
             }
             // `back` (+120) is `controller->slot1()` outright (§5.1) -- the dialog is done.
             "back" => OptionsOutcome::Close,
-            // `exit` (+116) needs a yes/no `QuestionBox` and then tears down the whole `GameScreen`
-            // (§5.2); `save`/`load` need the `SaveLoad` panel. None of the three exists in this
-            // port, and answering `Close` would silently turn them into `back`.
+            // `exit` (+116): ask `mm_exitfromgame` first (`sub_47A9C0`), and only a yes writes
+            // `OptionsScreen+160 = 1` and tears the level down (§5.2). The question is the HOST's
+            // to run -- it cannot block here.
+            "exit" => OptionsOutcome::ConfirmExit,
+            // `save`/`load` need the `SaveLoad` panel and save games, and this port has neither.
+            // They stay VISIBLE (mode 1 shows them, and hiding them would be a second divergence)
+            // and inert; answering `Close` would silently turn them into `back`.
             _ => OptionsOutcome::Idle,
         }
     }
@@ -642,6 +836,31 @@ fn blit_clipped(canvas: &mut Canvas, src: &Canvas, x: i32, y: i32, width: i32) {
             canvas.px[(ty as u32 * canvas.w + tx as u32) as usize] = blended;
         }
     }
+}
+
+/// ⚠️ **[ВЫВОД ПОРТА, не доказано]** WHICH of the 22 shipped hints the panel shows.
+///
+/// The selector is `OptionsScreen::TipOfTheDay` slot 17 (`sub_480E70`, 775 bytes), which recon
+/// never read — so "first? random? a counter in the registry?" is genuinely open
+/// (`crates/kdgame/src/logic/tips.rs`'s own module doc says the same). This port takes the FIRST
+/// tip, deterministically: a random one would make every screenshot and every test unrepeatable,
+/// and a counter would need a persistence slot the config has no key for.
+const TIP_INDEX: usize = 0;
+
+/// `Scripts/interface/TipOfTheDay.txt` with its single `tip` widget carrying the hint.
+///
+/// The sheet is `55,78,417,366` — the same box the four settings pages use — and its one widget is
+/// a `text` at `65,78,407,366`, face `mila_s`, colour `65280`, `hcenter|vcenter`. All of that is
+/// the DATA's; the only thing written here is the string, exactly as `sub_480E70` would.
+fn load_tip_panel(assets: &Assets) -> Option<crate::logic::interface::Screen> {
+    let bytes = std::fs::read(assets.screen_file("TipOfTheDay")).ok()?;
+    let mut screen = crate::logic::interface::Screen::parse("TipOfTheDay.txt", &bytes).ok()?;
+    let tips = crate::logic::tips::Tips::load(assets).ok()?;
+    // The authored `text_text` is the placeholder `tip of the day`; leaving it up would print
+    // English scaffolding at the player, so a table with no usable hint clears it instead.
+    let text = tips.get(TIP_INDEX).unwrap_or_default().to_owned();
+    crate::level::scene::set_widget_text(&mut screen, "tip", text);
+    Some(screen)
 }
 
 /// The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying Cyrillic.
@@ -808,6 +1027,90 @@ mod tests {
         assert!(!button_visible(OptionsMode::LoadOnly, "video"));
         assert!(button_visible(OptionsMode::LoadOnly, "ok"));
         assert!(button_visible(OptionsMode::Options, "video"));
+    }
+
+    /// Mode 1's own button set, by CLICKING rather than by asking [`button_visible`]: `back` and
+    /// `exit` answer, `save`/`load` are visible-but-inert, and the `ok`/`cancel` pair that shares
+    /// their rectangles cannot be reached at all.
+    #[test]
+    fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::InGame, &config) else {
+            return;
+        };
+        // `back` -- the dialog is finished, and nothing was applied.
+        let (x, y) = centre(button(&view, "back"));
+        assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
+
+        // `exit` -- the host is asked to put the question up. NOT `Close`: answering `Close` here
+        // would silently turn "leave the game" into "go back to the level".
+        let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
+        let (x, y) = centre(button(&view, "exit"));
+        assert_eq!(
+            click(&mut view, x, y, &mut config),
+            OptionsOutcome::ConfirmExit
+        );
+        assert_ne!(
+            click(&mut view, x, y, &mut config),
+            OptionsOutcome::Close,
+            "`exit` must never close the dialog on its own"
+        );
+
+        // `save` and `load` are on screen (mode 1 shows them) and do nothing.
+        for name in ["save", "load"] {
+            assert!(button_visible(OptionsMode::InGame, name));
+            let (x, y) = centre(button(&view, name));
+            assert_eq!(
+                click(&mut view, x, y, &mut config),
+                OptionsOutcome::Idle,
+                "{name}"
+            );
+        }
+
+        // The other side: `ok` and `cancel` share their rectangles with `back`/`exit` and are not
+        // reachable in this mode -- clicking `cancel`'s rectangle hit `exit` above, and staging a
+        // record then clicking it applies NOTHING.
+        view.set_value(0, 0.0, &config);
+        let mut config = SystemConfig::default();
+        let (x, y) = centre(button(&view, "ok"));
+        assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
+        assert_eq!(
+            config.get_str("game.marks_on_walls"),
+            None,
+            "that rectangle is `back` in mode 1, and `back` never runs Apply"
+        );
+        assert!(!button_visible(OptionsMode::InGame, "ok"));
+        assert!(!button_visible(OptionsMode::InGame, "cancel"));
+    }
+
+    /// Mode 1 opens on `TipOfTheDay`, and that panel is a real sheet carrying a real shipped hint —
+    /// the DRAWING of it is `crate::level::scene`'s, but the content is decided here.
+    #[test]
+    fn the_ingame_mode_opens_on_a_tip_panel_carrying_the_first_shipped_hint() {
+        let config = SystemConfig::default();
+        let Some(view) = open_mode(OptionsMode::InGame, &config) else {
+            return;
+        };
+        assert_eq!(view.active, Panel::Tip);
+        let tip = view.tip.as_ref().expect("TipOfTheDay.txt must load");
+        let crate::logic::interface::Body::Text(style) =
+            &tip.widget("tip").expect("the `tip` widget").body
+        else {
+            panic!("`tip` must be a text widget");
+        };
+        assert_eq!(style.font, "mila_s");
+        assert_eq!(style.color, 65280);
+        // ⚠️ [ВЫВОД ПОРТА] the FIRST tip -- see `TIP_INDEX`.
+        assert_eq!(TIP_INDEX, 0);
+        assert!(style.text.starts_with("Если ваш персонаж"));
+        assert_ne!(
+            style.text, "tip of the day",
+            "the authored placeholder must have been overwritten"
+        );
+        // The tip box is `65,78,407,366`, which is NOT the page sheet `55,78,417,366`.
+        assert_eq!(tip.sheet.bounds(), (55, 78, 417, 366));
+        // ...and every face the panel names is offered to a host that preloads.
+        assert!(view.assets().fonts.contains("mila_s"));
     }
 
     /// A click on `save`'s rectangle in mode 0 must reach nothing at all — it is hidden.

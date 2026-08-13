@@ -738,6 +738,24 @@ pub struct GameScene {
     /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
     /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
     screen_page: usize,
+    /// ⭐ B3 ≙ `GameScreen`'s OWN `OptionsScreen` child, the one `sub_465160` news with
+    /// `operator new(0xA8)` -> `sub_47CCC0` and immediately puts into **mode 1** (`0x4651E6
+    /// push 1; call 0x4807E0`). `M` (DIK `0x32`) and HUD button 8 both open it (`sub_56B350`), and
+    /// while it is up `FormMgr::pump` (`sub_54F6E0`) does not tick the game form at all --
+    /// [`Self::tick`]'s own pause.
+    ///
+    /// ⚠️ **Structural divergence, deliberate.** In the original this is a CHILD SCREEN of
+    /// `GameScreen` (`Screens::show(7)` makes it the active child, exactly like `InventoryScreen`),
+    /// so it would belong in [`IN_GAME_SCREENS`]. This port models it as a separate OVERLAY
+    /// instead, because [`crate::shell::options_screen::OptionsScreenView`] is a widget with its
+    /// own state (25 staged values, a live `OptionsWrapper`, a drag) rather than a sheet the table
+    /// renderer can draw -- and putting `Options` in [`IN_GAME_SCREENS`] would have the table
+    /// renderer paint an empty sheet straight over it.
+    options: Option<crate::shell::options_screen::OptionsScreenView>,
+    /// ⭐ B3: the `exit` button's confirmation (`sub_47A9C0` on `mm_exitfromgame`). Lives beside
+    /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
+    /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
+    question: Option<crate::shell::question_box::QuestionBox>,
     /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
     /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
     /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
@@ -2875,6 +2893,10 @@ impl GameScene {
             ui_resources,
             screens: crate::logic::screens::Screens::new(),
             forms,
+            // B3: nothing is open at level entry -- `sub_465160` builds the child lazily, on the
+            // first `M`.
+            options: None,
+            question: None,
             in_game_screens,
             screen_page: 0,
             inventory_slot_table: None,
@@ -4863,9 +4885,22 @@ impl GameScene {
         // HUD was pictures only -- every button on its authored state 0, every number blank.
         let state = self.hud_state();
         self.load_hud_icons(&state);
+        let menu_open = self.options.is_some();
+        // ⭐ B3: the overlay dialogs are centred in the window, the same way `Hud::layout` places
+        // the HUD's own panels -- see [`Self::layout_overlays`].
+        if let Some(view) = self.options.as_mut() {
+            view.layout(width_px, height_px);
+        }
+        if let Some(question) = self.question.as_mut() {
+            question.layout(width_px, height_px);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
+            // ≙ `sub_466610(gameScreen, 8, 1)`. Re-asserted AFTER `sync` because `sub_56BEC0`'s
+            // own deselect path drives toggle 8 down every frame nobody is selected, and it would
+            // otherwise put the light out under the open menu.
+            hud.set_toggle(crate::level::hud::MENU_BUTTON, menu_open);
         }
         // ⭐ Блок G: оба ряда иконок -- врагов и взламываемой техники. Считаются ЗДЕСЬ, после
         // `hud.layout`/`hud.sync`, потому что раскладка обоих менеджеров упирается в стопку
@@ -5049,6 +5084,16 @@ impl GameScene {
                 // (`sub_47AB80` живёт в `MenuMgr`).
                 draw_icons(&mut builder, &icons, clip);
             }
+        }
+        // ⭐ B3: the in-game menu on top of the HUD and of any open screen -- it is the PENDING
+        // form, drawn over whatever the game form left on the frame, and the world keeps showing
+        // around its 471×420 frame (`OptionsScreen` overrides no render slot, unlike
+        // `HiddenMovementScreen`, which clears to black). Its confirmation goes above it again.
+        if let Some(options) = self.options.as_ref() {
+            options.render_ui(&mut builder, clip);
+        }
+        if let Some(question) = self.question.as_ref() {
+            question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
         // а `MenuMgr::ic_MouseCursor` поверх всего уже нарисованного (`sub_47AB80`).
@@ -5442,6 +5487,256 @@ impl GameScene {
         }
     }
 
+    /// Догрузить одну ГАРНИТУРУ в [`Self::ui_resources`], если её там ещё нет.
+    ///
+    /// The sibling of [`Self::ensure_picture`], and needed for the same reason: the load-time census
+    /// (`ui::screen_assets`) walks only the sheets `load_interface` knows about, and the in-game
+    /// menu's own sheets (`OptionsScreen`, its four pages, `TipOfTheDay`, `QuestionBox`) are built
+    /// on demand. Both caches are filled, exactly as `load_interface`'s own `load_face` does:
+    /// [`Self::fonts`] is `FontMgr` (the original's `sub_4B9130` memo, including its NEGATIVE
+    /// entries) and [`Self::ui_resources`] is the atlas the quad builder samples.
+    fn ensure_font(&mut self, name: &str) {
+        if name.is_empty() || self.fonts.is_resolved(name) {
+            return;
+        }
+        let path = self
+            .assets
+            .asset(&crate::model::font_mgr::FontMgr::path(name));
+        let font = match std::fs::read(&path) {
+            Ok(bytes) => match crate::model::font::Font::parse(name, &bytes) {
+                Ok(font) => Some(font),
+                Err(error) => {
+                    eprintln!("kdr: interface font unreadable: {error}");
+                    None
+                }
+            },
+            Err(error) => {
+                eprintln!("kdr: no interface font ({}): {error}", path.display());
+                None
+            }
+        };
+        if let Some(font) = font.clone() {
+            self.ui_resources.insert_font(name, font);
+        }
+        self.fonts.insert(name, font);
+    }
+
+    /// ⭐ B3 ≙ `sub_56B350`, the whole of what `M` and HUD button 8 do.
+    ///
+    /// The original: `MenuMgr::ic_State::set(0, …)` clears the four tip lines, `FormMgr::enter_options`
+    /// parks `OptionsDlg` as the PENDING form (which is what pauses the level), and
+    /// `sub_466610(gs, 8, 1)` lights the HUD's own menu button. This port has no `FormMgr`, so the
+    /// pause is [`Self::tick`]'s own check on this field.
+    ///
+    /// Mode **1** is `0x4651E6`'s literal `push 1`, read in the disassembler — Hex-Rays prints
+    /// `sub_4807E0(5)` there because it glued the `push 1` to the previous call
+    /// (`docs/audit/recon-ingame-menu.md` §2).
+    ///
+    /// Idempotent: a second `M` while the menu is up must not rebuild it. In the original that
+    /// cannot happen at all (the level's input manager is not ticked), and
+    /// [`Self::pump_ingame_menu`] reproduces that by swallowing the key — this guard is the belt to
+    /// that braces.
+    fn open_ingame_menu(&mut self) {
+        use crate::shell::options_screen::{OptionsMode, OptionsScreenView};
+        if self.options.is_some() {
+            return;
+        }
+        // M8 block 9: not over the hidden-movement curtain. `HMForm` is the current form there, so
+        // the game form's input manager is not running and `sub_56B350` cannot be reached at all --
+        // and `interface_overlay` gives the curtain the whole frame, so a menu opened here would be
+        // an invisible modal.
+        if self.forms.curtain_up(self.screens) {
+            return;
+        }
+        let config = crate::core::config::registry_snapshot();
+        let Some(view) = OptionsScreenView::open(&self.assets, OptionsMode::InGame, &config) else {
+            self.post_message("экран настроек не загружен".to_owned());
+            return;
+        };
+        // The dialog's art is named by NO sheet `load_interface` censused, so it has to be pulled
+        // in here or the quad builder would silently draw nothing at all.
+        let assets = view.assets();
+        for picture in &assets.pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &assets.fonts {
+            self.ensure_font(face);
+        }
+        self.options = Some(view);
+        // ≙ `sub_466610(gameScreen, 8, 1)`: the HUD's `menu` pair lights while the menu is up.
+        if let Some(hud) = self.hud.as_mut() {
+            hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
+        }
+        eprintln!("kdr level {}: in-game menu opened", self.level_name);
+    }
+
+    /// ≙ the tail of `FormMgr::pump` that drops the overlay plus `GameForm::on_enter`
+    /// (`sub_56F9F0`), whose own first act is `sub_466610(gs, 8, 0)`.
+    fn close_ingame_menu(&mut self) {
+        self.options = None;
+        self.question = None;
+        if let Some(hud) = self.hud.as_mut() {
+            hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
+        }
+    }
+
+    /// ⭐ B3: one input event, while the in-game menu is up.
+    ///
+    /// `Some(cmd)` means the event was CONSUMED. Everything is, except the events the window
+    /// itself owns (resize, focus, close) — in the original the level's input manager is not ticked
+    /// at all while `OptionsDlg` is the pending form (`sub_54F6E0`), so no gameplay key and no
+    /// tactical click can reach the world. `Esc` is the one key the overlay's own tick reads
+    /// (`sub_54F770`: `byte_70DB89` -> `controller->slot1()`), and it closes the menu.
+    fn pump_ingame_menu(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
+        use crate::shell::question_box::{Answer, QuestionBox};
+
+        // ⭐ Window pixels, exactly like `Self::screen_click` and `Hud::hit_test`: this port has no
+        // fixed interface resolution (`crate::logic::interface::Screen::sheet`'s own doc), every
+        // in-game sheet is laid out at the LIVE size, and the overlay is centred in it -- so the
+        // dialog has to be re-centred before it is asked about a point.
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        self.layout_overlays();
+        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+
+        // The confirmation is modal OVER the settings dialog: while it is up nothing else sees the
+        // mouse (`sub_47A9C0` runs its own `ModalLoop`).
+        if self.question.is_some() {
+            match event {
+                UiEvent::MouseButton {
+                    button: UiMouseButton::Left,
+                    state,
+                } => {
+                    let (x, y) = point?;
+                    let question = self.question.as_mut()?;
+                    if *state == UiElementState::Pressed {
+                        question.on_mouse_down(x, y);
+                        return Some(SceneCmd::Redraw);
+                    }
+                    return Some(match question.on_mouse_up(x, y) {
+                        // «да» ≙ `OptionsScreen+160 := 1` -> `GameScreen` slot 12 (`sub_4654D0`)
+                        // asking ITS parent to tear the whole `GameScreen` down.
+                        Answer::Yes => {
+                            self.close_ingame_menu();
+                            self.captured = false;
+                            self.pressed.clear();
+                            SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
+                                self.assets.clone(),
+                                "MainMenu",
+                                crate::core::config::registry_snapshot(),
+                            ))))
+                        }
+                        // «нет» -- back to the menu, level untouched.
+                        Answer::No => {
+                            self.question = None;
+                            SceneCmd::Redraw
+                        }
+                        Answer::Pending => SceneCmd::Redraw,
+                    });
+                }
+                // Every other event is swallowed, `Esc` included: the question has to be answered.
+                UiEvent::Resized { .. } | UiEvent::ScaleFactorChanged { .. } | UiEvent::Close => {
+                    return None
+                }
+                UiEvent::CursorPosition { .. } => return None,
+                _ => return Some(SceneCmd::Continue),
+            }
+        }
+
+        if let UiEvent::CursorPosition { physical } = event {
+            // Not consumed: `Self::on_event`'s own arm still has to record the position and dirty
+            // the pick. The dialog is shown it first so a slider drag tracks the pointer.
+            let (x, y) = (physical.0 as i32, physical.1 as i32);
+            if let Some(view) = self.options.as_mut() {
+                view.on_mouse_move(x, y);
+            }
+            return None;
+        }
+
+        match event {
+            UiEvent::Key {
+                code: KeyCode::Escape,
+                state: UiElementState::Pressed,
+                ..
+            } => {
+                self.close_ingame_menu();
+                Some(SceneCmd::Redraw)
+            }
+            // ⛔ Every other key, `M` included. In the original `M` cannot reopen the menu because
+            // `sub_56A420` is not running at all while the overlay is up.
+            UiEvent::Key { .. } => Some(SceneCmd::Continue),
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (x, y) = point?;
+                let mut config = crate::core::config::registry()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let view = self.options.as_mut()?;
+                let outcome = if *state == UiElementState::Pressed {
+                    view.on_mouse_down(x, y, &mut config)
+                } else {
+                    view.on_mouse_up(x, y, &mut config)
+                };
+                drop(config);
+                Some(match outcome {
+                    // ≙ `back` -> `controller->slot1()` -> `OptionsDlg::onDone` (`sub_5500F0`):
+                    // the overlay goes away and the level resumes.
+                    OptionsOutcome::Close => {
+                        self.close_ingame_menu();
+                        SceneCmd::Redraw
+                    }
+                    OptionsOutcome::ConfirmExit => {
+                        self.question = QuestionBox::open(
+                            &self.assets,
+                            &self.strings,
+                            EXIT_QUESTION_KEY,
+                            (width, height),
+                        );
+                        if let Some(question) = self.question.as_ref() {
+                            let assets = question.assets();
+                            let (pictures, fonts) = (assets.pictures, assets.fonts);
+                            for picture in &pictures {
+                                self.ensure_picture(picture);
+                            }
+                            for face in &fonts {
+                                self.ensure_font(face);
+                            }
+                        }
+                        SceneCmd::Redraw
+                    }
+                    OptionsOutcome::Redraw => SceneCmd::Redraw,
+                    OptionsOutcome::Idle => SceneCmd::Continue,
+                })
+            }
+            UiEvent::MouseButton { .. }
+            | UiEvent::Wheel(_)
+            | UiEvent::RelativeMouseMotion { .. } => Some(SceneCmd::Continue),
+            // Window-level events belong to the window, not to the dialog.
+            _ => None,
+        }
+    }
+
+    /// Re-centre both overlay dialogs on the CURRENT frame size.
+    ///
+    /// The counterpart of `Hud::layout` and [`crate::logic::screens::apply_anchors`]: this port
+    /// lays every in-game sheet out at the live window size and hit-tests in window pixels, so a
+    /// centred dialog has to be re-centred whenever that size changes — and before any hit test,
+    /// because an event can arrive before the first `render` of a new size.
+    fn layout_overlays(&mut self) {
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        if let Some(view) = self.options.as_mut() {
+            view.layout(width, height);
+        }
+        if let Some(question) = self.question.as_mut() {
+            question.layout(width, height);
+        }
+    }
+
     /// ⭐ Блок F: догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета.
     ///
     /// Порядок — оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет —
@@ -5798,7 +6093,10 @@ impl GameScene {
                 // `sub_56E1A0` -- the description of the item in hand.
                 self.open_screen(GameScreenState::Description);
             }
-            HudAction::OpenMenu => self.open_screen(GameScreenState::Options),
+            // ⭐ B3 ≙ `sub_56DEE0` case 8 -> `sub_56B350`. NOT `open_screen`: the in-game menu is
+            // an overlay of this port's own (see [`Self::options`]'s field doc), and
+            // `GameScreenState::Options` has no sheet in [`IN_GAME_SCREENS`] to open.
+            HudAction::OpenMenu => self.open_ingame_menu(),
             // ⭐ F5 ≙ `sub_56EFF0(hero, 1)` / `sub_56EFF0(hero, 0)`, both refused by `sub_56DE20`
             // unless the quick-access flag is up -- [`Self::cycle_fast_access`] carries the gate.
             HudAction::PreviousItem => {
@@ -16274,6 +16572,25 @@ impl GpuScene for GameScene {
         // own per-frame `dword_70D960 += elapsed seconds` accumulator (recon
         // `ANIMATION-AND-COLOR.md`'s Q1). `set_clock_seconds` overrides this for deterministic
         // tests/captures.
+        // ⭐ B3 ≙ `FormMgr::pump` (`sub_54F6E0`): while a form is PENDING -- and the in-game menu
+        // is one -- the branch that ticks the game form (`cur->vt[2](out)`, `sub_569F30` for
+        // `GameFormImp`) is not taken at all, and `0` goes back up as "the turn is not finished".
+        // Everything below this point is that call's work: the clock, the effects, the three
+        // activities, the camera take and the turn ring. **That is the pause.**
+        //
+        // ⚠️ Two deliberate departures, both stated rather than hidden:
+        // * the camera keeps running (it is driven ABOVE this point). In the original the camera
+        //   is driven from inside `sub_569F30` too, so it freezes with everything else; here the
+        //   world under the 471×420 frame stays live, which recon confirms is what the player sees
+        //   anyway (`OptionsScreen` has no render slot of its own and never clears the frame).
+        // * `update_listener`/`sound.reap` also keep running, for the same reason the recon gives
+        //   for sound not being muted on this path at all: none of `sub_522510`/`sub_522520`/
+        //   `sub_522560` is called when the menu opens, unlike the hidden-movement curtain.
+        if self.options.is_some() {
+            self.update_listener();
+            self.sound.reap();
+            return SceneCmd::Redraw;
+        }
         self.clock_seconds += dt.as_secs_f32();
         // ⭐ Блок D ≙ `EffectManager::tick` (`0x4A2490`), которого зовёт кадровый апдейт
         // `sub_403810` — соседняя строка там `sub_4A8440("level.tick")`. Два прохода: слот 1
@@ -16365,6 +16682,14 @@ impl GpuScene for GameScene {
                 _ => {}
             }
         }
+        // ⭐ B3: the in-game menu is a PENDING form (`sub_54F6E0`), so while it is up the level's
+        // own input manager is not ticked -- every event goes to the overlay first, and only the
+        // window-level ones (resize, focus, close) fall through to the level at all.
+        if self.options.is_some() {
+            if let Some(command) = self.pump_ingame_menu(&event) {
+                return command;
+            }
+        }
         match event {
             UiEvent::Key {
                 code,
@@ -16444,11 +16769,15 @@ impl GpuScene for GameScene {
                     if was_captured {
                         return SceneCmd::Redraw;
                     }
-                    return SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
-                        self.assets.clone(),
-                        "MainMenu",
-                        self.system_config.clone(),
-                    ))));
+                    // ⭐ B3: the last rung is the ORIGINAL's own -- `Esc` with nothing left to
+                    // cancel runs `sub_56B350`, the same code `M` and HUD button 8 run
+                    // (`docs/audit/recon-ingame-menu.md`'s keyboard table: «`0x01` `Esc` -- a
+                    // cascade of cancels, ending in that same menu»). Leaving the level is `exit`
+                    // plus its confirmation, and nothing else; the unconditional
+                    // `Switch(MenuScene)` that used to sit here was an invention of this port and
+                    // dropped the player out of a game with no warning.
+                    self.open_ingame_menu();
+                    return SceneCmd::Redraw;
                 }
 
                 if !pressed {
@@ -18316,8 +18645,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// clear) opens the menu -- the task brief's own "sticky modes first, selection second" order,
     /// which this port's own lack of any other sticky mode collapses into "selection first"
     /// (`Self::deselect`'s own doc).
+    ///
+    /// ⭐ B3 rewrote the last rung. It used to switch the scene to `MainMenu` outright, which is
+    /// this port's own invention: the original's `Esc` cascade ENDS in `sub_56B350`, the in-game
+    /// menu, and leaving the level is `exit` plus its yes/no question. So the second `Escape` now
+    /// opens the menu and stays on the level, and a THIRD closes it again.
     #[test]
-    fn escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level() {
+    fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -18347,12 +18681,299 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.level_name, "h_house",
             "the first Escape must not have left the level"
         );
+        assert!(
+            scene.options.is_none(),
+            "the first Escape must NOT have opened the menu -- the selection came first"
+        );
 
         let second = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert!(
-            matches!(second, SceneCmd::Switch(SceneNode::Canvas(_))),
-            "with nothing left to clear, a second Escape must open the menu"
+            matches!(second, SceneCmd::Redraw),
+            "with nothing left to clear, a second Escape opens the menu -- it does not leave"
         );
+        assert!(!matches!(second, SceneCmd::Switch(_)));
+        assert!(scene.options.is_some(), "the second Escape opens the menu");
+        assert_eq!(scene.level_name, "h_house");
+
+        // ...and the third closes it again (`sub_54F770`: the overlay's whole per-frame tick is
+        // "is Esc down -> controller->slot1()").
+        let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(matches!(third, SceneCmd::Redraw));
+        assert!(scene.options.is_none());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ B3 -- the in-game menu (`M` / HUD button 8 / the tail of the `Esc` cascade).
+    // -----------------------------------------------------------------------------------------
+
+    fn mouse_event(pressed: bool) -> UiEvent {
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: if pressed {
+                UiElementState::Pressed
+            } else {
+                UiElementState::Released
+            },
+        }
+    }
+
+    /// A whole click at a point of the 800×600 logical interface canvas. Pins the frame size so
+    /// [`GameScene::interface_point`]'s physical→logical conversion is the identity.
+    fn click_interface(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) -> SceneCmd {
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((x as f32, y as f32));
+        scene.on_event(mouse_event(true), ctx);
+        scene.on_event(mouse_event(false), ctx)
+    }
+
+    /// The screen rectangles of the mode-1 buttons, straight out of `OptionsScreen.txt` plus the
+    /// dialog's own `((800-471)/2, (600-420)/2) = (164, 90)` offset. Written out rather than asked
+    /// of the dialog, so a change to either the table or the centring shows up here as a failure
+    /// instead of being followed silently.
+    const BACK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
+    const EXIT_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
+    /// `QuestionBox.txt`: sheet `0,0,313,127` centred at `(243, 236)`, `yes` `40,99,95,123`,
+    /// `no` `150,99,205,123`.
+    const YES_BUTTON: (i32, i32) = (243 + 67, 236 + 111);
+    const NO_BUTTON: (i32, i32) = (243 + 177, 236 + 111);
+
+    /// `M` (DIK `0x32`) opens the menu, and a second `M` while it is up does nothing at all —
+    /// in the original because `sub_56A420` is not being ticked, here because the overlay swallows
+    /// every key but `Esc`.
+    #[test]
+    fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        assert!(scene.options.is_none());
+        let opened = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+        assert!(matches!(opened, SceneCmd::Redraw));
+        assert!(scene.options.is_some(), "`M` opens the in-game menu");
+        // ⛔ NOT an in-game screen: `Options` is not in `IN_GAME_SCREENS`, and the table renderer
+        // must not be asked to draw a sheet over this port's own overlay.
+        assert_eq!(scene.screens.current_name(), None);
+
+        // A second `M` is swallowed by the overlay: `SceneCmd::Continue`, and the menu is the same
+        // object (its staged values survive).
+        let again = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+        assert!(
+            matches!(again, SceneCmd::Continue),
+            "the level's input manager is not running while the overlay is up"
+        );
+        assert!(scene.options.is_some());
+
+        // ...and so is a gameplay key that would otherwise do something loud.
+        let roofs_before = scene.floor_visibility;
+        let home = scene.on_event(key_event(KeyCode::Home, true), &mut ctx);
+        assert!(matches!(home, SceneCmd::Continue));
+        assert_eq!(
+            scene.floor_visibility, roofs_before,
+            "`Home` must not toggle the roofs while the menu is up"
+        );
+    }
+
+    /// ⭐ **The pause**, measured on two independent counters and on both sides.
+    ///
+    /// * [`GameScene::clock_seconds`] ≙ `dword_70D960`, the accumulator every animation, effect and
+    ///   halo samples;
+    /// * [`GameScene::turn_counter`], bumped once per `TurnEvent::Started`, i.e. once per turn the
+    ///   ring hands on. With `autoturn` the player's turn is returned every frame, so a running
+    ///   level cycles turns as fast as it ticks — and a paused one cannot cycle at all. That is
+    ///   literally what `FormMgr::pump` reports upward as `*out = 0`, «ход не завершён».
+    #[test]
+    fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.set_clock_seconds(0.0);
+        // ⚠️ Opened BEFORE `autoturn` is switched on, on purpose: `autoturn` hands the player's turn
+        // straight to a computer side, and a computer turn raises the hidden-movement curtain --
+        // over which `open_ingame_menu` deliberately refuses to open at all.
+        scene.open_ingame_menu();
+        assert!(scene.options.is_some());
+        scene.autoturn = true;
+        let frozen_turns = scene.turn_counter;
+
+        // Paused: neither counter moves, however many frames go by -- and the scene still asks to
+        // be drawn, because the world around the 471×420 frame keeps rendering.
+        for _ in 0..4 {
+            assert!(matches!(
+                scene.tick(Duration::from_millis(250), &mut ctx),
+                SceneCmd::Redraw
+            ));
+        }
+        assert_eq!(scene.clock_seconds, 0.0);
+        assert_ne!(scene.clock_seconds, 1.0, "four 250 ms frames went nowhere");
+        assert_eq!(scene.turn_counter, frozen_turns);
+
+        // ...and closing it starts both again, from exactly where they stopped.
+        scene.close_ingame_menu();
+        assert!(matches!(
+            scene.tick(Duration::from_millis(250), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(scene.clock_seconds, 0.25);
+        assert!(
+            scene.turn_counter > frozen_turns,
+            "a running level with `autoturn` hands the turn on every frame"
+        );
+    }
+
+    /// `back` (`+120`) is `controller->slot1()` and nothing else: the level comes back, unchanged.
+    #[test]
+    fn the_back_button_closes_the_menu_and_returns_to_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+        assert!(scene.options.is_some());
+
+        let command = click_interface(&mut scene, &mut ctx, BACK_BUTTON.0, BACK_BUTTON.1);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(scene.options.is_none(), "`back` closes the menu");
+        assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    }
+
+    /// `exit` (`+116`) asks first. Three separate checks: the question appears, `no` puts the
+    /// player back in the menu with the level intact, `yes` leaves.
+    #[test]
+    fn the_exit_button_asks_before_it_leaves_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+
+        // 1. `exit` raises the question and leaves everything else where it was.
+        let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
+        assert!(scene.options.is_some(), "the menu is still underneath");
+        assert_eq!(scene.level_name, "h_house");
+
+        // 2. `no` dismisses the question and hands the mouse back to the menu.
+        let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.question.is_none(), "`no` dismisses the question");
+        assert!(scene.options.is_some(), "...and leaves the menu open");
+        assert_eq!(scene.level_name, "h_house", "the level was not left");
+
+        // 3. `yes` is the only thing in the whole level that leaves it.
+        click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+        assert!(scene.question.is_some());
+        let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
+            "`yes` ≙ OptionsScreen+160 := 1 -> GameScreen slot 12 -> tear the level down"
+        );
+        assert!(scene.options.is_none());
+        assert!(scene.question.is_none());
+    }
+
+    /// ≙ `sub_466610(gameScreen, 8, 1)` on open and `(…, 8, 0)` on close. Index 8 is
+    /// [`crate::level::hud::MENU_BUTTON`], and [`crate::level::hud::BUTTONS`]`[8]` really is the
+    /// `menu`/`menu_hot` pair.
+    #[test]
+    fn the_huds_menu_button_lights_while_the_menu_is_open() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(
+            crate::level::hud::BUTTONS[crate::level::hud::MENU_BUTTON].0,
+            "menu"
+        );
+        let lit = |scene: &GameScene| {
+            scene
+                .hud
+                .as_ref()
+                .expect("h_house loads a HUD")
+                .toggle(crate::level::hud::MENU_BUTTON)
+        };
+        assert_eq!(lit(&scene), 0);
+
+        scene.open_ingame_menu();
+        assert_eq!(lit(&scene), 1, "the menu button lights on open");
+        // ...and survives a whole frame of `Hud::sync`, whose deselect path drives toggle 8 down.
+        let _ = scene.interface_overlay(800, 600);
+        assert_eq!(lit(&scene), 1, "`sync` must not put the light out");
+
+        scene.close_ingame_menu();
+        assert_eq!(lit(&scene), 0, "and goes out on close");
+        let _ = scene.interface_overlay(800, 600);
+        assert_eq!(lit(&scene), 0);
+    }
+
+    /// ⭐ The `TipOfTheDay` panel: mode 1 opens on it, its text comes from the shipped `Tips.txt`,
+    /// and it really reaches the frame as glyph quads inside its own region.
+    #[test]
+    fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.open_ingame_menu();
+        let frame = scene.interface_overlay(800, 600);
+
+        // `TipOfTheDay.txt`'s `tip` widget is `65,78,407,366`; plus the dialog's `(164, 90)` that
+        // is `229,168 .. 571,456`.
+        let region = [229, 168, 571, 456];
+        let glyphs: Vec<&crate::level::ui::UiQuad> = frame
+            .quads
+            .iter()
+            .filter(|quad| quad.blend == crate::level::ui::UiBlend::Glyph)
+            .filter(|quad| {
+                quad.dst[0] >= region[0]
+                    && quad.dst[1] >= region[1]
+                    && quad.dst[2] <= region[2]
+                    && quad.dst[3] <= region[3]
+            })
+            .collect();
+        assert!(
+            glyphs.len() > 100,
+            "the first shipped tip is 219 characters -- got {} glyph quads in the tip box",
+            glyphs.len()
+        );
+        // ⛔ The count above is also what proves `mila_s` was loaded at all: a face `UiResources`
+        // does not have makes `UiBuilder::styled_text` record it in `missing` and emit NOTHING, so
+        // an unloaded font shows up here as zero glyphs rather than as wrong-looking text.
+        // Green, `65280` -> `(0, 1, 0)`.
+        assert_eq!(glyphs[0].color, [0.0, 1.0, 0.0, 1.0]);
+        // ...and the text really is the shipped file's first record, not a placeholder.
+        let tips = crate::logic::tips::Tips::load(&scene.assets).expect("Tips.txt");
+        assert_eq!(tips.len(), 22);
+        assert!(tips
+            .get(0)
+            .expect("22 tips")
+            .starts_with("Если ваш персонаж"));
+        assert_ne!(tips.get(0), Some("tip of the day"));
+
+        // The other side: with the menu closed nothing of the dialog is on the frame at all.
+        scene.close_ingame_menu();
+        let bare = scene.interface_overlay(800, 600);
+        let in_box = bare
+            .quads
+            .iter()
+            .filter(|quad| quad.blend == crate::level::ui::UiBlend::Glyph)
+            .filter(|quad| {
+                quad.dst[0] >= region[0]
+                    && quad.dst[1] >= region[1]
+                    && quad.dst[2] <= region[2]
+                    && quad.dst[3] <= region[3]
+            })
+            .count();
+        assert_eq!(in_box, 0, "nothing of the dialog survives closing it");
     }
 
     // -----------------------------------------------------------------------------------------

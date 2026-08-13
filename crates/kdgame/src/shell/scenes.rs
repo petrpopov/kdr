@@ -277,7 +277,10 @@ impl MenuScene {
         Some(match outcome {
             OptionsOutcome::Close => self.act(MenuAction::Back),
             OptionsOutcome::Redraw => SceneCmd::Redraw,
-            OptionsOutcome::Idle => SceneCmd::Continue,
+            // `exit` is a mode-1 button, and this dialog is built in mode 0 — `button_visible`
+            // keeps it out of the hit test, so this arm is unreachable from the menu. It is not a
+            // `todo!()`: the menu has no level to leave, so "do nothing" is the honest answer.
+            OptionsOutcome::Idle | OptionsOutcome::ConfirmExit => SceneCmd::Continue,
         })
     }
 

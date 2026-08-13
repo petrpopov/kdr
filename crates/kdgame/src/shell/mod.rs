@@ -3,6 +3,7 @@ pub mod app;
 pub mod assets;
 pub mod instance;
 pub mod options_screen;
+pub mod question_box;
 pub mod scenes;
 
 pub use assets::Assets;
