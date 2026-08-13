@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 3695,
-  "distinct_addresses": 1650,
-  "distinct_symbols": 1308,
+  "entries": 3698,
+  "distinct_addresses": 1652,
+  "distinct_symbols": 1309,
   "wired_false": 92,
   "verified_gold": 210,
-  "verified_test": 1945,
+  "verified_test": 1948,
   "verified_none": 1540,
   "unwired_logic_modules": [
    "locale",
@@ -214,7 +214,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::GameScene::drive_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12252",
+   "at": "crates/kdgame/src/level/scene.rs:12259",
    "role": "⭐ M8 (camera block): one frame of `kdgame.exe:sub_402CF0`, the original's ENTIRE camera",
    "verified": "test",
    "wired": true,
@@ -225,7 +225,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -324,7 +324,7 @@
   {
    "rva_fn": "sub_403204",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -335,7 +335,7 @@
   {
    "rva_fn": "sub_40320E",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -346,7 +346,7 @@
   {
    "rva_fn": "sub_403218",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -368,7 +368,7 @@
   {
    "rva_fn": "sub_4032F5",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -379,7 +379,7 @@
   {
    "rva_fn": "sub_4034F0",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:542",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:588",
    "role": "The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.",
    "verified": "none",
    "wired": true,
@@ -1087,7 +1087,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::basis_bounds",
-   "at": "crates/kdgame/src/level/scene.rs:12588",
+   "at": "crates/kdgame/src/level/scene.rs:12595",
    "role": "The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.",
    "verified": "none",
    "wired": true,
@@ -1098,7 +1098,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::project_basis_geometry",
-   "at": "crates/kdgame/src/level/scene.rs:12511",
+   "at": "crates/kdgame/src/level/scene.rs:12518",
    "role": "Projects the level's `general/basis` geometry into renderer-neutral pieces, one per",
    "verified": "none",
    "wired": true,
@@ -1252,7 +1252,7 @@
   {
    "rva_fn": "sub_41E660",
    "ours": "level::scene::undrawn_effect_systems",
-   "at": "crates/kdgame/src/level/scene.rs:13183",
+   "at": "crates/kdgame/src/level/scene.rs:13190",
    "role": "The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.",
    "verified": "test",
    "wired": true,
@@ -2943,7 +2943,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:14636",
+   "at": "crates/kdgame/src/level/scene.rs:14643",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -3187,7 +3187,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:15163",
+   "at": "crates/kdgame/src/level/scene.rs:15170",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -3220,7 +3220,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:15163",
+   "at": "crates/kdgame/src/level/scene.rs:15170",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -3231,7 +3231,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:15172",
+   "at": "crates/kdgame/src/level/scene.rs:15179",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -3242,7 +3242,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:15080",
+   "at": "crates/kdgame/src/level/scene.rs:15087",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -3640,7 +3640,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:14860",
+   "at": "crates/kdgame/src/level/scene.rs:14867",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -4722,7 +4722,7 @@
   {
    "rva_fn": "sub_45CC10",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::layout",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:187",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:197",
    "role": "≙ `Dialog::ApplyAnchors` (slot 40, `sub_45CC10`) on this screen: `background` is",
    "verified": "test",
    "wired": true,
@@ -5911,7 +5911,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::scene::load_portraits",
-   "at": "crates/kdgame/src/level/scene.rs:12801",
+   "at": "crates/kdgame/src/level/scene.rs:12808",
    "role": "Portraits the person monitors will need on this level.",
    "verified": "none",
    "wired": true,
@@ -6033,7 +6033,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:122",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:132",
    "role": "≙ `HiddenMovementScreen` (vtable `0x687484`), as its constructor `sub_473E10` (`0x473E10`)",
    "verified": "test",
    "wired": true,
@@ -6044,7 +6044,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::new",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:147",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:157",
    "role": "≙ `HiddenMovementScreen::HiddenMovementScreen` (`sub_473E10`, `0x473E10`): assemble the",
    "verified": "gold",
    "wired": true,
@@ -6088,7 +6088,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "logic::hidden_movement_screen::FormMgr::draw",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:566",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:612",
    "role": "≙ slot 15 (`sub_474CC0`) once its `Clear` has been hoisted into the renderer.",
    "verified": "gold",
    "wired": true,
@@ -6099,7 +6099,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::draw",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:304",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:314",
    "role": "≙ slot 15 (`sub_474CC0`, `0x474CC0`) minus the `Clear`, which is a DEVICE call and belongs",
    "verified": "gold",
    "wired": true,
@@ -6110,7 +6110,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::new",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:147",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:157",
    "role": "≙ `HiddenMovementScreen::HiddenMovementScreen` (`sub_473E10`, `0x473E10`): assemble the",
    "verified": "gold",
    "wired": true,
@@ -6132,7 +6132,7 @@
   {
    "rva_fn": "sub_474D10",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::pick_backdrop",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:206",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:216",
    "role": "≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): choose a backdrop out of",
    "verified": "test",
    "wired": true,
@@ -6143,7 +6143,7 @@
   {
    "rva_fn": "sub_474D10",
    "ours": "logic::hidden_movement_screen::backdrop_index",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:95",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:105",
    "role": "≙ the index arithmetic inside `HiddenMovementScreen::pick_backdrop` (`sub_474D10`,",
    "verified": "gold",
    "wired": true,
@@ -6154,7 +6154,7 @@
   {
    "rva_fn": "sub_474D57",
    "ours": "logic::hidden_movement_screen::backdrop_index",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:95",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:105",
    "role": "≙ the index arithmetic inside `HiddenMovementScreen::pick_backdrop` (`sub_474D10`,",
    "verified": "gold",
    "wired": true,
@@ -6176,7 +6176,7 @@
   {
    "rva_fn": "sub_475000",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::set_progress",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:229",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:239",
    "role": "≙ `HiddenMovementScreen::set_progress` (`sub_475000`, `0x475000`): the bar is `f` of its",
    "verified": "gold",
    "wired": true,
@@ -6487,7 +6487,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_up",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:550",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:596",
    "role": "Is the curtain on the frame right now? Both halves of slot 15's own gate: the screens",
    "verified": "test",
    "wired": true,
@@ -6498,7 +6498,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -6597,7 +6597,7 @@
   {
    "rva_fn": "sub_482490",
    "ours": "logic::hidden_movement_screen::FormMgr",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:374",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:384",
    "role": "≙ `FormMgr` (ctor `sub_54F5D0`, singleton `dword_70FDE0`), narrowed to the two forms block 9",
    "verified": "test",
    "wired": true,
@@ -7532,7 +7532,7 @@
   {
    "rva_fn": "sub_48B4D0",
    "ours": "level::scene::load_interface",
-   "at": "crates/kdgame/src/level/scene.rs:12632",
+   "at": "crates/kdgame/src/level/scene.rs:12639",
    "role": "M8.4 ≙ `WidgetFactory::Load(\"GameScreen\")` (`sub_48B4D0`) plus the picture and font loads the",
    "verified": "none",
    "wired": true,
@@ -8479,7 +8479,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::scene::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene.rs:12126",
+   "at": "crates/kdgame/src/level/scene.rs:12129",
    "role": "⭐ Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera",
    "verified": "none",
    "wired": true,
@@ -9451,7 +9451,7 @@
   {
    "rva_fn": "sub_4B8410",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -9495,7 +9495,7 @@
   {
    "rva_fn": "sub_4B8460",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -9924,7 +9924,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::set_progress",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:229",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:239",
    "role": "≙ `HiddenMovementScreen::set_progress` (`sub_475000`, `0x475000`): the bar is `f` of its",
    "verified": "gold",
    "wired": true,
@@ -10034,7 +10034,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:122",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:132",
    "role": "≙ `HiddenMovementScreen` (vtable `0x687484`), as its constructor `sub_473E10` (`0x473E10`)",
    "verified": "test",
    "wired": true,
@@ -10078,7 +10078,7 @@
   {
    "rva_fn": "sub_4BB410",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::new",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:147",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:157",
    "role": "≙ `HiddenMovementScreen::HiddenMovementScreen` (`sub_473E10`, `0x473E10`): assemble the",
    "verified": "gold",
    "wired": true,
@@ -10100,7 +10100,7 @@
   {
    "rva_fn": "sub_4BB5B0",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::set_visible",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:237",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:247",
    "role": "≙ `Widget::SetVisible` slot 17 (`sub_4BB5B0`, `0x4BB5B0`) on the screen itself: the `+20`",
    "verified": "test",
    "wired": true,
@@ -10166,7 +10166,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::pick_backdrop",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:206",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:216",
    "role": "≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): choose a backdrop out of",
    "verified": "test",
    "wired": true,
@@ -10507,7 +10507,7 @@
   {
    "rva_fn": "sub_4C56C0",
    "ours": "level::scene::GameScene::settle_camera",
-   "at": "crates/kdgame/src/level/scene.rs:12331",
+   "at": "crates/kdgame/src/level/scene.rs:12338",
    "role": "⭐ M8 (camera block, A4/A5): one frame of the two things the original does to the camera after",
    "verified": "none",
    "wired": true,
@@ -10573,7 +10573,7 @@
   {
    "rva_fn": "sub_4C5C40",
    "ours": "level::scene::GameScene::settle_camera",
-   "at": "crates/kdgame/src/level/scene.rs:12331",
+   "at": "crates/kdgame/src/level/scene.rs:12338",
    "role": "⭐ M8 (camera block, A4/A5): one frame of the two things the original does to the camera after",
    "verified": "none",
    "wired": true,
@@ -11489,7 +11489,7 @@
   {
    "rva_fn": "sub_50B750",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::pick_backdrop",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:206",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:216",
    "role": "≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): choose a backdrop out of",
    "verified": "test",
    "wired": true,
@@ -12910,7 +12910,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:15433",
+   "at": "crates/kdgame/src/level/scene.rs:15440",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -13086,7 +13086,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:15465",
+   "at": "crates/kdgame/src/level/scene.rs:15472",
    "role": "`sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.",
    "verified": "test",
    "wired": true,
@@ -13097,7 +13097,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:15457",
+   "at": "crates/kdgame/src/level/scene.rs:15464",
    "role": "`sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.",
    "verified": "test",
    "wired": true,
@@ -13295,7 +13295,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15542",
+   "at": "crates/kdgame/src/level/scene.rs:15549",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -14374,7 +14374,7 @@
   {
    "rva_fn": "sub_522520",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:542",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:588",
    "role": "The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.",
    "verified": "none",
    "wired": true,
@@ -14429,7 +14429,7 @@
   {
    "rva_fn": "sub_522560",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:542",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:588",
    "role": "The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.",
    "verified": "none",
    "wired": true,
@@ -14550,7 +14550,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "level::scene::load_string_table",
-   "at": "crates/kdgame/src/level/scene.rs:12612",
+   "at": "crates/kdgame/src/level/scene.rs:12619",
    "role": "M8.3: `Scripts/Logic/str_res.txt`, the text every message key resolves through.",
    "verified": "none",
    "wired": true,
@@ -16236,7 +16236,7 @@
   {
    "rva_fn": "sub_5284D0",
    "ours": "level::scene::GameScene::suspend_camera_take",
-   "at": "crates/kdgame/src/level/scene.rs:12184",
+   "at": "crates/kdgame/src/level/scene.rs:12191",
    "role": "⭐ Блок E, and **a port decision rather than a reproduction**: the player took the camera, so",
    "verified": "none",
    "wired": true,
@@ -16401,7 +16401,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::scene::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene.rs:12126",
+   "at": "crates/kdgame/src/level/scene.rs:12129",
    "role": "⭐ Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera",
    "verified": "none",
    "wired": true,
@@ -17479,7 +17479,7 @@
   {
    "rva_fn": "sub_530660",
    "ours": "level::scene::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene.rs:12126",
+   "at": "crates/kdgame/src/level/scene.rs:12129",
    "role": "⭐ Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera",
    "verified": "none",
    "wired": true,
@@ -19515,7 +19515,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene.rs:15483",
+   "at": "crates/kdgame/src/level/scene.rs:15490",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running",
    "verified": "test",
    "wired": true,
@@ -20254,7 +20254,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:13768",
+   "at": "crates/kdgame/src/level/scene.rs:13775",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -20497,7 +20497,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:13768",
+   "at": "crates/kdgame/src/level/scene.rs:13775",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -20981,9 +20981,42 @@
    "unwired_reason": "no-callers"
   },
   {
+   "rva_fn": "sub_54F3C0",
+   "ours": "logic::hidden_movement_screen",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:1",
+   "role": "M8 block 9 — the hidden-movement CURTAIN: `HiddenMovementScreen` plus the form machine that",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54F3C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54F3C0",
+   "ours": "logic::hidden_movement_screen::FormMgr::set_camera_take",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:519",
+   "role": "≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`, `0x54F3C0`) — **the only writer of the byte",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54F3C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54F465",
+   "ours": "logic::hidden_movement_screen::FormMgr::set_camera_take",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:519",
+   "role": "≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`, `0x54F3C0`) — **the only writer of the byte",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54F465",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_54F490",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_tick",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:511",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:557",
    "role": "≙ `HMForm::tick`, slot 2 (`sub_54F740`, `0x54F740`), disassembled:",
    "verified": "none",
    "wired": true,
@@ -20994,7 +21027,7 @@
   {
    "rva_fn": "sub_54F490",
    "ours": "logic::hidden_movement_screen::FormMgr::set_curtain",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:522",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:568",
    "role": "≙ `sub_54F490` (`0x54F490`): the whole curtain in one call — the world flag, the three sound",
    "verified": "test",
    "wired": true,
@@ -21049,7 +21082,7 @@
   {
    "rva_fn": "sub_54F5D0",
    "ours": "logic::hidden_movement_screen::FormMgr",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:374",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:384",
    "role": "≙ `FormMgr` (ctor `sub_54F5D0`, singleton `dword_70FDE0`), narrowed to the two forms block 9",
    "verified": "test",
    "wired": true,
@@ -21082,7 +21115,7 @@
   {
    "rva_fn": "sub_54F6E0",
    "ours": "logic::hidden_movement_screen::FormMgr::pump",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:494",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:540",
    "role": "≙ `FormMgr::pump` (`sub_54F6E0`, `0x54F6E0`) as far as this block reaches it: tick the",
    "verified": "test",
    "wired": true,
@@ -21104,7 +21137,7 @@
   {
    "rva_fn": "sub_54F740",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_tick",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:511",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:557",
    "role": "≙ `HMForm::tick`, slot 2 (`sub_54F740`, `0x54F740`), disassembled:",
    "verified": "none",
    "wired": true,
@@ -21126,7 +21159,7 @@
   {
    "rva_fn": "sub_54F7A0",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -21159,7 +21192,7 @@
   {
    "rva_fn": "sub_54F8F0",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -21192,7 +21225,7 @@
   {
    "rva_fn": "sub_54FAE0",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_on_event",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:447",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:457",
    "role": "≙ `HMForm::on_event`, slot 4 (`sub_54FAE0`, `0x54FAE0`): the side code picks WHICH half of",
    "verified": "none",
    "wired": true,
@@ -21203,7 +21236,7 @@
   {
    "rva_fn": "sub_54FAE0",
    "ours": "logic::hidden_movement_screen::SIDE_ENEMY",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:73",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:83",
    "role": "Side code whose turn shows the UPPER half of the backdrop set (`HMForm::on_event`, `0x54FAE0`).",
    "verified": "test",
    "wired": true,
@@ -21214,7 +21247,7 @@
   {
    "rva_fn": "sub_54FBC0",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -21247,7 +21280,7 @@
   {
    "rva_fn": "sub_54FDD0",
    "ours": "logic::hidden_movement_screen::FormMgr::new",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:385",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:395",
    "role": "The manager as `sub_54FDD0` leaves it: no current form, and the curtain built and idle.",
    "verified": "gold",
    "wired": true,
@@ -21280,7 +21313,7 @@
   {
    "rva_fn": "sub_5502B0",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:542",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:588",
    "role": "The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.",
    "verified": "none",
    "wired": true,
@@ -21291,7 +21324,7 @@
   {
    "rva_fn": "sub_5502B0",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -21302,7 +21335,7 @@
   {
    "rva_fn": "sub_5502B0",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_on_enter",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:434",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:444",
    "role": "≙ `HMForm::on_enter`, slot 1 (`sub_5502B0`, `0x5502B0`): sound down, curtain up, timer",
    "verified": "none",
    "wired": true,
@@ -21357,7 +21390,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_game",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:468",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:478",
    "role": "≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.",
    "verified": "test",
    "wired": true,
@@ -21402,7 +21435,7 @@
   {
    "rva_fn": "sub_550550",
    "ours": "logic::hidden_movement_screen::FormMgr::enter_hm",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:425",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:435",
    "role": "≙ `FormMgr::enter_hm` (`sub_550550`, `0x550550`): a computer side's turn has begun.",
    "verified": "test",
    "wired": true,
@@ -21535,7 +21568,7 @@
   {
    "rva_fn": "sub_5511D0",
    "ours": "logic::hidden_movement_screen::FormMgr::set_progress",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:482",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:528",
    "role": "≙ `FormMgr::set_progress` (`sub_5511D0`, `0x5511D0`): only reaches the bar while the CURRENT",
    "verified": "gold",
    "wired": true,
@@ -21557,9 +21590,9 @@
   {
    "rva_fn": "sub_551219",
    "ours": "logic::hidden_movement_screen::HM_PERIOD",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:70",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:80",
    "role": "`HMForm`'s own re-assert period: `mov dword ptr [esi+8], 0x40400000` at `0x551219` — `3.0f`.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x551219",
    "kind": "const",
@@ -22638,7 +22671,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:15564",
+   "at": "crates/kdgame/src/level/scene.rs:15571",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -22869,7 +22902,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15605",
+   "at": "crates/kdgame/src/level/scene.rs:15612",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -22924,7 +22957,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15605",
+   "at": "crates/kdgame/src/level/scene.rs:15612",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -23597,7 +23630,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:15474",
+   "at": "crates/kdgame/src/level/scene.rs:15481",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -27650,7 +27683,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:15663",
+   "at": "crates/kdgame/src/level/scene.rs:15670",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -28554,7 +28587,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15785",
+   "at": "crates/kdgame/src/level/scene.rs:15792",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -28576,7 +28609,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15698",
+   "at": "crates/kdgame/src/level/scene.rs:15705",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -28587,7 +28620,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:15797",
+   "at": "crates/kdgame/src/level/scene.rs:15804",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -28665,7 +28698,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene.rs:15445",
+   "at": "crates/kdgame/src/level/scene.rs:15452",
    "role": "`sub_597BA0` -- \"is there a type-8 (mode 1) item to be had\".",
    "verified": "test",
    "wired": true,
@@ -28764,7 +28797,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15644",
+   "at": "crates/kdgame/src/level/scene.rs:15651",
    "role": "`sub_598390`'s home cell: where the trading bot was placed.",
    "verified": "test",
    "wired": true,
@@ -29305,7 +29338,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:15474",
+   "at": "crates/kdgame/src/level/scene.rs:15481",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -29866,7 +29899,7 @@
   {
    "rva_fn": "sub_59B200",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15625",
+   "at": "crates/kdgame/src/level/scene.rs:15632",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -29899,7 +29932,7 @@
   {
    "rva_fn": "sub_59B328",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15625",
+   "at": "crates/kdgame/src/level/scene.rs:15632",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -30023,7 +30056,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:15663",
+   "at": "crates/kdgame/src/level/scene.rs:15670",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -30551,7 +30584,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15785",
+   "at": "crates/kdgame/src/level/scene.rs:15792",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -30628,7 +30661,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:15772",
+   "at": "crates/kdgame/src/level/scene.rs:15779",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -30650,7 +30683,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15793",
+   "at": "crates/kdgame/src/level/scene.rs:15800",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30661,7 +30694,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:15797",
+   "at": "crates/kdgame/src/level/scene.rs:15804",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -30705,7 +30738,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15793",
+   "at": "crates/kdgame/src/level/scene.rs:15800",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30716,7 +30749,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15793",
+   "at": "crates/kdgame/src/level/scene.rs:15800",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30727,7 +30760,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15793",
+   "at": "crates/kdgame/src/level/scene.rs:15800",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -30826,7 +30859,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:15757",
+   "at": "crates/kdgame/src/level/scene.rs:15764",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -30914,7 +30947,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:15757",
+   "at": "crates/kdgame/src/level/scene.rs:15764",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -31002,7 +31035,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15698",
+   "at": "crates/kdgame/src/level/scene.rs:15705",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -31167,7 +31200,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15785",
+   "at": "crates/kdgame/src/level/scene.rs:15792",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -31178,7 +31211,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15698",
+   "at": "crates/kdgame/src/level/scene.rs:15705",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -32073,7 +32106,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene.rs:15419",
+   "at": "crates/kdgame/src/level/scene.rs:15426",
    "role": "`sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike",
    "verified": "test",
    "wired": true,
@@ -32690,7 +32723,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:15433",
+   "at": "crates/kdgame/src/level/scene.rs:15440",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -33691,7 +33724,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15542",
+   "at": "crates/kdgame/src/level/scene.rs:15549",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -33735,7 +33768,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15542",
+   "at": "crates/kdgame/src/level/scene.rs:15549",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -33922,7 +33955,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:15564",
+   "at": "crates/kdgame/src/level/scene.rs:15571",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -34043,7 +34076,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene.rs:15511",
+   "at": "crates/kdgame/src/level/scene.rs:15518",
    "role": "`sub_5B59A0` -- the nearest object of type `7`.",
    "verified": "test",
    "wired": true,
@@ -34098,7 +34131,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:15542",
+   "at": "crates/kdgame/src/level/scene.rs:15549",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -34307,7 +34340,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15625",
+   "at": "crates/kdgame/src/level/scene.rs:15632",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -34429,7 +34462,7 @@
   {
    "rva_fn": "sub_5B72F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15625",
+   "at": "crates/kdgame/src/level/scene.rs:15632",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -37557,7 +37590,7 @@
   {
    "rva_fn": "sub_62B300",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::is_visible",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:243",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:253",
    "role": "≙ slot 18 (`sub_62B300`: `return this[20]`).",
    "verified": "test",
    "wired": true,
@@ -37900,7 +37933,7 @@
   {
    "rva_fn": "sub_681248",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::pick_backdrop",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:206",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:216",
    "role": "≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): choose a backdrop out of",
    "verified": "test",
    "wired": true,
@@ -38043,7 +38076,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:15625",
+   "at": "crates/kdgame/src/level/scene.rs:15632",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -38726,7 +38759,7 @@
   {
    "rva_fn": "sub_687484",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:122",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:132",
    "role": "≙ `HiddenMovementScreen` (vtable `0x687484`), as its constructor `sub_473E10` (`0x473E10`)",
    "verified": "test",
    "wired": true,
@@ -39068,7 +39101,7 @@
   {
    "rva_fn": "sub_692B50",
    "ours": "logic::hidden_movement_screen::HmForm",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:334",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:344",
    "role": "≙ `HMForm` (vtable `0x692B50`), the whole 16-byte object.",
    "verified": "none",
    "wired": true,
@@ -39552,7 +39585,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15793",
+   "at": "crates/kdgame/src/level/scene.rs:15800",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -39631,7 +39664,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:15785",
+   "at": "crates/kdgame/src/level/scene.rs:15792",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -39642,7 +39675,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:15698",
+   "at": "crates/kdgame/src/level/scene.rs:15705",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -39961,7 +39994,7 @@
   {
    "rva_fn": "sub_6F1008",
    "ours": "level::scene::GameScene::drive_person_camera_input",
-   "at": "crates/kdgame/src/level/scene.rs:12211",
+   "at": "crates/kdgame/src/level/scene.rs:12218",
    "role": "⭐ Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри",
    "verified": "none",
    "wired": true,
@@ -40621,7 +40654,7 @@
   {
    "rva_fn": "sub_70D960",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_tick",
-   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:511",
+   "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:557",
    "role": "≙ `HMForm::tick`, slot 2 (`sub_54F740`, `0x54F740`), disassembled:",
    "verified": "none",
    "wired": true,

@@ -82,6 +82,12 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert!(!scene.hidden_movement_curtain_up());
     assert_eq!(scene.current_screen(), None);
 
+    // ⭐ `PLAN.md` A5: with the shipped checkbox defaults every AI move is WATCHED, and a watched
+    // activity takes the curtain down through `CameraDeviceImp` slot 3 (`sub_54F3C0`) -- which is
+    // the whole point of it. This half of the test is about the curtain machinery itself, so the
+    // checkbox word is cleared first and the takes are pinned separately at the bottom.
+    scene.debug_set_hidden_movement(0);
+
     // ...and the player hands it over, exactly as the `N` key does.
     //
     // Pinned IN COMBAT first: out of combat `sub_557150`'s own branch gives the player's turn
@@ -143,4 +149,54 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert_eq!(scene.forms().current(), Form::Game);
     assert!(!scene.hidden_movement_curtain_up());
     assert_eq!(scene.current_screen(), None);
+}
+
+/// ⭐ `PLAN.md` A5, the WIRING gate for the other half: on a shipped install the curtain does NOT
+/// stay up for the whole computer turn — a watched activity takes it down so the player can see it.
+///
+/// This is the defect the 2026-08-13 play-test hit. The port decided `camera=follows` for all
+/// thirty activities of an enemy turn and drew the backdrop over every one of them, because nothing
+/// wrote `HMForm+0xC`. Its only writer in the original is `CameraDeviceImp` slot 3 (`sub_54F3C0`),
+/// reached from `AIUtilsDetail::EntityTake`.
+///
+/// Deliberately asserted over the WHOLE turn rather than on one frame: which body gets the first
+/// watched activity is the AI's business, not this test's.
+#[test]
+fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
+    let Some(mut scene) = scene() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let frame = |scene: &mut GameScene| {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        scene.tick(Duration::from_millis(16), &mut ctx);
+    };
+
+    // No `debug_set_hidden_movement` here on purpose: this must run on the checkbox word the
+    // settings registry hands a shipped install, which is all ten bits (`sub_4908A0`).
+    scene.debug_pin_combat_mode(Some(true));
+    scene.debug_end_turn();
+    frame(&mut scene);
+    assert_eq!(scene.forms().current(), Form::HiddenMovement);
+
+    let mut frames = 0usize;
+    let mut world_was_visible = false;
+    while scene.forms().current() == Form::HiddenMovement && frames < 4000 {
+        frame(&mut scene);
+        frames += 1;
+        world_was_visible |= !scene.hidden_movement_curtain_up();
+    }
+    assert!(
+        frames < 4000,
+        "the AI side never finished its turn in 4000 frames"
+    );
+    assert!(
+        world_was_visible,
+        "the curtain never came down in {frames} frames of a computer turn: every `camera=follows` \
+         decision was drawn over, which is exactly the defect A5 fixes"
+    );
 }

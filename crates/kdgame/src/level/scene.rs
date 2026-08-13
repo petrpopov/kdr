@@ -12100,6 +12100,9 @@ impl GameScene {
         // take's own first period, issued by hand because this port arms the timer at `now +
         // period` rather than at the original's `next_at = 0` (see `camera_take`'s module doc).
         self.camera_take = Some(EntityTake::new(index, self.clock_seconds));
+        // `PLAN.md` A5 ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`) with a non-zero argument: drop the
+        // hidden-movement curtain at once, so there is something to see the take ride.
+        self.forms.set_camera_take(true);
         self.center_camera_on(EntityTake::focus_point(position));
     }
 
@@ -12130,6 +12133,10 @@ impl GameScene {
         let Some(position) = self.followed_body_position(target) else {
             // The activity is over: `CameramanImp`'s take dies with the activity that owns it.
             self.camera_take = None;
+            // ≙ `sub_54F3C0` with a ZERO argument: the curtain is armed to come back, but the
+            // timer is deliberately NOT re-armed, so the world stays visible for the rest of the
+            // current three-second period. That trailing window is the original's behaviour.
+            self.forms.set_camera_take(false);
             return;
         };
         let now = self.clock_seconds;

@@ -47,11 +47,21 @@
 //!   padding puts `back_e`/`back_e0` inside the lower half — so the civilian branch shows an enemy
 //!   backdrop one time in three. That is the shipped data's own defect; this port reproduces the
 //!   list and the split exactly.
-//! * **`HMForm` reads an uninitialised byte.** The object is `operator new(0x10)` and all three
-//!   inline constructors write exactly three fields (`0x55120D..0x551221`: vptr, `next_time = 0`,
-//!   `period = 3.0f`). `HMForm::tick` (`0x54F740`) then does `movzx eax, byte [ecx+0xC]` every
-//!   three seconds and re-asserts the curtain with it. Nothing writes that byte, ever. Reproducing
-//!   heap garbage is meaningless, so [`HmForm::flag`] is a `bool` seeded `true`
+//! * **`HMForm` reads a byte its constructors do not initialise.** The object is
+//!   `operator new(0x10)` and all three inline constructors write exactly three fields
+//!   (`0x55120D..0x551221`: vptr, `next_time = 0`, `period = 3.0f`). `HMForm::tick` (`0x54F740`)
+//!   then does `movzx eax, byte [ecx+0xC]` every three seconds and re-asserts the curtain with it.
+//!
+//!   ⛔ **The older note here — "nothing writes that byte, ever" — was WRONG and is withdrawn
+//!   (`PLAN.md` A5).** Its writer is [`FormMgr::set_camera_take`] ≙ `CameraDeviceImp` slot 3
+//!   (`sub_54F3C0`, `0x54F3C0`), and it is the entire reason the curtain ever comes down in the
+//!   middle of a computer turn: a watched activity drops it, the end of that activity brings it
+//!   back. Reading the note as "the value is a constant we get to pick" is what left the port
+//!   drawing the backdrop over every activity it had just decided to show.
+//!
+//!   The constructor seed of `true` stands and is correct — `on_enter` zeroes `next_time`, so the
+//!   first tick of a turn must RE-ASSERT the curtain rather than cancel it. Only the window before
+//!   the first camera take reads genuine heap garbage in the original
 //!   (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
 
 use super::interface::{Body, Region, Screen};
@@ -477,6 +487,42 @@ impl FormMgr {
         }
     }
 
+    /// ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`, `0x54F3C0`) — **the only writer of the byte
+    /// `HMForm::flag` (`+0xC`), and the reason the curtain ever comes down mid-turn.**
+    ///
+    /// `PLAN.md` A5. Disassembled at `0x54F465`:
+    ///
+    /// ```text
+    /// cmp byte ptr [ebp+8], 0   ; the argument: "a camera take is running"
+    /// sete al                   ; al = (arg == 0)
+    /// mov byte ptr [esi+0Ch], al
+    /// test al, al
+    /// jne  skip
+    /// mov dword ptr [esi+4], 0  ; only when arg != 0: re-arm the timer to fire at once
+    /// ```
+    ///
+    /// So a take STARTING writes `flag = false` **and** zeroes `next_time`, which makes the very
+    /// next [`Self::pump`] lower the curtain immediately; a take ENDING writes `flag = true` and
+    /// leaves the timer alone, so the curtain comes back within at most [`HM_PERIOD`] seconds. That
+    /// trailing period is the original's, not a simplification: the world stays visible for up to
+    /// three seconds after the watched activity finishes.
+    ///
+    /// ⚠️ The port used to have no writer at all, so `flag` kept its constructor value of `true`
+    /// for the whole computer turn and `set_world_render(false)` held with it — every "this
+    /// activity is shown" decision was invisible by construction. That was the defect the
+    /// 2026-08-13 play-test hit, NOT the constructor value, which is right (`on_enter` zeroes the
+    /// timer, so the first tick of a turn must re-assert the curtain rather than cancel it).
+    ///
+    /// The original reaches this through `AIUtilsDetail::EntityTake`/`DamageTake`; the corpus
+    /// cannot show those call edges because the dispatch is through the vtable slot, and
+    /// `sub_54F3C0` accordingly has zero direct callers.
+    pub fn set_camera_take(&mut self, taking: bool) {
+        self.hm.flag = !taking;
+        if taking {
+            self.hm.next_time = 0.0;
+        }
+    }
+
     /// ≙ `FormMgr::set_progress` (`sub_5511D0`, `0x5511D0`): only reaches the bar while the CURRENT
     /// form is the hidden-movement one (`if (*mgr == mgr[2])`).
     pub fn set_progress(&mut self, fraction: f32) {
@@ -780,6 +826,51 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             Screens::new(),
             Lehmer::new(7),
         )
+    }
+
+    /// `PLAN.md` A5: the whole point of the curtain machinery — a watched activity takes the world
+    /// back, and the world stays visible for the rest of the period once the activity ends.
+    ///
+    /// Before A5 the port had no writer for `HMForm+0xC` at all, so the curtain stayed up for the
+    /// entire computer turn and every "this activity is shown" decision was invisible. This test is
+    /// the fixture for that: it fails the moment the writer is removed again.
+    #[test]
+    fn a_camera_take_drops_the_curtain_and_its_end_gives_the_curtain_back() {
+        let (mut forms, mut screens, mut rng) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        assert!(
+            forms.curtain_up(screens),
+            "the turn opens behind the curtain"
+        );
+        assert!(!screens.gates().world_render, "and the world is not drawn");
+
+        // ≙ `sub_54F3C0(1, entity)`: `flag = false` AND `next_time = 0`, so the very next pump
+        // lowers the curtain rather than waiting out a period.
+        forms.set_camera_take(true);
+        forms.pump(0.1, &mut screens);
+        assert!(
+            !forms.curtain_up(screens),
+            "a take must take the curtain down on the first pump, not after HM_PERIOD"
+        );
+        assert!(
+            screens.gates().world_render,
+            "the world has to be drawn for the take to be worth anything"
+        );
+
+        // ≙ `sub_54F3C0(0, entity)`: `flag = true`, and the timer is deliberately NOT re-armed.
+        forms.set_camera_take(false);
+        forms.pump(0.2, &mut screens);
+        assert!(
+            !forms.curtain_up(screens),
+            "the timer was not re-armed, so the world stays visible inside the period"
+        );
+
+        forms.pump(0.1 + HM_PERIOD, &mut screens);
+        assert!(
+            forms.curtain_up(screens),
+            "once the period is out the curtain comes back by itself"
+        );
+        assert!(!screens.gates().world_render);
     }
 
     #[test]
