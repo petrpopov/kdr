@@ -25,11 +25,46 @@
 //! constructors' resynchronization half (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0`
 //! System, `sub_47FDB0` Camera).
 //!
+//! # ⛔ Who writes the registry: ONLY the appliers, i.e. only `ok` and `cancel`
+//!
+//! A widget setter never touches the settings registry. Not even one of the five ⚡ "immediate"
+//! ones — those are immediate about the **engine**, not about the registry, and the distinction is
+//! the difference between two observably different games.
+//!
+//! Proven, not assumed: the full callee list of each of the five is a registry **reader** plus an
+//! engine call, and contains neither `sub_48FC80` (int writer) nor `sub_48FFC0` (float writer).
+//!
+//! | setter | rec | callees |
+//! |---|---|---|
+//! | `sub_480740` gamma | 7 | `sub_48F3F0` (read float), `sub_4ACDA0` (gamma ramp) |
+//! | `sub_480520` ambient | 9 | `sub_48F550` (read int), `sub_40CD30` |
+//! | `sub_480660` effects | 10 | `sub_48F550`, `sub_40CD60` |
+//! | `sub_480C50` music | 11 | `sub_48F550`, `sub_40CF50` |
+//! | `sub_480BD0` sensitivity | 14 | `sub_48F3F0`, `sub_4AD680` |
+//!
+//! `sub_480740` in full: `sub_4ACDA0(a2 * 3.0); *(float *)(this + 88) = a2;
+//! v3 = sub_48F3F0("system.video.gamma"); *(_WORD *)(this + 96) = 257;
+//! *(float *)(this + 92) = v3 * 0.33333334;` — apply to the engine, stage the new value, read the
+//! registry, raise both flags, keep the reading as the backup. No write.
+//!
+//! Consequences worth stating, because both are user-visible in the original:
+//!
+//! - **"nudge gamma, then leave by `back`/`exit`"** (neither `ok` nor `cancel`) keeps the OLD gamma
+//!   in the registry, so the file `Shell::~Shell` writes on the way out carries the old value even
+//!   though the screen looked different. A port whose setter wrote the registry would save the new
+//!   one.
+//! - The `oldValue` backup **cannot go stale**, which is why `mov word ptr [esi+off], 0x101` is
+//!   unconditional in all five: a second drag re-reads a registry nothing has changed, so "back up
+//!   once" and "back up every time" are the same function. [`OptionsWrapper::set`] therefore has no
+//!   first-drag guard, and needs none.
+//!
 //! # ⚠️ Every constant here is `f32`, and that is load-bearing
 //!
-//! Compute in `f32`, never `f64`. The shipped volume bug below exists *only* at single precision;
-//! at double precision the round trip is exact and the bug disappears, which would silently make
-//! this port disagree with the original on 22 of 101 volume values.
+//! Compute in `f32`, never `f64`. Widening does not "fix" the volume bug below and does not even
+//! remove it — it **moves** it: all 22 of the `f32` casualties survive the round trip in `f64`, but
+//! `29` and `58` (both intact in `f32`) start losing one instead. So a `f64` port would disagree
+//! with the original on 24 of the 101 volumes, in both directions. Verified in
+//! [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`].
 //!
 //! # ⛔ The shipped volume bug is reproduced ON PURPOSE. Do not "fix" it.
 //!
@@ -41,7 +76,12 @@
 //! then press Cancel" leaves it one lower than it started, because `Revert` feeds the backup
 //! (`cfg * 0.01f`) back through the same truncating applier. Rounding instead of truncating, or
 //! widening to `f64`, would make the port diverge from the original on both counts.
-//! See [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`].
+//! See [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`] and
+//! [`tests::cancelling_a_volume_nudge_leaves_it_one_lower`].
+//!
+//! Note where the Cancel case loses its unit: **in `Revert`, not in the setter**. The setter only
+//! reads `n * 0.01f` into the backup (an exact operation as far as it goes); the truncation happens
+//! when `Revert` hands that backup to the applier, which does `trunc(backup * 100.0f)`.
 //!
 //! # ⛔ Slider steps come from CODE, not from `Scripts/interface/*.txt`
 //!
@@ -53,15 +93,18 @@
 //!
 //! # ⛔ What this module deliberately does NOT do
 //!
-//! Each `OptionsUpdater` slot does two things: writes the registry **and pokes the engine**. Only
-//! the first half lives here. The engine half of the five immediate settings is
-//! `sub_4ACDA0` (gamma ramp), `sub_40CD30` / `sub_40CD60` / `sub_40CF50` (ambient / effects / music
-//! volume) and `sub_4AD680` (mouse sensitivity) — plus `sub_403F60`, `sub_413DD0`, `sub_451680`,
-//! `sub_49B820` on non-immediate records. This port has no counterpart for any of them yet, and
-//! inventing one would be a fabricated wiring. Writing [`SystemConfig`] is the whole contract.
+//! **No engine effect, anywhere.** Each `OptionsUpdater` slot does two things — writes the registry
+//! and pokes the engine — and only the first half lives here. Likewise the five ⚡ setters do
+//! exactly one thing, poke the engine, and here they do **nothing at all** beyond taking the
+//! backup. The engine calls in question are `sub_4ACDA0` (gamma ramp), `sub_40CD30` / `sub_40CD60`
+//! / `sub_40CF50` (ambient / effects / music volume) and `sub_4AD680` (mouse sensitivity), plus
+//! `sub_403F60`, `sub_413DD0`, `sub_451680`, `sub_49B820` on non-immediate records. This port has
+//! no counterpart for any of them yet, and inventing one would be a fabricated wiring. Writing
+//! [`SystemConfig`] — from `apply`/`revert` only — is the whole contract.
 //!
 //! Nor does anything here write the file. `Apply` ends with `sub_48F120(1)`, dumping the WHOLE
-//! registry to `system.cfg`; in this port that is the caller's `cfg.save()` — see [`OptionsWrapper::apply`].
+//! registry to `system.cfg`; in this port that is the caller's `cfg.save()` — see
+//! [`OptionsWrapper::apply`].
 
 use crate::core::config::{Setting, SystemConfig};
 
@@ -120,10 +163,31 @@ const CHECK: Control = Control::Check;
 
 /// The 25 records, in record order.
 ///
-/// Rows come from `docs/audit/recon-options-tabs-widgets.md` §1, where each is proven three ways:
-/// widget name → dialog field (tab constructors), dialog field → wrapper slot (the `onCommand` /
-/// slot-42 handlers), wrapper slot → record offset `+4+12*rec` (the setter bodies) → updater slot
-/// `+4+4*rec` → the key string pushed before `sub_48FC80`/`sub_48FFC0`.
+/// Rows come from `docs/audit/recon-options-tabs-widgets.md` §1, and they are **not all equally
+/// certain** — the recon's own `[ДИЗ]`/`[ВЫВ]` marking says so, and flattening that into "proven"
+/// would be claiming more than the corpus gives. The chain is three links:
+///
+/// | link | how it was established |
+/// |---|---|
+/// | widget name → dialog field | `[ВЫВ]` — the tab constructors' `sub_48A730(this, "<name>")` order, read off Hex-Rays |
+/// | dialog field → wrapper slot | `[ВЫВ]` — the `onCommand` / slot-42 handlers, short bodies but still pseudocode |
+/// | wrapper slot → record offset `+4+12*rec` → updater slot `+4+4*rec` → key string | `[ДИЗ]` — setter bodies and the string each applier pushes before `sub_48FC80`/`sub_48FFC0` |
+///
+/// So the last link is disassembler-hard; the first two are inference, cross-checked against the
+/// reverse (tab resynchronization) functions, which touch the same fields with the same keys.
+///
+/// ⚠️ **Audio is the weak row.** `sub_47FCD0`, the Audio tab's reverse function, is the one that was
+/// **never disassembled** (recon tabs-widgets UNRESOLVED-3, 221 bytes at `0x47FCD0`): it is taken
+/// from pseudocode alone, so the cross-check that hardens Video/System/Camera does not exist for
+/// the four volumes. Their **order** — `voices`, `ambient`, `effects`, `music` on records 8..=11 —
+/// is therefore the single most swappable thing in this table, and the four are otherwise identical
+/// (same step, same formula, same type), so nothing else here would notice a permutation. If an
+/// oracle run ever shows the wrong slider moving the wrong volume, start at `0x47FCD0`.
+///
+/// The forward evidence for that order is `sub_47F410` (`Audio::onCommand`, `[ВЫВ]`) mapping fields
+/// `+88/+92/+96/+100` to wrapper slots `+36/+40/+44/+48`, and the fact that only three of the four
+/// volumes are ⚡ — `voices` is the odd one out `[ДИЗ]`, which pins record 8 independently of the
+/// other three.
 pub const SETTINGS: [SettingSpec; 25] = [
     // -- Video ---------------------------------------------------------------------------------
     SettingSpec {
@@ -365,8 +429,13 @@ const INV_VOLUME_SPAN: f32 = 0.01;
 /// in: records `0..=15` ascending, then the Camera `move`/`shoot` pairs interleaved
 /// (`20, 16, 21, 17, 22, 18, 23, 19, 24`). That is how the calls are laid out in the binary.
 ///
-/// It is observable only on rec 4, the one record that writes more than one key, but reproducing it
-/// costs nothing.
+/// ⚠️ **In this port the order is not observable at all**, and no test can make it so: no two
+/// records share a key, and rec 4's three keys are written inside a single record's own loop, not
+/// across records. Substituting a plain `0..25` walk would pass every test in this module. It is
+/// reproduced because it is what the binary does and it costs nothing — not because anything here
+/// depends on it. It would start to matter only if a future record wrote a key another record also
+/// writes, or if an applier's engine half (which this port does not have) had an order-dependent
+/// side effect.
 pub const APPLY_ORDER: [usize; 25] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 16, 21, 17, 22, 18, 23, 19, 24,
 ];
@@ -382,6 +451,11 @@ pub const APPLY_ORDER: [usize; 25] = [
 ///   `>=`, and the truncation to the multiple index is `cvttss2si`, i.e. toward zero;
 /// - the low clamp is written `if !(x > 0.0) { x = 0.0 }` (`0x4BD9E7`), so a NaN would also land on
 ///   `0.0` rather than propagate.
+///
+/// ⚠️ Known edge, not reachable from a widget: `value / step >= i32::MAX` saturates the `as i32`
+/// cast and the following `n += 1` then overflows, which panics in a debug build (the original's
+/// `cvttss2si` would yield `0x80000000` and wrap). A slider's own value is in `[0,1]` and its
+/// smallest step is `0.001`, so the ratio never exceeds 1000; only a synthetic call can get there.
 #[must_use]
 // `!(x > 0.0)` is the instruction, not a stylistic accident: it is what routes NaN to 0.0 instead
 // of letting it through, so the "clearer" `x < 0.0` would be a different function.
@@ -545,31 +619,36 @@ impl OptionsWrapper {
     /// with the record's own hard-coded step (a checkbox's step is `0.0`, which makes it a no-op).
     /// Then `newValue = v; dirtyNew = 1`.
     ///
-    /// **The five immediate records (7, 9, 10, 11, 14) do more.** Their setters emit
-    /// `mov word ptr [esi+off], 0x101` — *both* flags in one store — back up the CURRENT registry
-    /// value converted to slider units into `oldValue`, and push the new value to the registry and
-    /// the engine right away, before `ok` is ever pressed (`sub_480740` gamma, `sub_480520`
-    /// ambient, `sub_480660` effects, `sub_480C50` music, `sub_480BD0` sensitivity; recon
-    /// `docs/audit/recon-options-screen-apply.md` §5).
+    /// **The five immediate records (7, 9, 10, 11, 14) do one more thing** — and it is not what
+    /// "immediate" first suggests. Their setters emit `mov word ptr [esi+off], 0x101` (*both* flags
+    /// in one store), **read** the current registry value, convert it to slider units and keep it as
+    /// `oldValue`, and hand the new value **to the engine** right away: `sub_4ACDA0` for gamma,
+    /// `sub_40CD30`/`sub_40CD60`/`sub_40CF50` for the three volumes, `sub_4AD680` for sensitivity.
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА, не доказано]** — the backup is taken **once**, guarded by `dirtyOld`. The
-    /// recon does not cover what a second drag of the same slider does; a `mov word ..., 0x101`
-    /// re-executes unconditionally, so on the bytes alone the backup would be overwritten with the
-    /// intermediate value and `cancel` would restore *that* instead of the value the screen was
-    /// entered with. Since the whole documented purpose of `oldValue` is "how it was before this
-    /// screen" (screen-apply §1), this port guards the backup. If an oracle run ever shows the
-    /// original restoring an intermediate value, this guard is what to delete.
-    pub fn set(&mut self, rec: usize, p: f32, cfg: &mut SystemConfig) {
+    /// ⛔ **They do NOT write the registry.** Neither does any other setter — the registry is
+    /// written by the `OptionsUpdater` appliers alone, i.e. by [`Self::apply`] and [`Self::revert`].
+    /// The callee list of all five is a reader plus an engine call and contains no `sub_48FC80` /
+    /// `sub_48FFC0`; see the module doc for the table and for `sub_480740`'s body in full. This is
+    /// why `cfg` is taken by shared reference here: the type system now states the fact.
+    ///
+    /// That also settles a question the recon left open. Because the registry does not move, the
+    /// backup cannot go stale, so re-reading it on every drag and reading it only on the first are
+    /// the same function — which is exactly why `mov word ..., 0x101` is unconditional in all five.
+    /// No first-drag guard, and none needed.
+    ///
+    /// ⚠️ **This port does the engine half of nothing.** It has no gamma ramp, no mixer and no input
+    /// scaling to poke, so for the port a `set` on an immediate record is observable only through a
+    /// later [`Self::revert`]. That is a missing effect, not a wrong one; see the module doc.
+    pub fn set(&mut self, rec: usize, p: f32, cfg: &SystemConfig) {
         let spec = &SETTINGS[rec];
         let value = quantize(p, spec.step());
         self.records[rec].new_value = value;
         self.records[rec].dirty_new = true;
         if spec.immediate {
-            if !self.records[rec].dirty_old {
-                self.records[rec].old_value = from_config(rec, cfg);
-                self.records[rec].dirty_old = true;
-            }
-            write(rec, value, cfg);
+            self.records[rec].old_value = from_config(rec, cfg);
+            self.records[rec].dirty_old = true;
+            // The original applies `value` to the engine here (sub_4ACDA0 / sub_40CDxx / sub_4AD680).
+            // The port has nothing to apply it to, and inventing a target would be fabricated wiring.
         }
     }
 
@@ -583,8 +662,9 @@ impl OptionsWrapper {
     /// ⚠️ **The original's `Apply` ends with `sub_48F120(1)` — a dump of the ENTIRE registry to
     /// `system.cfg`, every registered key, not just the touched ones.** That step is deliberately
     /// NOT here: the file write is the caller's `cfg.save()`, so this stays a pure function of the
-    /// wrapper and the registry. A caller that forgets it reproduces "the settings screen forgot
-    /// everything on restart", which the original does not do.
+    /// wrapper and the registry. A caller that forgets it loses less than it sounds — this port
+    /// also flushes on shutdown, mirroring `Shell::~Shell` (`sub_4AE740`), so what is lost is only
+    /// the settings of a session that ends abnormally.
     pub fn apply(&mut self, cfg: &mut SystemConfig) {
         for &rec in &APPLY_ORDER {
             if self.records[rec].dirty_new {
@@ -598,12 +678,19 @@ impl OptionsWrapper {
     /// [`Self::apply`]: same slots, same order, but guarded by `dirtyOld` and fed `oldValue`.
     ///
     /// At most **five** records can be reverted — the immediate ones — and that is not a shortfall:
-    /// the other 20 were never applied to anything, so there is nothing to undo. `Revert` does NOT
-    /// write the file either (`sub_4800C0` has no `sub_48F120` call), but it leaves the reverted
+    /// the other 20 changed nothing outside the wrapper, so there is nothing to undo. `Revert` does
+    /// NOT write the file either (`sub_4800C0` has no `sub_48F120` call), but it leaves the reverted
     /// values in the registry, so the next write — the next `ok`, or `Shell::~Shell` on the way out
     /// — persists them.
     ///
-    /// ⛔ On a volume this loses one unit, on purpose: the backup is `cfg * 0.01f` and the applier
+    /// ⚠️ Note the asymmetry that follows from [`Self::set`] not writing the registry: `Revert`
+    /// **writes a key its own `set` never wrote**. Reverting gamma stores an explicit
+    /// `oldValue * 3.0` where before there may have been no key at all, only the registered default
+    /// — and that value is not bit-identical to the default it came from (`0.8` comes back as
+    /// `0.8000001`). The original does exactly this; it is the same round trip that costs the
+    /// volumes their unit, just far smaller.
+    ///
+    /// ⛔ On a volume it costs a whole unit, on purpose: the backup is `cfg * 0.01f` and the applier
     /// writes `trunc(backup * 100.0f)`. See the module doc.
     pub fn revert(&mut self, cfg: &mut SystemConfig) {
         for &rec in &APPLY_ORDER {
@@ -640,14 +727,20 @@ impl OptionsWrapper {
 /// The registry-writing half of an `OptionsUpdater` slot: convert with [`to_config`], then push the
 /// result through `sub_48FC80` (int) or `sub_48FFC0` (float) for every key of the record — three of
 /// them for rec 4.
+///
+/// ⛔ This is the ONLY place in the module that writes [`SystemConfig`], and it is reachable only
+/// from [`OptionsWrapper::apply`] and [`OptionsWrapper::revert`] — never from
+/// [`OptionsWrapper::set`], which is what the original does. See the module doc.
 fn write(rec: usize, p: f32, cfg: &mut SystemConfig) {
     let value = to_config(rec, p);
     for key in SETTINGS[rec].keys {
         match value {
             Setting::Int(n) => cfg.set_int(key, n),
             Setting::Float(f) => cfg.set_float(key, f),
-            // No options record writes a string; `sub_48F920` is not in any of the 25 slots.
-            Setting::Str(s) => cfg.set_int(key, s.parse().unwrap_or(0)),
+            // Unreachable by construction: `to_config` returns Int or Float only, and no options
+            // slot calls the string registrar `sub_48F920` at all. Loud rather than silent, so that
+            // a future type mistake in `to_config` cannot degrade into a quietly written zero.
+            Setting::Str(s) => unreachable!("no options record writes a string, got {s:?}"),
         }
     }
 }
@@ -705,6 +798,74 @@ mod tests {
             "game.sound.voicesvol must NOT be immediate"
         );
         assert!(SETTINGS[9].immediate && SETTINGS[10].immediate && SETTINGS[11].immediate);
+    }
+
+    /// ⭐ **The whole table, all 25 rows, spelled out as literal data.** Nothing else in this module
+    /// pins the `rec → (tab, widget, keys)` binding: counts, permutation checks and per-record spot
+    /// checks all survive a swap of two rows. And this binding is exactly what the options screen
+    /// resolves widget names through, so a silent permutation would wire the wrong slider to the
+    /// wrong setting with every other test still green.
+    ///
+    /// Three mutations this is here to kill, each one confirmed to pass the rest of the suite:
+    /// swapping the keys of rec 16 and rec 17 (`neutral_related.move` ↔ `friend_related.move`),
+    /// renaming rec 6's widget from `effects` to anything else, and swapping the tabs of rec 5 and
+    /// rec 8 (which leaves the 6/4/5/10 per-tab counts intact).
+    ///
+    /// The expected data is transcribed from `docs/audit/recon-options-tabs-widgets.md` §1, not
+    /// read back out of [`SETTINGS`].
+    #[test]
+    fn every_one_of_the_twenty_five_rows_is_the_row_the_recon_says_it_is() {
+        use Tab::{Audio, Camera, System, Video};
+        #[rustfmt::skip]
+        const EXPECTED: [(usize, Tab, &str, &[&str]); 25] = [
+            (0,  Video,  "marks",             &["game.marks_on_walls"]),
+            (1,  Video,  "lights",            &["game.dynamic_lights"]),
+            (2,  Video,  "environment",       &["game.environment"]),
+            (3,  System, "path",              &["game.mark_path"]),
+            (4,  System, "hexgrid",           &["game.mark_wave_front", "game.mark_exit_zone", "game.mark_lands"]),
+            (5,  Video,  "shadows",           &["system.video.shadowquality"]),
+            (6,  Video,  "effects",           &["system.video.effectsquality"]),
+            (7,  Video,  "gamma",             &["system.video.gamma"]),
+            (8,  Audio,  "voices",            &["game.sound.voicesvol"]),
+            (9,  Audio,  "ambient",           &["game.sound.ambientvol"]),
+            (10, Audio,  "effects",           &["game.sound.effectsvol"]),
+            (11, Audio,  "music",             &["game.sound.musicvol"]),
+            (12, System, "anima",             &["game.anispeed"]),
+            (13, System, "camera",            &["game.camera_speed"]),
+            (14, System, "mouse",             &["system.input.sensitivity"]),
+            (15, Camera, "enemy_movement",    &["game.hidden_movement.enemy_related.move"]),
+            (16, Camera, "neutral_movement",  &["game.hidden_movement.neutral_related.move"]),
+            (17, Camera, "ally_movement",     &["game.hidden_movement.friend_related.move"]),
+            (18, Camera, "civilian_movement", &["game.hidden_movement.civilian_humans_traders.move"]),
+            (19, Camera, "vehicle_movement",  &["game.hidden_movement.civilian_vehicles.move"]),
+            (20, Camera, "enemy_fire",        &["game.hidden_movement.enemy_related.shoot"]),
+            (21, Camera, "neutral_fire",      &["game.hidden_movement.neutral_related.shoot"]),
+            (22, Camera, "ally_fire",         &["game.hidden_movement.friend_related.shoot"]),
+            (23, Camera, "civilian_fire",     &["game.hidden_movement.civilian_humans_traders.shoot"]),
+            (24, Camera, "vehicle_fire",      &["game.hidden_movement.civilian_vehicles.shoot"]),
+        ];
+        for (rec, tab, widget, keys) in EXPECTED {
+            let spec = &SETTINGS[rec];
+            assert_eq!(spec.rec, rec);
+            assert_eq!(spec.tab, tab, "record {rec} ({widget}) is on the wrong tab");
+            assert_eq!(
+                spec.widget, widget,
+                "record {rec} has the wrong widget name"
+            );
+            assert_eq!(
+                spec.keys, keys,
+                "record {rec} ({widget}) writes the wrong keys"
+            );
+        }
+        // A widget name is unique only WITHIN a tab: `effects` is both Video rec 6 and Audio rec 10,
+        // which is exactly the sort of collision a screen looking widgets up by name can trip over.
+        let mut named: Vec<(Tab, &str)> = SETTINGS.iter().map(|s| (s.tab, s.widget)).collect();
+        let before = named.len();
+        named.sort_unstable_by_key(|(tab, widget)| (format!("{tab:?}"), *widget));
+        named.dedup();
+        assert_eq!(before, named.len(), "two records share a tab AND a name");
+        assert_eq!(SETTINGS[6].widget, SETTINGS[10].widget);
+        assert_ne!(SETTINGS[6].tab, SETTINGS[10].tab);
     }
 
     /// Steps come from the code (`sub_4BD950` calls at `0x47FFEB`, `0x480022`, `0x480047`,
@@ -889,14 +1050,23 @@ mod tests {
         // Both sides of one boundary, spelled out: 4 survives, 5 does not.
         assert!(!observed.contains(&4));
         assert!(observed.contains(&5));
-        // ⛔ f64 would make the bug vanish -- the exact failure mode this test guards against.
+        // ⛔ What `f64` actually does, measured rather than assumed: it does NOT make the bug go
+        // away, it MOVES it. All 22 f32 casualties survive the double-precision round trip ...
         for n in LOSES_ONE {
             assert_eq!(
                 (f64::from(n as i32) * 0.01f64 * 100.0f64) as i64,
                 n,
-                "at double precision the round trip is exact, which is NOT what the original does"
+                "volume {n} is an f32-only casualty"
             );
         }
+        // ... and two entirely different values start losing one instead: 29 and 58, both of which
+        // are intact in f32. So a widened port would disagree with the original on 24 volumes, in
+        // both directions -- not on none.
+        let f64_casualties: Vec<i64> = (0..=100i64)
+            .filter(|&n| (f64::from(n as i32) * 0.01f64 * 100.0f64) as i64 != n)
+            .collect();
+        assert_eq!(f64_casualties, vec![29, 58]);
+        assert!(!observed.contains(&29) && !observed.contains(&58));
     }
 
     /// The two other truncating sliders do NOT have the bug — so the volume test above is pinning a
@@ -976,8 +1146,8 @@ mod tests {
         let mut cfg = SystemConfig::default();
         let mut wrapper = OptionsWrapper::new();
 
-        wrapper.set(0, 0.0, &mut cfg); // marks: checkbox off
-        wrapper.set(12, 1.0, &mut cfg); // anima: top of the slider
+        wrapper.set(0, 0.0, &cfg); // marks: checkbox off
+        wrapper.set(12, 1.0, &cfg); // anima: top of the slider
         assert!(wrapper.is_dirty(0) && wrapper.is_dirty(12));
         assert!(!wrapper.is_dirty(1));
         // Neither is immediate, so nothing has reached the registry yet.
@@ -1005,35 +1175,73 @@ mod tests {
         assert_eq!(cfg.float("game.anispeed"), 2.75);
     }
 
-    /// The five ⚡ records reach the registry the instant the widget moves; the other 20 wait for
-    /// `ok`. Both sides, on the pair that differs only by that flag: gamma vs voices.
+    /// ⛔ **No setter writes the registry — not even an ⚡ one.** `sub_480740`'s callees are
+    /// `sub_48F3F0` (read) and `sub_4ACDA0` (the gamma ramp); neither `sub_48FC80` nor `sub_48FFC0`
+    /// appears in any of the five. What ⚡ buys is an engine effect (which this port has nothing to
+    /// deliver) and a backup — nothing else.
+    ///
+    /// So the whole difference between gamma (⚡) and voices (not ⚡) is visible only through
+    /// `revert`, and that is what this pins on both sides.
     #[test]
-    fn only_the_immediate_records_reach_the_registry_before_apply() {
+    fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
         let mut cfg = SystemConfig::default();
         let mut wrapper = OptionsWrapper::new();
 
-        wrapper.set(7, 1.0, &mut cfg); // gamma, immediate
+        wrapper.set(7, 1.0, &cfg); // gamma: ⚡
+        wrapper.set(8, 1.0, &cfg); // voices: not ⚡
         assert_eq!(
-            cfg.float("system.video.gamma"),
-            3.0,
-            "sub_480740 writes the registry and calls sub_4ACDA0 on the spot"
+            cfg.get_str("system.video.gamma"),
+            None,
+            "sub_480740 reads the registry and pokes the engine; it does not write"
         );
+        assert_eq!(cfg.get_str("game.sound.voicesvol"), None);
+        assert!(wrapper.is_dirty(7) && wrapper.is_dirty(8));
 
-        wrapper.set(8, 1.0, &mut cfg); // voices, NOT immediate
+        // Reverting proves which of the two took a backup: gamma gets written back, voices is not
+        // touched at all because its dirtyOld was never raised.
+        let mut reverted = wrapper.clone();
+        reverted.revert(&mut cfg);
+        assert_eq!(cfg.float("system.video.gamma"), 0.8000001);
         assert_eq!(
             cfg.get_str("game.sound.voicesvol"),
             None,
-            "sub_481180 is three instructions: newValue and dirtyNew, nothing else"
+            "record 8 has no backup, so Revert skips it"
         );
-        assert!(wrapper.is_dirty(8));
 
+        // And `ok` writes both, because both are dirtyNew.
+        let mut cfg = SystemConfig::default();
         wrapper.apply(&mut cfg);
+        assert_eq!(cfg.float("system.video.gamma"), 3.0);
         assert_eq!(cfg.int("game.sound.voicesvol"), 100);
     }
 
-    /// `Revert` restores the value the screen was ENTERED with, not the intermediate one — the
-    /// backup is taken once, on the first move. ⚠️ That guard is this port's inference; see
-    /// [`OptionsWrapper::set`].
+    /// ⛔ The observable consequence of the setter not writing the registry: leaving the screen by
+    /// any route that is neither `ok` nor `cancel` — `back`, `exit`, or a crash — persists the value
+    /// the screen was ENTERED with. A port whose setter wrote the registry would save the dragged
+    /// value instead, and `Shell::~Shell`'s flush would make the difference permanent.
+    #[test]
+    fn leaving_without_ok_or_cancel_persists_the_value_the_screen_was_entered_with() {
+        // ⛔ Not `mut`, and that is the point: nothing on this path can write the registry, and the
+        // compiler says so.
+        let cfg = SystemConfig::default();
+        let mut wrapper = OptionsWrapper::new();
+        wrapper.set(7, 1.0, &cfg); // drag gamma to the top ...
+        wrapper.set(11, 0.9, &cfg); // ... and music up to 90
+                                    // ... then walk away: no apply, no revert, just the shutdown flush.
+        let text = String::from_utf8(cfg.serialize()).unwrap();
+        assert!(
+            text.contains("system.video.gamma \"0.800000\""),
+            "the file must carry the OLD gamma, got: {text}"
+        );
+        assert!(text.contains("game.sound.musicvol \"50\""));
+        assert!(!text.contains("system.video.gamma \"3.000000\""));
+    }
+
+    /// `Revert` restores the value the screen was ENTERED with, not the intermediate one — and it
+    /// does so **without any first-drag guard**, because the setter never moves the registry the
+    /// backup is read from. Dragging twice re-reads the same untouched `0.8`, so the second backup
+    /// equals the first; that is why `mov word ptr [esi+off], 0x101` is unconditional in all five ⚡
+    /// setters. This test is what keeps that reasoning honest: it drags twice on purpose.
     #[test]
     fn revert_restores_the_original_value_after_two_moves_and_ignores_untouched_records() {
         let mut cfg = SystemConfig::default();
@@ -1041,13 +1249,17 @@ mod tests {
         // Enter the screen with gamma at its registered default, 0.8.
         assert_eq!(cfg.float("system.video.gamma"), 0.8);
 
-        wrapper.set(7, 1.0, &mut cfg); // -> 3.0
-        assert_eq!(cfg.float("system.video.gamma"), 3.0);
-        wrapper.set(7, 0.5, &mut cfg); // -> 1.5, the intermediate value
-        assert_eq!(cfg.float("system.video.gamma"), 1.5);
+        wrapper.set(7, 1.0, &cfg); // stage 3.0 ...
+        wrapper.set(7, 0.5, &cfg); // ... then 1.5, the intermediate value
+        assert_eq!(
+            cfg.get_str("system.video.gamma"),
+            None,
+            "neither drag wrote the registry"
+        );
+        assert_eq!(wrapper.value(7), 0.5);
 
         // A checkbox that was also touched: it has no backup, so Revert must not write it at all.
-        wrapper.set(0, 0.0, &mut cfg);
+        wrapper.set(0, 0.0, &cfg);
 
         wrapper.revert(&mut cfg);
         // ⛔ 0.8 * 0.33333334f = 0.26666668 goes into the backup, and 0.26666668 * 3.0f comes back
@@ -1066,16 +1278,24 @@ mod tests {
     }
 
     /// ⛔ The shipped `cancel` bug, end to end: nudge a volume, cancel, and the volume comes back
-    /// one lower than it started. 50 is one of the 22 unlucky values' neighbours — 50 itself
-    /// survives, so this uses 60, which does not.
+    /// one lower than it started. 60 is one of the 22 unlucky values; 61 is not, and gets the same
+    /// treatment intact — both sides of the same boundary.
+    ///
+    /// ⚠️ Note WHERE the unit is lost, now that the setter is known not to write the registry: not
+    /// on the way in — the registry still says 60 while the slider is being dragged — but inside
+    /// `Revert`, which feeds the backup `60 * 0.01f` to the applier's `trunc(p * 100.0f)`.
     #[test]
     fn cancelling_a_volume_nudge_leaves_it_one_lower() {
         let mut cfg = SystemConfig::default();
         cfg.set_int("game.sound.musicvol", 60);
         let mut wrapper = OptionsWrapper::new();
 
-        wrapper.set(11, 0.9, &mut cfg);
-        assert_eq!(cfg.int("game.sound.musicvol"), 90);
+        wrapper.set(11, 0.9, &cfg);
+        assert_eq!(
+            cfg.int("game.sound.musicvol"),
+            60,
+            "the drag reaches the engine, not the registry"
+        );
         wrapper.revert(&mut cfg);
         assert_eq!(
             cfg.int("game.sound.musicvol"),
@@ -1087,9 +1307,54 @@ mod tests {
         let mut cfg = SystemConfig::default();
         cfg.set_int("game.sound.musicvol", 61);
         let mut wrapper = OptionsWrapper::new();
-        wrapper.set(11, 0.9, &mut cfg);
+        wrapper.set(11, 0.9, &cfg);
         wrapper.revert(&mut cfg);
         assert_eq!(cfg.int("game.sound.musicvol"), 61);
+    }
+
+    /// ⛔ `clear_flags` must clear **`dirtyOld` too**, not just `dirtyNew`. The original does it in
+    /// one 16-bit store per record (`*(WORD*)(rec + 12) = 0`), so the two cannot come apart there;
+    /// in Rust they can, and the mutation "clear only `dirtyNew`" is otherwise invisible.
+    ///
+    /// The sequence that exposes it: drag an ⚡ slider, press `ok`, then press `cancel`. Correct
+    /// behaviour is that `cancel` does nothing at all — `ok` consumed the backup along with
+    /// everything else. A wrapper that kept `dirtyOld` would push the now-stale pre-`ok` gamma back
+    /// into the registry, silently undoing the `ok` the user just pressed.
+    #[test]
+    fn apply_clears_the_backup_flag_too_so_a_later_cancel_cannot_undo_it() {
+        let mut cfg = SystemConfig::default();
+        let mut wrapper = OptionsWrapper::new();
+
+        wrapper.set(7, 1.0, &cfg); // gamma -> top, backup = 0.8 in slider units
+        wrapper.apply(&mut cfg);
+        assert_eq!(cfg.float("system.video.gamma"), 3.0);
+
+        wrapper.revert(&mut cfg);
+        assert_eq!(
+            cfg.float("system.video.gamma"),
+            3.0,
+            "Apply cleared dirtyOld, so this Revert had nothing to do"
+        );
+        assert_ne!(
+            cfg.float("system.video.gamma"),
+            0.8000001,
+            "a stale backup must not resurrect the pre-Apply value"
+        );
+
+        // Mirror image: Revert clears dirtyNew as well, so a later Apply cannot re-apply the
+        // cancelled value.
+        let mut cfg = SystemConfig::default();
+        let mut wrapper = OptionsWrapper::new();
+        wrapper.set(7, 1.0, &cfg);
+        wrapper.revert(&mut cfg);
+        assert_eq!(cfg.float("system.video.gamma"), 0.8000001);
+        wrapper.apply(&mut cfg);
+        assert_eq!(
+            cfg.float("system.video.gamma"),
+            0.8000001,
+            "Revert cleared dirtyNew, so this Apply had nothing to do"
+        );
+        assert_ne!(cfg.float("system.video.gamma"), 3.0);
     }
 
     /// Rec 4 is the one record that writes more than one key: `0x40A000` pushes the same byte to
@@ -1098,7 +1363,7 @@ mod tests {
     fn the_hexgrid_checkbox_writes_three_keys_and_leaves_mark_path_alone() {
         let mut cfg = SystemConfig::default();
         let mut wrapper = OptionsWrapper::new();
-        wrapper.set(4, 0.0, &mut cfg);
+        wrapper.set(4, 0.0, &cfg);
         wrapper.apply(&mut cfg);
 
         assert_eq!(cfg.get_str("game.mark_wave_front"), Some("0"));
@@ -1141,17 +1406,23 @@ mod tests {
     fn a_record_stages_slider_units_not_config_units() {
         let mut cfg = SystemConfig::default();
         let mut wrapper = OptionsWrapper::new();
-        wrapper.set(14, 1.0, &mut cfg); // sensitivity
+        wrapper.set(14, 1.0, &cfg); // sensitivity
         assert_eq!(wrapper.value(14), 1.0);
+        wrapper.apply(&mut cfg);
         assert_eq!(
             cfg.float("system.input.sensitivity"),
             6.5,
-            "the registry gets the converted value"
+            "the registry gets the converted value, and only on Apply"
         );
-        wrapper.set(5, 1.0, &mut cfg); // shadows
+        assert_eq!(
+            wrapper.value(14),
+            1.0,
+            "the record still holds slider units"
+        );
+        wrapper.set(5, 1.0, &cfg); // shadows
         assert_eq!(wrapper.value(5), 1.0);
         assert_ne!(wrapper.value(5), 6.0);
-        wrapper.set(0, 1.0, &mut cfg); // a checkbox
+        wrapper.set(0, 1.0, &cfg); // a checkbox
         assert_eq!(wrapper.value(0), 1.0);
     }
 
@@ -1162,12 +1433,13 @@ mod tests {
         let mut cfg = SystemConfig::default();
         let mut wrapper = OptionsWrapper::new();
         // shadows: step 1/6, so 0.3 snaps to 2/6.
-        wrapper.set(5, 0.3, &mut cfg);
+        wrapper.set(5, 0.3, &cfg);
         assert_eq!(wrapper.value(5), quantize(0.3, SHADOW_STEP));
         assert_eq!(to_config(5, wrapper.value(5)), Setting::Int(2));
         // gamma: step 0.025, so 0.51 snaps to 0.5.
-        wrapper.set(7, 0.51, &mut cfg);
+        wrapper.set(7, 0.51, &cfg);
         assert_eq!(wrapper.value(7), 0.5);
+        wrapper.apply(&mut cfg);
         assert_eq!(cfg.float("system.video.gamma"), 1.5);
     }
 
