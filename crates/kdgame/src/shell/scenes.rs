@@ -108,8 +108,9 @@ impl Scene for FilmScene {
     }
 }
 
-/// One interactive menu screen. Subscreens are pushed and popped inside the scene so the outer
-/// winit driver remains unaware of kdgame's menu graph.
+/// One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit
+/// driver remains unaware of it. Like `MenuMgr` in the original, this holds no stack: exactly one
+/// form is active and switching is `MenuMgr::SetActiveForm(name)` (`sub_47B240`).
 pub struct MenuScene {
     assets: Rc<Assets>,
     /// The settings this session started with (`shell::app::run` reads `system.cfg` exactly once),
@@ -120,7 +121,10 @@ pub struct MenuScene {
     /// `str_res.txt`, loaded once: the original resolves a widget's `tip` KEY into text at LOAD
     /// time (`sub_48C2B0` -> `sub_5230E0`), not when the tip is shown, so the menu does too.
     strings: StringTable,
-    stack: Vec<String>,
+    /// Name of the currently active form, ≙ `MenuMgr`'s active child. Doubles as the base name of
+    /// its `Scripts/interface/<name>.txt` table -- that identity is the only thing the DATA fixes
+    /// about the graph; which button leads where is code (`docs/audit/recon-menu-graph.md`).
+    active: String,
     background: Canvas,
     static_images: Vec<(Canvas, i32, i32)>,
     videos: Vec<VideoWidget>,
@@ -138,7 +142,7 @@ impl MenuScene {
             assets,
             system_config,
             strings,
-            stack: vec![screen.to_owned()],
+            active: screen.to_owned(),
             background: Canvas::new(800, 600),
             static_images: Vec::new(),
             videos: Vec::new(),
@@ -150,11 +154,7 @@ impl MenuScene {
     }
 
     fn load_active(&mut self) {
-        let name = self
-            .stack
-            .last()
-            .expect("menu stack is never empty")
-            .clone();
+        let name = self.active.clone();
         // The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying
         // Cyrillic, which used to leave the whole screen silently empty.
         let mut screen = std::fs::read(self.assets.screen_file(&name))
@@ -222,23 +222,11 @@ impl MenuScene {
     }
 
     fn act(&mut self, action: MenuAction) -> SceneCmd {
-        match next_menu(
-            self.stack.last().expect("menu stack is never empty"),
-            action,
-        ) {
-            Transition::Push(name) => {
-                self.stack.push(name.to_owned());
+        match next_menu(&self.active, action) {
+            Transition::Goto(name) => {
+                self.active = name.to_owned();
                 self.load_active();
                 SceneCmd::Redraw
-            }
-            Transition::Pop => {
-                if self.stack.len() > 1 {
-                    self.stack.pop();
-                    self.load_active();
-                    SceneCmd::Redraw
-                } else {
-                    SceneCmd::Continue
-                }
             }
             Transition::Quit => SceneCmd::Quit,
             Transition::IntoGame => match GameScene::start_level(&self.assets) {
@@ -301,10 +289,12 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
+            // "Any key means back" is a port convenience, NOT something recon proved about the
+            // original's key handling; it is simply skipped on the root form, as before.
             UiEvent::Key {
                 state: UiElementState::Pressed,
                 ..
-            } if self.stack.len() > 1 => self.act(MenuAction::Back),
+            } if self.active != "MainMenu" => self.act(MenuAction::Back),
             _ => SceneCmd::Continue,
         }
     }
@@ -327,18 +317,30 @@ impl Scene for MenuScene {
     }
 }
 
+/// A form's button-name -> action mapper, ≙ the original's per-form slot 41 (`sub_4769C0` is
+/// `GameMenu`'s). A `None` here makes the widget a static picture, so every button the original
+/// keeps LIVE must map -- including `multiplayer`/`training`, which highlight and click but lead
+/// nowhere (see [`next_menu`] and `docs/audit/recon-menu-graph.md`).
 fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
-    if screen != "MainMenu" {
-        return matches!(name, "exit" | "back").then_some(MenuAction::Back);
+    match screen {
+        "MainMenu" => Some(match name {
+            "game" => MenuAction::Game,
+            "options" => MenuAction::Options,
+            "cinematic" | "cinematics" => MenuAction::Cinematic,
+            "credits" => MenuAction::Credits,
+            "exit" => MenuAction::Exit,
+            _ => return None,
+        }),
+        "GameMenu" => Some(match name {
+            "new" => MenuAction::NewGame,
+            "load" => MenuAction::Load,
+            "multiplayer" => MenuAction::Multiplayer,
+            "training" => MenuAction::Training,
+            "back" => MenuAction::Back,
+            _ => return None,
+        }),
+        _ => matches!(name, "exit" | "back").then_some(MenuAction::Back),
     }
-    Some(match name {
-        "game" => MenuAction::NewGame,
-        "options" => MenuAction::Options,
-        "cinematic" | "cinematics" => MenuAction::Cinematic,
-        "credits" => MenuAction::Credits,
-        "exit" => MenuAction::Exit,
-        _ => return None,
-    })
 }
 
 fn rect_tuple(widget: &Widget) -> (i32, i32, i32, i32) {
@@ -466,23 +468,80 @@ mod tests {
     }
 
     #[test]
-    fn menu_scene_exit_quits_and_submenu_can_pop() {
+    fn menu_scene_exit_quits_and_a_leaf_form_returns_to_main_menu() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
         assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Quit));
         assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
+        assert_eq!(menu.active, "OptionsMenu");
         assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+    }
+
+    #[test]
+    fn main_menu_game_button_opens_game_menu_instead_of_starting_a_level() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
+        assert_eq!(menu.active, "GameMenu");
     }
 
     #[test]
     fn new_game_load_error_switches_to_canvas_diagnostic() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
-        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        // `new` lives on GameMenu, not MainMenu.
+        let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
         assert!(matches!(
             menu.act(MenuAction::NewGame),
             SceneCmd::Switch(SceneNode::Canvas(_))
         ));
+    }
+
+    #[test]
+    fn the_two_button_tables_are_not_mixed() {
+        assert_eq!(action_for("MainMenu", "new"), None);
+        assert_eq!(action_for("GameMenu", "game"), None);
+        assert_eq!(action_for("MainMenu", "game"), Some(MenuAction::Game));
+        assert_eq!(action_for("GameMenu", "new"), Some(MenuAction::NewGame));
+    }
+
+    /// The two dead codes of `sub_47A1F0` still have to be BUTTONS: mapping them to `None` would
+    /// demote them to static pictures and lose the highlight and the click sound.
+    #[test]
+    fn inert_game_menu_buttons_stay_buttons() {
+        assert_eq!(
+            action_for("GameMenu", "multiplayer"),
+            Some(MenuAction::Multiplayer)
+        );
+        assert_eq!(
+            action_for("GameMenu", "training"),
+            Some(MenuAction::Training)
+        );
+        assert_eq!(action_for("GameMenu", "load"), Some(MenuAction::Load));
+        assert_eq!(action_for("GameMenu", "back"), Some(MenuAction::Back));
+    }
+
+    #[test]
+    fn real_game_menu_builds_five_buttons_including_the_inert_pair() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            return;
+        }
+        let menu = MenuScene::open(
+            std::rc::Rc::new(Assets::new(base)),
+            "GameMenu",
+            SystemConfig::default(),
+        );
+        assert_eq!(menu.hotspots.len(), 5);
+        assert!(menu
+            .hotspots
+            .iter()
+            .any(|hotspot| hotspot.action == MenuAction::Multiplayer));
+        assert!(menu
+            .hotspots
+            .iter()
+            .any(|hotspot| hotspot.action == MenuAction::Training));
     }
 
     #[test]

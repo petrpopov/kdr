@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 3772,
-  "distinct_addresses": 1696,
-  "distinct_symbols": 1320,
+  "entries": 3784,
+  "distinct_addresses": 1702,
+  "distinct_symbols": 1325,
   "wired_false": 92,
   "verified_gold": 211,
-  "verified_test": 1991,
+  "verified_test": 2003,
   "verified_none": 1570,
   "unwired_logic_modules": [
    "locale",
@@ -6383,6 +6383,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4769C0",
+   "ours": "core::boot::MenuAction",
+   "at": "crates/kdgame/src/core/boot.rs:64",
+   "role": "Actions a menu button can fire (bound by widget `name` in the shell).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4769C0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4769C0",
+   "ours": "shell::scenes::action_for",
+   "at": "crates/kdgame/src/shell/scenes.rs:324",
+   "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41 (`sub_4769C0` is",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4769C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4773C0",
    "ours": "logic::interface",
    "at": "crates/kdgame/src/logic/interface.rs:1",
@@ -6505,6 +6527,50 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4799F0",
+   "ours": "core::boot::next_menu",
+   "at": "crates/kdgame/src/core/boot.rs:107",
+   "role": "The original's menu graph, keyed by the PAIR (active form, pressed button).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4799F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_479E10",
+   "ours": "core::boot::next_menu",
+   "at": "crates/kdgame/src/core/boot.rs:107",
+   "role": "The original's menu graph, keyed by the PAIR (active form, pressed button).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_479E10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A1F0",
+   "ours": "core::boot::MenuAction",
+   "at": "crates/kdgame/src/core/boot.rs:64",
+   "role": "Actions a menu button can fire (bound by widget `name` in the shell).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A1F0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A1F0",
+   "ours": "core::boot::next_menu",
+   "at": "crates/kdgame/src/core/boot.rs:107",
+   "role": "The original's menu graph, keyed by the PAIR (active form, pressed button).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A1F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_47A1F0",
    "ours": "core::config::DEFAULTS",
    "at": "crates/kdgame/src/core/config.rs:107",
@@ -6513,6 +6579,50 @@
    "wired": true,
    "cited_as": "sub_47A1F0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A5E0",
+   "ours": "core::boot::MenuAction",
+   "at": "crates/kdgame/src/core/boot.rs:64",
+   "role": "Actions a menu button can fire (bound by widget `name` in the shell).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A5E0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A5E0",
+   "ours": "core::boot::next_menu",
+   "at": "crates/kdgame/src/core/boot.rs:107",
+   "role": "The original's menu graph, keyed by the PAIR (active form, pressed button).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A5E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A64C",
+   "ours": "core::boot::MenuAction",
+   "at": "crates/kdgame/src/core/boot.rs:64",
+   "role": "Actions a menu button can fire (bound by widget `name` in the shell).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x47A64C",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A64C",
+   "ours": "core::boot::next_menu",
+   "at": "crates/kdgame/src/core/boot.rs:107",
+   "role": "The original's menu graph, keyed by the PAIR (active form, pressed button).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x47A64C",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -6567,6 +6677,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_47AB80",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47B240",
+   "ours": "core::boot::Transition",
+   "at": "crates/kdgame/src/core/boot.rs:88",
+   "role": "What the menu scene does with an action given the currently-active screen.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47B240",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47B240",
+   "ours": "shell::scenes::MenuScene",
+   "at": "crates/kdgame/src/shell/scenes.rs:114",
+   "role": "One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47B240",
    "kind": "struct",
    "noisy_symbol": false
   },

@@ -55,9 +55,23 @@ impl BootPlan {
 }
 
 /// Actions a menu button can fire (bound by widget `name` in the shell).
+///
+/// In the original these are not actions but small ints: a form's slot 41 maps the pressed
+/// button's NAME to a code `1..5` stored at form `+84`, and the menu-state handler maps that code
+/// to the name of the next form.  `MainMenu`'s mapper feeds `sub_47A5E0` (jump table `0x47A64C`),
+/// `GameMenu`'s slot 41 `sub_4769C0` feeds `sub_47A1F0`.  See `docs/audit/recon-menu-graph.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuAction {
+    /// `MainMenu`'s `game` button (code 1) — opens the `GameMenu` form, it does NOT start a level.
+    Game,
+    /// `GameMenu`'s `new` button (code 1) — the one that actually starts a game.
     NewGame,
+    /// `GameMenu`'s `load` button (code 2).
+    Load,
+    /// `GameMenu`'s `multiplayer` button (code 3).
+    Multiplayer,
+    /// `GameMenu`'s `training` button (code 4).
+    Training,
     Options,
     Cinematic,
     Credits,
@@ -66,24 +80,54 @@ pub enum MenuAction {
 }
 
 /// What the menu scene does with an action given the currently-active screen.
+///
+/// There is no form STACK in the original: forms are child widgets of `MenuMgr` and exactly one of
+/// them is active, selected by name through `MenuMgr::SetActiveForm` (`sub_47B240`).  `Goto` is
+/// that call; nothing is ever pushed or popped, which is why "back" is itself just a `Goto`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transition {
-    Push(&'static str), // push a sub-screen by interface-file base name
-    Pop,
+    /// Make the form with this name active (`MenuMgr::SetActiveForm`).  The name doubles as the
+    /// base name of the form's `Scripts/interface/<name>.txt` table.
+    Goto(&'static str),
     IntoGame,
     Quit,
     None,
 }
 
-/// Milestone-1 menu graph. `NewGame` routes into the game (a stub in the shell for now).
-pub fn next_menu(_current: &str, action: MenuAction) -> Transition {
-    match action {
-        MenuAction::NewGame => Transition::IntoGame,
-        MenuAction::Options => Transition::Push("OptionsMenu"),
-        MenuAction::Cinematic => Transition::Push("VideoMenu"),
-        MenuAction::Credits => Transition::Push("CreditsMenu"),
-        MenuAction::Exit => Transition::Quit,
-        MenuAction::Back => Transition::Pop,
+/// The original's menu graph, keyed by the PAIR (active form, pressed button).
+///
+/// * `MainMenu` — `sub_47A5E0`, jump table `0x47A64C`: game/options/cinematic/credits become
+///   `GameMenu`/`OptionsMenu`/`VideoMenu`/`CreditsMenu`, `exit` calls `sub_4799F0` (quit, not a
+///   form).
+/// * `GameMenu` — `sub_47A1F0`, which decodes ONLY codes 1, 2 and 5.
+/// * `VideoMenu`/`CreditsMenu`/`OptionsMenu` — `sub_479E10` (the "which form finished" router)
+///   gives them no exit logic of their own: whatever ends them returns to `MainMenu`.
+///
+/// Recon: `docs/audit/recon-menu-graph.md`.
+pub fn next_menu(current: &str, action: MenuAction) -> Transition {
+    match (current, action) {
+        ("MainMenu", MenuAction::Game) => Transition::Goto("GameMenu"),
+        ("MainMenu", MenuAction::Options) => Transition::Goto("OptionsMenu"),
+        ("MainMenu", MenuAction::Cinematic) => Transition::Goto("VideoMenu"),
+        ("MainMenu", MenuAction::Credits) => Transition::Goto("CreditsMenu"),
+        ("MainMenu", MenuAction::Exit) => Transition::Quit,
+
+        ("GameMenu", MenuAction::NewGame) => Transition::IntoGame,
+        // `LoadingMenu` (code 2) is a wrapper form whose content is `OptionsScreen` in mode 2, the
+        // save list; no `LoadingMenu.txt` ships and the port has no saves at all, so the button is
+        // inert here rather than opening an empty screen.  See `docs/audit/recon-ingame-menu.md`.
+        ("GameMenu", MenuAction::Load) => Transition::None,
+        // Codes 3 and 4 fall through `sub_47A1F0`'s `sub eax,3 / jne` into an empty return: the
+        // ORIGINAL does nothing for these two either.  The buttons stay live (highlight + click
+        // sound), they just lead nowhere -- so this `None` is faithful, not a port shortcut.
+        ("GameMenu", MenuAction::Multiplayer | MenuAction::Training) => Transition::None,
+        ("GameMenu", MenuAction::Back) => Transition::Goto("MainMenu"),
+
+        ("VideoMenu" | "CreditsMenu" | "OptionsMenu", MenuAction::Back) => {
+            Transition::Goto("MainMenu")
+        }
+
+        _ => Transition::None,
     }
 }
 
@@ -131,21 +175,88 @@ mod tests {
     fn default_routes_to_menu() {
         assert_eq!(BootPlan::from(&opts()).route, Route::MainMenu);
     }
+    /// `sub_47A5E0`'s jump table `0x47A64C`, all five codes.
     #[test]
-    fn menu_actions_transition() {
+    fn main_menu_maps_all_five_codes() {
+        assert_eq!(
+            next_menu("MainMenu", MenuAction::Game),
+            Transition::Goto("GameMenu")
+        );
         assert_eq!(
             next_menu("MainMenu", MenuAction::Options),
-            Transition::Push("OptionsMenu")
+            Transition::Goto("OptionsMenu")
+        );
+        assert_eq!(
+            next_menu("MainMenu", MenuAction::Cinematic),
+            Transition::Goto("VideoMenu")
         );
         assert_eq!(
             next_menu("MainMenu", MenuAction::Credits),
-            Transition::Push("CreditsMenu")
+            Transition::Goto("CreditsMenu")
         );
-        assert_eq!(next_menu("OptionsMenu", MenuAction::Back), Transition::Pop);
         assert_eq!(next_menu("MainMenu", MenuAction::Exit), Transition::Quit);
+    }
+
+    /// `sub_47A1F0` decodes codes 1, 2 and 5 only; 3 and 4 hit `sub eax,3 / jne` and return.
+    #[test]
+    fn game_menu_starts_a_game_goes_back_and_leaves_three_buttons_inert() {
         assert_eq!(
-            next_menu("MainMenu", MenuAction::NewGame),
+            next_menu("GameMenu", MenuAction::NewGame),
             Transition::IntoGame
         );
+        assert_eq!(
+            next_menu("GameMenu", MenuAction::Back),
+            Transition::Goto("MainMenu")
+        );
+        assert_eq!(next_menu("GameMenu", MenuAction::Load), Transition::None);
+        assert_eq!(
+            next_menu("GameMenu", MenuAction::Multiplayer),
+            Transition::None
+        );
+        assert_eq!(
+            next_menu("GameMenu", MenuAction::Training),
+            Transition::None
+        );
+        // Rejected hypothesis: "multiplayer must lead somewhere, probably into a game".
+        assert_ne!(
+            next_menu("GameMenu", MenuAction::Multiplayer),
+            Transition::IntoGame
+        );
+    }
+
+    /// `sub_479E10`: these three forms have no exit logic of their own.
+    #[test]
+    fn leaf_forms_all_return_to_main_menu() {
+        assert_eq!(
+            next_menu("VideoMenu", MenuAction::Back),
+            Transition::Goto("MainMenu")
+        );
+        assert_eq!(
+            next_menu("CreditsMenu", MenuAction::Back),
+            Transition::Goto("MainMenu")
+        );
+        assert_eq!(
+            next_menu("OptionsMenu", MenuAction::Back),
+            Transition::Goto("MainMenu")
+        );
+    }
+
+    #[test]
+    fn the_active_form_decides_not_the_action_alone() {
+        // `game` exists only on MainMenu; on GameMenu the same action means nothing.
+        assert_eq!(next_menu("GameMenu", MenuAction::Game), Transition::None);
+        // ...and on MainMenu it opens a form rather than starting a level, which is the whole
+        // point of GameMenu existing (the port used to route `game` straight into the game).
+        assert_ne!(
+            next_menu("MainMenu", MenuAction::Game),
+            Transition::IntoGame
+        );
+        // Symmetrically, `new` belongs to GameMenu only.
+        assert_eq!(next_menu("MainMenu", MenuAction::NewGame), Transition::None);
+    }
+
+    #[test]
+    fn unknown_form_does_nothing() {
+        assert_eq!(next_menu("Nonesuch", MenuAction::Back), Transition::None);
     }
 }
