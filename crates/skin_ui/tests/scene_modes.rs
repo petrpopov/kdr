@@ -39,15 +39,31 @@ fn letterbox_uses_the_whole_surface_at_native_canvas_size() {
     );
 }
 
+/// ⭐ The scale is snapped to a whole number. 1280×720 fits ×1.2 of the Canvas, but presenting at
+/// ×1.2 through the `Nearest` sampler duplicates some source columns and not others, which is what
+/// made the options sliders' 1 px separators come out `1,2,1,1,1,1` on screen
+/// (`docs/bugs/2026-08-14-slider-measurement.md`). So it presents ×1 and pads with black bars.
 #[test]
-fn letterbox_centres_widescreen_and_ultrawide_surfaces() {
+fn letterbox_snaps_widescreen_and_ultrawide_surfaces_to_a_whole_scale() {
     assert_eq!(
         letterbox((1280, 720), (800, 600)),
-        Viewport::with_logical(160, 0, 960, 720, (800, 600))
+        Viewport::with_logical(240, 60, 800, 600, (800, 600))
     );
+    // 3440/800 = 4, 1440/600 = 2 -> the height is the binding dimension, so ×2.
     assert_eq!(
         letterbox((3440, 1440), (800, 600)),
-        Viewport::with_logical(760, 0, 1920, 1440, (800, 600))
+        Viewport::with_logical(920, 120, 1600, 1200, (800, 600))
+    );
+    // The port's default window is exactly ×2 and has no bars at all.
+    assert_eq!(
+        letterbox((1600, 1200), (800, 600)),
+        Viewport::with_logical(0, 0, 1600, 1200, (800, 600))
+    );
+    // 1920×1080 is ×2 across but only ×1 down (1080 / 600 = 1), so it presents ×1 with bars on all
+    // four sides rather than the old 1440×1080 ×1.8 stretch.
+    assert_eq!(
+        letterbox((1920, 1080), (800, 600)),
+        Viewport::with_logical(560, 240, 800, 600, (800, 600))
     );
 }
 
@@ -60,7 +76,38 @@ fn letterbox_centres_portrait_and_uses_physical_hidpi_dimensions() {
     // 1280×720 is the physical drawable size for a 640×360 logical-points window at 2×.
     assert_eq!(
         letterbox((1280, 720), (800, 600)),
-        Viewport::with_logical(160, 0, 960, 720, (800, 600))
+        Viewport::with_logical(240, 60, 800, 600, (800, 600))
+    );
+}
+
+/// A window SMALLER than the Canvas has no whole scale to snap to (`k` would be `0`). It must not
+/// produce an empty viewport, and it must not produce an oversized one either: a viewport wider
+/// than the render target is a wgpu validation error inside the present path. It falls back to the
+/// fractional aspect-preserving fit.
+#[test]
+fn letterbox_below_the_canvas_falls_back_to_a_fitting_viewport_instead_of_zero() {
+    for surface in [(640u32, 480u32), (700, 400), (400, 700), (1, 1), (799, 599)] {
+        let viewport = letterbox(surface, (800, 600));
+        assert!(
+            viewport.x + viewport.width <= surface.0 && viewport.y + viewport.height <= surface.1,
+            "{surface:?} produced a viewport outside the surface: {viewport:?}"
+        );
+        // A degenerate 1×1 surface still rounds to a zero-height viewport (it always did, and the
+        // present path skips an empty viewport); anything a user can actually see must be drawable.
+        if surface.0 >= 100 && surface.1 >= 100 {
+            assert!(
+                viewport.width > 0 && viewport.height > 0,
+                "{surface:?} produced an empty viewport"
+            );
+        }
+    }
+    assert_eq!(
+        letterbox((640, 480), (800, 600)),
+        Viewport::with_logical(0, 0, 640, 480, (800, 600))
+    );
+    assert_eq!(
+        letterbox((700, 400), (800, 600)),
+        Viewport::with_logical(83, 0, 533, 400, (800, 600))
     );
 }
 
@@ -74,19 +121,32 @@ fn letterbox_is_defensive_for_zero_dimensions() {
 
 #[test]
 fn surface_positions_are_inverse_mapped_and_black_bars_are_exclusive() {
+    // ×1 in a 1280×720 window: the sheet sits at (240, 60) and the bars are everything else.
     let viewport = letterbox((1280, 720), (800, 600));
-    assert_eq!(surface_to_logical(viewport, (160.0, 0.0)), Some((0, 0)));
+    assert_eq!(surface_to_logical(viewport, (240.0, 60.0)), Some((0, 0)));
     assert_eq!(
         surface_to_logical(viewport, (640.0, 360.0)),
         Some((400, 300))
     );
     assert_eq!(
-        surface_to_logical(viewport, (1119.999, 719.999)),
+        surface_to_logical(viewport, (1039.999, 659.999)),
         Some((799, 599))
     );
-    assert_eq!(surface_to_logical(viewport, (159.999, 0.0)), None);
-    assert_eq!(surface_to_logical(viewport, (1120.0, 0.0)), None);
-    assert_eq!(surface_to_logical(viewport, (160.0, 720.0)), None);
+    assert_eq!(surface_to_logical(viewport, (239.999, 60.0)), None);
+    assert_eq!(surface_to_logical(viewport, (1040.0, 60.0)), None);
+    assert_eq!(surface_to_logical(viewport, (240.0, 660.0)), None);
+    assert_eq!(surface_to_logical(viewport, (240.0, 59.999)), None);
+
+    // ×2 in the default window: two physical pixels per Canvas pixel, no bars.
+    let doubled = letterbox((1600, 1200), (800, 600));
+    assert_eq!(surface_to_logical(doubled, (0.0, 0.0)), Some((0, 0)));
+    assert_eq!(surface_to_logical(doubled, (1.0, 1.0)), Some((0, 0)));
+    assert_eq!(surface_to_logical(doubled, (2.0, 2.0)), Some((1, 1)));
+    assert_eq!(
+        surface_to_logical(doubled, (1599.0, 1199.0)),
+        Some((799, 599))
+    );
+    assert_eq!(surface_to_logical(doubled, (1600.0, 0.0)), None);
 }
 
 #[test]
@@ -243,6 +303,8 @@ fn close_scale_and_focus_loss_are_translated_by_the_runtime_router() {
             physical_size: (1920, 1080)
         }
     );
+    // After the resize the surface is 1920×1080. ×2 needs 1200 rows, so it snaps to ×1: an 800×600
+    // sheet centred at (560, 240), whose centre is still the window's centre.
     assert_eq!(
         input.cursor(InputTarget::Canvas, (960.0, 540.0)),
         Some(UiEvent::MouseMove { x: 400, y: 300 })

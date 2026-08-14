@@ -1743,6 +1743,233 @@ mod tests {
         assert_ne!(canvas.get((164 + 470) as u32, 300), 0);
     }
 
+    // -- 10. The bars as the PLAYER sees them, after presentation ---------------------------------
+
+    /// The Canvas column a physical screen column samples, modelling the presentation exactly:
+    /// `window.rs`'s fullscreen triangle spans the letterboxed viewport with `uv = 0..1`, and the
+    /// sampler is `FilterMode::Nearest`, so the sampled texel is `floor(uv * size)` taken at the
+    /// screen pixel's CENTRE.
+    fn sampled_texel(viewport: skin_ui::window::Viewport, x: u32, y: u32) -> (u32, u32) {
+        let u = (f64::from(x - viewport.x) + 0.5) / f64::from(viewport.width);
+        let v = (f64::from(y - viewport.y) + 0.5) / f64::from(viewport.height);
+        (
+            (u * f64::from(viewport.logical_size.0)) as u32,
+            (v * f64::from(viewport.logical_size.1)) as u32,
+        )
+    }
+
+    /// `[(colour, run length), …]` of a row of pixels.
+    fn runs(row: &[u32]) -> Vec<(u32, usize)> {
+        let mut out: Vec<(u32, usize)> = Vec::new();
+        for &pixel in row {
+            match out.last_mut() {
+                Some((colour, len)) if *colour == pixel => *len += 1,
+                _ => out.push((pixel, 1)),
+            }
+        }
+        out
+    }
+
+    /// The bar's own black separator, `progress.tga`'s only structural colour. The bars themselves
+    /// are NOT one flat colour (`ffaf1414` with an `ffe01717` highlight column at the far end) and
+    /// one bar even has a transparent column that shows the panel through, so "a bar" can only be
+    /// defined as "everything between two separators", never as "a run of one colour".
+    const SEPARATOR: u32 = 0xFF00_0000;
+
+    /// Widths of the stretches between separators, and of the separators themselves.
+    ///
+    /// ⚠️ The picture's first two and last columns are transparent, so the first and last stretch
+    /// are the panel showing through rather than bars — the caller drops them.
+    fn bars_and_separators(row: &[u32]) -> (Vec<usize>, Vec<usize>) {
+        let classified: Vec<u32> = row
+            .iter()
+            .map(|pixel| u32::from(*pixel == SEPARATOR))
+            .collect();
+        let mut bars = Vec::new();
+        let mut separators = Vec::new();
+        for (is_separator, len) in runs(&classified) {
+            if is_separator == 1 {
+                separators.push(len);
+            } else {
+                bars.push(len);
+            }
+        }
+        (bars, separators)
+    }
+
+    /// ⭐ **The defect of the 2026-08-14 live run, measured on a real frame** ("the progress bars
+    /// in the settings are drawn unevenly").
+    ///
+    /// The art is uneven ON PURPOSE — `progress.tga` has 21 bars growing `3,3,3,3,3,3,4,4,4,4,4,
+    /// 5,5,5,5,6,6,6,7,7,15` px with 1 px separators, and that is the shipped scale, not a bug. What
+    /// WAS a bug is that presenting the 800×600 Canvas at a fractional scale re-cut that pattern:
+    /// at the old 1280×720 default (×1.2) the six leading 3 px bars came out `3,3,4,4,4,3` and the
+    /// separators `1,2,1,1,1,1` (`docs/bugs/2026-08-14-slider-measurement.md` §1.2).
+    ///
+    /// So this measures the bar TWICE — in the Canvas and again after the nearest-resample onto the
+    /// screen — and requires every screen run to be exactly `k ×` its Canvas run. That can only hold
+    /// while `letterbox` snaps to a whole `k`; it fails on the ×1.2 viewport this replaces.
+    #[test]
+    fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
+        use skin_ui::window::letterbox;
+
+        let config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        // Gamma (record 7), pushed all the way right so all 21 bars are lit. Written directly
+        // because this measures DRAWING, not the drag rule the tests above pin.
+        view.values[7] = 1.0;
+        let rect = control(&view, 7);
+        let mut canvas = Canvas::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32);
+        view.render(&mut canvas);
+
+        // The row through the middle of the bar, and the same row resampled onto a screen.
+        let row = (rect.t + 7) as u32;
+        let art: Vec<u32> = (rect.l..rect.r)
+            .map(|x| canvas.get(x as u32, row))
+            .collect();
+        let presented = |viewport: skin_ui::window::Viewport| -> Vec<u32> {
+            let screen_y = (viewport.y..viewport.y + viewport.height)
+                .find(|y| sampled_texel(viewport, viewport.x, *y).1 == row)
+                .expect("the bar's row must be on screen");
+            (viewport.x..viewport.x + viewport.width)
+                .map(|x| sampled_texel(viewport, x, screen_y))
+                .filter(|(tx, _)| (rect.l..rect.r).contains(&(*tx as i32)))
+                .map(|(tx, ty)| canvas.get(tx, ty))
+                .collect()
+        };
+
+        // 1. The art, as it lands in the Canvas: the shipped scale, which the port must not alter.
+        let (art_bars, art_separators) = bars_and_separators(&art);
+        assert_eq!(
+            art_bars[1..art_bars.len() - 1],
+            [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15],
+            "the shipped progress.tga, unchanged by the port"
+        );
+        assert_eq!(art_separators, vec![1; 22], "every separator is 1 px");
+
+        // 2. On screen, for the default window and for two others. Every run must be exactly `k ×`
+        //    its Canvas run, which is only possible while the presented scale is a whole number.
+        for (surface, k) in [
+            ((1600u32, 1200u32), 2usize),
+            ((1280, 720), 1),
+            ((3440, 1440), 2),
+        ] {
+            let viewport = letterbox(surface, (SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32));
+            assert_eq!(
+                (viewport.width as usize, viewport.height as usize),
+                (800 * k, 600 * k),
+                "{surface:?} must present at ×{k}"
+            );
+            let screen = presented(viewport);
+            let (bars, separators) = bars_and_separators(&screen);
+            assert_eq!(
+                bars[1..bars.len() - 1],
+                [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15]
+                    .map(|width| width * k),
+                "{surface:?}: on screen every bar is exactly ×{k} of the art"
+            );
+            assert_eq!(
+                separators,
+                vec![k; 22],
+                "{surface:?}: and so is every separator"
+            );
+            // The strongest form of the same statement: the screen row IS the art row with each
+            // pixel repeated `k` times -- no column duplicated more often than its neighbour.
+            let repeated: Vec<u32> = art
+                .iter()
+                .flat_map(|p| std::iter::repeat_n(*p, k))
+                .collect();
+            assert_eq!(screen, repeated, "{surface:?}");
+        }
+
+        // 3. The counter-measurement that names the defect. At the ×1.2 viewport the 1280×720
+        //    default used to produce, six bars that are 3 px each in the art come out `3,3,4,4,4,3`
+        //    and their 1 px separators come out `1,2,1,1,1,1` -- exactly what the owner photographed.
+        let stretched = skin_ui::window::Viewport::with_logical(160, 0, 960, 720, (800, 600));
+        let (bars, separators) = bars_and_separators(&presented(stretched));
+        assert_eq!(
+            bars[1..bars.len() - 1],
+            [3, 3, 4, 4, 4, 3, 4, 4, 4, 4, 4, 6, 6, 6, 6, 8, 7, 7, 8, 9, 18],
+            "the ×1.2 row, digit for digit as the measurement recorded it"
+        );
+        assert_eq!(
+            separators,
+            vec![1, 2, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1]
+        );
+        assert_ne!(
+            separators,
+            vec![1; 22],
+            "a fractional scale cannot keep the separators equal -- that is the whole defect"
+        );
+    }
+
+    /// ⭐ The other half of the whole-scale snap: it moves where every button IS on screen, so the
+    /// physical→Canvas mapping has to move with it or the dialog stops taking clicks. This drives
+    /// the real chain — `letterbox` → `surface_to_logical` → the dialog's own hit test — from
+    /// PHYSICAL window pixels, at ×1 (offset by black bars) and at ×2 (no bars, two screen pixels
+    /// per Canvas pixel).
+    ///
+    /// ⛔ It also moves the mouse a physical pixel BETWEEN press and release. A click test that does
+    /// not is blind: `Hotspot::on_mouse` recomputes state from `(inside, down)`, and a move reported
+    /// as "button up" silently drops the press — which is how 1876 green tests missed that no button
+    /// in the live game worked at all.
+    #[test]
+    fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
+        use skin_ui::window::{letterbox, surface_to_logical};
+
+        let _scratch = ScratchConfigDir::new("letterbox-hit");
+        let mut config = SystemConfig::default();
+        let Some(view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let (cx, cy) = centre(button(&view, "ok"));
+
+        for (surface, k) in [((1280u32, 720u32), 1i32), ((1600, 1200), 2)] {
+            let viewport = letterbox(surface, (SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32));
+            let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
+            // Where `ok`'s centre physically is, black bars included.
+            let physical = (
+                f64::from(viewport.x) + f64::from(cx * k) + 0.5,
+                f64::from(viewport.y) + f64::from(cy * k) + 0.5,
+            );
+            let (x, y) = surface_to_logical(viewport, physical).expect("inside the canvas");
+            assert_eq!(
+                (x, y),
+                (cx, cy),
+                "{surface:?}: ×{k} maps back to `ok`'s centre"
+            );
+
+            view.on_mouse_move(x, y, false);
+            assert_eq!(
+                view.on_mouse_down(x, y, &mut config),
+                OptionsOutcome::Redraw,
+                "{surface:?}: the press reached `ok` and asked for a repaint"
+            );
+            // The jitter: one PHYSICAL pixel right, mapped through the same viewport, button held.
+            let (jx, jy) = surface_to_logical(viewport, (physical.0 + 1.0, physical.1))
+                .expect("one pixel over is still inside `ok`");
+            view.on_mouse_move(jx, jy, true);
+            view.set_value(0, 0.0, &config);
+            assert_eq!(
+                view.on_mouse_up(jx, jy, &mut config),
+                OptionsOutcome::Close,
+                "{surface:?}: the press must survive the jitter and fire `ok`"
+            );
+            assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
+            config = SystemConfig::default();
+
+            // ...and a point in the black bar must not reach the dialog at all.
+            if viewport.x > 0 {
+                assert_eq!(surface_to_logical(viewport, (0.0, physical.1)), None);
+            }
+            if viewport.y > 0 {
+                assert_eq!(surface_to_logical(viewport, (physical.0, 0.0)), None);
+            }
+        }
+    }
+
     // -- The three modes' starting panels ---------------------------------------------------------
 
     /// Modes 1 and 2 are expressible even though their panels are not drawn: the start panel and

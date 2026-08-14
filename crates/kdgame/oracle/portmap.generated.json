@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4067,
+  "entries": 4069,
   "distinct_addresses": 1830,
-  "distinct_symbols": 1401,
+  "distinct_symbols": 1402,
   "wired_false": 91,
   "verified_gold": 211,
   "verified_test": 2167,
-  "verified_none": 1689,
+  "verified_none": 1691,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -6471,6 +6471,17 @@
   },
   {
    "rva_fn": "sub_46BCE0",
+   "ours": "shell::app::INITIAL_WINDOW_SIZE",
+   "at": "crates/kdgame/src/shell/app.rs:80",
+   "role": "The window the port opens with, in physical pixels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46BCE0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46BCE0",
    "ours": "shell::options_screen::SCREEN_WIDTH",
    "at": "crates/kdgame/src/shell/options_screen.rs:64",
    "role": "The logical canvas every menu screen is composed into (`sub_46BCE0` pins 800×600).",
@@ -9953,6 +9964,17 @@
    "at": "crates/kdgame/src/model/pose.rs:145",
    "role": "`game.anispeed`'s shipped default: the multiplier on animation playback time, on walking speed",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4908A0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4908A0",
+   "ours": "shell::app::INITIAL_WINDOW_SIZE",
+   "at": "crates/kdgame/src/shell/app.rs:80",
+   "role": "The window the port opens with, in physical pixels.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_4908A0",
    "kind": "const",
