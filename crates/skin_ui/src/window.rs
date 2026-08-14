@@ -366,13 +366,49 @@ impl InputRouter {
     }
 }
 
+/// The screen-wide tone curve this presenter applies to every canvas it blits, ≙ the hardware gamma
+/// ramp a DirectDraw app uploads with `IDirectDrawGammaControl::SetGammaRamp`.
+///
+/// A process global rather than a parameter because that is what it is in the original: the ramp
+/// sits in the DISPLAY, not in a scene, so it covers the menu, the settings dialog and the films
+/// alike, and a caller that never mentions gamma still gets it. Default `1.0` — the identity curve,
+/// i.e. exactly the pixels the canvas already holds — so a host that never sets it sees no change at
+/// all.
+///
+/// `kdgame` drives this from `core::config::set_engine_gamma`; this crate knows nothing about
+/// settings files.
+static PRESENT_GAMMA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Set the screen-wide tone curve exponent — see [`PRESENT_GAMMA`]. Values are used as `1/gamma`,
+/// so `1.0` is the identity and larger values brighten.
+pub fn set_present_gamma(gamma: f32) {
+    PRESENT_GAMMA.store(gamma.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The current screen-wide tone curve exponent.
+#[must_use]
+pub fn present_gamma() -> f32 {
+    f32::from_bits(PRESENT_GAMMA.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface
 /// `alpha_mode`), so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the
 /// canvas colour by alpha when the chosen `alpha_mode` is `PreMultiplied`.
+///
+/// `blit.x` is that premultiply flag (as a float, so the whole uniform is one `vec4<f32>` and needs
+/// no struct-padding arithmetic), `blit.y` the [`PRESENT_GAMMA`] exponent, `blit.z` whether the
+/// canvas texture is an sRGB format.
+///
+/// ⛔ `blit.z` is not a nicety. The presentation texture takes the SURFACE's format, so on an sRGB
+/// surface `textureSample` hands back a value the hardware has already DECODED to linear — while
+/// the ramp the original uploads acts on the 8-bit gamma-encoded byte. Ramping the linear value
+/// would apply the right exponent to the wrong quantity and give a visibly different curve, so on
+/// that path the value is encoded back, ramped, and decoded again (the hardware's own encode-on-
+/// store then restores it).
 const SHADER: &str = r#"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> premultiply: u32;
+@group(0) @binding(2) var<uniform> blit: vec4<f32>;
 struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
@@ -383,11 +419,35 @@ fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
     o.uv = vec2<f32>((xy.x + 1.0) * 0.5, (1.0 - xy.y) * 0.5); // texture origin top-left
     return o;
 }
+fn gamma_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let cutoff = c < vec3<f32>(0.04045);
+    let low = c / 12.92;
+    let high = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(high, low, cutoff);
+}
+fn linear_to_gamma(c: vec3<f32>) -> vec3<f32> {
+    let cutoff = c < vec3<f32>(0.0031308);
+    let low = c * 12.92;
+    let high = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, cutoff);
+}
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let c = textureSample(tex, samp, in.uv);
-    if (premultiply == 1u) { return vec4<f32>(c.rgb * c.a, c.a); }
-    return c;
+    var rgb = c.rgb;
+    // ⛔ `gamma == 1.0` returns EXACTLY the sampled value -- not "almost". A host that never sets a
+    // gamma must be bit-identical to this presenter before the ramp existed, and the sRGB round trip
+    // below is only identity to float precision.
+    if (blit.y != 1.0) {
+        var encoded = rgb;
+        if (blit.z > 0.5) { encoded = linear_to_gamma(rgb); }
+        let ramped = clamp(pow(clamp(encoded, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / blit.y)), vec3<f32>(0.0), vec3<f32>(1.0));
+        rgb = ramped;
+        if (blit.z > 0.5) { rgb = gamma_to_linear(ramped); }
+    }
+    // Alpha is not part of a colour ramp and passes through untouched.
+    if (blit.x > 0.5) { return vec4<f32>(rgb * c.a, c.a); }
+    return vec4<f32>(rgb, c.a);
 }
 "#;
 
@@ -429,8 +489,15 @@ struct Gfx {
     // internally, so they're not read again after setup.
     #[allow(dead_code)]
     sampler: wgpu::Sampler,
-    #[allow(dead_code)]
+    /// Rewritten every present, because its gamma half tracks [`PRESENT_GAMMA`] and the player can
+    /// move that with a slider mid-frame.
     uniform_buffer: wgpu::Buffer,
+    /// The premultiply flag the chosen `alpha_mode` settled on, kept so the uniform can be rebuilt
+    /// without re-deriving it.
+    premultiply: u32,
+    /// Whether the presentation texture is an sRGB format, i.e. whether `textureSample` hands the
+    /// shader a linear value. See [`SHADER`]'s own doc for why the ramp needs to know.
+    srgb_source: bool,
 }
 
 struct Driver<A, S, F> {
@@ -640,13 +707,12 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
         mipmap_filter: wgpu::FilterMode::Nearest,
         ..Default::default()
     });
-    // 16-byte padded uniform holding the premultiply flag in its first word.
-    let mut uni_bytes = premultiply.to_le_bytes().to_vec();
-    uni_bytes.resize(16, 0);
+    // One `vec4<f32>`: the premultiply flag, the present gamma, two words of padding.
+    // `COPY_DST` because the gamma half moves at runtime -- the player drags a slider.
     let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("premultiply"),
-        contents: &uni_bytes,
-        usage: wgpu::BufferUsages::UNIFORM,
+        label: Some("blit"),
+        contents: &blit_uniform(premultiply, tex_format.is_srgb()),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
 
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -745,6 +811,8 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
         texture,
         sampler,
         uniform_buffer,
+        premultiply,
+        srgb_source: tex_format.is_srgb(),
     }
 }
 
@@ -797,6 +865,16 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
     }
 }
 
+/// The 16 bytes behind the shader's `blit` uniform: premultiply flag, present gamma, whether the
+/// canvas texture is sRGB, padding.
+fn blit_uniform(premultiply: u32, srgb_source: bool) -> [u8; 16] {
+    let mut bytes = [0u8; 16];
+    bytes[0..4].copy_from_slice(&(premultiply as f32).to_le_bytes());
+    bytes[4..8].copy_from_slice(&present_gamma().to_le_bytes());
+    bytes[8..12].copy_from_slice(&f32::from(u8::from(srgb_source)).to_le_bytes());
+    bytes
+}
+
 /// Upload a composited canvas into the presentation texture and blit it. Shared by both drivers.
 fn present_canvas(
     gfx: Option<&mut Gfx>,
@@ -805,6 +883,13 @@ fn present_canvas(
     drawable: bool,
 ) -> Option<SurfaceErrorAction> {
     let g = gfx?;
+    // The tone curve can have moved since the last frame (the player is dragging the gamma slider),
+    // so the uniform is refreshed here rather than only at setup.
+    g.queue.write_buffer(
+        &g.uniform_buffer,
+        0,
+        &blit_uniform(g.premultiply, g.srgb_source),
+    );
     // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
     let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
@@ -1348,6 +1433,33 @@ fn set_macos_dock_icon(png: &[u8]) {
         unsafe {
             NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&img));
         }
+    }
+}
+
+#[cfg(test)]
+mod blit_uniform_tests {
+    use super::{blit_uniform, present_gamma, set_present_gamma};
+
+    /// The uniform the presenter hands the shader is `vec4<f32>`: premultiply flag, present gamma,
+    /// padding. A layout slip here is invisible in a test that only checks pixels on a machine with
+    /// a GPU, and this crate's suite has none.
+    #[test]
+    fn the_blit_uniform_carries_the_flag_and_the_live_gamma() {
+        // Default is the identity curve, so a host that never mentions gamma pays nothing.
+        assert_eq!(present_gamma(), 1.0);
+        let bytes = blit_uniform(0, false);
+        assert_eq!(f32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0.0);
+        assert_eq!(f32::from_le_bytes(bytes[4..8].try_into().unwrap()), 1.0);
+        assert_eq!(f32::from_le_bytes(bytes[8..12].try_into().unwrap()), 0.0);
+        assert_eq!(&bytes[12..16], &[0u8; 4], "the padding stays zero");
+
+        // ...and all three move independently.
+        set_present_gamma(2.5);
+        let bytes = blit_uniform(1, true);
+        assert_eq!(f32::from_le_bytes(bytes[0..4].try_into().unwrap()), 1.0);
+        assert_eq!(f32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2.5);
+        assert_eq!(f32::from_le_bytes(bytes[8..12].try_into().unwrap()), 1.0);
+        set_present_gamma(1.0);
     }
 }
 

@@ -9444,7 +9444,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:540",
+   "at": "crates/kdgame/src/core/config.rs:545",
    "role": "`sub_48F120` (`0x48F120`): the engine's writer, byte for byte. `fopen(path, \"wt\")` then EVERY",
    "verified": "test",
    "wired": true,
@@ -9455,7 +9455,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:596",
+   "at": "crates/kdgame/src/core/config.rs:601",
    "role": "`sub_48FFC0` (`0x48FFC0`): the engine's **float registrar/writer**, the sibling of",
    "verified": "test",
    "wired": true,
@@ -9576,7 +9576,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:617",
+   "at": "crates/kdgame/src/core/config.rs:622",
    "role": "`sub_48F550`, the integer read: the file's value if it carries the key, otherwise the value",
    "verified": "test",
    "wired": true,
@@ -9653,7 +9653,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:505",
+   "at": "crates/kdgame/src/core/config.rs:510",
    "role": "`sub_48F810`'s parse loop, driving [`read_key`]/[`read_value`] exactly as the original does:",
    "verified": "gold",
    "wired": true,
@@ -9752,7 +9752,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:583",
+   "at": "crates/kdgame/src/core/config.rs:588",
    "role": "`sub_48FC80` (`0x48FC80`): the engine's **int registrar/writer**. Every checkbox of the",
    "verified": "test",
    "wired": true,
@@ -9873,7 +9873,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:596",
+   "at": "crates/kdgame/src/core/config.rs:601",
    "role": "`sub_48FFC0` (`0x48FFC0`): the engine's **float registrar/writer**, the sibling of",
    "verified": "test",
    "wired": true,
@@ -9994,7 +9994,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:617",
+   "at": "crates/kdgame/src/core/config.rs:622",
    "role": "`sub_48F550`, the integer read: the file's value if it carries the key, otherwise the value",
    "verified": "test",
    "wired": true,
@@ -10005,7 +10005,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:583",
+   "at": "crates/kdgame/src/core/config.rs:588",
    "role": "`sub_48FC80` (`0x48FC80`): the engine's **int registrar/writer**. Every checkbox of the",
    "verified": "test",
    "wired": true,
@@ -11076,7 +11076,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:569",
    "role": "Writes [`Self::serialize`]'s bytes to [`file_path`], creating the settings directory first if",
    "verified": "test",
    "wired": true,

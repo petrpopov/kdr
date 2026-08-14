@@ -489,10 +489,15 @@ pub fn set_engine_gamma(value: f32) {
     // and store `0.5`, whereas `clamp` propagates NaN. Unreachable either way -- every producer is a
     // slider position or a parsed config float -- and stated rather than left as a silent
     // difference.
-    ENGINE_GAMMA.store(
-        value.clamp(GAMMA_MIN, GAMMA_MAX).to_bits(),
-        Ordering::Relaxed,
-    );
+    let clamped = value.clamp(GAMMA_MIN, GAMMA_MAX);
+    ENGINE_GAMMA.store(clamped.to_bits(), Ordering::Relaxed);
+    // ⭐ ...and this is the `SetGammaRamp` call itself. The original's ramp lives in the DISPLAY, so
+    // it covers the main menu, the settings dialog and the films exactly as it covers the 3-D frame
+    // — the player dragging gamma on the main menu watches the whole screen move. This port renders
+    // those two through different presenters, so the value has to reach both: the level frame reads
+    // it back through `GameScene::refresh_live_settings`, and every CANVAS scene through
+    // `skin_ui`'s own blit. Setting them together here is what keeps them from disagreeing.
+    skin_ui::window::set_present_gamma(clamped);
 }
 
 impl SystemConfig {

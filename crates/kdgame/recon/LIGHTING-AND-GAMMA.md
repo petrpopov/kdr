@@ -239,17 +239,28 @@ SetGammaRamp`, not a per-vertex/material scale and not a texture-stage multiplie
   exponent. The ramp is written **identically into (at least) two of the ramp's channel
   arrays** — a grayscale/no-color-grading gamma curve, not per-channel color balance.
   `SetGammaRamp` is called with `flags=0` (no `DDSGR_CALIBRATE`).
-  **Caveat, honestly flagged**: Hex-Rays' decompile of the per-entry `powf(x, gamma)`
-  call's exact argument wiring (which SSE register holds `i/255.0` vs. the gamma
-  exponent) reads as incomplete/garbled inside the loop body — the same class of
-  SSE2-decompile weakness `ANIMATION-AND-COLOR.md` already flagged for the wave
-  evaluator's `sinf` case. The **shape** (power-law ramp exponent = the config gamma
-  value, clamped to `[0.5,6.0]`, scaled to `[0,65535]`, uploaded via `SetGammaRamp`) is
-  solid; the **literal per-entry formula** (is it `pow(i/255, gamma)` or `pow(i/255,
-  1/gamma)`, and what the additive `bias` term is) is **UNRESOLVED** — concrete next
-  step: raw-disassemble `sub_4ACDA0`'s loop body instruction-by-instruction rather than
-  trusting Hex-Rays' SSE2 rendering here, exactly as that document's `sin`-case
-  UNRESOLVED item recommends for its own analogous problem.
+  ✅ **UNRESOLVED CLOSED 2026-08-14 by raw disassembly** (`0x4ACDF0..0x4ACEDD`), exactly the
+  step this paragraph asked for. The loop, with every constant read out of the PE rather
+  than out of Hex-Rays:
+  ```text
+  0x4ACE0D  divss xmm4, [0x6f3640]      ; xmm4 = [0x68210c]=1.0f / gamma  <- the EXPONENT
+  0x4ACE29  mulss xmm3, [0x684b10]      ; xmm3 = (float)[0x6f3648]=256 * 0.00390625f = 1.0
+  0x4ACE40  lea eax, [esi-0x80]         ; x = (float)(i - 128)
+  0x4ACE4A  mulss xmm0, xmm3            ; * contrast (1.0 by default)
+  0x4ACE4E  addss xmm0, [0x689f50]      ; + 128.0f      => plain `i`
+  0x4ACE68  mulss xmm0, [0x68332c]      ; * 1/255       => i/255 in [0,1]
+  0x4ACE73  call 0x6402ea               ; powf(base=xmm0, exp=xmm4)
+  0x4ACE8B  mulss xmm0, [0x689f54]      ; * 65535.0f
+  0x4ACE8F  addss xmm0, (float)[0x70e0dc]  ; + brightness bias (BSS, zero at load)
+  0x4ACEBF  mov [esi*2+0x70e4de], ax    ; three channels, identical value
+  ```
+  ⛔ **The exponent is `1/gamma`, NOT `gamma`** — `divss` computes it before `powf` is ever
+  reached. **All three** channel arrays are written, not "at least two": the stores land on
+  `0x70E0E0`, `0x70E2E0`, `0x70E4E0`, three non-overlapping 256-entry ranges of the one
+  `DDGAMMARAMP` at `0x70E0E0`. The additive bias is `dword_70E0DC`, which lives in BSS and
+  is therefore **zero** at load. Two knobs exist that the config never touches: a contrast
+  term around midpoint 128 (`dword_6F3648`, initialised to `256`, i.e. ×1) and that
+  brightness bias.
 - **Two write paths**: `sub_409FC0`/`sub_480740` (Options-menu gamma-slider handlers)
   store `sliderValue * 3.0` into the config key and pass that same scaled value to
   `sub_4ACDA0` — i.e. the UI widget's native `0..1` range is scaled to config-space
@@ -261,9 +272,17 @@ SetGammaRamp`, not a per-vertex/material scale and not a texture-stage multiplie
 
 **Why this matters for "the port is too dark": this is a real, still-functional,
 whole-screen tone curve applied by the *original* on real Windows hardware every time it
-renders, completely independent of any lighting math.** With a default exponent of `0.8`
+renders, completely independent of any lighting math.**
+
+⛔ **The direction of that curve was recorded BACKWARDS here, and the correction is the whole
+point of the closed UNRESOLVED above.** The exponent is `1/gamma`, so the registered default
+`0.8` gives `x^1.25`, and `x^1.25 < x` on `(0,1)`: the default curve **darkens** midtones. It
+is values ABOVE `1.0` that brighten. The paragraph below survives only as the record of what
+was believed; read it knowing its premise (`x^0.8`) is refuted.
+
+~~With a default exponent of `0.8`
 (`< 1.0`, so `x^0.8 > x` for `x` in `(0,1)`), the default curve **brightens midtones**
-system-wide, on top of whatever the 3D pipeline outputs. If reference screenshots of the
+system-wide, on top of whatever the 3D pipeline outputs.~~ If reference screenshots of the
 remaster were captured on real hardware/a VM with `SetGammaRamp` honored (normal for a
 DirectDraw7 app on Windows, including inside most VMs — this is a display-driver-level
 ramp, not a compositor effect), and the Rust port has no equivalent post-process gamma
