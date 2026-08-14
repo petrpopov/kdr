@@ -5596,6 +5596,21 @@ impl GameScene {
             self.ensure_font(face);
         }
         self.options = Some(view);
+        // ⛔ Drop every key this scene thinks is HELD, exactly as the `Esc` cascade already does one
+        // rung earlier.
+        //
+        // The original has no such line and needs none: `byte_70DC88[DIK]` is an array DirectInput
+        // keeps current whether or not anything reads it, so by the time the menu closes it already
+        // says what the player's fingers say. This port rebuilds that array from EVENTS
+        // (`PressedKeys::set`), and `Self::pump_ingame_menu` swallows events -- including the
+        // `Released` edge of a key that was down when the menu opened. Without this line, holding an
+        // arrow, pressing `M` and then letting the arrow go left `pressed` stuck: `drive_camera_input`
+        // runs ABOVE the pause in `Self::tick`, so the camera slid the whole time the menu was up
+        // and went on sliding after it closed, until the player pressed and released that key again.
+        //
+        // The mouse never had the bug -- `Self::on_event` latches `held_mouse_buttons` BEFORE the
+        // overlay guard. This is the keyboard half of that same latch.
+        self.pressed.clear();
         // ≙ `sub_466610(gameScreen, 8, 1)`: the HUD's `menu` pair lights while the menu is up.
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
@@ -5633,15 +5648,23 @@ impl GameScene {
         let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
 
         // The confirmation is modal OVER the settings dialog: while it is up nothing else sees the
-        // mouse (`sub_47A9C0` runs its own `ModalLoop`).
+        // mouse. **[ВЫВ]** that `sub_47A9C0` gets that by running its own modal loop -- the recon
+        // left it unread and the call graph is the only evidence; see
+        // [`crate::shell::question_box`]'s module doc for exactly how thin that is.
         if self.question.is_some() {
             match event {
                 UiEvent::MouseButton {
                     button: UiMouseButton::Left,
                     state,
                 } => {
-                    let (x, y) = point?;
-                    let question = self.question.as_mut()?;
+                    // ⛔ CONSUMED even when the cursor position is not known yet: `cursor_screen` is
+                    // filled by `UiEvent::CursorPosition` alone, so it is `None` until the mouse
+                    // first moves -- and a `None` answered with `?` would let that click fall
+                    // through into the tactical world THROUGH a modal question. The window is
+                    // narrow, but the guard promises to swallow everything.
+                    let (Some((x, y)), Some(question)) = (point, self.question.as_mut()) else {
+                        return Some(SceneCmd::Continue);
+                    };
                     if *state == UiElementState::Pressed {
                         question.on_mouse_down(x, y);
                         return Some(SceneCmd::Redraw);
@@ -5702,11 +5725,18 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let (x, y) = point?;
+                // Same rule as the question above: a click before the first `CursorPosition` event
+                // is SWALLOWED, not passed down to the level.
+                let Some((x, y)) = point else {
+                    return Some(SceneCmd::Continue);
+                };
                 let mut config = crate::core::config::registry()
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let view = self.options.as_mut()?;
+                let Some(view) = self.options.as_mut() else {
+                    drop(config);
+                    return Some(SceneCmd::Continue);
+                };
                 let outcome = if *state == UiElementState::Pressed {
                     view.on_mouse_down(x, y, &mut config)
                 } else {
@@ -18849,6 +18879,91 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             scene.floor_visibility, roofs_before,
             "`Home` must not toggle the roofs while the menu is up"
+        );
+    }
+
+    /// ⛔ B3 review fix: a camera key held when the menu opens must not stick.
+    ///
+    /// The overlay swallows both edges of every key (`Self::pump_ingame_menu`), so the `Released`
+    /// edge of a key that was already down when `M` was pressed never reached `PressedKeys::set` --
+    /// and [`GameScene::drive_camera_input`] runs ABOVE the pause in [`GpuScene::tick`]. The camera
+    /// therefore drove for as long as the menu was up and went on driving after it closed, until
+    /// the player pressed and released that same key again. [`GameScene::open_ingame_menu`] now
+    /// drops the held set, which is what the original gets for free from DirectInput's own live
+    /// `byte_70DC88`.
+    ///
+    /// Both sides are measured: the very same key sequence without a menu really does move the
+    /// camera, so a green test here cannot mean "the camera never moves at all".
+    #[test]
+    fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        // Dead centre: the edge scroll is a second, independent way for the camera to move
+        // (`camera_input::camera_commands` step 3) and it must not be what this test measures.
+        scene.cursor_screen = Some((400.0, 300.0));
+        let frame = Duration::from_millis(16);
+
+        // The opening camera move (`squad_introduced`) is a FLIGHT (`Cameraman::MoveTo`, 0.2 s), so
+        // it takes more than one frame to land; after it, an untouched level leaves its own camera
+        // exactly where it is.
+        for _ in 0..40 {
+            scene.tick(frame, &mut ctx);
+        }
+        let idle = scene.camera.pose();
+        scene.tick(frame, &mut ctx);
+        assert_eq!(
+            scene.camera.pose(),
+            idle,
+            "an idle level must not move its own camera -- otherwise nothing below measures keys"
+        );
+
+        // Side one: with no menu in the way the key drives the camera, and releasing it stops.
+        scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
+        scene.tick(frame, &mut ctx);
+        let driven = scene.camera.pose();
+        assert_ne!(driven, idle, "`ArrowUp` must pan the camera");
+        scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
+        scene.tick(frame, &mut ctx);
+        assert_eq!(scene.camera.pose(), driven, "the release must stop the pan");
+
+        // Side two: the same key, held across the menu opening.
+        scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+        assert!(scene.options.is_some(), "`M` opens the menu");
+        let under_menu = scene.camera.pose();
+        scene.tick(frame, &mut ctx);
+        scene.tick(frame, &mut ctx);
+        assert_eq!(
+            scene.camera.pose(),
+            under_menu,
+            "the camera must not drive while the menu is up"
+        );
+
+        // The release lands on the overlay and is swallowed -- exactly what used to leave the key
+        // latched. Then `Esc` closes the menu and the level is live again.
+        scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(scene.options.is_none(), "`Esc` closes the menu");
+        let after_close = scene.camera.pose();
+        scene.tick(frame, &mut ctx);
+        scene.tick(frame, &mut ctx);
+        assert_eq!(
+            scene.camera.pose(),
+            after_close,
+            "...and must not drive after it closes either"
+        );
+        // ...and the level is not simply frozen: a fresh press still works.
+        scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
+        scene.tick(frame, &mut ctx);
+        assert_ne!(
+            scene.camera.pose(),
+            after_close,
+            "a key pressed after the menu closed must still drive the camera"
         );
     }
 

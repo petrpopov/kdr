@@ -628,8 +628,86 @@ impl SystemConfig {
     }
 }
 
+/// Test-only plumbing for pointing [`config_dir`] at a scratch directory.
+///
+/// ⛔ Lives OUTSIDE `mod tests` on purpose: it is not this module's tests that need it most.
+/// `shell::options_screen`'s `ok` button ends in [`SystemConfig::save`] (`sub_4811A0` ->
+/// `sub_48F120`), so the test that proves the file is really written has to redirect the very same
+/// environment variable — and [`CONFIG_DIR_OVERRIDE_VAR`] is process-global, so it must share ONE
+/// mutex with the tests here rather than take a second one of its own.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::PathBuf;
+
+    /// ⛔ `std::env::set_var`/`remove_var` are PROCESS-global, and `cargo test` runs tests in
+    /// parallel threads. Without this lock, one test's `remove_var` lands between another's
+    /// `set_var` and its [`super::SystemConfig::load`], sending that load at the developer's REAL
+    /// `~/Library/Application Support/KDRemaster/system.cfg` instead of the scratch directory --
+    /// an intermittent failure whose value depends on what the machine happens to have played.
+    /// Observed 2026-08-13; the tests themselves were always racy, adding neighbours to the module
+    /// just made the interleaving likelier.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// [`ENV_LOCK`], ignoring poisoning: an unrelated failing test must not cascade into "every
+    /// path test panics too".
+    pub(crate) fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A fresh, empty directory under the system temp root, unique per process and per call.
+    pub(crate) fn unique_scratch_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-config-test-{label}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// ⛔ A scratch `system.cfg` directory, for the lifetime of one test.
+    ///
+    /// **Any test that can reach the options screen's `ok` writes a real file**: `sub_4811A0` ends
+    /// in `sub_48F120(1)`, and this port's [`super::SystemConfig::save`] is a real
+    /// `std::fs::write` into [`super::config_dir`]. Without this guard those writes land in the
+    /// developer's own `~/Library/Application Support/KDRemaster/system.cfg` — and, worse for the
+    /// test that reads the file back, a sibling test's `ok` lands in ITS scratch directory, because
+    /// [`super::CONFIG_DIR_OVERRIDE_VAR`] is process-global.
+    ///
+    /// So the guard does both halves: it redirects the writer, and it holds [`lock_env`] for as
+    /// long as the redirection stands.
+    pub(crate) struct ScratchConfigDir {
+        dir: PathBuf,
+        _env: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl ScratchConfigDir {
+        pub(crate) fn new(label: &str) -> Self {
+            let env = lock_env();
+            let dir = unique_scratch_dir(label);
+            std::env::set_var(super::CONFIG_DIR_OVERRIDE_VAR, &dir);
+            Self { dir, _env: env }
+        }
+
+        /// The file [`super::SystemConfig::save`] will write.
+        pub(crate) fn file(&self) -> PathBuf {
+            self.dir.join("system.cfg")
+        }
+    }
+
+    impl Drop for ScratchConfigDir {
+        fn drop(&mut self) {
+            std::env::remove_var(super::CONFIG_DIR_OVERRIDE_VAR);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::testing::{lock_env, unique_scratch_dir};
     use super::*;
     const SAMPLE: &str = "\
 system.video.driver \"0\"\r
@@ -1012,33 +1090,6 @@ system.sound.volume \"100\"\r
 
     // -- Path resolution -----------------------------------------------------------------------
 
-    /// ⛔ `std::env::set_var`/`remove_var` are PROCESS-global, and `cargo test` runs these in
-    /// parallel threads. Without this lock, one test's `remove_var` lands between another's
-    /// `set_var` and its [`SystemConfig::load`], sending that load at the developer's REAL
-    /// `~/Library/Application Support/KDRemaster/system.cfg` instead of the scratch directory --
-    /// an intermittent failure whose value depends on what the machine happens to have played.
-    /// Observed 2026-08-13; the tests themselves were always racy, adding neighbours to the module
-    /// just made the interleaving likelier.
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// [`ENV_LOCK`], ignoring poisoning: an unrelated failing test must not cascade into "every
-    /// path test panics too".
-    fn lock_env() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn unique_scratch_dir(label: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "kdgame-config-test-{label}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
     /// [`CONFIG_DIR_OVERRIDE_VAR`] wins over every platform default outright.
     #[test]
     fn config_dir_override_wins_over_the_platform_default() {
@@ -1166,7 +1217,7 @@ system.sound.volume \"100\"\r
     /// next reader -- that is the whole reason it exists. Uses [`init_registry`] so the assertions
     /// never depend on the developer's real profile file.
     ///
-    /// Shares [`ENV_LOCK`] with the path tests: they point `KDR_CONFIG_DIR` at scratch
+    /// Shares [`lock_env`] with the path tests: they point `KDR_CONFIG_DIR` at scratch
     /// directories, and a `registry()` call landing between one of those `set_var`/`remove_var`
     /// pairs would trigger a first-touch [`SystemConfig::load`] against the wrong directory.
     #[test]

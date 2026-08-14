@@ -26,22 +26,31 @@
 //!
 //! # What the port invents, stated up front
 //!
-//! Three things below have no proof in the binary and are marked `[ВЫВОД ПОРТА]` at their
-//! definitions:
+//! **Five** things below have no proof in the binary. Each is marked `[ВЫВОД ПОРТА]` at its own
+//! definition, and this list is the whole of them — if a sixth appears, it belongs here too:
 //!
-//! - **the pixel → slider-value formula** ([`OptionsScreenView::pixel_to_value`]). The recon read
-//!   the value → pixel direction out of `sub_4BDA1E` and honestly left the inverse UNRESOLVED;
-//! - **the rounding rule of the dialog's centring** ([`OptionsScreenView::open`]). `sub_45CAF0`
-//!   centres the child, but the exact rounding of an odd remainder is not read;
-//! - **the moment a checkbox flips** — on mouse DOWN here (`sub_47F930` & co. are widget-event
-//!   handlers, and which mouse edge raises that event is not read).
+//! 1. **the pixel → slider-value formula** ([`OptionsScreenView::pixel_to_value`]). The recon read
+//!    the value → pixel direction out of `0x4BDA1E` and honestly left the inverse UNRESOLVED;
+//! 2. **the rounding rule of the dialog's centring** ([`OptionsScreenView::open`]). `sub_45CAF0`
+//!    centres the child, but the exact rounding of an odd remainder is not read;
+//! 3. **what the dialog is centred IN** ([`OptionsScreenView::layout`]) — the live window, where
+//!    `sub_45CAF0` centres a child in its PARENT sheet. A different invention from 2, and the one
+//!    that decides where the dialog actually lands in a window that is not 800×600;
+//! 4. **the moment a checkbox flips** — on mouse DOWN here ([`OptionsScreenView::on_mouse_down`];
+//!    `sub_47F930` & co. are widget-event handlers, and which mouse edge raises that event is not
+//!    read);
+//! 5. **which of the 22 shipped hints the tip panel shows** ([`TIP_INDEX`]) — the first one,
+//!    deterministically; the selector `sub_480E70` was never read.
 //!
 //! # What is deliberately NOT drawn
 //!
-//! Modes 1 and 2 start on `TipOfTheDay` and `SaveLoad` respectively. Their visibility rules are
-//! encoded and tested, but neither panel is drawn: the tip needs text and fonts (task B3) and the
-//! save list needs save games, which do not exist. A missing panel draws nothing — no placeholder
-//! text, no panic.
+//! Mode 2 starts on `SaveLoad`, and that panel is not drawn: it needs save games, which do not
+//! exist. A missing panel draws nothing — no placeholder text, no panic.
+//!
+//! Mode 1's `TipOfTheDay` **is** drawn, by the quad path ([`OptionsScreenView::render_ui`]) — which
+//! is the host mode 1 actually runs under. Only the CPU path ([`OptionsScreenView::render`]) leaves
+//! it blank, having no text machinery. An earlier revision of this doc called the tip undrawn
+//! outright, and stayed that way after the panel was implemented and tested.
 
 use crate::core::config::SystemConfig;
 use crate::core::menu::{Screen, WidgetKind};
@@ -78,7 +87,9 @@ pub enum Panel {
     Audio,
     System,
     Camera,
-    /// `+100`, `sub_47D6D0`. Not drawn — see the module doc.
+    /// `+100`, `sub_47D6D0`. Drawn by [`OptionsScreenView::render_ui`] alone: it is the only one of
+    /// the two hosts that has a text machinery, so the CPU [`OptionsScreenView::render`] path
+    /// leaves it blank.
     Tip,
     /// `+104`, `sub_47D1A0`. Not drawn — see the module doc.
     SaveLoad,
@@ -166,8 +177,24 @@ enum ControlArt {
     /// every one of the fifteen shipped rows — an unchecked box draws nothing at all and lets the
     /// page backdrop show through.
     Check { states: Vec<Option<Canvas>> },
-    /// `progress.tga`, 131×15 — the WHOLE bar, not a knob. It is drawn clipped to
-    /// `trunc(width * value)` columns (`0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si`).
+    /// `progress.tga`, 131×15, drawn clipped to its leftmost `trunc(width * value)` columns.
+    ///
+    /// Two claims, and only one of them is read off the binary:
+    ///
+    /// - **[ДИЗ]** the number of columns is a TRUNCATION, not a rounding: `0x4BDA1E mulss
+    ///   xmm0,[edi+0x40]; cvttss2si`. Pinned in exact pixels by
+    ///   [`the_slider_fill_truncates_the_column_count_it_never_rounds_it`][test], on both drawing
+    ///   paths;
+    /// - **[ВЫВ, трактовка порта]** that this number is a FILL WIDTH — i.e. that the picture is the
+    ///   whole bar and gets clipped — rather than the position of a knob drawn at it. The recon
+    ///   names the value `knob_px`, «позиция бегунка» (`recon-options-tabs-widgets.md`, lines 166
+    ///   and 494), and
+    ///   never read what the widget does with it. The DATA leans this way (the picture is 131 px
+    ///   wide against a 130 px region, so as a knob it would be the size of its own track), which is
+    ///   why the port draws it this way — but "the whole bar, not a knob" is this port's reading of
+    ///   the art, not something anyone disassembled.
+    ///
+    /// [test]: tests::the_slider_fill_truncates_the_column_count_it_never_rounds_it
     Slider { bar: Option<Canvas> },
 }
 
@@ -791,6 +818,21 @@ impl OptionsScreenView {
         options::quantize(clamped, SETTINGS[self.controls[index].rec].step())
     }
 
+    /// The screen rectangle one record's widget occupies, or `None` if the shipped page carries no
+    /// such widget.
+    ///
+    /// Exists for [`crate::shell::scenes`]'s own test, which drives this dialog from the OUTSIDE
+    /// (through `MenuScene`, as a player does) and therefore has no other way to aim a click at a
+    /// checkbox — the alternative is a hard-coded pair of pixels that silently stops meaning
+    /// anything the day the table changes.
+    #[cfg(test)]
+    pub(crate) fn control_rect(&self, rec: usize) -> Option<Rect> {
+        self.controls
+            .iter()
+            .find(|control| control.rec == rec)
+            .map(|control| control.rect)
+    }
+
     /// The control under the cursor, searched only on the page that is actually visible.
     fn hit_control(&self, x: i32, y: i32) -> Option<usize> {
         let tab = self.active.tab()?;
@@ -876,6 +918,7 @@ fn load_tga(assets: &Assets, rel: &str) -> Option<Canvas> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::config::testing::ScratchConfigDir;
     use crate::core::config::Setting;
     use std::path::PathBuf;
 
@@ -986,6 +1029,8 @@ mod tests {
     /// `ok` and `back` are the SAME rectangle; the mode decides which one the click reaches.
     #[test]
     fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
+        // This test presses `ok`, and `ok` writes a file -- see [`ScratchConfigDir`].
+        let _scratch = ScratchConfigDir::new("shared-rect");
         let config = SystemConfig::default();
         let Some(view) = open_mode(OptionsMode::Options, &config) else {
             return;
@@ -1128,6 +1173,7 @@ mod tests {
 
     #[test]
     fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok() {
+        let _scratch = ScratchConfigDir::new("checkbox");
         let mut config = SystemConfig::default();
         let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
             return;
@@ -1170,6 +1216,7 @@ mod tests {
     /// observable through `cancel`: gamma's setter takes one, `voices`' does not.
     #[test]
     fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
+        let _scratch = ScratchConfigDir::new("drag-stages");
         let mut config = SystemConfig::default();
         let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
             return;
@@ -1268,6 +1315,146 @@ mod tests {
         assert_eq!(config.get_str("system.video.gamma"), None);
         // The pixel one to the right of the rectangle is not a hit at all.
         assert!(view.hit_control(rect.r, rect.t + 1).is_none());
+    }
+
+    // -- 6b. The fill width, in exact pixels ------------------------------------------------------
+
+    /// ⛔ **`trunc`, never `round`.** The disassembler reads the knob's pixel count as
+    /// `0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si` — a truncation toward zero — and this is the only
+    /// place in the whole dialog where that instruction is reproduced at all. Both drawing paths are
+    /// pinned, because the two hosts compute the same number in two different ways.
+    ///
+    /// The value is chosen so the two rules DISAGREE: pixel 10 of the 130-px track quantizes to
+    /// `0.075` on gamma's `0.025` grid, and `130 * 0.075 = 9.75` — nine columns truncated, ten
+    /// rounded. A value that happened to land on a whole pixel would let a rounding version pass.
+    #[test]
+    fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let rect = control(&view, 7);
+        assert_eq!(rect.w(), 130, "every slider's region is 130 px wide");
+        view.on_mouse_down(rect.l + 10, rect.t + 1, &mut config);
+        view.on_mouse_up(rect.l + 10, rect.t + 1, &mut config);
+        assert_eq!(view.values[7], 0.075);
+        assert_eq!(rect.w() as f32 * view.values[7], 9.75, "the awkward number");
+
+        // 1. The raster path (`draw_control` -> `blit_clipped`), counted in painted columns.
+        //
+        // ⚠️ The measurement runs against an OPAQUE stand-in for `progress.tga`, not the shipped
+        // art: the real bar's left end is rounded, so two of its first nine columns are fully
+        // transparent and counting painted pixels there would measure the PICTURE rather than the
+        // clip rule. The geometry under test -- how many columns `draw_control` offers the blit --
+        // is the same either way.
+        let index = view
+            .controls
+            .iter()
+            .position(|control| control.rec == 7)
+            .expect("gamma");
+        let mut bar = Canvas::new(131, 15);
+        bar.px.fill(0xFFFF_FFFF);
+        view.controls[index].art = ControlArt::Slider { bar: Some(bar) };
+        let mut canvas = Canvas::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32);
+        view.draw_control(&mut canvas, &view.controls[index]);
+        let painted = (0..rect.w())
+            .filter(|dx| (rect.t..rect.b).any(|y| canvas.get((rect.l + dx) as u32, y as u32) != 0))
+            .count() as i32;
+        assert_eq!(
+            painted, 9,
+            "trunc(130 * 0.075) = 9 columns; rounding would have painted 10"
+        );
+        assert_ne!(painted, 10);
+
+        // 2. The quad path (`render_ui`), whose fill is a narrowed CLIP rectangle rather than a
+        // column loop -- so the same number has to be measured on the emitted quad.
+        let assets = Assets::new(PathBuf::from(GAME_DIR));
+        let mut resources = crate::level::ui::UiResources::default();
+        for logical in view.assets().pictures {
+            if let Ok(image) = assets.texture_rgba(&logical) {
+                resources.insert_picture(&logical, image);
+            }
+        }
+        let mut builder = crate::level::ui::UiBuilder::new(&resources);
+        view.render_ui(&mut builder, [0, 0, SCREEN_WIDTH, SCREEN_HEIGHT]);
+        let frame = builder.finish();
+        let track = view.controls[index]
+            .logicals
+            .first()
+            .expect("the bar's logical path");
+        assert!(track.ends_with("progress.tga"), "{track}");
+        let texture = frame
+            .textures
+            .iter()
+            .position(|texture| &texture.key == track)
+            .expect("the bar's texture must be in the frame");
+        // Ten sliders share this one picture, so the gamma one is found by its own corner.
+        let quad = frame
+            .quads
+            .iter()
+            .find(|quad| quad.texture == texture && quad.dst[0] == rect.l && quad.dst[1] == rect.t)
+            .expect("the gamma bar must have been emitted");
+        assert_eq!(
+            quad.dst[2] - quad.dst[0],
+            9,
+            "the clip rectangle carries the same truncated width"
+        );
+        assert_ne!(quad.dst[2] - quad.dst[0], 10);
+    }
+
+    // -- 6c. `ok` reaches the DISK ----------------------------------------------------------------
+
+    /// ⛔ `ok` is `sub_4811A0`, and its last act is `sub_48F120(1)`: the WHOLE registry goes to the
+    /// FILE, every registered key, with no "was this one changed" test anywhere in it
+    /// (`docs/audit/recon-options-screen-apply.md` §3). Every other test in this module stops at the
+    /// in-memory registry, so none of them can see an `ok` that never reaches the disk.
+    ///
+    /// [`ScratchConfigDir`] redirects that write at a directory this test owns.
+    #[test]
+    fn ok_writes_the_whole_registry_to_the_settings_file() {
+        let scratch = ScratchConfigDir::new("options-ok");
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let path = scratch.file();
+        assert!(!path.exists(), "nothing has been written yet");
+
+        // `marks` (rec 0) is registered as 1; click it off.
+        let (x, y) = centre(control(&view, 0));
+        view.on_mouse_down(x, y, &mut config);
+        view.on_mouse_up(x, y, &mut config);
+        assert_eq!(view.values[0], 0.0);
+        assert!(
+            !path.exists(),
+            "staging a widget must not touch the file -- only `ok` writes"
+        );
+
+        let (ok_x, ok_y) = centre(button(&view, "ok"));
+        assert_eq!(
+            click(&mut view, ok_x, ok_y, &mut config),
+            OptionsOutcome::Close
+        );
+
+        let text = std::fs::read_to_string(&path).expect("`ok` must have written system.cfg");
+        assert!(
+            text.contains("game.marks_on_walls \"0\""),
+            "the edited key must be in the file:\n{text}"
+        );
+        // ...and it is the WHOLE registry, not just the key the player touched.
+        let lines = text.split("\r\n").filter(|line| !line.is_empty()).count();
+        assert_eq!(
+            lines,
+            crate::core::config::DEFAULTS.len(),
+            "sub_48F120 walks every registered key"
+        );
+        let reloaded = SystemConfig::load();
+        assert_eq!(reloaded.int("game.marks_on_walls"), 0);
+        assert_eq!(
+            reloaded.int("system.video.bpp"),
+            32,
+            "an untouched key was written at its registered default"
+        );
     }
 
     // -- 7. cancel --------------------------------------------------------------------------------

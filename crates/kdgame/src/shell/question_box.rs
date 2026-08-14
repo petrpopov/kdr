@@ -7,11 +7,20 @@
 //!
 //! # ⚠️ Modal there, a state machine here
 //!
-//! `sub_47A9C0` is a nested `ModalLoop` (the RTTI name is in the binary): it BLOCKS, pumps its own
-//! frames, and returns the answer as an `int`. A port built on `winit`'s event loop cannot block, so
-//! the box is a piece of state the host owns, feeds events to first, and asks for an [`Answer`].
-//! Nothing else about it is invented — the table, the two buttons, the backdrop and the text
-//! resource are all the shipped data's.
+//! **[ВЫВ]** `sub_47A9C0` blocks in a nested modal loop and returns the answer as an `int`.
+//!
+//! What that rests on, in full: the recon itself left this open — `recon-ingame-menu.md` §7
+//! UNRESOLVED-4 says verbatim «`sub_47A9C0` (вопрос да/нет) разобран только по имени таблицы
+//! `QuestionBox.txt`; что он возвращает и как крутит собственный модальный цикл — **не проверял**».
+//! The chain that makes it plausible is `sub_47A9C0` → `sub_4764D0` → `sub_4AEB40`, whose callee
+//! list holds `sub_403810` (the per-frame update) — i.e. a callee that pumps frames from inside the
+//! call. That is a HEX-RAYS reading of a call graph, and this project has been burned by pseudocode
+//! twice; nobody has stepped `sub_47A9C0` in a disassembler or watched it run.
+//!
+//! None of which changes what this port must do: a `winit` event loop cannot block whatever
+//! `sub_47A9C0` does, so the box is a piece of state the host owns, feeds events to first, and asks
+//! for an [`Answer`]. Nothing else about it is invented — the table, the two buttons, the backdrop
+//! and the text resource are all the shipped data's.
 //!
 //! # What this deliberately is NOT
 //!

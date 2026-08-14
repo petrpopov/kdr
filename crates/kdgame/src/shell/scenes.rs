@@ -114,21 +114,6 @@ impl Scene for FilmScene {
 /// form is active and switching is `MenuMgr::SetActiveForm(name)` (`sub_47B240`).
 pub struct MenuScene {
     assets: Rc<Assets>,
-    /// The settings snapshot this scene was CONSTRUCTED with.
-    ///
-    /// ⚠️ **No longer the source of truth.** Since B2b the one authority is
-    /// [`crate::core::config::registry`] (≙ `dword_70D90C`), because the options screen writes
-    /// settings mid-session and a clone taken at boot cannot see those writes -- the "Play"
-    /// transition below therefore takes a FRESH snapshot instead of reading this. The field stays
-    /// because [`crate::level::scene::GameScene`] hands its own snapshot in through
-    /// [`MenuScene::open`] when the player returns to the menu from a level, and that call site is
-    /// not this task's to change.
-    ///
-    /// Write-only since that change, hence the `allow`: keeping the field (and
-    /// [`MenuScene::open`]'s signature) is what lets `level::scene` go on calling this unchanged,
-    /// and deleting it would be a wider edit than this task owns.
-    #[allow(dead_code)]
-    system_config: SystemConfig,
     /// `str_res.txt`, loaded once: the original resolves a widget's `tip` KEY into text at LOAD
     /// time (`sub_48C2B0` -> `sub_5230E0`), not when the tip is shown, so the menu does too.
     strings: StringTable,
@@ -150,14 +135,27 @@ pub struct MenuScene {
 }
 
 impl MenuScene {
-    pub fn open(assets: Rc<Assets>, screen: &str, system_config: SystemConfig) -> Self {
+    /// ⛔ `_system_config` is accepted and **dropped**, and that is the point.
+    ///
+    /// Since B2b the one authority on settings is [`crate::core::config::registry`]
+    /// (≙ `dword_70D90C`): the options screen writes there mid-session, so ANY snapshot taken
+    /// before this call is stale by construction. This scene used to keep the argument in a field
+    /// that nothing read — one line of "use the settings we were built with" away from starting a
+    /// level on the values the player had just changed. Not keeping it is what makes that mistake
+    /// impossible to write rather than merely wrong; [`Self::level_settings`] is the only settings
+    /// source this scene has.
+    ///
+    /// The parameter itself stays because the two call sites that return here from a level
+    /// ([`crate::level::scene::GameScene`]'s exit confirmation and its diagnostic screen) still
+    /// carry their session's snapshot, and changing their signatures is a wider edit than this
+    /// buys.
+    pub fn open(assets: Rc<Assets>, screen: &str, _system_config: SystemConfig) -> Self {
         let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
             .ok()
             .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
             .unwrap_or_default();
         let mut scene = Self {
             assets,
-            system_config,
             strings,
             active: screen.to_owned(),
             background: Canvas::new(800, 600),
@@ -262,15 +260,26 @@ impl MenuScene {
             }
             // The mouse buttons carry no coordinates; the last move is the cursor position, exactly
             // as the hotspot path below already assumes.
+            //
+            // ⛔ Both arms drop the registry guard EXPLICITLY, rather than letting the arm's scope
+            // end do it. `Mutex` is not reentrant, and the `match` on the outcome below can run
+            // `act(Back)` -> `load_active`, which takes this very same lock. Today the guard is
+            // already gone by then, but only by luck of layout: an edit that moved a `self.act(...)`
+            // into one of these arms would deadlock at runtime instead of failing to compile.
+            // `level::scene::pump_ingame_menu` drops its own guard the same way.
             UiEvent::MouseDown => {
                 let (x, y) = self.mouse;
                 let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
-                self.options.as_mut()?.on_mouse_down(x, y, &mut config)
+                let outcome = self.options.as_mut()?.on_mouse_down(x, y, &mut config);
+                drop(config);
+                outcome
             }
             UiEvent::MouseUp => {
                 let (x, y) = self.mouse;
                 let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
-                self.options.as_mut()?.on_mouse_up(x, y, &mut config)
+                let outcome = self.options.as_mut()?.on_mouse_up(x, y, &mut config);
+                drop(config);
+                outcome
             }
             _ => return None,
         };
@@ -284,6 +293,19 @@ impl MenuScene {
         })
     }
 
+    /// ⭐ The settings a starting level is loaded with: a **fresh** snapshot of
+    /// [`crate::core::config::registry`] (≙ `dword_70D90C`), taken at the moment the player asks
+    /// for a game.
+    ///
+    /// Never a clone kept from when this scene was built. The player reaches `new` through
+    /// `MainMenu -> GameMenu`, and the options screen sits one step away on the same menu: a
+    /// snapshot older than that click starts the level on settings the player has already changed.
+    /// A named method rather than an inline call so the test below can measure exactly what the
+    /// level is handed — a `SceneNode` is opaque even to its creator.
+    fn level_settings(&self) -> SystemConfig {
+        registry_snapshot()
+    }
+
     fn act(&mut self, action: MenuAction) -> SceneCmd {
         match next_menu(&self.active, action) {
             Transition::Goto(name) => {
@@ -292,10 +314,8 @@ impl MenuScene {
                 SceneCmd::Redraw
             }
             Transition::Quit => SceneCmd::Quit,
-            // ⭐ A FRESH snapshot of the registry, not `self.system_config`: the player may have
-            // just changed settings on the options screen, and those writes went to the registry.
             Transition::IntoGame => {
-                let system_config = registry_snapshot();
+                let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
                     Ok(level) => SceneCmd::Switch(GameScene::load_node(
                         self.assets.clone(),
@@ -731,6 +751,90 @@ mod tests {
             "no other form owns an OptionsScreen"
         );
         assert_eq!(main.hotspots.len(), 5);
+    }
+
+    /// ⛔ **A level starts on the settings the player has JUST applied.**
+    ///
+    /// The whole reason [`crate::core::config::registry`] exists: the options screen is one click
+    /// away from `new`, `ok` (`sub_4811A0`) writes the registry, and the level loader is handed
+    /// what the registry says at that moment — never a snapshot from when the menu was built. The
+    /// scene is deliberately constructed with a stale `SystemConfig` that says the OPPOSITE, so an
+    /// implementation that kept and read it would be caught here.
+    ///
+    /// Driven the way a player drives it: a real click on a real checkbox of the shipped `Video`
+    /// page, then a real click on `ok`.
+    #[test]
+    fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        // `ok` writes a real `system.cfg`; send it to a scratch directory, not the developer's.
+        let _scratch = crate::core::config::testing::ScratchConfigDir::new("menu-into-game");
+        // ⛔ Touch the registry BEFORE seeding it. `init_registry`'s `OnceLock::set` path drops its
+        // value outright when a sibling test's first `registry()` call wins the race, and then this
+        // test runs against whatever `system.cfg` that first touch happened to load. Forcing the
+        // initialization first makes `init_registry` take its overwrite-under-the-lock branch.
+        let _ = registry();
+        crate::core::config::init_registry(SystemConfig::default());
+
+        // The stale clone says `marks_on_walls = 1`, which is also `sub_4908A0`'s own default --
+        // the player is about to turn it OFF.
+        let stale = SystemConfig::parse("game.marks_on_walls \"1\"\r\n");
+        let mut menu = MenuScene::open(std::rc::Rc::new(Assets::new(base)), "OptionsMenu", stale);
+        assert_eq!(
+            menu.level_settings().int("game.marks_on_walls"),
+            1,
+            "the session starts at the registered default"
+        );
+
+        // `marks` is record 0 of `SETTINGS`, on the `Video` page the dialog opens on.
+        let rect = menu
+            .options
+            .as_ref()
+            .expect("OptionsMenu carries the dialog")
+            .control_rect(0)
+            .expect("the `marks` checkbox");
+        let (x, y) = ((rect.l + rect.r) / 2, (rect.t + rect.b) / 2);
+        menu.pump_options(UiEvent::MouseMove { x, y });
+        menu.pump_options(UiEvent::MouseDown);
+        menu.pump_options(UiEvent::MouseUp);
+        assert_eq!(
+            menu.level_settings().int("game.marks_on_walls"),
+            1,
+            "a staged widget has not been applied yet -- only `ok` applies"
+        );
+
+        // `ok` is `118,378,209,416` in `OptionsScreen.txt`, plus the dialog's own (164, 90).
+        let (ok_x, ok_y) = (164 + 163, 90 + 397);
+        menu.pump_options(UiEvent::MouseMove { x: ok_x, y: ok_y });
+        menu.pump_options(UiEvent::MouseDown);
+        let closed = menu.pump_options(UiEvent::MouseUp);
+        assert!(
+            matches!(closed, Some(SceneCmd::Redraw)),
+            "`ok` applies and leaves the OptionsMenu"
+        );
+        assert_eq!(menu.active, "MainMenu");
+
+        // ⭐ And THIS is what the starting level is handed.
+        assert_eq!(
+            menu.level_settings().get_str("game.marks_on_walls"),
+            Some("0"),
+            "the level must see what the player just applied, not the clone this scene was built with"
+        );
+        assert_eq!(menu.level_settings().int("game.marks_on_walls"), 0);
+
+        // ...and the transition that consumes it still runs end to end.
+        assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
+        assert_eq!(menu.active, "GameMenu");
+        assert!(
+            matches!(menu.act(MenuAction::NewGame), SceneCmd::Switch(_)),
+            "`new` starts a level (or its diagnostic), it does not sit still"
+        );
+        // The registry is process-wide; leave it on the registered defaults rather than on this
+        // test's edit.
+        crate::core::config::init_registry(SystemConfig::default());
     }
 
     #[test]
