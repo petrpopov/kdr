@@ -132,6 +132,11 @@ pub struct MenuScene {
     /// here, alongside the active form rather than instead of it, and exists only while
     /// `OptionsMenu` is the active form.
     options: Option<OptionsScreenView>,
+    /// The SAME dialog as [`Self::options`] while `OptionsMenu` is not the active form. See
+    /// [`Self::load_active`] for why it is parked rather than dropped, and
+    /// [`crate::level::scene::GameScene::parked_options`] for why this is two fields and not an
+    /// object plus a flag.
+    parked_options: Option<OptionsScreenView>,
     mouse: (i32, i32),
     /// ⛔ Is the left button HELD right now — the flag `skin_ui::window`'s own driver keeps as
     /// `Driver::down` and feeds to `Hotspot::on_mouse` from `dispatch_move`.
@@ -172,6 +177,7 @@ impl MenuScene {
             videos: Vec::new(),
             hotspots: Vec::new(),
             options: None,
+            parked_options: None,
             mouse: (0, 0),
             mouse_down: false,
         };
@@ -248,12 +254,26 @@ impl MenuScene {
 
         // ⭐ The settings dialog is a child of `OptionsMenu` and of nothing else -- see the field
         // doc. Mode 0 (`sub_47CCC0`'s own `setMode(0)`): tabs plus `ok`/`cancel`.
-        self.options = if name == "OptionsMenu" {
-            let config = registry().lock().unwrap_or_else(|e| e.into_inner());
-            OptionsScreenView::open(&self.assets, OptionsMode::Options, &config)
+        //
+        // ⛔ Built ONCE and parked when the player leaves, never rebuilt. `MenuMgr::SetActiveForm`
+        // (`sub_47B240`) does not destroy anything: it looks the form up by name
+        // (`sub_48A730` = find, and only build if absent) and calls its slot 68 with `1`. So the
+        // `OptionsMenu` form -- and with it the child dialog `sub_4757D0` built inside it -- outlives
+        // every trip back to `MainMenu`, and a slider the player dragged without pressing `ok` is
+        // still where they left it when they come back. Rebuilding here discarded that.
+        if name == "OptionsMenu" {
+            if self.options.is_none() {
+                self.options = match self.parked_options.take() {
+                    Some(view) => Some(view),
+                    None => {
+                        let config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                        OptionsScreenView::open(&self.assets, OptionsMode::Options, &config)
+                    }
+                };
+            }
         } else {
-            None
-        };
+            self.parked_options = self.options.take().or(self.parked_options.take());
+        }
     }
 
     /// Feed one input event to the settings dialog, if it is open.
@@ -1280,6 +1300,77 @@ mod tests {
         );
         // The registry is process-wide; leave it on the registered defaults rather than on this
         // test's edit.
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ B2/1b: the settings dialog is ONE object that survives leaving `OptionsMenu`.
+    ///
+    /// `MenuMgr::SetActiveForm` (`sub_47B240`) never destroys a form — it looks it up by name
+    /// (`sub_48A730`: find, build only if absent) and activates it. `back` out of the settings is
+    /// `sub_479E10` routing to `MainMenu`, not a teardown. So a value staged but not applied, the
+    /// tab the player was on, and the raised `dirtyNew` flag all have to be there on the way back —
+    /// and the next `ok` must apply that older edit, which is exactly what a rebuilt dialog lost.
+    #[test]
+    fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        let _scratch = crate::core::config::testing::ScratchConfigDir::new("menu-dialog-parked");
+        let _ = registry();
+        crate::core::config::init_registry(SystemConfig::default());
+
+        let mut menu = MenuScene::open(
+            std::rc::Rc::new(Assets::new(base)),
+            "OptionsMenu",
+            SystemConfig::default(),
+        );
+
+        // Flip `marks` (record 0) without pressing `ok`, and note the tab is `Video`.
+        let rect = menu
+            .options
+            .as_ref()
+            .expect("OptionsMenu carries the dialog")
+            .control_rect(0)
+            .expect("the `marks` checkbox");
+        let (x, y) = ((rect.l + rect.r) / 2, (rect.t + rect.b) / 2);
+        menu.pump_options(UiEvent::MouseMove { x, y });
+        menu.pump_options(UiEvent::MouseDown);
+        menu.pump_options(UiEvent::MouseUp);
+        let staged = menu.options.as_ref().expect("still open").staged_value(0);
+        assert_eq!(staged, 0.0, "the checkbox was ticked off but not applied");
+        assert_eq!(
+            menu.level_settings().int("game.marks_on_walls"),
+            1,
+            "nothing has reached the registry -- only `ok` applies"
+        );
+
+        // Leave the way `back` does, and come back.
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+        assert!(menu.options.is_none(), "the dialog is down...");
+        assert!(menu.parked_options.is_some(), "...but not destroyed");
+        assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
+        assert_eq!(menu.active, "OptionsMenu");
+
+        assert_eq!(
+            menu.options.as_ref().expect("open again").staged_value(0),
+            staged,
+            "⛔ the staged edit must survive the round trip -- a rebuilt dialog would read 1 again"
+        );
+
+        // ...and the next `ok` applies that older edit, which is the whole observable point.
+        let (ok_x, ok_y) = (164 + 163, 90 + 397);
+        menu.pump_options(UiEvent::MouseMove { x: ok_x, y: ok_y });
+        menu.pump_options(UiEvent::MouseDown);
+        menu.pump_options(UiEvent::MouseUp);
+        assert_eq!(
+            menu.level_settings().get_str("game.marks_on_walls"),
+            Some("0"),
+            "⛔ the edit made before `back` is what `ok` writes now"
+        );
+
         crate::core::config::init_registry(SystemConfig::default());
     }
 

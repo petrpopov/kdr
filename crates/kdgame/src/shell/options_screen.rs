@@ -863,6 +863,15 @@ impl OptionsScreenView {
             .map(|control| control.rect)
     }
 
+    /// One record's DRAWN position, in slider units — what [`Self::values`] holds. For the tests
+    /// that need to prove a staged-but-unapplied edit survived something, which is invisible from
+    /// the registry by construction (a setter never writes it).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn staged_value(&self, rec: usize) -> f32 {
+        self.values[rec]
+    }
+
     /// The screen rectangle of one named button, for the same outside-in tests as
     /// [`Self::control_rect`].
     #[cfg(test)]

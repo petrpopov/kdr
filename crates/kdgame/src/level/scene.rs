@@ -791,6 +791,15 @@ pub struct GameScene {
     /// renderer can draw -- and putting `Options` in [`IN_GAME_SCREENS`] would have the table
     /// renderer paint an empty sheet straight over it.
     options: Option<crate::shell::options_screen::OptionsScreenView>,
+    /// The SAME dialog as [`Self::options`] while it is down — `sub_465160` builds its child once
+    /// and `back` only clears the child's active flag, so the staged values, the raised `dirtyNew`
+    /// flags, the open tab and the chosen tip of the day all survive a close in the original.
+    ///
+    /// Two fields rather than one object plus a flag because `self.options.is_some()` is what a
+    /// dozen readers already mean by "the menu is up" — including [`Self::tick`]'s pause. Moving the
+    /// object aside keeps every one of them honest; adding a flag would have left each of them able
+    /// to get it wrong.
+    parked_options: Option<crate::shell::options_screen::OptionsScreenView>,
     /// ⭐ B3: the `exit` button's confirmation (`sub_47A9C0` on `mm_exitfromgame`). Lives beside
     /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
     /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
@@ -2986,6 +2995,9 @@ impl GameScene {
             // B3: nothing is open at level entry -- `sub_465160` builds the child lazily, on the
             // first `M`.
             options: None,
+            // Nothing is built until the player first asks for the menu -- `sub_465160`'s own
+            // "create if needed" laziness, not an optimisation.
+            parked_options: None,
             question: None,
             in_game_screens,
             screen_page: 0,
@@ -6050,10 +6062,25 @@ impl GameScene {
         if self.forms.curtain_up(self.screens) {
             return;
         }
-        let config = crate::core::config::registry_snapshot();
-        let Some(view) = OptionsScreenView::open(&self.assets, OptionsMode::InGame, &config) else {
-            self.post_message("экран настроек не загружен".to_owned());
-            return;
+        // ⭐ The dialog is BUILT ONCE and parked when it closes — `sub_465160` creates the child
+        // `OptionsScreen` lazily ("create if needed") and `back` is `controller->slot1()`, which
+        // sets `active := false` and nothing else: no `Apply`, no `Revert`, `dirtyNew` left standing
+        // (`docs/audit/recon-ingame-menu.md` §5.1). So in the original «подвигал гамму → back →
+        // снова `M`» shows the slider WHERE IT WAS DRAGGED, and the next `ok` applies those older
+        // edits. Rebuilding here threw all of that away, along with the chosen tip of the day and
+        // the open tab.
+        let view = match self.parked_options.take() {
+            Some(view) => view,
+            None => {
+                let config = crate::core::config::registry_snapshot();
+                let Some(view) =
+                    OptionsScreenView::open(&self.assets, OptionsMode::InGame, &config)
+                else {
+                    self.post_message("экран настроек не загружен".to_owned());
+                    return;
+                };
+                view
+            }
         };
         // The dialog's art is named by NO sheet `load_interface` censused, so it has to be pulled
         // in here or the quad builder would silently draw nothing at all.
@@ -6090,7 +6117,9 @@ impl GameScene {
     /// ≙ the tail of `FormMgr::pump` that drops the overlay plus `GameForm::on_enter`
     /// (`sub_56F9F0`), whose own first act is `sub_466610(gs, 8, 0)`.
     fn close_ingame_menu(&mut self) {
-        self.options = None;
+        // Parked, not dropped — see [`Self::open_ingame_menu`]. `self.options` stays the "is the
+        // dialog UP" flag every other reader treats it as; this only moves the object aside.
+        self.parked_options = self.options.take();
         self.question = None;
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
@@ -19718,6 +19747,62 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`back` closes the menu after a tremor"
         );
         assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    }
+
+    /// ⭐ B3/1b: `M` → drag a slider → `back` → `M` again shows the slider WHERE IT WAS DRAGGED.
+    ///
+    /// `sub_465160` builds the child dialog once ("create if needed") and `back` is
+    /// `controller->slot1()`, which sets `active := false` and does nothing else — no `Apply`, no
+    /// `Revert`, `dirtyNew` still standing (`docs/audit/recon-ingame-menu.md` §5.1). The port used
+    /// to drop the whole object on close, so every unapplied edit, the open tab and the chosen tip
+    /// of the day died with it.
+    #[test]
+    fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.open_ingame_menu();
+        // `marks` (record 0) is a checkbox on the tab the dialog opens on; flip it without `ok`.
+        let rect = scene
+            .options
+            .as_ref()
+            .expect("the menu is up")
+            .control_rect(0)
+            .expect("the `marks` checkbox");
+        let (x, y) = ((rect.l + rect.r) / 2, (rect.t + rect.b) / 2);
+        {
+            let mut config = crate::core::config::registry()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let view = scene.options.as_mut().expect("the menu is up");
+            view.on_mouse_move(x, y, false, &config);
+            view.on_mouse_down(x, y, &mut config);
+            view.on_mouse_up(x, y, &mut config);
+        }
+        let staged = scene
+            .options
+            .as_ref()
+            .expect("the menu is up")
+            .staged_value(0);
+
+        scene.close_ingame_menu();
+        assert!(scene.options.is_none(), "the dialog is down...");
+        assert!(scene.parked_options.is_some(), "...but not destroyed");
+
+        scene.open_ingame_menu();
+        assert_eq!(
+            scene
+                .options
+                .as_ref()
+                .expect("the menu is up again")
+                .staged_value(0),
+            staged,
+            "⛔ the staged edit survives `back`: a rebuilt dialog would read the registry again"
+        );
+        assert!(
+            scene.parked_options.is_none(),
+            "the parked object was taken, not cloned -- there is exactly ONE dialog"
+        );
     }
 
     /// The other side of the same rule: a press dragged OFF `back` and released elsewhere closes
