@@ -629,7 +629,14 @@ impl OptionsScreenView {
         }
     }
 
-    /// Move the mouse. A held slider keeps tracking; otherwise this only updates hover highlights.
+    /// Move the mouse, with `down` telling whether the left button is HELD right now.
+    ///
+    /// ⛔ `down` is not a convenience: it is the difference between a button that clicks and one
+    /// that cannot. `Hotspot::on_mouse` recomputes the whole state from `(inside, down)`, so a move
+    /// reported as "button up" drops a pressed button back to `Hover` and the following release
+    /// fires nothing. A real mouse always jitters a pixel or two between press and release, so a
+    /// hard-coded `false` here made EVERY button in this dialog dead in the live game while every
+    /// test — which presses and releases without moving — stayed green.
     ///
     /// ⚠️ **Divergence, and it is a consequence of this method's signature carrying no registry.**
     /// An intermediate drag position moves the DRAWN knob only; the RECORD is staged on the press
@@ -637,7 +644,7 @@ impl OptionsScreenView {
     /// records also pokes the engine each time — so a player dragging the gamma slider there
     /// watches the screen brighten continuously. This port has no engine half at all, so the only
     /// thing lost here is the intermediate staging, which nothing can observe.
-    pub fn on_mouse_move(&mut self, x: i32, y: i32) -> OptionsOutcome {
+    pub fn on_mouse_move(&mut self, x: i32, y: i32, down: bool) -> OptionsOutcome {
         if let Some(index) = self.dragging {
             let rec = self.controls[index].rec;
             self.values[rec] = self.pixel_to_value(index, x);
@@ -648,13 +655,25 @@ impl OptionsScreenView {
             if !button_visible(self.mode, self.buttons[index].name) {
                 continue;
             }
-            redraw |= self.buttons[index].hotspot.on_mouse(x, y, false).redraw;
+            redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
         }
         if redraw {
             OptionsOutcome::Redraw
         } else {
             OptionsOutcome::Idle
         }
+    }
+
+    /// The window lost focus while the button was held: end any drag and let every button leave its
+    /// pressed picture, exactly as a move with the button up would.
+    ///
+    /// Without this an Alt-Tab in mid-click leaves the widget drawn pressed forever — the release
+    /// that would have cleared it is delivered to whatever window took the focus. The drag is
+    /// dropped rather than committed: the value staged on the press stays, and no position the
+    /// player never released on is written.
+    pub fn on_focus_lost(&mut self, x: i32, y: i32) -> OptionsOutcome {
+        self.dragging = None;
+        self.on_mouse_move(x, y, false)
     }
 
     /// Press the mouse: a control under the cursor wins over a button (they never overlap in the
@@ -833,6 +852,36 @@ impl OptionsScreenView {
             .map(|control| control.rect)
     }
 
+    /// The screen rectangle of one named button, for the same outside-in tests as
+    /// [`Self::control_rect`].
+    #[cfg(test)]
+    pub(crate) fn button_rect(&self, name: &str) -> Option<Rect> {
+        self.buttons
+            .iter()
+            .find(|button| button.name == name)
+            .map(|button| button.hotspot.rect)
+    }
+
+    /// The page currently open, and whether any button is drawn HELD.
+    ///
+    /// Both exist for the click tests the hosts ([`crate::shell::scenes`],
+    /// [`crate::level::scene`]) drive from the outside, as a player does: from there the outcome of
+    /// a tab click is invisible, and so is a button left stuck in its pressed picture after an
+    /// Alt-Tab.
+    #[cfg(test)]
+    pub(crate) fn panel(&self) -> Panel {
+        self.active
+    }
+
+    /// `true` while some button's hotspot sits in [`HotspotState::Pressed`]. The active tab is NOT
+    /// counted: it only DRAWS pressed ([`Self::draw_state`]), its hotspot is not.
+    #[cfg(test)]
+    pub(crate) fn any_button_held(&self) -> bool {
+        self.buttons
+            .iter()
+            .any(|button| button.hotspot.state == HotspotState::Pressed)
+    }
+
     /// The control under the cursor, searched only on the page that is actually visible.
     fn hit_control(&self, x: i32, y: i32) -> Option<usize> {
         let tab = self.active.tab()?;
@@ -962,7 +1011,7 @@ mod tests {
         y: i32,
         config: &mut SystemConfig,
     ) -> OptionsOutcome {
-        view.on_mouse_move(x, y);
+        view.on_mouse_move(x, y, false);
         view.on_mouse_down(x, y, config);
         view.on_mouse_up(x, y, config)
     }
@@ -1534,6 +1583,127 @@ mod tests {
         // The Audio page's are.
         let voices = centre(control(&view, 8));
         assert!(view.hit_control(voices.0, voices.1).is_some());
+    }
+
+    /// ⛔ P0: the same tab click, driven the way a hand drives it — with the mouse MOVING while the
+    /// button is held.
+    ///
+    /// `on_mouse_move` used to report a hard-coded "button up", which put the pressed tab back into
+    /// `Hover`, and `Hotspot::on_release` fires out of `Pressed` alone. One pixel of tremor was
+    /// enough to make every button of this dialog dead in the live game; [`click`] above never
+    /// moves, which is exactly why it never saw it.
+    #[test]
+    fn a_tab_switches_even_when_the_mouse_trembles_between_press_and_release() {
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let audio_index = view
+            .buttons
+            .iter()
+            .position(|button| button.name == "audio")
+            .expect("tab button");
+        let (x, y) = centre(button(&view, "audio"));
+        assert_eq!(view.active, Panel::Video);
+
+        view.on_mouse_move(x, y, false);
+        view.on_mouse_down(x, y, &mut config);
+        assert_eq!(
+            view.buttons[audio_index].hotspot.state,
+            HotspotState::Pressed
+        );
+        // The tremor: one pixel, button still held.
+        view.on_mouse_move(x + 1, y, true);
+        assert_eq!(
+            view.buttons[audio_index].hotspot.state,
+            HotspotState::Pressed,
+            "a move with the button HELD must not un-press it"
+        );
+        assert_eq!(
+            view.on_mouse_up(x + 1, y, &mut config),
+            OptionsOutcome::Redraw
+        );
+        assert_eq!(view.active, Panel::Audio);
+    }
+
+    /// The other side, and the reason the fix cannot simply ignore moves: a press dragged OFF the
+    /// tab and released outside switches nothing.
+    #[test]
+    fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let (x, y) = centre(button(&view, "audio"));
+        view.on_mouse_move(x, y, false);
+        view.on_mouse_down(x, y, &mut config);
+        // Off the button entirely -- the dialog's own bottom-right corner carries no widget.
+        let (off_x, off_y) = (view.offset.0 + 5, view.offset.1 + 5);
+        assert!(view.button_rect("audio").expect("tab").contains(x, y));
+        assert!(!view
+            .button_rect("audio")
+            .expect("tab")
+            .contains(off_x, off_y));
+        view.on_mouse_move(off_x, off_y, true);
+        // `Idle`, not even a repaint: the move off the rectangle already gave the highlight back,
+        // so the release changes no state at all.
+        assert_eq!(
+            view.on_mouse_up(off_x, off_y, &mut config),
+            OptionsOutcome::Idle
+        );
+        assert_ne!(
+            view.active,
+            Panel::Audio,
+            "a release outside the tab must not open it"
+        );
+        assert_eq!(view.active, Panel::Video);
+    }
+
+    /// Alt-Tab with the button held: the `Released` edge goes to another window, so the dialog has
+    /// to drop the press itself or the button stays drawn pressed for good.
+    #[test]
+    fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let (x, y) = centre(button(&view, "cancel"));
+        view.on_mouse_move(x, y, false);
+        view.on_mouse_down(x, y, &mut config);
+        assert!(view.any_button_held());
+
+        view.on_focus_lost(x, y);
+        assert!(
+            !view.any_button_held(),
+            "the pressed picture must not survive an Alt-Tab"
+        );
+        assert_eq!(view.dragging, None);
+        // ...and the release that comes back with the focus belongs to no press any more.
+        view.on_mouse_up(x, y, &mut config);
+        assert_ne!(
+            view.active,
+            Panel::Audio,
+            "a cancelled press must not act on return"
+        );
+
+        // The same for a slider: the drag ends, and the value stays where the PRESS staged it.
+        // (`dragging` indexes `controls`, not the record: gamma is record 7, control 5.)
+        let rect = control(&view, 7);
+        let gamma = view
+            .controls
+            .iter()
+            .position(|control| control.rec == 7)
+            .expect("the gamma slider");
+        assert_eq!(gamma, 5);
+        view.on_mouse_down(rect.l, rect.t + 1, &mut config);
+        assert_eq!(view.dragging, Some(gamma));
+        assert_eq!(view.values[7], 0.0);
+        view.on_focus_lost(rect.r - 1, rect.t + 1);
+        assert_eq!(view.dragging, None);
+        assert_eq!(
+            view.values[7], 0.0,
+            "the position the player never released on is not committed"
+        );
     }
 
     // -- 9. The renderer actually puts pixels down ------------------------------------------------

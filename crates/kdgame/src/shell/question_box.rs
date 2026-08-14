@@ -126,6 +126,16 @@ impl QuestionBox {
         self.pressed = self.hit(x, y).map(str::to_owned);
     }
 
+    /// The window lost focus while the button was held: the press is forgotten.
+    ///
+    /// The `Released` edge is delivered to whatever window took the focus, so a press kept here
+    /// would be matched against a release the player made somewhere else entirely — an Alt-Tab out
+    /// and back would answer «да» to a question nobody clicked twice. The box has no pressed
+    /// picture of its own, so nothing else has to be undone.
+    pub fn on_focus_lost(&mut self) {
+        self.pressed = None;
+    }
+
     /// Release. Answers only when press and release landed on the same button.
     pub fn on_mouse_up(&mut self, x: i32, y: i32) -> Answer {
         let pressed = self.pressed.take();
@@ -226,6 +236,50 @@ mod tests {
         assert_eq!(box_.on_mouse_up(243 + 10, 236 + 10), Answer::Pending);
         // ...and so is one clean outside the sheet.
         assert_eq!(box_.hit(0, 0), None);
+    }
+
+    /// ⛔ P0, from this widget's side: a hand that trembles between press and release still answers.
+    ///
+    /// The menu's sibling path lost every click to exactly that tremor (`Hotspot::on_mouse` was
+    /// told the button was up on each move, which un-pressed the button). This box cannot have that
+    /// bug — it keeps the press by widget NAME and is never shown a move at all — but "cannot have"
+    /// is a claim, so it is measured. The host's half of the same gesture is
+    /// `GameScene`'s own test.
+    #[test]
+    fn a_trembling_hand_still_answers_no() {
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        let (no_x, no_y) = (243 + 177, 236 + 111);
+        box_.on_mouse_down(no_x, no_y);
+        // One pixel away, still inside `no` (`150,99,205,123` -> `393,335 .. 448,359`).
+        assert_eq!(box_.hit(no_x + 1, no_y), Some("no"));
+        assert_eq!(box_.on_mouse_up(no_x + 1, no_y), Answer::No);
+
+        // ...and the other side: a release that drifted onto the OTHER button answers nothing.
+        let (yes_x, yes_y) = (243 + 67, 236 + 111);
+        box_.on_mouse_down(no_x, no_y);
+        let answer = box_.on_mouse_up(yes_x, yes_y);
+        assert_ne!(answer, Answer::No);
+        assert_ne!(answer, Answer::Yes);
+        assert_eq!(answer, Answer::Pending);
+    }
+
+    /// Alt-Tab in mid-click: the press is forgotten, so the release that arrives with the focus
+    /// answers nothing.
+    #[test]
+    fn losing_the_focus_forgets_the_press() {
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        let (yes_x, yes_y) = (243 + 67, 236 + 111);
+        box_.on_mouse_down(yes_x, yes_y);
+        assert_eq!(box_.pressed.as_deref(), Some("yes"));
+        box_.on_focus_lost();
+        assert_eq!(box_.pressed, None);
+        let answer = box_.on_mouse_up(yes_x, yes_y);
+        assert_ne!(answer, Answer::Yes, "a cancelled press must not answer");
+        assert_eq!(answer, Answer::Pending);
     }
 
     /// No table, no box — the caller must not be handed one that cannot be answered.

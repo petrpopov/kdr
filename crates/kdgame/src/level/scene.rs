@@ -5691,9 +5691,15 @@ impl GameScene {
                     });
                 }
                 // Every other event is swallowed, `Esc` included: the question has to be answered.
-                UiEvent::Resized { .. } | UiEvent::ScaleFactorChanged { .. } | UiEvent::Close => {
-                    return None
-                }
+                // ⛔ `Focused` is NOT one of them — it belongs to the window, and it is what cancels
+                // a press the player made and then Alt-Tabbed away from (`Self::on_event`'s own
+                // `Focused(false)` arm calls [`QuestionBox::on_focus_lost`]). Swallowing it here
+                // left that press live, so the release arriving with the focus answered the
+                // question nobody had clicked twice.
+                UiEvent::Resized { .. }
+                | UiEvent::ScaleFactorChanged { .. }
+                | UiEvent::Focused(_)
+                | UiEvent::Close => return None,
                 UiEvent::CursorPosition { .. } => return None,
                 _ => return Some(SceneCmd::Continue),
             }
@@ -5703,8 +5709,15 @@ impl GameScene {
             // Not consumed: `Self::on_event`'s own arm still has to record the position and dirty
             // the pick. The dialog is shown it first so a slider drag tracks the pointer.
             let (x, y) = (physical.0 as i32, physical.1 as i32);
+            // ⛔ The HELD state of the left button, not a literal `false`. `Hotspot::on_mouse`
+            // rebuilds its state from `(inside, down)`, so a move claiming the button is up drops a
+            // pressed button to `Hover` and the release that follows fires nothing — and a real
+            // mouse jitters a pixel between press and release, which is how every button of this
+            // dialog came to be unclickable in the live game. `Self::on_event` latched the flag
+            // before handing the event down here.
+            let down = self.held_mouse_buttons.0;
             if let Some(view) = self.options.as_mut() {
-                view.on_mouse_move(x, y);
+                view.on_mouse_move(x, y, down);
             }
             return None;
         }
@@ -17206,6 +17219,18 @@ impl GpuScene for GameScene {
                 self.cursor_delta = (0.0, 0.0);
                 self.captured = false;
                 self.pressed.clear();
+                // ⛔ ...and the same for the overlay dialogs, which keep a press of their own: the
+                // `Released` edge goes to the window that took the focus, so a settings button
+                // would stay drawn pressed and a half-answered question would still count its
+                // press. `pump_ingame_menu` deliberately lets focus events fall through to here.
+                if let Some((x, y)) = self.cursor_screen {
+                    if let Some(view) = self.options.as_mut() {
+                        view.on_focus_lost(x as i32, y as i32);
+                    }
+                }
+                if let Some(question) = self.question.as_mut() {
+                    question.on_focus_lost();
+                }
                 SceneCmd::Redraw
             }
             UiEvent::Close => SceneCmd::Quit,
@@ -19034,6 +19059,172 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(!matches!(command, SceneCmd::Switch(_)));
         assert!(scene.options.is_none(), "`back` closes the menu");
         assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    }
+
+    /// ⛔ **P0**: the same `back`, driven the way a HAND drives it — the cursor moves between the
+    /// press and the release.
+    ///
+    /// [`click_interface`] above pokes `cursor_screen` and sends the two button edges with nothing
+    /// in between, which is a gesture no player can make: a real mouse always reports a
+    /// `CursorPosition` or two while the button is down. That path used to hand the dialog a
+    /// hard-coded "button up" (`OptionsScreenView::on_mouse_move(x, y)`), which dropped the pressed
+    /// button back to `Hover` — and `Hotspot::on_release` fires out of `Pressed` alone. Result: in
+    /// the shipped build NOTHING in this menu could be clicked, while every test here stayed green.
+    #[test]
+    fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+        scene.frame_size = (800, 600);
+        let (x, y) = BACK_BUTTON;
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+
+        scene.on_event(at(x, y), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        assert!(
+            scene.held_mouse_buttons.0,
+            "the press has to be latched before the overlay is fed"
+        );
+        assert!(
+            scene
+                .options
+                .as_ref()
+                .expect("the menu is up")
+                .any_button_held(),
+            "the press reached the dialog"
+        );
+        // The tremor: one physical pixel, button still down.
+        scene.on_event(at(x + 1, y), &mut ctx);
+        assert!(
+            scene
+                .options
+                .as_ref()
+                .expect("the menu is up")
+                .any_button_held(),
+            "a move with the button HELD must not un-press it"
+        );
+        let command = scene.on_event(mouse_event(false), &mut ctx);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(
+            scene.options.is_none(),
+            "`back` closes the menu after a tremor"
+        );
+        assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    }
+
+    /// The other side of the same rule: a press dragged OFF `back` and released elsewhere closes
+    /// nothing. The fix must not turn "the mouse left the button" into a click.
+    #[test]
+    fn a_press_dragged_off_the_back_button_closes_nothing() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+        scene.frame_size = (800, 600);
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+        scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        // The dialog's own top-left corner: inside the frame, on no button at all.
+        scene.on_event(at(170, 96), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+        let menu_state = if scene.options.is_some() {
+            "open"
+        } else {
+            "closed"
+        };
+        assert_ne!(
+            menu_state, "closed",
+            "a release off the button must not act"
+        );
+    }
+
+    /// Alt-Tab with the button held, over both overlays: nothing is left pressed, and the release
+    /// that arrives with the focus acts on nothing.
+    #[test]
+    fn losing_the_focus_cancels_a_press_on_both_overlays() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+        scene.frame_size = (800, 600);
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+
+        // 1. The settings dialog.
+        scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        assert!(scene.options.as_ref().expect("up").any_button_held());
+        scene.on_event(UiEvent::Focused(false), &mut ctx);
+        assert!(!scene.held_mouse_buttons.0);
+        assert!(
+            !scene.options.as_ref().expect("up").any_button_held(),
+            "the button must leave its pressed picture"
+        );
+        scene.on_event(mouse_event(false), &mut ctx);
+        assert!(
+            scene.options.is_some(),
+            "a press cancelled by Alt-Tab must not close the menu"
+        );
+
+        // 2. The question box, whose press is a widget NAME rather than a hotspot.
+        scene.on_event(at(EXIT_BUTTON.0, EXIT_BUTTON.1), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+        assert!(scene.question.is_some(), "`exit` asks first");
+        scene.on_event(at(YES_BUTTON.0, YES_BUTTON.1), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(UiEvent::Focused(false), &mut ctx);
+        let command = scene.on_event(mouse_event(false), &mut ctx);
+        assert!(
+            !matches!(command, SceneCmd::Switch(_)),
+            "a «да» cancelled by Alt-Tab must not tear the level down"
+        );
+        assert_eq!(scene.level_name, "h_house");
+    }
+
+    /// The question box reached through the level, with the same tremor: «нет» still answers.
+    #[test]
+    fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+        scene.frame_size = (800, 600);
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+
+        let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.question.is_some());
+
+        scene.on_event(at(NO_BUTTON.0, NO_BUTTON.1), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(at(NO_BUTTON.0 + 1, NO_BUTTON.1), &mut ctx);
+        let command = scene.on_event(mouse_event(false), &mut ctx);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.question.is_none(), "«нет» dismisses the question");
+        assert!(scene.options.is_some(), "...and leaves the menu open");
+        assert_eq!(scene.level_name, "h_house");
     }
 
     /// `exit` (`+116`) asks first. Three separate checks: the question appears, `no` puts the

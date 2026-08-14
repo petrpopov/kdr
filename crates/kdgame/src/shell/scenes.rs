@@ -132,6 +132,14 @@ pub struct MenuScene {
     /// `OptionsMenu` is the active form.
     options: Option<OptionsScreenView>,
     mouse: (i32, i32),
+    /// ⛔ Is the left button HELD right now — the flag `skin_ui::window`'s own driver keeps as
+    /// `Driver::down` and feeds to `Hotspot::on_mouse` from `dispatch_move`.
+    ///
+    /// This scene had no such flag and passed a literal `false` on every move, which made every
+    /// menu button in the shipped game unclickable: `Hotspot::on_mouse` derives the whole state
+    /// from `(inside, down)`, so one pixel of hand tremor between press and release turned
+    /// `Pressed` back into `Hover` and `on_release` fired nothing. `exit` included.
+    mouse_down: bool,
 }
 
 impl MenuScene {
@@ -164,6 +172,7 @@ impl MenuScene {
             hotspots: Vec::new(),
             options: None,
             mouse: (0, 0),
+            mouse_down: false,
         };
         scene.load_active();
         scene
@@ -255,8 +264,15 @@ impl MenuScene {
     fn pump_options(&mut self, event: UiEvent) -> Option<SceneCmd> {
         let outcome = match event {
             UiEvent::MouseMove { x, y } => {
+                let down = self.mouse_down;
                 self.mouse = (x, y);
-                self.options.as_mut()?.on_mouse_move(x, y)
+                self.options.as_mut()?.on_mouse_move(x, y, down)
+            }
+            // Alt-Tab with the button held: the release goes to the window that took the focus, so
+            // the dialog has to be told the press is over or it stays drawn pressed for good.
+            UiEvent::Focused(false) => {
+                let (x, y) = self.mouse;
+                self.options.as_mut()?.on_focus_lost(x, y)
             }
             // The mouse buttons carry no coordinates; the last move is the cursor position, exactly
             // as the hotspot path below already assumes.
@@ -343,6 +359,24 @@ impl Scene for MenuScene {
     }
 
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ The button edge is latched BEFORE the dialog or the hotspots see the event — one place
+        // to get right, exactly as `GameScene::on_event` latches `held_mouse_buttons` ahead of its
+        // own overlay guard. Every consumer below reads the flag; nobody re-derives it.
+        match event {
+            UiEvent::MouseDown => self.mouse_down = true,
+            UiEvent::MouseUp => self.mouse_down = false,
+            // ⛔ Alt-Tab away with the button physically held. The matching `MouseUp` is delivered
+            // to whatever window took the focus, so without this the flag stays true forever and
+            // every button the cursor crosses afterwards draws pressed.
+            UiEvent::Focused(false) => {
+                self.mouse_down = false;
+                let (x, y) = self.mouse;
+                for hotspot in &mut self.hotspots {
+                    hotspot.on_mouse(x, y, false);
+                }
+            }
+            _ => {}
+        }
         // ⭐ While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
         // over the backdrop, and the backdrop under it has no live buttons at all.
         if self.options.is_some() {
@@ -353,8 +387,11 @@ impl Scene for MenuScene {
         match event {
             UiEvent::MouseMove { x, y } => {
                 self.mouse = (x, y);
+                // ⛔ `self.mouse_down`, never a literal `false`: see the field's own doc. A move
+                // that lies about the button un-presses whatever the player is holding, and the
+                // release then fires nothing at all.
                 for hotspot in &mut self.hotspots {
-                    let effects = hotspot.on_mouse(x, y, false);
+                    let effects = hotspot.on_mouse(x, y, self.mouse_down);
                     if effects.play_over {
                         if let Some(path) = &hotspot.sounds.mouse_over {
                             ctx.sound.play_hover(path);
@@ -650,6 +687,224 @@ mod tests {
             state: UiElementState::Pressed,
             repeat: false,
         }
+    }
+
+    // -- The click that a jittering hand used to kill -----------------------------------------
+    //
+    // ⛔ P0, found by playing rather than by testing: in the shipped build NO menu button did
+    // anything, `exit` included. They lit up on hover and drew pressed, and the click was lost.
+    // `MenuScene::on_event` passed a hard-coded `false` for "is the button down" on every
+    // `MouseMove`, and `Hotspot::on_mouse` recomputes its whole state from `(inside, down)` — so the
+    // pixel of tremor every real hand produces between press and release put the button back into
+    // `Hover`, and `on_release` fires only out of `Pressed`.
+    //
+    // 1876 green tests missed it because every one of them clicks the way no human can: `MouseDown`
+    // immediately followed by `MouseUp`, with no move in between. The tests below always move.
+
+    struct TestCtx {
+        sound: skin_ui::audio::SilentPlayer,
+        text: TextRenderer,
+    }
+    impl TestCtx {
+        fn new() -> Self {
+            Self {
+                sound: skin_ui::audio::SilentPlayer,
+                text: TextRenderer::from_bytes(BUNDLED_FONT),
+            }
+        }
+        fn ctx(&self) -> SceneCtx<'_> {
+            SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+            }
+        }
+    }
+
+    /// A scene command as a word, so a rejected outcome can be named in an `assert_ne!` — a
+    /// `SceneCmd` is neither `PartialEq` nor `Debug` (it carries a boxed scene).
+    fn describe(cmd: &SceneCmd) -> &'static str {
+        match cmd {
+            SceneCmd::Continue => "Continue",
+            SceneCmd::Redraw => "Redraw",
+            SceneCmd::Switch(_) => "Switch",
+            SceneCmd::Quit => "Quit",
+        }
+    }
+
+    /// A menu carrying exactly one button, `exit`, at `100,100 .. 200,140`. Synthetic on purpose:
+    /// the defect is in the event plumbing, so these tests must run whether or not the game tree is
+    /// mounted.
+    fn menu_with_one_exit_button() -> MenuScene {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        assert!(menu.hotspots.is_empty(), "no data, no buttons of its own");
+        menu.hotspots.push(Hotspot::new(
+            Rect::new(100, 100, 200, 140),
+            HotspotImages::default(),
+            HotspotSounds::default(),
+            MenuAction::Exit,
+        ));
+        menu
+    }
+
+    /// ⭐ The whole P0 in one test: press, tremble by ONE pixel, release — and `exit` still quits.
+    #[test]
+    fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
+        let mut menu = menu_with_one_exit_button();
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        assert_eq!(menu.hotspots[0].state, skin_ui::widget::HotspotState::Hover);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        assert!(menu.mouse_down, "the press has to be latched somewhere");
+        assert_eq!(
+            menu.hotspots[0].state,
+            skin_ui::widget::HotspotState::Pressed
+        );
+
+        // The tremor. This is the event that used to un-press the button.
+        menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
+        assert_eq!(
+            menu.hotspots[0].state,
+            skin_ui::widget::HotspotState::Pressed,
+            "a move with the button HELD must not release it"
+        );
+
+        let cmd = menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert!(matches!(cmd, SceneCmd::Quit), "`exit` must quit");
+        assert!(!menu.mouse_down);
+    }
+
+    /// The other side of the same rule, and the reason the fix cannot simply ignore moves: a press
+    /// that slides OFF the button and is released there fires NOTHING. That is the original
+    /// button's behaviour and the port must keep it.
+    #[test]
+    fn a_press_that_leaves_the_button_and_is_released_outside_fires_nothing() {
+        let mut menu = menu_with_one_exit_button();
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: 600, y: 500 }, &mut ctx);
+        assert_eq!(
+            menu.hotspots[0].state,
+            skin_ui::widget::HotspotState::Normal,
+            "off the rectangle the button is not pressed and not even lit"
+        );
+        let outcome = describe(&menu.on_event(UiEvent::MouseUp, &mut ctx));
+        assert_ne!(outcome, "Quit", "a release outside the button must not act");
+        assert_eq!(outcome, "Redraw");
+
+        // ...and coming BACK before the release re-arms it, exactly as `SkinnedWindow` does.
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: 600, y: 500 }, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        assert!(matches!(
+            menu.on_event(UiEvent::MouseUp, &mut ctx),
+            SceneCmd::Quit
+        ));
+    }
+
+    /// Alt-Tab in mid-click: the `MouseUp` never arrives, so the flag and the pressed picture have
+    /// to be dropped here or the button stays stuck down for the rest of the session.
+    #[test]
+    fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
+        let mut menu = menu_with_one_exit_button();
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        assert_eq!(
+            menu.hotspots[0].state,
+            skin_ui::widget::HotspotState::Pressed
+        );
+
+        menu.on_event(UiEvent::Focused(false), &mut ctx);
+        assert!(
+            !menu.mouse_down,
+            "the held flag must not survive an Alt-Tab"
+        );
+        assert_ne!(
+            menu.hotspots[0].state,
+            skin_ui::widget::HotspotState::Pressed,
+            "the button must leave its pressed picture"
+        );
+        assert_eq!(menu.hotspots[0].state, skin_ui::widget::HotspotState::Hover);
+
+        // The release that comes back with the focus belongs to no press any more.
+        let outcome = describe(&menu.on_event(UiEvent::MouseUp, &mut ctx));
+        assert_ne!(outcome, "Quit", "a press cancelled by Alt-Tab must not act");
+        assert_eq!(outcome, "Redraw");
+    }
+
+    /// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
+    /// the owner made by hand and watched do nothing.
+    #[test]
+    fn the_shipped_exit_button_quits_after_a_pixel_of_tremor() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        let exit = menu
+            .hotspots
+            .iter()
+            .find(|hotspot| hotspot.action == MenuAction::Exit)
+            .expect("MainMenu.txt declares an `exit` button")
+            .rect;
+        // The table's own numbers, so a moved button is caught here rather than silently missed.
+        assert_eq!(exit, Rect::new(643, 541, 761, 573));
+        let (x, y) = ((exit.l + exit.r) / 2, (exit.t + exit.b) / 2);
+
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+        assert!(matches!(
+            menu.on_event(UiEvent::MouseUp, &mut ctx),
+            SceneCmd::Quit
+        ));
+    }
+
+    /// The settings dialog reached through the menu — the child form has the same plumbing, and the
+    /// same tremor used to kill its `ok`/`cancel` and every tab.
+    #[test]
+    fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        // `audio` is `156,24,233,49` in `OptionsScreen.txt`, plus the dialog's own (164, 90).
+        let audio = menu
+            .options
+            .as_ref()
+            .expect("OptionsMenu carries the dialog")
+            .button_rect("audio")
+            .expect("the shipped table declares an `audio` tab");
+        assert_eq!(audio, Rect::new(320, 114, 397, 139));
+        let (x, y) = ((audio.l + audio.r) / 2, (audio.t + audio.b) / 2);
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(
+            menu.options.as_ref().expect("the dialog is up").panel(),
+            crate::shell::options_screen::Panel::Audio,
+            "the tab must open through the scene, tremor and all"
+        );
     }
 
     /// The root form must swallow keys: on `MainMenu` there is nowhere to go back to.
