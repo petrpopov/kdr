@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4066,
+  "entries": 4067,
   "distinct_addresses": 1830,
-  "distinct_symbols": 1400,
+  "distinct_symbols": 1401,
   "wired_false": 91,
   "verified_gold": 211,
   "verified_test": 2167,
-  "verified_none": 1688,
+  "verified_none": 1689,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -12172,6 +12172,17 @@
    "wired": true,
    "cited_as": "0x4BC82F",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BCA70",
+   "ours": "shell::options_screen::load_tga",
+   "at": "crates/kdgame/src/shell/options_screen.rs:976",
+   "role": "⭐ `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4BCA70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
