@@ -4389,6 +4389,66 @@ impl GameScene {
         Self::active_item_slot_of(placement, carried::class::THROWN)
     }
 
+    /// ⭐ The RING the quick-access cursor walks — the occupied slots `sub_5830C0`/`sub_582F50`
+    /// will actually stop on, in ascending slot order.
+    ///
+    /// Three of the cursor step's four conditions, in the order the disassembly runs them
+    /// (`docs/audit/recon-fastaccess-hands.md` §2):
+    ///
+    /// | # | original | here |
+    /// |---|---|---|
+    /// | 1 | `sub_4FB390(...) & 2047` — the class mask | not a filter at all: `2047` passes every class ([`crate::logic::carried::class`] holds eleven bits), so nothing is spelled for it |
+    /// | 3 | `sub_527F80(2, body, thing, 3, 0, 0)` → `sub_52D0E0(thing, 3)` | [`carried::fits_in_hands`] |
+    /// | 4b | **the candidate is not the item currently IN THE HANDS** | the [`crate::logic::death::Group::Hands`] slot is dropped |
+    ///
+    /// # Why the hands drop out, and why dropping the SLOT is the same thing
+    ///
+    /// ⛔ **Not because group `8` excludes them.** It does not: `0x520636 cmp eax,8` /
+    /// `0x52063B lea edx,[eax-7]` makes the group's lower bound `1`, so slot `3` is inside the
+    /// range [ДИЗ]. The hypothesis that the bound was `4` is refuted by that very byte.
+    ///
+    /// What drops them is the FOURTH condition of the cursor step, which builds a SECOND iterator
+    /// over group `3` and throws the candidate away when the two agree [ДИЗ]:
+    ///
+    /// ```text
+    /// 0x583195  push 3                  ; group 3 = the hands
+    /// 0x58319d  call 0x520630
+    /// 0x5831bd  je   0x583223           ; hands empty -> candidate ACCEPTED
+    /// 0x5831cf  mov  eax, [edx+4]       ; id of the item in the hands
+    /// 0x5831d2  cmp  eax, [ecx+4]       ; id of the candidate
+    /// 0x5831d5  jne  0x583223           ; different -> ACCEPTED; equal -> skipped
+    /// ```
+    ///
+    /// The backward step `sub_582F50` carries the identical test (`push 3` @ `0x583045`) [ДИЗ].
+    ///
+    /// ⚠️ **The original compares an INSTANCE ID (`item+4`), this port drops a SLOT** — and the two
+    /// are equivalent here, which is worth writing down so the next reader does not file it as a
+    /// corner cut. `item+4` is the field the strategy's own serializer `sub_582BA0` writes on save
+    /// and re-finds the object by on load, i.e. a stable per-instance id [ВЫВ, §2.2 of the recon].
+    /// In this port an item lives in exactly ONE slot of one [`crate::logic::death::Inventory`]
+    /// (`Inventory` owns its items; nothing hands the same instance to two slots), so "the
+    /// candidate whose id equals the id of the item in slot 3" and "the candidate in slot 3" name
+    /// the same single element of the ring. If items ever become shareable between slots, this has
+    /// to go back to comparing an id.
+    ///
+    /// ⚠️ **Two conditions of `sub_5830C0` are still NOT reproduced** (both in
+    /// `oracle/KNOWN_DIVERGENCES.md`, `## F5`): the weight/compatibility test `sub_52D0B0`, and the
+    /// de-duplication `sub_583CD0` that collapses two equivalent items into ONE stop of the ring.
+    ///
+    /// [ВЫВОД ПОРТА] The ascending slot order is this port's convention — see
+    /// [`Self::cycle_fast_access`], which documents that reading and the wrap-around alongside it.
+    #[must_use]
+    fn fast_access_ring(placement: &PopulationPlacement) -> Vec<usize> {
+        let hands = crate::logic::death::Group::Hands.range(placement.inventory.slot_count());
+        placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .filter(|(slot, _item)| !hands.contains(slot))
+            .filter(|(_slot, item)| carried::fits_in_hands(item))
+            .map(|(slot, _item)| slot)
+            .collect()
+    }
+
     /// ⭐ F5 ≙ `sub_56EFF0(hero, 0/1)` — the quick-access cursor one occupied slot along, which is
     /// what `[`/`]` and the two HUD arrows run.
     ///
@@ -4403,10 +4463,14 @@ impl GameScene {
     /// `2` only under `sub_516C40(...) == 1`, and `GameFormDetail::QuickSlotSelector` greys both
     /// arrow widgets outside it. Hex-Rays pseudocode, not bytes.
     ///
-    /// The walk is over the OCCUPIED slots of group `8`
+    /// The walk is over [`Self::fast_access_ring`] — the occupied slots of group `8`
     /// ([`crate::logic::death::Group::Everything`] — slot `1` to the end, the backpack plus
-    /// everything worn) **that would fit in the hands**
-    /// ([`crate::logic::carried::fits_in_hands`]).
+    /// everything worn) that would fit in the hands
+    /// ([`crate::logic::carried::fits_in_hands`]) **and are not the hands themselves**. That last
+    /// exclusion is the owner's 2026-08-14 report ("при выборе `B` рюкзака мы не должны видеть
+    /// предметы в руках") and it is the cursor step's own fourth condition, disassembled — see
+    /// [`Self::fast_access_ring`] for the bytes and for why dropping the slot is equivalent to the
+    /// original's id comparison.
     ///
     /// ⭐ **That filter is the owner's own bug report, 2026-08-14: the cycle showed AMMUNITION.**
     /// The mask the original's strategy carries is `2047` and lets everything through
@@ -4444,12 +4508,7 @@ impl GameScene {
         if !placement.fast_access {
             return false;
         }
-        let occupied: Vec<usize> = placement
-            .inventory
-            .iter_group(crate::logic::death::Group::Everything)
-            .filter(|(_slot, item)| carried::fits_in_hands(item))
-            .map(|(slot, _item)| slot)
-            .collect();
+        let occupied = Self::fast_access_ring(placement);
         let Some(last) = occupied.len().checked_sub(1) else {
             // Nothing to point at; the cursor stays where it was rather than being cleared.
             return false;
@@ -19520,12 +19579,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// Every occupied slot of [`a_body_with_a_gappy_storage`] — the whole of group `8`, ring or
     /// not. Slot `1` (the head) is IN group 8, so the hands slot is not the first entry.
-    const GAPPY_OCCUPIED: [usize; 6] = [1, 3, 22, 24, 25, 26];
+    const GAPPY_OCCUPIED: [usize; 7] = [1, 3, 22, 24, 25, 26, 27];
 
     /// The slots `[`/`]` really stop on — [`GAPPY_OCCUPIED`] minus everything that cannot be held
-    /// in the hands (`sub_52D0E0` case 3): the helmet (`16`), the CARTRIDGES (`2`) and the key
-    /// (`128`) are all out.
-    const GAPPY_RING: [usize; 3] = [3, 24, 26];
+    /// in the hands (`sub_52D0E0` case 3: the helmet `16`, the CARTRIDGES `2` and the key `128` are
+    /// all out) **minus the hands slot `3` itself** (the cursor step's fourth condition,
+    /// [`GameScene::fast_access_ring`]).
+    const GAPPY_RING: [usize; 3] = [24, 26, 27];
 
     /// The selected player body of `h_house`, with a deterministic storage: a helmet on the head,
     /// a loaded gun in the hands, and a backpack holding cartridges, an EMPTY slot, a grenade, a
@@ -19545,6 +19605,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// both were stops of the ring until the `sub_52D0E0` filter went in. `du` and
     /// `standart_medikit` are shipped rows, so the weapon and the medikit resolve against the real
     /// tables.
+    ///
+    /// ⭐ 2026-08-14, round 3: the SHIELD at `27` exists so the ring still has THREE stops after the
+    /// hands slot was dropped out of it ([`GameScene::fast_access_ring`]). With two, `[` and `]`
+    /// produce the same sequence and the direction/wrap assertions below would measure nothing.
     fn a_body_with_a_gappy_storage(scene: &mut GameScene) -> usize {
         let anchor = scene
             .squad_anchor_hex()
@@ -19552,7 +19616,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.debug_select_by_hex(anchor));
         let body = scene.selected().expect("the hex select must have taken");
         let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
-        storage.grow_to(27);
+        storage.grow_to(28);
         // Slot 1 = `Group::Head`'s only slot, and the lowest slot group 8 covers.
         storage.place(1, carried::Carried::Armor("helmet".to_owned()));
         storage.place(
@@ -19580,6 +19644,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 charge: Some(3),
             },
         );
+        storage.place(27, carried::Carried::Shield("shield".to_owned()));
         let occupied: Vec<usize> = storage
             .iter_group(crate::logic::death::Group::Everything)
             .map(|(slot, _item)| slot)
@@ -19795,12 +19860,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
         );
 
-        // Flag up: `]` walks forward through `GAPPY_RING` = [3, 24, 26] -- the hands weapon, the
-        // grenade and the medikit -- skipping the empty slot 23 and wrapping past the last one back
-        // onto the first.
+        // Flag up: `]` walks forward through `GAPPY_RING` = [24, 26, 27] -- the grenade, the medikit
+        // and the shield -- skipping the empty slot 23, skipping the WEAPON IN THE HANDS, and
+        // wrapping past the last one back onto the first.
         scene.population_placements[body].fast_access = true;
         scene.population_placements[body].fast_access_slot = Some(GAPPY_RING[0]);
-        for expected in [24, 26, 3, 24] {
+        for expected in [26, 27, 24, 26] {
             scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19808,7 +19873,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             );
         }
         // `[` walks the other way, through the same ring, wrap included.
-        for expected in [3, 26, 24, 3] {
+        for expected in [24, 27, 26, 24] {
             scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19818,10 +19883,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // [ВЫВОД ПОРТА] a cursor pointing nowhere enters the ring from the end the press came from.
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(27));
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(3));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(24));
 
         // ...and the walk is visible to the player: every step names what it landed on.
         assert!(
@@ -19879,6 +19944,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "slot {skipped} is not hand-holdable and must never be a stop of the ring"
             );
         }
+        assert!(
+            !seen.contains(&3),
+            "slot 3 IS hand-holdable and IS inside group 8 -- it is out because the cursor step's \
+             fourth condition throws away the item already in the hands (`0x5831D2`)"
+        );
         assert_ne!(
             seen,
             GAPPY_OCCUPIED.to_vec(),
@@ -19911,6 +19981,69 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     scene.population_placements[body].fast_access_slot,
                     Some(22),
                     "«перебор показывает патроны» -- the defect this asserts is gone"
+                );
+            }
+        }
+    }
+
+    /// ⭐ **The owner's defect 2 of the round-3 live run, half A: «при выборе `B` рюкзака мы не
+    /// должны видеть предметы в руках (ствол), а должны перебирать предметы из основного рюкзака и
+    /// карманов».**
+    ///
+    /// ≙ the FOURTH condition of the cursor step, disassembled at `0x583186`..`0x5831D5` (and the
+    /// identical one in the backward step at `0x583045`) — see [`GameScene::fast_access_ring`].
+    ///
+    /// Two separate facts, because either alone would pass a wrong implementation:
+    ///
+    /// 1. a full circle in BOTH directions never stops on slot `3`;
+    /// 2. the exclusion is of the ITEM IN THE HANDS, not of its TYPE — with the same gun in the
+    ///    hands and in the pack, the one in the pack is still a stop. (The original compares the
+    ///    instance id `item+4`; a port that compared `sys_name`s would fail here.)
+    #[test]
+    fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = None;
+
+        // 1. Two full laps each way. The gun in the hands is hand-holdable and inside group 8, so
+        // nothing but the fourth condition can keep it out.
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..2 * GAPPY_OCCUPIED.len() {
+                scene.on_event(key_event(key, true), &mut ctx);
+                assert_ne!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(3),
+                    "the ring stopped on the HANDS -- that is the owner's report verbatim"
+                );
+            }
+        }
+
+        // 2. The same weapon in both places: `du` in the hands (slot 3) and `du` in the pack.
+        let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+        storage.grow_to(24);
+        let gun = || carried::Carried::Weapon {
+            weapon: "du".to_owned(),
+            ammo: Some("standart_shell".to_owned()),
+            rounds: Some(2),
+        };
+        storage.place(3, gun());
+        storage.place(23, gun());
+        scene.population_placements[body].inventory = storage;
+        scene.population_placements[body].fast_access_slot = None;
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..3 {
+                scene.on_event(key_event(key, true), &mut ctx);
+                assert_eq!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(23),
+                    "the SECOND `du` is a different instance and stays in the ring -- the original \
+                     compares `item+4`, an instance id, not a type"
                 );
             }
         }
