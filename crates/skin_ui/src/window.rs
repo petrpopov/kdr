@@ -65,15 +65,39 @@ impl Viewport {
     }
 }
 
-/// Compute the largest aspect-preserving physical viewport, centred in `surface`.
+/// Compute the physical viewport a fixed-size Canvas is presented in, centred in `surface`.
 /// A zero logical or surface dimension has no drawable viewport.
+///
+/// ⭐ **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division), and
+/// that is a bug fix, not a preference. The Canvas is a *pixel* sheet: the menu is shipped art at
+/// 800×600, and it is presented by stretching one texture over this viewport through a
+/// `FilterMode::Nearest` sampler. At a fractional scale nearest-resampling has to duplicate some
+/// source columns and not others, so a row of pixels that is uniform in the art comes out uneven on
+/// screen. Measured on the options-screen sliders (`docs/bugs/2026-08-14-slider-measurement.md`):
+/// the 1280×720 default gave a ×1.2 viewport of 960×720, and the six leading bars of `progress.tga`
+/// — all exactly 3 px wide in the file — were drawn `3,3,4,4,4,3` with their 1 px separators
+/// scattered as `1,2,1,1,1,1`. The owner saw that as "the progress bars are drawn unevenly", and it
+/// is an artefact of the port's presentation, not of the art. At a whole `k` every source pixel
+/// becomes exactly `k×k` screen pixels, so no such artefact can exist. The leftover of the surface
+/// stays black bars — which is also what the original did, since its menu was a fixed-size sheet.
+///
+/// ⚠️ **A surface smaller than the Canvas cannot have a whole scale**, and there `k` would be `0`.
+/// That case falls back to the old aspect-preserving fractional fit (the whole sheet shrunk to fit,
+/// still centred). It has to: a viewport larger than the render target is a wgpu validation error
+/// (`wgpu-core` `set_viewport` rejects `x + w > extent.width`), which in the present path aborts the
+/// process, and cropping instead of shrinking would need the presentation shader to sample a
+/// sub-rectangle of the texture — a different change. So a below-800×600 window keeps today's
+/// slightly-blurred-by-duplication behaviour, and every window at or above it is pixel-exact.
 pub fn letterbox(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
     let (sw, sh) = surface;
     let (lw, lh) = logical;
     if sw == 0 || sh == 0 || lw == 0 || lh == 0 {
         return Viewport::default();
     }
-    let (width, height) = if (sw as u64) * (lh as u64) <= (sh as u64) * (lw as u64) {
+    let scale = (sw / lw).min(sh / lh);
+    let (width, height) = if scale >= 1 {
+        (lw * scale, lh * scale)
+    } else if (sw as u64) * (lh as u64) <= (sh as u64) * (lw as u64) {
         (sw, ((sw as u64) * (lh as u64) / (lw as u64)) as u32)
     } else {
         (((sh as u64) * (lw as u64) / (lh as u64)) as u32, sh)

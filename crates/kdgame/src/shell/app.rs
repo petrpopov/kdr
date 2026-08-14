@@ -64,10 +64,25 @@ fn base_dir() -> PathBuf {
     )
 }
 
+/// The window the port opens with, in physical pixels.
+///
+/// ⭐ **`1600×1200` is `2 ×` the 800×600 Canvas on purpose.** The menu is presented through
+/// [`skin_ui::window::letterbox`], which snaps the Canvas scale to a whole number so that shipped
+/// pixel art is never resampled unevenly; the previous `1280×720` default now yields `k = 1`, i.e. a
+/// 800×600 sheet in a wide black frame. `1600×1200` fills the window exactly at `k = 2`.
+///
+/// ⚠️ **The size is NOT read from `system.cfg`.** `system.video.width`/`height` do exist in the
+/// registry defaults (`1024`/`768`, `sub_4908A0`), but nothing in either the original or this port
+/// consumes them: `sub_46BCE0` pins the render target at 800×600, which is why
+/// [`crate::core::config::VideoConfig`] has no `width`/`height` field. The only config key on this
+/// path is `system.video.windowed`, read one line below. Changing this constant is therefore the
+/// whole of "change the default window size".
+const INITIAL_WINDOW_SIZE: (u32, u32) = (1600, 1200);
+
 fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy {
     let fullscreen = options.fullscreen.unwrap_or(!config.video().windowed);
     WindowPolicy {
-        initial_size: (1280, 720),
+        initial_size: INITIAL_WINDOW_SIZE,
         logical_canvas: (800, 600),
         resizable: true,
         transparent: false,
@@ -330,7 +345,7 @@ mod tests {
         let windowed = SystemConfig::parse("system.video.windowed \"1\"\r\n");
         let fullscreen = SystemConfig::parse("system.video.windowed \"0\"\r\n");
         let expected = |fullscreen| WindowPolicy {
-            initial_size: (1280, 720),
+            initial_size: (1600, 1200),
             logical_canvas: (800, 600),
             resizable: true,
             transparent: false,
@@ -349,5 +364,22 @@ mod tests {
         let windowed_flag = LaunchOptions::from_args(["-windowed".to_owned()]);
         assert_eq!(window_policy(&fs, &windowed), expected(true));
         assert_eq!(window_policy(&windowed_flag, &fullscreen), expected(false));
+    }
+
+    /// The default window must be a WHOLE multiple of the Canvas, or the menu opens letterboxed
+    /// into black bars for no reason: `letterbox` snaps the scale to an integer, so 1280×720 (the
+    /// previous default) would present the 800×600 sheet at ×1 with 240 px bars on each side.
+    #[test]
+    fn the_default_window_presents_the_menu_canvas_at_a_whole_scale_with_no_black_bars() {
+        let policy = window_policy(&LaunchOptions::default(), &SystemConfig::default());
+        let (cw, ch) = policy.logical_canvas;
+        assert_eq!(policy.initial_size.0 % cw, 0);
+        assert_eq!(policy.initial_size.1 % ch, 0);
+        assert_eq!(policy.initial_size.0 / cw, policy.initial_size.1 / ch);
+        assert_eq!(
+            skin_ui::window::letterbox(policy.initial_size, policy.logical_canvas),
+            skin_ui::window::Viewport::with_logical(0, 0, 1600, 1200, (800, 600)),
+            "the whole window is the viewport at ×2"
+        );
     }
 }

@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4066,
+  "entries": 4069,
   "distinct_addresses": 1830,
-  "distinct_symbols": 1400,
+  "distinct_symbols": 1402,
   "wired_false": 91,
   "verified_gold": 211,
   "verified_test": 2167,
-  "verified_none": 1688,
+  "verified_none": 1691,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -6471,6 +6471,17 @@
   },
   {
    "rva_fn": "sub_46BCE0",
+   "ours": "shell::app::INITIAL_WINDOW_SIZE",
+   "at": "crates/kdgame/src/shell/app.rs:80",
+   "role": "The window the port opens with, in physical pixels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46BCE0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46BCE0",
    "ours": "shell::options_screen::SCREEN_WIDTH",
    "at": "crates/kdgame/src/shell/options_screen.rs:64",
    "role": "The logical canvas every menu screen is composed into (`sub_46BCE0` pins 800×600).",
@@ -9959,6 +9970,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4908A0",
+   "ours": "shell::app::INITIAL_WINDOW_SIZE",
+   "at": "crates/kdgame/src/shell/app.rs:80",
+   "role": "The window the port opens with, in physical pixels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4908A0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4909D4",
    "ours": "model::pose::DEFAULT_ANISPEED",
    "at": "crates/kdgame/src/model/pose.rs:145",
@@ -12172,6 +12194,17 @@
    "wired": true,
    "cited_as": "0x4BC82F",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BCA70",
+   "ours": "shell::options_screen::load_tga",
+   "at": "crates/kdgame/src/shell/options_screen.rs:976",
+   "role": "⭐ `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4BCA70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
