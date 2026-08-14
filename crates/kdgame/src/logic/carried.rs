@@ -303,6 +303,35 @@ impl Carried {
         }
     }
 
+    /// Таблица, из которой этот предмет пришёл, — обратная сторона [`Carried::from_kind`].
+    ///
+    /// Вид берётся из ВАРИАНТА, а не из имени: `ItemTables::kind_of` угадывает по порядку таблиц и
+    /// на `fiery_grenade` отвечает `Ammo` (см. [`super::hold::resolve`]), а вариант знает точно,
+    /// потому что его поставил вызов скрипта `item_sets.txt`. Нужно всякому, кто хочет от
+    /// предмета `hold_model`/`hold_type`: [`super::hold::resolve_as`] требует таблицу и ничего не
+    /// угадывает.
+    ///
+    /// `None` — для двух вариантов, за которыми таблицы нет вовсе ([`Carried::Money`],
+    /// [`Carried::Info`]) и для [`Carried::Key`], чьё имя ключом таблицы не является
+    /// ([`Carried::sys_name`] на нём тоже `None`).
+    #[must_use]
+    pub const fn table(&self) -> Option<ItemKind> {
+        match self {
+            Carried::Weapon { .. } => Some(ItemKind::Weapon),
+            Carried::Grenade(_) => Some(ItemKind::Grenade),
+            Carried::Armor(_) => Some(ItemKind::Armor),
+            Carried::Ammo { .. } => Some(ItemKind::Ammo),
+            // Пять вариантов на одну таблицу — колонок под них в `equipment.txt` нет
+            // ([`super::inventory`]'s own module doc).
+            Carried::Implant(_)
+            | Carried::Camera(_)
+            | Carried::Shield(_)
+            | Carried::Scanner(_)
+            | Carried::Medikit { .. } => Some(ItemKind::Equipment),
+            Carried::Key(_) | Carried::Money(_) | Carried::Info { .. } => None,
+        }
+    }
+
     /// ⭐ Класс этого предмета — то, что вернул бы `sub_4FB390` для его `ThingInfo`.
     ///
     /// Соответствие «вариант [`Carried`] → бит» прямое, потому что варианты порта и подклассы

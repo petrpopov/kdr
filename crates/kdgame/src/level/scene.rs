@@ -1488,6 +1488,32 @@ pub struct PopulationPlacement {
     /// reads as "no active item" -- see [`GameScene::active_item_slot`] for the two readings F5 had
     /// to make where the recon is silent.
     pub fast_access_slot: Option<usize>,
+    /// ⭐ 2026-08-14 (round 3) ≙ the `hold_model` half of `sub_548020`, resolved for EVERY slot this
+    /// body carries rather than for the `hands` cell alone: slot -> the index into
+    /// [`crate::level::gpu::PreparedLevel::character_kinds`] of the prop `.SKIN` that item is drawn
+    /// as when it is the ACTIVE one.
+    ///
+    /// `GraphHuman`'s slot 9 asks `sub_516A10(inv, 0x305)` for the active item and hands its model
+    /// name to `Person::sub_449850` [ДИЗ, `docs/audit/recon-fastaccess-hands.md` §4] — so the prop
+    /// on the body follows the quick-access cursor, and a port that resolved only the `hands` cell
+    /// (which is what this one did until now) leaves the gun drawn while a medikit is active.
+    ///
+    /// Resolved at LOAD, for the same reason every other snapshot on this struct is: the item
+    /// tables, the `units.shader` materials and the kind list do not outlive `load_population`, and
+    /// a kind cannot be added to [`crate::level::gpu::PreparedLevel`] after the GPU level is built.
+    /// ⚠️ Consequence, honestly: an item this body did NOT carry at spawn has no entry here and
+    /// draws no prop. Nothing in this port moves an item between bodies yet; the day one does, this
+    /// map is what has to grow with it.
+    ///
+    /// A slot is absent when its item names no `hold_model` (armour, ammunition, keys, money) or
+    /// when the `.SKIN` failed to resolve — both are "this body draws nothing in its hand", which
+    /// is `sub_548020`'s own empty arm.
+    pub prop_kinds: BTreeMap<usize, usize>,
+    /// ⭐ 2026-08-14 (round 3): the prop kind the RENDERER was last told to draw for this body — the
+    /// diff [`GameScene::render`] pushes [`crate::level::gpu::GpuLevel::set_character_held_kind_override`]
+    /// off. Starts at the load-time `held_kind`, so a body whose active item is what it spawned
+    /// holding never pushes anything at all.
+    pub drawn_prop_kind: Option<usize>,
     /// M7.8: the `accuracy` column of this body's own `people.txt` row -- the shooter term of the
     /// accuracy formula. Cached for the same reason [`Self::sight`] is: the table does not outlive
     /// the load. `None` for a vehicle or a trader.
@@ -2698,6 +2724,20 @@ impl GameScene {
             character_summary = population.summary;
             squad = population.squad;
             population_placements = population.placements;
+            // ⭐ 2026-08-14 (round 3): `PreparedLevel::with_characters` appends the population's
+            // kinds to whatever the level already had and offsets `kind`/`held_kind` by that count.
+            // `PopulationPlacement::prop_kinds` indexes the SAME list, so it needs the SAME offset —
+            // measured off the prepared level rather than assumed zero, exactly the way
+            // `with_characters` measures its own.
+            let kind_offset = assembly.prepared.character_kinds.len();
+            if kind_offset > 0 {
+                for placement in &mut population_placements {
+                    for kind in placement.prop_kinds.values_mut() {
+                        *kind += kind_offset;
+                    }
+                    placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
+                }
+            }
             stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
@@ -4606,6 +4646,67 @@ impl GameScene {
             .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
         self.post_message(format!("активный предмет: {name}"));
         true
+    }
+
+    /// ⭐ 2026-08-14 (round 3) ≙ the whole of `sub_548020`'s prop arm, reduced to one number: which
+    /// character kind body `index` should be drawing in its right hand RIGHT NOW.
+    ///
+    /// ```text
+    /// 0x548089  test byte ptr [ebx+0x1c], 4   ; the "rebuild this part of the view" gate
+    /// 0x548098  push 0x305                    ; mask 773
+    /// 0x54809F  call 0x516a10                 ; <<< the ACTIVE ITEM, not slot 3
+    /// 0x5480A6  je   0x5481eb                 ; no item -> the empty-hands arm
+    /// 0x548105  call 0x449850                 ; Person::set weapon class + model name
+    /// ```
+    ///
+    /// [ДИЗ], `docs/audit/recon-fastaccess-hands.md` §4. Slot `3` is not read in `sub_548020` at
+    /// all — the hands only ever appear as `sub_516A10`'s own fall-back — which is why the prop and
+    /// the panel icon can never disagree in the original, and did in this port.
+    ///
+    /// ⛔ **The mask is `0x305`, not [`carried::class::ANY`], and this port does not pretend to know
+    /// its bits.** `773 = 772 | 1` — the throwing mask plus the weapon bit — and the recon marks the
+    /// per-bit meanings unresolved (`UNRESOLVED-3`). What this asks for instead is
+    /// [`Self::active_item_slot`] with `ANY` and then looks the slot up in
+    /// [`PopulationPlacement::prop_kinds`], which is only populated for the six hand-holdable
+    /// classes `sub_52D0E0` admits. On this port's item model the two answers coincide: every class
+    /// `773` could name is hand-holdable, and every class it could not is absent from the map. If a
+    /// bit of `773` is ever decoded to mean something narrower, this is the line that has to learn
+    /// it. [ВЫВОД ПОРТА]
+    ///
+    /// ⛔ **The holding CLASS (`0x40` vs `1`, `sub_548020`'s branch on `ThingInfo+0x14`) is NOT
+    /// touched here** — the recon's `UNRESOLVED-4`. Only the SOURCE of the model changes; the body's
+    /// animation column stays [`PopulationPlacement::weapon_class`], resolved at load.
+    #[must_use]
+    fn active_prop_kind(&self, index: usize) -> Option<usize> {
+        let placement = self.population_placements.get(index)?;
+        let slot = Self::active_item_slot_of(placement, carried::class::ANY)?;
+        placement.prop_kinds.get(&slot).copied()
+    }
+
+    /// Every body whose hand-prop disagrees with what the renderer was last told, paired with the
+    /// kind it should be holding — and the record updated, so the next frame pushes nothing.
+    ///
+    /// A DIFF rather than a per-frame pin because swapping a prop reallocates the per-piece staging
+    /// buffers on the GPU side (`crate::level::skin_pass::SkinPass::set_held_kind`); pushing every
+    /// body every frame would rebuild every armed body's vertex buffers sixty times a second.
+    ///
+    /// ⚠️ The index is the [`PopulationPlacement`] index used as a CHARACTER index, which is the
+    /// same convention every other override in this file already uses
+    /// (`GpuLevel::set_character_transform_override`'s own doc says the two share an index).
+    fn take_held_kind_changes(&mut self) -> Vec<(usize, Option<usize>)> {
+        let mut changes = Vec::new();
+        for index in 0..self.population_placements.len() {
+            let wanted = self.active_prop_kind(index);
+            let Some(placement) = self.population_placements.get_mut(index) else {
+                continue;
+            };
+            if placement.drawn_prop_kind == wanted {
+                continue;
+            }
+            placement.drawn_prop_kind = wanted;
+            changes.push((index, wanted));
+        }
+        changes
     }
 
     /// The name a message calls one carried item by: the item card's own `name`
@@ -15304,6 +15405,12 @@ fn load_population(
                 // (the hands are the item source) and its strategy has no cursor yet.
                 fast_access: false,
                 fast_access_slot: None,
+                // Round 3: filled in below, in the same people loop that resolves this body's own
+                // character kind -- the kind list does not exist yet at this point. A body that
+                // never reaches that write site (a vehicle, a trader, a failed skin) keeps an empty
+                // map and a `None` prop, which is what it draws anyway.
+                prop_kinds: BTreeMap::new(),
+                drawn_prop_kind: None,
                 // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
                 // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
                 // that is not evidence.
@@ -15584,6 +15691,56 @@ fn load_population(
                     diagnostics,
                 )
             });
+        // ⭐ 2026-08-14 (round 3): the SAME resolution, run over every slot this body carries, so
+        // the prop can follow the ACTIVE item at runtime (`GraphHuman` slot 9 reads
+        // `sub_516A10(inv, 0x305)`, never slot 3 — `PopulationPlacement::prop_kinds`' own doc).
+        // Only the hand-holdable classes are worth a `.SKIN`: `sub_52D0E0`'s group-3 whitelist is
+        // exactly the set an item can be active-and-drawn from.
+        let carried_props: Vec<(usize, String, crate::logic::items::ItemKind)> = placements
+            .get(placement_index)
+            .map(|entry| {
+                entry
+                    .inventory
+                    // `Group::Everything` is slot 1 to the end and INCLUDES the hands (slot 3) --
+                    // the ring excludes them, this map must not (the hands are what the active item
+                    // falls back to).
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .filter(|(_slot, item)| carried::fits_in_hands(item))
+                    .filter_map(|(slot, item)| {
+                        Some((slot, item.sys_name()?.to_owned(), item.table()?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut prop_kinds: BTreeMap<usize, usize> = BTreeMap::new();
+        for (slot, sys_name, kind) in carried_props {
+            // `resolve_as`, not `resolve`: the TABLE is already known from the `Carried` variant,
+            // so nothing is guessed here (`hold::resolve`'s own doc: guessing gets `fiery_grenade`
+            // wrong).
+            let Some(resolved) = hold::resolve_as(&item_tables, &sys_name, kind) else {
+                continue;
+            };
+            let Some(skin_logical) = resolved.skin_logical.as_deref() else {
+                continue;
+            };
+            if let Some(prop_kind) = resolve_character_kind(
+                assets,
+                &units_shader,
+                skin_logical,
+                &mut kinds,
+                &mut kind_cache,
+                diagnostics,
+            ) {
+                prop_kinds.insert(slot, prop_kind);
+            }
+        }
+        if let Some(entry) = placements.get_mut(placement_index) {
+            entry.prop_kinds = prop_kinds;
+            // What the renderer is about to be built with -- the diff in `GameScene::render` is
+            // measured against this, so a body whose active item IS what it spawned holding never
+            // pushes an override at all.
+            entry.drawn_prop_kind = held_kind;
+        }
         let Some(idle_pools) = resolve_idle_pools(
             assets,
             &person.animations,
@@ -17598,6 +17755,9 @@ impl GpuScene for GameScene {
         // причине борроу-чекера. Симуляцию их двигает `EffectManager::tick` в `Self::tick`; здесь
         // только снимок.
         let event_sprites = self.effects.sprites_by_material(self.clock_seconds);
+        // ⭐ 2026-08-14 (round 3): the props whose bodies changed active item since the last frame,
+        // taken here for the same borrow reason as everything above.
+        let held_kind_pushes = self.take_held_kind_changes();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -17647,6 +17807,12 @@ impl GpuScene for GameScene {
             // against the crouch row (that method's own ordering comment).
             for (index, pools) in stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
+            }
+            // ⭐ 2026-08-14 (round 3) ≙ `sub_548020`: the prop in the hand follows the ACTIVE item.
+            // One entry per body that actually changed since the last frame
+            // (`Self::take_held_kind_changes`), so a still level pushes nothing at all.
+            for (index, kind) in held_kind_pushes {
+                gpu.set_character_held_kind_override(index, kind);
             }
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
@@ -20267,6 +20433,139 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(3),
             "the gun in the hands must not stay the active item after the panel button"
         );
+    }
+
+    /// ⭐ **The owner's defect 2, half C — the half you SEE: «модель пистолета остаётся нарисованной
+    /// на теле».**
+    ///
+    /// ≙ `GraphHuman` slot 9 (`sub_548020`) reading `sub_516A10(inv, 0x305)` — the ACTIVE item —
+    /// and feeding its model to `Person::sub_449850` [ДИЗ, `recon-fastaccess-hands.md` §4]. Slot 3
+    /// is never read there.
+    ///
+    /// Driven on the real `h_house` roster, so the prop kinds are the ones the loader actually
+    /// resolved off shipped `.SKIN` files, not fixtures.
+    #[test]
+    fn the_prop_in_the_hand_follows_the_active_item() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
+        // `loris` on the shipped roster holds `mag31` and packs a `hand_plasma_grenade`.
+        let (body, other_slot, other_kind) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .find_map(|(index, placement)| {
+                let hands = placement.prop_kinds.get(&3).copied()?;
+                let (slot, kind) = placement
+                    .prop_kinds
+                    .iter()
+                    .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
+                Some((index, *slot, *kind))
+            })
+            .expect("h_house arms somebody with a gun in hand and another prop in the pack");
+        let hands_kind = scene.population_placements[body].prop_kinds[&3];
+
+        // Nothing has moved yet, so the renderer must not be told anything at all -- the load-time
+        // prop already IS what the active item resolves to, for every body on the map.
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            Vec::new(),
+            "a still level must push no prop overrides"
+        );
+        assert_eq!(scene.active_prop_kind(body), Some(hands_kind));
+
+        // Quick access up, cursor on the other item: the hand has to change what it draws.
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = Some(other_slot);
+        assert_eq!(
+            scene.active_prop_kind(body),
+            Some(other_kind),
+            "the prop is resolved off `sub_516A10`, not off slot 3"
+        );
+        assert_ne!(
+            scene.active_prop_kind(body),
+            Some(hands_kind),
+            "«модель пистолета остаётся нарисованной на теле» -- the defect itself"
+        );
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(other_kind))],
+            "and exactly that one body is pushed to the renderer"
+        );
+        // A DIFF, not a per-frame pin: swapping a prop reallocates GPU buffers, so a still frame
+        // must push nothing.
+        assert!(
+            scene.take_held_kind_changes().is_empty(),
+            "the same state twice must not re-push"
+        );
+
+        // Flag back down: `0x516A81` makes the hands the active item again, and the gun comes back.
+        scene.population_placements[body].fast_access = false;
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(hands_kind))]
+        );
+
+        // An item with no `hold_model` at all (a medikit on the shipped rows) empties the hand,
+        // which is `sub_548020`'s own no-active-item arm -- only asserted where such a slot exists.
+        let bare = scene.population_placements[body]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .map(|(slot, _item)| slot)
+            .find(|slot| {
+                !scene.population_placements[body]
+                    .prop_kinds
+                    .contains_key(slot)
+            });
+        if let Some(bare) = bare {
+            scene.population_placements[body].fast_access = true;
+            scene.population_placements[body].fast_access_slot = Some(bare);
+            assert_eq!(scene.take_held_kind_changes(), vec![(body, None)]);
+        }
+    }
+
+    /// The load half of the same fix: the prop `.SKIN` is resolved for EVERY hand-holdable slot a
+    /// body carries, not for its `hands` cell alone — without that map there is nothing for
+    /// [`GameScene::active_prop_kind`] to answer with.
+    ///
+    /// Measured on the shipped roster rather than asserted in the abstract: `h_house` has to have
+    /// at least one body with more than one prop slot, or the test above is testing a shape the
+    /// data never produces.
+    #[test]
+    fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let with_props = scene
+            .population_placements
+            .iter()
+            .filter(|placement| !placement.prop_kinds.is_empty())
+            .count();
+        assert!(
+            with_props > 0,
+            "h_house places armed bodies; none resolved a prop skin"
+        );
+        let multi = scene
+            .population_placements
+            .iter()
+            .filter(|placement| placement.prop_kinds.len() > 1)
+            .count();
+        assert!(
+            multi > 0,
+            "no body resolved a prop for anything but its hands -- the map would be pointless \
+             and `active_prop_kind` could never differ from the load-time `held_kind`"
+        );
+        // The load-time prop and the active item agree body for body: nothing here changes what
+        // an untouched level draws.
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            assert_eq!(
+                placement.drawn_prop_kind,
+                scene.active_prop_kind(index),
+                "body #{index} ({}) would have its prop swapped on the very first frame",
+                placement.sys_name
+            );
+        }
     }
 
     /// ⭐ F5, requirement 7 (the scene half): the flag the panel reads is the BODY's own live one,

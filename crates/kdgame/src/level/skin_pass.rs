@@ -692,6 +692,76 @@ impl SkinPass {
         }
     }
 
+    /// ⭐ 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
+    ///
+    /// ≙ what `GraphHuman`'s slot 9 (`sub_548020`) does every time it runs: it reads the body's
+    /// ACTIVE item (`0x548098 push 0x305` / `0x54809F call 0x516A10`) and feeds the model name to
+    /// `Person::sub_449850` (`0x548105`) [ДИЗ, `docs/audit/recon-fastaccess-hands.md` §4]. Slot `3`
+    /// (the hands) is never read there at all — "what is drawn in the hand" and "what is active"
+    /// are one notion in the original by construction. Until this method the port baked the prop at
+    /// load and the gun stayed drawn on the body no matter what the quick-access cursor pointed at.
+    ///
+    /// ⛔ **Only the SOURCE of the prop changes here.** `sub_548020` also picks a HOLDING CLASS off
+    /// the prototype type (`0x40` against `1`, `ThingInfo+0x14`), which the recon left as its
+    /// `UNRESOLVED-4`; nothing of that is reproduced, and the body's animation column stays the
+    /// load-time one ([`crate::level::scene::PopulationPlacement::weapon_class`]).
+    ///
+    /// `kind` indexes the SAME kind list [`SkinInstanceSetup::kind`] does. `None` means "empty
+    /// hand": the prop stops being drawn, which is `sub_548020`'s own no-active-item arm. A kind
+    /// with no piece geometry, and an out-of-range `index`, are silent no-ops — same convention as
+    /// [`Self::set_transform`].
+    ///
+    /// Allocates only when the prop actually CHANGES: the per-piece staging buffers are sized by
+    /// the new kind's mesh, so they cannot be reused across kinds, but a call that names the kind
+    /// already held returns without touching the GPU. That matters because the scene calls this
+    /// from its per-frame diff.
+    pub fn set_held_kind(&mut self, device: &wgpu::Device, index: usize, kind: Option<usize>) {
+        let Some(instance) = self.instances.get(index) else {
+            return;
+        };
+        let current = instance.held.as_ref().map(|held| held.kind);
+        if current == kind {
+            return;
+        }
+        let Some(kind) = kind else {
+            // The empty-handed arm: drop the prop and its buffers.
+            if let Some(instance) = self.instances.get_mut(index) {
+                instance.held = None;
+            }
+            return;
+        };
+        let Some(prop) = self.kinds.get_mut(kind) else {
+            return;
+        };
+        // `create_with_idle_pools` only builds `rest` for the kinds SOMEBODY held at load; a prop
+        // reached for the first time at runtime builds its own here, once, and every later body
+        // holding it reuses the same geometry.
+        if prop.rest.is_none() {
+            prop.rest = Some(rest_vertices(&prop.mesh));
+        }
+        let pieces = staging_pieces(device, &prop.mesh, "held prop instance vertices");
+        if let Some(instance) = self.instances.get_mut(index) {
+            instance.held = Some(HeldProp {
+                kind,
+                pieces,
+                // The next `update` decides: it is `false` until a pose with `Bip01 R Hand` places
+                // it, exactly as `Instance::create` leaves a freshly built prop.
+                visible: false,
+            });
+        }
+    }
+
+    /// Which kind body `index` is currently holding as a prop, or `None` for an empty hand.
+    /// Exists so a test can see [`Self::set_held_kind`] without a framebuffer.
+    #[must_use]
+    pub fn held_kind(&self, index: usize) -> Option<usize> {
+        self.instances
+            .get(index)?
+            .held
+            .as_ref()
+            .map(|held| held.kind)
+    }
+
     /// M5.9: hands body `index` a different stance block's clip pools ([`StancePools`]) and
     /// re-picks whatever it is currently playing out of the new row, cross-fading over
     /// [`STANCE_BLEND_SECONDS`] — `sub_449800`, which is the ENTIRE animation side of the
@@ -1729,10 +1799,8 @@ mod tests {
         position: [f32; 3],
         facing_degrees: f32,
         rng_seed: u32,
-    ) -> Option<(wgpu::Queue, SkinPass)> {
-        let (queue, pass) =
-            build_test_pass_with_lazy(clip_pool, Vec::new(), position, facing_degrees, rng_seed)?;
-        Some((queue, pass))
+    ) -> Option<(wgpu::Device, wgpu::Queue, SkinPass)> {
+        build_test_pass_with_lazy(clip_pool, Vec::new(), position, facing_degrees, rng_seed)
     }
 
     /// Like [`build_test_pass`], but through [`SkinPass::create_with_idle_pools`] with an
@@ -1743,7 +1811,7 @@ mod tests {
         position: [f32; 3],
         facing_degrees: f32,
         rng_seed: u32,
-    ) -> Option<(wgpu::Queue, SkinPass)> {
+    ) -> Option<(wgpu::Device, wgpu::Queue, SkinPass)> {
         let (device, queue) = test_device()?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("test camera layout"),
@@ -1800,7 +1868,7 @@ mod tests {
             kinds,
             instances,
         );
-        Some((queue, pass))
+        Some((device, queue, pass))
     }
 
     /// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`run_pool`/`turn_pool` too
@@ -1816,7 +1884,7 @@ mod tests {
         position: [f32; 3],
         facing_degrees: f32,
         rng_seed: u32,
-    ) -> Option<(wgpu::Queue, SkinPass)> {
+    ) -> Option<(wgpu::Device, wgpu::Queue, SkinPass)> {
         let (device, queue) = test_device()?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("test camera layout"),
@@ -1869,7 +1937,7 @@ mod tests {
             kinds,
             instances,
         );
-        Some((queue, pass))
+        Some((device, queue, pass))
     }
 
     /// Mutation coverage (M4.7 review, part 5(c) of the follow-up task): a mutation hardcoding
@@ -1879,7 +1947,7 @@ mod tests {
     /// `(1, 0, 0)` rotated 90 degrees about `+Z` must land at `(0, 1, 0)`, not stay at `(1, 0, 0)`.
     #[test]
     fn instance_create_applies_facing_degrees_as_a_real_rotation_about_z() {
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_test_pass(vec![Arc::new(static_clip())], [0.0, 0.0, 0.0], 90.0, 1)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -1911,7 +1979,8 @@ mod tests {
             Arc::new(constant_position_clip(0.0)),
             Arc::new(constant_position_clip(100.0)),
         ];
-        let Some((queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 2) else {
+        let Some((_device, queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 2)
+        else {
             eprintln!("skip: no wgpu adapter");
             return;
         };
@@ -1946,7 +2015,7 @@ mod tests {
     #[test]
     fn set_anispeed_changes_the_pose_the_sampler_lands_on() {
         let expect_x = |anispeed: Option<f32>, clock: f32| -> Option<f32> {
-            let (queue, mut pass) =
+            let (_device, queue, mut pass) =
                 build_test_pass(vec![Arc::new(moving_clip())], [0.0, 0.0, 0.0], 0.0, 1)?;
             if let Some(anispeed) = anispeed {
                 pass.set_anispeed(anispeed);
@@ -1992,7 +2061,7 @@ mod tests {
     /// caps this clip's request to.
     #[test]
     fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch() {
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_test_pass(vec![Arc::new(moving_clip())], [0.0, 0.0, 0.0], 0.0, 1)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2175,7 +2244,7 @@ mod tests {
     fn a_fresh_body_defaults_to_the_stay_pool_not_lazy() {
         let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
         let lazy_pool = vec![Arc::new(constant_position_clip(999.0))];
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, 1)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2217,7 +2286,8 @@ mod tests {
         // matching the frozen end value by coincidence, the same trap `sub_44AF50`'s real jitter
         // exists to avoid at the population level -- module doc's "own throttle" section).
         let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
-        let Some((queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1) else {
+        let Some((_device, queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1)
+        else {
             eprintln!("skip: no wgpu adapter");
             return;
         };
@@ -2289,7 +2359,7 @@ mod tests {
         // this test samples it.
         let stay_pool = vec![Arc::new(finishing_clip(0.0, 0.1))];
         let lazy_pool = vec![Arc::new(finishing_clip(500.0, 2.0))];
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2330,7 +2400,7 @@ mod tests {
     fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
         let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
@@ -2369,7 +2439,7 @@ mod tests {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
         let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
         let run_pool = vec![Arc::new(constant_position_clip(900.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
@@ -2404,7 +2474,7 @@ mod tests {
     #[test]
     fn requesting_run_with_an_empty_run_pool_falls_back_to_stay() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             Vec::new(),
@@ -2445,7 +2515,7 @@ mod tests {
             Arc::new(finishing_clip(500.0, 0.1)),
             Arc::new(finishing_clip(600.0, 0.1)),
         ];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
@@ -2486,7 +2556,7 @@ mod tests {
         // Long enough (6.7s real, at the shipped anispeed 1.5) that it does not finish/reroll within
         // this test's own timeline, isolating "did the repeated request itself restart it".
         let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 10.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
@@ -2528,7 +2598,7 @@ mod tests {
     #[test]
     fn requesting_turn_with_an_empty_turn_pool_falls_back_to_stay() {
         let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             Vec::new(),
@@ -2567,7 +2637,7 @@ mod tests {
     #[test]
     fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool.clone(),
             Vec::new(),
             Vec::new(),
@@ -2629,7 +2699,7 @@ mod tests {
     fn stopping_a_walk_switches_back_to_the_distinct_stay_pool() {
         let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
         let walk_pool = vec![Arc::new(constant_position_clip(500.0))];
-        let Some((queue, mut pass)) = build_test_pass_with_idle_pools(
+        let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
             stay_pool,
             Vec::new(),
             walk_pool,
@@ -2662,6 +2732,9 @@ mod tests {
     /// The prop fixture's one vertex, in `Bip01 R Hand`'s local space -- non-zero on more than one
     /// axis so no axis-dropping mutation can pass by coincidence.
     const PROP_LOCAL: Vec3 = Vec3::new(0.5, 0.0, 0.0);
+    /// A second prop's local offset — deliberately unequal to [`PROP_LOCAL`] on every axis, so a
+    /// live prop swap is visible in the one vertex the fixture draws.
+    const SECOND_PROP_LOCAL: Vec3 = Vec3::new(-0.25, 0.75, 0.4);
     /// Where the fixture body's `Bip01 R Hand` sits in model space. Deliberately NOT on the `+Z`
     /// axis: an off-axis bone position is what makes `objWorld ∘ bone` and `bone ∘ objWorld` give
     /// different answers under a rotation about `+Z` (they commute for a purely vertical offset,
@@ -2676,6 +2749,14 @@ mod tests {
     /// which is exactly the shape every shipped weapon `.SKIN` has (one bone, `Bip01 R Hand`, one
     /// influence per vertex, weight 1.0 -- see `SkinMesh::rest_positions`' own doc).
     fn prop_mesh(bone: &str) -> SkinMesh {
+        prop_mesh_at(bone, PROP_LOCAL)
+    }
+
+    /// ⭐ 2026-08-14 (round 3): [`prop_mesh`] with the local offset parameterized too, so a test can
+    /// build a SECOND prop kind that is distinguishable from the first by where its one vertex
+    /// lands — which is what proves [`SkinPass::set_held_kind`] really swapped the geometry rather
+    /// than only the index.
+    fn prop_mesh_at(bone: &str, local: Vec3) -> SkinMesh {
         let piece = SkinPiece {
             name: "prop_material".to_owned(),
             vertices: vec![SknVertex {
@@ -2692,7 +2773,7 @@ mod tests {
             block_b: [0; 5],
             aux: 0,
             weight_blocks: [
-                vec![vec![PROP_LOCAL.x, PROP_LOCAL.y, PROP_LOCAL.z, 1.0, 0.0]],
+                vec![vec![local.x, local.y, local.z, 1.0, 0.0]],
                 vec![],
                 vec![],
                 vec![],
@@ -2761,7 +2842,7 @@ mod tests {
         with_hand: bool,
         position: [f32; 3],
         facing_degrees: f32,
-    ) -> Option<(wgpu::Queue, SkinPass)> {
+    ) -> Option<(wgpu::Device, wgpu::Queue, SkinPass)> {
         let (device, queue) = test_device()?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("test camera layout"),
@@ -2796,6 +2877,19 @@ mod tests {
                     alpha_test: None,
                 }],
             },
+            // ⭐ 2026-08-14 (round 3): kind 2 -- a SECOND prop nobody holds at construction, so
+            // its `rest` geometry is deliberately NOT built by `create_with_idle_pools`.
+            // `SkinPass::set_held_kind` has to build it on first use, and a body swapped onto it
+            // has to draw at `SECOND_PROP_LOCAL` rather than at [`PROP_LOCAL`].
+            SkinKindSetup {
+                mesh: Arc::new(prop_mesh_at(prop_bone, SECOND_PROP_LOCAL)),
+                materials: vec![SkinMaterialSetup {
+                    name: "second_prop_material",
+                    texture: &texture,
+                    blend: BlendMode::Opaque,
+                    alpha_test: None,
+                }],
+            },
         ];
         let instances = vec![IdleInstanceSetup {
             base: SkinInstanceSetup {
@@ -2824,7 +2918,7 @@ mod tests {
             kinds,
             instances,
         );
-        Some((queue, pass))
+        Some((device, queue, pass))
     }
 
     /// `sub_444CB0`'s whole chain, end to end: a held prop's world position is
@@ -2841,7 +2935,7 @@ mod tests {
     fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
         let position = [10.0, 20.0, 30.0];
         let facing_degrees = 90.0;
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2874,7 +2968,8 @@ mod tests {
     fn a_held_props_own_bone_name_does_not_choose_the_attachment_bone() {
         let position = [10.0, 20.0, 30.0];
         let facing_degrees = 90.0;
-        let Some((queue, mut pass)) = build_held_test_pass("bone", true, position, facing_degrees)
+        let Some((_device, queue, mut pass)) =
+            build_held_test_pass("bone", true, position, facing_degrees)
         else {
             eprintln!("skip: no wgpu adapter");
             return;
@@ -2898,7 +2993,7 @@ mod tests {
     /// no prop at all, rather than one collapsed onto the body's own origin.
     #[test]
     fn a_body_whose_clip_has_no_hand_bone_draws_no_prop() {
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_held_test_pass(HELD_ITEM_BONE_FIXTURE, false, [10.0, 20.0, 30.0], 90.0)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2920,7 +3015,7 @@ mod tests {
     /// its own copy of the mesh.
     #[test]
     fn held_prop_stats_count_bodies_and_their_prop_vertices() {
-        let Some((queue, mut pass)) =
+        let Some((_device, queue, mut pass)) =
             build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, [0.0, 0.0, 0.0], 0.0)
         else {
             eprintln!("skip: no wgpu adapter");
@@ -2930,6 +3025,71 @@ mod tests {
         assert_eq!(pass.held_prop_stats(), (1, 1));
         // The prop's own kind is NOT an extra body: `stats` counts instances, and there is one.
         assert_eq!(pass.stats().0, 1);
+    }
+
+    /// ⭐ 2026-08-14 (round 3) — the GPU half of "the model in the hand follows the ACTIVE item"
+    /// (`sub_548020`, [ДИЗ] `0x548098 push 0x305` / `0x54809F call 0x516A10`).
+    ///
+    /// Three separate facts:
+    /// 1. the swap is REAL geometry, not a relabelled index — the one drawn vertex moves from
+    ///    [`PROP_LOCAL`] to [`SECOND_PROP_LOCAL`], through the same `objWorld ∘ bone` chain;
+    /// 2. a prop nobody held at construction (kind 2, whose `rest` was never built) works anyway —
+    ///    [`SkinPass::set_held_kind`] builds it on first use;
+    /// 3. `None` empties the hand outright, which is `sub_548020`'s own no-active-item arm.
+    #[test]
+    fn the_held_prop_can_be_swapped_after_construction() {
+        let position = [10.0, 20.0, 30.0];
+        let facing_degrees = 90.0;
+        let Some((device, queue, mut pass)) =
+            build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 0.0);
+        assert_eq!(pass.held_kind(0), Some(1), "built holding kind 1");
+
+        let place = |local: Vec3| {
+            Quat::from_rotation_z(facing_degrees.to_radians()) * (HAND_BONE_POSITION + local)
+                + Vec3::from(position)
+        };
+        let first = pass
+            .held_prop_world_vertices(0)
+            .next()
+            .expect("the body holds the one-vertex prop");
+        assert!((first - place(PROP_LOCAL)).length() < 1e-4);
+
+        // 1 + 2: onto a kind nobody has ever held.
+        pass.set_held_kind(&device, 0, Some(2));
+        assert_eq!(pass.held_kind(0), Some(2));
+        pass.update(&queue, 0.0);
+        let second = pass
+            .held_prop_world_vertices(0)
+            .next()
+            .expect("the swapped-in prop draws");
+        assert!(
+            (second - place(SECOND_PROP_LOCAL)).length() < 1e-4,
+            "the swapped prop must draw its OWN geometry, got {second:?}"
+        );
+        assert!(
+            (second - first).length() > 1e-3,
+            "a swap that changed nothing on screen is the defect, not the fix"
+        );
+
+        // 3: the empty hand.
+        pass.set_held_kind(&device, 0, None);
+        assert_eq!(pass.held_kind(0), None);
+        pass.update(&queue, 0.0);
+        assert_eq!(pass.held_prop_world_vertices(0).count(), 0);
+
+        // ...and back again, from nothing, for a body that is currently holding nothing at all.
+        pass.set_held_kind(&device, 0, Some(1));
+        pass.update(&queue, 0.0);
+        let back = pass
+            .held_prop_world_vertices(0)
+            .next()
+            .expect("an empty hand can be filled again");
+        assert!((back - place(PROP_LOCAL)).length() < 1e-4);
     }
 
     /// Spelled differently from [`crate::model::attachment::HELD_ITEM_BONE`] on purpose: the tests
