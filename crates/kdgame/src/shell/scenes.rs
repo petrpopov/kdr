@@ -311,7 +311,12 @@ impl Scene for MenuScene {
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
-        canvas.blit_opaque(&self.background, 0, 0);
+        // Фон — такая же 2D-картинка с ключом, как всё остальное (`OptionsScreen/frame.tga` держит
+        // 1298 голубых пикселей по краю рамки), поэтому он кладётся ПО АЛЬФЕ на очищенный кадр, а
+        // не копированием. `blit_opaque` протащил бы голубой прямо в кадр: он не смотрит альфу.
+        // Чёрный — то, что у оригинала лежит в бэкбуфере под экраном меню.
+        canvas.fill(0xFF00_0000);
+        canvas.blit_alpha(&self.background, 0, 0);
         for (image, x, y) in &self.static_images {
             canvas.blit_alpha(image, *x, *y);
         }
@@ -350,8 +355,14 @@ fn rect_tuple(widget: &Widget) -> (i32, i32, i32, i32) {
     )
 }
 
+/// Картинки меню — 2D-картинки движка, значит грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ.
+///
+/// [`skin_ui::tga::SOURCE_COLOR_KEY`] держит доказательство: оригинал вешает на каждую такую
+/// поверхность `DDCKEY_SRCBLT` с голубым, собранным из масок формата экрана (`0x4BCA70`). Без
+/// этого кнопка «ВИДЕО» приезжает сплошным голубым прямоугольником — у неё 1698 из 2650 пикселей
+/// ключевые.
 fn load_tga(path: &std::path::Path) -> Option<Canvas> {
-    skin_ui::tga::decode(&std::fs::read(path).ok()?).ok()
+    skin_ui::tga::decode_picture(&std::fs::read(path).ok()?).ok()
 }
 
 fn make_hotspot(
@@ -503,6 +514,63 @@ mod tests {
                 && hotspot.images.selected.is_some()
                 && hotspot.images.pressed.is_some()
         }));
+    }
+
+    /// ⭐ Дефект живого прогона 2026-08-14: кнопка «ВИДЕО» приезжала сплошным голубым, и голубые
+    /// полосы шли по краю рамки настроек и вокруг `ОК`/`ОТМЕНА`.
+    ///
+    /// Голубой — ключ прозрачности ([`skin_ui::tga::SOURCE_COLOR_KEY`]), а не цвет. Проверяем по
+    /// шипнутым файлам и на СОБРАННОМ кадре: у исходных растров ключевые пиксели есть, у кадра —
+    /// ни одного.
+    #[test]
+    fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            return;
+        }
+        let assets = Assets::new(base);
+        // Сначала — что чинить есть что: сырой растр кнопки на 64% состоит из ключа.
+        let raw = std::fs::read(assets.asset("pictures/interface/MainMenu/video.tga")).unwrap();
+        let unkeyed = skin_ui::tga::decode(&raw).unwrap();
+        assert_eq!(
+            unkeyed
+                .px
+                .iter()
+                .filter(|pixel| skin_ui::tga::is_source_color_key(**pixel))
+                .count(),
+            1698
+        );
+
+        let mut menu = MenuScene::open(
+            std::rc::Rc::new(assets),
+            "MainMenu",
+            SystemConfig::default(),
+        );
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        for step in 0..2 {
+            if step == 1 {
+                assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
+            }
+            let frame = menu.render(&mut ctx);
+            let cyan = frame
+                .px
+                .iter()
+                .filter(|pixel| skin_ui::tga::is_source_color_key(**pixel))
+                .count();
+            assert_eq!(cyan, 0, "step {step}: ключ прозрачности утёк в кадр");
+            // И ключевые места стали ЧЁРНЫМИ, а не дырами: единственные непрозрачные пиксели
+            // кадра — чистый ноль из ещё не декодированной подложки видео-виджета, которую
+            // `VideoWidget::composite` кладёт копированием (это его давняя повадка, не наша).
+            assert!(frame
+                .px
+                .iter()
+                .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0));
+        }
     }
 
     #[test]
