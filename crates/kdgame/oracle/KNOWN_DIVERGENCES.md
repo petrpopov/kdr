@@ -5110,12 +5110,27 @@ cell_y)` рядом с предметом») была неверна в РЕЦЕ
   `HotspotSounds::default()`, то есть `mouse_over`/`mouse_click` всегда `None` и ветки
   проигрывания в `MenuScene::on_event` не срабатывают никогда — хотя таблицы дают имена
   (`mainmenu_button_normal/selected/pushed`). Предсуществующий долг M1, не B1.
-* ⚠️ **«Любая клавиша = back» на под-форме — изобретение порта**, разведкой не подтверждённое
-  (`MenuScene::on_event`, гард `self.active != "MainMenu"`). Снимать его нельзя без замены:
-  замер по настоящим данным даёт хотспотов `VideoMenu` 1, **`CreditsMenu` 0** — из титров мышью
-  не выйти вообще, и этот обработчик сейчас единственный выход. Замер закреплён тестом
-  `the_shipped_credits_screen_has_no_buttons_at_all`, обе стороны гарда — тестами
-  `a_key_on_the_root_form_changes_nothing` / `a_key_on_a_sub_form_returns_to_the_main_menu`.
+* ✅ **ЗАКРЫТО 2026-08-14 разведкой: «любая клавиша = back» была изобретением порта и снята.**
+  Живой прогон владельца: «при нажатии любой клавиши — cmd, shift, итд — окно настроек
+  закрывается». Так и было — гард `self.active != "MainMenu"` гнал `Back` на ЛЮБОЕ нажатие.
+  Что оказалось в оригинале:
+  * **[ДИЗ]** слот 37 (покадровый тик формы) у `MainMenu` (`0x687804`), `GameMenu` (`0x6878B4`),
+    `VideoMenu` (`0x687964`), `OptionsMenu` (`0x687AC4`), `LoadingMenu` (`0x687B74`) и
+    `OptionsScreen` (`0x688344`) — унаследованный `Dialog::sub_630B80`, тело которого целиком
+    `mov al,1 / ret`. ⇒ **клавиатура в оболочечном меню не делает НИЧЕГО**, включая `Esc`.
+  * **[ДИЗ]** единственное исключение — `CreditsMenu` (`0x687A14` слот 37 = `sub_477230`):
+    `0x477242..0x47727D` сравнивает мышь (`dword_70DA58`), NUMPAD ENTER (`0x70DC24`),
+    RETURN (`0x70DBA4`), ESCAPE (`0x70DB89`) и SPACE (`0x70DBC1`); любое из пяти уходит на
+    `0x477352` = `this->слот7()->слот12(this)` — «форма закончила», а `sub_479E10` безусловно
+    возвращает `CreditsMenu` в `MainMenu`. Это и объясняет замер «`CreditsMenu` хотспотов 0»:
+    из титров и не должно быть выхода мышью, у них четыре клавиши.
+  * **[ДИЗ]** сканирования «нажата хоть какая-то клавиша» в движке нет вообще: все читатели
+    массива `byte_70DB88` индексируют ИМЕНОВАННЫЙ DIK-код (исчерпывающий перебор по корпусу).
+  * ⇒ **каскада «Esc закрывает сначала диалог, потом форму» в оригинале НЕТ** — ни диалог
+    `OptionsScreen`, ни форма `OptionsMenu` клавиатуру не читают. Реализовано ровно так.
+  Тесты: `the_four_credits_keys_return_to_the_main_menu`, `no_key_at_all_closes_the_settings_form`,
+  `modifiers_leave_the_open_settings_dialog_alone`, `auto_repeat_never_fires_a_second_time`,
+  `a_key_on_the_root_form_changes_nothing`, `the_shipped_credits_screen_has_no_buttons_at_all`.
   ⚠️ У `OptionsMenu` хотспотов было 1 до задачи B2b и стало **0**: его пять `widget`-строк —
   декорация (арт у них вообще от другого меню), а выход дают `ok`/`cancel` дочернего диалога.
 

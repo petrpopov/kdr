@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4016,
-  "distinct_addresses": 1805,
+  "entries": 4018,
+  "distinct_addresses": 1807,
   "distinct_symbols": 1394,
   "wired_false": 91,
   "verified_gold": 211,
-  "verified_test": 2148,
+  "verified_test": 2150,
   "verified_none": 1657,
   "unwired_logic_modules": [
    "locale",
@@ -6769,7 +6769,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:465",
+   "at": "crates/kdgame/src/shell/scenes.rs:503",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -6791,7 +6791,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:465",
+   "at": "crates/kdgame/src/shell/scenes.rs:503",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -6957,7 +6957,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:264",
+   "at": "crates/kdgame/src/shell/scenes.rs:267",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -7133,7 +7133,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "shell::scenes::MenuScene",
-   "at": "crates/kdgame/src/shell/scenes.rs:115",
+   "at": "crates/kdgame/src/shell/scenes.rs:116",
    "role": "One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit",
    "verified": "test",
    "wired": true,
@@ -40985,6 +40985,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_630B80",
+   "ours": "shell::scenes::MenuScene::pump_options",
+   "at": "crates/kdgame/src/shell/scenes.rs:267",
+   "role": "Feed one input event to the settings dialog, if it is open.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_630B80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_631EA0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
    "at": "crates/kdgame/src/level/camera.rs:168",
@@ -42206,6 +42217,17 @@
    "wired": true,
    "cited_as": "0x687484",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_688344",
+   "ours": "shell::scenes::MenuScene::pump_options",
+   "at": "crates/kdgame/src/shell/scenes.rs:267",
+   "role": "Feed one input event to the settings dialog, if it is open.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x688344",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {

@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 use video::Openh264Source;
+use winit::keyboard::KeyCode;
 
 /// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
@@ -257,9 +258,11 @@ impl MenuScene {
 
     /// Feed one input event to the settings dialog, if it is open.
     ///
-    /// `None` means "the dialog does not consume this event" (keys — the port-invented
-    /// "any key means back" safety net stays in charge of those, so a dialog that failed to build
-    /// can never trap the player). A [`OptionsOutcome::Close`] becomes `act(Back)`: `OptionsMenu`
+    /// `None` means "the dialog does not consume this event". Keys are among those, and that is
+    /// FAITHFUL rather than a gap: `OptionsScreen`'s own tick is `Dialog`'s no-op `sub_630B80`
+    /// (vtable `0x688344` slot 37) [ДИЗ], so no key closes the settings dialog in the original
+    /// either -- see the `UiEvent::Key` arm of [`MenuScene::on_event`] for the whole measurement.
+    /// A [`OptionsOutcome::Close`] becomes `act(Back)`: `OptionsMenu`
     /// has no exit logic of its own, `sub_479E10` unconditionally routes it back to `MainMenu`.
     fn pump_options(&mut self, event: UiEvent) -> Option<SceneCmd> {
         let outcome = match event {
@@ -421,12 +424,47 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
-            // "Any key means back" is a port convenience, NOT something recon proved about the
-            // original's key handling; it is simply skipped on the root form, as before.
+            // ⭐ The shell menu's keyboard, RECONSTRUCTED (recon 2026-08-14, evidence below) --
+            // it used to be "any key means back on any sub-form", a port invention that let
+            // `Cmd`/`Shift`/`Alt`/`Ctrl` slam the settings screen shut (owner's live run).
+            //
+            // Slot 37 is the forms' per-frame tick, and on `MainMenu`, `GameMenu`, `VideoMenu`,
+            // `OptionsMenu`, `LoadingMenu` AND the `OptionsScreen` dialog it is `Dialog`'s
+            // inherited `sub_630B80` = `mov al,1 / ret`, a pure no-op [ДИЗ, `vtables.tsv` rows
+            // `0x687804`/`0x6878B4`/`0x687964`/`0x687AC4`/`0x687B74`/`0x688344` slot 37, body
+            // disassembled at `0x630B80`]. ⇒ on every one of those forms the keyboard does
+            // NOTHING AT ALL, `Escape` included.
+            //
+            // `CreditsMenu` is the single form that overrides slot 37 (`sub_477230`, vtable
+            // `0x687A14`) and the only menu form that reads the keyboard [ДИЗ,
+            // `0x477242..0x47727D`]: it compares five globals -- mouse (`0x70DA58`), NUMPAD
+            // ENTER (`0x70DC24`), RETURN (`0x70DBA4`), ESCAPE (`0x70DB89`) and SPACE
+            // (`0x70DBC1`) -- and ANY of them jumps to `0x477352`, which is
+            // `this->slot7()->slot12(this)`, i.e. the "this form finished" edge that
+            // `sub_479E10` unconditionally routes back to `MainMenu`
+            // (`docs/audit/recon-menu-graph.md` §1.5). That is exactly why the shipped
+            // `CreditsMenu.txt` declares no buttons -- see the test below.
+            //
+            // ⛔ No "some key was pressed" scan exists anywhere in the engine: every reader of
+            // the 256-byte state array indexes a NAMED DIK code [ДИЗ, exhaustive grep of
+            // `byte_70DB88` over the corpus -- the only indexed accesses are `sub_56A420`'s
+            // `alternate-sit-key` pairs and `sub_471CC0`'s read-and-eat helper].
+            //
+            // `repeat: false` because the original polls an EDGE array ("pressed since the last
+            // poll", `docs/audit/recon-keyboard-bindings.md` §1), so one physical press is one
+            // action however long the key is held.
             UiEvent::Key {
+                code,
                 state: UiElementState::Pressed,
-                ..
-            } if self.active != "MainMenu" => self.act(MenuAction::Back),
+                repeat: false,
+            } if self.active == "CreditsMenu"
+                && matches!(
+                    code,
+                    KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space
+                ) =>
+            {
+                self.act(MenuAction::Back)
+            }
             _ => SceneCmd::Continue,
         }
     }
@@ -682,10 +720,22 @@ mod tests {
     }
 
     fn key_press() -> UiEvent {
+        press(KeyCode::Escape)
+    }
+
+    fn press(code: KeyCode) -> UiEvent {
         UiEvent::Key {
-            code: winit::keyboard::KeyCode::Escape,
+            code,
             state: UiElementState::Pressed,
             repeat: false,
+        }
+    }
+
+    fn auto_repeat(code: KeyCode) -> UiEvent {
+        UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: true,
         }
     }
 
@@ -907,7 +957,8 @@ mod tests {
         );
     }
 
-    /// The root form must swallow keys: on `MainMenu` there is nowhere to go back to.
+    /// The root form must swallow keys -- and so must every form but `CreditsMenu`: their tick is
+    /// `Dialog`'s no-op `sub_630B80` [ДИЗ].
     #[test]
     fn a_key_on_the_root_form_changes_nothing() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
@@ -926,10 +977,127 @@ mod tests {
         assert_eq!(menu.active, "MainMenu");
     }
 
-    /// The other side of the same guard. `CreditsMenu` is the case that matters: its shipped table
-    /// declares NO buttons, so this port-invented key handler is the only way out of the credits.
+    /// The other side of the same guard, and the one form that really does read the keyboard:
+    /// `sub_477230` (`CreditsMenu` vtable `0x687A14` slot 37) takes ESCAPE, RETURN, NUMPAD ENTER
+    /// and SPACE alike [ДИЗ `0x477242..0x47727D`]. Its shipped table declares NO buttons, which is
+    /// exactly why the original gave it four keys.
     #[test]
-    fn a_key_on_a_sub_form_returns_to_the_main_menu() {
+    fn the_four_credits_keys_return_to_the_main_menu() {
+        for code in [
+            KeyCode::Escape,
+            KeyCode::Enter,
+            KeyCode::NumpadEnter,
+            KeyCode::Space,
+        ] {
+            let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+            let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
+            let sound = skin_ui::audio::SilentPlayer;
+            let text = TextRenderer::from_bytes(BUNDLED_FONT);
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text: &text,
+            };
+
+            assert!(
+                matches!(menu.on_event(press(code), &mut ctx), SceneCmd::Redraw),
+                "{code:?} must end the credits"
+            );
+            assert_eq!(menu.active, "MainMenu", "{code:?}");
+            // ...and once home, the very same key must stop working again.
+            assert!(matches!(
+                menu.on_event(press(code), &mut ctx),
+                SceneCmd::Continue
+            ));
+            assert_eq!(menu.active, "MainMenu");
+        }
+    }
+
+    /// ⛔ The 2026-08-14 live-run defect: ANY key closed ANY sub-form, so tapping `Cmd` or `Shift`
+    /// threw the player out of the settings. Nothing in the engine ever scans for "some key" --
+    /// every reader of `byte_70DB88` indexes a named DIK code [ДИЗ] -- and `OptionsMenu`'s tick is
+    /// `Dialog`'s `sub_630B80` = `mov al,1 / ret`, so not even ESCAPE does anything here.
+    #[test]
+    fn no_key_at_all_closes_the_settings_form() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        for code in [
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::ControlLeft,
+            KeyCode::AltLeft,
+            KeyCode::Tab,
+            KeyCode::F1,
+            KeyCode::KeyM,
+            // The four that DO work on the credits -- and must not work here.
+            KeyCode::Escape,
+            KeyCode::Enter,
+            KeyCode::NumpadEnter,
+            KeyCode::Space,
+        ] {
+            assert!(
+                matches!(menu.on_event(press(code), &mut ctx), SceneCmd::Continue),
+                "{code:?} must do nothing on OptionsMenu"
+            );
+            assert_eq!(menu.active, "OptionsMenu", "{code:?}");
+        }
+    }
+
+    /// The same measurement against the REAL data, where the child dialog actually exists: the
+    /// settings dialog must survive every modifier. `OptionsScreen`'s own tick is the same no-op
+    /// `sub_630B80` (vtable `0x688344` slot 37) [ДИЗ], so no key reaches it either -- there is no
+    /// "ESC closes the dialog first, then the form" cascade to reproduce.
+    #[test]
+    fn modifiers_leave_the_open_settings_dialog_alone() {
+        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        if !base.exists() {
+            eprintln!("skip: the game data tree is not mounted");
+            return;
+        }
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
+        assert!(
+            menu.options.is_some(),
+            "the dialog must be up to begin with"
+        );
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+
+        for code in [
+            KeyCode::SuperLeft,
+            KeyCode::ShiftLeft,
+            KeyCode::ControlLeft,
+            KeyCode::AltLeft,
+            KeyCode::Escape,
+        ] {
+            assert!(
+                matches!(menu.on_event(press(code), &mut ctx), SceneCmd::Continue),
+                "{code:?}"
+            );
+            assert!(
+                menu.options.is_some(),
+                "{code:?} closed the settings dialog"
+            );
+            assert_eq!(menu.active, "OptionsMenu", "{code:?}");
+        }
+    }
+
+    /// The original polls an EDGE array ("pressed since the last poll"), so holding a key down is
+    /// one action, not one per frame. A repeat delivered by the OS must therefore be dropped.
+    #[test]
+    fn auto_repeat_never_fires_a_second_time() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
         let sound = skin_ui::audio::SilentPlayer;
@@ -940,14 +1108,17 @@ mod tests {
         };
 
         assert!(matches!(
-            menu.on_event(key_press(), &mut ctx),
-            SceneCmd::Redraw
-        ));
-        assert_eq!(menu.active, "MainMenu");
-        // ...and once home, the very same key must stop working again.
-        assert!(matches!(
-            menu.on_event(key_press(), &mut ctx),
+            menu.on_event(auto_repeat(KeyCode::Escape), &mut ctx),
             SceneCmd::Continue
+        ));
+        assert_eq!(
+            menu.active, "CreditsMenu",
+            "an auto-repeat is not a fresh press"
+        );
+        // The genuine press that follows still works, so the guard filters rather than latches.
+        assert!(matches!(
+            menu.on_event(press(KeyCode::Escape), &mut ctx),
+            SceneCmd::Redraw
         ));
         assert_eq!(menu.active, "MainMenu");
     }
