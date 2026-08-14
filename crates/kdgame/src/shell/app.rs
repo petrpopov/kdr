@@ -169,6 +169,12 @@ pub fn run() -> i32 {
     // does the shutdown write, or `ok`'s file would be overwritten by a stale clone on the way out.
     let config = SystemConfig::load();
     crate::core::config::init_registry(config.clone());
+    // ⭐ ≙ `sub_4AE070`'s own gamma call: the `Shell` ctor reads `system.video.gamma` and hands it to
+    // `sub_4ACDA0` **with no scaling** (unlike the two options-screen call sites, which multiply the
+    // slider's `0..1` by `3.0` first), i.e. the stored value is already in engine units. From here
+    // on the engine cell — not the registry — is what the picture follows; see
+    // `core::config::ENGINE_GAMMA` for why the two must not be the same value.
+    crate::core::config::set_engine_gamma(config.video().gamma);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     let initial = if plan.films.is_empty() {

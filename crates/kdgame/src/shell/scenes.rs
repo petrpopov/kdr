@@ -266,16 +266,25 @@ impl MenuScene {
     /// has no exit logic of its own, `sub_479E10` unconditionally routes it back to `MainMenu`.
     fn pump_options(&mut self, event: UiEvent) -> Option<SceneCmd> {
         let outcome = match event {
+            // ⛔ Both of these now take the registry too, and drop it before the outcome is matched,
+            // for exactly the reason the two arms below spell out: `act(Back)` -> `load_active`
+            // takes this same non-reentrant lock.
             UiEvent::MouseMove { x, y } => {
                 let down = self.mouse_down;
                 self.mouse = (x, y);
-                self.options.as_mut()?.on_mouse_move(x, y, down)
+                let config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                let outcome = self.options.as_mut()?.on_mouse_move(x, y, down, &config);
+                drop(config);
+                outcome
             }
             // Alt-Tab with the button held: the release goes to the window that took the focus, so
             // the dialog has to be told the press is over or it stays drawn pressed for good.
             UiEvent::Focused(false) => {
                 let (x, y) = self.mouse;
-                self.options.as_mut()?.on_focus_lost(x, y)
+                let config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                let outcome = self.options.as_mut()?.on_focus_lost(x, y, &config);
+                drop(config);
+                outcome
             }
             // The mouse buttons carry no coordinates; the last move is the cursor position, exactly
             // as the hotspot path below already assumes.

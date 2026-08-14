@@ -265,6 +265,41 @@ fn digit_hero_slot(code: KeyCode) -> Option<u8> {
     }
 }
 
+/// The settings a running level watches for CHANGES, ≙ the five values whose consumers exist in
+/// this port (`GameScene::refresh_live_settings`).
+///
+/// This is not "the config" — it is the last value each of these five keys was OBSERVED to hold in
+/// the registry. The scene's own fields are what the level runs on, and they are written only when
+/// the observed value moves, which is what keeps a test's pinned override
+/// ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]) from being clobbered a
+/// frame later.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LiveSettings {
+    gamma: f32,
+    checkboxes: u32,
+    anispeed: f32,
+    marks_path: bool,
+    marks_wave_front: bool,
+}
+
+impl LiveSettings {
+    /// What the five keys say RIGHT NOW: four off the settings registry (≙ `dword_70D90C`) and
+    /// gamma off the engine cell (≙ `dword_6F3640`), because gamma's slider setter pokes the engine
+    /// without writing the registry at all — see [`crate::core::config::set_engine_gamma`].
+    fn observed() -> Self {
+        let config = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        Self {
+            gamma: crate::core::config::engine_gamma(),
+            checkboxes: hidden_movement::checkboxes(|key| config.flag(key)),
+            anispeed: config.float("game.anispeed"),
+            marks_path: config.flag("game.mark_path"),
+            marks_wave_front: config.flag("game.mark_wave_front"),
+        }
+    }
+}
+
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
@@ -692,6 +727,10 @@ pub struct GameScene {
     /// `1.5` on a stock install (no key in `system.cfg`); `3.0` once the original's `Options.exe`
     /// has saved once — see `docs/audit/recon-config-readers.md`.
     anispeed: f32,
+    /// The last registry values [`Self::refresh_live_settings`] saw, so a change made by the
+    /// in-game options screen reaches this running level and a value pinned by a test does not get
+    /// overwritten. See that method's own doc.
+    live_settings: LiveSettings,
     /// M7.5: the last AI turn progress this scene logged, so the line is printed on real change
     /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
     /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
@@ -2869,6 +2908,16 @@ impl GameScene {
             // actually silence (`docs/audit/recon-tactical-markers.md`).
             marks_path: system_config.flag("game.mark_path"),
             marks_wave_front: system_config.flag("game.mark_wave_front"),
+            // ⛔ Seeded from the REGISTRY, deliberately not from `system_config` — and the two are
+            // routinely different. This field is "what the registry last said", not "what this
+            // level runs on"; `refresh_live_settings` writes a scene field only when the registry
+            // MOVES away from this baseline.
+            //
+            // Seeding it from `system_config` instead would break every caller that loads a level
+            // with an explicit config — which is every capture and every test: their config is not
+            // the developer's `system.cfg`, so the first tick would see a difference that no player
+            // made and quietly replace the pinned settings with whatever the profile holds.
+            live_settings: LiveSettings::observed(),
             grid_overlay: None,
             grid_overlay_dirty: true,
             anchored_overlay: None,
@@ -3085,6 +3134,99 @@ impl GameScene {
     /// than whatever `system.cfg` happens to say.
     pub fn set_gamma(&mut self, gamma: f32) {
         self.gamma = gamma;
+    }
+
+    /// ⭐ Приоритет 1: настройки, изменённые ИДУЩИМ уровнем, вступают в силу немедленно.
+    ///
+    /// До этого метода уровень жил на [`Self::system_config`] — снимке реестра, снятом в момент
+    /// загрузки. Игрок снимал галку «показывать движение врага» во внутриигровом меню, `ok`
+    /// обновлял реестр и писал файл, а маска у живого уровня оставалась старой до конца сеанса
+    /// (`oracle/KNOWN_DIVERGENCES.md`, секция `B2b/B3`). Ровно то же было у гаммы: рампа в
+    /// `present_blit.wgsl` есть и работает, но экспонента бралась из снимка, поэтому картинка при
+    /// таскании ползунка не менялась.
+    ///
+    /// **Оригинал применяет НЕМЕДЛЕННО, и это доказано дизассемблером, а не выведено.** Апдейтер
+    /// `anispeed` (`sub_409D70`) пишет оба движковых глобала ДО того, как зарегистрирует ключ:
+    /// ```text
+    /// 0x409DAB  movss dword ptr [0x70c378], xmm0   ; движковый глобал 1
+    /// 0x409DB3  movss dword ptr [0x6f1eac], xmm0   ; движковый глобал 2
+    /// 0x409DBB  call 0x48ffc0                      ; и только теперь запись в реестр
+    /// ```
+    /// Гамма (`sub_4ACDA0`) устроена так же: строит рампу и грузит её в железо тем же вызовом.
+    /// Ключи же без движковой половины (маркеры, чекбоксы) в оригинале и не нуждаются в ней —
+    /// их потребитель читает реестр по месту, так что изменение видно со следующего кадра.
+    ///
+    /// ⚠️ **Применяется ТОЛЬКО то, что в реестре изменилось** ([`LiveSettings`]), а не значение
+    /// реестра каждый кадр. Две причины, и обе обязательные:
+    /// * иначе тик затирал бы значения, которые захват и тесты пиннят через [`Self::set_gamma`] и
+    ///   [`Self::debug_set_hidden_movement`] — то есть сломал бы ровно те сюиты, которые доказывают
+    ///   поведение уровня;
+    /// * оригинал тоже применяет по СОБЫТИЮ (слот `OptionsUpdater` зовётся на изменении виджета),
+    ///   а не опрашивает реестр в кадре.
+    ///
+    /// ⚠️ Расхождение, записанное честно: оригинал читает ключ по месту потребления (у каждого
+    /// `Person` свой `ctor`), порт сверяет реестр раз за кадр в [`GpuScene::tick`]. Наблюдаемо это
+    /// одно и то же везде, кроме одного места — см. пересчёт скоростей ниже.
+    fn refresh_live_settings(&mut self) {
+        let live = LiveSettings::observed();
+        if live == self.live_settings {
+            return;
+        }
+        if live.gamma != self.live_settings.gamma {
+            self.gamma = live.gamma;
+        }
+        if live.checkboxes != self.live_settings.checkboxes {
+            self.hidden_movement_checkboxes = live.checkboxes;
+        }
+        if live.marks_path != self.live_settings.marks_path {
+            self.marks_path = live.marks_path;
+        }
+        if live.marks_wave_front != self.live_settings.marks_wave_front {
+            self.marks_wave_front = live.marks_wave_front;
+        }
+        if live.anispeed != self.live_settings.anispeed {
+            self.rescale_walk_speeds(self.anispeed, live.anispeed);
+            self.anispeed = live.anispeed;
+        }
+        self.live_settings = live;
+    }
+
+    /// The `anispeed` half of [`Self::refresh_live_settings`]: the per-body root-motion speeds are
+    /// MEASURED at load (`movement::walking_speed(clip, anispeed)`), so the field alone going live
+    /// would leave a body's legs cycling at a speed its travel does not match — the very defect
+    /// [`Self::anispeed`]'s own doc warns about.
+    ///
+    /// Rescaling rather than re-measuring is exact, not an approximation:
+    /// `walking_speed = displacement / (duration / anispeed)`, i.e. strictly proportional to
+    /// `anispeed`, so `new = old * (new_anispeed / old_anispeed)` reproduces a fresh measurement up
+    /// to float rounding — and re-measuring would need the clips, which are no longer on hand here.
+    ///
+    /// ⭐ Bodies ALREADY walking are deliberately left alone, and that is the original's own
+    /// behaviour rather than a shortcut: the mover fixes `endTime = startTime + clipLength/anispeed`
+    /// when a walk BEGINS (`0x456734 divss`, `logic/movement.rs`'s module doc), reading the global
+    /// once. A walk in flight keeps the timing it started with in both builds; only walks that start
+    /// after the change get the new number.
+    fn rescale_walk_speeds(&mut self, old: f32, new: f32) {
+        // Written as a positive test so a NaN on either side falls through to the early return
+        // rather than scaling every body by a NaN.
+        let usable = old > 0.0 && new > 0.0;
+        if !usable {
+            return;
+        }
+        let ratio = new / old;
+        for placement in &mut self.population_placements {
+            for speed in [
+                &mut placement.walk_speed,
+                &mut placement.run_speed,
+                &mut placement.crouch_walk_speed,
+                &mut placement.crouch_run_speed,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                *speed *= ratio;
+            }
+        }
     }
 
     /// The M5.4 debug flag — see [`crate::logic::squad::can_select`]'s own doc for exactly what
@@ -6044,7 +6186,12 @@ impl GameScene {
             // before handing the event down here.
             let down = self.held_mouse_buttons.0;
             if let Some(view) = self.options.as_mut() {
-                view.on_mouse_move(x, y, down);
+                // ⛔ The guard is dropped INSIDE the block, before anything else on this scene runs
+                // — the same non-reentrancy rule the mouse-button arms below already follow.
+                let config = crate::core::config::registry()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                view.on_mouse_move(x, y, down, &config);
             }
             return None;
         }
@@ -9406,6 +9553,14 @@ impl GameScene {
             progress * 100.0,
             self.turn_ring.current_side_code(),
         );
+    }
+
+    /// The checkbox word this level is running on ([`Self::hidden_movement_checkboxes`]) — the
+    /// registry-fed half of [`Self::refresh_live_settings`], readable so a wiring test can prove a
+    /// change made in the options screen reached the level rather than only the file.
+    #[must_use]
+    pub fn hidden_movement_word(&self) -> u32 {
+        self.hidden_movement_checkboxes
     }
 
     /// M7.4 test/capture seam: choose which categories' moves are WATCHED this level
@@ -17063,6 +17218,14 @@ impl GpuScene for GameScene {
                 self.system_config.clone(),
             ));
         }
+        // ⭐ Приоритет 1: настройки, изменённые внутриигровым меню, доезжают до ЭТОГО уровня.
+        //
+        // ⛔ Стоит ВЫШЕ паузы (`self.options.is_some()` ниже) сознательно, и это не мелочь: пока
+        // игрок тянет ползунок гаммы, меню открыто, то есть уровень стоит — а ползунок обязан
+        // светлеть картинку прямо во время таскания, потому что в оригинале гамма-рампа
+        // (`sub_4ACDA0`) грузится в железо на каждом изменении виджета. Ниже паузы этот вызов
+        // означал бы «настройка применяется, только когда меню закрыли».
+        self.refresh_live_settings();
         let pose_before = self.camera.pose();
         self.drive_camera_input(dt.as_secs_f32());
         // ⭐ M8 (camera block, A2): one frame of the focus flight -- `Cameraman::MoveTo`'s own
@@ -17651,7 +17814,10 @@ impl GpuScene for GameScene {
                 // press. `pump_ingame_menu` deliberately lets focus events fall through to here.
                 if let Some((x, y)) = self.cursor_screen {
                     if let Some(view) = self.options.as_mut() {
-                        view.on_focus_lost(x as i32, y as i32);
+                        let config = crate::core::config::registry()
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        view.on_focus_lost(x as i32, y as i32, &config);
                     }
                 }
                 if let Some(question) = self.question.as_mut() {

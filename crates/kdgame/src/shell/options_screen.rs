@@ -638,16 +638,27 @@ impl OptionsScreenView {
     /// hard-coded `false` here made EVERY button in this dialog dead in the live game while every
     /// test — which presses and releases without moving — stayed green.
     ///
-    /// ⚠️ **Divergence, and it is a consequence of this method's signature carrying no registry.**
-    /// An intermediate drag position moves the DRAWN knob only; the RECORD is staged on the press
-    /// and again on the release. The original stages on every widget event, and for the five ⚡
-    /// records also pokes the engine each time — so a player dragging the gamma slider there
-    /// watches the screen brighten continuously. This port has no engine half at all, so the only
-    /// thing lost here is the intermediate staging, which nothing can observe.
-    pub fn on_mouse_move(&mut self, x: i32, y: i32, down: bool) -> OptionsOutcome {
+    /// ⭐ An intermediate drag position goes through [`Self::set_value`], exactly like the press and
+    /// the release — the original's setter is called on EVERY widget event, and for the five ⚡
+    /// records that setter also hands the value to the engine, which is why a player dragging the
+    /// gamma slider there watches the screen brighten continuously rather than in one step when the
+    /// button comes up.
+    ///
+    /// ⛔ This is why the method takes a registry at all. It used to move the DRAWN knob only, and
+    /// the omission was documented here as unobservable — true only for as long as the port had no
+    /// engine half to poke. It has one now (`logic::options::poke_engine`), so staging on the press
+    /// and the release alone would show up on screen as gamma that jumps when the mouse is released.
+    pub fn on_mouse_move(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        config: &SystemConfig,
+    ) -> OptionsOutcome {
         if let Some(index) = self.dragging {
             let rec = self.controls[index].rec;
-            self.values[rec] = self.pixel_to_value(index, x);
+            let value = self.pixel_to_value(index, x);
+            self.set_value(rec, value, config);
             return OptionsOutcome::Redraw;
         }
         let mut redraw = false;
@@ -671,9 +682,9 @@ impl OptionsScreenView {
     /// that would have cleared it is delivered to whatever window took the focus. The drag is
     /// dropped rather than committed: the value staged on the press stays, and no position the
     /// player never released on is written.
-    pub fn on_focus_lost(&mut self, x: i32, y: i32) -> OptionsOutcome {
+    pub fn on_focus_lost(&mut self, x: i32, y: i32, config: &SystemConfig) -> OptionsOutcome {
         self.dragging = None;
-        self.on_mouse_move(x, y, false)
+        self.on_mouse_move(x, y, false, config)
     }
 
     /// Press the mouse: a control under the cursor wins over a button (they never overlap in the
@@ -1024,7 +1035,7 @@ mod tests {
         y: i32,
         config: &mut SystemConfig,
     ) -> OptionsOutcome {
-        view.on_mouse_move(x, y, false);
+        view.on_mouse_move(x, y, false, &*config);
         view.on_mouse_down(x, y, config);
         view.on_mouse_up(x, y, config)
     }
@@ -1619,14 +1630,14 @@ mod tests {
         let (x, y) = centre(button(&view, "audio"));
         assert_eq!(view.active, Panel::Video);
 
-        view.on_mouse_move(x, y, false);
+        view.on_mouse_move(x, y, false, &config);
         view.on_mouse_down(x, y, &mut config);
         assert_eq!(
             view.buttons[audio_index].hotspot.state,
             HotspotState::Pressed
         );
         // The tremor: one pixel, button still held.
-        view.on_mouse_move(x + 1, y, true);
+        view.on_mouse_move(x + 1, y, true, &config);
         assert_eq!(
             view.buttons[audio_index].hotspot.state,
             HotspotState::Pressed,
@@ -1648,7 +1659,7 @@ mod tests {
             return;
         };
         let (x, y) = centre(button(&view, "audio"));
-        view.on_mouse_move(x, y, false);
+        view.on_mouse_move(x, y, false, &config);
         view.on_mouse_down(x, y, &mut config);
         // Off the button entirely -- the dialog's own bottom-right corner carries no widget.
         let (off_x, off_y) = (view.offset.0 + 5, view.offset.1 + 5);
@@ -1657,7 +1668,7 @@ mod tests {
             .button_rect("audio")
             .expect("tab")
             .contains(off_x, off_y));
-        view.on_mouse_move(off_x, off_y, true);
+        view.on_mouse_move(off_x, off_y, true, &config);
         // `Idle`, not even a repaint: the move off the rectangle already gave the highlight back,
         // so the release changes no state at all.
         assert_eq!(
@@ -1681,11 +1692,11 @@ mod tests {
             return;
         };
         let (x, y) = centre(button(&view, "cancel"));
-        view.on_mouse_move(x, y, false);
+        view.on_mouse_move(x, y, false, &config);
         view.on_mouse_down(x, y, &mut config);
         assert!(view.any_button_held());
 
-        view.on_focus_lost(x, y);
+        view.on_focus_lost(x, y, &config);
         assert!(
             !view.any_button_held(),
             "the pressed picture must not survive an Alt-Tab"
@@ -1711,7 +1722,7 @@ mod tests {
         view.on_mouse_down(rect.l, rect.t + 1, &mut config);
         assert_eq!(view.dragging, Some(gamma));
         assert_eq!(view.values[7], 0.0);
-        view.on_focus_lost(rect.r - 1, rect.t + 1);
+        view.on_focus_lost(rect.r - 1, rect.t + 1, &config);
         assert_eq!(view.dragging, None);
         assert_eq!(
             view.values[7], 0.0,
@@ -1941,7 +1952,7 @@ mod tests {
                 "{surface:?}: ×{k} maps back to `ok`'s centre"
             );
 
-            view.on_mouse_move(x, y, false);
+            view.on_mouse_move(x, y, false, &config);
             assert_eq!(
                 view.on_mouse_down(x, y, &mut config),
                 OptionsOutcome::Redraw,
@@ -1950,7 +1961,7 @@ mod tests {
             // The jitter: one PHYSICAL pixel right, mapped through the same viewport, button held.
             let (jx, jy) = surface_to_logical(viewport, (physical.0 + 1.0, physical.1))
                 .expect("one pixel over is still inside `ok`");
-            view.on_mouse_move(jx, jy, true);
+            view.on_mouse_move(jx, jy, true, &config);
             view.set_value(0, 0.0, &config);
             assert_eq!(
                 view.on_mouse_up(jx, jy, &mut config),

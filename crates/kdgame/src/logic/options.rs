@@ -636,9 +636,11 @@ impl OptionsWrapper {
     /// the same function — which is exactly why `mov word ..., 0x101` is unconditional in all five.
     /// No first-drag guard, and none needed.
     ///
-    /// ⚠️ **This port does the engine half of nothing.** It has no gamma ramp, no mixer and no input
-    /// scaling to poke, so for the port a `set` on an immediate record is observable only through a
-    /// later [`Self::revert`]. That is a missing effect, not a wrong one; see the module doc.
+    /// ⭐ **The engine half is [`poke_engine`], and for gamma it is real.** A `set` on record 7 hands
+    /// the value to `core::config::set_engine_gamma` (≙ `sub_4ACDA0`) at once, which is what makes
+    /// the picture follow the knob while it is being dragged. The other four immediate records have
+    /// no target in this port yet, and `poke_engine`'s own doc says which work each is waiting on
+    /// rather than pretending they are done.
     pub fn set(&mut self, rec: usize, p: f32, cfg: &SystemConfig) {
         let spec = &SETTINGS[rec];
         let value = quantize(p, spec.step());
@@ -647,16 +649,15 @@ impl OptionsWrapper {
         if spec.immediate {
             self.records[rec].old_value = from_config(rec, cfg);
             self.records[rec].dirty_old = true;
-            // The original applies `value` to the engine here (sub_4ACDA0 / sub_40CDxx / sub_4AD680).
-            // The port has nothing to apply it to, and inventing a target would be fabricated wiring.
+            poke_engine(rec, value);
         }
     }
 
     /// `OptionsWrapper::Apply` (`sub_4811A0`) — the `ok` button.
     ///
     /// For every record whose `dirtyNew` is up, in [`APPLY_ORDER`], call its `OptionsUpdater` slot
-    /// with `newValue`: the slot writes the registry and pokes the engine (this port does the first
-    /// half only — see the module doc). Then clear **both** flags on all 25 records, which the
+    /// with `newValue`: the slot writes the registry ([`write`]) **and** pokes the engine
+    /// ([`poke_engine`]). Then clear **both** flags on all 25 records, which the
     /// original does as one `*(WORD*)(rec + 12) = 0` per record.
     ///
     /// ⚠️ **The original's `Apply` ends with `sub_48F120(1)` — a dump of the ENTIRE registry to
@@ -743,7 +744,47 @@ fn write(rec: usize, p: f32, cfg: &mut SystemConfig) {
             Setting::Str(s) => unreachable!("no options record writes a string, got {s:?}"),
         }
     }
+    // ⭐ An `OptionsUpdater` slot has TWO halves, and this function is the first. The second is the
+    // engine poke, and it is not optional even here: gamma's slot is
+    // `sub_409FC0 = { v = a1 * 3.0; sub_48FFC0("system.video.gamma", v); sub_4ACDA0(v); }` — read in
+    // the disassembler at `0x409FC8..0x409FF2`, both calls in one body. Without this line `cancel`
+    // would restore the registry and leave the screen on the reverted-away picture.
+    poke_engine(rec, p);
 }
+
+/// The **engine** half of an options record: what the original hands to a subsystem rather than to
+/// the settings registry. Slider units in, engine units out.
+///
+/// Reached from two places, exactly as in the original: [`OptionsWrapper::set`] for the five ⚡
+/// immediate records (setter → engine only), and [`write`] for every applied record (`ok`/`cancel`
+/// → registry *and* engine).
+///
+/// ⚠️ **Only gamma has a target in this port, and the other four are not forgotten — they are
+/// BLOCKED**, each on work that is somebody else's:
+/// * the three volumes (`sub_40CD30`/`sub_40CD60`/`sub_40CF50`) need per-group volume in `muffle`,
+///   which has a master only — and the port's category→channel mapping is known to disagree with
+///   the measurement (`PLAN.md`, «Ждут ЧУЖОЙ работы»);
+/// * `system.input.sensitivity` (`sub_4AD680`) needs a mouse-sensitivity multiplier the port's input
+///   layer does not have at all (`logic/camera_input.rs` takes raw pixels).
+///
+/// Wiring either one here today would mean inventing the target, which is the exact defect the
+/// 2026-08-08 audit was called over. They stay listed, not silently dropped.
+fn poke_engine(rec: usize, p: f32) {
+    // `sub_480740`: `sub_4ACDA0(a2 * 3.0)`, and `sub_409FC0` scales by the same `[0x682ab8] = 3.0f`
+    // before its own `sub_4ACDA0`. The slider's native `0..1` is config/engine space `0..3`;
+    // `set_engine_gamma` applies `sub_4ACDA0`'s own `[0.5, 6.0]` clamp.
+    if rec == GAMMA_REC {
+        crate::core::config::set_engine_gamma(p * GAMMA_SLIDER_SCALE);
+    }
+}
+
+/// `system.video.gamma`'s record index — the ⚡ record whose setter is `sub_480740` and whose
+/// applier slot is `sub_409FC0`.
+const GAMMA_REC: usize = 7;
+
+/// `[0x682ab8]` = `3.0f`, the constant both of gamma's engine call sites multiply by before calling
+/// `sub_4ACDA0` (`0x409FC8` and `0x480748` — same operand address in both).
+const GAMMA_SLIDER_SCALE: f32 = 3.0;
 
 #[cfg(test)]
 mod tests {
@@ -1177,8 +1218,9 @@ mod tests {
 
     /// ⛔ **No setter writes the registry — not even an ⚡ one.** `sub_480740`'s callees are
     /// `sub_48F3F0` (read) and `sub_4ACDA0` (the gamma ramp); neither `sub_48FC80` nor `sub_48FFC0`
-    /// appears in any of the five. What ⚡ buys is an engine effect (which this port has nothing to
-    /// deliver) and a backup — nothing else.
+    /// appears in any of the five. What ⚡ buys is an engine effect and a backup — nothing else. The
+    /// engine effect is now real for gamma ([`poke_engine`]); this test still measures the registry
+    /// side, which must stay untouched.
     ///
     /// So the whole difference between gamma (⚡) and voices (not ⚡) is visible only through
     /// `revert`, and that is what this pins on both sides.

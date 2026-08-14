@@ -54,6 +54,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// A registered default, carrying the type the original's registrar gave it.
@@ -442,6 +443,56 @@ pub fn registry_snapshot() -> SystemConfig {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
+}
+
+// -- The engine half of the immediate settings ------------------------------------------------
+
+/// ≙ `dword_6F3640`, the gamma the ENGINE is currently running on — which is **not** the same thing
+/// as `system.video.gamma` in the registry, and the difference is observable in both builds.
+///
+/// `sub_4ACDA0` (`0x4acda0`) clamps its argument to `[GAMMA_MIN, GAMMA_MAX]`, stores it here, builds
+/// a 256-entry ramp from it and uploads that ramp with `IDirectDrawGammaControl::SetGammaRamp`. Its
+/// three callers are the two that matter:
+///
+/// * the slider's SETTER `sub_480740` — engine only, **no registry write** (`logic::options`'s own
+///   module doc proves the whole callee list). So dragging the gamma slider changes the picture at
+///   once while the registry still holds the old value;
+/// * the `OptionsUpdater` APPLIER `sub_409FC0` — `sub_48FFC0("system.video.gamma", v)` *and*
+///   `sub_4ACDA0(v)`, i.e. `ok`/`cancel` move both;
+/// * boot (`sub_4AE070`), which seeds this from the registry with no scaling.
+///
+/// ⇒ a port that read the registry to decide the on-screen gamma would show nothing while the
+/// player drags, and would keep the new picture after `cancel`. Hence a separate cell.
+///
+/// The initial value is `1.0` because that is what the original's `.data` holds at `0x6F3640`
+/// (bytes `00 00 80 3f`, read out of the PE) — an identity ramp until something applies a gamma.
+/// Stored as bits in an atomic because it is read once per rendered frame and written only by the
+/// options screen; `f32` has no atomic of its own.
+static ENGINE_GAMMA: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// The gamma the engine is running on — see [`ENGINE_GAMMA`]. Already clamped, so a reader can use
+/// it directly as the ramp exponent's denominator.
+#[must_use]
+pub fn engine_gamma() -> f32 {
+    f32::from_bits(ENGINE_GAMMA.load(Ordering::Relaxed))
+}
+
+/// ≙ `sub_4ACDA0`: clamp and hand the value to the engine. The clamp is the original's own
+/// (`0x4acdb5`/`0x4acdce` store `0x3f000000`/`0x40c00000` — `0.5f`/`6.0f` — for the out-of-range
+/// arms), applied BEFORE the value is stored, so every reader sees an in-range exponent.
+///
+/// This port has no hardware ramp to upload: the curve is evaluated analytically in
+/// `level/present_blit.wgsl`, which reads this value once per frame. Building the 256-entry LUT here
+/// would produce a table nothing consumes.
+pub fn set_engine_gamma(value: f32) {
+    // ⚠️ The original's arms are `a3 >= 0.5` then `a3 <= 6.0`, so a NaN would land in the low arm
+    // and store `0.5`, whereas `clamp` propagates NaN. Unreachable either way -- every producer is a
+    // slider position or a parsed config float -- and stated rather than left as a silent
+    // difference.
+    ENGINE_GAMMA.store(
+        value.clamp(GAMMA_MIN, GAMMA_MAX).to_bits(),
+        Ordering::Relaxed,
+    );
 }
 
 impl SystemConfig {
