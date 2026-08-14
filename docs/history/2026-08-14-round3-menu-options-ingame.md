@@ -97,14 +97,26 @@ Shipped-баг воспроизведён: круг `int → ползунок �
 
 ## Числа
 
-Замер координатора на слитом состоянии (не рапорт агента): `cargo test -p kdgame --lib` —
-**1872 passed, 0 failed**; десять интеграционных бинарей по радиусу поражения (`interface_corpus`,
-`menu_golden`, `screen_content`, `game_route`, `config_golden`, `debug_flags`, `logic_hold`,
-`logic_inventory`, `logic_slots`, `level_hidden_movement`) — **67/67**. На входе в раунд `--lib`
-давал 1800. `fmt`, `clippy --all-targets -D warnings`, `check_wiring.py`, `portmap_gen.py` — чисты.
+Замер координатора на финальном состоянии (не рапорт агента): `cargo test -p kdgame --lib` —
+**1876 passed, 0 failed, 1 ignored**; десять интеграционных бинарей по радиусу поражения
+(`interface_corpus`, `menu_golden`, `screen_content`, `game_route`, `config_golden`, `debug_flags`,
+`logic_hold`, `logic_inventory`, `logic_slots`, `level_hidden_movement`) — **67/67**. На входе в
+раунд `--lib` давал 1800. `fmt --all --check`, `clippy --all-targets -D warnings`,
+`check_wiring.py`, `portmap_gen.py` — чисты.
 
 Ревью с мутационной проверкой прошли все четыре блока. Пойманных мутаций 24, выживших 4, все
 четыре закрыты дополнительными тестами (три — в последнем заходе).
+
+## Два дефекта, которые нашло только ревью
+
+* **Клавиша залипала при открытии внутриигрового меню.** Гард оверлея стоял ДО записи состояния
+  клавиш и глотал `Released`, а `drive_camera_input` читает набор в `tick` выше паузы ⇒ зажатая до
+  `M` клавиша камеры уезжала бесконечно и продолжала ехать после закрытия меню. В оригинале этого
+  нет по устройству: `byte_70DC88[DIK]` — живой массив DirectInput, форма не тикается, и к
+  закрытию массив уже отражает реальность. Лечится одной строкой `pressed.clear()`.
+* **Три теста экрана настроек писали НАСТОЯЩИЙ `system.cfg` владельца** (`~/Library/Application
+  Support/KDRemaster/`). Заведён общий guard `core::config::testing::ScratchConfigDir`; любой новый
+  тест, жмущий `ok` или зовущий `save()`, обязан его брать.
 
 ## Что осталось открытым
 
