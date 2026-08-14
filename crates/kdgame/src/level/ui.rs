@@ -239,7 +239,17 @@ impl UiResources {
         UiResources::default()
     }
 
-    pub fn insert_picture(&mut self, logical: &str, image: DecodedTexture) {
+    /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]).
+    ///
+    /// Это и есть «поверхность-картинка» оригинала: `SurfaceMgr::Load` (`sub_4BC680`, разбор в
+    /// шапке модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш, и ни на что
+    /// другое. Мировые текстуры идут мимо — они приезжают из того же
+    /// [`crate::level::assets::Assets::texture_rgba`], но в [`UiResources`] не ложатся, и ключа у
+    /// них в оригинале тоже нет.
+    ///
+    /// Наложение идёт ЗДЕСЬ, а не в загрузчике, именно потому, что загрузчик один на 2D и 3D.
+    pub fn insert_picture(&mut self, logical: &str, mut image: DecodedTexture) {
+        apply_picture_color_key(&mut image);
         self.pictures.insert(logical.to_owned(), Arc::new(image));
     }
 
@@ -339,6 +349,49 @@ pub const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// **Не выдумка порта, а формат шипнутых данных**: у всех 319 файлов
 /// `Pictures/Interface/Inventory/**/*.tga` самый частый цвет — ровно этот.
 pub const ICON_COLORKEY: [u8; 3] = [0, 255, 255];
+
+/// Тот же ключ, но в виде `0xAARRGGBB` растрового слоя — единственное определение на весь порт.
+/// Тест `the_two_spellings_of_the_colour_key_agree` держит обе записи вместе.
+pub use skin_ui::tga::SOURCE_COLOR_KEY;
+
+/// ⭐ Наложить ключ прозрачности на 2D-картинку интерфейса. Вызывается из
+/// [`UiResources::insert_picture`], то есть на КАЖДУЮ картинку, которую видит игрок: HUD,
+/// инвентарь, портреты, курсоры, экран скрытого хода, синтезированные варианты иконок.
+///
+/// Правила и доказательства — [`skin_ui::tga::apply_source_color_key`]; здесь та же арифметика по
+/// RGBA-байтам, потому что [`DecodedTexture`] живёт в RGBA, а не в `0xAARRGGBB`.
+///
+/// ⚠️ Одно исключение, которого нет у оригинала: **однотонная полностью прозрачная картинка не
+/// трогается**. Такую не рисует ни один шипнутый файл (у всех 75 картинок интерфейса с нулевой
+/// альфой минимум два разных цвета), зато её строит сам порт — заглушка `1×1` на месте
+/// непрогрузившейся картинки (`scene.rs`, `DecodedTexture::new(1, 1, vec![0; 4])`). Правило
+/// «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
+pub fn apply_picture_color_key(image: &mut DecodedTexture) {
+    key_rgba(&mut image.rgba);
+    for mip in &mut image.shipped_mips {
+        key_rgba(&mut mip.rgba);
+    }
+}
+
+fn key_rgba(rgba: &mut [u8]) {
+    let mut texels = rgba.chunks_exact(4);
+    let Some(first) = texels.next() else {
+        return;
+    };
+    let uniform = texels.clone().all(|texel| texel == first);
+    let keyed_first = first[..3] == ICON_COLORKEY;
+    let alpha_plane_used = first[3] != 0 || texels.any(|texel| texel[3] != 0);
+    if !alpha_plane_used && uniform && !keyed_first {
+        return;
+    }
+    for texel in rgba.chunks_exact_mut(4) {
+        if texel[..3] == ICON_COLORKEY {
+            texel[3] = 0;
+        } else if !alpha_plane_used {
+            texel[3] = 0xFF;
+        }
+    }
+}
 
 /// ⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки
 /// предмета: шахматная заливка `fill` по КОПИИ базовой картинки.
@@ -842,6 +895,89 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
         resources.insert_picture("lamp1.tga", picture(20, 10));
         resources.insert_font("msg_s", block_font());
         resources
+    }
+
+    fn from_texels(texels: &[[u8; 4]]) -> DecodedTexture {
+        DecodedTexture::new(
+            u32::try_from(texels.len()).expect("width"),
+            1,
+            texels.concat(),
+        )
+        .expect("texture")
+    }
+
+    #[test]
+    fn the_two_spellings_of_the_colour_key_agree() {
+        assert_eq!(
+            SOURCE_COLOR_KEY,
+            (u32::from(ICON_COLORKEY[0]) << 16)
+                | (u32::from(ICON_COLORKEY[1]) << 8)
+                | u32::from(ICON_COLORKEY[2])
+        );
+    }
+
+    #[test]
+    fn a_cached_picture_loses_its_cyan_and_keeps_the_cyan_rgb() {
+        // RGB обязан остаться голубым: `tint_icon_variant` узнаёт ключевые пиксели именно по нему.
+        let mut resources = UiResources::new();
+        resources.insert_picture(
+            "button.tga",
+            from_texels(&[[0, 255, 255, 255], [10, 20, 30, 255]]),
+        );
+        let cached = resources.picture("button.tga").expect("cached");
+        assert_eq!(cached.rgba, [0, 255, 255, 0, 10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn a_picture_whose_alpha_plane_is_all_zero_comes_out_visible() {
+        // 75 из 635 32-битных картинок интерфейса такие (флажки журнала, портреты `*_talk`).
+        let mut resources = UiResources::new();
+        resources.insert_picture(
+            "flag.tga",
+            from_texels(&[[0, 255, 255, 0], [10, 20, 30, 0]]),
+        );
+        let cached = resources.picture("flag.tga").expect("cached");
+        assert_eq!(cached.rgba, [0, 255, 255, 0, 10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn the_ports_own_blank_stand_in_stays_invisible() {
+        // `scene.rs` кладёт `DecodedTexture::new(1, 1, vec![0; 4])` на месте непрогрузившейся
+        // картинки. Правило «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
+        let mut resources = UiResources::new();
+        resources.insert_picture("missing.tga", from_texels(&[[0, 0, 0, 0]]));
+        assert_eq!(
+            resources.picture("missing.tga").expect("cached").rgba,
+            [0; 4]
+        );
+    }
+
+    #[test]
+    fn a_real_alpha_plane_survives_the_key() {
+        let mut resources = UiResources::new();
+        resources.insert_picture(
+            "caret.tga",
+            from_texels(&[[1, 2, 3, 0x80], [4, 5, 6, 0], [0, 255, 255, 255]]),
+        );
+        let cached = resources.picture("caret.tga").expect("cached");
+        assert_eq!(cached.rgba, [1, 2, 3, 0x80, 4, 5, 6, 0, 0, 255, 255, 0]);
+    }
+
+    #[test]
+    fn keying_an_already_keyed_picture_changes_nothing() {
+        // `insert_picture` зовётся и на синтезированные варианты иконок, построенные из уже
+        // ключёванной базы, — второй проход обязан быть тождественным.
+        let once = {
+            let mut resources = UiResources::new();
+            resources.insert_picture("a.tga", from_texels(&[[0, 255, 255, 255], [7, 8, 9, 255]]));
+            resources.picture("a.tga").expect("cached").rgba.clone()
+        };
+        let mut resources = UiResources::new();
+        resources.insert_picture(
+            "a.tga",
+            DecodedTexture::new(2, 1, once.clone()).expect("texture"),
+        );
+        assert_eq!(resources.picture("a.tga").expect("cached").rgba, once);
     }
 
     #[test]

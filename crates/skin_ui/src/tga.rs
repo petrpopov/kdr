@@ -153,6 +153,88 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
     Ok(canvas)
 }
 
+/// ⭐ Ключ прозрачности 2D-картинок движка — голубой `RGB(0, 255, 255)`, здесь в виде `0xAARRGGBB`
+/// с нулевой альфой.
+///
+/// **[ДИЗ] ДОКАЗАНО ДИЗАССЕМБЛЕРОМ `0x4BCA70`** (и ещё пять таких же врезок: `0x4AD840`,
+/// `0x4B9730`, `0x4BC420`, `0x4BC680`, `0x4BDEB0`). Оригинал не хранит константу цвета — он
+/// СОБИРАЕТ её из формата поверхности, поэтому ключ не зависит от глубины экрана:
+///
+/// ```text
+/// mov  dword ptr [ebp-0x24], 0x20   ; DDPIXELFORMAT.dwSize = 32
+/// call 0x492930                     ; -> IDirectDrawSurface7 экрана
+/// call dword ptr [ecx + 0x54]       ; GetPixelFormat(&fmt)
+/// mov  eax, dword ptr [ebp-0xc]     ; fmt+0x18 = dwBBitMask
+/// or   eax, dword ptr [ebp-0x10]    ; fmt+0x14 = dwGBitMask
+/// mov  dword ptr [ebp-0x2c], eax    ; DDCOLORKEY.dwColorSpaceLowValue
+/// mov  dword ptr [ebp-0x28], eax    ; DDCOLORKEY.dwColorSpaceHighValue
+/// push 8                            ; DDCKEY_SRCBLT
+/// call dword ptr [ecx + 0x74]       ; IDirectDrawSurface7::SetColorKey
+/// ```
+///
+/// «Все биты зелёного ИЛИ все биты синего, красного ноль» — это ровно голубой: `0x0000FFFF` в
+/// `X8R8G8B8`, `0x07FF` в `R5G6B5`, `0x03FF` в `X1R5G5B5`. Низ и верх диапазона равны, значит
+/// ключ точечный, а не полосой.
+///
+/// Независимое подтверждение из другого места кода: `sub_484A70`/`484B50`/`484C30` синтезируют
+/// варианты иконки и пропускают пиксель по `cmp eax, 0xFFFF00` (`COLORREF 0x00BBGGRR`, то есть
+/// тот же `RGB(0, 255, 255)`) — см. [`crate::tga`]-потребителя `kdgame::level::ui::ICON_COLORKEY`.
+///
+/// **[ДАН]** В шипнутом арте ключ и правда живёт: голубое есть в 1095 из 2054 файлов
+/// `Pictures/Interface/**`, и 393 из 635 32-битных картинок интерфейса держат голубые пиксели с
+/// НЕнулевой альфой — то есть без ключа они рисуются сплошной заливкой. Во всём наборе
+/// `Textures/**` (мировые текстуры, ~2500 файлов) голубого практически нет — единицы пикселей на
+/// сотни мегапикселей, — поэтому ключ применяется только к 2D-картинкам, как и в оригинале.
+pub const SOURCE_COLOR_KEY: u32 = 0x0000_FFFF;
+
+/// Голубой ли это пиксель по трём каналам (альфа не смотрится — у оригинала её нет вовсе).
+#[must_use]
+#[inline]
+pub fn is_source_color_key(argb: u32) -> bool {
+    argb & 0x00FF_FFFF == SOURCE_COLOR_KEY
+}
+
+/// Декодировать TGA **как 2D-картинку интерфейса**: то же, что [`decode`], плюс ключ прозрачности.
+///
+/// Мировые текстуры сюда не ходят — им ключ не ставится ни в оригинале, ни здесь.
+pub fn decode_picture(bytes: &[u8]) -> Result<Canvas, TgaError> {
+    let mut canvas = decode(bytes)?;
+    apply_source_color_key(&mut canvas);
+    Ok(canvas)
+}
+
+/// Наложить [`SOURCE_COLOR_KEY`] на уже разобранный растр.
+///
+/// Два правила, и оба — про то, что **альфа-канал файла оригиналом не читается**: картинка живёт
+/// на поверхности DirectDraw без альфы, а прозрачность у неё ровно одна — ключ (см.
+/// [`SOURCE_COLOR_KEY`]).
+///
+/// 1. Голубой пиксель → альфа `0`. RGB при этом ОСТАЁТСЯ голубым: по нему опознаёт ключевые
+///    пиксели синтез вариантов иконки (`sub_484A70`, `kdgame::level::ui::tint_icon_variant`), и
+///    обнуление RGB его сломает.
+/// 2. Если во всём растре альфа нулевая — канала считай что нет, всё непрозрачно. Это то же
+///    правило, что [`decode`] уже применяет к 16-битным TGA с заявленным битом атрибута;
+///    32-битным оно нужно ровно так же. **[ДАН]**: 75 из 635 32-битных картинок интерфейса
+///    (все 20 флажков `JournalScreen/Levels/Flags`, `DialogScreen/description.tga`,
+///    портреты `Portraits/*_talk.tga`) имеют альфу `0` во ВСЕХ пикселях; честно её уважая, порт
+///    рисует их пустотой.
+///
+/// Частичная альфа при этом сохраняется: в интерфейсе таких файлов пять (два `caret.tga`,
+/// `InventoryScreen/guns_p.tga`, `JournalScreen/News/news_01_ug.tga`), и портить им сглаживание
+/// незачем — оригиналу они всё равно достаются в 16 битах.
+pub fn apply_source_color_key(canvas: &mut Canvas) {
+    let alpha_plane_used = canvas.px.iter().any(|pixel| pixel >> 24 != 0);
+    for pixel in &mut canvas.px {
+        *pixel = if is_source_color_key(*pixel) {
+            *pixel & 0x00FF_FFFF
+        } else if alpha_plane_used {
+            *pixel
+        } else {
+            *pixel | 0xFF00_0000
+        };
+    }
+}
+
 fn decode_raw(
     data: &[u8],
     pixel_count: usize,
@@ -441,6 +523,95 @@ mod tests {
             let boundary = tga_header(width, height, 32, 0, image_type);
             assert!(matches!(decode(&boundary), Err(TgaError::TooShort)));
         }
+    }
+
+    #[test]
+    fn the_colour_key_is_green_mask_or_blue_mask_in_every_surface_format() {
+        // ≙ `or eax, dwGBitMask` над `dwBBitMask` (0x4BCABA). Проверяем три формата, в которых
+        // оригинал вообще мог оказаться, — ключ обязан выходить голубым в каждом.
+        let x8r8g8b8 = 0x0000_FF00u32 | 0x0000_00FF;
+        assert_eq!(x8r8g8b8, SOURCE_COLOR_KEY);
+        let r5g6b5 = 0x07E0u32 | 0x001F; // 0x07FF
+        assert_eq!(r5g6b5, 0x07FF);
+        let x1r5g5b5 = 0x03E0u32 | 0x001F; // 0x03FF
+        assert_eq!(x1r5g5b5, 0x03FF);
+        // И оба 16-битных значения после расширения 5->8 бит дают ровно (0, 255, 255).
+        assert_eq!(decode_pixel([0xFF, 0x03, 0, 0], 16, false), 0xFF00_FFFF);
+    }
+
+    #[test]
+    fn the_key_clears_alpha_but_keeps_the_cyan_rgb() {
+        // RGB обязан остаться голубым: по нему `tint_icon_variant` узнаёт ключевые пиксели.
+        let mut canvas = Canvas::new(2, 1);
+        canvas.px = vec![0xFF00_FFFF, 0xFF12_3456];
+        apply_source_color_key(&mut canvas);
+        assert_eq!(canvas.px, [0x0000_FFFF, 0xFF12_3456]);
+    }
+
+    #[test]
+    fn an_entirely_zero_alpha_plane_is_treated_as_absent() {
+        // 75 из 635 32-битных картинок интерфейса именно такие; честная альфа рисует их пустотой.
+        let mut canvas = Canvas::new(2, 1);
+        canvas.px = vec![0x0011_2233, 0x0000_FFFF];
+        apply_source_color_key(&mut canvas);
+        assert_eq!(canvas.px, [0xFF11_2233, 0x0000_FFFF]);
+    }
+
+    #[test]
+    fn a_real_alpha_plane_survives_the_key() {
+        // `caret.tga` и ещё четыре файла несут настоящую частичную альфу — её не трогаем.
+        let mut canvas = Canvas::new(3, 1);
+        canvas.px = vec![0x8011_2233, 0x0044_5566, 0xFF00_FFFF];
+        apply_source_color_key(&mut canvas);
+        assert_eq!(canvas.px, [0x8011_2233, 0x0044_5566, 0x0000_FFFF]);
+    }
+
+    #[test]
+    fn decode_picture_keys_a_24bpp_button_that_decode_leaves_opaque() {
+        let mut tga = tga_header(2, 1, 24, 0x20, 2);
+        tga.extend_from_slice(&[0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00]); // BGR: cyan, black
+        assert_eq!(decode(&tga).unwrap().px, [0xFF00_FFFF, 0xFF00_0000]);
+        assert_eq!(decode_picture(&tga).unwrap().px, [0x0000_FFFF, 0xFF00_0000]);
+    }
+
+    #[test]
+    fn shipped_interface_art_loses_its_cyan_and_keeps_its_pixels() {
+        // Env-gated on the real game dir; skips cleanly in CI.
+        let base = std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked");
+        let video = base.join("datavz/Pictures/interface/MainMenu/video.tga");
+        if !video.is_file() {
+            return;
+        }
+        let bytes = std::fs::read(&video).unwrap();
+        let plain = decode(&bytes).unwrap();
+        let keyed = decode_picture(&bytes).unwrap();
+        assert_eq!((keyed.w, keyed.h), (106, 25));
+        let cyan = plain.px.iter().filter(|p| is_source_color_key(**p)).count();
+        assert_eq!(cyan, 1698, "64% кнопки «ВИДЕО» — ключ, а не цвет");
+        let transparent = keyed.px.iter().filter(|p| *p >> 24 == 0).count();
+        assert_eq!(transparent, cyan);
+        assert!(keyed
+            .px
+            .iter()
+            .all(|p| p >> 24 == 0xFF || is_source_color_key(*p)));
+    }
+
+    #[test]
+    fn a_shipped_all_zero_alpha_picture_comes_out_visible() {
+        let base = std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked");
+        let flag =
+            base.join("kdr_pictures/Pictures/Interface/JournalScreen/Levels/Flags/red_n.tga");
+        if !flag.is_file() {
+            return;
+        }
+        let bytes = std::fs::read(&flag).unwrap();
+        assert!(
+            decode(&bytes).unwrap().px.iter().all(|p| p >> 24 == 0),
+            "у файла альфа нулевая во всех 576 пикселях"
+        );
+        let keyed = decode_picture(&bytes).unwrap();
+        let visible = keyed.px.iter().filter(|p| *p >> 24 != 0).count();
+        assert_eq!(visible, 576 - 128, "видимы все, кроме 128 ключевых");
     }
 
     #[test]

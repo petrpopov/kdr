@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4018,
-  "distinct_addresses": 1807,
-  "distinct_symbols": 1394,
+  "entries": 4020,
+  "distinct_addresses": 1808,
+  "distinct_symbols": 1396,
   "wired_false": 91,
   "verified_gold": 211,
-  "verified_test": 2150,
-  "verified_none": 1657,
+  "verified_test": 2151,
+  "verified_none": 1658,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -5260,7 +5260,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::ui::UiBuilder::picture",
-   "at": "crates/kdgame/src/level/ui.rs:446",
+   "at": "crates/kdgame/src/level/ui.rs:499",
    "role": "One picture at `(x, y)`, its own size, clipped. Silently draws nothing for a picture the",
    "verified": "test",
    "wired": true,
@@ -6141,7 +6141,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:480",
+   "at": "crates/kdgame/src/level/ui.rs:533",
    "role": "≙ the placement `sub_466B30` computes for `weapon_icon`: the picture keeps its own size and",
    "verified": "none",
    "wired": true,
@@ -6725,7 +6725,7 @@
   {
    "rva_fn": "sub_4763E0",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:285",
+   "at": "crates/kdgame/src/level/ui.rs:295",
    "role": "≙ `sub_4763E0`'s component-wise rectangle intersection, which is how `Widget::RecalcAbsolute`",
    "verified": "none",
    "wired": true,
@@ -6769,7 +6769,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:503",
+   "at": "crates/kdgame/src/shell/scenes.rs:508",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -6791,7 +6791,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:503",
+   "at": "crates/kdgame/src/shell/scenes.rs:508",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -7959,7 +7959,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:423",
    "role": "⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки",
    "verified": "gold",
    "wired": true,
@@ -7981,7 +7981,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:341",
+   "at": "crates/kdgame/src/level/ui.rs:351",
    "role": "⭐ Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,",
    "verified": "test",
    "wired": true,
@@ -7992,7 +7992,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:423",
    "role": "⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки",
    "verified": "gold",
    "wired": true,
@@ -8003,7 +8003,7 @@
   {
    "rva_fn": "sub_484B05",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:423",
    "role": "⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки",
    "verified": "gold",
    "wired": true,
@@ -8025,7 +8025,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:423",
    "role": "⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки",
    "verified": "gold",
    "wired": true,
@@ -8047,7 +8047,7 @@
   {
    "rva_fn": "sub_484BDE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:341",
+   "at": "crates/kdgame/src/level/ui.rs:351",
    "role": "⭐ Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,",
    "verified": "test",
    "wired": true,
@@ -8069,7 +8069,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:423",
    "role": "⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки",
    "verified": "gold",
    "wired": true,
@@ -8091,7 +8091,7 @@
   {
    "rva_fn": "sub_484CC7",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:341",
+   "at": "crates/kdgame/src/level/ui.rs:351",
    "role": "⭐ Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,",
    "verified": "test",
    "wired": true,
@@ -9048,7 +9048,7 @@
   {
    "rva_fn": "sub_48D3B0",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:324",
+   "at": "crates/kdgame/src/level/ui.rs:334",
    "role": "`0x00RRGGBB` as the shader wants it.",
    "verified": "test",
    "wired": true,
@@ -9059,7 +9059,7 @@
   {
    "rva_fn": "sub_48D700",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:324",
+   "at": "crates/kdgame/src/level/ui.rs:334",
    "role": "`0x00RRGGBB` as the shader wants it.",
    "verified": "test",
    "wired": true,
@@ -11539,7 +11539,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::UiBuilder::glyph",
-   "at": "crates/kdgame/src/level/ui.rs:553",
+   "at": "crates/kdgame/src/level/ui.rs:606",
    "role": "≙ `sub_4B9580` (`0x4B9580`): blit one glyph and answer where the next one starts.",
    "verified": "test",
    "wired": true,
@@ -11550,7 +11550,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::clip_blit",
-   "at": "crates/kdgame/src/level/ui.rs:303",
+   "at": "crates/kdgame/src/level/ui.rs:313",
    "role": "≙ the `dst`/`src` pair `sub_4B9580` builds: the destination is clamped into the clip rectangle",
    "verified": "test",
    "wired": true,
@@ -11704,7 +11704,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph",
-   "at": "crates/kdgame/src/level/ui.rs:503",
+   "at": "crates/kdgame/src/level/ui.rs:556",
    "role": "≙ `sub_4B9F50` (`0x4B9F50`): draw an already-laid-out paragraph inside the box whose",
    "verified": "test",
    "wired": true,
@@ -11748,7 +11748,7 @@
   {
    "rva_fn": "sub_4BA6F0",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:640",
+   "at": "crates/kdgame/src/level/ui.rs:693",
    "role": "⭐ One whole `Dialog`: its backdrop, then every visible widget in file order.",
    "verified": "gold",
    "wired": true,
@@ -11803,7 +11803,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:480",
+   "at": "crates/kdgame/src/level/ui.rs:533",
    "role": "≙ the placement `sub_466B30` computes for `weapon_icon`: the picture keeps its own size and",
    "verified": "none",
    "wired": true,
@@ -11891,7 +11891,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:640",
+   "at": "crates/kdgame/src/level/ui.rs:693",
    "role": "⭐ One whole `Dialog`: its backdrop, then every visible widget in file order.",
    "verified": "gold",
    "wired": true,
@@ -11902,7 +11902,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen_at",
-   "at": "crates/kdgame/src/level/ui.rs:651",
+   "at": "crates/kdgame/src/level/ui.rs:704",
    "role": "[`Self::screen`] with the whole sheet shifted by `(offset_x, offset_y)` device pixels.",
    "verified": "none",
    "wired": true,
@@ -11913,7 +11913,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:285",
+   "at": "crates/kdgame/src/level/ui.rs:295",
    "role": "≙ `sub_4763E0`'s component-wise rectangle intersection, which is how `Widget::RecalcAbsolute`",
    "verified": "none",
    "wired": true,
@@ -12109,6 +12109,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BC680",
+   "ours": "level::ui::UiResources::insert_picture",
+   "at": "crates/kdgame/src/level/ui.rs:251",
+   "role": "Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4BC680",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4BC7EA",
    "ours": "level::ui",
    "at": "crates/kdgame/src/level/ui.rs:1",
@@ -12139,6 +12150,17 @@
    "wired": true,
    "cited_as": "0x4BC82F",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BCA70",
+   "ours": "shell::scenes::load_tga",
+   "at": "crates/kdgame/src/shell/scenes.rs:552",
+   "role": "Картинки меню — 2D-картинки движка, значит грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4BCA70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
