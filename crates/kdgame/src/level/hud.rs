@@ -280,15 +280,27 @@ pub struct SelectedBody {
     /// Named `backpack_open` until F5, which was wrong twice over: it opens nothing, and the
     /// backpack is not the group it selects.
     pub fast_access: bool,
-    /// `sub_537FC0(item)` for the item in hand: the `item_shader` stem [`ICON_PREFIX`] is joined
+    /// `sub_537FC0(item)` for the ACTIVE item: the `item_shader` stem [`ICON_PREFIX`] is joined
     /// to (see [`ICON_PREFIX`]'s own doc for why it is that column, not `item_model`). `None`
-    /// with empty hands, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc` blanked.
+    /// with no active item, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc`
+    /// blanked.
+    ///
+    /// ⭐ 2026-08-14: the ACTIVE item, i.e. `sub_516A10(storage, 0x7FF)` as
+    /// `GameFormDetail::WeaponSelector` (`sub_5736C0`) asks it — not the item in the hands. While
+    /// the quick-access flag is down the two are the same thing.
     pub weapon_icon: Option<String>,
-    /// What `ammo_desc` says.
+    /// What `ammo_desc` says. Only the weapon arm of `WeaponSelector` has a cartridge to name.
     pub ammo_text: String,
     /// The price of one shot in each mode, `[aimed, snap, auto]` — `None` where the weapon has no
     /// such mode ([`crate::logic::shot::mp_cost`] answers `None` for a burst a weapon cannot fire).
     pub shot_costs: [Option<i32>; 3],
+    /// Whether the ACTIVE item is a weapon — `WeaponSelector`'s `class == 1` arm (`sub_56F860`),
+    /// the only one of the four that touches the three fire-mode buttons.
+    ///
+    /// ⛔ Not the same question as `weapon_icon.is_some()`, which this file asked until
+    /// 2026-08-14: a grenade or a medikit under the quick-access cursor HAS an icon and must still
+    /// leave `aimshot`/`snapshot`/`autoshot` grey.
+    pub active_is_weapon: bool,
     /// Which of the three is selected, as an index into [`SHOT_COST_WIDGETS`].
     pub fire_mode: usize,
     /// The live balance every price is compared against.
@@ -746,9 +758,10 @@ impl Hud {
         // toggle overwrites the enable's own picture (see the note on `sub_571D00`'s order below):
         // a mode the weapon cannot fire must be left on the grey `_p` picture the enable put
         // there, which is what `sub_567990` produces for an unarmed body.
-        let armed = body.weapon_icon.is_some();
+        // 2026-08-14: the gate is "the active item is a WEAPON" (`sub_56F860`'s own arm), not "the
+        // icon shows something" -- the icon shows a grenade just as readily.
         for (index, button) in [12, 11, 10].into_iter().enumerate() {
-            let available = armed && body.shot_costs[index].is_some();
+            let available = body.active_is_weapon && body.shot_costs[index].is_some();
             self.set_button_enabled(button, available);
             if available {
                 self.set_toggle(button, body.fire_mode == index);
@@ -1329,6 +1342,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
                 weapon_icon: Some("weapons/maca".to_owned()),
                 ammo_text: "9x19".to_owned(),
                 shot_costs: [Some(10), Some(5), None],
+                active_is_weapon: true,
                 fire_mode: 0,
                 current_mp: 40,
                 can_reload: true,
@@ -1393,6 +1407,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             weapon_icon: Some("weapons/maca".to_owned()),
             ammo_text: "9x19".to_owned(),
             shot_costs: [Some(10), Some(5), None],
+            active_is_weapon: true,
             fire_mode: 0,
             current_mp: 40,
             can_reload: false,
@@ -1426,6 +1441,62 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
         assert_eq!(arrows_enabled(&hud), (true, true));
         assert_eq!(state_of(&hud, "up_arrow"), 0);
         assert_eq!(state_of(&hud, "down_arrow"), 0);
+    }
+
+    /// ⭐ 2026-08-14 ≙ `WeaponSelector`'s class branch: the three fire-mode buttons belong to the
+    /// WEAPON arm (`sub_56F860`) alone, so an active item that is not a weapon leaves them grey
+    /// **even though it has an icon of its own**.
+    ///
+    /// The prices are left `Some` on the non-weapon side on purpose: that is the mutant this test
+    /// exists for. A gate written as `weapon_icon.is_some() && shot_costs[i].is_some()` — which is
+    /// what this file had until 2026-08-14 — lights all three here.
+    #[test]
+    fn the_fire_mode_buttons_follow_the_active_items_class_not_its_icon() {
+        let body = |active_is_weapon: bool| SelectedBody {
+            wounds: [0, 0, 0, 0],
+            effects: 0,
+            running: false,
+            crouching: false,
+            can_run: true,
+            can_crouch: true,
+            sticky_use: false,
+            sticky_hack: false,
+            fast_access: true,
+            // An icon on BOTH sides: a grenade under the quick-access cursor really is drawn.
+            weapon_icon: Some("things/granate".to_owned()),
+            ammo_text: String::new(),
+            shot_costs: [Some(10), Some(5), Some(7)],
+            active_is_weapon,
+            fire_mode: 0,
+            current_mp: 40,
+            can_reload: false,
+        };
+        let enabled = |hud: &Hud, name: &str| hud.screen.widget(name).expect(name).enabled;
+
+        let mut hud = hud();
+        hud.sync(&HudState {
+            selected: Some(body(true)),
+            ..HudState::default()
+        });
+        for name in ["aimshot", "snapshot", "autoshot"] {
+            assert!(enabled(&hud, name), "a weapon prices and enables {name}");
+        }
+
+        hud.sync(&HudState {
+            selected: Some(body(false)),
+            ..HudState::default()
+        });
+        for name in ["aimshot", "snapshot", "autoshot"] {
+            assert!(
+                !enabled(&hud, name),
+                "{name} must be grey while the active item is not a weapon"
+            );
+        }
+        assert_eq!(state_of(&hud, "aimshot"), 2, "disabled -> grey");
+        assert!(
+            hud.screen.widget("weapon_icon").expect("icon").visible,
+            "...and the item is still SHOWN -- the icon is not what the buttons follow"
+        );
     }
 
     /// F5: widget `13` is the fast-access toggle, and nothing on the panel opens the inventory.

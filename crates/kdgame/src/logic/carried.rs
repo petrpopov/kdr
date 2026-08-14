@@ -20,7 +20,70 @@ use super::items::{
     AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemKind, ItemTables, WeaponInfo,
 };
 use super::loadout::Loadout;
+use super::slots;
 use super::things::InfoCategory;
+
+/// ⭐ Класс предмета — `*(ThingInfo + 0x14)`, геттер `sub_4FB390` (`0x4FB390`:
+/// `mov eax,[ecx+0x14]; ret`), и МАСКИ, которыми его спрашивают.
+///
+/// Класс однобитный, битов ровно одиннадцать, и все одиннадцать сняты дизассемблером с
+/// конструкторов `*Info` (`push <imm>` перед `call 0x535240`, который пишет третий аргумент в
+/// `[edi+0x14]`) — `docs/audit/recon-fast-access-mask.md` §2. Независимое подтверждение полноты:
+/// в `.rdata` подряд лежат ровно одиннадцать имён вещей (`0x691CA4..0x691D28`), а фабрика
+/// `sub_536820` — `switch` ровно по этим одиннадцати значениям с `CasusImprovisus` в `default`.
+///
+/// Шесть битов уже жили в [`slots::kind`] и берутся оттуда, чтобы источник истины остался один;
+/// пять (`32`, `128`, `256`, `512`, `1024`) закрыты только этой разведкой — до неё порт складывал
+/// четыре из них в один [`slots::Kind::Handheld`] = `256` «представитель», а ключа не знал вовсе.
+///
+/// ⚠️ [`slots::kind_of`] по-прежнему отвечает `Handheld` (`256`) для КЛЮЧА и для записи
+/// энциклопедии; здесь ключ — свой бит `128`, и в руки он не идёт. Расхождение двух отображений
+/// названо в `oracle/KNOWN_DIVERGENCES.md`, секция `## F5`.
+pub mod class {
+    use super::slots::kind;
+
+    /// `WeaponInfo` (`0x535320`) — оружие.
+    pub const WEAPON: i32 = kind::FIREARM;
+    /// `AmmoInfo` (`0x534820`) — патроны.
+    pub const AMMO: i32 = kind::AMMO;
+    /// `GrenadeInfo` (`0x534B20`) — граната.
+    pub const GRENADE: i32 = kind::GRENADE;
+    /// `ImplantInfo` (`0x534C20`) — имплант.
+    pub const IMPLANT: i32 = kind::IMPLANT;
+    /// `ArmorInfo` (`0x534980`) — броня, шлем и корпус одним битом.
+    pub const ARMOR: i32 = kind::ARMOR;
+    /// `MedikitInfo` (`0x5369AE: push 0x20`) — аптечка.
+    pub const MEDIKIT: i32 = 32;
+    /// `MoneyInfo` (`0x534EE0`) — деньги.
+    pub const MONEY: i32 = kind::MONEY;
+    /// `KeyInfo` (`0x534D60: push 0x80`) — ключ.
+    ///
+    /// В переборе быстрого доступа НЕ участвует и в руки не берётся: ключ ищет отдельный
+    /// автоматический проход `sub_566F50` (`sub_520630(боец, it, 8, 128)`, строки `gf_need_key` /
+    /// `gf_key_used`). Порт этого прохода не имеет — см. `KNOWN_DIVERGENCES.md` `## F5`.
+    pub const KEY: i32 = 128;
+    /// `CameraInfo` (`0x534A40: push 0x100`) — камера.
+    pub const CAMERA: i32 = 256;
+    /// `ShieldInfo` (`0x535160: push 0x200`) — щит.
+    pub const SHIELD: i32 = 512;
+    /// `ScannerInfo` (`0x535070: push 0x400`) — сканер/прибор с выключателем.
+    pub const SCANNER: i32 = 1024;
+
+    /// «Любой класс» — маска `0x7FF`, с которой спрашивают активный предмет HUD-иконка
+    /// (`sub_5736C0`: `0x5736CB push 0x7ff`), описание предмета и звук «достал предмет».
+    pub const ANY: i32 = super::slots::TYPE_MASK_ALL;
+
+    /// «Метательное» — `4|256|512`, маска `772` `ThingThrowManager` (`sub_5AE600`) и второй
+    /// ступени `AttackCursorMgr` (`sub_571250`).
+    pub const THROWN: i32 = GRENADE | CAMERA | SHIELD;
+
+    /// Не класс: у предмета, которого в оригинале не существует, класса нет.
+    ///
+    /// Единственный такой вариант порта — [`super::Carried::Info`], запись энциклопедии: в
+    /// оригинале это не `Thing` и `ThingInfo` у неё нет, поэтому ни одна маска её не пропускает
+    /// (`type & mask` от нуля — всегда `0`).
+    pub const NONE: i32 = 0;
+}
 
 /// One item a body carries, owning its identity instead of borrowing its record.
 ///
@@ -239,6 +302,57 @@ impl Carried {
             _ => None,
         }
     }
+
+    /// ⭐ Класс этого предмета — то, что вернул бы `sub_4FB390` для его `ThingInfo`.
+    ///
+    /// Соответствие «вариант [`Carried`] → бит» прямое, потому что варианты порта и подклассы
+    /// `*Info` оригинала — один и тот же список: одиннадцать классов [`class`] против
+    /// одиннадцати вариантов плюс двенадцатый, [`Carried::Info`], которого в оригинале нет
+    /// ([`class::NONE`]).
+    #[must_use]
+    pub const fn class_bit(&self) -> i32 {
+        match self {
+            Carried::Weapon { .. } => class::WEAPON,
+            Carried::Ammo { .. } => class::AMMO,
+            Carried::Grenade(_) => class::GRENADE,
+            Carried::Implant(_) => class::IMPLANT,
+            Carried::Armor(_) => class::ARMOR,
+            Carried::Medikit { .. } => class::MEDIKIT,
+            Carried::Money(_) => class::MONEY,
+            Carried::Key(_) => class::KEY,
+            Carried::Camera(_) => class::CAMERA,
+            Carried::Shield(_) => class::SHIELD,
+            Carried::Scanner(_) => class::SCANNER,
+            Carried::Info { .. } => class::NONE,
+        }
+    }
+
+    /// ≙ `sub_516A10`'s own last two instructions: `test [ebp+8], eax` / `je` — проходит ли класс
+    /// этого предмета через маску.
+    ///
+    /// Ноль (`Carried::Info`) не проходит ни через одну маску, включая [`class::ANY`], — так же,
+    /// как в оригинале не прошёл бы предмет с нулевым `+0x14`.
+    #[must_use]
+    pub const fn matches_class(&self, mask: i32) -> bool {
+        self.class_bit() & mask != 0
+    }
+}
+
+/// ⭐ ≙ `sub_52D0E0(вещь, 3)` — «эту вещь можно ДЕРЖАТЬ В РУКАХ», предикат, который решает, что
+/// участвует в переборе быстрого доступа.
+///
+/// Белый список группы 3 — шесть сравнений подряд по `0x52D12D` [ДИЗ]:
+/// `{1 оружие, 4 граната, 32 аптечка, 256 камера, 512 щит, 1024 сканер}`; деньги (`64`) отсекаются
+/// ещё до таблицы переходов, для любой группы. ⇒ **патроны, импланты, броня, деньги и ключи в
+/// перебор быстрого доступа не попадают**, и это, а не маска, отвечает на жалобу владельца:
+/// сама маска шага курсора равна `2047` и пропускает всё (`docs/audit/recon-fast-access-mask.md`
+/// §3).
+///
+/// Предикат не переписан здесь заново, а взят у [`slots::group_accepts_kind`] — того же
+/// `sub_52D0E0`, разобранного блоком слотов M8. Аргумент `helmet` для группы 3 не читается.
+#[must_use]
+pub fn fits_in_hands(item: &Carried) -> bool {
+    slots::group_accepts_kind(item.class_bit(), Group::Hands.code(), false)
 }
 
 /// Take an owning copy of a whole resolved loadout's inventory, slot for slot.
@@ -268,6 +382,10 @@ pub fn carry(loadout: &Loadout<'_>) -> Inventory<Carried> {
 ///
 /// `None` when the hands are empty, hold something that is not a weapon, or hold a weapon whose
 /// name the table no longer carries.
+///
+/// ⛔ **This is not the gun the trigger fires** — that is the ACTIVE item, resolved by
+/// [`crate::level::scene::GameScene::body_weapon`] with the weapon class mask. The two agree only
+/// while the quick-access flag is down. Nothing on the combat path may ask this function.
 #[must_use]
 pub fn weapon_in_hands<'a>(
     inventory: &Inventory<Carried>,
@@ -305,6 +423,10 @@ pub fn weapon_in_hands_with_ammo<'a>(
 /// [`weapon_in_hands_with_ammo`] hands over the records instead, and a borrow of the tables cannot
 /// be held across the mutation. Same rule for which item counts: the first [`Group::Hands`] slot
 /// whose name the weapons table still carries.
+///
+/// ⛔ Same warning as [`weapon_in_hands`]: the firing paths resolve the ACTIVE item's slot
+/// instead ([`crate::level::scene::GameScene::body_weapon`]), and this stayed behind as the "what
+/// is physically in the hands" question the tests and the AI's own hand checks ask.
 #[must_use]
 pub fn armed_slot(
     inventory: &Inventory<Carried>,
@@ -423,7 +545,7 @@ fn compatible_stacks<'a>(
 ///
 /// **Доказано декомпилятором**, in the order the original asks:
 ///
-/// 1. `sub_516A10(storage, 1)` -- the weapon in the hands. Nothing held, `false`.
+/// 1. `sub_516A10(storage, 1)` -- the ACTIVE item, if it is a weapon. Nothing held, `false`.
 /// 2. If the weapon HAS a magazine and its count has reached
 ///    [`super::items::WeaponInfo::magazine_capacity`], `false`. Note it is the magazine's existence
 ///    that is tested, not its count: an emptied magazine still exists (`ShootManagerDetails::AmmoDec`
@@ -444,11 +566,14 @@ fn compatible_stacks<'a>(
 /// nothing -- treating the unknown as `0` would top up a magazine that may be full, and treating it
 /// as `capacity` would refuse one that may be empty. No shipped `item_sets.txt` row spells a weapon
 /// that way (89 of the 92 weapon calls give all three arguments, the rest give only the name).
+///
+/// ⭐ 2026-08-14: the weapon is named by SLOT instead of being looked for in the hands. Step 1 of
+/// the original is `sub_516A10(storage, 1)` — the ACTIVE item filtered by the weapon class, which
+/// is the hands only while the quick-access flag is down
+/// ([`crate::level::scene::GameScene::active_item_slot`]). A slot holding anything but a weapon, or
+/// a weapon whose row the table no longer carries, answers `false` exactly as empty hands did.
 #[must_use]
-pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables) -> bool {
-    let Some((slot, _rounds)) = armed_slot(inventory, tables) else {
-        return false;
-    };
+pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables, slot: usize) -> bool {
     let Some(Carried::Weapon {
         weapon,
         ammo,
@@ -517,10 +642,17 @@ pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables) -> bool {
 ///   ground [`can_reload`]'s last paragraph gives. No shipped `ammo(...)` call omits its count
 ///   (107 of 107 give both arguments).
 ///
-/// Returns `None` when nothing moved: no weapon in the hands, a weapon whose row the table no
-/// longer carries, an untracked magazine, or no compatible stack to draw from.
-pub fn reload(inventory: &mut Inventory<Carried>, tables: &ItemTables) -> Option<Reload> {
-    let (weapon_slot, _rounds) = armed_slot(inventory, tables)?;
+/// Returns `None` when nothing moved: `weapon_slot` holds no weapon, holds a weapon whose row the
+/// table no longer carries, holds an untracked magazine, or nothing compatible is there to draw
+/// from.
+///
+/// ⭐ 2026-08-14: `weapon_slot` is the ACTIVE item's slot ([`can_reload`]'s own note), not a hands
+/// scan.
+pub fn reload(
+    inventory: &mut Inventory<Carried>,
+    tables: &ItemTables,
+    weapon_slot: usize,
+) -> Option<Reload> {
     let (weapon_name, mut magazine) = match inventory.slot(weapon_slot)? {
         Carried::Weapon {
             weapon,
@@ -1242,6 +1374,171 @@ mod tests {
         assert_eq!(carried.sys_name(), None);
     }
 
+    /// ⭐ 2026-08-14: the reload names its weapon by SLOT, so the gun the quick-access cursor is
+    /// on reloads even when it is in the BACKPACK — `sub_566AD0` opens with
+    /// `sub_516A10(storage, 1)`, the active item, not with a scan of the hands.
+    #[test]
+    fn a_weapon_outside_the_hands_reloads_through_its_own_slot() {
+        let tables = reload_tables();
+        let mut inventory = Inventory::new();
+        let gun_slot = inventory
+            .insert(
+                Group::Backpack,
+                Carried::Weapon {
+                    weapon: "du".to_owned(),
+                    ammo: Some("standart_shell".to_owned()),
+                    rounds: Some(2),
+                },
+            )
+            .expect("the backpack grows");
+        let box_slot = inventory
+            .insert(
+                Group::Backpack,
+                Carried::Ammo {
+                    ammo: "standart_shell".to_owned(),
+                    count: Some(30),
+                },
+            )
+            .expect("the backpack grows");
+        assert_ne!(gun_slot, 3, "the fixture's gun is NOT in the hands");
+
+        assert!(can_reload(&inventory, &tables, gun_slot));
+        assert!(
+            !can_reload(&inventory, &tables, 3),
+            "and the empty hands are still refused -- the slot is the argument, not a hint"
+        );
+        let done = reload(&mut inventory, &tables, gun_slot).expect("a compatible box beside it");
+        assert_eq!(done.weapon_slot, gun_slot);
+        assert_eq!((done.before, done.after), (2, 5));
+        assert_eq!(done.drawn_from, vec![(box_slot, 3)]);
+        assert_eq!(reload(&mut inventory, &tables, 3), None, "nothing in hand");
+    }
+
+    /// ⭐ 2026-08-14: the eleven classes, each pinned to its EXACT value.
+    ///
+    /// Not "distinct" and not "a power of two": the numbers themselves, because a mask is a
+    /// bitwise AND and a permuted table would still be one-to-one. The bits are the disassembled
+    /// `push <imm>` of each `*Info` constructor (`docs/audit/recon-fast-access-mask.md` §2).
+    #[test]
+    fn every_carried_variant_reports_its_own_class_bit() {
+        let cases: [(Carried, i32); 12] = [
+            (
+                Carried::Weapon {
+                    weapon: "du".to_owned(),
+                    ammo: None,
+                    rounds: None,
+                },
+                1,
+            ),
+            (
+                Carried::Ammo {
+                    ammo: "standart_shell".to_owned(),
+                    count: Some(1),
+                },
+                2,
+            ),
+            (Carried::Grenade("handy_grenade".to_owned()), 4),
+            (Carried::Implant("link".to_owned()), 8),
+            (Carried::Armor("base".to_owned()), 16),
+            (
+                Carried::Medikit {
+                    equipment: "standart_medikit".to_owned(),
+                    charge: None,
+                },
+                32,
+            ),
+            (Carried::Money(Some(10)), 64),
+            (Carried::Key("old_key".to_owned()), 128),
+            (Carried::Camera("handycam".to_owned()), 256),
+            (Carried::Shield("standart_shield".to_owned()), 512),
+            (Carried::Scanner("termoscanner".to_owned()), 1024),
+            // The twelfth variant is the port's own: an encyclopedia record is not a `Thing` in the
+            // original and has no `ThingInfo`, so it has no class and no mask can find it.
+            (
+                Carried::Info {
+                    category: InfoCategory::Human,
+                    key: "who".to_owned(),
+                },
+                0,
+            ),
+        ];
+        let mut union = 0;
+        for (item, bit) in &cases {
+            assert_eq!(item.class_bit(), *bit, "{item:?}");
+            assert!(item.matches_class(*bit) == (*bit != 0));
+            assert!(
+                item.matches_class(class::ANY) == (*bit != 0),
+                "`2047` passes every real class and nothing else"
+            );
+            union |= *bit;
+        }
+        assert_eq!(union, class::ANY, "the eleven bits ARE 2047");
+        assert_eq!(class::THROWN, 772, "4 | 256 | 512");
+
+        // The two masks the shot path lives on, both ways round.
+        let gun = &cases[0].0;
+        let kit = &cases[5].0;
+        assert!(gun.matches_class(class::WEAPON));
+        assert!(!gun.matches_class(class::MEDIKIT));
+        assert!(kit.matches_class(class::MEDIKIT));
+        assert!(!kit.matches_class(class::WEAPON));
+        // A grenade is thrown, a camera and a shield are thrown too -- and a scanner is not.
+        assert!(cases[2].0.matches_class(class::THROWN));
+        assert!(cases[8].0.matches_class(class::THROWN));
+        assert!(cases[9].0.matches_class(class::THROWN));
+        assert!(!cases[10].0.matches_class(class::THROWN));
+    }
+
+    /// ⭐ 2026-08-14 ≙ `sub_52D0E0` case 3: six classes fit in the hands and five do not.
+    ///
+    /// The five refusals are the whole point -- they are what keeps cartridges, keys, armour,
+    /// implants and money out of the quick-access ring.
+    #[test]
+    fn only_six_classes_fit_in_the_hands() {
+        let fits = [
+            Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+            Carried::Grenade("handy_grenade".to_owned()),
+            Carried::Medikit {
+                equipment: "standart_medikit".to_owned(),
+                charge: None,
+            },
+            Carried::Camera("handycam".to_owned()),
+            Carried::Shield("standart_shield".to_owned()),
+            Carried::Scanner("termoscanner".to_owned()),
+        ];
+        for item in &fits {
+            assert!(
+                fits_in_hands(item),
+                "{item:?} is in the whitelist of group 3"
+            );
+        }
+        let refused = [
+            Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(1),
+            },
+            Carried::Implant("link".to_owned()),
+            Carried::Armor("base".to_owned()),
+            Carried::Money(Some(10)),
+            Carried::Key("old_key".to_owned()),
+            Carried::Info {
+                category: InfoCategory::Human,
+                key: "who".to_owned(),
+            },
+        ];
+        for item in &refused {
+            assert!(
+                !fits_in_hands(item),
+                "{item:?} must never be a stop of the quick-access ring"
+            );
+        }
+        assert_eq!(fits.len(), 6, "the whitelist is exactly six long");
+    }
+
     /// [`armed_slot`] must report the SLOT, not just "there is a weapon": the number is what
     /// [`spend_rounds`] writes through. `Group::Hands` is slot 3 alone
     /// ([`super::super::death::GROUP_STARTS`]), so the expected value is exact.
@@ -1437,8 +1734,8 @@ mod tests {
         let mut inventory = armed("du", Some("standart_shell"), Some(2));
         stack(&mut inventory, 22, "standart_shell", 30);
 
-        assert!(can_reload(&inventory, &tables));
-        let done = reload(&mut inventory, &tables).expect("a compatible box is in the backpack");
+        assert!(can_reload(&inventory, &tables, 3));
+        let done = reload(&mut inventory, &tables, 3).expect("a compatible box is in the backpack");
         assert_eq!((done.weapon_slot, done.before, done.after), (3, 2, 5));
         assert_eq!(done.ammo, "standart_shell");
         assert_eq!(done.drawn_from, vec![(22, 3)]);
@@ -1466,7 +1763,7 @@ mod tests {
             "the rejected reading: a full magazine's worth is taken however much is already loaded"
         );
         // And the reload is now refused, because the magazine has reached the capacity.
-        assert!(!can_reload(&inventory, &tables));
+        assert!(!can_reload(&inventory, &tables, 3));
     }
 
     /// The loop, on both sides of "one stack is enough".
@@ -1486,7 +1783,7 @@ mod tests {
         stack(&mut inventory, 22, "small_battery", 30);
         stack(&mut inventory, 23, "small_battery", 30);
         stack(&mut inventory, 24, "small_battery", 60);
-        let done = reload(&mut inventory, &tables).expect("three compatible boxes");
+        let done = reload(&mut inventory, &tables, 3).expect("three compatible boxes");
         assert_eq!(done.after, 100);
         assert_eq!(done.drawn_from, vec![(22, 30), (23, 30), (24, 40)]);
         assert_eq!(done.emptied, vec![22, 23]);
@@ -1511,14 +1808,14 @@ mod tests {
         let mut short = armed("mark8", Some("small_battery"), Some(0));
         stack(&mut short, 22, "small_battery", 30);
         stack(&mut short, 23, "small_battery", 30);
-        let done = reload(&mut short, &tables).expect("two compatible boxes");
+        let done = reload(&mut short, &tables, 3).expect("two compatible boxes");
         assert_eq!(done.after, 60);
         assert_eq!(done.emptied, vec![22, 23]);
         assert!(short.slot(22).is_none() && short.slot(23).is_none());
         // ... and with nothing left to draw from, the button goes dead even though the gun is not
         // full: `sub_566AD0`'s walk finds no compatible stack.
-        assert!(!can_reload(&short, &tables));
-        assert_eq!(reload(&mut short, &tables), None);
+        assert!(!can_reload(&short, &tables, 3));
+        assert_eq!(reload(&mut short, &tables, 3), None);
     }
 
     /// The "no magazine" branch, on both sides of `stack > capacity`.
@@ -1532,7 +1829,7 @@ mod tests {
 
         let mut big = armed("du", None, None);
         stack(&mut big, 22, "standart_shell", 30);
-        let done = reload(&mut big, &tables).expect("a compatible box");
+        let done = reload(&mut big, &tables, 3).expect("a compatible box");
         assert_eq!((done.before, done.after), (0, 5));
         assert_eq!(done.drawn_from, vec![(22, 5)]);
         assert!(done.emptied.is_empty(), "the stack was split, not consumed");
@@ -1547,7 +1844,7 @@ mod tests {
 
         let mut small = armed("du", None, None);
         stack(&mut small, 22, "standart_shell", 3);
-        let done = reload(&mut small, &tables).expect("a compatible box");
+        let done = reload(&mut small, &tables, 3).expect("a compatible box");
         assert_eq!(done.after, 3);
         assert_eq!(done.emptied, vec![22]);
         assert!(small.slot(22).is_none());
@@ -1565,7 +1862,7 @@ mod tests {
         // (`count > capacity` is strict), so it leaves the inventory rather than being split.
         let mut exact = armed("du", None, None);
         stack(&mut exact, 22, "standart_shell", 5);
-        let done = reload(&mut exact, &tables).expect("a compatible box");
+        let done = reload(&mut exact, &tables, 3).expect("a compatible box");
         assert_eq!(done.after, 5);
         assert_eq!(done.emptied, vec![22]);
         assert!(exact.slot(22).is_none());
@@ -1580,7 +1877,7 @@ mod tests {
         stack(&mut inventory, 22, "standart_shell", 30);
         stack(&mut inventory, 23, "advanced_shell", 30);
 
-        let done = reload(&mut inventory, &tables).expect("the matching box is in slot 23");
+        let done = reload(&mut inventory, &tables, 3).expect("the matching box is in slot 23");
         assert_eq!(done.ammo, "advanced_shell");
         assert_eq!(done.drawn_from, vec![(23, 4)]);
         assert_eq!(
@@ -1603,8 +1900,8 @@ mod tests {
         // With ONLY the other cartridge in the pack, the button is dead and nothing moves.
         let mut wrong = armed("du", Some("advanced_shell"), Some(1));
         stack(&mut wrong, 22, "standart_shell", 30);
-        assert!(!can_reload(&wrong, &tables));
-        assert_eq!(reload(&mut wrong, &tables), None);
+        assert!(!can_reload(&wrong, &tables, 3));
+        assert_eq!(reload(&mut wrong, &tables, 3), None);
         assert_eq!(
             magazine(&wrong),
             (Some("advanced_shell".to_owned()), Some(1)),
@@ -1620,16 +1917,16 @@ mod tests {
 
         let mut other_caliber = armed("du", None, None);
         stack(&mut other_caliber, 22, "standart_police_shell", 64);
-        assert!(!can_reload(&other_caliber, &tables));
-        assert_eq!(reload(&mut other_caliber, &tables), None);
+        assert!(!can_reload(&other_caliber, &tables, 3));
+        assert_eq!(reload(&mut other_caliber, &tables, 3), None);
         assert_eq!(magazine(&other_caliber), (None, None));
 
         // The same gun, the same box count, a cartridge of ITS caliber: now it loads.
         let mut right_caliber = armed("du", None, None);
         stack(&mut right_caliber, 22, "advanced_shell", 64);
-        assert!(can_reload(&right_caliber, &tables));
+        assert!(can_reload(&right_caliber, &tables, 3));
         assert_eq!(
-            reload(&mut right_caliber, &tables).map(|done| done.ammo),
+            reload(&mut right_caliber, &tables, 3).map(|done| done.ammo),
             Some("advanced_shell".to_owned())
         );
     }
@@ -1642,15 +1939,18 @@ mod tests {
 
         let mut one_short = armed("du", Some("standart_shell"), Some(4));
         stack(&mut one_short, 22, "standart_shell", 30);
-        assert!(can_reload(&one_short, &tables), "4 < 5: still reloadable");
+        assert!(
+            can_reload(&one_short, &tables, 3),
+            "4 < 5: still reloadable"
+        );
 
         let mut full = armed("du", Some("standart_shell"), Some(5));
         stack(&mut full, 22, "standart_shell", 30);
-        assert!(!can_reload(&full, &tables), "5 >= 5: refused");
+        assert!(!can_reload(&full, &tables, 3), "5 >= 5: refused");
         // The ACTION has no fullness check of its own -- `sub_568A90` would run its loop and write
         // the same numbers back -- so what is asserted here is the port's own "nothing moved"
         // report, and that the box is untouched by it.
-        assert_eq!(reload(&mut full, &tables), None);
+        assert_eq!(reload(&mut full, &tables, 3), None);
         assert_eq!(
             full.slot(22),
             Some(&Carried::Ammo {
@@ -1663,28 +1963,28 @@ mod tests {
         // fired dry is the ordinary top-up case and not the "no magazine" one.
         let mut dry = armed("du", Some("standart_shell"), Some(0));
         stack(&mut dry, 22, "standart_shell", 30);
-        assert!(can_reload(&dry, &tables));
-        let done = reload(&mut dry, &tables).expect("a compatible box");
+        assert!(can_reload(&dry, &tables, 3));
+        let done = reload(&mut dry, &tables, 3).expect("a compatible box");
         assert_eq!(done.drawn_from, vec![(22, 5)]);
         assert!(done.emptied.is_empty(), "the box was split, not consumed");
 
         // Nothing in the hands, and something in the hands that is not a weapon.
         let mut empty_hands = Inventory::new();
         stack(&mut empty_hands, 22, "standart_shell", 30);
-        assert!(!can_reload(&empty_hands, &tables));
-        assert_eq!(reload(&mut empty_hands, &tables), None);
+        assert!(!can_reload(&empty_hands, &tables, 3));
+        assert_eq!(reload(&mut empty_hands, &tables, 3), None);
 
         let mut armour_in_hand = Inventory::new();
         armour_in_hand.place(3, Carried::Armor("vest".to_owned()));
         stack(&mut armour_in_hand, 22, "standart_shell", 30);
-        assert!(!can_reload(&armour_in_hand, &tables));
+        assert!(!can_reload(&armour_in_hand, &tables, 3));
 
         // A weapon whose row the table no longer carries is not a weapon here either -- the same
         // rule `armed_slot` already follows.
         let mut orphan = armed("deleted_row", Some("standart_shell"), Some(0));
         stack(&mut orphan, 22, "standart_shell", 30);
-        assert!(!can_reload(&orphan, &tables));
-        assert_eq!(reload(&mut orphan, &tables), None);
+        assert!(!can_reload(&orphan, &tables, 3));
+        assert_eq!(reload(&mut orphan, &tables, 3), None);
     }
 
     /// The port's own refusal, spelled out so a later change cannot quietly turn it into a guess:
@@ -1695,8 +1995,8 @@ mod tests {
         let mut inventory = armed("du", Some("standart_shell"), None);
         stack(&mut inventory, 22, "standart_shell", 30);
 
-        assert!(!can_reload(&inventory, &tables));
-        assert_eq!(reload(&mut inventory, &tables), None);
+        assert!(!can_reload(&inventory, &tables, 3));
+        assert_eq!(reload(&mut inventory, &tables, 3), None);
         assert_eq!(
             magazine(&inventory),
             (Some("standart_shell".to_owned()), None),
@@ -1714,8 +2014,8 @@ mod tests {
         // the two `None`s mean different things and must not be collapsed.
         let mut no_magazine = armed("du", None, None);
         stack(&mut no_magazine, 22, "standart_shell", 30);
-        assert!(can_reload(&no_magazine, &tables));
-        assert!(reload(&mut no_magazine, &tables).is_some());
+        assert!(can_reload(&no_magazine, &tables, 3));
+        assert!(reload(&mut no_magazine, &tables, 3).is_some());
     }
 
     /// `sub_544DC0`'s clamp to the CARTRIDGE's own ceiling. Inert on the shipped tables (every
@@ -1731,7 +2031,7 @@ mod tests {
 
         let mut inventory = armed("mark8", Some("thin_battery"), Some(30));
         stack(&mut inventory, 22, "thin_battery", 40);
-        let done = reload(&mut inventory, &tables).expect("a compatible box");
+        let done = reload(&mut inventory, &tables, 3).expect("a compatible box");
         // Without the clamp this would be min(100, 30 + 40) = 70.
         assert_eq!(done.after, 40);
         assert_ne!(done.after, 70, "the clamp is what makes this 40 and not 70");
@@ -1747,7 +2047,7 @@ mod tests {
         let mut shipped = armed("du", Some("standart_shell"), Some(2));
         stack(&mut shipped, 22, "standart_shell", 30);
         assert_eq!(
-            reload(&mut shipped, &tables).map(|done| done.after),
+            reload(&mut shipped, &tables, 3).map(|done| done.after),
             Some(5)
         );
     }

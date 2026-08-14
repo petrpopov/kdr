@@ -4280,52 +4280,92 @@ impl GameScene {
         );
     }
 
-    /// ⭐ F5 ≙ `sub_516A10` (`0x516A10`), "give me this body's ACTIVE item" — reduced to the slot,
-    /// because a slot is what every caller in this port can act on.
+    /// ⭐ F5 ≙ `sub_516A10` (`0x516A10`), "give me this body's ACTIVE item **if its class passes
+    /// `mask`**" — reduced to the slot, because a slot is what every caller in this port can act on.
+    ///
+    /// The whole function, disassembled (`docs/audit/recon-active-item-consumers.md` §0):
     ///
     /// ```text
-    /// if ( *(this + 7) + 8 != 4 || *(this + 18) != 1 )
-    ///     v3 = slots[3];                                  // group 3 = the hands, one slot
-    /// else
-    ///     v3 = FastAccessStrategy(*(this + 71))->current();
+    /// 0x516a1f  cmp  [esi+0x48], 1        ; the +72 flag `B` toggles
+    /// 0x516a23  jne  0x516a81             ; != 1 -> the hands
+    /// 0x516a44  call [eax+0xc]            ; FastAccessStrategy::current()
+    /// 0x516a4f  test eax,eax / je 0x516a81; EMPTY CURSOR -> the hands as well
+    /// 0x516a81  mov  eax,[esi+0x3c] / mov esi,[eax+0xc]   ; slots[3] = group 3, the hands
+    /// 0x516a8b  call 0x5164e0 / call 0x4fb390             ; item -> ThingInfo -> class
+    /// 0x516a99  test [ebp+8], eax / je 0x516aa5           ; class & MASK, else nullptr
     /// ```
     ///
     /// So [`PopulationPlacement::fast_access`] down means slot `3` whatever else the body carries,
-    /// and up means [`PopulationPlacement::fast_access_slot`].
+    /// up means [`PopulationPlacement::fast_access_slot`] — and the mask is asked of BOTH, which is
+    /// why half the original's callers spell it `sub_516A10(inv, 1)`: "the active item, if it is a
+    /// weapon". [`crate::logic::carried::class`] holds the eleven bits and the masks worth a name.
     ///
-    /// # Two readings this port had to make (the recon does not say)
+    /// ⛔ **A raised flag does NOT mean "look in the backpack only"** [ДИЗ, `0x516A51 je 0x516A81`]:
+    /// a cursor pointing at nothing falls back to the hands, exactly as the lowered flag does. This
+    /// port asserted the opposite until 2026-08-14 and answered `None` there.
     ///
-    /// * **A cursor over an empty or non-existent slot is NO active item** (`None`), rather than
-    ///   creeping to the nearest occupied one. `current()` on the strategy returns what it points
-    ///   at; nothing found says it searches. [ВЫВОД ПОРТА]
-    /// * A `None` cursor (a strategy that has never been stepped) is the same "nothing"; the first
-    ///   `[`/`]` press is what lands it on a real slot ([`Self::cycle_fast_access`]).
-    ///   [ВЫВОД ПОРТА]
+    /// # One reading this port had to make (the recon does not say)
     ///
-    /// ⛔ **Nobody in this port acts on the answer yet.** The shot, the reload, the weapon card and
-    /// [`Self::hud_state`]'s own `weapon_icon` all still go through
-    /// [`crate::logic::carried::weapon_in_hands`] — the HANDS — whatever the flag says, so with the
-    /// flag up the panel shows and the trigger fires an item the player did not pick. The only
-    /// non-test caller is `cycle_fast_access`'s message. Deferred, with the condition for lifting
-    /// it, in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`; `tools/check_wiring.py` cannot see this
-    /// because it measures whether a MODULE is reachable, and `level::scene` plainly is.
+    /// * **A cursor over an EMPTY slot counts as a cursor pointing at nothing**, i.e. it takes the
+    ///   same fall-back to the hands the null `current()` takes, rather than creeping to the
+    ///   nearest occupied slot. The original's strategy holds an iterator into the storage and
+    ///   nothing traced says what it does when the slot under it is emptied. [ВЫВОД ПОРТА]
     #[must_use]
-    pub fn active_item_slot(&self, body: usize) -> Option<usize> {
-        Self::active_item_slot_of(self.population_placements.get(body)?)
+    pub fn active_item_slot(&self, body: usize, mask: i32) -> Option<usize> {
+        Self::active_item_slot_of(self.population_placements.get(body)?, mask)
     }
 
     /// [`Self::active_item_slot`] against a body that is already borrowed.
     #[must_use]
-    fn active_item_slot_of(placement: &PopulationPlacement) -> Option<usize> {
-        if !placement.fast_access {
-            return placement
+    fn active_item_slot_of(placement: &PopulationPlacement, mask: i32) -> Option<usize> {
+        let cursor = if placement.fast_access {
+            placement
+                .fast_access_slot
+                .filter(|slot| placement.inventory.slot(*slot).is_some())
+        } else {
+            None
+        };
+        // `0x516A81`: the hands are both the lowered flag's answer AND the raised flag's fall-back.
+        let slot = match cursor {
+            Some(slot) => slot,
+            None => placement
                 .inventory
                 .iter_group(crate::logic::death::Group::Hands)
                 .next()
-                .map(|(slot, _item)| slot);
-        }
-        let slot = placement.fast_access_slot?;
-        placement.inventory.slot(slot).map(|_item| slot)
+                .map(|(slot, _item)| slot)?,
+        };
+        placement
+            .inventory
+            .slot(slot)
+            .filter(|item| item.matches_class(mask))
+            .map(|_item| slot)
+    }
+
+    /// ≙ `sub_516A10(storage, 1)` for a body that carries its weapon as an ITEM: the active item's
+    /// slot when that item is a weapon whose row the tables still carry, and the rounds in it.
+    ///
+    /// This is what every firing path asks now, and it is the one place the "active item" and the
+    /// "magazine" answers are kept in step — `EntityShootManager` (`sub_5AE2E0`) reaches the
+    /// magazine THROUGH the same item it fires (`0x5AE327 push 1` / `0x5AE332 call 0x516A10`), so a
+    /// port that resolved the weapon from the active item and the magazine from the hands could
+    /// debit a gun it did not fire.
+    ///
+    /// `None` for a vehicle (its gun is a `tech.txt` row, not an item — [`Self::body_weapon`]), for
+    /// an active item that is not a weapon, and for a weapon whose `sys_name` the table no longer
+    /// carries.
+    #[must_use]
+    fn active_weapon_slot_of(
+        placement: &PopulationPlacement,
+        tables: &ItemTables,
+    ) -> Option<(usize, Option<i32>)> {
+        let slot = Self::active_item_slot_of(placement, carried::class::WEAPON)?;
+        let item = placement.inventory.slot(slot)?;
+        item.weapon(tables)?;
+        let rounds = match item {
+            carried::Carried::Weapon { rounds, .. } => *rounds,
+            _ => None,
+        };
+        Some((slot, rounds))
     }
 
     /// ⭐ F5 ≙ `sub_56EFF0(hero, 0/1)` — the quick-access cursor one occupied slot along, which is
@@ -4344,7 +4384,21 @@ impl GameScene {
     ///
     /// The walk is over the OCCUPIED slots of group `8`
     /// ([`crate::logic::death::Group::Everything`] — slot `1` to the end, the backpack plus
-    /// everything worn).
+    /// everything worn) **that would fit in the hands**
+    /// ([`crate::logic::carried::fits_in_hands`]).
+    ///
+    /// ⭐ **That filter is the owner's own bug report, 2026-08-14: the cycle showed AMMUNITION.**
+    /// The mask the original's strategy carries is `2047` and lets everything through
+    /// (`docs/audit/recon-fast-access-mask.md` §1); what refuses a cartridge is the next condition
+    /// of the same cursor step `sub_5830C0` — `sub_527F80(2, body, thing, 3, 0, 0)`, whose first
+    /// act is `sub_52D0E0(thing, 3)`, the six-way whitelist of group 3. Ammunition, implants,
+    /// armour, money and KEYS are out of the ring; a key is found by a separate automatic pass
+    /// (`sub_566F50`) this port does not have.
+    ///
+    /// ⚠️ **Two more conditions of `sub_5830C0` are NOT reproduced** (both in
+    /// `oracle/KNOWN_DIVERGENCES.md`, `## F5`): the weight/compatibility test `sub_52D0B0`, and the
+    /// de-duplication `sub_583CD0` that collapses two items with the SAME `Info` into one stop of
+    /// the ring.
     ///
     /// # Three readings this port made where the recon is silent
     ///
@@ -4372,6 +4426,7 @@ impl GameScene {
         let occupied: Vec<usize> = placement
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
+            .filter(|(_slot, item)| carried::fits_in_hands(item))
             .map(|(slot, _item)| slot)
             .collect();
         let Some(last) = occupied.len().checked_sub(1) else {
@@ -4395,21 +4450,19 @@ impl GameScene {
             Some(at) => occupied[(at + last) % occupied.len()],
         };
         self.population_placements[index].fast_access_slot = Some(target);
-        // ⚠️ [ВЫВОД ПОРТА] **The message is an addition of this port.** `sub_56EFF0` posts
-        // nothing; the original shows the new active item by REDRAWING `weapon_icon`/`ammo_desc`
-        // (`sub_466B30`), and this port's panel cannot yet, because `hud_state` still fills those
-        // two from `carried::weapon_in_hands` — the HANDS.
+        // ⚠️ [ВЫВОД ПОРТА] **The message is an addition of this port.** `sub_56EFF0` posts nothing;
+        // the original shows the new active item by REDRAWING `weapon_icon`/`ammo_desc`
+        // (`sub_466B30` out of `WeaponSelector::visit`), which this port's panel now does too
+        // ([`Self::hud_state`]). The line stays as a second, readable channel for the same fact.
         //
-        // ⛔ So the line currently describes something the player cannot act on: the shot
-        // (`Self::fire_between` → `GameScene::body_weapon`), the reload and the weapon card all
-        // still read the hands whatever the cursor points at. Named here rather than hidden, and
-        // deferred in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
+        // ✅ 2026-08-14: it no longer lies. The shot (`Self::fire_between` →
+        // `GameScene::body_weapon`), the reload and the fire-mode cycle all read the same
+        // `sub_516A10` answer, so the item this line names is the item the trigger uses.
         //
-        // It asks `sub_516A10` ([`Self::active_item_slot`]) rather than re-reading `target`, so it
-        // is the same answer the future consumers will get, and the getter has one caller in the
-        // running game instead of only in its own tests.
+        // It asks `sub_516A10` ([`Self::active_item_slot`]) with the "any class" mask rather than
+        // re-reading `target`, so it is the same answer every consumer gets.
         let name = self
-            .active_item_slot(index)
+            .active_item_slot(index, carried::class::ANY)
             .and_then(|slot| self.population_placements[index].inventory.slot(slot))
             .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
         self.post_message(format!("активный предмет: {name}"));
@@ -5276,7 +5329,28 @@ impl GameScene {
 
         let selected = self.selected.and_then(|index| {
             let placement = self.population_placements.get(index)?;
-            let armed = carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables);
+            // ⭐ 2026-08-14 ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`), which is the
+            // ONLY thing that calls `GameScreen::setWeapon` (`sub_466B30`) with a body's data
+            // (`docs/audit/recon-active-item-consumers.md` §2). It opens with
+            // `0x5736CB push 0x7ff` / `0x5736D9 call 0x516A10` -- the ACTIVE item, any class -- and
+            // then branches on that item's class:
+            //
+            // * `1` (weapon)                -> `sub_56F860`: icon + cartridge line + the three
+            //                                  fire-mode buttons;
+            // * `32` (medikit)              -> `sub_56F750`: icon, no cartridge, no buttons;
+            // * `4|256|512|1024`            -> `sub_56F640`: the same;
+            // * nullptr                     -> `sub_56F0A0`: icon hidden, line blanked.
+            //
+            // ⛔ Until 2026-08-14 this port filled all three from `carried::weapon_in_hands`, so
+            // `B` changed the active item and the panel went on showing the pistol -- the owner's
+            // second defect report.
+            let active = Self::active_item_slot_of(placement, carried::class::ANY)
+                .and_then(|slot| placement.inventory.slot(slot));
+            // The `1` arm's own precondition: a weapon whose row the tables still carry.
+            let armed = active.and_then(|item| {
+                let weapon = item.weapon(&self.item_tables)?;
+                Some((weapon, item.ammo(&self.item_tables)))
+            });
             let shot_costs = [
                 accuracy::FireMode::Aimed,
                 accuracy::FireMode::Snapshot,
@@ -5302,16 +5376,29 @@ impl GameScene {
                 // M8/B3-1: was `item_model` -- see `crate::level::hud::ICON_PREFIX`'s corrected
                 // doc, the whole-corpus measurement is the other way (181/182 resolve via
                 // `item_shader`, only 45/182 via `item_model`).
-                weapon_icon: armed
-                    .map(|(weapon, _)| weapon.common.item_shader.clone())
+                //
+                // 2026-08-14: taken off the ACTIVE item whatever its class, because all three of
+                // `sub_56F860`/`sub_56F750`/`sub_56F640` end in the same `sub_466B30(hud, name)`.
+                weapon_icon: active
+                    .and_then(|item| item_common(item, &self.item_tables))
+                    .map(|common| common.item_shader.clone())
                     .filter(|stem| !stem.is_empty()),
+                // ⚠️ [ВЫВОД ПОРТА] the non-weapon arms write SOMETHING here too (`sub_55EE80` for a
+                // medikit, `sub_55ED90` for the rest), and what they format is not recovered. An
+                // empty line invents nothing; a cartridge name would be a lie, since only the
+                // weapon arm has one.
                 ammo_text: armed
                     .and_then(|(_, ammo)| ammo)
                     .map_or(String::new(), |ammo| ammo.common.name.clone()),
                 shot_costs,
+                // `sub_56F860` is the only arm that touches the three fire-mode buttons at all.
+                active_is_weapon: armed.is_some(),
                 fire_mode: placement.fire_mode as usize,
                 current_mp: placement.current_mp.unwrap_or(0),
-                can_reload: carried::can_reload(&placement.inventory, &self.item_tables),
+                can_reload: Self::active_item_slot_of(placement, carried::class::WEAPON)
+                    .is_some_and(|slot| {
+                        carried::can_reload(&placement.inventory, &self.item_tables, slot)
+                    }),
             })
         });
 
@@ -8333,18 +8420,25 @@ impl GameScene {
     /// Returns what moved, or `None` when the body reloads nothing -- with the reason logged.
     fn reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         let placement = self.population_placements.get(index)?;
-        if !carried::can_reload(&placement.inventory, &self.item_tables) {
+        // ⭐ 2026-08-14: step 1 of `sub_566AD0` is `sub_516A10(storage, 1)` -- the ACTIVE item
+        // filtered by the weapon class, not a hands scan. With the quick-access flag up a body
+        // reloads the gun the cursor is on, and reloads nothing at all while the cursor is on a
+        // grenade.
+        let weapon_slot = Self::active_item_slot_of(placement, carried::class::WEAPON);
+        if !weapon_slot
+            .is_some_and(|slot| carried::can_reload(&placement.inventory, &self.item_tables, slot))
+        {
             eprintln!(
-                "kdr level {}: body #{index} cannot reload (no weapon in hand, the magazine is \
-                 already full, or nothing of its caliber is carried) -- sub_566AD0",
+                "kdr level {}: body #{index} cannot reload (the active item is not a weapon, the \
+                 magazine is already full, or nothing of its caliber is carried) -- sub_566AD0",
                 self.level_name
             );
             return None;
         }
-        // The predicate has already established there IS a weapon in the hands whose row the table
+        let weapon_slot = weapon_slot?;
+        // The predicate has already established that slot holds a weapon whose row the table
         // carries, so this lookup cannot fail -- it is here for the price, not for the check.
-        let (weapon, _ammo) =
-            carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)?;
+        let (weapon, _ammo) = Self::body_weapon(placement, &self.item_tables)?;
         let cost = weapon.mp_to_reload;
         let balance = placement.current_mp.unwrap_or(0);
         if !carried::reload_affordable(balance, cost, self.combat_mode) {
@@ -8359,7 +8453,7 @@ impl GameScene {
         // Unconditional, exactly as `sub_518DF0(unit, -mp2reload)` is: out of combat the gate above
         // never bites and this still runs.
         placement.current_mp = placement.current_mp.map(|mp| mp - cost);
-        let done = carried::reload(&mut placement.inventory, &self.item_tables)?;
+        let done = carried::reload(&mut placement.inventory, &self.item_tables, weapon_slot)?;
         eprintln!(
             "kdr level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
              {:?}, emptied {:?}",
@@ -9479,6 +9573,13 @@ impl GameScene {
     /// M11-fix wave 3: "attacks", not "fires" -- a body holding a GRENADE throws it here instead
     /// ([`Self::throw_between`]), which is the switch `sub_5B6E20` makes on the hands item and the
     /// only way the AI reaches a throw at all.
+    ///
+    /// ⚠️ **2026-08-14, named divergence:** the SHOT now comes from the active item
+    /// ([`Self::body_weapon`] ≙ `sub_516A10(inv, 1)`) while the THROW branch below still reads the
+    /// hands ([`crate::logic::carried::grenade_slot`]); the original asks `sub_516A10(inv, 772)`
+    /// for it (`ThingThrowManager`, `sub_5AE600`). So a grenade under the quick-access cursor is
+    /// shown on the panel and refuses to fire, but is not thrown either. Recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`, `## F5`; wiring the throw is its own task.
     fn fire_between(&mut self, shooter_index: usize, target_index: usize) -> bool {
         if target_index == shooter_index {
             eprintln!(
@@ -9561,7 +9662,7 @@ impl GameScene {
         // `tech.txt` row, not an inventory item, and the original's own `AmmoDec` visitor reaches
         // the magazine THROUGH the held item, so a body with no held item is not charged a round.
         let (weapon_slot, loaded) =
-            match carried::armed_slot(&shooter_body.inventory, &self.item_tables) {
+            match Self::active_weapon_slot_of(shooter_body, &self.item_tables) {
                 Some((slot, rounds)) => (Some(slot), rounds),
                 None => (None, None),
             };
@@ -9782,7 +9883,7 @@ impl GameScene {
             return false;
         };
         let (weapon_slot, loaded) =
-            match carried::armed_slot(&shooter_body.inventory, &self.item_tables) {
+            match Self::active_weapon_slot_of(shooter_body, &self.item_tables) {
                 Some((slot, rounds)) => (Some(slot), rounds),
                 None => (None, None),
             };
@@ -11866,7 +11967,19 @@ impl GameScene {
 
     /// M9.7: the weapon `body` shoots with, whichever kind of body it is.
     ///
-    /// A person's is the item in their hands with a cartridge in it; a vehicle's is its own
+    /// ⭐ 2026-08-14 ≙ `sub_516A10(storage, 1)`: a person's weapon is their ACTIVE item when that
+    /// item is a weapon, **not** whatever is in their hands. `EntityShootManager` (`sub_5AE2E0`)
+    /// opens with `0x5AE327 push 1` / `0x5AE332 call 0x516A10` [ДИЗ], and so do the reload
+    /// (`sub_566AD0`), the three `Switch2*shot` and the weapon sound. While the quick-access flag is
+    /// down `sub_516A10` returns slot 3 itself, so this is the hands for every AI body and for a
+    /// player who never pressed `B` — which is why the old reading looked right.
+    ///
+    /// An active item that is NOT a weapon answers `None` here, and `Self::fire_between` refuses
+    /// the shot outright, exactly as the original's early `return` on a null does. That is not an
+    /// edge case but the design: `AttackCursorMgr` (`sub_571250`) has a third branch printing
+    /// `gf_not_for_attack` for precisely this state.
+    ///
+    /// A vehicle's weapon is its own
     /// `tech.txt` row ([`crate::logic::people::TechInfo::as_weapon`], whose doc carries the
     /// disassembly showing the engine reads the two through different vtable slots and lets the
     /// vehicle's answer win). The ammunition is `None` for a vehicle, and that is not a gap: the
@@ -11890,7 +12003,9 @@ impl GameScene {
         if placement.is_vehicle {
             return placement.tech_weapon.as_ref().map(|weapon| (weapon, None));
         }
-        carried::weapon_in_hands_with_ammo(&placement.inventory, tables)
+        let (slot, _rounds) = Self::active_weapon_slot_of(placement, tables)?;
+        let item = placement.inventory.slot(slot)?;
+        Some((item.weapon(tables)?, item.ammo(tables)))
     }
 
     /// M11-fix: `attack::Target::from_rear`, computed instead of hardcoded.
@@ -11942,7 +12057,7 @@ impl GameScene {
         // the AI would keep choosing a shot `Self::fire_between` then declines, and spend its whole
         // turn doing it.
         if !shot::has_rounds(
-            carried::armed_slot(&shooter.inventory, &self.item_tables)
+            Self::active_weapon_slot_of(shooter, &self.item_tables)
                 .and_then(|(_slot, rounds)| rounds),
         ) {
             return false;
@@ -16283,7 +16398,7 @@ impl AiWorld for GameScene {
     fn civilian_loaded_weapon(&self, body: usize) -> bool {
         self.population_placements
             .get(body)
-            .and_then(|placement| carried::armed_slot(&placement.inventory, &self.item_tables))
+            .and_then(|placement| Self::active_weapon_slot_of(placement, &self.item_tables))
             .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
     }
 
@@ -19367,14 +19482,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         SceneCtx { sound, text }
     }
 
-    /// The occupied slots [`a_body_with_a_gappy_storage`] leaves, which is also the whole ring
-    /// `[`/`]` walks: group `8` is slot `1`..end, so the head slot is IN it and the hands slot is
-    /// not first.
-    const GAPPY_RING: [usize; 4] = [1, 3, 22, 24];
+    /// Every occupied slot of [`a_body_with_a_gappy_storage`] — the whole of group `8`, ring or
+    /// not. Slot `1` (the head) is IN group 8, so the hands slot is not the first entry.
+    const GAPPY_OCCUPIED: [usize; 6] = [1, 3, 22, 24, 25, 26];
 
-    /// The selected player body of `h_house`, with a deterministic storage: the HEAD wears one
-    /// item, the hands hold one, the backpack holds two with an EMPTY slot between them, and
-    /// everything else is bare.
+    /// The slots `[`/`]` really stop on — [`GAPPY_OCCUPIED`] minus everything that cannot be held
+    /// in the hands (`sub_52D0E0` case 3): the helmet (`16`), the CARTRIDGES (`2`) and the key
+    /// (`128`) are all out.
+    const GAPPY_RING: [usize; 3] = [3, 24, 26];
+
+    /// The selected player body of `h_house`, with a deterministic storage: a helmet on the head,
+    /// a loaded gun in the hands, and a backpack holding cartridges, an EMPTY slot, a grenade, a
+    /// key and a medikit.
     ///
     /// ⭐ F5 review fix 2: **slot `1` is occupied on purpose.** Without it the fixture's lowest
     /// occupied slot WAS the hands slot `3`, so `iter_group(Group::Hands)` and
@@ -19384,6 +19503,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// The gap at slot `23` is the other half: it is what proves the cursor skips empty slots
     /// instead of counting indices.
+    ///
+    /// ⭐ 2026-08-14: the CARTRIDGES at `22` and the KEY at `25` are the owner's bug report made
+    /// into a fixture — both are occupied slots of group `8` that the ring must step over, and
+    /// both were stops of the ring until the `sub_52D0E0` filter went in. `du` and
+    /// `standart_medikit` are shipped rows, so the weapon and the medikit resolve against the real
+    /// tables.
     fn a_body_with_a_gappy_storage(scene: &mut GameScene) -> usize {
         let anchor = scene
             .squad_anchor_hex()
@@ -19391,10 +19516,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.debug_select_by_hex(anchor));
         let body = scene.selected().expect("the hex select must have taken");
         let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
-        storage.grow_to(25);
+        storage.grow_to(27);
         // Slot 1 = `Group::Head`'s only slot, and the lowest slot group 8 covers.
         storage.place(1, carried::Carried::Armor("helmet".to_owned()));
-        storage.place(3, carried::Carried::Grenade("granate".to_owned()));
+        storage.place(
+            3,
+            carried::Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                // Short of `du`'s own magazine, so the reload predicate has something to say.
+                rounds: Some(2),
+            },
+        );
         storage.place(
             22,
             carried::Carried::Ammo {
@@ -19402,13 +19535,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 count: Some(10),
             },
         );
-        storage.place(24, carried::Carried::Armor("base".to_owned()));
+        storage.place(24, carried::Carried::Grenade("handy_grenade".to_owned()));
+        storage.place(25, carried::Carried::Key("old_key".to_owned()));
+        storage.place(
+            26,
+            carried::Carried::Medikit {
+                equipment: "standart_medikit".to_owned(),
+                charge: Some(3),
+            },
+        );
         let occupied: Vec<usize> = storage
             .iter_group(crate::logic::death::Group::Everything)
             .map(|(slot, _item)| slot)
             .collect();
         assert_eq!(
-            occupied, GAPPY_RING,
+            occupied, GAPPY_OCCUPIED,
             "the fixture is what the ring tests assume"
         );
         scene.population_placements[body].inventory = storage;
@@ -19512,31 +19653,87 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let body = a_body_with_a_gappy_storage(&mut scene);
 
+        let any = carried::class::ANY;
+
         // Flag down: the HANDS slot, exactly. Not "the first occupied slot" -- slot 1 is occupied
         // and lower, and it is the head, so a getter reading group 8 here would answer `Some(1)`.
-        assert_eq!(scene.active_item_slot(body), Some(3));
+        assert_eq!(scene.active_item_slot(body, any), Some(3));
         assert_ne!(
-            scene.active_item_slot(body),
+            scene.active_item_slot(body, any),
             Some(1),
             "`sub_516A10`'s down branch is `slots[3]`, not a scan of the storage"
         );
         scene.population_placements[body].fast_access_slot = Some(22);
         assert_eq!(
-            scene.active_item_slot(body),
+            scene.active_item_slot(body, any),
             Some(3),
             "with the flag down `sub_516A10` never asks the strategy"
         );
 
         // Flag up: whatever the cursor points at.
         scene.population_placements[body].fast_access = true;
-        assert_eq!(scene.active_item_slot(body), Some(22));
+        assert_eq!(scene.active_item_slot(body, any), Some(22));
         scene.population_placements[body].fast_access_slot = Some(24);
-        assert_eq!(scene.active_item_slot(body), Some(24));
-        // [ВЫВОД ПОРТА] an empty slot under the cursor is "no active item", not a search.
+        assert_eq!(scene.active_item_slot(body, any), Some(24));
+
+        // ⭐ 2026-08-14 [ДИЗ `0x516A51 je 0x516A81`]: a cursor pointing at NOTHING falls back to
+        // the hands -- a raised flag does not mean "the backpack only". Both spellings of
+        // "nothing" take that branch: an emptied slot ([ВЫВОД ПОРТА]) and a cursor never stepped.
         scene.population_placements[body].fast_access_slot = Some(23);
-        assert_eq!(scene.active_item_slot(body), None);
+        assert_eq!(scene.active_item_slot(body, any), Some(3));
+        assert_ne!(
+            scene.active_item_slot(body, any),
+            None,
+            "this port answered `None` here until the disassembly said otherwise"
+        );
         scene.population_placements[body].fast_access_slot = None;
-        assert_eq!(scene.active_item_slot(body), None);
+        assert_eq!(scene.active_item_slot(body, any), Some(3));
+    }
+
+    /// ⭐ 2026-08-14 ≙ `0x516A94 call 0x4FB390` / `0x516A99 test [ebp+8], eax`: the MASK is the
+    /// second argument of `sub_516A10`, and a class that misses it answers `nullptr`.
+    ///
+    /// Both sides of the same border, on the same body: the hands hold a weapon, the cursor is put
+    /// on a medikit, and each mask picks out exactly one of the two.
+    #[test]
+    fn the_active_item_is_filtered_by_the_class_mask() {
+        use crate::logic::carried::class;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+
+        // Hands: a weapon. The weapon mask finds it; the medikit mask does not.
+        assert_eq!(scene.active_item_slot(body, class::WEAPON), Some(3));
+        assert_eq!(scene.active_item_slot(body, class::MEDIKIT), None);
+        assert_eq!(scene.active_item_slot(body, class::ANY), Some(3));
+
+        // Cursor on the medikit (slot 26): now it is the other way round.
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = Some(26);
+        assert_eq!(scene.active_item_slot(body, class::MEDIKIT), Some(26));
+        assert_eq!(
+            scene.active_item_slot(body, class::WEAPON),
+            None,
+            "`sub_516A10(inv, 1)` must not fall back to the hands when the ACTIVE item is a medikit"
+        );
+        assert_ne!(
+            scene.active_item_slot(body, class::WEAPON),
+            Some(3),
+            "the hands are not a second chance for a mask the active item missed"
+        );
+
+        // The grenade is `4`, so it passes the throw mask `772` and misses the weapon mask.
+        scene.population_placements[body].fast_access_slot = Some(24);
+        assert_eq!(scene.active_item_slot(body, class::THROWN), Some(24));
+        assert_eq!(scene.active_item_slot(body, class::GRENADE), Some(24));
+        assert_eq!(scene.active_item_slot(body, class::WEAPON), None);
+        // ...and the cartridges pass only the ammunition bit.
+        scene.population_placements[body].fast_access_slot = Some(22);
+        assert_eq!(scene.active_item_slot(body, class::AMMO), Some(22));
+        assert_eq!(scene.active_item_slot(body, class::ANY), Some(22));
+        assert_eq!(scene.active_item_slot(body, class::WEAPON), None);
+        assert_eq!(scene.active_item_slot(body, class::THROWN), None);
     }
 
     /// ⭐ F5, requirement 6 ≙ `sub_56EFF0` under `sub_56DE20`'s gate: `[`/`]` move the cursor over
@@ -19562,11 +19759,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
         );
 
-        // Flag up: `]` walks forward through `GAPPY_RING` = [1, 3, 22, 24], skipping the empty
-        // slot 23, and wraps past the last one back onto the first.
+        // Flag up: `]` walks forward through `GAPPY_RING` = [3, 24, 26] -- the hands weapon, the
+        // grenade and the medikit -- skipping the empty slot 23 and wrapping past the last one back
+        // onto the first.
         scene.population_placements[body].fast_access = true;
         scene.population_placements[body].fast_access_slot = Some(GAPPY_RING[0]);
-        for expected in [3, 22, 24, 1, 3] {
+        for expected in [24, 26, 3, 24] {
             scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19574,7 +19772,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             );
         }
         // `[` walks the other way, through the same ring, wrap included.
-        for expected in [1, 24, 22, 3] {
+        for expected in [3, 26, 24, 3] {
             scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19584,10 +19782,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // [ВЫВОД ПОРТА] a cursor pointing nowhere enters the ring from the end the press came from.
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(24));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(1));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(3));
 
         // ...and the walk is visible to the player: every step names what it landed on.
         assert!(
@@ -19598,6 +19796,88 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "a moved cursor must say what it is now pointing at, got {:?}",
             scene.messages.last()
         );
+    }
+
+    /// ⭐ **The owner's own bug report, 2026-08-14: «перебор быстрого доступа показывает патроны».**
+    ///
+    /// ≙ the third condition of the cursor step `sub_5830C0` — `sub_527F80(2, body, thing, 3, 0, 0)`
+    /// → `sub_52D0E0(thing, 3)`, the six-way whitelist `{1, 4, 32, 256, 512, 1024}`. The mask the
+    /// strategy carries is `2047` and would let a cartridge through
+    /// (`docs/audit/recon-fast-access-mask.md` §3), so a port that only reproduced the mask fails
+    /// this test.
+    ///
+    /// Three classes are pinned separately, because "everything but ammunition" would pass a test
+    /// that only looked at cartridges: the CARTRIDGES (`2`), the KEY (`128`, which the original
+    /// finds through `sub_566F50` instead) and the worn HELMET (`16`).
+    #[test]
+    fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.population_placements[body].fast_access = true;
+
+        // Two full laps in each direction: every stop the ring has must be seen, and nothing else.
+        let mut seen: Vec<usize> = Vec::new();
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..2 * GAPPY_OCCUPIED.len() {
+                scene.on_event(key_event(key, true), &mut ctx);
+                if let Some(slot) = scene.population_placements[body].fast_access_slot {
+                    if !seen.contains(&slot) {
+                        seen.push(slot);
+                    }
+                }
+            }
+        }
+        seen.sort_unstable();
+        assert_eq!(
+            seen, GAPPY_RING,
+            "the ring is the hand-holdable slots alone"
+        );
+        for skipped in [22, 25, 1] {
+            assert!(
+                !seen.contains(&skipped),
+                "slot {skipped} is not hand-holdable and must never be a stop of the ring"
+            );
+        }
+        assert_ne!(
+            seen,
+            GAPPY_OCCUPIED.to_vec(),
+            "walking every occupied slot of group 8 is exactly the defect being fixed"
+        );
+
+        // ...and the owner's own configuration, spelled out: a backpack holding CARTRIDGES and one
+        // grenade. Both keys must land on the grenade and stay there.
+        let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+        storage.grow_to(24);
+        storage.place(
+            22,
+            carried::Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(10),
+            },
+        );
+        storage.place(23, carried::Carried::Grenade("handy_grenade".to_owned()));
+        scene.population_placements[body].inventory = storage;
+        scene.population_placements[body].fast_access_slot = None;
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..3 {
+                scene.on_event(key_event(key, true), &mut ctx);
+                assert_eq!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(23),
+                    "the grenade is the only stop; the cartridges are not one"
+                );
+                assert_ne!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(22),
+                    "«перебор показывает патроны» -- the defect this asserts is gone"
+                );
+            }
+        }
     }
 
     /// ⭐ F5, requirement 7 (the scene half): the flag the panel reads is the BODY's own live one,
@@ -19618,6 +19898,217 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(!panel_flag(&scene), "the body starts on its hands");
         scene.population_placements[body].fast_access = true;
         assert!(panel_flag(&scene), "and the panel follows the body");
+    }
+
+    /// ⭐ **The owner's second defect report, 2026-08-14: «по `B` не меняется иконка предмета в
+    /// руках».**
+    ///
+    /// ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`), which asks
+    /// `sub_516A10(inv, 0x7FF)` and branches on the item's CLASS: the weapon arm (`sub_56F860`)
+    /// draws the icon, the cartridge line and the three fire-mode buttons; the grenade/medikit arms
+    /// (`sub_56F640`/`sub_56F750`) draw the icon alone.
+    ///
+    /// Both sides of the border, and every field the two arms differ in.
+    #[test]
+    fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let panel = |scene: &GameScene| {
+            scene
+                .hud_state()
+                .selected
+                .expect("a body is selected -- the fixture selected it")
+        };
+
+        // Flag down: the weapon in the hands, with its cartridge and its prices.
+        let hands = panel(&scene);
+        let gun_icon = hands
+            .weapon_icon
+            .clone()
+            .expect("`du` names an item_shader");
+        assert!(hands.active_is_weapon);
+        assert!(
+            hands.shot_costs.iter().any(Option::is_some),
+            "a weapon prices at least one mode"
+        );
+        assert!(
+            !hands.ammo_text.is_empty(),
+            "the cartridge line is the weapon arm's own"
+        );
+        assert!(
+            hands.can_reload,
+            "5 of `du`'s magazine and a box of the same calibre in the pack"
+        );
+
+        // Flag up, cursor on the GRENADE (slot 24): a different icon, no cartridge line, no prices,
+        // and nothing to reload.
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = Some(24);
+        let thrown = panel(&scene);
+        let grenade_icon = thrown
+            .weapon_icon
+            .clone()
+            .expect("`granate` names an item_shader too");
+        assert_ne!(
+            grenade_icon, gun_icon,
+            "the panel used to keep showing the gun -- that IS the reported defect"
+        );
+        assert!(
+            !thrown.active_is_weapon,
+            "class 4 takes `sub_56F640`, not `sub_56F860`"
+        );
+        assert_eq!(
+            thrown.shot_costs,
+            [None, None, None],
+            "a grenade prices no fire mode, so all three buttons go grey"
+        );
+        assert_eq!(
+            thrown.ammo_text, "",
+            "only the weapon arm names a cartridge"
+        );
+        assert!(
+            !thrown.can_reload,
+            "`sub_566AD0` opens with `sub_516A10(inv, 1)` and a grenade is not it"
+        );
+
+        // ...and back onto the gun, by moving the cursor rather than by dropping the flag: the
+        // panel follows the CURSOR, not the flag.
+        scene.population_placements[body].fast_access_slot = Some(3);
+        let back = panel(&scene);
+        assert_eq!(back.weapon_icon.as_deref(), Some(gun_icon.as_str()));
+        assert!(back.active_is_weapon);
+    }
+
+    /// ⭐ 2026-08-14 ≙ `EntityShootManager` (`sub_5AE2E0`): `0x5AE327 push 1` / `0x5AE332 call
+    /// 0x516A10` — **the trigger fires the ACTIVE item, and refuses outright when that item is not
+    /// a weapon.**
+    ///
+    /// Two things one test can pin and two mutants it kills:
+    /// * the active item is a grenade → no shot at all (not "shoot with the hands anyway");
+    /// * the active item is a weapon in the BACKPACK → the shot happens and the rounds leave THAT
+    ///   magazine, while the gun in the hands keeps every round it had.
+    #[test]
+    fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let count = scene.population_placements.len();
+        // The same search the other shot tests use: any pair the factory accepts, from a body
+        // holding a real inventory weapon.
+        let mut pair = None;
+        'search: for shooter in 0..count {
+            if carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables,
+            )
+            .is_none()
+            {
+                continue;
+            }
+            for target in 0..count {
+                if shooter == target || scene.population_placements[target].health.is_none() {
+                    continue;
+                }
+                let full = scene.population_placements[target].health;
+                scene.population_placements[shooter].current_mp = Some(500);
+                let fired = scene.fire_between(shooter, target);
+                scene.debug_finish_shot();
+                scene.population_placements[target].health = full;
+                if fired {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house must offer one shot from a body holding a real weapon");
+        let (hands_slot, _) = carried::armed_slot(
+            &scene.population_placements[shooter].inventory,
+            &scene.item_tables,
+        )
+        .expect("the search only accepted a body with an inventory weapon");
+
+        // A grenade and a SECOND weapon in the backpack, so "the hands" and "the active item" can
+        // disagree.
+        let grenade_slot = scene.population_placements[shooter]
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Grenade("handy_grenade".to_owned()),
+            )
+            .expect("the backpack grows");
+        let spare_slot = scene.population_placements[shooter]
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Weapon {
+                    weapon: "du".to_owned(),
+                    ammo: Some("standart_shell".to_owned()),
+                    rounds: Some(100),
+                },
+            )
+            .expect("the backpack grows");
+        assert!(carried::set_rounds(
+            &mut scene.population_placements[shooter].inventory,
+            hands_slot,
+            100
+        ));
+
+        // 1. Active item = the grenade: no shot, and no round leaves the gun in the hands.
+        scene.population_placements[shooter].fast_access = true;
+        scene.population_placements[shooter].fast_access_slot = Some(grenade_slot);
+        scene.population_placements[shooter].current_mp = Some(500);
+        let full = scene.population_placements[target].health;
+        assert!(
+            !scene.fire_between(shooter, target),
+            "`sub_516A10(inv, 1)` answers nullptr for a grenade and `sub_5AE2E0` returns early"
+        );
+        scene.population_placements[target].health = full;
+        assert_eq!(
+            carried::armed_slot(
+                &scene.population_placements[shooter].inventory,
+                &scene.item_tables
+            ),
+            Some((hands_slot, Some(100))),
+            "a refused shot spends nothing"
+        );
+
+        // 2. Active item = the spare weapon in the BACKPACK: it fires, and it is that magazine
+        // which is debited.
+        scene.population_placements[shooter].fast_access_slot = Some(spare_slot);
+        let (weapon, _ammo) =
+            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
+                .expect("the active item is a weapon again");
+        assert_eq!(
+            weapon.common.sys_name, "du",
+            "the resolved weapon is the ACTIVE one, not the one in the hands"
+        );
+        let mode = scene.population_placements[shooter].fire_mode;
+        let expected = shot::rounds_per_pull(weapon, mode, Some(100));
+        scene.population_placements[shooter].current_mp = Some(500);
+        let full = scene.population_placements[target].health;
+        assert!(scene.fire_between(shooter, target));
+        scene.debug_finish_shot();
+        scene.population_placements[target].health = full;
+        let rounds_of = |scene: &GameScene, slot: usize| match scene.population_placements[shooter]
+            .inventory
+            .slot(slot)
+        {
+            Some(carried::Carried::Weapon { rounds, .. }) => *rounds,
+            _ => None,
+        };
+        assert_eq!(
+            rounds_of(&scene, spare_slot),
+            Some(100 - expected),
+            "the ACTIVE weapon's magazine is the one that pays"
+        );
+        assert_eq!(
+            rounds_of(&scene, hands_slot),
+            Some(100),
+            "and the gun in the hands, which nothing fired, is untouched"
+        );
     }
 
     /// M5.4 review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the

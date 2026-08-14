@@ -721,6 +721,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
             weapon_icon: Some("weapons/maca".to_owned()),
             ammo_text: "Стандартный патрон".to_owned(),
             shot_costs: [Some(12), Some(4), None],
+            active_is_weapon: true,
             fire_mode: 0,
             current_mp: 59,
             can_reload: false,
