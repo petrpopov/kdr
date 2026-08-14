@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4097,
+  "entries": 4098,
   "distinct_addresses": 1841,
   "distinct_symbols": 1409,
   "wired_false": 91,
   "verified_gold": 211,
-  "verified_test": 2173,
+  "verified_test": 2174,
   "verified_none": 1713,
   "unwired_logic_modules": [
    "locale",
@@ -5216,7 +5216,7 @@
   {
    "rva_fn": "sub_45CAF0",
    "ours": "shell::options_screen::OptionsScreenView::layout",
-   "at": "crates/kdgame/src/shell/options_screen.rs:413",
+   "at": "crates/kdgame/src/shell/options_screen.rs:441",
    "role": "Re-centre the dialog for a canvas of `(width, height)`.",
    "verified": "test",
    "wired": true,
@@ -5227,7 +5227,7 @@
   {
    "rva_fn": "sub_45CAF0",
    "ours": "shell::options_screen::OptionsScreenView::open",
-   "at": "crates/kdgame/src/shell/options_screen.rs:256",
+   "at": "crates/kdgame/src/shell/options_screen.rs:284",
    "role": "Read the five tables and their art, and stage every record's current position.",
    "verified": "test",
    "wired": true,
@@ -7386,9 +7386,20 @@
   {
    "rva_fn": "sub_47EFE0",
    "ours": "shell::options_screen::OptionsScreenView::activate",
-   "at": "crates/kdgame/src/shell/options_screen.rs:760",
+   "at": "crates/kdgame/src/shell/options_screen.rs:788",
    "role": "`OptionsScreen::onWidget` (`sub_47EFE0`, slot 41), restricted to the buttons this port draws.",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47EFE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47EFE0",
+   "ours": "shell::options_screen::button_visible",
+   "at": "crates/kdgame/src/shell/options_screen.rs:176",
+   "role": "Which of the ten buttons is on screen right now.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_47EFE0",
    "kind": "fn",
@@ -7430,7 +7441,7 @@
   {
    "rva_fn": "sub_47F930",
    "ours": "shell::options_screen::OptionsScreenView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/options_screen.rs:696",
+   "at": "crates/kdgame/src/shell/options_screen.rs:724",
    "role": "Press the mouse: a control under the cursor wins over a button (they never overlap in the",
    "verified": "test",
    "wired": true,
@@ -7474,7 +7485,7 @@
   {
    "rva_fn": "sub_47FCD0",
    "ours": "shell::options_screen::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen.rs:444",
+   "at": "crates/kdgame/src/shell/options_screen.rs:472",
    "role": "The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,",
    "verified": "none",
    "wired": true,
@@ -7507,7 +7518,7 @@
   {
    "rva_fn": "sub_47FDB0",
    "ours": "shell::options_screen::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen.rs:444",
+   "at": "crates/kdgame/src/shell/options_screen.rs:472",
    "role": "The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,",
    "verified": "none",
    "wired": true,
@@ -7562,7 +7573,7 @@
   {
    "rva_fn": "sub_47FED0",
    "ours": "shell::options_screen::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen.rs:444",
+   "at": "crates/kdgame/src/shell/options_screen.rs:472",
    "role": "The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,",
    "verified": "none",
    "wired": true,
@@ -7595,7 +7606,7 @@
   {
    "rva_fn": "sub_47FFE0",
    "ours": "shell::options_screen::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen.rs:444",
+   "at": "crates/kdgame/src/shell/options_screen.rs:472",
    "role": "The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,",
    "verified": "none",
    "wired": true,
@@ -7793,8 +7804,8 @@
   {
    "rva_fn": "sub_4807E0",
    "ours": "shell::options_screen::button_visible",
-   "at": "crates/kdgame/src/shell/options_screen.rs:155",
-   "role": "`sub_4807E0`'s visibility table, verbatim (recon-ingame-menu §3.2).",
+   "at": "crates/kdgame/src/shell/options_screen.rs:176",
+   "role": "Which of the ten buttons is on screen right now.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4807E0",
@@ -7848,7 +7859,7 @@
   {
    "rva_fn": "sub_480E70",
    "ours": "shell::options_screen::TIP_INDEX",
-   "at": "crates/kdgame/src/shell/options_screen.rs:959",
+   "at": "crates/kdgame/src/shell/options_screen.rs:987",
    "role": "⚠️ **[ВЫВОД ПОРТА, не доказано]** WHICH of the 22 shipped hints the panel shows.",
    "verified": "test",
    "wired": true,
@@ -7859,7 +7870,7 @@
   {
    "rva_fn": "sub_480E70",
    "ours": "shell::options_screen::load_tip_panel",
-   "at": "crates/kdgame/src/shell/options_screen.rs:966",
+   "at": "crates/kdgame/src/shell/options_screen.rs:994",
    "role": "`Scripts/interface/TipOfTheDay.txt` with its single `tip` widget carrying the hint.",
    "verified": "none",
    "wired": true,
@@ -12463,7 +12474,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::options_screen::load_tga",
-   "at": "crates/kdgame/src/shell/options_screen.rs:996",
+   "at": "crates/kdgame/src/shell/options_screen.rs:1024",
    "role": "⭐ `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour",
    "verified": "none",
    "wired": true,
@@ -12606,7 +12617,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "shell::options_screen::OptionsScreenView::pixel_to_value",
-   "at": "crates/kdgame/src/shell/options_screen.rs:840",
+   "at": "crates/kdgame/src/shell/options_screen.rs:868",
    "role": "⚠️ **[ВЫВОД ПОРТА, не доказано]** pixel → slider value.",
    "verified": "test",
    "wired": true,
@@ -12672,7 +12683,7 @@
   {
    "rva_fn": "sub_4BDA1E",
    "ours": "shell::options_screen::OptionsScreenView::pixel_to_value",
-   "at": "crates/kdgame/src/shell/options_screen.rs:840",
+   "at": "crates/kdgame/src/shell/options_screen.rs:868",
    "role": "⚠️ **[ВЫВОД ПОРТА, не доказано]** pixel → slider value.",
    "verified": "test",
    "wired": true,

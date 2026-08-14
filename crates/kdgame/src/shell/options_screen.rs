@@ -144,18 +144,46 @@ const BUTTON_NAMES: [&str; 10] = [
     "video", "audio", "system", "camera", "ok", "cancel", "back", "exit", "save", "load",
 ];
 
-/// `sub_4807E0`'s visibility table, verbatim (recon-ingame-menu §3.2).
+/// Which of the ten buttons is on screen right now.
 ///
-/// | mode | `exit` `back` `save` `load` | `ok` `cancel` | tabs |
-/// |---|---|---|---|
-/// | 0 | hidden | **visible** | visible |
-/// | 1 | **visible** | hidden | visible |
-/// | 2 | hidden | **visible** | **hidden** |
+/// `sub_4807E0` (`OptionsScreen::setMode`) sets the state a dialog OPENS in, and that much this
+/// port reads straight off the disassembler (recon-ingame-menu §3.2):
+///
+/// | mode | `exit` `back` `save` `load` | `ok` `cancel` | tabs | opening panel |
+/// |---|---|---|---|---|
+/// | 0 | hidden | **visible** | visible | `Video` |
+/// | 1 | **visible** | hidden | visible | `TipOfTheDay` |
+/// | 2 | hidden | **visible** | **hidden** | `SaveLoad` |
+///
+/// ⛔ **But `setMode` is not the whole story, and taking it for the whole story was a real defect.**
+/// Measured on the running original (owner's screenshots, 2026-08-15): the in-game dialog opens on
+/// the tip page with `НАЗАД`/`ВЫХОД` exactly as the table says — and the moment any of the four tabs
+/// is clicked, the same two rectangles become `ОК`/`ОТМЕНА`. `ok` there applies and drops back to
+/// the tip page, which is precisely the mode-1 behaviour `recon-ingame-menu` §5.3 already described
+/// for a button its own §3.2 called unreachable. So the pair is chosen by the PANEL, not by the
+/// mode.
+///
+/// This port therefore keys the pair off `panel`. ⚠️ The mechanism in the binary is **not yet
+/// found**: `sub_47EFE0`'s four tab arms only hide the old panel and show the new one (slot 68 on
+/// `+84..+96`), and touch no button. Whatever re-shows `ok`/`cancel` is somewhere else, and until
+/// someone finds it this function is written from the MEASUREMENT rather than from the code.
+///
+/// The defect this cost: a settings change made in the in-game menu could never be applied at all
+/// — the only reachable bottom-left button was `back`, and `back` is `controller->slot1()` alone.
+/// Hidden-movement checkboxes are the one group of settings that is only ever interesting mid-level,
+/// so they were the ones nobody could change.
 #[must_use]
-fn button_visible(mode: OptionsMode, name: &str) -> bool {
+fn button_visible(mode: OptionsMode, panel: Panel, name: &str) -> bool {
     match name {
-        "ok" | "cancel" => matches!(mode, OptionsMode::Options | OptionsMode::LoadOnly),
-        "back" | "exit" | "save" | "load" => mode == OptionsMode::InGame,
+        // ⛔ In mode 1 this pair depends on the PANEL, not on the mode alone -- see this function's
+        // own doc. On the tip page it is `back`/`exit` that occupy the two rectangles; the moment a
+        // settings tab is up, `ok`/`cancel` do.
+        "ok" | "cancel" => match mode {
+            OptionsMode::Options | OptionsMode::LoadOnly => true,
+            OptionsMode::InGame => panel.tab().is_some(),
+        },
+        "back" | "exit" => mode == OptionsMode::InGame && panel.tab().is_none(),
+        "save" | "load" => mode == OptionsMode::InGame,
         "video" | "audio" | "system" | "camera" => mode != OptionsMode::LoadOnly,
         _ => false,
     }
@@ -464,7 +492,7 @@ impl OptionsScreenView {
         }
         for index in 0..self.buttons.len() {
             let button = &self.buttons[index];
-            if !button_visible(self.mode, button.name) {
+            if !button_visible(self.mode, self.active, button.name) {
                 continue;
             }
             if let Some(image) = pick(&button.hotspot.images, self.draw_state(index)) {
@@ -538,7 +566,7 @@ impl OptionsScreenView {
         }
         for index in 0..self.buttons.len() {
             let button = &self.buttons[index];
-            if !button_visible(self.mode, button.name) {
+            if !button_visible(self.mode, self.active, button.name) {
                 continue;
             }
             let slot = match self.draw_state(index) {
@@ -663,7 +691,7 @@ impl OptionsScreenView {
         }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.buttons[index].name) {
+            if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
@@ -712,7 +740,7 @@ impl OptionsScreenView {
         }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.buttons[index].name) {
+            if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, true).redraw;
@@ -737,7 +765,7 @@ impl OptionsScreenView {
         let mut fired: Option<&'static str> = None;
         let mut redraw = dragged.is_some();
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.buttons[index].name) {
+            if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
             // `Hotspot::on_release` raises `redraw` unconditionally, so a real change is measured
@@ -1133,10 +1161,10 @@ mod tests {
         );
         assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
 
-        // Mode 1: the very same pixel is `back` -- it closes WITHOUT applying anything.
+        // Mode 1 ON THE TIP PAGE: the very same pixel is `back` -- it closes WITHOUT applying.
         let mut config = SystemConfig::default();
         let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
-        view.active = Panel::Video; // the tabs are live in mode 1 too
+        assert_eq!(view.active, Panel::Tip, "mode 1 opens on the tip page");
         view.set_value(0, 0.0, &config);
         assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
         assert_eq!(
@@ -1146,19 +1174,30 @@ mod tests {
         );
 
         // And the save/load strips are dead in mode 0, live in mode 1.
-        assert!(!button_visible(OptionsMode::Options, "save"));
-        assert!(!button_visible(OptionsMode::Options, "load"));
-        assert!(button_visible(OptionsMode::InGame, "save"));
-        assert!(button_visible(OptionsMode::InGame, "load"));
+        assert!(!button_visible(OptionsMode::Options, Panel::Video, "save"));
+        assert!(!button_visible(OptionsMode::Options, Panel::Video, "load"));
+        assert!(button_visible(OptionsMode::InGame, Panel::Tip, "save"));
+        assert!(button_visible(OptionsMode::InGame, Panel::Tip, "load"));
         // Mode 2 hides the tabs and keeps ok/cancel.
-        assert!(!button_visible(OptionsMode::LoadOnly, "video"));
-        assert!(button_visible(OptionsMode::LoadOnly, "ok"));
-        assert!(button_visible(OptionsMode::Options, "video"));
+        assert!(!button_visible(
+            OptionsMode::LoadOnly,
+            Panel::SaveLoad,
+            "video"
+        ));
+        assert!(button_visible(OptionsMode::LoadOnly, Panel::SaveLoad, "ok"));
+        assert!(button_visible(OptionsMode::Options, Panel::Video, "video"));
     }
 
-    /// Mode 1's own button set, by CLICKING rather than by asking [`button_visible`]: `back` and
-    /// `exit` answer, `save`/`load` are visible-but-inert, and the `ok`/`cancel` pair that shares
-    /// their rectangles cannot be reached at all.
+    /// Mode 1's own button set ON THE TIP PAGE, by CLICKING rather than by asking
+    /// [`button_visible`]: `back` and `exit` answer, `save`/`load` are visible-but-inert, and the
+    /// `ok`/`cancel` pair that shares their rectangles cannot be reached while the tip page is up.
+    ///
+    /// ⚠️ "while the tip page is up" is the whole point — see
+    /// [`the_ingame_bottom_pair_follows_the_panel`]. This test used to claim the pair was
+    /// unreachable in mode 1 *at all*, and that claim is what made a settings change made in the
+    /// in-game menu impossible to apply.
+    ///
+    /// [`the_ingame_bottom_pair_follows_the_panel`]: tests::the_ingame_bottom_pair_follows_the_panel
     #[test]
     fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
         let mut config = SystemConfig::default();
@@ -1185,7 +1224,7 @@ mod tests {
 
         // `save` and `load` are on screen (mode 1 shows them) and do nothing.
         for name in ["save", "load"] {
-            assert!(button_visible(OptionsMode::InGame, name));
+            assert!(button_visible(OptionsMode::InGame, view.active, name));
             let (x, y) = centre(button(&view, name));
             assert_eq!(
                 click(&mut view, x, y, &mut config),
@@ -1194,9 +1233,10 @@ mod tests {
             );
         }
 
-        // The other side: `ok` and `cancel` share their rectangles with `back`/`exit` and are not
-        // reachable in this mode -- clicking `cancel`'s rectangle hit `exit` above, and staging a
-        // record then clicking it applies NOTHING.
+        // The other side: while the TIP page is up, `ok` and `cancel` share their rectangles with
+        // `back`/`exit` and lose -- clicking `cancel`'s rectangle hit `exit` above, and staging a
+        // record then clicking `ok`'s rectangle applies NOTHING.
+        assert_eq!(view.active, Panel::Tip);
         view.set_value(0, 0.0, &config);
         let mut config = SystemConfig::default();
         let (x, y) = centre(button(&view, "ok"));
@@ -1204,10 +1244,69 @@ mod tests {
         assert_eq!(
             config.get_str("game.marks_on_walls"),
             None,
-            "that rectangle is `back` in mode 1, and `back` never runs Apply"
+            "that rectangle is `back` on the tip page, and `back` never runs Apply"
         );
-        assert!(!button_visible(OptionsMode::InGame, "ok"));
-        assert!(!button_visible(OptionsMode::InGame, "cancel"));
+        assert!(!button_visible(OptionsMode::InGame, Panel::Tip, "ok"));
+        assert!(!button_visible(OptionsMode::InGame, Panel::Tip, "cancel"));
+    }
+
+    /// ⛔ **THE GATE OF THIS FIX.** Measured on the running original: in the in-game menu the bottom
+    /// pair follows the PANEL. On the tip page it is `НАЗАД`/`ВЫХОД`; click any of the four tabs and
+    /// the very same two rectangles become `ОК`/`ОТМЕНА`, and `ОК` there really does write the
+    /// settings.
+    ///
+    /// Before this, the port kept `back`/`exit` for the whole of mode 1, so a hidden-movement
+    /// checkbox changed mid-level could not be applied by any click that existed — which is exactly
+    /// what a live run found. The click path is exercised end to end (tab, checkbox, `ok`) rather
+    /// than asking [`button_visible`], because the defect was in what the CLICK reached.
+    #[test]
+    fn the_ingame_bottom_pair_follows_the_panel() {
+        // `ok` writes a file -- see [`ScratchConfigDir`].
+        let _scratch = ScratchConfigDir::new("ingame-pair");
+        let mut config = SystemConfig::default();
+        let Some(mut view) = open_mode(OptionsMode::InGame, &config) else {
+            return;
+        };
+
+        // The tip page: the level pair, not the settings pair.
+        assert!(button_visible(OptionsMode::InGame, Panel::Tip, "back"));
+        assert!(!button_visible(OptionsMode::InGame, Panel::Tip, "ok"));
+
+        // Click the `camera` tab -- the pair swaps over, on every one of the four tabs.
+        let (tab_x, tab_y) = centre(button(&view, "camera"));
+        click(&mut view, tab_x, tab_y, &mut config);
+        assert_eq!(view.active, Panel::Camera);
+        for panel in [Panel::Video, Panel::Audio, Panel::System, Panel::Camera] {
+            assert!(
+                button_visible(OptionsMode::InGame, panel, "ok"),
+                "{panel:?}: a settings tab shows ok/cancel"
+            );
+            assert!(
+                !button_visible(OptionsMode::InGame, panel, "back"),
+                "{panel:?}: ...and hides back/exit"
+            );
+        }
+
+        // Uncheck "show the enemy's moves" (rec 15) and press `ok` -- the key must reach the config.
+        const ENEMY_MOVE_REC: usize = 15;
+        let (check_x, check_y) = centre(control(&view, ENEMY_MOVE_REC));
+        click(&mut view, check_x, check_y, &mut config);
+        assert_eq!(view.values[ENEMY_MOVE_REC], 0.0, "the box is now unchecked");
+
+        let (ok_x, ok_y) = centre(button(&view, "ok"));
+        assert_eq!(
+            click(&mut view, ok_x, ok_y, &mut config),
+            OptionsOutcome::Redraw,
+            "mode 1's `ok` applies and drops back to the tip page -- it does not close"
+        );
+        assert_eq!(
+            config.get_str("game.hidden_movement.enemy_related.move"),
+            Some("0"),
+            "⛔ THE DEFECT: `ok` on a tab of the in-game menu must reach the settings"
+        );
+        // ...and having applied, mode 1 is back on the tip page, so the pair swaps back.
+        assert_eq!(view.active, Panel::Tip);
+        assert!(button_visible(OptionsMode::InGame, view.active, "back"));
     }
 
     /// Mode 1 opens on `TipOfTheDay`, and that panel is a real sheet carrying a real shipped hint —
