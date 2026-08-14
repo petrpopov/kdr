@@ -4260,6 +4260,11 @@ impl GameScene {
     ///
     /// Does nothing without a selection — `sub_538050` is called on the SELECTED body and there is
     /// no other storage to flip.
+    ///
+    /// ⭐ 2026-08-14, round 3: raising the flag also SEATS the cursor — see
+    /// [`Self::seat_fast_access_cursor`]. Without that step `sub_516A10`'s empty-cursor fall-back
+    /// left the gun in the hands active right after `B`, which is the owner's own words: «при
+    /// выборе рюкзака кнопкой `B` всё равно виден пистолет в руках».
     pub fn toggle_fast_access(&mut self) {
         let Some(index) = self.selected else {
             return;
@@ -4278,6 +4283,60 @@ impl GameScene {
                 "руки"
             }
         );
+        if on {
+            self.seat_fast_access_cursor(index);
+        }
+    }
+
+    /// ⭐ The first step of the quick-access cursor, taken the moment the flag goes up ≙ what
+    /// `UsualFastAccessStrategy`'s constructor `sub_57F180` does.
+    ///
+    /// `sub_516A10` builds the strategy LAZILY, on the first call made with the flag raised
+    /// (`*(inv + 0x11C) = sub_580740(0, *(inv + 0x114))`, [ДИЗ `0x516A25`..`0x516A3E`]), and the
+    /// constructor's last act is a full cursor step:
+    ///
+    /// ```text
+    /// sub_57F180(this, owner):
+    ///     *(this+2) = nullptr;                    // cursor empty
+    ///     sub_514900(owner, observer, 27/28);     // inventory-change subscriptions
+    ///     v5 = { ForwardIterator::vftable, 2047, ... };
+    ///     sub_5830C0(v5);                         // <<< the step, IN THE CONSTRUCTOR
+    ///     *(this+2) = v6;                         // cursor = the first accepted candidate
+    /// ```
+    ///
+    /// ⚠️ **[ВЫВ], not [ДИЗ].** That body is Hex-Rays pseudocode
+    /// (`docs/audit/recon-fastaccess-hands.md` §3); only the two addresses `0x57F180`/`0x5830C0`
+    /// and the call between them are disassembled. It is not being passed off as measured.
+    ///
+    /// [ВЫВОД ПОРТА] **A cursor that is already seated is left alone.** The original's strategy is
+    /// built once and outlives any number of `B` presses — `sub_51FC00` writes `+72` and raises
+    /// notification `0x1F`, and nothing traced destroys the object at `+0x11C` (the recon's own
+    /// `UNRESOLVED-5`), so re-entering quick access should return the SAME item rather than the
+    /// first one. This port has no strategy object; `fast_access_slot == None` (or pointing outside
+    /// the ring, e.g. at a slot since emptied) is what stands in for "no strategy yet", and that is
+    /// the only state this seats.
+    ///
+    /// ⛔ **The fall-back to the hands is NOT removed here.** An empty ring leaves the cursor
+    /// `None`, and [`Self::active_item_slot`] then takes `0x516A4F test eax,eax / je 0x516A81`
+    /// exactly as before — "the backpack is empty, what is in the hands stays active". That branch
+    /// is disassembled and stays.
+    fn seat_fast_access_cursor(&mut self, index: usize) {
+        let Some(placement) = self.population_placements.get(index) else {
+            return;
+        };
+        let ring = Self::fast_access_ring(placement);
+        if placement
+            .fast_access_slot
+            .is_some_and(|slot| ring.contains(&slot))
+        {
+            return;
+        }
+        // Forward order, i.e. the same end `sub_5830C0` (the constructor's own direction) enters
+        // from — [`Self::cycle_fast_access`]'s `next == true` arm picks the identical element.
+        let Some(first) = ring.first().copied() else {
+            return;
+        };
+        self.population_placements[index].fast_access_slot = Some(first);
     }
 
     /// ⭐ F5 ≙ `sub_516A10` (`0x516A10`), "give me this body's ACTIVE item **if its class passes
@@ -20047,6 +20106,167 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 );
             }
         }
+    }
+
+    /// ⭐ **The owner's defect 2, half B: «при выборе рюкзака кнопкой `B` всё равно виден пистолет
+    /// в руках».**
+    ///
+    /// ≙ `sub_57F180` taking a full cursor step inside the strategy CONSTRUCTOR
+    /// ([`GameScene::seat_fast_access_cursor`], [ВЫВ]): the moment `B` goes up the active item must
+    /// already be the first ring entry, with no `[`/`]` press in between.
+    #[test]
+    fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let any = carried::class::ANY;
+
+        assert_eq!(
+            scene.active_item_slot(body, any),
+            Some(3),
+            "flag down: the hands, as `0x516A81` says"
+        );
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(GAPPY_RING[0]),
+            "the constructor's own step, taken when the flag went up"
+        );
+        assert_eq!(
+            scene.active_item_slot(body, any),
+            Some(24),
+            "the grenade, not the gun"
+        );
+        assert_ne!(
+            scene.active_item_slot(body, any),
+            Some(3),
+            "«при выборе рюкзака кнопкой B всё равно виден пистолет в руках» -- the defect itself"
+        );
+
+        // [ВЫВОД ПОРТА] a cursor already seated survives a `B`/`B` round trip (the recon's
+        // UNRESOLVED-5: nothing traced destroys the strategy at `inv+0x11C`).
+        scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(26),
+            "re-entering quick access must not rewind the cursor to the first entry"
+        );
+    }
+
+    /// ⛔ The branch the seating step must NOT have eaten: `0x516A4F test eax,eax / je 0x516A81` —
+    /// with no valid candidate anywhere the active item stays whatever is IN THE HANDS, flag up or
+    /// not. That one is disassembled, unlike the constructor step, so it wins where they disagree.
+    #[test]
+    fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        // A gun in the hands and CARTRIDGES in the pack -- occupied, but `sub_52D0E0` refuses them,
+        // so the ring is empty.
+        let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+        storage.grow_to(24);
+        storage.place(
+            3,
+            carried::Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                rounds: Some(2),
+            },
+        );
+        storage.place(
+            22,
+            carried::Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(10),
+            },
+        );
+        scene.population_placements[body].inventory = storage;
+        scene.population_placements[body].fast_access_slot = None;
+
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert!(
+            scene.population_placements[body].fast_access,
+            "the flag is up"
+        );
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot, None,
+            "an empty ring seats nothing; the cursor stays empty"
+        );
+        assert_eq!(
+            scene.active_item_slot(body, carried::class::ANY),
+            Some(3),
+            "and `sub_516A10` falls back to the hands, which is the disassembled branch"
+        );
+    }
+
+    /// ⛔ **The round-3 rule, paid for by 1876 green tests that missed a dead interface: a click
+    /// test must MOVE THE MOUSE between the press and the release.**
+    ///
+    /// HUD button `13` (`backpack`, [`crate::level::hud::BUTTONS`]) driven the way a hand drives
+    /// it — `CursorPosition` → press → `CursorPosition` one pixel over → release — and the flag has
+    /// to be up exactly ONCE afterwards, with the cursor seated.
+    #[test]
+    fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.tactical_cursor = true;
+
+        let (x, y) = {
+            let hud = scene.hud.as_mut().expect("h_house reads GameScreen.txt");
+            hud.layout(800, 600);
+            let widget = hud
+                .screen
+                .widget("backpack")
+                .expect("GameScreen.txt carries the `backpack` row -- button 13");
+            let (left, top, right, bottom) = widget.region.bounds();
+            ((left + right) / 2, (top + bottom) / 2)
+        };
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+
+        assert!(
+            !scene.population_placements[body].fast_access,
+            "starts down"
+        );
+        scene.on_event(at(x, y), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        // The tremor: one physical pixel, button still down.
+        scene.on_event(at(x + 1, y), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+
+        assert!(
+            scene.population_placements[body].fast_access,
+            "button 13 must raise `storage+72` even when the mouse jitters mid-click"
+        );
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(GAPPY_RING[0]),
+            "and it goes through the same `toggle_fast_access` the `B` key does, seating included"
+        );
+        assert_ne!(
+            scene.active_item_slot(body, carried::class::ANY),
+            Some(3),
+            "the gun in the hands must not stay the active item after the panel button"
+        );
     }
 
     /// ⭐ F5, requirement 7 (the scene half): the flag the panel reads is the BODY's own live one,
