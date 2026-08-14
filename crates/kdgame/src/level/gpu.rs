@@ -2662,6 +2662,12 @@ pub struct GpuLevel {
     /// `crate::level::scene::GameScene` pushes exactly one entry per actual stance change, not one
     /// per frame.
     pending_character_stance_pools: Vec<(usize, StancePools)>,
+    /// ⭐ 2026-08-14 (round 3): `(character index, the kind to hold)` pairs
+    /// [`Self::set_character_held_kind_override`] queued but [`Self::render`] has not yet applied —
+    /// same "caller sets, `render` applies" contract as [`Self::pending_character_stance_pools`],
+    /// and the same "one entry per actual change, not one per frame" shape (the scene diffs against
+    /// what it last pushed; `SkinPass::set_held_kind` refuses a no-op on its own side too).
+    pending_character_held_kinds: Vec<(usize, Option<usize>)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -3194,6 +3200,7 @@ impl GpuLevel {
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
             pending_character_stance_pools: Vec::new(),
+            pending_character_held_kinds: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3508,6 +3515,16 @@ impl GpuLevel {
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, action) in self.pending_character_action_overrides.drain(..) {
                 characters.set_character_action(index, action, clock_seconds);
+            }
+        }
+        // ⭐ 2026-08-14 (round 3): whatever `Self::set_character_held_kind_override` queued -- the
+        // prop in a body's right hand following its ACTIVE item (`sub_548020`). Applied here, ahead
+        // of the population update below, for exactly the reason every override above is: the same
+        // `update` call then places the NEW prop off this frame's own pose, rather than leaving the
+        // old weapon drawn for one more frame.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, kind) in self.pending_character_held_kinds.drain(..) {
+                characters.set_held_kind(frame.device, index, kind);
             }
         }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
@@ -3839,6 +3856,28 @@ impl GpuLevel {
     /// [`Self::set_character_action_override`]; `index` is the same index that method uses.
     pub fn set_character_stance_pools_override(&mut self, index: usize, pools: StancePools) {
         self.pending_character_stance_pools.push((index, pools));
+    }
+
+    /// ⭐ 2026-08-14 (round 3): queues the PROP body `index` holds in its right hand
+    /// (`SkinPass::set_held_kind`'s own doc — `GraphHuman` slot 9 feeding the model of the ACTIVE
+    /// item, not of slot `3`). [`Self::render`]'s NEXT call applies it, same "caller sets, `render`
+    /// applies" contract as [`Self::set_character_stance_pools_override`]; `index` is the same index
+    /// that method uses, and `kind` indexes [`PreparedLevel::character_kinds`] exactly as
+    /// [`PlacedCharacterInstance::held_kind`] does.
+    ///
+    /// `None` empties the hand. Unlike the transform override this is a "switch now" request, not a
+    /// per-frame pin: the prop stays until something swaps it again.
+    pub fn set_character_held_kind_override(&mut self, index: usize, kind: Option<usize>) {
+        self.pending_character_held_kinds.push((index, kind));
+    }
+
+    /// Which kind body `index` is holding as a prop right now — `None` for an empty hand, and for
+    /// a level with no character pass at all. Diagnostic/test seam, the role
+    /// [`Self::grid_stats`] plays for the overlay; ⚠️ reads the state the LAST [`Self::render`]
+    /// applied, so a queued-but-unapplied override is not visible here.
+    #[must_use]
+    pub fn character_held_kind(&self, index: usize) -> Option<usize> {
+        self.character_pass.as_ref()?.held_kind(index)
     }
 
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,

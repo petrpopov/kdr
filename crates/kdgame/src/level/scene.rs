@@ -1488,6 +1488,32 @@ pub struct PopulationPlacement {
     /// reads as "no active item" -- see [`GameScene::active_item_slot`] for the two readings F5 had
     /// to make where the recon is silent.
     pub fast_access_slot: Option<usize>,
+    /// ⭐ 2026-08-14 (round 3) ≙ the `hold_model` half of `sub_548020`, resolved for EVERY slot this
+    /// body carries rather than for the `hands` cell alone: slot -> the index into
+    /// [`crate::level::gpu::PreparedLevel::character_kinds`] of the prop `.SKIN` that item is drawn
+    /// as when it is the ACTIVE one.
+    ///
+    /// `GraphHuman`'s slot 9 asks `sub_516A10(inv, 0x305)` for the active item and hands its model
+    /// name to `Person::sub_449850` [ДИЗ, `docs/audit/recon-fastaccess-hands.md` §4] — so the prop
+    /// on the body follows the quick-access cursor, and a port that resolved only the `hands` cell
+    /// (which is what this one did until now) leaves the gun drawn while a medikit is active.
+    ///
+    /// Resolved at LOAD, for the same reason every other snapshot on this struct is: the item
+    /// tables, the `units.shader` materials and the kind list do not outlive `load_population`, and
+    /// a kind cannot be added to [`crate::level::gpu::PreparedLevel`] after the GPU level is built.
+    /// ⚠️ Consequence, honestly: an item this body did NOT carry at spawn has no entry here and
+    /// draws no prop. Nothing in this port moves an item between bodies yet; the day one does, this
+    /// map is what has to grow with it.
+    ///
+    /// A slot is absent when its item names no `hold_model` (armour, ammunition, keys, money) or
+    /// when the `.SKIN` failed to resolve — both are "this body draws nothing in its hand", which
+    /// is `sub_548020`'s own empty arm.
+    pub prop_kinds: BTreeMap<usize, usize>,
+    /// ⭐ 2026-08-14 (round 3): the prop kind the RENDERER was last told to draw for this body — the
+    /// diff [`GameScene::render`] pushes [`crate::level::gpu::GpuLevel::set_character_held_kind_override`]
+    /// off. Starts at the load-time `held_kind`, so a body whose active item is what it spawned
+    /// holding never pushes anything at all.
+    pub drawn_prop_kind: Option<usize>,
     /// M7.8: the `accuracy` column of this body's own `people.txt` row -- the shooter term of the
     /// accuracy formula. Cached for the same reason [`Self::sight`] is: the table does not outlive
     /// the load. `None` for a vehicle or a trader.
@@ -2698,6 +2724,20 @@ impl GameScene {
             character_summary = population.summary;
             squad = population.squad;
             population_placements = population.placements;
+            // ⭐ 2026-08-14 (round 3): `PreparedLevel::with_characters` appends the population's
+            // kinds to whatever the level already had and offsets `kind`/`held_kind` by that count.
+            // `PopulationPlacement::prop_kinds` indexes the SAME list, so it needs the SAME offset —
+            // measured off the prepared level rather than assumed zero, exactly the way
+            // `with_characters` measures its own.
+            let kind_offset = assembly.prepared.character_kinds.len();
+            if kind_offset > 0 {
+                for placement in &mut population_placements {
+                    for kind in placement.prop_kinds.values_mut() {
+                        *kind += kind_offset;
+                    }
+                    placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
+                }
+            }
             stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
@@ -4260,6 +4300,11 @@ impl GameScene {
     ///
     /// Does nothing without a selection — `sub_538050` is called on the SELECTED body and there is
     /// no other storage to flip.
+    ///
+    /// ⭐ 2026-08-14, round 3: raising the flag also SEATS the cursor — see
+    /// [`Self::seat_fast_access_cursor`]. Without that step `sub_516A10`'s empty-cursor fall-back
+    /// left the gun in the hands active right after `B`, which is the owner's own words: «при
+    /// выборе рюкзака кнопкой `B` всё равно виден пистолет в руках».
     pub fn toggle_fast_access(&mut self) {
         let Some(index) = self.selected else {
             return;
@@ -4278,6 +4323,60 @@ impl GameScene {
                 "руки"
             }
         );
+        if on {
+            self.seat_fast_access_cursor(index);
+        }
+    }
+
+    /// ⭐ The first step of the quick-access cursor, taken the moment the flag goes up ≙ what
+    /// `UsualFastAccessStrategy`'s constructor `sub_57F180` does.
+    ///
+    /// `sub_516A10` builds the strategy LAZILY, on the first call made with the flag raised
+    /// (`*(inv + 0x11C) = sub_580740(0, *(inv + 0x114))`, [ДИЗ `0x516A25`..`0x516A3E`]), and the
+    /// constructor's last act is a full cursor step:
+    ///
+    /// ```text
+    /// sub_57F180(this, owner):
+    ///     *(this+2) = nullptr;                    // cursor empty
+    ///     sub_514900(owner, observer, 27/28);     // inventory-change subscriptions
+    ///     v5 = { ForwardIterator::vftable, 2047, ... };
+    ///     sub_5830C0(v5);                         // <<< the step, IN THE CONSTRUCTOR
+    ///     *(this+2) = v6;                         // cursor = the first accepted candidate
+    /// ```
+    ///
+    /// ⚠️ **[ВЫВ], not [ДИЗ].** That body is Hex-Rays pseudocode
+    /// (`docs/audit/recon-fastaccess-hands.md` §3); only the two addresses `0x57F180`/`0x5830C0`
+    /// and the call between them are disassembled. It is not being passed off as measured.
+    ///
+    /// [ВЫВОД ПОРТА] **A cursor that is already seated is left alone.** The original's strategy is
+    /// built once and outlives any number of `B` presses — `sub_51FC00` writes `+72` and raises
+    /// notification `0x1F`, and nothing traced destroys the object at `+0x11C` (the recon's own
+    /// `UNRESOLVED-5`), so re-entering quick access should return the SAME item rather than the
+    /// first one. This port has no strategy object; `fast_access_slot == None` (or pointing outside
+    /// the ring, e.g. at a slot since emptied) is what stands in for "no strategy yet", and that is
+    /// the only state this seats.
+    ///
+    /// ⛔ **The fall-back to the hands is NOT removed here.** An empty ring leaves the cursor
+    /// `None`, and [`Self::active_item_slot`] then takes `0x516A4F test eax,eax / je 0x516A81`
+    /// exactly as before — "the backpack is empty, what is in the hands stays active". That branch
+    /// is disassembled and stays.
+    fn seat_fast_access_cursor(&mut self, index: usize) {
+        let Some(placement) = self.population_placements.get(index) else {
+            return;
+        };
+        let ring = Self::fast_access_ring(placement);
+        if placement
+            .fast_access_slot
+            .is_some_and(|slot| ring.contains(&slot))
+        {
+            return;
+        }
+        // Forward order, i.e. the same end `sub_5830C0` (the constructor's own direction) enters
+        // from — [`Self::cycle_fast_access`]'s `next == true` arm picks the identical element.
+        let Some(first) = ring.first().copied() else {
+            return;
+        };
+        self.population_placements[index].fast_access_slot = Some(first);
     }
 
     /// ⭐ F5 ≙ `sub_516A10` (`0x516A10`), "give me this body's ACTIVE item **if its class passes
@@ -4389,6 +4488,66 @@ impl GameScene {
         Self::active_item_slot_of(placement, carried::class::THROWN)
     }
 
+    /// ⭐ The RING the quick-access cursor walks — the occupied slots `sub_5830C0`/`sub_582F50`
+    /// will actually stop on, in ascending slot order.
+    ///
+    /// Three of the cursor step's four conditions, in the order the disassembly runs them
+    /// (`docs/audit/recon-fastaccess-hands.md` §2):
+    ///
+    /// | # | original | here |
+    /// |---|---|---|
+    /// | 1 | `sub_4FB390(...) & 2047` — the class mask | not a filter at all: `2047` passes every class ([`crate::logic::carried::class`] holds eleven bits), so nothing is spelled for it |
+    /// | 3 | `sub_527F80(2, body, thing, 3, 0, 0)` → `sub_52D0E0(thing, 3)` | [`carried::fits_in_hands`] |
+    /// | 4b | **the candidate is not the item currently IN THE HANDS** | the [`crate::logic::death::Group::Hands`] slot is dropped |
+    ///
+    /// # Why the hands drop out, and why dropping the SLOT is the same thing
+    ///
+    /// ⛔ **Not because group `8` excludes them.** It does not: `0x520636 cmp eax,8` /
+    /// `0x52063B lea edx,[eax-7]` makes the group's lower bound `1`, so slot `3` is inside the
+    /// range [ДИЗ]. The hypothesis that the bound was `4` is refuted by that very byte.
+    ///
+    /// What drops them is the FOURTH condition of the cursor step, which builds a SECOND iterator
+    /// over group `3` and throws the candidate away when the two agree [ДИЗ]:
+    ///
+    /// ```text
+    /// 0x583195  push 3                  ; group 3 = the hands
+    /// 0x58319d  call 0x520630
+    /// 0x5831bd  je   0x583223           ; hands empty -> candidate ACCEPTED
+    /// 0x5831cf  mov  eax, [edx+4]       ; id of the item in the hands
+    /// 0x5831d2  cmp  eax, [ecx+4]       ; id of the candidate
+    /// 0x5831d5  jne  0x583223           ; different -> ACCEPTED; equal -> skipped
+    /// ```
+    ///
+    /// The backward step `sub_582F50` carries the identical test (`push 3` @ `0x583045`) [ДИЗ].
+    ///
+    /// ⚠️ **The original compares an INSTANCE ID (`item+4`), this port drops a SLOT** — and the two
+    /// are equivalent here, which is worth writing down so the next reader does not file it as a
+    /// corner cut. `item+4` is the field the strategy's own serializer `sub_582BA0` writes on save
+    /// and re-finds the object by on load, i.e. a stable per-instance id [ВЫВ, §2.2 of the recon].
+    /// In this port an item lives in exactly ONE slot of one [`crate::logic::death::Inventory`]
+    /// (`Inventory` owns its items; nothing hands the same instance to two slots), so "the
+    /// candidate whose id equals the id of the item in slot 3" and "the candidate in slot 3" name
+    /// the same single element of the ring. If items ever become shareable between slots, this has
+    /// to go back to comparing an id.
+    ///
+    /// ⚠️ **Two conditions of `sub_5830C0` are still NOT reproduced** (both in
+    /// `oracle/KNOWN_DIVERGENCES.md`, `## F5`): the weight/compatibility test `sub_52D0B0`, and the
+    /// de-duplication `sub_583CD0` that collapses two equivalent items into ONE stop of the ring.
+    ///
+    /// [ВЫВОД ПОРТА] The ascending slot order is this port's convention — see
+    /// [`Self::cycle_fast_access`], which documents that reading and the wrap-around alongside it.
+    #[must_use]
+    fn fast_access_ring(placement: &PopulationPlacement) -> Vec<usize> {
+        let hands = crate::logic::death::Group::Hands.range(placement.inventory.slot_count());
+        placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .filter(|(slot, _item)| !hands.contains(slot))
+            .filter(|(_slot, item)| carried::fits_in_hands(item))
+            .map(|(slot, _item)| slot)
+            .collect()
+    }
+
     /// ⭐ F5 ≙ `sub_56EFF0(hero, 0/1)` — the quick-access cursor one occupied slot along, which is
     /// what `[`/`]` and the two HUD arrows run.
     ///
@@ -4403,10 +4562,14 @@ impl GameScene {
     /// `2` only under `sub_516C40(...) == 1`, and `GameFormDetail::QuickSlotSelector` greys both
     /// arrow widgets outside it. Hex-Rays pseudocode, not bytes.
     ///
-    /// The walk is over the OCCUPIED slots of group `8`
+    /// The walk is over [`Self::fast_access_ring`] — the occupied slots of group `8`
     /// ([`crate::logic::death::Group::Everything`] — slot `1` to the end, the backpack plus
-    /// everything worn) **that would fit in the hands**
-    /// ([`crate::logic::carried::fits_in_hands`]).
+    /// everything worn) that would fit in the hands
+    /// ([`crate::logic::carried::fits_in_hands`]) **and are not the hands themselves**. That last
+    /// exclusion is the owner's 2026-08-14 report ("при выборе `B` рюкзака мы не должны видеть
+    /// предметы в руках") and it is the cursor step's own fourth condition, disassembled — see
+    /// [`Self::fast_access_ring`] for the bytes and for why dropping the slot is equivalent to the
+    /// original's id comparison.
     ///
     /// ⭐ **That filter is the owner's own bug report, 2026-08-14: the cycle showed AMMUNITION.**
     /// The mask the original's strategy carries is `2047` and lets everything through
@@ -4444,12 +4607,7 @@ impl GameScene {
         if !placement.fast_access {
             return false;
         }
-        let occupied: Vec<usize> = placement
-            .inventory
-            .iter_group(crate::logic::death::Group::Everything)
-            .filter(|(_slot, item)| carried::fits_in_hands(item))
-            .map(|(slot, _item)| slot)
-            .collect();
+        let occupied = Self::fast_access_ring(placement);
         let Some(last) = occupied.len().checked_sub(1) else {
             // Nothing to point at; the cursor stays where it was rather than being cleared.
             return false;
@@ -4488,6 +4646,67 @@ impl GameScene {
             .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
         self.post_message(format!("активный предмет: {name}"));
         true
+    }
+
+    /// ⭐ 2026-08-14 (round 3) ≙ the whole of `sub_548020`'s prop arm, reduced to one number: which
+    /// character kind body `index` should be drawing in its right hand RIGHT NOW.
+    ///
+    /// ```text
+    /// 0x548089  test byte ptr [ebx+0x1c], 4   ; the "rebuild this part of the view" gate
+    /// 0x548098  push 0x305                    ; mask 773
+    /// 0x54809F  call 0x516a10                 ; <<< the ACTIVE ITEM, not slot 3
+    /// 0x5480A6  je   0x5481eb                 ; no item -> the empty-hands arm
+    /// 0x548105  call 0x449850                 ; Person::set weapon class + model name
+    /// ```
+    ///
+    /// [ДИЗ], `docs/audit/recon-fastaccess-hands.md` §4. Slot `3` is not read in `sub_548020` at
+    /// all — the hands only ever appear as `sub_516A10`'s own fall-back — which is why the prop and
+    /// the panel icon can never disagree in the original, and did in this port.
+    ///
+    /// ⛔ **The mask is `0x305`, not [`carried::class::ANY`], and this port does not pretend to know
+    /// its bits.** `773 = 772 | 1` — the throwing mask plus the weapon bit — and the recon marks the
+    /// per-bit meanings unresolved (`UNRESOLVED-3`). What this asks for instead is
+    /// [`Self::active_item_slot`] with `ANY` and then looks the slot up in
+    /// [`PopulationPlacement::prop_kinds`], which is only populated for the six hand-holdable
+    /// classes `sub_52D0E0` admits. On this port's item model the two answers coincide: every class
+    /// `773` could name is hand-holdable, and every class it could not is absent from the map. If a
+    /// bit of `773` is ever decoded to mean something narrower, this is the line that has to learn
+    /// it. [ВЫВОД ПОРТА]
+    ///
+    /// ⛔ **The holding CLASS (`0x40` vs `1`, `sub_548020`'s branch on `ThingInfo+0x14`) is NOT
+    /// touched here** — the recon's `UNRESOLVED-4`. Only the SOURCE of the model changes; the body's
+    /// animation column stays [`PopulationPlacement::weapon_class`], resolved at load.
+    #[must_use]
+    fn active_prop_kind(&self, index: usize) -> Option<usize> {
+        let placement = self.population_placements.get(index)?;
+        let slot = Self::active_item_slot_of(placement, carried::class::ANY)?;
+        placement.prop_kinds.get(&slot).copied()
+    }
+
+    /// Every body whose hand-prop disagrees with what the renderer was last told, paired with the
+    /// kind it should be holding — and the record updated, so the next frame pushes nothing.
+    ///
+    /// A DIFF rather than a per-frame pin because swapping a prop reallocates the per-piece staging
+    /// buffers on the GPU side (`crate::level::skin_pass::SkinPass::set_held_kind`); pushing every
+    /// body every frame would rebuild every armed body's vertex buffers sixty times a second.
+    ///
+    /// ⚠️ The index is the [`PopulationPlacement`] index used as a CHARACTER index, which is the
+    /// same convention every other override in this file already uses
+    /// (`GpuLevel::set_character_transform_override`'s own doc says the two share an index).
+    fn take_held_kind_changes(&mut self) -> Vec<(usize, Option<usize>)> {
+        let mut changes = Vec::new();
+        for index in 0..self.population_placements.len() {
+            let wanted = self.active_prop_kind(index);
+            let Some(placement) = self.population_placements.get_mut(index) else {
+                continue;
+            };
+            if placement.drawn_prop_kind == wanted {
+                continue;
+            }
+            placement.drawn_prop_kind = wanted;
+            changes.push((index, wanted));
+        }
+        changes
     }
 
     /// The name a message calls one carried item by: the item card's own `name`
@@ -15186,6 +15405,12 @@ fn load_population(
                 // (the hands are the item source) and its strategy has no cursor yet.
                 fast_access: false,
                 fast_access_slot: None,
+                // Round 3: filled in below, in the same people loop that resolves this body's own
+                // character kind -- the kind list does not exist yet at this point. A body that
+                // never reaches that write site (a vehicle, a trader, a failed skin) keeps an empty
+                // map and a `None` prop, which is what it draws anyway.
+                prop_kinds: BTreeMap::new(),
+                drawn_prop_kind: None,
                 // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
                 // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
                 // that is not evidence.
@@ -15466,6 +15691,56 @@ fn load_population(
                     diagnostics,
                 )
             });
+        // ⭐ 2026-08-14 (round 3): the SAME resolution, run over every slot this body carries, so
+        // the prop can follow the ACTIVE item at runtime (`GraphHuman` slot 9 reads
+        // `sub_516A10(inv, 0x305)`, never slot 3 — `PopulationPlacement::prop_kinds`' own doc).
+        // Only the hand-holdable classes are worth a `.SKIN`: `sub_52D0E0`'s group-3 whitelist is
+        // exactly the set an item can be active-and-drawn from.
+        let carried_props: Vec<(usize, String, crate::logic::items::ItemKind)> = placements
+            .get(placement_index)
+            .map(|entry| {
+                entry
+                    .inventory
+                    // `Group::Everything` is slot 1 to the end and INCLUDES the hands (slot 3) --
+                    // the ring excludes them, this map must not (the hands are what the active item
+                    // falls back to).
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .filter(|(_slot, item)| carried::fits_in_hands(item))
+                    .filter_map(|(slot, item)| {
+                        Some((slot, item.sys_name()?.to_owned(), item.table()?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut prop_kinds: BTreeMap<usize, usize> = BTreeMap::new();
+        for (slot, sys_name, kind) in carried_props {
+            // `resolve_as`, not `resolve`: the TABLE is already known from the `Carried` variant,
+            // so nothing is guessed here (`hold::resolve`'s own doc: guessing gets `fiery_grenade`
+            // wrong).
+            let Some(resolved) = hold::resolve_as(&item_tables, &sys_name, kind) else {
+                continue;
+            };
+            let Some(skin_logical) = resolved.skin_logical.as_deref() else {
+                continue;
+            };
+            if let Some(prop_kind) = resolve_character_kind(
+                assets,
+                &units_shader,
+                skin_logical,
+                &mut kinds,
+                &mut kind_cache,
+                diagnostics,
+            ) {
+                prop_kinds.insert(slot, prop_kind);
+            }
+        }
+        if let Some(entry) = placements.get_mut(placement_index) {
+            entry.prop_kinds = prop_kinds;
+            // What the renderer is about to be built with -- the diff in `GameScene::render` is
+            // measured against this, so a body whose active item IS what it spawned holding never
+            // pushes an override at all.
+            entry.drawn_prop_kind = held_kind;
+        }
         let Some(idle_pools) = resolve_idle_pools(
             assets,
             &person.animations,
@@ -17480,6 +17755,9 @@ impl GpuScene for GameScene {
         // причине борроу-чекера. Симуляцию их двигает `EffectManager::tick` в `Self::tick`; здесь
         // только снимок.
         let event_sprites = self.effects.sprites_by_material(self.clock_seconds);
+        // ⭐ 2026-08-14 (round 3): the props whose bodies changed active item since the last frame,
+        // taken here for the same borrow reason as everything above.
+        let held_kind_pushes = self.take_held_kind_changes();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -17529,6 +17807,12 @@ impl GpuScene for GameScene {
             // against the crouch row (that method's own ordering comment).
             for (index, pools) in stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
+            }
+            // ⭐ 2026-08-14 (round 3) ≙ `sub_548020`: the prop in the hand follows the ACTIVE item.
+            // One entry per body that actually changed since the last frame
+            // (`Self::take_held_kind_changes`), so a still level pushes nothing at all.
+            for (index, kind) in held_kind_pushes {
+                gpu.set_character_held_kind_override(index, kind);
             }
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
@@ -19520,12 +19804,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// Every occupied slot of [`a_body_with_a_gappy_storage`] — the whole of group `8`, ring or
     /// not. Slot `1` (the head) is IN group 8, so the hands slot is not the first entry.
-    const GAPPY_OCCUPIED: [usize; 6] = [1, 3, 22, 24, 25, 26];
+    const GAPPY_OCCUPIED: [usize; 7] = [1, 3, 22, 24, 25, 26, 27];
 
     /// The slots `[`/`]` really stop on — [`GAPPY_OCCUPIED`] minus everything that cannot be held
-    /// in the hands (`sub_52D0E0` case 3): the helmet (`16`), the CARTRIDGES (`2`) and the key
-    /// (`128`) are all out.
-    const GAPPY_RING: [usize; 3] = [3, 24, 26];
+    /// in the hands (`sub_52D0E0` case 3: the helmet `16`, the CARTRIDGES `2` and the key `128` are
+    /// all out) **minus the hands slot `3` itself** (the cursor step's fourth condition,
+    /// [`GameScene::fast_access_ring`]).
+    const GAPPY_RING: [usize; 3] = [24, 26, 27];
 
     /// The selected player body of `h_house`, with a deterministic storage: a helmet on the head,
     /// a loaded gun in the hands, and a backpack holding cartridges, an EMPTY slot, a grenade, a
@@ -19545,6 +19830,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// both were stops of the ring until the `sub_52D0E0` filter went in. `du` and
     /// `standart_medikit` are shipped rows, so the weapon and the medikit resolve against the real
     /// tables.
+    ///
+    /// ⭐ 2026-08-14, round 3: the SHIELD at `27` exists so the ring still has THREE stops after the
+    /// hands slot was dropped out of it ([`GameScene::fast_access_ring`]). With two, `[` and `]`
+    /// produce the same sequence and the direction/wrap assertions below would measure nothing.
     fn a_body_with_a_gappy_storage(scene: &mut GameScene) -> usize {
         let anchor = scene
             .squad_anchor_hex()
@@ -19552,7 +19841,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.debug_select_by_hex(anchor));
         let body = scene.selected().expect("the hex select must have taken");
         let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
-        storage.grow_to(27);
+        storage.grow_to(28);
         // Slot 1 = `Group::Head`'s only slot, and the lowest slot group 8 covers.
         storage.place(1, carried::Carried::Armor("helmet".to_owned()));
         storage.place(
@@ -19580,6 +19869,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 charge: Some(3),
             },
         );
+        storage.place(27, carried::Carried::Shield("shield".to_owned()));
         let occupied: Vec<usize> = storage
             .iter_group(crate::logic::death::Group::Everything)
             .map(|(slot, _item)| slot)
@@ -19795,12 +20085,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
         );
 
-        // Flag up: `]` walks forward through `GAPPY_RING` = [3, 24, 26] -- the hands weapon, the
-        // grenade and the medikit -- skipping the empty slot 23 and wrapping past the last one back
-        // onto the first.
+        // Flag up: `]` walks forward through `GAPPY_RING` = [24, 26, 27] -- the grenade, the medikit
+        // and the shield -- skipping the empty slot 23, skipping the WEAPON IN THE HANDS, and
+        // wrapping past the last one back onto the first.
         scene.population_placements[body].fast_access = true;
         scene.population_placements[body].fast_access_slot = Some(GAPPY_RING[0]);
-        for expected in [24, 26, 3, 24] {
+        for expected in [26, 27, 24, 26] {
             scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19808,7 +20098,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             );
         }
         // `[` walks the other way, through the same ring, wrap included.
-        for expected in [3, 26, 24, 3] {
+        for expected in [24, 27, 26, 24] {
             scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
             assert_eq!(
                 scene.population_placements[body].fast_access_slot,
@@ -19818,10 +20108,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // [ВЫВОД ПОРТА] a cursor pointing nowhere enters the ring from the end the press came from.
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(27));
         scene.population_placements[body].fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(3));
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(24));
 
         // ...and the walk is visible to the player: every step names what it landed on.
         assert!(
@@ -19879,6 +20169,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "slot {skipped} is not hand-holdable and must never be a stop of the ring"
             );
         }
+        assert!(
+            !seen.contains(&3),
+            "slot 3 IS hand-holdable and IS inside group 8 -- it is out because the cursor step's \
+             fourth condition throws away the item already in the hands (`0x5831D2`)"
+        );
         assert_ne!(
             seen,
             GAPPY_OCCUPIED.to_vec(),
@@ -19913,6 +20208,363 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     "«перебор показывает патроны» -- the defect this asserts is gone"
                 );
             }
+        }
+    }
+
+    /// ⭐ **The owner's defect 2 of the round-3 live run, half A: «при выборе `B` рюкзака мы не
+    /// должны видеть предметы в руках (ствол), а должны перебирать предметы из основного рюкзака и
+    /// карманов».**
+    ///
+    /// ≙ the FOURTH condition of the cursor step, disassembled at `0x583186`..`0x5831D5` (and the
+    /// identical one in the backward step at `0x583045`) — see [`GameScene::fast_access_ring`].
+    ///
+    /// Two separate facts, because either alone would pass a wrong implementation:
+    ///
+    /// 1. a full circle in BOTH directions never stops on slot `3`;
+    /// 2. the exclusion is of the ITEM IN THE HANDS, not of its TYPE — with the same gun in the
+    ///    hands and in the pack, the one in the pack is still a stop. (The original compares the
+    ///    instance id `item+4`; a port that compared `sys_name`s would fail here.)
+    #[test]
+    fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = None;
+
+        // 1. Two full laps each way. The gun in the hands is hand-holdable and inside group 8, so
+        // nothing but the fourth condition can keep it out.
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..2 * GAPPY_OCCUPIED.len() {
+                scene.on_event(key_event(key, true), &mut ctx);
+                assert_ne!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(3),
+                    "the ring stopped on the HANDS -- that is the owner's report verbatim"
+                );
+            }
+        }
+
+        // 2. The same weapon in both places: `du` in the hands (slot 3) and `du` in the pack.
+        let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+        storage.grow_to(24);
+        let gun = || carried::Carried::Weapon {
+            weapon: "du".to_owned(),
+            ammo: Some("standart_shell".to_owned()),
+            rounds: Some(2),
+        };
+        storage.place(3, gun());
+        storage.place(23, gun());
+        scene.population_placements[body].inventory = storage;
+        scene.population_placements[body].fast_access_slot = None;
+        for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
+            for _ in 0..3 {
+                scene.on_event(key_event(key, true), &mut ctx);
+                assert_eq!(
+                    scene.population_placements[body].fast_access_slot,
+                    Some(23),
+                    "the SECOND `du` is a different instance and stays in the ring -- the original \
+                     compares `item+4`, an instance id, not a type"
+                );
+            }
+        }
+    }
+
+    /// ⭐ **The owner's defect 2, half B: «при выборе рюкзака кнопкой `B` всё равно виден пистолет
+    /// в руках».**
+    ///
+    /// ≙ `sub_57F180` taking a full cursor step inside the strategy CONSTRUCTOR
+    /// ([`GameScene::seat_fast_access_cursor`], [ВЫВ]): the moment `B` goes up the active item must
+    /// already be the first ring entry, with no `[`/`]` press in between.
+    #[test]
+    fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let any = carried::class::ANY;
+
+        assert_eq!(
+            scene.active_item_slot(body, any),
+            Some(3),
+            "flag down: the hands, as `0x516A81` says"
+        );
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(GAPPY_RING[0]),
+            "the constructor's own step, taken when the flag went up"
+        );
+        assert_eq!(
+            scene.active_item_slot(body, any),
+            Some(24),
+            "the grenade, not the gun"
+        );
+        assert_ne!(
+            scene.active_item_slot(body, any),
+            Some(3),
+            "«при выборе рюкзака кнопкой B всё равно виден пистолет в руках» -- the defect itself"
+        );
+
+        // [ВЫВОД ПОРТА] a cursor already seated survives a `B`/`B` round trip (the recon's
+        // UNRESOLVED-5: nothing traced destroys the strategy at `inv+0x11C`).
+        scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
+        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(26),
+            "re-entering quick access must not rewind the cursor to the first entry"
+        );
+    }
+
+    /// ⛔ The branch the seating step must NOT have eaten: `0x516A4F test eax,eax / je 0x516A81` —
+    /// with no valid candidate anywhere the active item stays whatever is IN THE HANDS, flag up or
+    /// not. That one is disassembled, unlike the constructor step, so it wins where they disagree.
+    #[test]
+    fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        // A gun in the hands and CARTRIDGES in the pack -- occupied, but `sub_52D0E0` refuses them,
+        // so the ring is empty.
+        let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+        storage.grow_to(24);
+        storage.place(
+            3,
+            carried::Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                rounds: Some(2),
+            },
+        );
+        storage.place(
+            22,
+            carried::Carried::Ammo {
+                ammo: "standart_shell".to_owned(),
+                count: Some(10),
+            },
+        );
+        scene.population_placements[body].inventory = storage;
+        scene.population_placements[body].fast_access_slot = None;
+
+        scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
+        assert!(
+            scene.population_placements[body].fast_access,
+            "the flag is up"
+        );
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot, None,
+            "an empty ring seats nothing; the cursor stays empty"
+        );
+        assert_eq!(
+            scene.active_item_slot(body, carried::class::ANY),
+            Some(3),
+            "and `sub_516A10` falls back to the hands, which is the disassembled branch"
+        );
+    }
+
+    /// ⛔ **The round-3 rule, paid for by 1876 green tests that missed a dead interface: a click
+    /// test must MOVE THE MOUSE between the press and the release.**
+    ///
+    /// HUD button `13` (`backpack`, [`crate::level::hud::BUTTONS`]) driven the way a hand drives
+    /// it — `CursorPosition` → press → `CursorPosition` one pixel over → release — and the flag has
+    /// to be up exactly ONCE afterwards, with the cursor seated.
+    #[test]
+    fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.tactical_cursor = true;
+
+        let (x, y) = {
+            let hud = scene.hud.as_mut().expect("h_house reads GameScreen.txt");
+            hud.layout(800, 600);
+            let widget = hud
+                .screen
+                .widget("backpack")
+                .expect("GameScreen.txt carries the `backpack` row -- button 13");
+            let (left, top, right, bottom) = widget.region.bounds();
+            ((left + right) / 2, (top + bottom) / 2)
+        };
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+
+        assert!(
+            !scene.population_placements[body].fast_access,
+            "starts down"
+        );
+        scene.on_event(at(x, y), &mut ctx);
+        scene.on_event(mouse_event(true), &mut ctx);
+        // The tremor: one physical pixel, button still down.
+        scene.on_event(at(x + 1, y), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+
+        assert!(
+            scene.population_placements[body].fast_access,
+            "button 13 must raise `storage+72` even when the mouse jitters mid-click"
+        );
+        assert_eq!(
+            scene.population_placements[body].fast_access_slot,
+            Some(GAPPY_RING[0]),
+            "and it goes through the same `toggle_fast_access` the `B` key does, seating included"
+        );
+        assert_ne!(
+            scene.active_item_slot(body, carried::class::ANY),
+            Some(3),
+            "the gun in the hands must not stay the active item after the panel button"
+        );
+    }
+
+    /// ⭐ **The owner's defect 2, half C — the half you SEE: «модель пистолета остаётся нарисованной
+    /// на теле».**
+    ///
+    /// ≙ `GraphHuman` slot 9 (`sub_548020`) reading `sub_516A10(inv, 0x305)` — the ACTIVE item —
+    /// and feeding its model to `Person::sub_449850` [ДИЗ, `recon-fastaccess-hands.md` §4]. Slot 3
+    /// is never read there.
+    ///
+    /// Driven on the real `h_house` roster, so the prop kinds are the ones the loader actually
+    /// resolved off shipped `.SKIN` files, not fixtures.
+    #[test]
+    fn the_prop_in_the_hand_follows_the_active_item() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
+        // `loris` on the shipped roster holds `mag31` and packs a `hand_plasma_grenade`.
+        let (body, other_slot, other_kind) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .find_map(|(index, placement)| {
+                let hands = placement.prop_kinds.get(&3).copied()?;
+                let (slot, kind) = placement
+                    .prop_kinds
+                    .iter()
+                    .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
+                Some((index, *slot, *kind))
+            })
+            .expect("h_house arms somebody with a gun in hand and another prop in the pack");
+        let hands_kind = scene.population_placements[body].prop_kinds[&3];
+
+        // Nothing has moved yet, so the renderer must not be told anything at all -- the load-time
+        // prop already IS what the active item resolves to, for every body on the map.
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            Vec::new(),
+            "a still level must push no prop overrides"
+        );
+        assert_eq!(scene.active_prop_kind(body), Some(hands_kind));
+
+        // Quick access up, cursor on the other item: the hand has to change what it draws.
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = Some(other_slot);
+        assert_eq!(
+            scene.active_prop_kind(body),
+            Some(other_kind),
+            "the prop is resolved off `sub_516A10`, not off slot 3"
+        );
+        assert_ne!(
+            scene.active_prop_kind(body),
+            Some(hands_kind),
+            "«модель пистолета остаётся нарисованной на теле» -- the defect itself"
+        );
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(other_kind))],
+            "and exactly that one body is pushed to the renderer"
+        );
+        // A DIFF, not a per-frame pin: swapping a prop reallocates GPU buffers, so a still frame
+        // must push nothing.
+        assert!(
+            scene.take_held_kind_changes().is_empty(),
+            "the same state twice must not re-push"
+        );
+
+        // Flag back down: `0x516A81` makes the hands the active item again, and the gun comes back.
+        scene.population_placements[body].fast_access = false;
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(hands_kind))]
+        );
+
+        // An item with no `hold_model` at all (a medikit on the shipped rows) empties the hand,
+        // which is `sub_548020`'s own no-active-item arm -- only asserted where such a slot exists.
+        let bare = scene.population_placements[body]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .map(|(slot, _item)| slot)
+            .find(|slot| {
+                !scene.population_placements[body]
+                    .prop_kinds
+                    .contains_key(slot)
+            });
+        if let Some(bare) = bare {
+            scene.population_placements[body].fast_access = true;
+            scene.population_placements[body].fast_access_slot = Some(bare);
+            assert_eq!(scene.take_held_kind_changes(), vec![(body, None)]);
+        }
+    }
+
+    /// The load half of the same fix: the prop `.SKIN` is resolved for EVERY hand-holdable slot a
+    /// body carries, not for its `hands` cell alone — without that map there is nothing for
+    /// [`GameScene::active_prop_kind`] to answer with.
+    ///
+    /// Measured on the shipped roster rather than asserted in the abstract: `h_house` has to have
+    /// at least one body with more than one prop slot, or the test above is testing a shape the
+    /// data never produces.
+    #[test]
+    fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let with_props = scene
+            .population_placements
+            .iter()
+            .filter(|placement| !placement.prop_kinds.is_empty())
+            .count();
+        assert!(
+            with_props > 0,
+            "h_house places armed bodies; none resolved a prop skin"
+        );
+        let multi = scene
+            .population_placements
+            .iter()
+            .filter(|placement| placement.prop_kinds.len() > 1)
+            .count();
+        assert!(
+            multi > 0,
+            "no body resolved a prop for anything but its hands -- the map would be pointless \
+             and `active_prop_kind` could never differ from the load-time `held_kind`"
+        );
+        // The load-time prop and the active item agree body for body: nothing here changes what
+        // an untouched level draws.
+        for (index, placement) in scene.population_placements.iter().enumerate() {
+            assert_eq!(
+                placement.drawn_prop_kind,
+                scene.active_prop_kind(index),
+                "body #{index} ({}) would have its prop swapped on the very first frame",
+                placement.sys_name
+            );
         }
     }
 

@@ -543,8 +543,22 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // M4 phase 3 added the `Section::Vehicles` bodies' own skins on top of that (the
         // `tech.txt` -> `species/vehicle.txt` join), whose materials contribute 3 more `.tga`
         // references resolving through the same `.dds` sibling: 56 -> 59.
-        59,
+        //
+        // ⭐ 2026-08-14 (round 3): the prop `.SKIN` is now resolved for every hand-holdable item a
+        // body CARRIES, not for its `hands` cell alone (`PopulationPlacement::prop_kinds` — the
+        // model in the hand has to follow the ACTIVE item, `sub_548020`). That reaches exactly one
+        // material the corpus never touched before, the grenade prop's
+        // `textures/power_of_law/ammunition/grenade.tga`: 59 -> 60. Named rather than counted, so
+        // a future change that quietly pulls in a DIFFERENT skin is not absorbed by the number.
+        60,
         "unexpected texture-extension fallback count across the shipped corpus"
+    );
+    // The one the round-3 prop map added, named: a count alone would let a different skin take
+    // its place silently.
+    assert!(
+        texture_fallbacks.iter().any(|(logical, _resolved)| logical
+            == "textures/power_of_law/ammunition/grenade.tga"),
+        "the carried-item prop map must reach the grenade prop's own material: {texture_fallbacks:?}"
     );
     for (logical, resolved) in &texture_fallbacks {
         assert!(
