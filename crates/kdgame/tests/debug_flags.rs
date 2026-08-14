@@ -361,7 +361,8 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     assert!(
         !grenades_after.is_empty(),
         "-give fiery_grenade must put a grenade into a body's Group::Hands, not only into the \
-         model it holds -- carried::grenade_slot is what the throw path asks"
+         model it holds -- with the quick-access flag down slot 3 IS the active item the throw \
+         path asks for (sub_516A10(inv, 772))"
     );
     assert_eq!(
         grenades_after, armed_before,

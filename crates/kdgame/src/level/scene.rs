@@ -4368,6 +4368,27 @@ impl GameScene {
         Some((slot, rounds))
     }
 
+    /// ≙ `sub_516A10(storage, 772)` — the item a THROW leaves with, as its slot.
+    ///
+    /// `ThingThrowManager` (`sub_5AE600`) asks for the active item with the throwing mask, and the
+    /// second step of `AttackCursorMgr` (`sub_571250`, and its click `sub_568EB0`) prices a throw
+    /// off the same call (`docs/audit/recon-active-item-consumers.md` §1.1/§1.2). `772` is
+    /// `4 | 256 | 512` ([`carried::class::THROWN`]) — grenade, camera and shield are ONE branch in
+    /// the original and the recon could not split the three (its `UNRESOLVED-4`), so this port does
+    /// not split them either.
+    ///
+    /// ⛔ **Not `carried::grenade_slot`.** That reads slot `3`, the hands, which is what the whole
+    /// throw path asked until 2026-08-14: a grenade under the quick-access cursor was drawn on the
+    /// panel and could not be thrown, and a grenade in the hands was thrown even when the cursor
+    /// stood on a gun. Both were named in `oracle/KNOWN_DIVERGENCES.md`, `## F5`.
+    ///
+    /// An active item that is not throwable answers `None`, and every caller refuses the throw
+    /// outright — the same early `nullptr` return the shot takes on a non-weapon.
+    #[must_use]
+    fn throw_item_slot_of(placement: &PopulationPlacement) -> Option<usize> {
+        Self::active_item_slot_of(placement, carried::class::THROWN)
+    }
+
     /// ⭐ F5 ≙ `sub_56EFF0(hero, 0/1)` — the quick-access cursor one occupied slot along, which is
     /// what `[`/`]` and the two HUD arrows run.
     ///
@@ -9574,12 +9595,13 @@ impl GameScene {
     /// ([`Self::throw_between`]), which is the switch `sub_5B6E20` makes on the hands item and the
     /// only way the AI reaches a throw at all.
     ///
-    /// ⚠️ **2026-08-14, named divergence:** the SHOT now comes from the active item
-    /// ([`Self::body_weapon`] ≙ `sub_516A10(inv, 1)`) while the THROW branch below still reads the
-    /// hands ([`crate::logic::carried::grenade_slot`]); the original asks `sub_516A10(inv, 772)`
-    /// for it (`ThingThrowManager`, `sub_5AE600`). So a grenade under the quick-access cursor is
-    /// shown on the panel and refuses to fire, but is not thrown either. Recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`, `## F5`; wiring the throw is its own task.
+    /// ⭐ **2026-08-14: both branches now read the ACTIVE item.** The shot is
+    /// [`Self::body_weapon`] ≙ `sub_516A10(inv, 1)`; the throw below is
+    /// `sub_516A10(inv, 772)` ≙ `ThingThrowManager` (`sub_5AE600`), the same `772` the second step
+    /// of `AttackCursorMgr` (`sub_571250`/`sub_568EB0`) asks for its throw price. Until this the
+    /// throw read the hands ([`crate::logic::carried::grenade_slot`]), so a grenade under the
+    /// quick-access cursor was shown on the panel and thrown by nobody, while a grenade in the
+    /// hands stole the trigger from a gun the cursor pointed at.
     fn fire_between(&mut self, shooter_index: usize, target_index: usize) -> bool {
         if target_index == shooter_index {
             eprintln!(
@@ -9612,18 +9634,22 @@ impl GameScene {
             );
             return false;
         };
-        // M11-fix wave 3 (audit F2): **a body holding a GRENADE throws it instead of shooting.**
-        // That branch is the original's own, not a convenience: `sub_5B6E20` -- the one command the
-        // AI issues to attack -- reads the hands item once and switches on `sub_4FB390(item)`,
-        // `1` taking the shooting path (`sub_528330`, "not safe shoot") and `4` the throwing one
-        // (`sub_528670`, "not safe throw"); both ends converge on `sub_5AE600`, which builds either
-        // a `ShootActivity` or a `ThrowActivity` out of the SAME command. Putting the switch here
-        // rather than at the key is what gives `crate::logic::ai_turn::AiWorld::fire` the throw for
-        // free, through exactly the path the original gives it.
+        // M11-fix wave 3 (audit F2): **a body whose ACTIVE item is throwable throws it instead of
+        // shooting.** That branch is the original's own, not a convenience: `sub_5B6E20` -- the one
+        // command the AI issues to attack -- reads one item and switches on `sub_4FB390(item)`,
+        // `1` taking the shooting path (`sub_528330`, "not safe shoot") and the throwing bits the
+        // other (`sub_528670`, "not safe throw"); both ends converge on `sub_5AE600`, which builds
+        // either a `ShootActivity` or a `ThrowActivity` out of the SAME command. Putting the switch
+        // here rather than at the key is what gives `crate::logic::ai_turn::AiWorld::fire` the
+        // throw for free, through exactly the path the original gives it.
+        //
+        // 2026-08-14: the item is [`Self::throw_item_slot_of`] ≙ `sub_516A10(inv, 772)`, not the
+        // hands. While the quick-access flag is down the two answers coincide, which is every AI
+        // body and every player who never pressed `B`.
         if self
             .population_placements
             .get(shooter_index)
-            .is_some_and(|body| carried::grenade_slot(&body.inventory).is_some())
+            .is_some_and(|body| Self::throw_item_slot_of(body).is_some())
         {
             let Some(aim) = self.body_aim_point(target_index) else {
                 return false;
@@ -10624,8 +10650,14 @@ impl GameScene {
         self.throw_between(thrower_index, aim)
     }
 
-    /// M11-fix wave 3 (audit F2): one body throws the grenade in its hands at a world point, and the
-    /// blast reaches every living body around it.
+    /// M11-fix wave 3 (audit F2): one body throws its ACTIVE throwable item at a world point, and
+    /// the blast reaches every living body around it.
+    ///
+    /// ⭐ **2026-08-14: the item is [`Self::throw_item_slot_of`]** ≙ `sub_516A10(inv, 772)`, the
+    /// call `ThingThrowManager` (`sub_5AE600`) opens with — not the hands. A camera or a shield
+    /// passes the same mask in the original; this port has throw ARITHMETIC only for a grenade, so
+    /// the two other bits get as far as the `grenades.txt` lookup below and are refused there. That
+    /// is a gap in the arithmetic, not in the source of the item.
     ///
     /// This is the whole `ThrowActivity` -> `GrenadeThrowManager` -> `ParadiseExpMan` chain, as much
     /// of it as this port has arithmetic for:
@@ -10661,8 +10693,8 @@ impl GameScene {
     /// * **Armour is not applied**, which is [`crate::logic::blast::BlastTarget`]'s own recorded
     ///   assumption, not a shortcut taken here.
     ///
-    /// Returns `false` when nothing was thrown: no `unit_inv.txt`, a dead thrower, no grenade in
-    /// hand, no `people.txt` stats to throw with, or the point out of reach.
+    /// Returns `false` when nothing was thrown: no `unit_inv.txt`, a dead thrower, no throwable
+    /// active item, no `people.txt` stats to throw with, or the point out of reach.
     fn throw_between(&mut self, thrower_index: usize, aim: [f32; 3]) -> bool {
         if self.is_dead(thrower_index) {
             eprintln!(
@@ -10681,9 +10713,12 @@ impl GameScene {
         let Some(thrower) = self.population_placements.get(thrower_index) else {
             return false;
         };
-        let Some(slot) = carried::grenade_slot(&thrower.inventory) else {
+        // ⭐ 2026-08-14 ≙ `sub_516A10(inv, 772)` -- the ACTIVE item filtered by the throwing mask
+        // ([`Self::throw_item_slot_of`]), which is what `ThingThrowManager` (`sub_5AE600`) takes.
+        // Was `carried::grenade_slot`, the hands and only the hands.
+        let Some(slot) = Self::throw_item_slot_of(thrower) else {
             eprintln!(
-                "kdr level {}: body {thrower_index} holds no grenade",
+                "kdr level {}: body {thrower_index} has no throwable active item",
                 self.level_name
             );
             return false;
@@ -14678,9 +14713,10 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// ⛔ Правка 2026-08-13, дефект нашёл живой тест: `-give fiery_grenade` печатал
 /// `body 0 holds no grenade` на бросок. Подмена меняла ТОЛЬКО [`hold::HeldItem`] — колонку
 /// матрицы видов и проп `.SKIN`, — а весь боевой слой читает не её, а
-/// [`PopulationPlacement::inventory`]: [`carried::grenade_slot`] и [`carried::armed_slot`]
-/// сметают [`crate::logic::death::Group::Hands`]. Тело держало гранату на экране и не имело
-/// её в руках по данным.
+/// [`PopulationPlacement::inventory`]: и выстрел, и бросок спрашивают активный предмет
+/// ([`GameScene::active_item_slot`]), который при опущенном флаге быстрого доступа и есть карман
+/// [`crate::logic::death::Group::Hands`]. Тело держало гранату на экране и не имело её в руках по
+/// данным.
 ///
 /// Поэтому у тех же тел (условие ровно то же — `hands` резолвится в `Some`) карман
 /// `Group::Hands` очищается ([`crate::logic::death::Inventory::drain_group`]) и в него кладётся
@@ -20108,6 +20144,210 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             rounds_of(&scene, hands_slot),
             Some(100),
             "and the gun in the hands, which nothing fired, is untouched"
+        );
+    }
+
+    /// ⭐ 2026-08-14 ≙ `ThingThrowManager` (`sub_5AE600`): **a throw leaves with the ACTIVE item
+    /// filtered by mask `772`**, not with whatever the hands hold.
+    ///
+    /// Three states of one body on a shipped level, and the mutant each one kills:
+    ///
+    /// * the quick-access cursor stands on a BACKPACK grenade → THAT slot is what flies. Kills
+    ///   «the throw still reads slot 3», the state the owner saw: the panel drew the grenade and
+    ///   nothing could throw it.
+    /// * the active item is a WEAPON → no throw at all, and the grenade in the hands is still in
+    ///   the hands afterwards. Kills «the hands are a fall-back», the state where this port threw
+    ///   and the original would have fired.
+    /// * the flag is down and the grenade is in the hands → still thrown. Kills a fix that reads
+    ///   only the backpack cursor.
+    #[test]
+    fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+                    && placement.dexterity.is_some()
+            })
+            .expect("h_house places a player body with people.txt stats");
+        assert!(
+            scene.item_tables.grenades.contains_key("handy_grenade"),
+            "grenades.txt must carry handy_grenade, or nothing here can be thrown"
+        );
+        // One unit away: inside every shipped grenade's reach, so the arithmetic never becomes the
+        // reason a phase fails.
+        let aim = {
+            let at = scene.population_placements[thrower].position;
+            [at[0] + 1.0, at[1], at[2]]
+        };
+        // The blast reaches the thrower (`sub_401760` skips nobody) and the shipped `player` has 20
+        // HP, so a `handy_grenade` at its own feet kills it -- and a corpse both refuses the next
+        // throw and DROPS the very slots this test reads. An HP pool nothing here can empty is
+        // fixture, not physics: what is under test is which slot leaves the storage.
+        let healths: Vec<_> = scene
+            .population_placements
+            .iter()
+            .map(|placement| placement.health)
+            .collect();
+        let heal = |scene: &mut GameScene| {
+            for (placement, health) in scene.population_placements.iter_mut().zip(&healths) {
+                placement.health = *health;
+            }
+            scene.population_placements[thrower].health =
+                Some(crate::logic::health::Health::full(100_000));
+        };
+        let gun = || carried::Carried::Weapon {
+            weapon: "du".to_owned(),
+            ammo: Some("standart_shell".to_owned()),
+            rounds: Some(5),
+        };
+        let stock = |scene: &mut GameScene, items: &[(usize, carried::Carried)]| {
+            let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+            storage.grow_to(27);
+            for (slot, item) in items {
+                storage.place(*slot, item.clone());
+            }
+            scene.population_placements[thrower].inventory = storage;
+        };
+        let slot_of = |scene: &GameScene, slot: usize| {
+            scene.population_placements[thrower]
+                .inventory
+                .slot(slot)
+                .cloned()
+        };
+
+        // 1. Gun in the hands, grenade at slot 24, cursor ON the grenade.
+        stock(
+            &mut scene,
+            &[
+                (3, gun()),
+                (24, carried::Carried::Grenade("handy_grenade".to_owned())),
+            ],
+        );
+        scene.population_placements[thrower].fast_access = true;
+        scene.population_placements[thrower].fast_access_slot = Some(24);
+        heal(&mut scene);
+        assert!(
+            scene.debug_throw_between(thrower, aim),
+            "`sub_516A10(inv, 772)` answers slot 24 and `sub_5AE600` throws it"
+        );
+        assert_eq!(
+            slot_of(&scene, 24),
+            None,
+            "the grenade UNDER THE CURSOR is the one that left the storage"
+        );
+        assert_eq!(
+            slot_of(&scene, 3),
+            Some(gun()),
+            "and the hands, which nothing threw, are untouched"
+        );
+
+        // 2. Grenade in the hands, gun at slot 22, cursor ON the gun: no throw whatever.
+        stock(
+            &mut scene,
+            &[
+                (3, carried::Carried::Grenade("handy_grenade".to_owned())),
+                (22, gun()),
+            ],
+        );
+        scene.population_placements[thrower].fast_access = true;
+        scene.population_placements[thrower].fast_access_slot = Some(22);
+        heal(&mut scene);
+        assert!(
+            !scene.debug_throw_between(thrower, aim),
+            "the active item is a weapon, so mask 772 answers nullptr and the throw returns early"
+        );
+        assert_ne!(
+            slot_of(&scene, 3),
+            None,
+            "the grenade in the HANDS must not have been thrown -- that is the old bug, and the \
+             original would have fired the gun the cursor stands on"
+        );
+        assert_eq!(
+            slot_of(&scene, 3),
+            Some(carried::Carried::Grenade("handy_grenade".to_owned())),
+            "and it is still the same grenade"
+        );
+
+        // 3. Flag DOWN, grenade in the hands: the old behaviour, unbroken -- `0x516A81` makes the
+        // hands the lowered flag's own answer.
+        stock(
+            &mut scene,
+            &[(3, carried::Carried::Grenade("handy_grenade".to_owned()))],
+        );
+        scene.population_placements[thrower].fast_access = false;
+        scene.population_placements[thrower].fast_access_slot = None;
+        heal(&mut scene);
+        assert!(
+            scene.debug_throw_between(thrower, aim),
+            "with the flag down the active item IS slot 3"
+        );
+        assert_eq!(
+            slot_of(&scene, 3),
+            None,
+            "and the grenade left the hands the way it always did"
+        );
+    }
+
+    /// ⭐ The throwing mask is `772 = 4|256|512`, **not «grenades»**: `ThingThrowManager`
+    /// (`sub_5AE600`) and the second step of `AttackCursorMgr` (`sub_571250`) ask for the same
+    /// three bits, and the recon could not split them
+    /// (`docs/audit/recon-active-item-consumers.md`, `UNRESOLVED-4`).
+    ///
+    /// Пинится именно источник предмета, а не арифметика броска: у порта она есть только для
+    /// гранаты (`grenades.txt`), и камера со щитом упираются в неё уже ПОСЛЕ того, как маска их
+    /// пропустила.
+    #[test]
+    fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let hands = 3;
+        let put = |scene: &mut GameScene, item: carried::Carried| {
+            scene.population_placements[body].inventory.take(hands);
+            scene.population_placements[body]
+                .inventory
+                .place(hands, item);
+        };
+
+        for (item, throwable) in [
+            (carried::Carried::Camera("spy_camera".to_owned()), true),
+            (carried::Carried::Shield("shield".to_owned()), true),
+            (carried::Carried::Grenade("handy_grenade".to_owned()), true),
+            (carried::Carried::Scanner("scanner".to_owned()), false),
+            (
+                carried::Carried::Ammo {
+                    ammo: "standart_shell".to_owned(),
+                    count: Some(1),
+                },
+                false,
+            ),
+        ] {
+            put(&mut scene, item.clone());
+            let slot = GameScene::throw_item_slot_of(&scene.population_placements[body]);
+            assert_eq!(
+                slot.is_some(),
+                throwable,
+                "{item:?} against mask 772 ({})",
+                carried::class::THROWN
+            );
+        }
+
+        // The camera is the half of the mask `carried::grenade_slot` never had -- a fix that
+        // renamed the old hands sweep instead of translating the source would answer `None` here.
+        put(
+            &mut scene,
+            carried::Carried::Camera("spy_camera".to_owned()),
+        );
+        assert_ne!(
+            GameScene::throw_item_slot_of(&scene.population_placements[body]),
+            carried::grenade_slot(&scene.population_placements[body].inventory),
+            "mask 772 is not the grenade bit alone"
         );
     }
 

@@ -792,17 +792,14 @@ pub const fn reload_affordable(current_mp: i32, mp_to_reload: i32, in_combat: bo
     !(current_mp < mp_to_reload && in_combat)
 }
 
-/// The grenade this body is HOLDING, as its slot -- the item every throw path reaches for.
+/// «Есть ли граната в РУКАХ этого бойца» — слот `3` и ничего больше.
 ///
-/// Hands, and only hands: `sub_5BE6C0` (`GrenadeThrowManager`'s launch slot) opens with
-/// `sub_516A10(storage, 4)`, and `4` is the grenade bit of the same item-type mask `sub_5B6E20`
-/// passes as `2047` when it asks what is in the hands at all -- the call whose failure prints
-/// `"empty hands"`. Nothing sweeps the backpack for one, which is why this does not either
-/// (unlike [`medikit_slot`], whose pocket genuinely is unrecovered).
-///
-/// This is also the switch the AI's own attack command runs on: `sub_5B6E20` reads the hands item
-/// once and branches on `sub_4FB390(item)` -- `1` shoots, `4` throws -- so "what is in the hands"
-/// decides which of the two happens, not a separate order.
+/// ⛔ **Порт ничьей функции оригинала здесь больше нет, и citation'ов нет намеренно.** До
+/// 2026-08-14 это был источник предмета для броска; теперь бросок идёт через активный предмет с
+/// маской `772` (`GameScene::throw_item_slot_of`, оно же `ThingThrowManager`), и всё, что
+/// осталось от этого предиката, — узкий вопрос про карман [`Group::Hands`], который задают гейт
+/// `-give` и тесты броска. Рантайм его не зовёт; новый потребитель в боевом пути был бы
+/// возвратом того самого расхождения (`oracle/KNOWN_DIVERGENCES.md`, `## F5`).
 #[must_use]
 pub fn grenade_slot(inventory: &Inventory<Carried>) -> Option<usize> {
     inventory

@@ -1191,9 +1191,9 @@ impl AssaultNode {
     /// assault bodies lobbing grenades at lone targets
     /// (`docs/audit/recon-assault-node-round2.md` §4).
     ///
-    /// This port cannot take the branch either way: its throw path fires only when the HANDS already
-    /// hold a grenade (`crate::logic::carried::grenade_slot`, hands-only by the engine's own
-    /// `sub_516A10(storage, 4)`), and nothing here ever moves one from the backpack into the hands.
+    /// This port cannot take the branch either way: its throw path fires only when the body's ACTIVE
+    /// item is already throwable (`sub_516A10(storage, 772)`), which for an AI body is its hands --
+    /// the quick-access flag is the player's, and nothing here ever makes a backpack grenade active.
     /// With a grenade in the hands `v79` is `0` and the engine throws unconditionally, which is what
     /// this port already does; the group test only ever decides the case this port cannot reach. See
     /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
