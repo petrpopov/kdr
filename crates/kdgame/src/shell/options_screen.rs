@@ -960,8 +960,21 @@ fn load_screen(assets: &Assets, name: &str) -> Option<Screen> {
     Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok()
 }
 
+/// ⭐ `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour
+/// key like every other 2D picture does, and it was the last loader in the shell still missing it.
+///
+/// **[ДИЗ]** the key is `RGB(0,255,255)` and the original sets it on the SURFACE
+/// (`0x4BCA70`: `GetPixelFormat` → `dwGBitMask | dwBBitMask` → `SetColorKey(DDCKEY_SRCBLT)`), so
+/// it applies to whatever a 2D blit reads — including these files. **[ДАН]** `frame.tga` carries
+/// 1298 key pixels, `cancel_n.tga` 91, `ok_n.tga` 76; before this call they were painted as solid
+/// cyan, which is what the owner photographed on 2026-08-14 along the frame's edge and around the
+/// `ОК`/`ОТМЕНА` buttons.
+///
+/// ⚠️ Found by MERGING, not by testing: `shell::scenes`'s loader was keyed in the same round and
+/// its own end-to-end test asserts a cyan-free frame — but the assertion only reached this dialog
+/// once both branches sat in one tree. A per-branch gate cannot see a seam it does not span.
 fn load_tga(assets: &Assets, rel: &str) -> Option<Canvas> {
-    skin_ui::tga::decode(&std::fs::read(assets.asset(rel)).ok()?).ok()
+    skin_ui::tga::decode_picture(&std::fs::read(assets.asset(rel)).ok()?).ok()
 }
 
 #[cfg(test)]
