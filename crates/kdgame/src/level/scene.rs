@@ -494,8 +494,24 @@ pub struct GameScene {
     /// pick against yet" rather than dividing by zero. [`Self::render`] marks
     /// [`Self::cursor_pick_dirty`] whenever this actually changes value.
     frame_size: (u32, u32),
-    /// The last physical cursor position [`UiEvent::CursorPosition`] reported — `None` before the
-    /// window ever reports one.
+    /// ⭐ **Собственный курсор порта** ≙ `CMouse+0x10`/`+0x14` (снимок кадра — `dword_70DA40`/
+    /// `dword_70DA44`), в физических пикселях кадра.
+    ///
+    /// ⛔ Это больше НЕ позиция ОС-указателя. Её двигают относительные счётчики устройства
+    /// (`UiEvent::RelativeMouseMotion` -> [`Self::advance_own_cursor`], ≙ [ДИЗ] `0x4AD1F3`), и она
+    /// зажата в **`[-1, W] × [-1, H]`** ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, width, height)`) —
+    /// то есть на единицу ШИРЕ кадра с каждой стороны. Вся арифметика и её голдены — в
+    /// [`crate::logic::cursor`].
+    ///
+    /// Зачем: полоса краевого скролла — `x < 2.0` слева и `x > W - 3` справа ([ДИЗ] `0x682300`,
+    /// `0x403094`), и обе точки насыщения (`-1` и `W`) лежат ВНУТРИ неё. Пока позиция бралась у
+    /// ОС, события за кромкой окна просто прекращались, позиция замирала внутри кадра, и полосы
+    /// не было вовсе — ровно жалоба живого прогона «краевой скролл почти не ловится».
+    ///
+    /// `None` до первого кадра: границы зажима — это [`Self::frame_size`], которого до первого
+    /// [`Self::render`] нет. Как только размер известен, [`Self::own_cursor`] СЕЯЕТ позицию
+    /// центром кадра — и это тоже дизассемблер, а не выдумка порта: `sub_46AE20` зовёт
+    /// `sub_4AD640(width >> 1, height >> 1)` сразу за постановкой границ ([ДИЗ] `0x46AE61`).
     cursor_screen: Option<(f32, f32)>,
     /// M5.4's single cursor trace result (`crate::logic::pick::pick_ray`), a DERIVED value of
     /// (camera pose, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::population_placements`])
@@ -4246,6 +4262,91 @@ impl GameScene {
         self.cursor_pick_dirty = false;
     }
 
+    /// ⭐ Позиция собственного курсора порта, посеянная центром кадра при первом обращении.
+    ///
+    /// Посев — [ДИЗ], а не подстановка: `sub_46AE20` ставит границы (`0x46AE56`) и тут же зовёт
+    /// `sub_4AD640(width >> 1, height >> 1)` (`0x46AE61..0x46AE79`), то есть курсор оригинала
+    /// стартует ровно в середине экрана.
+    ///
+    /// ⛔ Именно ПОСЕВ, а не `unwrap_or`. Прежний код подставлял центр кадра КАЖДЫЙ раз, когда
+    /// позиция была неизвестна, — и тем самым активно ГАСИЛ краевой скролл: сколько бы игрок ни
+    /// вёл мышь, `sub_402CF0` получал середину экрана. Здесь значение сеется один раз и дальше
+    /// живёт своей жизнью, вплоть до упора в границу.
+    ///
+    /// `None` только пока кадра нет вовсе (`frame_size == (0, 0)`, до первого [`Self::render`]) —
+    /// зажимать тогда не во что.
+    fn own_cursor(&mut self) -> Option<(f32, f32)> {
+        if self.frame_size.0 == 0 || self.frame_size.1 == 0 {
+            return self.cursor_screen;
+        }
+        let seed = crate::logic::cursor::center(self.frame_size);
+        Some(*self.cursor_screen.get_or_insert(seed))
+    }
+
+    /// ⭐ Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция
+    /// += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`.
+    ///
+    /// `scaled` — то же самое произведение (`xmm1`, [ДИЗ] `0x4AD1B7`), которое вызывающий кладёт
+    /// в [`Self::cursor_delta`] для камеры: в оригинале это буквально один регистр на оба
+    /// потребителя.
+    ///
+    /// Возвращает новую позицию, если кадр уже есть; `None` — если зажимать ещё не во что.
+    fn advance_own_cursor(&mut self, scaled: (f32, f32)) -> Option<(f32, f32)> {
+        let position = self.own_cursor()?;
+        let size = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        Some(crate::logic::cursor::advance(position, scaled, size))
+    }
+
+    /// ⭐ Единственное место, куда записывается позиция собственного курсора.
+    ///
+    /// Зажим стоит и здесь, а не только в [`Self::advance_own_cursor`]: через этот же вход идёт
+    /// ОС-позиция (`UiEvent::CursorPosition`) на платформах, где указатель не удалось запереть, и
+    /// «свой курсор» обязан жить по своим границам независимо от того, кто его толкнул.
+    ///
+    /// Помимо записи делает ровно две вещи, которые раньше были размазаны по двум обработчикам:
+    /// метит пикинг грязным (без этого клик уходит в старую точку — цена ошибки уже оплачена,
+    /// см. `d739170`) и показывает новую позицию открытому диалогу настроек, чтобы ползунок
+    /// тянулся за курсором, которого игрок ВИДИТ.
+    fn place_own_cursor(&mut self, position: (f32, f32)) {
+        let position = if self.frame_size.0 == 0 || self.frame_size.1 == 0 {
+            position
+        } else {
+            crate::logic::cursor::clamp(
+                position,
+                (self.frame_size.0 as f32, self.frame_size.1 as f32),
+            )
+        };
+        self.cursor_screen = Some(position);
+        self.cursor_pick_dirty = true;
+        self.notify_options_of_cursor(position);
+    }
+
+    /// Наведение курсора на открытый диалог настроек уровня.
+    ///
+    /// ⛔ Держит ЗАЖАТОЕ состояние левой кнопки, а не литеральный `false`: `Hotspot::on_mouse`
+    /// пересобирает состояние из `(inside, down)`, и движение, объявившее кнопку отпущенной,
+    /// роняет нажатую кнопку в `Hover`, после чего отпускание не срабатывает ничем. Настоящая
+    /// мышь дёргается на пиксель между нажатием и отпусканием — так все кнопки этого диалога
+    /// когда-то и стали ненажимаемыми.
+    ///
+    /// Молчит, пока поверх диалога висит модальный вопрос: у оригинала он крутит собственный цикл
+    /// (`sub_47A9C0`), и до диалога мышь тогда не доходит.
+    fn notify_options_of_cursor(&mut self, position: (f32, f32)) {
+        if self.question.is_some() {
+            return;
+        }
+        let down = self.held_mouse_buttons.0;
+        let (x, y) = (position.0 as i32, position.1 as i32);
+        if let Some(view) = self.options.as_mut() {
+            // ⛔ Замок реестра отпускается ВНУТРИ блока, до того как на сцене выполнится что-то
+            // ещё, — то же правило нереентрантности, что у соседних обработчиков мыши.
+            let config = crate::core::config::registry()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            view.on_mouse_move(x, y, down, &config);
+        }
+    }
+
     /// M5.4 CRITICAL FIX: recomputes [`Self::cursor_pick`] from [`Self::cursor_screen`], this
     /// scene's own [`Self::camera`] and [`Self::frame_size`] -- a DERIVATION of those three plus
     /// [`Self::population_placements`], not an "event handler" (an earlier revision was called
@@ -6264,25 +6365,12 @@ impl GameScene {
             }
         }
 
-        if let UiEvent::CursorPosition { physical } = event {
-            // Not consumed: `Self::on_event`'s own arm still has to record the position and dirty
-            // the pick. The dialog is shown it first so a slider drag tracks the pointer.
-            let (x, y) = (physical.0 as i32, physical.1 as i32);
-            // ⛔ The HELD state of the left button, not a literal `false`. `Hotspot::on_mouse`
-            // rebuilds its state from `(inside, down)`, so a move claiming the button is up drops a
-            // pressed button to `Hover` and the release that follows fires nothing — and a real
-            // mouse jitters a pixel between press and release, which is how every button of this
-            // dialog came to be unclickable in the live game. `Self::on_event` latched the flag
-            // before handing the event down here.
-            let down = self.held_mouse_buttons.0;
-            if let Some(view) = self.options.as_mut() {
-                // ⛔ The guard is dropped INSIDE the block, before anything else on this scene runs
-                // — the same non-reentrancy rule the mouse-button arms below already follow.
-                let config = crate::core::config::registry()
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                view.on_mouse_move(x, y, down, &config);
-            }
+        if let UiEvent::CursorPosition { .. } = event {
+            // Not consumed: [`Self::place_own_cursor`] is what records the position, dirties the
+            // pick and shows the dialog where the cursor is now — one writer for all three, so the
+            // dialog follows the cursor the player SEES rather than the OS pointer. It used to be
+            // done here, from `physical` directly; the move happened when the cursor stopped being
+            // the OS pointer at all (`Self::cursor_screen`'s own doc).
             return None;
         }
 
@@ -13814,10 +13902,20 @@ impl GameScene {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
+        // ⛔ Здесь стоял `self.cursor_screen.unwrap_or((width * 0.5, height * 0.5))` — и это была
+        // ВТОРАЯ половина дефекта «краевой скролл не ловится»: пока позиции не было, каждый кадр
+        // подставлялась середина экрана, то есть скролл активно ГАСИЛСЯ. Теперь позиция есть
+        // всегда: [`Self::own_cursor`] сеет её центром кадра ОДИН раз ([ДИЗ] `sub_4AD640` на
+        // `0x46AE79`), а дальше её двигают счётчики устройства и зажим `[-1, W] × [-1, H]`.
+        // `None` тут недостижим: кадр уже проверен на ненулевой размер строкой выше, а это и есть
+        // единственное условие посева.
+        let Some(cursor) = self.own_cursor() else {
+            return;
+        };
         let mouse = camera_input::CameraMouse {
             dx_fraction: cursor_delta.0 / width,
             dy_fraction: cursor_delta.1 / height,
-            cursor: self.cursor_screen.unwrap_or((width * 0.5, height * 0.5)),
+            cursor,
             middle_down: self.held_mouse_buttons.2,
             orbit_down: self.held_mouse_buttons.1,
             zoom_drag_down: self.held_mouse_buttons.0,
@@ -17595,6 +17693,49 @@ impl GpuScene for GameScene {
                 _ => {}
             }
         }
+        // ⭐ **Собственный курсор порта** ≙ `CMouse::poll`, и он стоит ВЫШЕ оверлеев намеренно: в
+        // оригинале устройство опрашивается ниже формы, поэтому курсор ходит и под открытым
+        // диалогом — иначе кнопки «да/нет» модального вопроса стали бы недостижимы, как только
+        // указатель ОС перестанет быть источником позиции.
+        //
+        // Два потребителя одного и того же произведения `счётчик * чувствительность` ([ДИЗ]
+        // `0x4AD1B7`, `xmm1`): кадровая дельта камеры (`CMouse+0x18`, `0x4AD1BF`) и позиция
+        // курсора (`CMouse+0x10`, `0x4AD1F3`). Дельта КАМЕРЫ, в отличие от позиции, под
+        // оверлеем не копится: пока форма PENDING, `sub_54F6E0` игровую форму не тикает вовсе,
+        // и до этой правки её съедал `Self::pump_ingame_menu` — поведение сохранено дословно.
+        if let UiEvent::RelativeMouseMotion { delta } = event {
+            let (x, y) = delta;
+            if x.is_finite() && y.is_finite() {
+                let overlay = self.options.is_some();
+                if self.captured {
+                    if !overlay {
+                        // ⭐ Блок E: the player is holding the camera -- `Self::suspend_camera_take`.
+                        self.suspend_camera_take();
+                        self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
+                    }
+                } else {
+                    let scaled = (
+                        (x as f32) * self.mouse_sensitivity,
+                        (y as f32) * self.mouse_sensitivity,
+                    );
+                    // ⭐ Отсюда «прилипание»: позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ]
+                    // `0x46AE56`), поэтому игрок, ведущий мышь за край, НАСЫЩАЕТ её на границе и
+                    // остаётся в полосе краевого скролла кадр за кадром (`Self::cursor_screen`).
+                    if let Some(position) = self.advance_own_cursor(scaled) {
+                        self.place_own_cursor(position);
+                    }
+                    if !overlay {
+                        // ⭐ Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`):
+                        // сырые счётчики устройства, домноженные на чувствительность, в накопитель,
+                        // который кадровый `sub_402CF0` вычерпывает. Копится независимо от того,
+                        // зажата ли кнопка, — ровно как в устройстве.
+                        self.cursor_delta.0 += scaled.0;
+                        self.cursor_delta.1 += scaled.1;
+                    }
+                }
+            }
+            return SceneCmd::Redraw;
+        }
         // ⭐ B3: the in-game menu is a PENDING form (`sub_54F6E0`), so while it is up the level's
         // own input manager is not ticked -- every event goes to the overlay first, and only the
         // window-level ones (resize, focus, close) fall through to the level at all.
@@ -17940,25 +18081,6 @@ impl GpuScene for GameScene {
                 // player with no way back that the game had told them about.
                 SceneCmd::Continue
             }
-            UiEvent::RelativeMouseMotion { delta } => {
-                let (x, y) = delta;
-                if x.is_finite() && y.is_finite() {
-                    if self.captured {
-                        // ⭐ Блок E: the player is holding the camera -- `Self::suspend_camera_take`.
-                        self.suspend_camera_take();
-                        self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
-                    } else {
-                        // ⭐ The ordinary camera's motion source ≙ `CMouse::poll` ([ДИЗ]
-                        // `0x4AD1AA..0x4AD1BF`): raw device counts, scaled by the sensitivity, into
-                        // an accumulator the per-frame `sub_402CF0` drains. Accumulated whether or
-                        // not a button is held, exactly as the device does -- `drive_camera_input`
-                        // is what decides the motion means anything.
-                        self.cursor_delta.0 += (x as f32) * self.mouse_sensitivity;
-                        self.cursor_delta.1 += (y as f32) * self.mouse_sensitivity;
-                    }
-                }
-                SceneCmd::Redraw
-            }
             UiEvent::CursorPosition { physical } => {
                 // M5.4: `skin_ui::window::route_cursor` reports this for a GPU scene regardless of
                 // `Self::cursor_mode` (Captured or Released) -- [`Self::refresh_cursor_pick_if_dirty`]'s
@@ -17977,24 +18099,24 @@ impl GpuScene for GameScene {
                 // Subtracting two OS cursor positions measures the pointer AFTER the OS
                 // acceleration curve, which is what made the camera feel as though it had inertia.
                 //
+                // ⚠️ **РЕЗЕРВНЫЙ вход, а не основной.** Позицию собственного курсора порта копят
+                // относительные счётчики (`UiEvent::RelativeMouseMotion` выше), как `CMouse::poll`
+                // ([ДИЗ] `0x4AD1F3`); под запертым указателем (`Self::cursor_mode`) окно этих
+                // событий не шлёт вовсе. Обработчик остаётся ради платформ и настроек, где запереть
+                // указатель не удалось: там ОС-стрелка ещё ездит, и поставить свой курсор туда, где
+                // игрок видит системный, честнее, чем разойтись с ним. Зажим в `[-1, W]` применяется
+                // и к этому входу — [`Self::place_own_cursor`].
+                //
                 // ⛔⛔ **DO NOT freeze this while a camera button is held.** It looks like the
                 // faithful thing to do -- the original writes `CMouse[0x64]` from "right or middle
                 // held" ([ДИЗ] `0x402E4A`) and its poll then skips the absolute-position update
                 // ([ДИЗ] `0x4AD1A1`) -- and it was tried, on 2026-08-15, and it broke walking
-                // outright. The original can freeze its cursor because the cursor is ITS OWN, drawn
-                // by the engine and moved only by code. This port's pointer belongs to the OS and
-                // keeps travelling regardless, so freezing our copy of it only desynchronises the
-                // two: the player orbits, releases, clicks a hex without moving the mouse first --
-                // and the pick is still the pre-orbit screen point, which after the camera moved is
-                // some other hex entirely. The live run got "поворот курсором ещё не подключён" on
-                // a plain move order, because the stale point had landed on the player's own body.
-                //
-                // The faithful version of this needs the port to own its cursor (draw it, and warp
-                // the OS pointer back each frame). Until then, tracking the real pointer is the
-                // behaviour that matches what the player sees. Recorded in
+                // outright (`d739170`). The original can freeze its cursor because the cursor is ITS
+                // OWN, drawn by the engine and moved only by code. Этот модуль кладёт под заморозку
+                // фундамент -- курсор у порта теперь свой, -- но САМА заморозка идёт отдельной
+                // задачей: пока её нет, порт следует за движением, и это записано в
                 // `oracle/KNOWN_DIVERGENCES.md`.
-                self.cursor_screen = Some(position);
-                self.cursor_pick_dirty = true;
+                self.place_own_cursor(position);
                 SceneCmd::Redraw
             }
             UiEvent::Wheel(delta) => {
@@ -18244,22 +18366,48 @@ impl GpuScene for GameScene {
         }
     }
 
-    /// ⭐ Блок B: системный курсор прячется, когда игра рисует свой.
+    /// ⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и
+    /// ЗАПИРАЕТСЯ — потому что курсор у порта теперь собственный ([`Self::cursor_screen`]).
     ///
-    /// [`CursorMode::Hidden`] — новый третий вариант `skin_ui` (его собственный докомментарий):
-    /// «невидим, но НЕ захвачен». `Captured` не годился — он забирает мышь у оконной системы, а
-    /// тактическому курсору нужны абсолютные координаты.
+    /// # Почему `Captured`, а не `Hidden` + `SetCursorPos`
+    ///
+    /// Оригинал в ОКОННОМ режиме каждый кадр возвращает системный указатель на край окна:
+    /// `sub_48DE70` ([ДИЗ] `0x48DE79` — гейт «не полный экран», `0x48DE96..0x48DEE8` — точное
+    /// равенство курсора с `-1.0`/шириной/высотой, `0x48DF4E` — `SetCursorPos`). Это не «дизайн»,
+    /// а обход: в списке импортов образа нет ни `ClipCursor`, ни `SetCapture`, ни `ShowCursor`
+    /// ([ДИЗ], полный обход директории импорта PE) — запереть указатель Win32 той эпохи было
+    /// нечем, оставалось переставлять его постфактум.
+    ///
+    /// **Решение ПОРТА:** взять настоящий замок вместо обхода. `CursorMode::Captured` -> `winit`
+    /// `CursorGrabMode::Locked`, а это на macOS ровно
+    /// `CGAssociateMouseAndMouseCursorPosition(false)`: указатель перестаёт ездить вовсе, а
+    /// относительные счётчики (`DeviceEvent::MouseMotion`) идут по-прежнему — то есть в точности
+    /// «указатель не убегает, относительное движение идёт», ради чего `sub_48DE70` и написан.
+    /// Побочных эффектов у него нет, а у пути через `Window::set_cursor_position` их два, и оба
+    /// проверены по исходникам `winit 0.30.13`:
+    ///
+    /// * `platform_impl/macos/window_delegate.rs:1152` — это `CGWarpMouseCursorPosition` плюс
+    ///   `associate(true)` каждый вызов; варп каждый кадр перезапускает ассоциацию и делает
+    ///   поведение зависящим от того, успел ли кадр;
+    /// * варп срабатывает ТОЛЬКО когда свой курсор уже упёрся, а до того ОС-указатель ездит
+    ///   свободно — и может выйти за окно РАНЬШЕ, чем упрётся наш (чувствительность `1.7`
+    ///   держит их синхронными только в среднем). За окном macOS перестаёт слать
+    ///   `NSEventType::MouseMoved` в наше приложение (`platform_impl/macos/app.rs:107`), то есть
+    ///   относительное движение умирает посреди штриха — ровно тот дефект, который чинится.
+    ///
+    /// `Locked` поддержан на macOS, Wayland и X11; на Windows `winit` его не умеет, и
+    /// `skin_ui::SceneRuntime::apply_cursor` сам откатывается на `Confined` (`ClipCursor`) — там
+    /// указатель тоже не убегает. Поэтому `SetCursorPos` порту не нужен ни на одной платформе, и
+    /// его здесь НЕТ. Записано в `oracle/KNOWN_DIVERGENCES.md`.
     ///
     /// Условие — `!self.cursor_table.is_empty()`, то есть «нам есть что нарисовать вместо
     /// системной стрелки». Без него уровень, на котором `Scripts/Interface/Cursors.txt` не
-    /// прочитался, остался бы вообще без курсора.
+    /// прочитался, остался бы вообще без курсора: указатель заперт и невидим, а рисовать нечем.
     fn cursor_mode(&self) -> CursorMode {
-        if self.captured {
+        if self.captured || !self.cursor_table.is_empty() {
             CursorMode::Captured
-        } else if self.cursor_table.is_empty() {
-            CursorMode::Released
         } else {
-            CursorMode::Hidden
+            CursorMode::Released
         }
     }
 }
@@ -21557,14 +21705,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
             &mut ctx,
         );
+        assert!(scene.captured, "a click under -freelook grabs the camera");
         assert_eq!(scene.cursor_mode(), CursorMode::Captured);
         scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
-        // Блок B: «отпущен» -- это `!= Captured`, а не именно `Released`: с прочитанным
-        // `Cursors.txt` тактический режим отвечает `Hidden` (системная стрелка спрятана, мышь НЕ
-        // захвачена), а без него -- `Released`. Утверждение здесь про ЗАХВАТ, и только про него.
-        assert_ne!(
-            scene.cursor_mode(),
-            CursorMode::Captured,
+        // ⚠️ Переписано 2026-08-15: утверждение теперь про ФЛАГ свободного взгляда, а не про
+        // `cursor_mode()`. С собственным курсором порта тактический режим ТОЖЕ отвечает
+        // `Captured` (`Self::cursor_mode`'s own doc: замок указателя — это то, чем порт
+        // заменяет `SetCursorPos` оригинала), поэтому режим больше не отличает «свободный взгляд
+        // держит камеру» от «уровень запер указатель под собственный курсор». Дефект, который
+        // тест сторожит, — именно первое: `KeyT` обязан вернуть мышь игроку.
+        assert!(
+            !scene.captured,
             "KeyT must release a captured mouse when entering tactical mode"
         );
         assert!(scene.tactical_cursor);
@@ -21597,11 +21748,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 },
                 &mut ctx,
             );
-            // Блок B: см. соседний тест -- проверяется отсутствие ЗАХВАТА, а `Hidden` от
-            // `Released` тут отличает только то, прочитался ли `Cursors.txt`.
-            assert_ne!(
-                scene.cursor_mode(),
-                CursorMode::Captured,
+            // ⚠️ См. соседний тест: проверяется ФЛАГ свободного взгляда. `cursor_mode()` с
+            // 2026-08-15 отвечает `Captured` и на тактическом уровне — там заперт указатель под
+            // собственный курсор порта, а не отдана камера.
+            assert!(
+                !scene.captured,
                 "{button:?} must not capture the mouse without -freelook"
             );
         }
@@ -23948,6 +24099,184 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             scene.cursor_delta.0 > before.0,
             "орбита обязана жить и при упёртом указателе"
+        );
+    }
+
+    /// ⭐⭐ **ГЕЙТ КРАЕВОГО СКРОЛЛА.** Жалоба живого прогона: доводишь курсор до края — камера
+    /// почти никогда не начинает тянуть уровень; в оригинале курсор ПРИЛИПАЕТ и уровень едет
+    /// всегда.
+    ///
+    /// Пороги были ВЕРНЫЕ (`docs/audit/recon-edge-scroll.md`: `x < 2.0` — [ДИЗ] константа
+    /// `0x682300`, `x > W - 3` — [ДИЗ] `sub eax, 3` на `0x403094`). Расхождение — в источнике
+    /// позиции: у порта не было собственного курсора, он брал ОС-указатель, а тот за кромкой окна
+    /// перестаёт слать события, и позиция замирала ВНУТРИ кадра. Хуже: пока позиции не было
+    /// вовсе, `drive_camera_input` каждый кадр подставлял середину экрана.
+    ///
+    /// Здесь проверяется механизм оригинала целиком: позиция копится из относительных счётчиков,
+    /// НАСЫЩАЕТСЯ на `-1` ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, W, H)`) и остаётся там, а
+    /// `-1 < 2.0` — то есть команда скролла выдаётся кадр за кадром, сколько бы игрок ни вёл
+    /// мышь дальше. Ходит СОБЫТИЯМИ: покрыта формула была и раньше, не покрыт был путь до неё.
+    #[test]
+    fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.mouse_sensitivity = 1.7;
+
+        // Курсор сеется центром кадра ([ДИЗ] `sub_4AD640(W >> 1, H >> 1)` на `0x46AE79`), то есть
+        // ЗАВЕДОМО вне полосы: тест не может пройти «просто так».
+        let nudge = UiEvent::RelativeMouseMotion { delta: (0.0, 0.0) };
+        scene.on_event(nudge, &mut ctx);
+        assert_eq!(
+            scene.cursor_screen,
+            Some((400.0, 300.0)),
+            "стартовая позиция -- центр кадра"
+        );
+
+        // Игрок ведёт мышь влево. 40 счётчиков * 1.7 = 68 пикселей за событие, 10 событий с
+        // запасом перекрывают полкадра.
+        let left = UiEvent::RelativeMouseMotion {
+            delta: (-40.0, 0.0),
+        };
+        for _ in 0..10 {
+            scene.on_event(left, &mut ctx);
+        }
+        assert_eq!(
+            scene.cursor_screen,
+            Some((-1.0, 300.0)),
+            "позиция обязана насытиться на -1, а не остановиться на 0"
+        );
+        // ...и остаётся там, сколько ни веди дальше. Это и есть «прилипание».
+        for _ in 0..10 {
+            scene.on_event(left, &mut ctx);
+        }
+        assert_eq!(scene.cursor_screen, Some((-1.0, 300.0)));
+        let saturated = scene.cursor_screen.expect("позиция посеяна").0;
+        assert!(
+            saturated < crate::logic::camera_input::EDGE_SCROLL_NEAR_MARGIN,
+            "точка насыщения {saturated} обязана лежать ВНУТРИ полосы"
+        );
+
+        // И теперь — то, ради чего всё: камера тянет уровень КАЖДЫЙ кадр, пока курсор упёрт.
+        // Дельта устройства при этом уже вычерпана (её съел предыдущий кадр), так что двигать
+        // ничего не нужно: работает одна лишь позиция.
+        scene.cursor_delta = (0.0, 0.0);
+        let mut previous = scene.camera().position();
+        for frame in 0..4 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+            let now = scene.camera().position();
+            assert!(
+                (now[0] - previous[0]).abs() > 1e-4 || (now[1] - previous[1]).abs() > 1e-4,
+                "кадр {frame}: краевой скролл обязан двигать камеру, а она стоит на {now:?}"
+            );
+            previous = now;
+        }
+
+        // Симметрично: доводим до ПРАВОГО края -- там граница ровно `W`, а не `W - 1`.
+        let right = UiEvent::RelativeMouseMotion { delta: (40.0, 0.0) };
+        for _ in 0..30 {
+            scene.on_event(right, &mut ctx);
+        }
+        assert_eq!(scene.cursor_screen, Some((800.0, 300.0)));
+        let saturated = scene.cursor_screen.expect("позиция посеяна").0;
+        assert!(
+            saturated
+                > scene.frame_size.0 as f32 - crate::logic::camera_input::EDGE_SCROLL_FAR_MARGIN,
+            "правая точка насыщения {saturated} обязана лежать внутри полосы"
+        );
+    }
+
+    /// ⛔⛔ **ГЕЙТ ХОДЬБЫ.** Ровно тот сценарий, на котором 2026-08-15 сломалась ходьба целиком
+    /// (`c9f6571` -> откат `d739170`): игрок крутит камеру правой кнопкой, отпускает её и кликает
+    /// по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а
+    /// не в доорбитный — тогда пикинг смотрел в замороженную точку, попадал в собственное тело
+    /// игрока и печатал «поворот курсором ещё не подключён».
+    ///
+    /// Собственный курсор порта сам по себе этого не ломает (он не замораживается), но именно он
+    /// делает будущую заморозку возможной — поэтому гейт стоит здесь, а не в той задаче.
+    #[test]
+    fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        // Чувствительность `1.0` — чтобы счётчик читался пикселем и было видно, куда именно
+        // уезжает курсор. Множитель проверяется соседним тестом, здесь он только шумел бы.
+        scene.mouse_sensitivity = 1.0;
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house names exactly one player-team body");
+        assert!(scene.debug_select_by_hex(anchor));
+
+        // Ставим курсор левее центра: орбита ЕДЕТ вместе с курсором (заморозки у порта пока нет,
+        // и это осознанно — `Self::cursor_screen`'s own doc), поэтому запас нужен справа.
+        scene.on_event(
+            UiEvent::RelativeMouseMotion {
+                delta: (-100.0, 100.0),
+            },
+            &mut ctx,
+        );
+        scene.refresh_cursor_manager(800, 600);
+        let before = scene.cursor_target_hex();
+
+        // Орбита правой кнопкой: кнопка ЗАЖАТА, движение копится, кадр применяет его к камере.
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Right,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        for _ in 0..4 {
+            scene.on_event(
+                UiEvent::RelativeMouseMotion { delta: (50.0, 0.0) },
+                &mut ctx,
+            );
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        }
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Right,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+
+        // ⛔ Дальше мышь НЕ двигается ни на счётчик. Гекс под курсором берётся ЗАНОВО, тем же
+        // кадровым вызовом, что делает `Self::render` (`sub_570DA0`: выбор менеджера — кадровый,
+        // клик лишь его потребитель).
+        scene.refresh_cursor_manager(800, 600);
+        let now = scene
+            .cursor_target_hex()
+            .expect("после орбиты курсор обязан стоять над гексом");
+        assert_ne!(
+            Some(now),
+            before,
+            "орбита обязана сменить гекс под неподвижным курсором -- иначе тест ничего не сторожит"
+        );
+
+        // Клик. Приказ выдаётся на НАЖАТИИ, а отпускание идёт после дрожания на пиксель: мышь,
+        // не сдвинувшаяся между нажатием и отпусканием, -- жест, недоступный человеку, и такие
+        // тесты уже пропустили в игру «не нажимается ни одна кнопка».
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+
+        let walk = scene
+            .active_movement
+            .as_ref()
+            .expect("клик по гексу обязан отправить бойца идти");
+        assert_eq!(
+            walk.body.path().last().copied(),
+            Some(now),
+            "приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а не в доорбитный"
         );
     }
 

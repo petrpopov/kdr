@@ -48,11 +48,15 @@ use crate::logic::cursors::CursorPicture;
 /// [`crate::level::ui::UiBuilder::picture`] clips again against its own `clip` argument, which is
 /// the same rectangle — belt and braces, and the two agree.
 ///
-/// [ДИЗ] `min`/`max` from `sub_47AB80`. **Вывод, не дизассемблер:** that a NEGATIVE mouse
-/// coordinate (which the original clamps with `max(mouseX, 0)` while leaving `w'` alone) should
-/// also shrink the source rectangle is this port's reading — winit never reports a cursor outside
-/// the window, so the case is unreachable in practice and is handled by refusing to draw rather
-/// than by guessing a source offset.
+/// [ДИЗ] `min`/`max` from `sub_47AB80`.
+///
+/// ⭐ 2026-08-15: **отрицательная координата — рабочий случай, а не теоретический.** Курсор порта
+/// стал собственным ([`crate::logic::cursor`]) и ходит по `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`:
+/// `sub_4AD600(-1, -1, width, height)`), то есть у левой и верхней кромки он РЕГУЛЯРНО стоит на
+/// `-1` — там же, где включается краевой скролл. Прежняя редакция на `mouse_x < 0` отказывалась
+/// рисовать вовсе, и картинка гасла ровно в тот момент, когда игрок тянет уровень краем экрана.
+/// Теперь берётся `max(mouseX, 0)` оригинала, а `w'` при этом НЕ трогается — так же, как в
+/// `sub_47AB80`: при `mouseX = -1` картинка кладётся в `0` и рисуется целиком.
 #[must_use]
 pub fn cursor_blit(
     picture: &CursorPicture,
@@ -64,19 +68,18 @@ pub fn cursor_blit(
     if picture.width <= 0 || picture.height <= 0 || screen_w <= 0 || screen_h <= 0 {
         return None;
     }
-    // `max(mouseX, 0)` / `max(mouseY, 0)` -- the blit's destination corner.
-    if mouse_x < 0 || mouse_y < 0 {
-        return None;
-    }
-    // `w' = min(screenW - mouseX, elem.width)`, `h' = min(screenH - mouseY, elem.height)`.
+    // `w' = min(screenW - mouseX, elem.width)`, `h' = min(screenH - mouseY, elem.height)` --
+    // считаются от НЕЗАЖАТОЙ позиции, как в оригинале.
     let width = (screen_w - mouse_x).min(picture.width);
     let height = (screen_h - mouse_y).min(picture.height);
     if width <= 0 || height <= 0 {
         return None;
     }
+    // `max(mouseX, 0)` / `max(mouseY, 0)` -- the blit's destination corner.
+    let (dst_x, dst_y) = (mouse_x.max(0), mouse_y.max(0));
     Some((
         picture.texture_path(),
-        [mouse_x, mouse_y, mouse_x + width, mouse_y + height],
+        [dst_x, dst_y, dst_x + width, dst_y + height],
     ))
 }
 
@@ -137,7 +140,21 @@ mod tests {
         assert_eq!(cursor_blit(&picture(0, 32), (10, 10), (800, 600)), None);
         assert_eq!(cursor_blit(&picture(32, 0), (10, 10), (800, 600)), None);
         assert_eq!(cursor_blit(&picture(32, 32), (10, 10), (0, 600)), None);
-        assert_eq!(cursor_blit(&picture(32, 32), (-1, 10), (800, 600)), None);
+    }
+
+    /// ⭐ Точка насыщения `-1` — рабочая позиция собственного курсора порта
+    /// ([`crate::logic::cursor::CURSOR_MIN`]), и это ровно та точка, в которой включается краевой
+    /// скролл. Картинка обязана остаться на экране: `max(mouseX, 0)` кладёт её в ноль, а `w'`
+    /// оригинал при этом не урезает.
+    #[test]
+    fn the_cursor_still_draws_at_the_saturation_point_outside_the_frame() {
+        let (_, rect) = cursor_blit(&picture(32, 32), (-1, 10), (800, 600)).expect("visible");
+        assert_eq!(rect, [0, 10, 32, 42]);
+        let (_, rect) = cursor_blit(&picture(32, 32), (-1, -1), (800, 600)).expect("visible");
+        assert_eq!(rect, [0, 0, 32, 32]);
+        // ...а на ДАЛЬНЕЙ точке насыщения `w' = min(W - W, 32) = 0`, и оригинал не рисует ничего:
+        // это его собственная арифметика, а не отказ порта.
+        assert_eq!(cursor_blit(&picture(32, 32), (800, 300), (800, 600)), None);
     }
 
     /// The whole chain this block wired, end to end, over the shipped table's own text: kind →
