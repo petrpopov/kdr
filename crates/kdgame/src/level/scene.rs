@@ -414,13 +414,33 @@ pub struct GameScene {
     /// cannot be silenced even from the config. Kept as a field only because the capture/test seams
     /// use it; the running game never clears it.
     grid_overlay_visible: bool,
-    /// `game.mark_path` (`sub_522910` index 0) — the route preview under the cursor, `path_grid`.
+    /// `game.mark_path` (`sub_522910` index 0) — the route of the body that is WALKING, `path_grid`.
+    ///
+    /// ⛔ This doc used to read «the route preview under the cursor», which described an invention of
+    /// the port and not the engine: the layer is `PathShowDrv`'s alone, lit at
+    /// `MoveActivity` construction and gone with it (`Self::grid_overlay_layers`'s own `path`
+    /// section, `docs/audit/recon-path-preview.md`). Дефолт ключа — `1` ([ДИЗ] `0x490AC4`:
+    /// `push 1` / `push 0x6826F8` («game.mark_path») / `call 0x48FC80`).
     marks_path: bool,
     /// `game.mark_wave_front` (index 1) — the selected body's reachable area, `front_grid`.
     ///
     /// The other two layers have no field: `game.mark_exit_zone` and `game.mark_lands` are indices
     /// `2` and `3`, and `sub_522910` returns `1` for those two before consulting the config at all.
     marks_wave_front: bool,
+    /// ⭐ **A DEBUG OPTION OF THE PORT, off by default** (`-path-preview`, [`Self::set_path_preview`]):
+    /// draw the route to the hex under the CURSOR in `path_grid`, before any order is given.
+    ///
+    /// ⛔ The original does no such thing — recon `docs/audit/recon-path-preview.md` closed that
+    /// question: layer 0 is filled from exactly two points ([ДИЗ] `0x5C01F8`, `0x5C032D`), both
+    /// inside `PathShowDrv`, and switched on/off from exactly four ([ДИЗ] `0x5C0208`, `0x5C0271`,
+    /// `0x5C033D`, `0x5C0379`), all four inside the same class. There is no mouse-move handler
+    /// anywhere in that chain. Kept (rather than deleted) on the owner's own direction — «если
+    /// выдумка — не удалять, а сделать дополнительной опцией», 2026-08-15 — because the preview is
+    /// genuinely useful while inspecting pathfinding.
+    ///
+    /// ⛔ Deliberately NOT a key of [`crate::core::config::SystemConfig`]: that registry reproduces
+    /// the 56 keys `sub_4908A0` really writes, and an invented 57th has no business there.
+    path_preview: bool,
     /// M5.3: the overlay's four layers, cached and keyed by [`GridOverlayKey`] so a frame where
     /// nothing the key covers has changed neither re-runs [`Self::grid_overlay_layers`]'s wave
     /// flood nor re-uploads anything to the GPU (`GridPass::update`'s own content-equality check
@@ -1055,6 +1075,14 @@ struct ActiveMovement {
     /// builds one too ([`GameScene::look_at_shown_activity`]) and rides the walking body with it
     /// ([`GameScene::advance_camera_take`]). Until then the flag only reached the turn log.
     camera_follows: bool,
+    /// Whether this walk carries a `PathShowDrv` — i.e. whether the order's own flag word had
+    /// [`crate::logic::activity::DRV_PATH_SHOW`] ([ДИЗ] `test bl,0x10` @ `0x5AD99C`).
+    ///
+    /// `true` only for the PLAYER's own orders ([`crate::logic::activity::MASK_MOVE_PLAYER`]); every
+    /// AI word the recon read lacks the bit, so an enemy crossing the map does not light the grey
+    /// route on the player's screen. It is a per-walk fact, not a scene setting, because in the
+    /// original it is an argument of the factory call and nothing else.
+    path_shown: bool,
 }
 
 /// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
@@ -2126,11 +2154,22 @@ struct GridOverlayKey {
     /// otherwise (that method's own doc).
     anchor: Option<usize>,
     /// M5.4: [`GameScene::cursor_target_hex`] at the time [`GameScene::grid_overlay`] was last
-    /// computed -- the hex `path` routes TO. `None` whenever the cursor is not over a hex at all
-    /// (hovering a body, hovering nothing, or `Self::tactical_cursor` off), in which case
-    /// [`GameScene::grid_overlay_layers`] falls back to its pre-M5.4 farthest-reachable-hex
-    /// preview.
+    /// computed -- the hex the port's own hover preview ([`GameScene::path_preview`]) routes TO.
+    /// `None` whenever the cursor is not over a hex at all (hovering a body, hovering nothing, or
+    /// `Self::tactical_cursor` off), in which case that preview falls back to its
+    /// farthest-reachable-hex form. Kept in the key even with the preview off (its default): the
+    /// field costs one `Option<usize>` comparison a frame, and dropping it would mean the key's
+    /// shape changed with a debug option, which is exactly the kind of conditional caching that
+    /// hides staleness.
     cursor: Option<usize>,
+    /// ⭐ The walking body and how many hexes of its route it has already crossed --
+    /// `(index, hexes_traveled)`, `None` when nobody is walking.
+    ///
+    /// This is what makes layer 0 SHORTEN on screen: the original refills it once per step (slot 2,
+    /// [ДИЗ] `0x5C032D`/`0x5C033D`), and a key without this field would compute the whole route once
+    /// at the order and then never look at it again, leaving the grey hexes lit under the body all
+    /// the way to the end of the walk.
+    walk: Option<(usize, u32)>,
 }
 
 /// M5.4: the part of [`GameScene::grid_overlay_layers`]'s work that depends ONLY on
@@ -2946,6 +2985,8 @@ impl GameScene {
             // actually silence (`docs/audit/recon-tactical-markers.md`).
             marks_path: system_config.flag("game.mark_path"),
             marks_wave_front: system_config.flag("game.mark_wave_front"),
+            // OFF is what the original does (the field's own doc); the flag is what asks for more.
+            path_preview: false,
             // ⛔ Seeded from the REGISTRY, deliberately not from `system_config` — and the two are
             // routinely different. This field is "what the registry last said", not "what this
             // level runs on"; `refresh_live_settings` writes a scene field only when the registry
@@ -3286,6 +3327,23 @@ impl GameScene {
     /// Overrides [`Self::possess_any`] — see that method's own doc.
     pub fn set_possess_any(&mut self, possess_any: bool) {
         self.possess_any = possess_any;
+    }
+
+    /// The port's own hover route preview — see [`Self::path_preview`] for why it is an option and
+    /// not the behaviour. `false` (the constructor's value) is what matches the original; the only
+    /// production caller that ever passes `true` is [`Self::load_debug`], for `-path-preview`.
+    #[must_use]
+    pub fn path_preview(&self) -> bool {
+        self.path_preview
+    }
+
+    /// Overrides [`Self::path_preview`] — same "construct plain, override after" seam
+    /// [`Self::set_possess_any`] established. Drops [`Self::grid_overlay`]'s cache, because the
+    /// answer for layer 0 changes the instant this does.
+    pub fn set_path_preview(&mut self, enabled: bool) {
+        self.path_preview = enabled;
+        self.grid_overlay = None;
+        self.grid_overlay_dirty = true;
     }
 
     /// Overrides [`Self::selection_diagnostics`] (`true` by default) -- `false` silences
@@ -3971,6 +4029,43 @@ impl GameScene {
             .collect()
     }
 
+    /// ⭐ `PathShowDrv`'s own vector: the hexes of the CURRENT walk that are still ahead of the
+    /// walking body, i.e. exactly what hex overlay layer 0 (`path_grid`) shows.
+    ///
+    /// Empty whenever nobody is walking, or the walk that is running carries no `PathShowDrv`
+    /// ([`ActiveMovement::path_shown`] -- the AI's own flag words do not set
+    /// [`activity::DRV_PATH_SHOW`]).
+    ///
+    /// **How the shortening lines up.** The original keeps the route in `PathCalcer`'s own order,
+    /// target → unit, and its slot 2 (`sub_5C0300`) drops the LAST element on every step taken
+    /// ([ДИЗ] `this[12] -= 8` @ `0x5C0313`, then refill `0x5C032D` + switch on `0x5C033D`) — i.e.
+    /// the element nearest the body. This port stores the route the other way round
+    /// ([`crate::logic::path::PassField::path_to`] hands back MOVEMENT order, `start` excluded), so
+    /// the same set is `path[hexes_traveled..]` and no element has to be moved at all: the layer
+    /// simply reads shorter as the counter climbs. The first hex disappears the moment the body
+    /// crosses its centre ([`crate::logic::movement::MovingBody::hexes_traveled`]).
+    ///
+    /// ⚠️ Deliberately NOT truncated to what the body can afford
+    /// ([`crate::logic::movement::MovingBody::affordable_hexes`]): the original hands `PathShowDrv`
+    /// the whole route the order was given, and the mover stopping early is `StepLimitDrv`'s
+    /// business, not the highlight's.
+    #[must_use]
+    fn moving_route_hexes(&self) -> Vec<usize> {
+        let Some(active) = self.active_movement.as_ref() else {
+            return Vec::new();
+        };
+        if !active.path_shown {
+            return Vec::new();
+        }
+        let walked = usize::try_from(active.body.hexes_traveled()).unwrap_or(usize::MAX);
+        active
+            .body
+            .path()
+            .get(walked..)
+            .map(<[usize]>::to_vec)
+            .unwrap_or_default()
+    }
+
     /// Every crossing-point hex on `grid` -- the grid-only half of [`AnchoredOverlay::joint`],
     /// pulled out so both branches of [`Self::grid_overlay_layers`] (anchored and anchor-less) can
     /// build it the same way.
@@ -3995,18 +4090,21 @@ impl GameScene {
     /// cannot usefully repeat on every call without spamming stderr once M5.4 calls the equivalent
     /// of this per cursor move.
     ///
-    /// * `path`: M5.4 -- [`PassField::path_to`] from [`Self::overlay_anchor_hex`] to
-    ///   [`Self::cursor_target_hex`], when the cursor is over a hex THIS SAME FIELD can reach
-    ///   (task brief requirement 5: "маршрут (`path`) — до гекса под курсором, пересчёт при
-    ///   движении мыши"). Falls back to the pre-M5.4 behaviour -- the single FARTHEST reachable
-    ///   hex on the grid, ties broken toward the lowest hex index -- whenever there is no cursor
-    ///   target at all (hovering a body, hovering nothing, `Self::tactical_cursor` off) OR the
-    ///   cursor's hex is outside this field's own reach (an unreachable hex has no `path_to`
-    ///   answer regardless; falling back rather than showing nothing keeps `examples/shoot.rs`'s
-    ///   `grid` flag -- which never drives a cursor -- showing exactly what it always has). The
-    ///   FARTHEST search only runs when it is actually needed (an earlier revision computed it
-    ///   unconditionally -- a full pass over the field -- even on the common path where the
-    ///   cursor's own hex already answers the question).
+    /// * `path`: ⭐ **the route of the body that is WALKING** ([`Self::moving_route_hexes`]) --
+    ///   `PathShowDrv`'s own layer and nothing else's. It lights when the order builds the activity
+    ///   ([ДИЗ] `0x5C01F8` fills, `0x5C0208` switches on, both inside `PathShowDrv::ctor`
+    ///   `0x5C0190`), loses a hex on every step taken ([ДИЗ] slot 2 `0x5C0300`: `0x5C032D` refills
+    ///   the shortened vector, `0x5C033D` switches it on again) and goes dark when the walk ends
+    ///   ([ДИЗ] dtor `0x5C0271`, slot 1 `0x5C0379`). ⛔ **Until 2026-08-15 this port drew the route
+    ///   to the hex under the CURSOR here, which the engine never does at all**
+    ///   (`docs/audit/recon-path-preview.md`: the class is constructed from exactly one place,
+    ///   `sub_5AD870` under `test bl,0x10`, and that factory always ends in `MoveActivity::ctor` --
+    ///   no mouse-move handler is anywhere in the chain). The hover preview survives as the port's
+    ///   own debug option, [`Self::path_preview`], **off by default**; with it on, the pre-2026-08-15
+    ///   behaviour is restored exactly (route to [`Self::cursor_target_hex`] when that hex is in
+    ///   reach, otherwise the FARTHEST reachable hex on the grid, ties broken toward the lowest hex
+    ///   index -- which is what `examples/shoot.rs`'s `grid` flag, driving no cursor at all, has
+    ///   always shown), and a walk in progress still wins over it.
     /// * `front`/`joint`: [`AnchoredOverlay::front`]/[`AnchoredOverlay::joint`] verbatim -- see
     ///   that type's own doc for the disassembled `sub_5C1E80` -> `sub_55C270` -> `sub_55D3B0` ->
     ///   `sub_55A080` call chain backing `front`'s specific source, and for why both are cached by
@@ -4083,11 +4181,28 @@ impl GameScene {
                 ..GridOverlayLayers::default()
             };
         }
+        // ⭐ `PathShowDrv`'s layer, built BEFORE the anchor gate on purpose: in the original the
+        // grey route belongs to the ACTIVITY, not to the selection ([ДИЗ] `docs/audit/
+        // recon-path-preview.md` §3 -- the two layers that do hang off the selection are `front`
+        // (`sub_527060`/`sub_52C620`) and `land` (`sub_526FB0`/`sub_52C600`), and only those two).
+        // So a body that walks on with its selection dropped keeps its route lit, exactly as it
+        // does there, instead of the route vanishing because this method returned early.
+        let walking_path: Vec<[f32; 3]> = self
+            .moving_route_hexes()
+            .into_iter()
+            .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
+            .collect();
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
         };
         let Some(anchor_hex) = self.overlay_anchor_hex() else {
             return GridOverlayLayers {
+                // Same `sub_522910` index-0 gate as the full path below.
+                path: if self.marks_path {
+                    walking_path
+                } else {
+                    Vec::new()
+                },
                 joint: Self::joint_hexes(grid),
                 ..GridOverlayLayers::default()
             };
@@ -4153,28 +4268,34 @@ impl GameScene {
             return GridOverlayLayers::default();
         };
 
-        let cursor_target = self
-            .cursor_target_hex()
-            .filter(|&hex| anchored.field.distance(hex).is_some());
-        let target = cursor_target.or_else(|| {
-            // Only walked when the cursor did not already answer the question -- see this
-            // method's own doc on why an earlier revision paid for this unconditionally.
-            (0..grid.hexes.len())
-                .filter_map(|index| {
-                    anchored
-                        .field
-                        .distance(index)
-                        .map(|distance| (distance, index))
-                })
-                .max_by_key(|&(distance, index)| (distance, Reverse(index)))
-                .map(|(_, index)| index)
-        });
-        let path: Vec<[f32; 3]> = target
-            .and_then(|target| anchored.field.path_to(sealed, target))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|index| grid.hexes[index].center)
-            .collect();
+        // A walk in progress owns layer 0 outright; the port's own hover preview only ever fills it
+        // when there is no walk to show and the option asked for it ([`Self::path_preview`]).
+        let path: Vec<[f32; 3]> = if !walking_path.is_empty() || !self.path_preview {
+            walking_path
+        } else {
+            let cursor_target = self
+                .cursor_target_hex()
+                .filter(|&hex| anchored.field.distance(hex).is_some());
+            let target = cursor_target.or_else(|| {
+                // Only walked when the cursor did not already answer the question -- see this
+                // method's own doc on why an earlier revision paid for this unconditionally.
+                (0..grid.hexes.len())
+                    .filter_map(|index| {
+                        anchored
+                            .field
+                            .distance(index)
+                            .map(|distance| (distance, index))
+                    })
+                    .max_by_key(|&(distance, index)| (distance, Reverse(index)))
+                    .map(|(_, index)| index)
+            });
+            target
+                .and_then(|target| anchored.field.path_to(sealed, target))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|index| grid.hexes[index].center)
+                .collect()
+        };
 
         // `PLAN.md` F8 ≙ `sub_522910` indices 0 and 1: the only two layers the config can silence.
         // `joint` (index 2) and `land` (index 3) are forced on before the config is read at all.
@@ -7744,7 +7865,10 @@ impl GameScene {
         if path.is_empty() {
             return;
         }
-        self.start_move_along(index, &path);
+        // `sub_568480` = `EntityMoveManager` slot 1, the handler of THIS click: `sub_5AD870(entity,
+        // path, 0x8FBB)` @ `0x568426`/`0x5685EA` [ДИЗ]. The word carries `0x10`, so the player's own
+        // order is the one that lights the route.
+        self.start_move_along(index, &path, activity::MASK_MOVE_PLAYER);
     }
 
     /// ⭐ Блок C: торговец под курсором, если он там есть — половина `sub_569380`, отвечающая на
@@ -7865,7 +7989,10 @@ impl GameScene {
             });
             return true;
         }
-        if !self.start_move_along(buyer, &route) {
+        // Подход к торговцу строит `sub_5683A0` -- общая слот-1 реализация `EntityUseManager` и
+        // компании, и она передаёт ТОТ ЖЕ `0x8FBB` @ `0x5686D6` [ДИЗ]. То есть серый маршрут горит
+        // и на подходе к прилавку, ровно как на обычном приказе идти.
+        if !self.start_move_along(buyer, &route, activity::MASK_MOVE_PLAYER) {
             // Мувер отказался (нет снимка движения, нечем платить первый шаг -- собственные
             // диагностики `start_move_along`). Торговли не будет, но клик всё равно съеден
             // торговой веткой: под курсором торговец, а не объект.
@@ -8002,6 +8129,12 @@ impl GameScene {
     /// `false` when the walk did not start: no movement snapshot, no measurable speed, or the gate
     /// refusing the first step.
     ///
+    /// `mask` is `sub_5AD870`'s own third argument — the decorator switch board. This port reads one
+    /// bit of it here, [`crate::logic::activity::DRV_PATH_SHOW`], which is what builds `PathShowDrv`
+    /// and therefore lights hex overlay layer 0 ([`ActiveMovement::path_shown`]); the rest of the
+    /// word is carried by the callers for the same reason the shoot masks are, so the difference
+    /// between a player order and an AI one survives in the code rather than being flattened.
+    ///
     /// # P1-15: this line IS `RealEntity`'s slot 8, `sub_449ED0` — and slot 7 is script-only
     ///
     /// The audit filed the `RealEntity` mover pair (`sub_448EA0` slot 7 / `sub_449ED0` slot 8) as
@@ -8047,7 +8180,7 @@ impl GameScene {
     /// activity's `MovementController` subobject (`sub_5BB5D0`: `this + 20` holds
     /// `PoL::MovementController::vftable`) — the per-hex deduct-then-ask chain
     /// [`crate::logic::movement::MovingBody::advance`] already runs inline.
-    fn start_move_along(&mut self, index: usize, path: &[usize]) -> bool {
+    fn start_move_along(&mut self, index: usize, path: &[usize], mask: u32) -> bool {
         // M7.6: the fifth place a corpse had to be stopped, and the one the first pass missed --
         // a live run walked a DEAD body across the map on the move points it had left when it
         // died. Every route into the mover goes through here, so this is the gate.
@@ -8146,11 +8279,21 @@ impl GameScene {
             self.combat_mode,
             if camera_follows { "follows" } else { "hidden" },
         );
+        // ⭐ `PathShowDrv::ctor` (`0x5C0190`): the grey route lights HERE, when the order builds the
+        // activity — `sub_5478C0(0, path)` @ `0x5C01F8` then `sub_547BB0(0, 1)` @ `0x5C0208`. The
+        // layer's content is read live off this mover (`Self::moving_route_hexes`), so there is
+        // nothing to copy; what has to be recorded is only whether the bit was in the order at all.
+        let path_shown = mask & activity::DRV_PATH_SHOW != 0;
         self.active_movement = Some(ActiveMovement {
             index,
             body,
             camera_follows,
+            path_shown,
         });
+        // The layer just changed content (it was empty, now it is the whole route) -- the frame's
+        // own cache key covers this too, but a caller that never renders (a capture, a test)
+        // deserves the same signal every other content change already sets.
+        self.grid_overlay_dirty = true;
         if camera_follows {
             // ⭐ Блок E: the take `sub_52AB50` builds for a watched activity, plus its first
             // `LookAt`. (This comment used to read "`sub_5B8B80`'s single `LookAt`" — that is
@@ -9732,7 +9875,11 @@ impl GameScene {
     /// That invention is also the whole reason a live run showed sixteen patrolling bodies walking
     /// in the log while nothing moved on screen.
     fn start_ai_move(&mut self, body: usize, path: &[usize]) -> bool {
-        self.start_move_along(body, path)
+        // ⛔ `MASK_MOVE`, not `MASK_MOVE_PLAYER` — and the difference is visible on screen: `0x3A7`
+        // has no `0x10`, so an AI walk builds no `PathShowDrv` and lights no grey route. Every one
+        // of the AI words the recon read (`0x3A7`/`0x227`/`0x27`/`0x47`/`0x42`) lacks the bit
+        // ([ДИЗ], `docs/audit/recon-path-preview.md` §2.5).
+        self.start_move_along(body, path, activity::MASK_MOVE)
     }
 
     /// M8.3: queue a `RotateActivity` -- turn `body` on the spot to face `target`.
@@ -18085,6 +18232,10 @@ impl GpuScene for GameScene {
         let current_key = GridOverlayKey {
             anchor: self.overlay_anchor_hex(),
             cursor: self.cursor_target_hex(),
+            walk: self
+                .active_movement
+                .as_ref()
+                .map(|active| (active.index, active.body.hexes_traveled())),
         };
         if self.grid_overlay.as_ref().map(|(key, _)| *key) != Some(current_key) {
             self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
@@ -21862,14 +22013,273 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // -----------------------------------------------------------------------------------------
+    // ⭐ `path_grid` (hex overlay layer 0) — `docs/audit/recon-path-preview.md`.
+    //
+    // ⚠️ Every test below drives the MOUSE ITSELF, through `on_event`, and never calls the scene's
+    // internal route builder. That is deliberate and it is paid for: twice in this project a full
+    // `cargo test --lib` went green over a change because the FORMULA was covered and the PATH TO
+    // IT was not.
+    // -----------------------------------------------------------------------------------------
+
+    /// The 800×600 screen points of `h_house`'s default camera that really trace down onto a hex
+    /// the selected body can also REACH — measured by sweeping the frame with `CursorPosition`
+    /// events, asking [`GameScene::cursor_target_hex`] what the pick found and
+    /// [`crate::logic::path::PassField::distance`] whether the wave gets there (`(320,360)` is 17
+    /// hops out, `(280,360)` 21, `(360,320)` 31, `(440,280)` 57).
+    ///
+    /// Written down rather than re-swept per test so a test that stops picking anything FAILS
+    /// instead of silently exercising an empty loop.
+    const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
+        ((320, 360), 950),
+        ((280, 360), 412),
+        ((360, 320), 1426),
+        ((440, 280), 2600),
+    ];
+
+    /// One physical mouse move, as the window really reports it.
+    fn move_mouse(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (x as f64, y as f64),
+            },
+            ctx,
+        );
+        // ⭐ The FRAME that follows the move: `GameForm::updateCursor` (`0x570DA0`), which the port
+        // runs from `Self::interface_overlay` once per rendered frame and which refreshes both the
+        // pick and this frame's cursor manager. A headless test has no frame, so it stands in for
+        // one -- this is the scene's own call, not a re-implementation of it. Without it the click
+        // below would act on a manager nothing ever computed.
+        scene.refresh_cursor_manager(800, 600);
+    }
+
+    /// `h_house` framed at 800×600 with the mouse driven by events, i.e. the state the level is
+    /// really in when a player moves the mouse over it. The level already enters with its one squad
+    /// member selected (`PLAN.md` F1), so nothing here has to select anything by hand.
+    fn h_house_with_a_mouse() -> Option<GameScene> {
+        let mut scene = real_h_house()?;
+        scene.frame_size = (800, 600);
+        Some(scene)
+    }
+
+    /// ⛔ **The defect the 2026-08-15 recon closed: the port drew a route under the cursor and the
+    /// engine never does.** Moving the mouse across the level must light NOTHING in layer 0
+    /// (`docs/audit/recon-path-preview.md` §1: the layer is filled from `0x5C01F8`/`0x5C032D` and
+    /// switched on from `0x5C0208`/`0x5C033D`, all four inside `PathShowDrv`, and that class is
+    /// constructed only by `sub_5AD870` under `test bl,0x10` — a factory that always ends in
+    /// `MoveActivity::ctor`).
+    ///
+    /// The second half is what makes this test discriminating rather than vacuous: with the port's
+    /// own `-path-preview` option on, the SAME mouse moves do fill the layer, and it ends on the
+    /// hex under the cursor. So the empty answer above is the option being off, not the picking
+    /// being broken.
+    #[test]
+    fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back() {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        assert!(
+            !scene.path_preview,
+            "off is the default, and the default is what matches the original"
+        );
+
+        for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+            move_mouse(&mut scene, &mut ctx, x, y);
+            assert_eq!(
+                scene.cursor_target_hex(),
+                Some(expected_hex),
+                "({x},{y}) must still trace onto hex {expected_hex} -- if the camera or the trace \
+                 moved, this test stopped hovering anything and proves nothing"
+            );
+            assert!(
+                scene.grid_overlay_layers().path.is_empty(),
+                "hovering hex {expected_hex} must light no route: the engine has no hover preview \
+                 at all"
+            );
+        }
+
+        scene.set_path_preview(true);
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+            move_mouse(&mut scene, &mut ctx, x, y);
+            let path = scene.grid_overlay_layers().path;
+            let last = path.last().copied().unwrap_or_else(|| {
+                panic!("-path-preview must fill layer 0 over hex {expected_hex}")
+            });
+            assert_eq!(
+                grid.world_to_hex(last[0], last[1]),
+                Some(expected_hex),
+                "-path-preview must end the route on the hovered hex"
+            );
+        }
+    }
+
+    /// ⛔ **The live-run defect this round closes: «серый путь остаётся после снятия выделения».**
+    ///
+    /// Дропнуть выделение — это `Esc` ([`GameScene::deselect`] в каскаде `on_event`), поэтому и
+    /// снимается оно здесь клавишей, а не полем. В оригинале `path_grid` к выделению не привязан
+    /// вовсе ([ДИЗ] `docs/audit/recon-path-preview.md` §3: по выделению гасятся ДРУГИЕ два слоя,
+    /// `front` через `sub_52C620` и `land` через `sub_52C600`), поэтому «остаться» тут нечему —
+    /// слой и до снятия был пуст.
+    ///
+    /// Вторая половина снова показывает, что тест не пустой: с включённой опцией порта тот же
+    /// `Esc` действительно оставляет маршрут на экране (якорь падает на отряд, а не исчезает) —
+    /// ровно то, что видел владелец.
+    #[test]
+    fn dropping_the_selection_leaves_no_grey_route_behind() {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let ((x, y), hovered) = H_HOUSE_HEX_POINTS[0];
+
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert_eq!(scene.cursor_target_hex(), Some(hovered));
+        assert!(scene.selected.is_some(), "the level enters with a body up");
+
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(scene.selected.is_none(), "`Esc` drops the selection");
+        // ...and the mouse keeps moving afterwards, which is exactly when the stale route used to
+        // be seen: the player deselects and then looks around.
+        move_mouse(&mut scene, &mut ctx, x + 3, y + 3);
+        assert!(
+            scene.grid_overlay_layers().path.is_empty(),
+            "nothing is walking, so layer 0 must be dark"
+        );
+
+        // The same gesture with the port's own preview on: the route survives the deselection,
+        // because the overlay anchor falls back to the squad. That is the behaviour the option
+        // opts INTO, and the reason it is off by default.
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        scene.set_path_preview(true);
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert!(!scene.grid_overlay_layers().path.is_empty());
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        move_mouse(&mut scene, &mut ctx, x + 3, y + 3);
+        assert!(
+            !scene.grid_overlay_layers().path.is_empty(),
+            "with the preview on the route outlives the selection -- if this ever stops holding, \
+             the default's own assertion above has stopped discriminating"
+        );
+    }
+
+    /// ⭐ The bit itself: `test bl,0x10` @ `0x5AD99C`. An AI walk carries
+    /// [`activity::MASK_MOVE`] (`0x3A7`), which has no `0x10`, so it builds no `PathShowDrv` and
+    /// lights nothing — while the player's own [`activity::MASK_MOVE_PLAYER`] (`0x8FBB`) does.
+    ///
+    /// Both walks go through the SAME mover, on the same route, from the same body: the flag word
+    /// is the only difference, which is exactly the claim.
+    #[test]
+    fn only_the_players_own_order_carries_the_path_show_decorator() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        let body = scene.selected.expect("h_house enters with a body up");
+        let start_hex = scene.population_placements[body].hex;
+        let sealed = scene
+            .sealed_grid
+            .clone()
+            .expect("h_house ships a walkable grid");
+        let field = PassField::compute(&sealed, start_hex, |_| None);
+        let (_, target) = (0..sealed.hexes.len())
+            .filter(|&hex| hex != start_hex)
+            .filter_map(|hex| field.distance(hex).map(|hops| (hops, hex)))
+            .max_by_key(|&(hops, hex)| (hops, hex))
+            .expect("some hex is reachable");
+        let route = field
+            .path_to(&sealed, target)
+            .expect("the farthest reachable hex has a route");
+
+        assert!(scene.start_move_along(body, &route, activity::MASK_MOVE));
+        assert!(scene.is_moving());
+        assert!(
+            scene.grid_overlay_layers().path.is_empty(),
+            "0x3A7 has no 0x10: an AI walk lights no grey route"
+        );
+
+        assert!(scene.start_move_along(body, &route, activity::MASK_MOVE_PLAYER));
+        assert_eq!(
+            scene.grid_overlay_layers().path.len(),
+            route.len(),
+            "0x8FBB does carry 0x10, and the same walk now lights its whole route"
+        );
+    }
+
+    /// ⭐ `PathShowDrv::ctor` (`0x5C0190`) reached the way the game reaches it: a left click on a
+    /// hex, with the mouse moving between the press and the release.
+    ///
+    /// ⚠️ The jitter is not decoration. A click test with no movement between the two button edges
+    /// is a gesture no hand can make, and this project has already shipped 1876 green tests over a
+    /// build in which not one button worked, for exactly that reason.
+    #[test]
+    fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        // Out of combat the whole route is walked, so the layer's length is the route's own length
+        // and nothing is truncated by a move budget (`MovingBody::affordable_hexes`).
+        scene.debug_pin_combat_mode(Some(false));
+        let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert_eq!(scene.cursor_target_hex(), Some(target_hex));
+        assert!(
+            scene.grid_overlay_layers().path.is_empty(),
+            "before the order there is no route"
+        );
+
+        scene.on_event(mouse_event(true), &mut ctx);
+        move_mouse(&mut scene, &mut ctx, x + 1, y + 1);
+        scene.on_event(mouse_event(false), &mut ctx);
+
+        assert!(
+            scene.is_moving(),
+            "a left click on a reachable hex is `CursorManager::Move` -- the order must have built \
+             a mover"
+        );
+        let path = scene.grid_overlay_layers().path;
+        assert_eq!(
+            path.len(),
+            scene.moving_route_hexes().len(),
+            "layer 0 is the walk's own remaining route, hex for hex"
+        );
+        assert!(
+            !path.is_empty(),
+            "the order lights the route (sub_5478C0(0, path) @ 0x5C01F8)"
+        );
+        let grid = scene.grid.clone().expect("h_house ships a grid");
+        let last = path.last().copied().expect("checked non-empty");
+        assert_eq!(
+            grid.world_to_hex(last[0], last[1]),
+            Some(target_hex),
+            "and it ends on the hex that was clicked"
+        );
+    }
+
     /// M5.4 review fix #4: [`GameScene::debug_set_cursor_hex`] must route `path` to that EXACT
     /// hex, and clearing it back to `None` must fall back to the pre-M5.4 farthest-reachable-hex
     /// preview again -- not leave `path` pointing at whatever the cursor last named.
+    ///
+    /// ⚠️ 2026-08-15: this is a test OF THE PORT'S OWN HOVER PREVIEW, which is now the
+    /// `-path-preview` option and is off by default ([`GameScene::path_preview`]) -- hence the
+    /// explicit switch. Nothing about it describes the original.
     #[test]
     fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        scene.set_path_preview(true);
         let grid = scene.grid.clone().expect("h_house ships a grid");
         let default_layers = scene.grid_overlay_layers();
         assert!(
@@ -21972,6 +22382,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        // The preview is only used here to NAME a reachable hex to price; the price itself
+        // (`cursor_route_cost`) does not depend on the option at all.
+        scene.set_path_preview(true);
         let grid = scene.grid.clone().expect("h_house ships a grid");
         let default_layers = scene.grid_overlay_layers();
         assert!(
@@ -23299,7 +23712,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.is_dead(player));
         assert!(!scene.try_select(player), "a corpse must not select");
         assert!(
-            !scene.start_move_along(player, &[dead_hex]),
+            !scene.start_move_along(player, &[dead_hex], activity::MASK_MOVE_PLAYER),
             "a corpse must not walk -- a live run marched one across the map"
         );
         assert!(!scene.fire_between(player, enemy), "a corpse must not fire");

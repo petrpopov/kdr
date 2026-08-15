@@ -106,6 +106,27 @@ pub const MASK_MOVE: u32 = 0x3A7;
 /// `0x200 | 0x20 | 0x4 | 0x2 | 0x1`.
 pub const MASK_MOVE_REMEMBERED: u32 = 0x227;
 
+/// The flag word the PLAYER's own order handlers pass to `sub_5AD870` for a walk.
+///
+/// **Measured, not guessed** ([ДИЗ], `docs/audit/recon-path-preview.md` §2.5): all 32 call sites of
+/// `sub_5AD870` were disassembled and their `flags` argument read off the `push imm` that carries
+/// it. `0x8FBB` appears at exactly three of them — `0x568426`, `0x5685EA`, `0x5686D6` — and all
+/// three sit in an `ActionManager` slot 1 («create the activity this order asks for»):
+/// `GameFormDetail::EntityMoveManager` (`sub_568480`), the shared implementation `sub_5683A0`
+/// (`EntityUseManager`/`EntityHackManager`/`TreatmentManager`/`SwapManager`/…), and `sub_568640`.
+/// Every AI word (`0x3A7`, `0x227`, `0x27`, `0x47`, `0x42`) lacks [`DRV_PATH_SHOW`].
+pub const MASK_MOVE_PLAYER: u32 = 0x8FBB;
+
+/// `sub_5AD870`'s decorator bit for `PathShowDrv` — the class that owns hex overlay layer 0
+/// (`path_grid`).
+///
+/// **The gate is disassembled** ([ДИЗ] `0x5AD99C`: `test bl, 0x10` / `je 0x5AD9D1`, and on the taken
+/// side `operator new(0x18)` + `call 0x5C0190` = `PathShowDrv::ctor`). Since `sub_5AD870`
+/// unconditionally ends in `sub_5BB5D0` (`MoveActivity::ctor`), this bit is the whole difference
+/// between "a walk that lights the grey route" and "a walk that does not" — which is why the port
+/// carries it as an argument of its own mover construction rather than assuming an answer.
+pub const DRV_PATH_SHOW: u32 = 0x10;
+
 /// A sweep leg of the look-round: `0x100 | 0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 
