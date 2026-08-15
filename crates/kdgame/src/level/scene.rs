@@ -24883,7 +24883,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.cursor_screen, Some((0.0, 300.0)));
         let edge = scene.cursor_screen.expect("позиция от ОС").0;
         assert!(
-            edge < crate::logic::camera_input::EDGE_SCROLL_NEAR_MARGIN,
+            edge < crate::logic::camera_input::edge_scroll_near_margin(scene.frame_size.0 as f32),
             "кромка окна {edge} обязана лежать ВНУТРИ полосы -- иначе скролл не поймать"
         );
 
@@ -24907,7 +24907,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.cursor_screen, Some((799.0, 300.0)));
         let edge = scene.cursor_screen.expect("позиция от ОС").0;
         assert!(
-            edge > scene.frame_size.0 as f32 - crate::logic::camera_input::EDGE_SCROLL_FAR_MARGIN,
+            edge > scene.frame_size.0 as f32
+                - crate::logic::camera_input::edge_scroll_far_margin(scene.frame_size.0 as f32),
             "правая кромка {edge} обязана лежать внутри полосы"
         );
         scene.cursor_delta = (0.0, 0.0);

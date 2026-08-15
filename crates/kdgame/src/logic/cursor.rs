@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(position.0, -1.0);
         assert!(at_edge(position, SIZE));
         assert!(
-            position.0 < crate::logic::camera_input::EDGE_SCROLL_NEAR_MARGIN,
+            position.0 < crate::logic::camera_input::edge_scroll_near_margin(SIZE.0),
             "точка насыщения обязана лежать ВНУТРИ полосы краевого скролла"
         );
         // ...и с другой стороны — тоже.
@@ -168,7 +168,7 @@ mod tests {
             position = advance(position, (17.0, 0.0), SIZE);
         }
         assert_eq!(position.0, 800.0);
-        assert!(position.0 > SIZE.0 - crate::logic::camera_input::EDGE_SCROLL_FAR_MARGIN);
+        assert!(position.0 > SIZE.0 - crate::logic::camera_input::edge_scroll_far_margin(SIZE.0));
     }
 
     /// Ось, по которой не двигали, всё равно ЗАЖИМАЕТСЯ — как в обеих ветках оригинала.

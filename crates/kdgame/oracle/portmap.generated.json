@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4311,
+  "entries": 4312,
   "distinct_addresses": 1965,
-  "distinct_symbols": 1478,
+  "distinct_symbols": 1479,
   "wired_false": 103,
   "verified_gold": 283,
-  "verified_test": 2245,
+  "verified_test": 2246,
   "verified_none": 1783,
   "unwired_logic_modules": [
    "locale",
@@ -343,7 +343,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "logic::camera_input::camera_commands",
-   "at": "crates/kdgame/src/logic/camera_input.rs:138",
+   "at": "crates/kdgame/src/logic/camera_input.rs:194",
    "role": "One frame of `sub_402CF0`, in the original's own order.",
    "verified": "test",
    "wired": true,
@@ -7274,6 +7274,17 @@
   },
   {
    "rva_fn": "sub_46BCE0",
+   "ours": "logic::camera_input::NATIVE_FRAME_WIDTH",
+   "at": "crates/kdgame/src/logic/camera_input.rs:125",
+   "role": "Кадр, на котором мерены все пиксельные константы оригинала: `sub_46BCE0` навязывает `800×600`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_46BCE0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46BCE0",
    "ours": "logic::cursor_manager::Modifiers",
    "at": "crates/kdgame/src/logic/cursor_manager.rs:238",
    "role": "⭐ `UsualCursorAdviser` (vtable `0x6941B4`) — **the keyboard modifiers**, and the single reason",
@@ -11726,7 +11737,7 @@
   {
    "rva_fn": "sub_494800",
    "ours": "logic::camera_input::camera_commands",
-   "at": "crates/kdgame/src/logic/camera_input.rs:138",
+   "at": "crates/kdgame/src/logic/camera_input.rs:194",
    "role": "One frame of `sub_402CF0`, in the original's own order.",
    "verified": "test",
    "wired": true,

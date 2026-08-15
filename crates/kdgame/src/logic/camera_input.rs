@@ -104,12 +104,68 @@ pub const KEY_PAN_UNITS_PER_SECOND: f32 = 15.0;
 /// Rate of the screen-edge scroll, `10.0`. Note it is SLOWER than the arrow keys, and note that the
 /// original does not gate it on `Shift`.
 pub const EDGE_SCROLL_UNITS_PER_SECOND: f32 = 10.0;
-/// How close to an edge the cursor must be before the scroll starts. The original tests
-/// `< 2.0` on the left/top and `> size − 3` on the right/bottom — an asymmetry reproduced here
-/// rather than tidied away, because tidying it would move the trigger by a pixel.
+/// How close to an edge the cursor must be before the scroll starts, AT THE ORIGINAL'S OWN FRAME.
+/// The original tests `< 2.0` on the left/top and `> size − 3` on the right/bottom — an asymmetry
+/// reproduced here rather than tidied away, because tidying it would move the trigger by a pixel.
+///
+/// ⚠️ Не звать напрямую из игрового пути — там [`edge_scroll_near_margin`]. Эта константа
+/// осталась мерой ОРИГИНАЛА, и на ней стоят золотые таблицы курсора.
 pub const EDGE_SCROLL_NEAR_MARGIN: f32 = 2.0;
-/// The other side's margin: `x > width − 3`.
+/// The other side's margin at the original's own frame: `x > width − 3`.
 pub const EDGE_SCROLL_FAR_MARGIN: f32 = 3.0;
+
+/// Ширина обеих полос краевого скролла у оригинала — ровно `3.0` пикселя.
+///
+/// Мнимая асимметрия «2 против 3» ровно компенсируется тем, что курсор ходит по `[-1, W]`, а не
+/// по `[0, W-1]`: слева полоса это `[-1, 2)`, справа — `(W-3, W]`. Разбор — [`crate::logic::cursor`].
+pub const EDGE_SCROLL_MARGIN_PIXELS: f32 = 3.0;
+
+/// Кадр, на котором мерены все пиксельные константы оригинала: `sub_46BCE0` навязывает `800×600`
+/// на весь экран, других режимов у краевого скролла нет.
+pub const NATIVE_FRAME_WIDTH: f32 = 800.0;
+
+/// ⚠️ **РЕШЕНИЕ ПОРТА, а не воспроизведение** (владелец, 2026-08-16;
+/// `docs/bugs/2026-08-15-edge-scroll-margin-width.md`, вариант 1).
+///
+/// Оригинал свои `3.0` пикселя не масштабировал ни подо что — других разрешений у него не было.
+/// Окно порта `1600×1200` против родных `800×600` делает ту же полосу **вдвое уже по доле кадра**,
+/// а на Retina физический пиксель ещё и вдвое мельче логической точки, которой реально двигается
+/// указатель: прицеливаться приходится в ~1.5 логической точки. Отсюда жалоба живого прогона
+/// «курсор у края экрана всё ещё надо ловить».
+///
+/// Множитель берётся не с потолка, а из отношения нынешнего кадра к родному кадру оригинала: на
+/// `800` он равен `1` и все три числа вырождаются в буквальные константы оригинала.
+///
+/// Не финитная и не положительная ширина даёт `1.0` — на вырожденном кадре полоса остаётся родной,
+/// а не схлопывается в ноль.
+#[must_use]
+pub fn edge_scroll_margin_scale(frame_width: f32) -> f32 {
+    if frame_width.is_finite() && frame_width > 0.0 {
+        frame_width / NATIVE_FRAME_WIDTH
+    } else {
+        1.0
+    }
+}
+
+/// Ближняя полоса (левая и верхняя) для кадра шириной `frame_width`.
+///
+/// `3·k − 1`, потому что полоса это `[-1, порог)`: единица нижней границы курсора
+/// ([`crate::logic::cursor::CURSOR_MIN`]) — свойство диапазона, а не ширины кадра, и масштабу
+/// не подлежит. При `k = 1` возвращает ровно [`EDGE_SCROLL_NEAR_MARGIN`].
+#[must_use]
+pub fn edge_scroll_near_margin(frame_width: f32) -> f32 {
+    EDGE_SCROLL_MARGIN_PIXELS * edge_scroll_margin_scale(frame_width) - 1.0
+}
+
+/// Дальняя полоса (правая и нижняя): `(width − 3·k, width]`. При `k = 1` — ровно
+/// [`EDGE_SCROLL_FAR_MARGIN`].
+///
+/// ⚠️ Множитель считается по ШИРИНЕ кадра и для вертикали тоже: полоса должна остаться квадратной
+/// в пикселях, как у оригинала, а не растягиваться вслед за соотношением сторон.
+#[must_use]
+pub fn edge_scroll_far_margin(frame_width: f32) -> f32 {
+    EDGE_SCROLL_MARGIN_PIXELS * edge_scroll_margin_scale(frame_width)
+}
 /// Radians per second the `Shift`+left/right pair turns through — the original applies its `2.0`
 /// on top of `speed * dt`.
 pub const KEY_YAW_RADIANS_PER_SECOND: f32 = 2.0;
@@ -184,19 +240,22 @@ pub fn camera_commands(
         }
     }
 
-    // 3. The edge scroll, which `Shift` does NOT gate.
+    // 3. The edge scroll, which `Shift` does NOT gate. Пороги масштабируются по кадру — решение
+    //    ПОРТА, см. `edge_scroll_margin_scale`; у оригинала множитель всегда единица.
     let edge = key_step * EDGE_SCROLL_UNITS_PER_SECOND;
+    let near = edge_scroll_near_margin(screen.0);
+    let far = edge_scroll_far_margin(screen.0);
     let (cursor_x, cursor_y) = mouse.cursor;
-    if cursor_x < EDGE_SCROLL_NEAR_MARGIN {
+    if cursor_x < near {
         out.push(pan(-edge, 0.0));
     }
-    if cursor_y < EDGE_SCROLL_NEAR_MARGIN {
+    if cursor_y < near {
         out.push(pan(0.0, edge));
     }
-    if cursor_x > screen.0 - EDGE_SCROLL_FAR_MARGIN {
+    if cursor_x > screen.0 - far {
         out.push(pan(edge, 0.0));
     }
-    if cursor_y > screen.1 - EDGE_SCROLL_FAR_MARGIN {
+    if cursor_y > screen.1 - far {
         out.push(pan(0.0, -edge));
     }
 
@@ -438,22 +497,73 @@ mod tests {
         }
     }
 
-    /// The asymmetric margins: `< 2` on one side, `> size − 3` on the other.
+    /// ⭐ На РОДНОМ кадре оригинала множитель равен единице, и все три числа обязаны выродиться в
+    /// буквальные константы: `< 2` с одной стороны, `> size − 3` с другой. Это и есть страховка
+    /// от того, что масштаб порта незаметно сдвинет поведение там, где оно измерено.
     #[test]
-    fn the_edge_scroll_margins_are_asymmetric() {
-        let at = |cursor| run(CameraKeys::default(), CameraMouse { cursor, ..mouse() });
+    fn at_the_originals_own_frame_the_margins_are_the_originals_asymmetric_literals() {
+        assert_eq!(edge_scroll_margin_scale(NATIVE_FRAME_WIDTH), 1.0);
+        assert_eq!(
+            edge_scroll_near_margin(NATIVE_FRAME_WIDTH),
+            EDGE_SCROLL_NEAR_MARGIN
+        );
+        assert_eq!(
+            edge_scroll_far_margin(NATIVE_FRAME_WIDTH),
+            EDGE_SCROLL_FAR_MARGIN
+        );
+
+        let native = (NATIVE_FRAME_WIDTH, 600.0);
+        let at = |cursor: (f32, f32)| {
+            camera_commands(
+                CameraKeys::default(),
+                CameraMouse { cursor, ..mouse() },
+                native,
+                0.5,
+                1.0,
+            )
+        };
         assert!(
-            at((2.0, 360.0)).is_empty(),
+            at((2.0, 300.0)).is_empty(),
             "x = 2 is NOT inside the margin"
         );
-        assert!(!at((1.9, 360.0)).is_empty(), "x = 1.9 is");
+        assert!(!at((1.9, 300.0)).is_empty(), "x = 1.9 is");
         assert!(
-            at((SCREEN.0 - 3.0, 360.0)).is_empty(),
+            at((native.0 - 3.0, 300.0)).is_empty(),
             "x = width-3 is NOT past the far margin"
         );
-        assert!(!at((SCREEN.0 - 2.9, 360.0)).is_empty(), "x = width-2.9 is");
-        assert!(!at((640.0, 0.5)).is_empty());
-        assert!(!at((640.0, SCREEN.1 - 1.0)).is_empty());
+        assert!(!at((native.0 - 2.9, 300.0)).is_empty(), "x = width-2.9 is");
+        assert!(!at((400.0, 0.5)).is_empty());
+        assert!(!at((400.0, native.1 - 1.0)).is_empty());
+    }
+
+    /// ⚠️ **РЕШЕНИЕ ПОРТА.** На кадре шире родного полоса растёт пропорционально, чтобы остаться
+    /// той же ДОЛЕЙ кадра: на `1600` — шесть пикселей вместо трёх. Асимметрия при этом сохраняется
+    /// целиком, потому что единица нижней границы курсора масштабу не подлежит.
+    #[test]
+    fn a_wider_frame_widens_both_margins_by_the_same_ratio() {
+        assert_eq!(edge_scroll_margin_scale(1600.0), 2.0);
+        assert_eq!(edge_scroll_far_margin(1600.0), 6.0);
+        assert_eq!(edge_scroll_near_margin(1600.0), 5.0);
+        // Обе полосы — по-прежнему ровно `3·k` пикселя шириной: слева `[-1, 3k-1)`, справа
+        // `(W-3k, W]`. Проверяется вычитанием, а не глазом.
+        for width in [640.0_f32, 800.0, 1280.0, 1600.0, 2560.0] {
+            let near = edge_scroll_near_margin(width) - crate::logic::cursor::CURSOR_MIN;
+            let far = edge_scroll_far_margin(width);
+            assert!(
+                (near - far).abs() < 1e-4,
+                "ширина {width}: полосы разошлись, {near} против {far}"
+            );
+        }
+    }
+
+    /// Вырожденный кадр не должен схлопывать полосу в ноль или в NaN.
+    #[test]
+    fn a_degenerate_frame_width_falls_back_to_the_originals_own_margins() {
+        for width in [0.0_f32, -1600.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(edge_scroll_margin_scale(width), 1.0, "ширина {width}");
+            assert_eq!(edge_scroll_far_margin(width), EDGE_SCROLL_FAR_MARGIN);
+            assert_eq!(edge_scroll_near_margin(width), EDGE_SCROLL_NEAR_MARGIN);
+        }
     }
 
     /// The middle button drags the scene, and its vertical is inverted (`my * -200`).
