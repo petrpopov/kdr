@@ -175,6 +175,64 @@ pub fn is_turned_onto(current_facing: f32, wanted: f32) -> bool {
     (normalize_angle(wanted) - normalize_angle(current_facing)).abs() < AIM_EPSILON
 }
 
+/// `ShootActivity`'s own aim gate — **three degrees, not six, and not the same test.**
+///
+/// ⭐ **This closes a long-standing UNRESOLVED of the project.** `sub_547630` is not a comparison at
+/// all: it is a tail `jmp` into slot 23 (`mov eax,[eax+0x5c]`), and slot 23 is `sub_446EC0`. The
+/// project recorded the threshold as "a field nobody could find", and that was a decompiler
+/// artefact — Hex-Rays dropped the operand of
+///
+/// ```text
+/// 0x446F6F  movsd xmm0, qword ptr [0x6849e0]   ; the threshold, as a DOUBLE
+/// 0x446F7C  call  0x63FFF0                     ; cos
+/// 0x446F95  cvtsd2ss xmm0, xmm0
+/// 0x446FAD  comiss xmm0, xmm2                  ; cos(threshold) vs the dot product
+/// 0x446FB0  seta  al                           ; -> "still needs turning"
+/// ```
+///
+/// `0x6849E0` = `00 00 00 00 ea ce aa 3f` = `0.05235987901687622` = π/60 = **3.000000°**, and it
+/// sits in `.rdata` with exactly one reader and no writer anywhere in the image — so this is a
+/// literal, not a field, and the rule "never pick a constant for a field whose writer you did not
+/// find" does not apply. Both constants above were read out of the PE by this project's coordinator,
+/// not taken from the recon report.
+///
+/// Two differences from [`is_turned_onto`], and both matter:
+///
+/// * **three degrees, not six.** `thinkAttack`'s own gate (`0x7088D0` = π/30 = 6°) decides whether
+///   the AI shoots or queues a rotate; this one decides when the ALREADY QUEUED shot stops swinging
+///   the body and brings the weapon up. The port answered the second with the first;
+/// * **a dot product, not a difference of angles.** `sub_446EC0` compares `cos(3°)` against the dot
+///   of two unit directions, which cannot wrap. [`is_turned_onto`]'s wraparound quirk is real and
+///   reproduced on purpose — but it belongs to `thinkAttack`, and importing it here invented a
+///   defect the engine does not have.
+///
+/// `cos(wanted - current)` IS that dot product: both directions are unit, so their dot is the cosine
+/// of the angle between them. Written this way rather than as two `Vec2`s because the port carries
+/// facings as angles, and building vectors only to dot them back would add rounding the original
+/// does not have.
+///
+/// Returns "aimed", i.e. the NEGATION of what slot 23 returns — the original's caller inverts it at
+/// the call site, this port inverts it here, and the port's `ShootFrame::turned_onto_target` has
+/// always been phrased positively.
+#[must_use]
+// The negation is the instruction, not a stylistic accident. `comiss; seta` yields `0` when the
+// operands are UNORDERED, so a NaN dot makes slot 23 answer "no more turning needed"; `!(a > b)`
+// reproduces exactly that, while `dot >= threshold` would answer the opposite. Same reasoning as
+// `crate::logic::options::quantize`'s own `!(x > 0.0)`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+pub fn is_shot_aligned(current_facing: f32, wanted: f32) -> bool {
+    // `movsd [0x6849E0]` -> `call cos` -> `cvtsd2ss`: the cosine is taken in DOUBLE and narrowed
+    // afterwards, so the threshold is computed the same way here.
+    let threshold = SHOT_ALIGN_RADIANS.cos() as f32;
+    let dot = (wanted - current_facing).cos();
+    // `comiss cos(threshold), dot; seta` answers "still needs turning" when the cosine is GREATER,
+    // i.e. when the angle is wider than the threshold. Aimed is the complement.
+    !(threshold > dot)
+}
+
+/// π/60 = 3 degrees — `0x6849E0`, a `double` in `.rdata`. See [`is_shot_aligned`].
+pub const SHOT_ALIGN_RADIANS: f64 = 0.052_359_879_016_876_22;
+
 /// A node's progress phase -- the original's field `+0x0C`.
 ///
 /// ⚠️ Replaces M7.4's two-valued `ai_node::Phase`, which folded these four into `Idle`/`Retry` and
@@ -603,6 +661,40 @@ mod tests {
             d.min(two_pi - d)
         };
         assert!(shortest < AIM_EPSILON);
+    }
+
+    /// ⭐ The shot gate is a DIFFERENT test from the AI gate, and confusing the two is what this
+    /// pins: three degrees rather than six, and a dot product rather than a difference of angles.
+    #[test]
+    fn the_shot_gate_is_three_degrees_and_cannot_wrap() {
+        let three_degrees = (3.0_f32).to_radians();
+        assert!(
+            (SHOT_ALIGN_RADIANS as f32 - three_degrees).abs() < 1e-7,
+            "0x6849E0 is pi/60 exactly: {SHOT_ALIGN_RADIANS}"
+        );
+        // Half the AI's window: what the six-degree gate accepts, this one must refuse.
+        assert!(is_turned_onto(1.0, 1.0 + AIM_EPSILON * 0.9));
+        assert!(
+            !is_shot_aligned(1.0, 1.0 + AIM_EPSILON * 0.9),
+            "5.4 degrees is aimed enough to SHOOT AT but not to FIRE"
+        );
+
+        // Inside and outside the three-degree window, both signs.
+        assert!(is_shot_aligned(1.0, 1.0));
+        assert!(is_shot_aligned(1.0, 1.0 + three_degrees * 0.9));
+        assert!(is_shot_aligned(1.0, 1.0 - three_degrees * 0.9));
+        assert!(!is_shot_aligned(1.0, 1.0 + three_degrees * 1.1));
+        assert!(!is_shot_aligned(1.0, 1.0 - three_degrees * 1.1));
+
+        // ⛔ NO wraparound quirk here -- a dot product cannot have one. The pair that
+        // `is_turned_onto` calls "not aimed" (its own reproduced shipped bug) is aimed for the shot
+        // gate, because `sub_446EC0` compares cosines of directions rather than angles.
+        let two_pi = core::f32::consts::TAU;
+        assert!(!is_turned_onto(two_pi - 0.01, 0.01));
+        assert!(
+            is_shot_aligned(two_pi - 0.01, 0.01),
+            "0.02 rad apart is well inside 3 degrees; only an angle-difference test would miss it"
+        );
     }
 
     #[test]

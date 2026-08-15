@@ -362,10 +362,14 @@ pub struct ShootFrame {
     /// deadlock the machine.
     pub heading_to_target: Option<f32>,
     /// `sub_547630` -> `RealEntity` slot 23 (`sub_446EC0`): is the body ALREADY turned far enough
-    /// onto the target? The original's test is `cos(threshold) > dot(wanted, current)`; this port
-    /// answers it with [`super::activity::is_turned_onto`], the 6-degree test the AI's own aim gate
-    /// already uses. ⚠️ The threshold field slot 23 reads is UNRESOLVED -- see
-    /// `oracle/KNOWN_DIVERGENCES.md`.
+    /// onto the target?
+    ///
+    /// ✅ **The threshold is no longer UNRESOLVED, and it was never a field.** `0x6849E0` = π/60 =
+    /// **3 degrees**, a `double` literal in `.rdata` that Hex-Rays dropped from the `cos` call — the
+    /// missing operand is what the project had been reading as "a field with no writer". Answered by
+    /// [`super::activity::is_shot_aligned`]. This used to be answered with the AI's own SIX-degree
+    /// gate, and with a difference of angles instead of a dot product, which imported a wraparound
+    /// quirk the engine does not have here.
     pub turned_onto_target: bool,
     /// `sub_546BE0(current, remembered_cell, 0.2f)`: is the body back on the cell it fired from?
     pub at_home: bool,

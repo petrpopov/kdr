@@ -9761,11 +9761,16 @@ impl GameScene {
         Some(facing::facing_from_heading(delta))
     }
 
-    /// Is `body` already turned onto `target` closely enough to shoot?
+    /// Is `body` already turned onto `target` closely enough to SHOOT?
     ///
-    /// The test is the engine's own, quirk included -- see
-    /// [`crate::logic::activity::is_turned_onto`]. A body with no derivable heading to its target
-    /// counts as aimed, so a degenerate pair cannot deadlock the turn.
+    /// ⛔ This is `RealEntity` slot 23 ([`crate::logic::activity::is_shot_aligned`], **3 degrees, a
+    /// dot product**) — not `thinkAttack`'s own six-degree gate, which this used to call. The two
+    /// are different tests answering different questions, and the identical name they carry in the
+    /// port's vocabulary is what hid the swap. A body with no derivable heading to its target counts
+    /// as aimed, so a degenerate pair cannot deadlock the turn.
+    ///
+    /// ⭐ Same slot for a person and for a vehicle: slot 23 is `[inherited from RealEntity]` in both
+    /// `Person` and `Vehicle`, so a drone aims by exactly this rule too.
     #[must_use]
     fn is_aimed_at(&self, body: usize, target: usize) -> bool {
         let Some(wanted) = self.facing_from_body_to(body, target) else {
@@ -9774,7 +9779,7 @@ impl GameScene {
         let Some(placement) = self.population_placements.get(body) else {
             return true;
         };
-        activity::is_turned_onto(placement.facing_degrees.to_radians(), wanted)
+        activity::is_shot_aligned(placement.facing_degrees.to_radians(), wanted)
     }
 
     /// M8.5: queue one leg of the look-round sweep -- `thinkLookRound`'s own `RotateActivity`
