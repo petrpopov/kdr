@@ -17884,8 +17884,30 @@ impl GpuScene for GameScene {
                     // ⭐ Отсюда «прилипание»: позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ]
                     // `0x46AE56`), поэтому игрок, ведущий мышь за край, НАСЫЩАЕТ её на границе и
                     // остаётся в полосе краевого скролла кадр за кадром (`Self::cursor_screen`).
-                    if let Some(position) = self.advance_own_cursor(scaled) {
-                        self.place_own_cursor(position);
+                    //
+                    // ⭐⭐ Раунд 9: при зажатой правой или средней кнопке позиция НЕ ДВИГАЕТСЯ ≙
+                    // `CMouse+0x64` ([ДИЗ] `0x402E4A` пишет байт из «правая или средняя зажата»,
+                    // и опрос `0x4AD1D8 jne` тогда перескакивает весь блок зажима позиции). Игрок
+                    // крутит камеру вокруг точки, на которую показывает, и точка стоит.
+                    //
+                    // ⛔ **Накопитель камеры при этом копится обязательно** — в оригинале
+                    // `CMouse+0x18` пишется ДО того `jne` ([ДИЗ] `0x4AD1BF` против `0x4AD1D8`).
+                    // Заморозить его вместе с позицией значило бы обездвижить саму орбиту.
+                    //
+                    // ⚠️ Эта заморозка уже ломала ходьбу однажды (`c9f6571`, отозвана `d739170`), и
+                    // возвращается она только потому, что исчезла причина той поломки. Тогда порт
+                    // морозил СВОЮ копию позиции ОС-указателя, который продолжал ехать: игрок
+                    // отпускал кнопку, кликал не двинув мышь — и пик смотрел в доорбитную точку
+                    // экрана. Теперь позиция у порта своя, указатель заперт (`CursorGrabMode::
+                    // Locked`), картинку рисует порт, и `Self::place_own_cursor` — единственный
+                    // писатель. Замороженная позиция и нарисованный курсор — одно число, поэтому
+                    // расходиться им не с чем. Сторожит это
+                    // `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`.
+                    let camera_button_held = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
+                    if !camera_button_held {
+                        if let Some(position) = self.advance_own_cursor(scaled) {
+                            self.place_own_cursor(position);
+                        }
                     }
                     if !overlay {
                         // ⭐ Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`):
@@ -24697,8 +24719,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house names exactly one player-team body");
         assert!(scene.debug_select_by_hex(anchor));
 
-        // Ставим курсор левее центра: орбита ЕДЕТ вместе с курсором (заморозки у порта пока нет,
-        // и это осознанно — `Self::cursor_screen`'s own doc), поэтому запас нужен справа.
+        // Ставим курсор левее центра — запас для орбиты вправо.
+        //
+        // ⭐ Раунд 9: с тех пор как заморозка заведена, курсор во время орбиты СТОИТ, и гекс под
+        // ним меняется потому, что едет камера, а не он. Утверждение `assert_ne!` ниже от этого
+        // только окрепло: раньше гекс мог смениться из-за самого переезда курсора.
         scene.on_event(
             UiEvent::RelativeMouseMotion {
                 delta: (-100.0, 100.0),
@@ -24760,6 +24785,82 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(now),
             "приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а не в доорбитный"
         );
+    }
+
+    /// ⭐ Раунд 9: во время орбиты курсор СТОИТ, а камера едет ≙ `CMouse+0x64`.
+    ///
+    /// [ДИЗ] `0x402E4A` пишет байт из «правая или средняя кнопка зажата», и опрос `0x4AD1D8 jne`
+    /// тогда перескакивает блок зажима позиции — то есть позиция не обновляется. Накопитель камеры
+    /// (`CMouse+0x18`, `0x4AD1BF`) пишется ДО этого `jne` и продолжает копиться: замри он вместе с
+    /// позицией — орбита перестала бы вращаться вовсе.
+    ///
+    /// Тест ведёт обе кнопки СОБЫТИЯМИ и проверяет ровно эту пару утверждений. Соседний
+    /// `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now` сторожит вторую половину:
+    /// что заморозка не увела пикинг от того, что нарисовано.
+    #[test]
+    fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_turns() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.mouse_sensitivity = 1.0;
+
+        // Свободной мышью курсор ездит — иначе тест не отличал бы заморозку от неподвижности.
+        scene.on_event(
+            UiEvent::RelativeMouseMotion {
+                delta: (30.0, 20.0),
+            },
+            &mut ctx,
+        );
+        let free = scene.cursor_screen.expect("позиция посеяна центром кадра");
+
+        for button in [UiMouseButton::Right, UiMouseButton::Middle] {
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button,
+                    state: UiElementState::Pressed,
+                },
+                &mut ctx,
+            );
+            let held_at = scene.cursor_screen.expect("позиция на месте");
+            scene.cursor_delta = (0.0, 0.0);
+            for _ in 0..5 {
+                scene.on_event(
+                    UiEvent::RelativeMouseMotion {
+                        delta: (25.0, 15.0),
+                    },
+                    &mut ctx,
+                );
+            }
+            assert_eq!(
+                scene.cursor_screen,
+                Some(held_at),
+                "при зажатой кнопке камеры позиция курсора обязана СТОЯТЬ ({button:?})"
+            );
+            assert!(
+                scene.cursor_delta.0 > 0.0 && scene.cursor_delta.1 > 0.0,
+                "накопитель камеры обязан копиться и во время заморозки ({button:?}): {:?}",
+                scene.cursor_delta
+            );
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button,
+                    state: UiElementState::Released,
+                },
+                &mut ctx,
+            );
+        }
+
+        // Кнопка отпущена — курсор снова едет, и едет ОТ замороженной точки, а не от доорбитной.
+        scene.on_event(
+            UiEvent::RelativeMouseMotion { delta: (10.0, 0.0) },
+            &mut ctx,
+        );
+        let after = scene.cursor_screen.expect("позиция на месте");
+        assert_ne!(after, free, "после отпускания курсор обязан снова ехать");
     }
 
     /// ⭐ Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
