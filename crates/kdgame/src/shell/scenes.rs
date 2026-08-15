@@ -5,6 +5,7 @@ use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
+use crate::shell::credits_roll::CreditsRoll;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
 use skin_ui::raster::Canvas;
@@ -138,6 +139,17 @@ pub struct MenuScene {
     /// [`crate::level::scene::GameScene::parked_options`] for why this is two fields and not an
     /// object plus a flag.
     parked_options: Option<OptionsScreenView>,
+    /// ⭐ Прокрутка титров — состояние `CreditsMenu` и НИКАКОЙ другой формы: слот 37 переопределяет
+    /// одна она (`sub_477230`, vtable `0x687A14`), у всех остальных там `Dialog`'s `sub_630B80`
+    /// = `mov al,1 / ret` `[ДИЗ]`. Поэтому поле, а не общий тик: на `MainMenu` прокручивать нечего
+    /// не потому, что «сдвиг равен нулю», а потому, что объекта нет.
+    ///
+    /// ⛔ В отличие от [`Self::options`], роль НЕ паркуется, и это не экономия: показ формы
+    /// (`sub_477050`, слот 17 — то, что `MenuMgr::SetActiveForm` зовёт с `1`) заново кладёт в
+    /// `a1[35]` текущее время, обнуляет `a1[36]` и ставит подложкой `tiles[0]`
+    /// `[ВЫВ по псевдокоду sub_477050: `v6[36] = 0`, `v6[35] = dword_70D960`,
+    /// `slot76(v6, *v15)`]`. ⇒ титры начинаются с начала при каждом заходе.
+    credits: Option<CreditsRoll>,
     mouse: (i32, i32),
     /// ⛔ Is the left button HELD right now — the flag `skin_ui::window`'s own driver keeps as
     /// `Driver::down` and feeds to `Hotspot::on_mouse` from `dispatch_move`.
@@ -179,6 +191,7 @@ impl MenuScene {
             hotspots: Vec::new(),
             options: None,
             parked_options: None,
+            credits: None,
             mouse: (0, 0),
             mouse_down: false,
         };
@@ -275,6 +288,13 @@ impl MenuScene {
         } else {
             self.parked_options = self.options.take().or(self.parked_options.take());
         }
+
+        // ⭐ Роль титров строится ровно на той форме, которая её переопределяет, и разбирается при
+        // уходе с неё. Собирается ПОСЛЕ разбора таблицы, потому что берёт из неё коробку, шрифт,
+        // цвет и выравнивание единственного виджета `content`.
+        self.credits = (name == "CreditsMenu")
+            .then(|| CreditsRoll::open(&self.assets, &screen.model))
+            .flatten();
     }
 
     /// Feed one input event to the settings dialog, if it is open.
@@ -393,6 +413,10 @@ impl Scene for MenuScene {
     fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
         for video in &mut self.videos {
             video.tick(dt);
+        }
+        // ⭐ Проводка слота 37: единственная форма, у которой он свой, получает свой покадровый шаг.
+        if let Some(credits) = self.credits.as_mut() {
+            credits.tick(dt);
         }
         SceneCmd::Redraw
     }
@@ -513,6 +537,11 @@ impl Scene for MenuScene {
         // Чёрный — то, что у оригинала лежит в бэкбуфере под экраном меню.
         canvas.fill(0xFF00_0000);
         canvas.blit_alpha(&self.background, 0, 0);
+        // Плитка титров — подложка формы (`a1[6]`, слот 19), то есть ложится сразу за фоном
+        // таблицы; у `CreditsMenu.txt` своего фона нет вовсе, так что под ней только чёрный.
+        if let Some(credits) = self.credits.as_mut() {
+            credits.render(&self.assets, &mut canvas);
+        }
         for (image, x, y) in &self.static_images {
             canvas.blit_alpha(image, *x, *y);
         }
@@ -1359,6 +1388,166 @@ mod tests {
         // loader silently failing on every sub-form.
         let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
         assert_eq!(video.hotspots.len(), 1);
+    }
+
+    /// ⭐ **Титры ползут, и ползут ровно на `(int)(прошло · 20.0)` пикселя.**
+    ///
+    /// Гоняется СОБЫТИЯМИ сцены — `Scene::tick`, тот самый вызов, который делает драйвер, — а не
+    /// вызовом [`CreditsRoll::tick`] напрямую: раунд 10 уже закрывал формулу зелёным тестом при
+    /// мёртвом пути до неё.
+    ///
+    /// Обе стороны усечения `cvttss2si` (`0x4772C1`): `0.049 · 20 = 0.98` — ноль, `0.051 · 20 =
+    /// 1.02` — единица. Округляющий мутант дал бы `1` и `1`.
+    #[test]
+    fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+
+        for (seconds, expected) in [
+            (0.049_f32, 0),
+            (0.051_f32, 1),
+            (1.0_f32, 20),
+            (5.0_f32, 100),
+        ] {
+            let mut menu = MenuScene::open(assets.clone(), "CreditsMenu", SystemConfig::default());
+            assert_eq!(
+                menu.credits.as_ref().map(CreditsRoll::advance),
+                Some(0),
+                "открытый экран стоит на нуле"
+            );
+            let mut ctx = held.ctx();
+            assert!(matches!(
+                menu.tick(Duration::from_secs_f32(seconds), &mut ctx),
+                SceneCmd::Redraw
+            ));
+            let credits = menu.credits.as_ref().expect("роль построена");
+            assert_eq!(credits.advance(), expected, "прошло {seconds} с");
+            // Сдвиг текстбокса — тот же счёт со знаком минус (`slot56(-v5)`), пока не упёрся.
+            assert_eq!(credits.scroll(), -expected);
+        }
+    }
+
+    /// Несколько тиков подряд копятся, а не заменяют друг друга: 0.25 + 0.25 + 0.5 = 1.0 с = 20.
+    #[test]
+    fn successive_scene_ticks_accumulate_into_one_offset() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        for seconds in [0.25_f32, 0.25, 0.5] {
+            menu.tick(Duration::from_secs_f32(seconds), &mut ctx);
+        }
+        assert_eq!(
+            menu.credits.as_ref().map(CreditsRoll::advance),
+            Some(20),
+            "0.25 + 0.25 + 0.5 секунды -- это ровно двадцать пикселей"
+        );
+    }
+
+    /// ⛔ Прокрутка — свойство ОДНОЙ формы, а не всех: слот 37 переопределяет только `CreditsMenu`.
+    /// Обе стороны — на `MainMenu` роли нет вовсе, и уход с титров её уносит.
+    #[test]
+    fn no_form_but_the_credits_has_a_roll_at_all() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        for name in ["MainMenu", "GameMenu", "OptionsMenu", "VideoMenu"] {
+            let mut menu = MenuScene::open(assets.clone(), name, SystemConfig::default());
+            assert!(menu.credits.is_none(), "{name} не крутит титры");
+            menu.tick(Duration::from_secs_f32(5.0), &mut ctx);
+            assert!(menu.credits.is_none(), "{name} после тика");
+        }
+
+        let mut credits = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
+        assert!(credits.credits.is_some());
+        credits.tick(Duration::from_secs_f32(5.0), &mut ctx);
+        assert_eq!(
+            credits.credits.as_ref().map(CreditsRoll::advance),
+            Some(100)
+        );
+        // ...а Escape уводит на `MainMenu` и роль исчезает вместе с формой.
+        assert!(matches!(
+            credits.on_event(press(KeyCode::Escape), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(credits.active, "MainMenu");
+        assert!(credits.credits.is_none());
+    }
+
+    /// Кадр титров — это плитка плюс текст, а не чёрный прямоугольник.
+    ///
+    /// ⛔ И ни одного пикселя ключа прозрачности: плитки грузятся тем же
+    /// [`skin_ui::tga::decode_picture`], что и остальной интерфейс.
+    #[test]
+    fn the_credits_frame_carries_a_tile_and_moving_text() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
+        assert_eq!(
+            menu.credits.as_ref().and_then(CreditsRoll::tile_path),
+            Some("pictures/interface/credits/newtile_01.tga")
+        );
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        let fingerprint = |canvas: &Canvas| {
+            canvas.px.iter().fold(0u64, |acc, pixel| {
+                acc.wrapping_mul(31).wrapping_add(u64::from(*pixel))
+            })
+        };
+        let first = menu.render(&mut ctx);
+        assert_eq!((first.w, first.h), (800, 600));
+        assert_ne!(
+            first
+                .px
+                .iter()
+                .filter(|pixel| **pixel != 0xFF00_0000)
+                .count(),
+            0,
+            "плитка обязана лечь на кадр"
+        );
+        assert_eq!(
+            first
+                .px
+                .iter()
+                .filter(|pixel| skin_ui::tga::is_source_color_key(**pixel))
+                .count(),
+            0,
+            "ключ прозрачности утёк в кадр"
+        );
+
+        // ⭐ Первый кадр -- ОДНА плитка: конструктор подбивает роль 34 пустыми строками
+        // (`0x258 / 18 + 1`), то есть 612 пикселями, а коробка высотой 599. Пока сдвиг меньше 13,
+        // ни одной буквы на экране нет, и это оригинал, а не пустой экран.
+        //
+        // Две секунды -- сорок пикселей, и текст выезжает снизу.
+        menu.tick(Duration::from_secs_f32(2.0), &mut ctx);
+        let moved = menu.render(&mut ctx);
+        assert_ne!(
+            fingerprint(&first),
+            fingerprint(&moved),
+            "текст обязан выехать в коробку"
+        );
+        // ...и продолжает ехать.
+        menu.tick(Duration::from_secs_f32(1.0), &mut ctx);
+        let further = menu.render(&mut ctx);
+        assert_ne!(fingerprint(&moved), fingerprint(&further));
     }
 
     /// ⭐ `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
