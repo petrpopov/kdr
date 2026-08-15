@@ -8,6 +8,7 @@ pub use crate::shell::assets::Assets;
 use crate::shell::credits_roll::CreditsRoll;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
+use crate::shell::video_menu::{VideoMenuImpView, VideoOutcome};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, VideoWidget,
@@ -139,6 +140,17 @@ pub struct MenuScene {
     /// [`crate::level::scene::GameScene::parked_options`] for why this is two fields and not an
     /// object plus a flag.
     parked_options: Option<OptionsScreenView>,
+    /// ⭐ Тот же узор, что и у [`Self::options`], и это НЕ совпадение: `VideoMenu` тоже не форма
+    /// со списком, а подложка с дочерним диалогом. Ctor `sub_4758F0` кладёт в `+22`
+    /// `sub_4759D0(operator new(0x8C))` — `VideoMenuImp` — и вкладывает его тем же швом
+    /// `sub_45CDC0(this, child, 5)` `[ДИЗ]`. Своего кода у класса `VideoMenu` нет вовсе: 43 слота,
+    /// единственный override — деструктор. Подробности — [`crate::shell::video_menu`].
+    video: Option<VideoMenuImpView>,
+    /// Тот же диалог, пока `VideoMenu` не активная форма — паркуется по той же причине, что и
+    /// [`Self::parked_options`]: `MenuMgr::SetActiveForm` (`sub_47B240`) ищет форму по имени и
+    /// строит только отсутствующую, так что построенный однажды ребёнок переживает каждый уход на
+    /// `MainMenu` вместе со своей строкой выбора.
+    parked_video: Option<VideoMenuImpView>,
     /// ⭐ Прокрутка титров — состояние `CreditsMenu` и НИКАКОЙ другой формы: слот 37 переопределяет
     /// одна она (`sub_477230`, vtable `0x687A14`), у всех остальных там `Dialog`'s `sub_630B80`
     /// = `mov al,1 / ret` `[ДИЗ]`. Поэтому поле, а не общий тик: на `MainMenu` прокручивать нечего
@@ -191,6 +203,8 @@ impl MenuScene {
             hotspots: Vec::new(),
             options: None,
             parked_options: None,
+            video: None,
+            parked_video: None,
             credits: None,
             mouse: (0, 0),
             mouse_down: false,
@@ -289,6 +303,29 @@ impl MenuScene {
             self.parked_options = self.options.take().or(self.parked_options.take());
         }
 
+        // ⭐ Список роликов — ребёнок `VideoMenu` и ничьей больше, ровно как настройки выше.
+        //
+        // ⛔ Маска `game.movies` читается ОДИН РАЗ, на постройке: `sub_4759D0` зовёт `sub_40C790`
+        // первым делом в конструкторе, и построенный диалог живёт вместе с формой `[ДИЗ]`. Значит
+        // просмотренный только что ролик в уже открытом списке не появится — это поведение
+        // оригинала, а не кэш, который забыли сбросить.
+        if name == "VideoMenu" {
+            if self.video.is_none() {
+                self.video = match self.parked_video.take() {
+                    Some(view) => Some(view),
+                    None => {
+                        let mask = registry()
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .int(crate::logic::movies::MOVIES_KEY);
+                        VideoMenuImpView::open(&self.assets, &self.strings, mask)
+                    }
+                };
+            }
+        } else {
+            self.parked_video = self.video.take().or(self.parked_video.take());
+        }
+
         // ⭐ Роль титров строится ровно на той форме, которая её переопределяет, и разбирается при
         // уходе с неё. Собирается ПОСЛЕ разбора таблицы, потому что берёт из неё коробку, шрифт,
         // цвет и выравнивание единственного виджета `content`.
@@ -360,6 +397,88 @@ impl MenuScene {
             // `todo!()`: the menu has no level to leave, so "do nothing" is the honest answer.
             OptionsOutcome::Idle | OptionsOutcome::ConfirmExit => SceneCmd::Continue,
         })
+    }
+
+    /// Feed one input event to the film-list dialog, if it is open.
+    ///
+    /// `None` means "the dialog does not consume this event".
+    ///
+    /// ⭐ В отличие от [`Self::pump_options`], клавиши сюда ВХОДЯТ, и это не вольность: слот 34
+    /// (`onKey`) у `VideoMenuImp` СВОЙ (`sub_476E90`), тогда как `Dialog` держит там `sub_45CF30`
+    /// `[ДИЗ vtables `0x687D24` слот 34 против `Dialog`'s `0x684F54`]`. Пять клавиш и их адреса
+    /// разобраны в доке [`crate::shell::video_menu::VideoMenuImpView::on_key`].
+    ///
+    /// ⚠️ Это НЕ противоречит соседнему замечанию про `VideoMenu` в [`Self::on_event`]: там речь о
+    /// слоте 37 (покадровый тик) самой ФОРМЫ, который у неё унаследованный и пустой.
+    ///
+    /// Ключ реестра диалог не трогает вовсе — ни на `ok`, ни на `cancel`, — поэтому, в отличие от
+    /// настроек, замок`registry()` здесь не берётся ни разу.
+    fn pump_video(&mut self, event: UiEvent) -> Option<SceneCmd> {
+        let outcome = match event {
+            UiEvent::MouseMove { x, y } => {
+                let down = self.mouse_down;
+                self.mouse = (x, y);
+                self.video.as_mut()?.on_mouse_move(x, y, down)
+            }
+            UiEvent::MouseDown => {
+                let (x, y) = self.mouse;
+                self.video.as_mut()?.on_mouse_down(x, y)
+            }
+            UiEvent::MouseUp => {
+                let (x, y) = self.mouse;
+                self.video.as_mut()?.on_mouse_up(x, y)
+            }
+            UiEvent::Focused(false) => {
+                let (x, y) = self.mouse;
+                self.video.as_mut()?.on_focus_lost(x, y)
+            }
+            // `repeat: false` — оригинал опрашивает массив ФРОНТА («нажата с прошлого опроса»,
+            // `docs/audit/recon-keyboard-bindings.md` §1), так что одно физическое нажатие — одно
+            // действие, сколько бы клавишу ни держали.
+            UiEvent::Key {
+                code,
+                state: UiElementState::Pressed,
+                repeat: false,
+            } => self.video.as_mut()?.on_key(code),
+            _ => return None,
+        };
+        Some(match outcome {
+            // ≙ `VideoMenu::VMIObserver::slot1` (`sub_476E30`) = `form->slot7()->slot12(form)`,
+            // который `sub_479E10` безусловно уводит на `MainMenu` — тот же край, что у титров.
+            VideoOutcome::Close => self.act(MenuAction::Back),
+            VideoOutcome::Redraw => SceneCmd::Redraw,
+            VideoOutcome::Idle => SceneCmd::Continue,
+            VideoOutcome::Play(file) => self.play_film(&file),
+        })
+    }
+
+    /// ≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.
+    ///
+    /// ⚠️ **Отступление порта, названное явно.** Оригинал играет шипнутый `.bik` через Bink; порт
+    /// умеет только офлайн-перекодированные `.h264` рядом с ним (`Assets::film`), а перекодированы
+    /// пока лишь три загрузочных ролика (`pub_logo`, `mist_logo`, `intro`) `[ДАН: `ls Video/`]`.
+    /// Для остальных пяти записей файла нет, и `ok` тогда не делает ничего — вместо чёрного экрана
+    /// на месте ролика. Это **дефект конвейера данных**, а не решение о поведении: появится
+    /// `episode1.h264` — заиграет и он, без правки кода.
+    ///
+    /// ⛔ Бит `game.movies` здесь НЕ взводится. Пишет его `sub_40C880`
+    /// (`sub_48FC80("game.movies", (1 << i) | old)`), и в порт он не перенесён вовсе — ни отсюда,
+    /// ни с загрузочных роликов. Взвести его только тут значило бы выдумать половину механизма.
+    fn play_film(&mut self, file: &str) -> SceneCmd {
+        let stem = file
+            .strip_suffix(".bik")
+            .or_else(|| file.strip_suffix(".BIK"))
+            .unwrap_or(file);
+        let Some(source) = Openh264Source::open(&self.assets.film(stem)) else {
+            eprintln!("kdr: нет перекодированного ролика для {file}");
+            return SceneCmd::Continue;
+        };
+        let assets = self.assets.clone();
+        let settings = self.level_settings();
+        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_sources(
+            vec![Box::new(source) as Box<dyn FrameSource>],
+            SceneNode::Canvas(Box::new(MenuScene::open(assets, "VideoMenu", settings))),
+        ))))
     }
 
     /// ⭐ The settings a starting level is loaded with: a **fresh** snapshot of
@@ -444,6 +563,13 @@ impl Scene for MenuScene {
         // over the backdrop, and the backdrop under it has no live buttons at all.
         if self.options.is_some() {
             if let Some(cmd) = self.pump_options(event) {
+                return cmd;
+            }
+        }
+        // ⭐ Ровно та же очерёдность для списка роликов: дочерний диалог нарисован поверх подложки,
+        // и живых кнопок под ним у формы нет — выход из него только через `cancel`/`Esc`.
+        if self.video.is_some() {
+            if let Some(cmd) = self.pump_video(event) {
                 return cmd;
             }
         }
@@ -556,6 +682,9 @@ impl Scene for MenuScene {
         // The child dialog goes on last, over its parent's backdrop.
         if let Some(options) = &self.options {
             options.render(&mut canvas);
+        }
+        if let Some(video) = &self.video {
+            video.render(&mut canvas);
         }
         canvas
     }
@@ -1390,6 +1519,213 @@ mod tests {
         assert_eq!(video.hotspots.len(), 1);
     }
 
+    /// ⛔ Реестр настроек ПРОЦЕССНЫЙ (у оригинала `dword_70D90C` — тоже один на процесс), а
+    /// `cargo test` гоняет тесты параллельно в ОДНОМ процессе. Каждый тест, который его засевает,
+    /// обязан держать этот замок.
+    ///
+    /// Поймано на живом дереве, а не выведено: `the_film_lists_own_keys_…` увидел пустой список
+    /// при маске `255`, потому что сосед успел переставить реестр на умолчания между засевом и
+    /// постройкой сцены.
+    static REGISTRY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
+        REGISTRY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Прогнать маску `game.movies` через процессный реестр — единственный источник, из которого
+    /// [`MenuScene::load_active`] её читает.
+    ///
+    /// ⛔ Порядок как у соседнего теста настроек: сперва ТРОНУТЬ реестр, потом засеять. Иначе
+    /// `init_registry` уходит в ветку `OnceLock::set` и молча роняет значение, если гонку выиграл
+    /// первый `registry()` соседа.
+    fn with_movie_mask(mask: i64) -> SystemConfig {
+        let _ = registry();
+        let config = SystemConfig::parse(&format!("game.movies \"{mask}\"\r\n"));
+        crate::core::config::init_registry(config.clone());
+        config
+    }
+
+    /// ⭐ Приёмка задачи B, пункт 1: дочерний диалог — свойство ОДНОЙ формы.
+    ///
+    /// `VideoMenu` его несёт (`sub_4758F0` строит `VideoMenuImp` в конструкторе), остальные формы
+    /// меню — нет, и уход с формы диалог не уничтожает, а паркует: `MenuMgr::SetActiveForm`
+    /// (`sub_47B240`) форму по имени НАХОДИТ, а строит только отсутствующую.
+    #[test]
+    fn only_the_video_menu_carries_the_film_list_dialog() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        with_movie_mask(0);
+        let assets = std::rc::Rc::new(Assets::new(base));
+
+        for name in ["MainMenu", "GameMenu", "OptionsMenu", "CreditsMenu"] {
+            let menu = MenuScene::open(assets.clone(), name, SystemConfig::default());
+            assert!(menu.video.is_none(), "{name} не несёт списка роликов");
+        }
+
+        let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        assert!(menu.video.is_some(), "VideoMenu несёт");
+        assert!(menu.parked_video.is_none());
+        // Уход на `MainMenu` паркует ребёнка, а не выбрасывает его.
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+        assert!(menu.video.is_none(), "на MainMenu диалога нет");
+        assert!(menu.parked_video.is_some(), "...но он не уничтожен");
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ Приёмка задачи B, пункт 2, ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны.
+    /// При `game.movies == 0` список пуст (чистая установка — так у оригинала), при `0b101` в нём
+    /// ровно две записи, и это записи **0 и 2** таблицы `0x70BD08`.
+    #[test]
+    fn the_registry_mask_decides_which_films_the_dialog_lists() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+
+        with_movie_mask(0);
+        let empty = MenuScene::open(assets.clone(), "VideoMenu", SystemConfig::default());
+        assert_eq!(
+            empty.video.as_ref().map(VideoMenuImpView::len),
+            Some(0),
+            "на чистой установке список пуст по устройству оригинала"
+        );
+
+        with_movie_mask(0b101);
+        let two = MenuScene::open(assets.clone(), "VideoMenu", SystemConfig::default());
+        let dialog = two.video.as_ref().expect("диалог построен");
+        assert_eq!(dialog.entries(), &[0, 2]);
+        assert_eq!(
+            dialog.labels(),
+            &["Paradise Team Лого".to_owned(), "Интро".to_owned()]
+        );
+
+        with_movie_mask(255);
+        let all = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        assert_eq!(all.video.as_ref().map(VideoMenuImpView::len), Some(8));
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ Приёмка задачи B, пункт 3 — СОБЫТИЯМИ, а не вызовом обработчика.
+    ///
+    /// `cancel` (`265,378,357,416` плюс собственный сдвиг листа `164,90`) закрывает диалог и уводит
+    /// на `MainMenu` ≙ `sub_476E30`: `form->slot7()->slot12(form)`, который `sub_479E10` безусловно
+    /// сводит туда же. `ok` при пустом списке не делает НИЧЕГО и никуда не уходит.
+    ///
+    /// ⛔ Между нажатием и отпусканием ходит мышь — без этого тест слеп: `Hotspot::on_mouse`
+    /// пересчитывает состояние из `(inside, down)`, и 1876 зелёных тестов однажды не заметили, что
+    /// не работает ни одна кнопка меню.
+    #[test]
+    fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        // Лист 471×420 центрируется в 800×600 -> (164, 90).
+        let (ok_x, ok_y) = (164 + (118 + 209) / 2, 90 + (378 + 416) / 2);
+        let (cancel_x, cancel_y) = (164 + (265 + 357) / 2, 90 + (378 + 416) / 2);
+
+        with_movie_mask(0);
+        let mut menu = MenuScene::open(assets.clone(), "VideoMenu", SystemConfig::default());
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: ok_x,
+                y: ok_y - 1,
+            },
+            &mut ctx,
+        );
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: ok_x,
+                y: ok_y + 1,
+            },
+            &mut ctx,
+        );
+        let fired = menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert!(
+            matches!(fired, SceneCmd::Continue),
+            "ОК при пустом списке не делает ничего: `selected < count` не выполнено"
+        );
+        assert_eq!(menu.active, "VideoMenu", "и никуда не уводит");
+        assert!(menu.video.is_some());
+
+        // ...а `cancel` уводит, и диалог уезжает в парковку вместе с формой.
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: cancel_x,
+                y: cancel_y - 1,
+            },
+            &mut ctx,
+        );
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: cancel_x,
+                y: cancel_y + 1,
+            },
+            &mut ctx,
+        );
+        assert!(matches!(
+            menu.on_event(UiEvent::MouseUp, &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(menu.active, "MainMenu");
+        assert!(menu.video.is_none());
+        assert!(menu.parked_video.is_some());
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ Клавиатура диалога — СОБЫТИЯМИ сцены, и она НЕ та же, что у титров: ↓ переставляет
+    /// выбор, Esc закрывает.
+    ///
+    /// ⛔ На `VideoMenu` без открытого диалога Escape не делает ничего (слот 37 формы —
+    /// унаследованный `sub_630B80`), и обратное однажды было портовой выдумкой. Здесь клавишу
+    /// ловит РЕБЁНОК, у которого слот 34 свой (`sub_476E90`).
+    #[test]
+    fn the_film_lists_own_keys_move_the_selection_and_close_it() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        with_movie_mask(255);
+        let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        assert_eq!(menu.video.as_ref().map(VideoMenuImpView::selected), Some(0));
+        assert!(matches!(
+            menu.on_event(press(KeyCode::ArrowDown), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(menu.video.as_ref().map(VideoMenuImpView::selected), Some(1));
+        assert_eq!(
+            menu.video
+                .as_ref()
+                .and_then(VideoMenuImpView::selected_movie),
+            Some(&crate::logic::movies::MOVIES[1])
+        );
+        assert!(matches!(
+            menu.on_event(press(KeyCode::Escape), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(menu.active, "MainMenu");
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
     /// ⭐ **Титры ползут, и ползут ровно на `(int)(прошло · 20.0)` пикселя.**
     ///
     /// Гоняется СОБЫТИЯМИ сцены — `Scene::tick`, тот самый вызов, который делает драйвер, — а не
@@ -1598,6 +1934,7 @@ mod tests {
     /// page, then a real click on `ok`.
     #[test]
     fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
+        let _registry = lock_registry();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -1679,6 +2016,7 @@ mod tests {
     /// and the next `ok` must apply that older edit, which is exactly what a rebuilt dialog lost.
     #[test]
     fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
+        let _registry = lock_registry();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -1839,6 +2177,76 @@ mod tests {
                 .iter()
                 .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0));
         }
+    }
+
+    /// ⭐ Диалог роликов действительно ПОПАДАЕТ в кадр, а не просто существует в поле.
+    ///
+    /// Три независимые проверки: ключ прозрачности в кадр не течёт (картинки диалога грузятся
+    /// `decode_picture`, как весь остальной интерфейс); кадр с диалогом отличается от кадра без
+    /// него; и подсветка реально ездит — после ↓ меняются пиксели ровно в полосе строки 1
+    /// (`87+32 = 119` плюс сдвиг листа `90`), а полоса строки 0 возвращается к подложке.
+    #[test]
+    fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        with_movie_mask(255);
+        let mut menu = MenuScene::open(
+            std::rc::Rc::new(Assets::new(base)),
+            "VideoMenu",
+            SystemConfig::default(),
+        );
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        let with_dialog = menu.render(&mut ctx);
+        assert_eq!(
+            with_dialog
+                .px
+                .iter()
+                .filter(|pixel| skin_ui::tga::is_source_color_key(**pixel))
+                .count(),
+            0,
+            "ключ прозрачности утёк в кадр"
+        );
+
+        // Полоса строки `i` в экранных координатах: `y = 90 + 87 + 32i`, `x` внутри `66..396`+164.
+        let stripe = |canvas: &Canvas, row: i32| -> u64 {
+            let y = (90 + 87 + 32 * row + 13) as u32;
+            (164 + 66..164 + 396).fold(0u64, |acc, x| {
+                acc.wrapping_mul(31)
+                    .wrapping_add(u64::from(canvas.get(x as u32, y)))
+            })
+        };
+        let (row0_before, row1_before) = (stripe(&with_dialog, 0), stripe(&with_dialog, 1));
+        let row2_before = stripe(&with_dialog, 2);
+
+        // Тот же кадр без ребёнка — подложка формы одна.
+        let parked = menu.video.take();
+        let without = menu.render(&mut ctx);
+        assert_ne!(
+            stripe(&without, 0),
+            row0_before,
+            "без диалога полоса первой строки другая"
+        );
+        menu.video = parked;
+
+        assert!(matches!(
+            menu.on_event(press(KeyCode::ArrowDown), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        let moved = menu.render(&mut ctx);
+        assert_ne!(stripe(&moved, 0), row0_before, "подсветка ушла со строки 0");
+        assert_ne!(stripe(&moved, 1), row1_before, "...и встала на строку 1");
+        // ...и ровно на эти две строки: сдвиг подсветки — не перерисовка всего списка.
+        assert_eq!(
+            stripe(&moved, 2),
+            row2_before,
+            "третья строка не должна меняться от хода подсветки"
+        );
+        crate::core::config::init_registry(SystemConfig::default());
     }
 
     #[test]

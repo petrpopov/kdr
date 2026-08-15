@@ -151,7 +151,10 @@ mod tests {
         assert_eq!(MOVIES[7].key, "mvi_final_best");
         assert_eq!(MOVIES[7].file, "final_best.bik");
         assert!(
-            MOVIES.iter().take(7).all(|movie| movie.key.starts_with("vmi_")),
+            MOVIES
+                .iter()
+                .take(7)
+                .all(|movie| movie.key.starts_with("vmi_")),
             "первые семь ключей начинаются с vmi_, восьмой -- с mvi_"
         );
     }

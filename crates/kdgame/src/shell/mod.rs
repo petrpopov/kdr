@@ -7,5 +7,6 @@ pub mod loading_screen;
 pub mod options_screen;
 pub mod question_box;
 pub mod scenes;
+pub mod video_menu;
 
 pub use assets::Assets;

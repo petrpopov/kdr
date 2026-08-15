@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4380,
-  "distinct_addresses": 2011,
-  "distinct_symbols": 1490,
+  "entries": 4456,
+  "distinct_addresses": 2059,
+  "distinct_symbols": 1505,
   "wired_false": 103,
   "verified_gold": 289,
-  "verified_test": 2250,
-  "verified_none": 1841,
+  "verified_test": 2265,
+  "verified_none": 1902,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -1122,6 +1122,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_40C790",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_40C790",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40C790",
+   "ours": "logic::movies::watched",
+   "at": "crates/kdgame/src/logic/movies.rs:120",
+   "role": "≙ `sub_40C790`: индексы записей [`MOVIES`], у которых взведён свой бит маски, в порядке таблицы.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_40C790",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40C790",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_40C790",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_40C880",
    "ours": "core::config::DEFAULTS",
    "at": "crates/kdgame/src/core/config.rs:109",
@@ -1130,6 +1163,17 @@
    "wired": true,
    "cited_as": "sub_40C880",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40C880",
+   "ours": "shell::scenes::MenuScene::play_film",
+   "at": "crates/kdgame/src/shell/scenes.rs:467",
+   "role": "≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_40C880",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -5785,6 +5829,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_45CDC0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45CDC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_45CE40",
    "ours": "logic::interface::WidgetKind",
    "at": "crates/kdgame/src/logic/interface.rs:388",
@@ -5793,6 +5848,28 @@
    "wired": true,
    "cited_as": "sub_45CE40",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45CF30",
+   "ours": "shell::scenes::MenuScene::pump_video",
+   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "role": "Feed one input event to the film-list dialog, if it is open.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45CF30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45CF30",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45CF30",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -6245,6 +6322,17 @@
    "wired": true,
    "cited_as": "sub_4654A0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4654D0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4654D0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -7151,6 +7239,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_46AF10",
+   "ours": "shell::scenes::MenuScene::play_film",
+   "at": "crates/kdgame/src/shell/scenes.rs:467",
+   "role": "≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46AF10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46AF10",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46AF10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_46B020",
    "ours": "core::boot",
    "at": "crates/kdgame/src/core/boot.rs:1",
@@ -7320,6 +7430,17 @@
    "ours": "shell::options_screen::SCREEN_WIDTH",
    "at": "crates/kdgame/src/shell/options_screen.rs:64",
    "role": "The logical canvas every menu screen is composed into (`sub_46BCE0` pins 800×600).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_46BCE0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46BCE0",
+   "ours": "shell::video_menu::SCREEN_WIDTH",
+   "at": "crates/kdgame/src/shell/video_menu.rs:108",
+   "role": "Логический холст меню (`sub_46BCE0` прибивает 800×600) — тот же, что у соседнего диалога.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_46BCE0",
@@ -8119,6 +8240,116 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4758F0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4758F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4759D0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4759D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475BA7",
+   "ours": "shell::video_menu::ROW_COLOR",
+   "at": "crates/kdgame/src/shell/video_menu.rs:119",
+   "role": "Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` — см. док модуля о том, почему Hex-Rays",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475BA7",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475BAE",
+   "ours": "shell::video_menu::ROW_FONT",
+   "at": "crates/kdgame/src/shell/video_menu.rs:115",
+   "role": "Шрифт строк списка `[ДИЗ 0x475BAE push 0x687DD8 = 'msg_s']`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475BAE",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475BDF",
+   "ours": "shell::video_menu::VideoMenuImpView::lay_out",
+   "at": "crates/kdgame/src/shell/video_menu.rs:296",
+   "role": "Разложить подписи по коробкам строк. Выравнивание `8` = только `VCENTER`, значит по",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475BDF",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475BFC",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475BFC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475C8B",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475C8B",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475C94",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475C94",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475C94",
+   "ours": "shell::video_menu::ROWS",
+   "at": "crates/kdgame/src/shell/video_menu.rs:112",
+   "role": "Число строк-виджетов, которые конструктор заводит ВСЕГДА `[ДИЗ 0x475C94 cmp edi, 0xC0]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x475C94",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4762B0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4762B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_476360",
    "ours": "logic::interface::Region::polygon",
    "at": "crates/kdgame/src/logic/interface.rs:250",
@@ -8174,6 +8405,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4763E0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4763E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4764D0",
    "ours": "shell::question_box",
    "at": "crates/kdgame/src/shell/question_box.rs:1",
@@ -8198,7 +8440,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:573",
+   "at": "crates/kdgame/src/shell/scenes.rs:702",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -8220,11 +8462,209 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:573",
+   "at": "crates/kdgame/src/shell/scenes.rs:702",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_476B40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476D50",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476D50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476D50",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476D50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476D50",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_up",
+   "at": "crates/kdgame/src/shell/video_menu.rs:431",
+   "role": "Отпускание: срабатывает не более одной кнопки ≙ `sub_476D50`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_476D50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476D50",
+   "ours": "shell::video_menu::VideoMenuImpView::play",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
+   "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна и та же проверка `selected < count`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_476D50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476E30",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476E30",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476E90",
+   "ours": "shell::scenes::MenuScene::pump_video",
+   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "role": "Feed one input event to the film-list dialog, if it is open.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476E90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476E90",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476E90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476E90",
+   "ours": "shell::video_menu::VideoMenuImpView::on_key",
+   "at": "crates/kdgame/src/shell/video_menu.rs:459",
+   "role": "≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше. Таблица адресов — в доке модуля.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_476E90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476E96",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476E96",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476EBB",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476EBB",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476ECA",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476ECA",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476EE1",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476EE1",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476EFC",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476EFC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476F05",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x476F05",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476F20",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476F20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476F20",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:414",
+   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_476F20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476F90",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_476F90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_476F90",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:414",
+   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_476F90",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -8405,6 +8845,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4774C0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4774C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4774C0",
+   "ours": "shell::video_menu::VideoMenuImpView::play",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
+   "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна и та же проверка `selected < count`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4774C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477510",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477510",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_478430",
    "ours": "level::cursor_draw",
    "at": "crates/kdgame/src/level/cursor_draw.rs:1",
@@ -8540,12 +9013,23 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:308",
+   "at": "crates/kdgame/src/shell/scenes.rs:345",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_479E10",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_479E10",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_479E10",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -8738,7 +9222,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "shell::scenes::MenuScene",
-   "at": "crates/kdgame/src/shell/scenes.rs:118",
+   "at": "crates/kdgame/src/shell/scenes.rs:119",
    "role": "One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit",
    "verified": "test",
    "wired": true,
@@ -10288,6 +10772,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_487050",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487050",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4878D0",
    "ours": "shell::credits_roll",
    "at": "crates/kdgame/src/shell/credits_roll.rs:1",
@@ -11465,6 +11960,17 @@
    "wired": true,
    "cited_as": "sub_48FC80",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48FC80",
+   "ours": "shell::scenes::MenuScene::play_film",
+   "at": "crates/kdgame/src/shell/scenes.rs:467",
+   "role": "≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_48FC80",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -14621,7 +15127,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::load_tga",
-   "at": "crates/kdgame/src/shell/scenes.rs:617",
+   "at": "crates/kdgame/src/shell/scenes.rs:746",
    "role": "Картинки меню — 2D-картинки движка, значит грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ.",
    "verified": "none",
    "wired": true,
@@ -19919,6 +20425,17 @@
    "wired": true,
    "cited_as": "sub_5230E0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5230E0",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5230E0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -44537,7 +45054,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:308",
+   "at": "crates/kdgame/src/shell/scenes.rs:345",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -44719,6 +45236,28 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x63FFF0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_678F90",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_678F90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_678F90",
+   "ours": "logic::movies::MOVIES",
+   "at": "crates/kdgame/src/logic/movies.rs:65",
+   "role": "Восемь записей `[0x70BD08, 0x70BDC8)` в порядке образа `[ДИЗ sub_678F90]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_678F90",
    "kind": "const",
    "noisy_symbol": false
   },
@@ -45494,6 +46033,61 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_682AC8",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x682ac8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_682AC8",
+   "ours": "logic::movies::MOVIES",
+   "at": "crates/kdgame/src/logic/movies.rs:65",
+   "role": "Восемь записей `[0x70BD08, 0x70BDC8)` в порядке образа `[ДИЗ sub_678F90]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x682AC8",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_682AD8",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x682ad8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_682B98",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x682B98",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_682BB8",
+   "ours": "logic::movies::MOVIES",
+   "at": "crates/kdgame/src/logic/movies.rs:65",
+   "role": "Восемь записей `[0x70BD08, 0x70BDC8)` в порядке образа `[ДИЗ sub_678F90]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x682BB8",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_682C0C",
    "ours": "logic::damage",
    "at": "crates/kdgame/src/logic/damage.rs:1",
@@ -45969,6 +46563,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_684F54",
+   "ours": "shell::scenes::MenuScene::pump_video",
+   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "role": "Feed one input event to the film-list dialog, if it is open.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x684F54",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_685650",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
@@ -46046,6 +46651,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_687D24",
+   "ours": "shell::scenes::MenuScene::pump_video",
+   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "role": "Feed one input event to the film-list dialog, if it is open.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687D24",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_687DD8",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687dd8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_687DD8",
+   "ours": "shell::video_menu::ROW_FONT",
+   "at": "crates/kdgame/src/shell/video_menu.rs:115",
+   "role": "Шрифт строк списка `[ДИЗ 0x475BAE push 0x687DD8 = 'msg_s']`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687DD8",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_687E40",
    "ours": "shell::credits_roll",
    "at": "crates/kdgame/src/shell/credits_roll.rs:1",
@@ -46070,7 +46708,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:308",
+   "at": "crates/kdgame/src/shell/scenes.rs:345",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -47314,6 +47952,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_69B18C",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69B18C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_69B1AF",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69b1af",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_69B1AF",
+   "ours": "shell::video_menu::ROW_COLOR",
+   "at": "crates/kdgame/src/shell/video_menu.rs:119",
+   "role": "Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` — см. док модуля о том, почему Hex-Rays",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69B1AF",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_69C700",
    "ours": "logic::explosion",
    "at": "crates/kdgame/src/logic/explosion.rs:1",
@@ -48051,6 +48722,61 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_70BD08",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70bd08",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70BD08",
+   "ours": "logic::movies::MOVIES",
+   "at": "crates/kdgame/src/logic/movies.rs:65",
+   "role": "Восемь записей `[0x70BD08, 0x70BDC8)` в порядке образа `[ДИЗ sub_678F90]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70BD08",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70BD14",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70bd14",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70BDC8",
+   "ours": "logic::movies",
+   "at": "crates/kdgame/src/logic/movies.rs:1",
+   "role": "Таблица роликов меню «Ролики» — восемь записей, которые `VideoMenuImp` фильтрует по маске",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70BDC8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70BDC8",
+   "ours": "logic::movies::MOVIES",
+   "at": "crates/kdgame/src/logic/movies.rs:65",
+   "role": "Восемь записей `[0x70BD08, 0x70BDC8)` в порядке образа `[ДИЗ sub_678F90]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70BDC8",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_70BF28",
    "ours": "level::skybox::Face",
    "at": "crates/kdgame/src/level/skybox.rs:89",
@@ -48179,6 +48905,116 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x70D960",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA40",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA54",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA54",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA54",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:414",
+   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70DA54",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA78",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA78",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DB88",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DB88",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DB89",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DB89",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DBA4",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DBA4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DC24",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DC24",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DC50",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DC50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DC58",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DC58",
    "kind": "module",
    "noisy_symbol": false
   },
