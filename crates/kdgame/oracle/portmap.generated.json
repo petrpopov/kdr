@@ -18,7 +18,7 @@
   "entries": 4196,
   "distinct_addresses": 1896,
   "distinct_symbols": 1428,
-  "wired_false": 100,
+  "wired_false": 95,
   "verified_gold": 225,
   "verified_test": 2225,
   "verified_none": 1746,
@@ -9657,14 +9657,13 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:18595",
+   "at": "crates/kdgame/src/level/scene.rs:18621",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "sub_48DE70",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_48DE70",
@@ -9681,26 +9680,24 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:18595",
+   "at": "crates/kdgame/src/level/scene.rs:18621",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x48DE79",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:18595",
+   "at": "crates/kdgame/src/level/scene.rs:18621",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x48DE96",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_48DE96",
@@ -9717,14 +9714,13 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:18595",
+   "at": "crates/kdgame/src/level/scene.rs:18621",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x48DEE8",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_48DEE8",
@@ -9741,14 +9737,13 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:18595",
+   "at": "crates/kdgame/src/level/scene.rs:18621",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x48DF4E",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_48EFE0",

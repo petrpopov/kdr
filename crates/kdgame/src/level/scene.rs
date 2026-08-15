@@ -17898,13 +17898,22 @@ impl GpuScene for GameScene {
                     // возвращается она только потому, что исчезла причина той поломки. Тогда порт
                     // морозил СВОЮ копию позиции ОС-указателя, который продолжал ехать: игрок
                     // отпускал кнопку, кликал не двинув мышь — и пик смотрел в доорбитную точку
-                    // экрана. Теперь позиция у порта своя, указатель заперт (`CursorGrabMode::
-                    // Locked`), картинку рисует порт, и `Self::place_own_cursor` — единственный
-                    // писатель. Замороженная позиция и нарисованный курсор — одно число, поэтому
-                    // расходиться им не с чем. Сторожит это
+                    // экрана. Теперь на время жеста указатель ЗАПЕРТ (`Self::cursor_mode`), то есть
+                    // ОС-указатель тоже стоит, картинку рисует порт, и `Self::place_own_cursor` —
+                    // единственный писатель: замороженная позиция и нарисованный курсор физически
+                    // одно число. Сторожит это
                     // `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`.
+                    //
+                    // ⛔⛔ **Вне жеста позицию кладёт ОС, а не эти счётчики** — иначе курсор поехал
+                    // бы ВДВОЕ: незапертый указатель шлёт и `CursorPosition`, и `MouseMotion`, и оба
+                    // двигали бы одно поле. Живой прогон 2026-08-15 показал и обратную крайность:
+                    // пока замок держался ВСЁ время уровня, macOS переставала слать свободное
+                    // `MouseMoved` (остаётся только `*MouseDragged` при зажатой кнопке), и курсор
+                    // стоял намертво — «приклеен к центру экрана». ⇒ единственный писатель позиции
+                    // выбирается по тому, заперт ли указатель СЕЙЧАС.
                     let camera_button_held = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
-                    if !camera_button_held {
+                    let pointer_locked = self.cursor_mode() == CursorMode::Captured;
+                    if pointer_locked && !camera_button_held {
                         if let Some(position) = self.advance_own_cursor(scaled) {
                             self.place_own_cursor(position);
                         }
@@ -18589,14 +18598,39 @@ impl GpuScene for GameScene {
     /// указатель тоже не убегает. Поэтому `SetCursorPos` порту не нужен ни на одной платформе, и
     /// его здесь НЕТ. Записано в `oracle/KNOWN_DIVERGENCES.md`.
     ///
-    /// Условие — `!self.cursor_table.is_empty()`, то есть «нам есть что нарисовать вместо
-    /// системной стрелки». Без него уровень, на котором `Scripts/Interface/Cursors.txt` не
-    /// прочитался, остался бы вообще без курсора: указатель заперт и невидим, а рисовать нечем.
+    /// # ⛔⛔ Замок держится ТОЛЬКО пока зажата кнопка камеры, и это оплачено живым прогоном
+    ///
+    /// Прежняя редакция запирала указатель на всё время уровня (`!cursor_table.is_empty()`), и
+    /// владелец получил намертво стоящий курсор: «свободного курсора теперь нет, он приклеен к
+    /// центру». Утверждение док-блока выше — «относительные счётчики идут по-прежнему» — верно на
+    /// macOS **только пока зажата кнопка**: `CGAssociateMouseAndMouseCursorPosition(false)`
+    /// оставляет приложению `NSEventType::LeftMouseDragged`/`RightMouseDragged`, а свободное
+    /// `MouseMoved` при отвязанном указателе до окна не доходит. Отсюда ровно наблюдавшаяся пара
+    /// симптомов: **камера правой кнопкой крутилась, а курсор не двигался вовсе**.
+    ///
+    /// ⇒ замок теперь совпадает по времени с тем, ради чего он нужен, — с орбитой и перетаскиванием
+    /// сцены. Пока кнопка не зажата, указатель свободен, позицию своего курсора кладёт ОС
+    /// (`UiEvent::CursorPosition`), а системная стрелка спрятана (`CursorMode::Hidden`), потому что
+    /// картинку рисует порт. Полоса краевого скролла при этом достижима без всякого замка: ОС не
+    /// выпускает указатель за окно, то есть `x` доходит до `0` слева (а порог `< 2.0`) и до
+    /// `width - 1` справа (а порог `> width - 3`).
+    ///
+    /// Что теряется по сравнению с оригиналом — насыщение на `-1`/`W`: у оригинала мышь, уехавшая
+    /// за край, давит в границу вечно, у порта ОС останавливает её на пиксель раньше. Полоса от
+    /// этого не пропадает, лишь становится на пиксель уже. Записано в `KNOWN_DIVERGENCES.md`.
     fn cursor_mode(&self) -> CursorMode {
-        if self.captured || !self.cursor_table.is_empty() {
+        // Кнопка камеры зажата ⇒ идёт орбита или перетаскивание: указатель под замок, движение
+        // приходит как `*MouseDragged` и работает. Это же время — время заморозки позиции
+        // (`CMouse+0x64`), поэтому замок и заморозка включаются и гаснут вместе.
+        let camera_gesture = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
+        if self.captured || camera_gesture {
             CursorMode::Captured
-        } else {
+        } else if self.cursor_table.is_empty() {
+            // Рисовать нечего — пусть остаётся системная стрелка, иначе игрок остался бы без
+            // курсора вовсе.
             CursorMode::Released
+        } else {
+            CursorMode::Hidden
         }
     }
 }
@@ -24616,10 +24650,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// перестаёт слать события, и позиция замирала ВНУТРИ кадра. Хуже: пока позиции не было
     /// вовсе, `drive_camera_input` каждый кадр подставлял середину экрана.
     ///
-    /// Здесь проверяется механизм оригинала целиком: позиция копится из относительных счётчиков,
-    /// НАСЫЩАЕТСЯ на `-1` ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, W, H)`) и остаётся там, а
-    /// `-1 < 2.0` — то есть команда скролла выдаётся кадр за кадром, сколько бы игрок ни вёл
-    /// мышь дальше. Ходит СОБЫТИЯМИ: покрыта формула была и раньше, не покрыт был путь до неё.
+    /// ⛔ **Переписан 2026-08-15 по второму живому прогону, а не подогнан.** Прежняя редакция
+    /// гоняла позицию относительными счётчиками — так порт и работал, пока указатель был заперт всё
+    /// время уровня. Владелец на это ответил «свободного курсора теперь нет, он приклеен к центру»:
+    /// на macOS отвязанный указатель шлёт только `*MouseDragged`, а свободное `MouseMoved` — нет.
+    /// Теперь замок живёт лишь на время жеста камеры, а вне жеста позицию кладёт ОС
+    /// (`UiEvent::CursorPosition`), и тест ходит ТЕМ ЖЕ путём, что игра.
+    ///
+    /// ⚠️ Насыщения на `-1` в этом режиме не бывает: ОС не выпускает указатель за окно и
+    /// останавливает его на `0` / `W - 1`. Полоса от этого не пропадает — `0 < 2.0` слева и
+    /// `W - 1 > W - 3` справа, — но становится на пиксель уже, чем у оригинала. Записано в
+    /// `KNOWN_DIVERGENCES.md`; сама арифметика зажима покрыта золотыми таблицами
+    /// (`tests/oracle_cursor.rs`, 44 625 точек), а не этим тестом.
     #[test]
     fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
         let Some(mut scene) = real_h_house() else {
@@ -24631,38 +24673,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.frame_size = (800, 600);
         scene.mouse_sensitivity = 1.7;
 
-        // Курсор сеется центром кадра ([ДИЗ] `sub_4AD640(W >> 1, H >> 1)` на `0x46AE79`), то есть
-        // ЗАВЕДОМО вне полосы: тест не может пройти «просто так».
-        let nudge = UiEvent::RelativeMouseMotion { delta: (0.0, 0.0) };
-        scene.on_event(nudge, &mut ctx);
-        assert_eq!(
-            scene.cursor_screen,
-            Some((400.0, 300.0)),
-            "стартовая позиция -- центр кадра"
-        );
+        // Середина кадра — заведомо вне полосы: тест не может пройти «просто так».
+        let os_cursor = |x: f64, y: f64| UiEvent::CursorPosition { physical: (x, y) };
+        scene.on_event(os_cursor(400.0, 300.0), &mut ctx);
+        assert_eq!(scene.cursor_screen, Some((400.0, 300.0)));
 
-        // Игрок ведёт мышь влево. 40 счётчиков * 1.7 = 68 пикселей за событие, 10 событий с
-        // запасом перекрывают полкадра.
-        let left = UiEvent::RelativeMouseMotion {
-            delta: (-40.0, 0.0),
-        };
-        for _ in 0..10 {
-            scene.on_event(left, &mut ctx);
-        }
-        assert_eq!(
-            scene.cursor_screen,
-            Some((-1.0, 300.0)),
-            "позиция обязана насытиться на -1, а не остановиться на 0"
-        );
-        // ...и остаётся там, сколько ни веди дальше. Это и есть «прилипание».
-        for _ in 0..10 {
-            scene.on_event(left, &mut ctx);
-        }
-        assert_eq!(scene.cursor_screen, Some((-1.0, 300.0)));
-        let saturated = scene.cursor_screen.expect("позиция посеяна").0;
+        // Игрок доводит указатель до левой кромки окна. Дальше ОС его не пустит — это и есть
+        // крайнее значение, которое порт когда-либо увидит.
+        scene.on_event(os_cursor(0.0, 300.0), &mut ctx);
+        assert_eq!(scene.cursor_screen, Some((0.0, 300.0)));
+        let edge = scene.cursor_screen.expect("позиция от ОС").0;
         assert!(
-            saturated < crate::logic::camera_input::EDGE_SCROLL_NEAR_MARGIN,
-            "точка насыщения {saturated} обязана лежать ВНУТРИ полосы"
+            edge < crate::logic::camera_input::EDGE_SCROLL_NEAR_MARGIN,
+            "кромка окна {edge} обязана лежать ВНУТРИ полосы -- иначе скролл не поймать"
         );
 
         // И теперь — то, ради чего всё: камера тянет уровень КАЖДЫЙ кадр, пока курсор упёрт.
@@ -24680,18 +24703,75 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             previous = now;
         }
 
-        // Симметрично: доводим до ПРАВОГО края -- там граница ровно `W`, а не `W - 1`.
-        let right = UiEvent::RelativeMouseMotion { delta: (40.0, 0.0) };
-        for _ in 0..30 {
-            scene.on_event(right, &mut ctx);
-        }
-        assert_eq!(scene.cursor_screen, Some((800.0, 300.0)));
-        let saturated = scene.cursor_screen.expect("позиция посеяна").0;
+        // Симметрично: правая кромка окна -- последний пиксель, `W - 1`.
+        scene.on_event(os_cursor(799.0, 300.0), &mut ctx);
+        assert_eq!(scene.cursor_screen, Some((799.0, 300.0)));
+        let edge = scene.cursor_screen.expect("позиция от ОС").0;
         assert!(
-            saturated
-                > scene.frame_size.0 as f32 - crate::logic::camera_input::EDGE_SCROLL_FAR_MARGIN,
-            "правая точка насыщения {saturated} обязана лежать внутри полосы"
+            edge > scene.frame_size.0 as f32 - crate::logic::camera_input::EDGE_SCROLL_FAR_MARGIN,
+            "правая кромка {edge} обязана лежать внутри полосы"
         );
+        scene.cursor_delta = (0.0, 0.0);
+        let mut previous = scene.camera().position();
+        for frame in 0..4 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+            let now = scene.camera().position();
+            assert!(
+                (now[0] - previous[0]).abs() > 1e-4 || (now[1] - previous[1]).abs() > 1e-4,
+                "кадр {frame}: у правой кромки скролл обязан двигать камеру, а она стоит на {now:?}"
+            );
+            previous = now;
+        }
+    }
+
+    /// ⛔ **Гейт против регрессии, которую поймал только живой прогон:** пока кнопка камеры не
+    /// зажата, указатель обязан быть СВОБОДЕН.
+    ///
+    /// 2026-08-15 порт запирал его на всё время уровня (`CursorGrabMode::Locked`), и на macOS это
+    /// отняло у него свободное движение целиком: отвязанному указателю система шлёт только
+    /// `*MouseDragged`, поэтому камера правой кнопкой крутилась, а курсор стоял намертво. Замок
+    /// теперь совпадает по времени с жестом камеры — ровно тогда движение и приходит.
+    #[test]
+    fn the_pointer_is_free_until_a_camera_button_grabs_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        assert_eq!(
+            scene.cursor_mode(),
+            CursorMode::Hidden,
+            "без зажатой кнопки указатель свободен, а системная стрелка спрятана -- курсор рисует порт"
+        );
+        for button in [UiMouseButton::Right, UiMouseButton::Middle] {
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button,
+                    state: UiElementState::Pressed,
+                },
+                &mut ctx,
+            );
+            assert_eq!(
+                scene.cursor_mode(),
+                CursorMode::Captured,
+                "жест камеры ({button:?}) обязан запереть указатель"
+            );
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button,
+                    state: UiElementState::Released,
+                },
+                &mut ctx,
+            );
+            assert_eq!(
+                scene.cursor_mode(),
+                CursorMode::Hidden,
+                "отпустил кнопку -- указатель снова свободен ({button:?})"
+            );
+        }
     }
 
     /// ⛔⛔ **ГЕЙТ ХОДЬБЫ.** Ровно тот сценарий, на котором 2026-08-15 сломалась ходьба целиком
@@ -24809,13 +24889,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.mouse_sensitivity = 1.0;
 
         // Свободной мышью курсор ездит — иначе тест не отличал бы заморозку от неподвижности.
+        // Вне жеста камеры указатель СВОБОДЕН, и позицию кладёт ОС: ходим тем же путём, что игра.
         scene.on_event(
-            UiEvent::RelativeMouseMotion {
-                delta: (30.0, 20.0),
+            UiEvent::CursorPosition {
+                physical: (430.0, 320.0),
             },
             &mut ctx,
         );
-        let free = scene.cursor_screen.expect("позиция посеяна центром кадра");
+        let free = scene.cursor_screen.expect("позицию положила ОС");
+        assert_eq!(free, (430.0, 320.0));
 
         for button in [UiMouseButton::Right, UiMouseButton::Middle] {
             scene.on_event(
@@ -24854,9 +24936,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             );
         }
 
-        // Кнопка отпущена — курсор снова едет, и едет ОТ замороженной точки, а не от доорбитной.
+        // Кнопка отпущена — указатель снова свободен, и позиция снова приходит от ОС. ⭐ Замок
+        // `Locked` оставляет системный указатель ТАМ, где застал, поэтому первая же позиция после
+        // жеста приходит из окрестности замороженной точки, а не из середины экрана: варпа в центр
+        // при захвате больше нет (`skin_ui::SceneRuntime::apply_cursor`), и это часть той же правки.
         scene.on_event(
-            UiEvent::RelativeMouseMotion { delta: (10.0, 0.0) },
+            UiEvent::CursorPosition {
+                physical: (440.0, 320.0),
+            },
             &mut ctx,
         );
         let after = scene.cursor_screen.expect("позиция на месте");
