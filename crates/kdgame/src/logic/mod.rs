@@ -28,6 +28,7 @@ pub mod camera_take;
 pub mod carried;
 pub mod checkpoints;
 pub mod credits;
+pub mod cursor;
 pub mod cursor_manager;
 pub mod cursors;
 pub mod damage;

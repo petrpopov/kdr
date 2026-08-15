@@ -1061,6 +1061,7 @@ pub fn run_scenes<S: SoundPlayer>(
         input: InputRouter::new(policy.initial_size, policy.logical_canvas),
         surface_state: SurfaceState::new(policy.initial_size),
         on_shutdown: Some(Box::new(on_shutdown)),
+        cursor_grabbed: false,
     };
     event_loop.run_app(&mut app).expect("run");
 }
@@ -1076,6 +1077,9 @@ struct SceneRuntime<S> {
     surface_state: SurfaceState,
     /// Taken (and run) exactly once from [`ApplicationHandler::exiting`]. See [`run_scenes`].
     on_shutdown: Option<Box<dyn FnOnce()>>,
+    /// Whether the pointer is currently grabbed — the edge [`Self::apply_cursor`] needs to place
+    /// the OS pointer inside the window exactly once, and not on every frame. See there.
+    cursor_grabbed: bool,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
@@ -1102,18 +1106,40 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         self.apply_cursor();
     }
 
-    fn apply_cursor(&self) {
+    fn apply_cursor(&mut self) {
         let Some(gfx) = &self.gfx else { return };
         let mode = self.driver.cursor_mode();
         let focused = self.input.focused();
         let captured = focused && mode == CursorMode::Captured;
         if captured {
             // Locked is best for FPS controls; some Wayland/X11 backends only offer Confined.
+            // (winit 0.30: macOS/Wayland/X11 implement `Locked`, Windows only `Confined`.)
             if gfx.window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
                 let _ = gfx.window.set_cursor_grab(CursorGrabMode::Confined);
             }
             gfx.window.set_cursor_visible(false);
+            // ⭐ РОВНО ОДИН раз на переход «не заперт -> заперт»: посадить системный указатель в
+            // середину окна. `CursorGrabMode::Locked` на macOS — это
+            // `CGAssociateMouseAndMouseCursorPosition(false)`, то есть указатель ЗАМИРАЕТ там, где
+            // его застали; если в этот момент он стоял над чужим окном, наши клики уходили бы туда.
+            // Аналог `sub_48DFF0` ([ДИЗ] `0x48DFF0`) — «переставить указатель при
+            // активации/деактивации», единственного места, где оригинал зовёт `SetCursorPos`
+            // безусловно. Именно ОДИН раз, а не каждый кадр: на macOS
+            // `Window::set_cursor_position` это `CGWarpMouseCursorPosition` + повторная ассоциация
+            // (`winit 0.30.13`, `platform_impl/macos/window_delegate.rs:1152`), и звать её кадрово
+            // значило бы бороться с собственным замком.
+            if !self.cursor_grabbed {
+                let size = gfx.window.inner_size();
+                let _ = gfx
+                    .window
+                    .set_cursor_position(winit::dpi::PhysicalPosition::new(
+                        f64::from(size.width) / 2.0,
+                        f64::from(size.height) / 2.0,
+                    ));
+            }
+            self.cursor_grabbed = true;
         } else {
+            self.cursor_grabbed = false;
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
             // ⭐ 2026-08-13: [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a
             // scene that blits its own cursor picture is not drawn on top of the system one.
