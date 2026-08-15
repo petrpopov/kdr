@@ -1,0 +1,11 @@
+# снято ИСПОЛНЕНИЕМ байтов kdgame.exe -- tools/gen_gold_load_progress.py
+start_f32	end_f32	payload0	payload1	payload2	group_count	step_f32	after_one_f32	after_two_f32
+cdcccc3d	6666663f	1	0	0	0	cccc4c3f	6666663f	9999d93f
+cdcccc3d	6666663f	0	0	0	4	cccc4c3e	9999993e	ffffff3e
+cdcccc3d	6666663f	2	3	5	7	c0c0403d	9696163e	c6c6463e
+cdcccc3d	6666663f	0	0	0	1	cccc4c3f	6666663f	9999d93f
+cdcccc3d	6666663f	0	0	0	3	8888883e	bbbbbb3e	2222223f
+cdcccc3d	6666663f	17	0	0	0	c0c0403d	9696163e	c6c6463e
+cdcc0c3f	3333733f	2	2	2	0	8888883d	dedd1d3f	efee2e3f
+cdcccc3d	6666663f	0	0	0	0	0000807f	0000807f	0000807f
+cdcccc3d	6666663f	-3	0	0	1	ccccccbe	999999be	323333bf

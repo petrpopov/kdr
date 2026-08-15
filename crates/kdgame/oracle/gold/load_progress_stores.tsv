@@ -1,0 +1,11 @@
+# снято ИСПОЛНЕНИЕМ байтов kdgame.exe -- tools/gen_gold_load_progress.py
+key	slab_va	source	value_f32	stored_f32	slots
+geometry	0x41c389	executed	cdcccc3d	cdcccc3d	0x04,0x08
+pass	0x41c3e0	executed	cdcc4c3e	cdcc4c3e	0x0c,0x10
+obj	0x41c437	executed	ae47613e	ae47613e	0x14,0x18
+lightmap	0x41c48e	executed	713d8a3e	713d8a3e	0x1c,0x20
+effects	0x41c4e5	executed	a470bd3e	a470bd3e	0x24,0x28
+sounds	0x41c53c	executed	b81ec53e	b81ec53e	0x2c,0x30
+cache	0x41c593	executed	cdcccc3e	cdcccc3e	0x34,0x38
+start	0x41c33f	disasm	00000000	00000000	0x00
+end	0x41c5e7	disasm	0000003f	0000003f	0x3c
