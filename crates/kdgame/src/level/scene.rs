@@ -22283,6 +22283,59 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⛔ **Косяк 3.3 живого прогона 2026-08-15, закрытый с обеих сторон**
+    /// (`docs/bugs/2026-08-15-live-run-round7.md`): «снял выделение по `Esc` — серые гексы
+    /// продолжают рисоваться, хотя идти уже некем».
+    ///
+    /// Обе половины гоняются событиями, приказ отдаётся кликом:
+    ///
+    /// 1. **выделение снято, боец ИДЁТ — маршрут остаётся.** Это не поблажка, а оригинал: слой
+    ///    принадлежит активности, а не выделению ([ДИЗ] `docs/audit/recon-path-preview.md` §3 —
+    ///    по снятию выделения гасятся `front` (`sub_52C620`) и `land` (`sub_52C600`), и только
+    ///    они);
+    /// 2. **ходьба кончилась, выделения нет — слой пуст.** Гасит его завершение активности
+    ///    ([ДИЗ] dtor `0x5C0271` / слот 1 `0x5C0379`), и «идти уже некем» больше не рисует ничего.
+    #[test]
+    fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.debug_pin_combat_mode(Some(false));
+        let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+
+        move_mouse(&mut scene, &mut ctx, x, y);
+        scene.on_event(mouse_event(true), &mut ctx);
+        move_mouse(&mut scene, &mut ctx, x + 1, y + 1);
+        scene.on_event(mouse_event(false), &mut ctx);
+        assert!(scene.is_moving(), "the click must have ordered a walk");
+        let lit = scene.grid_overlay_layers().path;
+        assert!(!lit.is_empty());
+
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(scene.selected.is_none(), "`Esc` drops the selection");
+        assert_eq!(
+            scene.grid_overlay_layers().path,
+            lit,
+            "the route belongs to the ACTIVITY: dropping the selection must not touch it"
+        );
+
+        let tick = Duration::from_secs_f32(1.0 / 30.0);
+        let mut ticks = 0usize;
+        while scene.is_moving() && ticks < 100_000 {
+            scene.debug_advance_movement(tick);
+            ticks += 1;
+        }
+        assert!(!scene.is_moving(), "the walk must finish");
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert!(
+            scene.grid_overlay_layers().path.is_empty(),
+            "nobody selected, nobody walking -- and after {ticks} ticks the grey hexes are gone"
+        );
+    }
+
     /// M5.4 review fix #4: [`GameScene::debug_set_cursor_hex`] must route `path` to that EXACT
     /// hex, and clearing it back to `None` must fall back to the pre-M5.4 farthest-reachable-hex
     /// preview again -- not leave `path` pointing at whatever the cursor last named.
