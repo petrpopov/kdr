@@ -143,6 +143,41 @@ impl Assets {
             .collect()
     }
 
+    /// ≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути.
+    ///
+    /// Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — это оверлейный
+    /// индекс, поэтому берутся ключи, лежащие НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги
+    /// не разворачиваются: движок читает один уровень, а не дерево). Тот же приём, что у
+    /// [`Assets::sound_scripts`], и по той же причине ограничен префиксом: последний оверлейный
+    /// корень — сам каталог установки, и без ограничения каждый файл пришёл бы вторым написанием
+    /// `Data_unpacked/...`.
+    ///
+    /// ⚠️ **Порядок — лексикографический, и это [ВЫВОД ПОРТА]**, а не измеренный порядок
+    /// `FindFirstFile`. У `LoadingScreen` от порядка зависит наблюдаемое поведение: его розыгрыш
+    /// картинки — `rand() % (n - 1)`, то есть ПОСЛЕДНИЙ элемент списка не выпадает никогда
+    /// (`crate::shell::loading_screen::shipped_pick`). NTFS отдаёт имена в порядке своего
+    /// B-дерева, то есть практически по алфавиту, так что сортировка даёт тот же ответ на
+    /// шипнутых данных, — но детерминированность здесь наша, а не оригинала.
+    #[must_use]
+    pub fn list_directory(&self, prefix: &str) -> Vec<String> {
+        let normalized = normalize_logical(prefix);
+        if normalized.is_empty() {
+            return Vec::new();
+        }
+        let prefix = format!("{normalized}/");
+        let mut paths: Vec<String> = self
+            .index
+            .keys()
+            .filter(|path| {
+                path.strip_prefix(&prefix)
+                    .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+            })
+            .cloned()
+            .collect();
+        paths.sort_unstable();
+        paths
+    }
+
     /// Resolves a texture reference against the index, applying the ordered fallback rule
     /// (first hit wins) when the exact logical path is not shipped:
     ///
