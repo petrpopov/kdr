@@ -100,6 +100,28 @@ pub struct LaunchOptions {
     /// has no free-look at all -- its camera cannot be aimed with the mouse -- so this is purely a
     /// debug seam for inspecting geometry, on the same standing as `-possess-any`.
     pub free_look: bool,
+    /// `-path-preview` — draw the route to the hex under the CURSOR in the grey `path_grid` layer,
+    /// before any order is given.
+    ///
+    /// **Off by default, and that default is the fix for a live defect** (owner's report,
+    /// 2026-08-15: «серый путь остаётся после снятия выделения»). The original has no hover preview
+    /// at all: layer `0` belongs to `PathShowDrv` alone, which is built by `sub_5AD870` under
+    /// `test bl,0x10` (`0x5AD99C`) and therefore only ever exists alongside a `MoveActivity` —
+    /// `docs/audit/recon-path-preview.md` walks the whole chain. So the port used to draw something
+    /// the engine never draws, and to leave it on screen after the selection was dropped, because
+    /// the overlay anchor simply fell back to the squad.
+    ///
+    /// It is kept as a flag rather than deleted on the owner's own direction — «если выдумка — не
+    /// удалять, а сделать дополнительной опцией» — because previewing a route is genuinely useful
+    /// while inspecting pathfinding. Purely a DEBUG seam, on the same standing as `-freelook` and
+    /// `-possess-any`.
+    ///
+    /// ⛔ Deliberately NOT a `system.cfg`/registry key: `sub_4908A0` writes 56 defaults and this is
+    /// not one of them (`crate::core::config`'s own registry reproduces that list), so an invented
+    /// key there would be a lie about the shipped data. `game.mark_path` — the key that DOES exist
+    /// (index `0`, default `1`, [ДИЗ] `0x490AC4`) — governs whether layer `0` is drawn at all, and
+    /// is a separate question from what fills it.
+    pub path_preview: bool,
 }
 
 impl LaunchOptions {
@@ -133,6 +155,7 @@ impl LaunchOptions {
                 "-sandbox" => o.sandbox = true,
                 "-autoturn" => o.autoturn = true,
                 "-freelook" => o.free_look = true,
+                "-path-preview" => o.path_preview = true,
                 _ => {}
             }
             i += 1;
@@ -248,6 +271,29 @@ mod tests {
             "a valueless flag must not swallow the next argument"
         );
         assert!(parse(&["-level", "h_house", "-possess-any"]).possess_any);
+    }
+
+    /// `-path-preview` is a bare presence flag like its neighbours, it is OFF unless asked for
+    /// (that default is what matches the original — see the field's own doc), and it neither
+    /// swallows the next argument nor disturbs the flags either side of it.
+    #[test]
+    fn path_preview_defaults_off_and_is_a_bare_presence_flag() {
+        assert!(!parse(&[]).path_preview);
+        assert!(!parse(&["-level", "h_house"]).path_preview);
+        assert!(parse(&["-path-preview"]).path_preview);
+        assert!(parse(&["-path-preview", "-freelook"]).free_look);
+        assert!(parse(&["-freelook"]).free_look && !parse(&["-freelook"]).path_preview);
+        assert_eq!(
+            parse(&["-path-preview", "-give", "mag31"]).give.as_deref(),
+            Some("mag31"),
+            "a valueless flag must not swallow the next argument"
+        );
+        assert_eq!(
+            parse(&["-path-preview", "-level", "radar"])
+                .level
+                .as_deref(),
+            Some("radar")
+        );
     }
 
     #[test]

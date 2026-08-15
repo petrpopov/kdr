@@ -376,3 +376,57 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
          given grenade"
     );
 }
+
+/// ⭐ `-path-preview` end to end: the flag on the command line reaches
+/// `GameScene::path_preview` through `DebugOptions`, and OFF is the default.
+///
+/// The default is the point. The original draws no route under the cursor at all — layer `0` is
+/// `PathShowDrv`'s and lives exactly as long as a `MoveActivity` does (`sub_5AD870` under
+/// `test bl,0x10` @ `0x5AD99C`, `docs/audit/recon-path-preview.md`) — so a session started without
+/// the flag must not show one. The flag is the port's own debug option, kept on the owner's
+/// direction rather than deleted.
+///
+/// ⛔ Also pins that the option is NOT a registry key: loading with a `SystemConfig` that has never
+/// heard of it still leaves the preview off, and `game.mark_path` (the key that DOES exist, default
+/// `1`, [ДИЗ] `0x490AC4`) is a separate question — it decides whether layer `0` is drawn, not what
+/// fills it.
+#[test]
+fn path_preview_is_off_unless_the_flag_asks_for_it() {
+    if skip_if_corpus_unavailable() {
+        return;
+    }
+    let level = "h_house";
+    let options = LaunchOptions::from_args(
+        ["-level", level, "-path-preview"]
+            .iter()
+            .map(|s| (*s).to_owned()),
+    );
+    assert!(options.path_preview, "the command line carries the flag");
+    assert_eq!(options.level.as_deref(), Some(level));
+
+    let plain = GameScene::load_debug(
+        Rc::new(Assets::new(game_dir())),
+        level,
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+    )
+    .expect("h_house must load");
+    assert!(
+        !plain.path_preview(),
+        "a session with no flag matches the original: no hover preview"
+    );
+
+    let previewing = GameScene::load_debug(
+        Rc::new(Assets::new(game_dir())),
+        level,
+        &DebugOptions::from_launch_options(&options),
+        &SystemConfig::default(),
+    )
+    .expect("h_house must load with -path-preview");
+    assert!(
+        previewing.path_preview(),
+        "-path-preview must reach the scene through DebugOptions::from_launch_options"
+    );
+    // ...and it must not have dragged its neighbours along with it.
+    assert!(!previewing.possess_any());
+}

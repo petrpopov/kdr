@@ -2403,6 +2403,11 @@ pub struct DebugOptions {
     /// `-freelook` -- see [`crate::core::cli::LaunchOptions::free_look`]. Off means the mouse can
     /// never grab the camera and `T` is inert.
     pub free_look: bool,
+    /// `-path-preview` -- see [`crate::core::cli::LaunchOptions::path_preview`]. Off (the default)
+    /// is what the original does: the grey route belongs to the walking body, not to the cursor.
+    /// Applied post-construction through [`GameScene::set_path_preview`], the same way
+    /// `pose`/`entry`/`possess_any` are.
+    pub path_preview: bool,
 }
 
 impl DebugOptions {
@@ -2422,6 +2427,7 @@ impl DebugOptions {
             sandbox: options.sandbox,
             autoturn: options.autoturn,
             free_look: options.free_look,
+            path_preview: options.path_preview,
         }
     }
 }
@@ -3693,6 +3699,16 @@ impl GameScene {
             eprintln!(
                 "kdr level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
                  the tactical cursor"
+            );
+        }
+        // `-path-preview`: the only place the port's own hover route preview can ever be switched
+        // on. Without it layer 0 answers exactly what `PathShowDrv` answers -- the route of the
+        // body that is walking, and nothing while nobody is (`Self::path_preview`'s own doc).
+        if options.path_preview {
+            scene.set_path_preview(true);
+            eprintln!(
+                "kdr level {level_name}: -path-preview: the route to the hex under the cursor is \
+                 drawn in path_grid -- a DEBUG option of the port, the original draws no such thing"
             );
         }
         if options.sandbox {

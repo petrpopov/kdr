@@ -1818,10 +1818,30 @@ M4.6/M4.7 entries above) rather than left to be discovered by diffing against a 
   the material resolves (so a level always reports all four `grid_materials` slots present -- see
   `tests/level_grid_pass.rs`'s `h_house_resolves_all_four_grid_overlay_materials`) but
   `GridOverlayLayers::land` is always `Vec::new()`.
-- **`path` targets "the single farthest reachable hex from the squad anchor", not a cursor.**
-  There is no mouse-picking yet (M5.4); `GameScene::grid_overlay_layers` picks a deterministic but
-  arbitrary target instead of a player-chosen one, purely to exercise `path_grid`'s rendering before
-  route selection exists.
+- ~~**`path` targets "the single farthest reachable hex from the squad anchor", not a cursor.**~~
+  ✅ **СНЯТО 2026-08-15, вместе со своим наследником.** M5.4 заменил «дальний гекс» на «гекс под
+  курсором», и это оказалось выдумкой уже целиком: оригинал предварительный маршрут **не рисует
+  вовсе**. Слой `0` принадлежит `PathShowDrv` и только ему — наполняется из двух точек
+  ([ДИЗ] `0x5C01F8` в ctor `0x5C0190`, `0x5C032D` в слоте 2 `0x5C0300`), включается/гасится из
+  четырёх (`0x5C0208`, `0x5C0271`, `0x5C033D`, `0x5C0379`), а сам класс строится ровно одной
+  фабрикой `sub_5AD870` под `test bl,0x10` (`0x5AD99C`), которая всегда заканчивается
+  `sub_5BB5D0` = `MoveActivity::ctor`. Обработчика движения мыши в цепи нет ни одного
+  (`docs/audit/recon-path-preview.md`). Теперь `GameScene::grid_overlay_layers` заполняет слой
+  хвостом маршрута ИДУЩЕГО бойца, укорачивая его на гекс на каждом шаге и гася по завершении.
+- ⚠️ **`-path-preview` — отладочная опция ПОРТА, воскрешающая ту самую выдумку.** По умолчанию
+  **выключена**, и выключенное состояние — это и есть совпадение с оригиналом. Оставлена по прямому
+  решению владельца («если выдумка — не удалять, а сделать дополнительной опцией», 2026-08-15),
+  потому что предпросмотр маршрута полезен при разборе проходимости. ⛔ Ключа в реестре настроек у
+  неё НЕТ и не будет: `sub_4908A0` пишет 56 дефолтов, и такого среди них нет — выдуманный 57-й был
+  бы враньём про шипнутые данные. С опцией включённой порт ведёт себя ровно как до 2026-08-15,
+  включая то, что маршрут переживает снятие выделения (якорь падает на отряд) — это и был косяк
+  3.3 живого прогона, и именно поэтому опция выключена по умолчанию.
+- ⚠️ **Слой `0` в порте гаснет на время хода противника, а в оригинале — нет.** Порт гейтит `path`
+  и `front` по текущей форме (`PLAN.md` F7: во время хода компьютера текущая форма — `HMForm`), и
+  это решение принималось про предпросмотр под курсором. Теперь, когда слой принадлежит движению,
+  гейт остаётся: чужой ход в порте всё равно ничего бы не зажёг, потому что маска ИИ (`0x3A7` и
+  прочие читанные) не несёт бита `0x10`. Разница видна только в одном сценарии — приказ игрока,
+  доигрываемый под поднятой шторкой, — и он в порте не встречается.
 - **The anchor itself (`GameScene::squad_anchor_hex`) is this port's own choice of "which body",
   not a recovered fact.** `crate::logic::squad::Squad` retains no position once formed (that
   module's own doc), so this reads the FIRST placed body matching `team == PLAYER_TEAM && section
