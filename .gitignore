@@ -56,3 +56,6 @@ scratch/
 
 # Эмулятор-оракл: venv с unicorn (crates/kdgame/oracle/EMULATOR-ORACLE.md)
 /.venv-emu/
+
+# Каталоги worktree сабагентов -- рабочая среда, не код проекта.
+.claude/worktrees/

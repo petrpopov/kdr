@@ -5747,10 +5747,37 @@ impl GameScene {
                 // должно: техника до этого места не доходит (см. фильтр выше). Раньше ветка была,
                 // и она маскировала настоящий дефект пустой аватаркой.
                 sys_name: placement.sys_name.clone(),
-                portrait: if placement.health.is_some_and(|health| health.current > 0) {
-                    crate::level::hud::PortraitState::Normal
-                } else {
-                    crate::level::hud::PortraitState::Dead
+                // ⭐ Раунд 9 ≙ `PersonMonitor::refresh` (`sub_4682A0`): состояние портрета — ОДНО
+                // поле `dword [icon+0x10]` на три значения, и живое тело различает по нему ровно
+                // выделенность. [ДИЗ] `0x4683FB` — развилка, склеивающая путь картинки из
+                // `"pictures/interface/portraits/" + sys_name + suffix + ".tga"`, где суффикс берётся
+                // из `off_6F2100` (`_gray`, состояние `0`) и `off_6F2104` (`_dead`, состояние `2`);
+                // у состояния `1` суффикса нет. Обесцвечивания на лету в движке НЕТ вовсе — грузится
+                // другой файл, и [ДАН] тройка `X.tga`/`X_gray.tga`/`X_dead.tga` (34×34, 24 bpp)
+                // шипнута на каждого из 13 героев, причём в `_gray` `r == g == b` на всех пикселях.
+                //
+                // Писателем состояния служит `Icon::setPortrait` (`0x4668C0`), которого зовёт
+                // `HumanIcons::onEntityEvent` (`0x570A30`, case 11) — событие `0x0B` шлёт
+                // `ActiveContext::SetActive` (`0x51F950`) и только при СМЕНЕ флага, а флаг двигают
+                // `Selector` (`sub_572F80`) и `Deselector` (`sub_571F50`).
+                //
+                // ⛔ Это НЕ механизм иконок техники (`docs/audit/recon-vehicle-monitor.md`): у отряда
+                // свой класс со своими vtable `0x693814`/`0x693820`. Совпадение только в номере
+                // события. Разбор — `docs/audit/recon-portrait-desaturation.md`.
+                //
+                // ⛔ До раунда 9 порт выбирал состояние по одному здоровью, `Gray` не производился
+                // рантаймом НИ РАЗУ (только тестами), и снятие выделения не меняло на экране ничего.
+                portrait: match placement.health {
+                    Some(health) if health.current > 0 => {
+                        // Никто не выделен ⇒ серые ВСЕ: `Deselector` пишет `0` бывшему выделенному,
+                        // а больше состояние `1` взяться неоткуда.
+                        if self.selected == Some(index) {
+                            crate::level::hud::PortraitState::Normal
+                        } else {
+                            crate::level::hud::PortraitState::Gray
+                        }
+                    }
+                    _ => crate::level::hud::PortraitState::Dead,
                 },
             })
             .collect();
@@ -14318,13 +14345,20 @@ fn load_portraits(
         if placement.team != crate::logic::squad::PLAYER_TEAM || placement.is_vehicle {
             continue;
         }
-        let normal = portrait_path(&placement.sys_name, PortraitState::Normal);
-        if !normal.is_empty() {
-            paths.insert(normal);
-        }
-        let dead = portrait_path(&placement.sys_name, PortraitState::Dead);
-        if !dead.is_empty() {
-            paths.insert(dead);
+        // ⭐ Раунд 9: состояния ТРИ, а не два. `_gray` («жив, но не выделен») грузится наравне с
+        // остальными — [ДАН] тройка `X.tga`/`X_gray.tga`/`X_dead.tga` шипнута на каждого из 13
+        // героев. ⛔ До раунда 9 здесь было два состояния, и это вторая половина дефекта «портрет не
+        // сереет»: даже с верным выбором состояния картинки не оказалось бы в ресурсах, и портрет
+        // невыделенного бойца просто ИСЧЕЗ бы вместо того, чтобы стать серым.
+        for state in [
+            PortraitState::Normal,
+            PortraitState::Gray,
+            PortraitState::Dead,
+        ] {
+            let logical = portrait_path(&placement.sys_name, state);
+            if !logical.is_empty() {
+                paths.insert(logical);
+            }
         }
     }
     let mut missing = 0usize;
@@ -19636,6 +19670,72 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert!(matches!(third, SceneCmd::Redraw));
         assert!(scene.options.is_none());
+    }
+
+    /// ⭐ Раунд 9: портрет невыделенного бойца обязан быть СЕРЫМ.
+    ///
+    /// Замер владельца на живом оригинале: у невыделенного бойца аватарка в стопке отряда
+    /// чёрно-белая, у выделенного — цветная. Механизм — [ДИЗ] `sub_4682A0` (развилка `0x4683FB`):
+    /// не обесцвечивание на лету, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`.
+    ///
+    /// Тест ведёт снятие выделения СОБЫТИЕМ (`Esc`), а не вызовом `Self::deselect`: урок раунда 7 —
+    /// дважды подряд полный `--lib` прошёл правку зелёным, потому что покрыта была формула и не
+    /// покрыт путь до неё.
+    ///
+    /// ⛔ И отдельно проверяется, что картинка серого состояния ЗАГРУЖЕНА. Без этого правка выбора
+    /// состояния дала бы не серый портрет, а пустое место: до раунда 9 `load_portraits` знал два
+    /// состояния из трёх.
+    #[test]
+    fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor_hex = scene
+            .squad_anchor_hex()
+            .expect("h_house names exactly one player-team body");
+        assert!(scene.debug_select_by_hex(anchor_hex));
+
+        let selected_rows = scene.hud_state().monitors;
+        assert!(
+            !selected_rows.is_empty(),
+            "h_house must put at least one body in the squad stack"
+        );
+        let row = &selected_rows[0];
+        assert!(row.selected, "the anchor body is the selected one");
+        assert_eq!(
+            row.portrait,
+            crate::level::hud::PortraitState::Normal,
+            "a SELECTED live body shows the colour portrait (state 1, no suffix)"
+        );
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+        };
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.selected(), None, "Esc clears the selection");
+
+        let cleared_rows = scene.hud_state().monitors;
+        let row = &cleared_rows[0];
+        assert!(!row.selected);
+        assert_eq!(
+            row.portrait,
+            crate::level::hud::PortraitState::Gray,
+            "with nobody selected every live portrait is grey -- `Deselector` (`sub_571F50`) \
+             writes state 0 and nothing writes 1 back"
+        );
+
+        // The grey picture must actually be in the resources, or the portrait would vanish rather
+        // than desaturate.
+        let grey =
+            crate::level::hud::portrait_path(&row.sys_name, crate::level::hud::PortraitState::Gray);
+        assert!(grey.ends_with("_gray.tga"), "path template check: {grey}");
+        assert!(
+            scene.ui_resources.picture(&grey).is_some(),
+            "the `_gray` portrait must be loaded at level load, like the other two states: {grey}"
+        );
     }
 
     // -----------------------------------------------------------------------------------------

@@ -335,7 +335,11 @@ pub const MONITORS: usize = 6;
 /// The codes are the values of field `a2[1]` of the monitor record in `sub_4682A0`.  The suffixes
 /// are read from the image at pointers `off_6F2100` (`_gray`) and `off_6F2104` (`_dead`).
 ///
-/// **The selector for code 0 (`Gray`) was not read in the original**, so this port never sets it.
+/// ⭐ Раунд 9: селектор кода `0` ПРОЧИТАН — это «жив, но не выделен». [ДИЗ] развилка `0x4683FB`;
+/// состояние пишет `Icon::setPortrait` (`0x4668C0`) по событию `0x0B` от `ActiveContext::SetActive`
+/// (`0x51F950`), которое поднимают `Selector` (`sub_572F80`) и `Deselector` (`sub_571F50`).
+/// Разбор — `docs/audit/recon-portrait-desaturation.md`. Прежняя редакция этой строки утверждала,
+/// что «селектор кода 0 в оригинале не прочитан», и из-за неё порт не производил `Gray` ни разу.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PortraitState {
     Gray = 0,
