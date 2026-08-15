@@ -14,6 +14,7 @@ use super::gpu::{
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
+use super::load_progress::LoadStage;
 use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
@@ -2448,6 +2449,14 @@ impl DebugOptions {
     }
 }
 
+/// Приёмник прогресса загрузки: `(фаза, доля ВНУТРИ фазы)`.
+///
+/// ⭐ Долю, а не готовую позицию полосы: позицию считает
+/// [`LoadProgressRanges::position`](super::load_progress::LoadProgressRanges::position) по
+/// диапазону фазы — там же, где живёт shipped-баг «эффекты берут диапазон кэша». Загрузчик про
+/// числа `loadprogress.txt` не знает вовсе и знать не должен.
+pub type LoadProgressSink<'a> = &'a mut dyn FnMut(LoadStage, f32);
+
 impl GameScene {
     /// Reads and validates the data-selected start level without inventing a fallback map.
     pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
@@ -2552,6 +2561,7 @@ impl GameScene {
             None,
             None,
             &SystemConfig::default(),
+            &mut ignore_load_progress,
         )
     }
 
@@ -2584,6 +2594,12 @@ impl GameScene {
             // the flag is a level-load-time gallery tool, not campaign state to carry forward).
             None,
             system_config,
+            // ⚠️ Шов, оставленный ПУСТЫМ намеренно. Переход между картами в оригинале показывает
+            // тот же экран загрузки, но здесь загрузка идёт внутри тика
+            // ([`Self::go_through_exit`]), у которого нет доступа ни к рисовалке, ни к present'у;
+            // подключение — задача B того же раунда (`shell::loading_screen`). Эмиссии фаз при
+            // этом ЕСТЬ и трасса пишется: молчит только полоса.
+            &mut ignore_load_progress,
         )
     }
 
@@ -2603,6 +2619,20 @@ impl GameScene {
     /// settings to give (in practice every test/example that does not go through `shell::app::run`)
     /// passes [`SystemConfig::default`], which resolves every key to `sub_4908A0`'s registered
     /// default, exactly like a fresh install with no `system.cfg` on disk at all.
+    ///
+    /// `progress` — приёмник загрузочной полосы ([`LoadProgressSink`]). Он получает ФАЗУ и долю
+    /// внутри неё; всё, что связано с числами `Scripts/loadprogress.txt`, живёт в
+    /// [`super::load_progress`], а не здесь.
+    ///
+    /// # ⚠️ Порядок эмиссий здесь НЕ совпадает с порядком оригинала
+    ///
+    /// Оригинал (`sub_41EF70`, [`super::trace::LEVEL_LOAD_STAGES`]) идёт
+    /// `level → geom → pass → obj → lght → eff → sound → end`, порт —
+    /// `level → geom → obj → lght → end → eff → pass → sound`: у него проходимость (`.grid`)
+    /// читается ПОСЛЕ эффектов, а сборка статического уровня (`assemble_static_level`, шаг
+    /// «кэширование») — сразу за лайтмапом. Фазы посажены на шаги ПО СМЫСЛУ, а сам загрузчик
+    /// не переставлен: перестановка ради красивого порядка была бы правкой поведения ради
+    /// отчёта. Расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     #[allow(clippy::too_many_arguments)]
     fn load_from_bytes_with_trace_and_phase_and_incoming(
         assets: Rc<Assets>,
@@ -2613,20 +2643,20 @@ impl GameScene {
         incoming: Option<IncomingSquad>,
         give: Option<&str>,
         system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
             .map_err(GameLoadError::Trace)?;
-        load_trace
-            .stage("ld_loadlevel")
-            .map_err(GameLoadError::Trace)?;
+        // Шаг «шейдеры»: набор карты, `effects.shader`, `units.shader`. У оригинала на этой фазе
+        // в статусе стоит голое имя уровня без суффикса (`str_res` = `%s`).
+        enter_load_stage(load_trace, progress, LoadStage::Level)?;
         let document =
             LevelDocument::parse(level_name, level_bytes).map_err(GameLoadError::Document)?;
         let mut diagnostics = BTreeSet::new();
         let shader = load_level_shader_or_fallback(&assets, level_name, &mut diagnostics)?;
-        load_trace
-            .stage("ld_loadlevelgeom")
-            .map_err(GameLoadError::Trace)?;
+        // Шаг «геометрия»: разбор `general/basis` в отрисовываемые куски.
+        enter_load_stage(load_trace, progress, LoadStage::Geometry)?;
         // Render from `general/basis` — the stream the original itself renders — and fall back to
         // the MASCEV04 floor repositories only for a document that declares no such section. The
         // repositories keep decoding either way: they still feed tracing and the corpus gate.
@@ -2635,6 +2665,10 @@ impl GameScene {
                 // `general/basis` supersedes the floor-basis repositories, but NOT the placed
                 // objects: the original loads those from a separate section (step 13) and draws
                 // them on top of the world geometry.
+                //
+                // ⭐ Шаг «объекты» объявляется ЗДЕСЬ, а не до `match`: в этой ветке расстановка
+                // объектов — отдельный вызов, и фаза обязана стоять ровно перед ним.
+                enter_load_stage(load_trace, progress, LoadStage::Objects)?;
                 let objects = project_placed_objects(&document);
                 let bounds = objects.iter().fold(basis_bounds(basis), |bounds, render| {
                     obb_union(&bounds, &render.bounds)
@@ -2652,6 +2686,11 @@ impl GameScene {
                 ("general/basis", pieces, bounds)
             }
             None => {
+                // Фолбэк без `general/basis`: одна и та же функция строит и пол, и размещённые
+                // объекты, разнести их на два шага нечем. Фаза «объекты» всё равно эмитится
+                // РОВНО ОДИН раз на любом пути — иначе трасса на этой ветке не досчиталась бы
+                // стадии, а полоса замерла бы на левом крае геометрии.
+                enter_load_stage(load_trace, progress, LoadStage::Objects)?;
                 let renders = project_static_and_placed_meshes(&document);
                 let bounds = renders.iter().fold(Obb3::empty(), |bounds, render| {
                     obb_union(&bounds, &render.bounds)
@@ -2686,6 +2725,15 @@ impl GameScene {
         let mut particle_summary = "none".to_owned();
         let mut character_summary = "none".to_owned();
         let mut shadow_summary = "none".to_owned();
+        // Шаг «освещение» — УСЛОВНЫЙ, под тем же ключом, что и сам атлас. У оригинала весь блок
+        // лайтмапов стоит под `if (sub_48F550("system.video.lightmaps"))`, и при выключенных
+        // лайтмапах фаза `ld_loadlevellght` не эмитится ВОВСЕ: полоса прыгает с `0.27` сразу на
+        // `0.4` (спека §1.3). Гейт здесь ровно тот же `lightmaps_enabled`, что и у `match` ниже,
+        // и НЕ включает наличие атласа в документе: карта без лайтмапа у оригинала фазу всё
+        // равно проходит, просто грузить в ней нечего.
+        if lightmaps_enabled {
+            enter_load_stage(load_trace, progress, LoadStage::Lightmap)?;
+        }
         let lightmap = match (lightmaps_enabled, document.lightmap.as_ref()) {
             (true, Some(atlas)) => {
                 lightmap_summary = format!("{}x{}", atlas.width, atlas.height);
@@ -2707,6 +2755,11 @@ impl GameScene {
                 None
             }
         };
+        // Шаг «кэширование...» (`ld_loadlevelend`) — сборка статического уровня: куски,
+        // материалы, текстуры сводятся в один `PreparedLevel`. В оригинале это последняя фаза
+        // первой половины, у порта она приходится сюда; порядок не переставлен, расхождение
+        // записано в доке этой функции и в `KNOWN_DIVERGENCES.md`.
+        enter_load_stage(load_trace, progress, LoadStage::Cache)?;
         let mut assembly = assemble_static_level(&assets, pieces, bounds, &shader, lightmap)?;
         // M2.5 Task 7 (design doc §6): skybox loading and placement. Recon
         // `MULTIPASS-AND-SKY.md` Q4 -- ordinary six-face geometry, referenced per level by
@@ -2740,6 +2793,11 @@ impl GameScene {
         // resolved from the same `general/floors/*/effect/*` placements. Every failure here is
         // tolerable and reported: a level without its effect table, or without a sprite material,
         // renders exactly as it did before rather than refusing to load.
+        //
+        // ⛔ Шаг «эффекты» — тот самый, чей диапазон в оригинале ЧУЖОЙ: `[ДИЗ 0x41FB3F]` читает
+        // пару кэша `(0.4, 0.5)` вместо своей `(0.37, 0.385)`, отчего полоса тут прыгает вперёд,
+        // а на следующем шаге едет назад. Воспроизводится в `LoadStage::range_index`, не здесь.
+        enter_load_stage(load_trace, progress, LoadStage::Effects)?;
         let effects = load_effects(
             &assets,
             &document,
@@ -2787,6 +2845,9 @@ impl GameScene {
         // spawn table, a body's skin/species/clip data failing to resolve) is tolerated by
         // `load_population` itself (diagnosed, not failed) -- mirrors `load_effects`'s own "every
         // gap is reported, none of them fails the level" contract.
+        // Шаг «проходимость»: `models/<карта>.grid` — та самая сетка, ради которой у оригинала
+        // существует фаза `ld_loadlevelpass`. У него она третья, у порта — предпоследняя.
+        enter_load_stage(load_trace, progress, LoadStage::Pass)?;
         let (grid, grid_diagnostic) = load_grid(&assets, level_name);
         if let Some(reason) = &grid_diagnostic {
             diagnostics.insert(format!("no population: {reason}"));
@@ -2829,6 +2890,9 @@ impl GameScene {
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
         // name in the file is ASCII.
+        //
+        // Шаг «звуки»: звуковые схемы уровня — единственное, что порт грузит на этой фазе.
+        enter_load_stage(load_trace, progress, LoadStage::Sounds)?;
         let sound_schemes = match assets.asset_bytes("scripts/species/sounds.txt") {
             Ok(bytes) => sound::SoundSchemes::parse(&String::from_utf8_lossy(&bytes)),
             Err(error) => {
@@ -2909,18 +2973,16 @@ impl GameScene {
             // `population.summary` already stays `"none"` here without that being an error.
             squad = carried.squad.clone();
         }
-        // The original pass/object/light/effect/sound consumers are inactive in M2, but their
-        // progress callbacks remain part of the compatibility contract and complete in order.
-        for stage in [
-            "ld_loadlevelpass",
-            "ld_loadlevelobj",
-            "ld_loadlevellght",
-            "ld_loadleveleff",
-            "ld_loadlevelsound",
-            "ld_loadlevelend",
-        ] {
-            load_trace.stage(stage).map_err(GameLoadError::Trace)?;
-        }
+        // ⭐ Здесь стоял ПУСТОЙ цикл: шесть стадий выстреливали подряд, уже после того, как всё
+        // было загружено, с честным комментарием «потребители неактивны с M2». Шов был, работы
+        // за ним не было. Теперь каждая из восьми фаз объявляется ровно перед своим шагом
+        // (`enter_load_stage` выше), а вместо цикла остаётся ОДИН честный вызов: первая половина
+        // дошла до конца, полоса на правом крае диапазона кэша, то есть на `0.5`.
+        //
+        // Через трассу он не идёт намеренно — `LevelTrace` про фазу `Cache` уже написал, и второй
+        // записью получил бы `DuplicateStage`. Это и есть та самая причина, по которой полоса и
+        // трасса разведены на два канала; см. док `enter_load_stage`.
+        progress(LoadStage::Cache, 1.0);
         diagnostics.append(&mut assembly.diagnostics);
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: {diagnostic}");
@@ -3648,7 +3710,37 @@ impl GameScene {
         options: &DebugOptions,
         system_config: &SystemConfig,
     ) -> SceneNode {
-        match Self::load_debug(assets.clone(), level_name, options, system_config) {
+        Self::load_node_debug_with_progress(
+            assets,
+            level_name,
+            options,
+            system_config,
+            &mut ignore_load_progress,
+        )
+    }
+
+    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран
+    /// загрузки подключается к обоим путям входа с командной строки и из меню
+    /// (`shell::app::route_scene` и `GameScene::start_level` → `load_node`).
+    ///
+    /// Отдельная функция, а не лишний параметр у [`Self::load_node_debug`], ровно по той же
+    /// причине, по которой существует [`DebugOptions`]: у всех четырёх обёрток уже по четыре
+    /// позиционных аргумента, и пятым `&mut` любой существующий вызывающий смог бы промахнуться
+    /// молча. Дефолт остаётся no-op, поэтому корпус, оракл и примеры не знают об экране вовсе.
+    pub fn load_node_debug_with_progress(
+        assets: Rc<Assets>,
+        level_name: &str,
+        options: &DebugOptions,
+        system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
+    ) -> SceneNode {
+        match Self::load_debug_with_progress(
+            assets.clone(),
+            level_name,
+            options,
+            system_config,
+            progress,
+        ) {
             Ok(scene) => SceneNode::Gpu(Box::new(scene)),
             Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config.clone()),
         }
@@ -3687,6 +3779,24 @@ impl GameScene {
         options: &DebugOptions,
         system_config: &SystemConfig,
     ) -> Result<Self, GameLoadError> {
+        Self::load_debug_with_progress(
+            assets,
+            level_name,
+            options,
+            system_config,
+            &mut ignore_load_progress,
+        )
+    }
+
+    /// [`Self::load_debug`] с приёмником загрузочной полосы — см. [`LoadProgressSink`] и
+    /// [`Self::load_node_debug_with_progress`].
+    pub fn load_debug_with_progress(
+        assets: Rc<Assets>,
+        level_name: &str,
+        options: &DebugOptions,
+        system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
+    ) -> Result<Self, GameLoadError> {
         // Not `Self::load_with_phase` (which every OTHER public loader goes through): `-give`
         // (M5.7) has to reach [`load_population`] itself -- see [`DebugOptions::give`]'s own doc
         // for why it cannot be applied post-construction the way `pose`/`entry`/`possess_any`
@@ -3705,6 +3815,7 @@ impl GameScene {
             None,
             options.give.as_deref(),
             system_config,
+            progress,
         )?;
         scene.set_possess_any(options.possess_any);
         // `-freelook`: the only place free-look can ever be switched on. Without it the scene
@@ -14260,6 +14371,39 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<RenderMesh>
     renders.extend(document.static_meshes.iter().map(|mesh| mesh.render_mesh()));
     renders.extend(project_placed_objects(document));
     renders
+}
+
+/// Умолчание для каждого вызывающего, которому экран загрузки не нужен (тесты, корпус, оракл).
+fn ignore_load_progress(_stage: LoadStage, _fraction: f32) {}
+
+/// Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый
+/// край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага.
+///
+/// # Почему трасса и полоса — два РАЗНЫХ канала
+///
+/// [`LevelTrace::stage`] отвергает повторную стадию ([`LevelTraceError::DuplicateStage`]), и это
+/// правильно: трасса — оракловый артефакт, она отвечает на вопрос «в каком порядке загрузчик
+/// прошёл восемь фаз» и сверяется с захватом с оригинала. Полоса же обязана уметь двигаться
+/// ВНУТРИ фазы, то есть получать несколько долей на одну и ту же фазу.
+///
+/// Смешать это в один вызов нельзя ни одним из двух способов:
+/// * звать `stage()` на каждую долю — уронит трассу на второй же доле;
+/// * ослабить `stage()` до «повтор разрешён» — трасса перестанет ловить настоящий дефект
+///   (фазу, эмитированную дважды), ради удобства рисовалки.
+///
+/// Поэтому: [`LevelTrace`] пишется РОВНО один раз на фазу, здесь; коллбэк полосы — отдельный
+/// канал без всяких ограничений на число вызовов. Первый его вызов на фазе всегда `f = 0.0`,
+/// то есть полоса встаёт на `from` этой фазы.
+fn enter_load_stage(
+    load_trace: &mut LevelTrace,
+    progress: LoadProgressSink<'_>,
+    stage: LoadStage,
+) -> Result<(), GameLoadError> {
+    load_trace
+        .stage(stage.str_res_key())
+        .map_err(GameLoadError::Trace)?;
+    progress(stage, 0.0);
+    Ok(())
 }
 
 /// Just the placed object instances, without the floor-basis repositories.
